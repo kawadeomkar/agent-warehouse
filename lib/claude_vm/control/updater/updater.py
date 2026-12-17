@@ -137,6 +137,20 @@ ROLE_CONFIG = (
     "[inventory]\nenable_plugins = host_list\n"
 )
 RECAP = re.compile(r"^localhost\s+:.*?\bchanged=([0-9]+)", re.M)
+SSHD = frozenset(
+    {
+        "/usr/sbin/sshd",
+        "/usr/lib/openssh/sshd-session",
+        "/usr/libexec/openssh/sshd-session",
+        "/usr/libexec/sshd-session",
+    }
+)
+DELETED = " (deleted)"
+ACCEPTED = re.compile(r"Accepted publickey for (\S+) from \S+ port [0-9]+ ssh2: \S+ (SHA256:[A-Za-z0-9+/]{43})")
+JOURNAL = ("journalctl", "--boot", "--output=json", "--output-fields=MESSAGE,_PID", "--no-pager", "--quiet", "_UID=0")
+LOGGED = "__MONOTONIC_TIMESTAMP"
+SETTLE = 1.0
+LOOKS = 10
 
 
 class Refused(Exception):
@@ -175,13 +189,44 @@ def _systemctl(*words: str) -> tuple[int, str]:
     return status, (out if status == 0 else err).decode(errors="replace")
 
 
+def _journal(pids: list[int], out: Callable[[list[str], str, str], str] = _out) -> str:
+    """journald's entries of this boot of root's processes pids, oldest first, one JSON object a line with MESSAGE,
+    _PID and LOGGED; Refused where journalctl, run by out, fails."""
+    return out([*JOURNAL, *(f"_PID={pid}" for pid in pids)], "/", "journalctl")
+
+
+def _slept() -> int:
+    """The microseconds this boot has been suspended: proc's start times count them, journald's LOGGED does not."""
+    return (time.clock_gettime_ns(time.CLOCK_BOOTTIME) - time.clock_gettime_ns(time.CLOCK_MONOTONIC)) // 1000
+
+
+def _end(pid: int, still: Callable[[], bool]) -> bool:
+    """Whether process pid was sent SIGTERM: held by a pidfd first, then signalled only where still() says it is the
+    process meant, so that a pid used again is never signalled."""
+    import signal
+
+    try:
+        handle = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return False
+    try:
+        if not still():
+            return False
+        signal.pidfd_send_signal(handle, signal.SIGTERM)
+    except ProcessLookupError:
+        return False
+    finally:
+        os.close(handle)
+    return True
+
+
 @dataclasses.dataclass(frozen=True)
 class Place:
     """Where the updater acts, names.py's paths on a controller; systemctl, its words to its status and output; nft,
-    needrestart, proc and firewall, the programs, folder and file the report reads; keys, the key files' folder, check
-    their check's module and groups each file's group, its account's; units, tree and inputs, where a release's plan is
-    applied and the file it is applied for; mounts, the kernel's table /run is read from; and owner and group, whose a
-    folder or file it uses must be: root's."""
+    needrestart, proc and firewall, the programs, folder and file the report reads, proc the jump's too; keys, check and
+    groups, the key files' folder, check's module and each file's group; jump, journal, end, settle and looks, the
+    jump's account, a login's key read, a session's end, the wait between looks and their most; units, tree and inputs,
+    where a release's plan is applied and the file it is applied for; mounts, /run's table; owner and group, root's."""
 
     releases: Path = Path(names.RELEASES)
     current: Path = Path(names.CURRENT)
@@ -208,6 +253,11 @@ class Place:
     group: int = dataclasses.field(default_factory=os.getegid)
     ip: str = "ip"
     handed: Path = Path(names.HANDED)
+    jump: int = dataclasses.field(default_factory=lambda: _uid(names.JUMP))
+    journal: Callable[[list[int]], str] = _journal
+    end: Callable[[int, Callable[[], bool]], bool] = _end
+    settle: float = SETTLE
+    looks: int = LOOKS
 
 
 @dataclasses.dataclass(frozen=True)
@@ -588,9 +638,10 @@ def _lock(place: Place, folder: int, path: Path, gone: str) -> int:
 
 def keys(place: Place, files: dict[str, list[str]]) -> dict[str, Any]:
     """Each key file whose text is not files' lines, or which is not root's, its account's group's and KEY_MODE,
-    written whole by one rename, the jump's first, once every line passes the check read from place.check; Refused,
-    nothing written, where a line does not, the check's tree, the folder or an account is not as it must be, or another
-    request writes them; not ok, naming the files written, where a write fails."""
+    written whole by one rename, the jump's first, once every line passes the check read from place.check, then the
+    jump's sessions of each key its rewrite took an address from ended (_ends); Refused, nothing written, where a line,
+    the check's tree, the folder or an account is not as it must be, or another request writes them; not ok, naming
+    the files written, where a write fails."""
     check = _checks(place)
     for path in KEY_FILES:
         if not all(check.check(path, line) for line in files[path]):
@@ -602,14 +653,174 @@ def keys(place: Place, files: dict[str, list[str]]) -> dict[str, Any]:
     busy = "Another request writes the key files: ask again when it has ended."
     written: list[str] = []
     with _locked(place, place.keys, "no key file is written", busy) as folder:
+        lost = check.lost(_present(folder, names.JUMP_AUTHORIZED_KEYS_NAME), files[names.JUMP_AUTHORIZED_KEYS])
         try:
             _each(place, folder, files, check.text, written)
         except OSError as error:
+            written = _renamed(place, folder, check.text(files[names.JUMP_AUTHORIZED_KEYS]), lost, written)
             before = ", ".join(written) or "none"
             said = f"The updater failed: {_plain(str(error))}. Key files written before it: {before}."
-            return {"ok": False, "said": said, "written": written}
-    said = ", ".join(written) or "none, each as asked"
-    return {"ok": True, "said": f"Key files written: {said}.", "written": written}
+            return {"ok": False, "said": said, "written": written, **_ends(place, lost, written)}
+        ended = _ends(place, lost, written)
+    said = f"Key files written: {', '.join(written) or 'none, each as asked'}."
+    if ended:
+        said += f" Sessions of the jump ended: {sum(ended['ended'].values())}."
+    if ended.get("missed"):
+        said += f" Sessions of the jump whose end failed: {ended['missed']}."
+    return {"ok": True, "said": said, "written": written, **ended}
+
+
+def _present(folder: int, name: str) -> list[str]:
+    """The lines of name's file in folder; none where it cannot be read."""
+    try:
+        handle = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=folder)
+    except OSError:
+        return []
+    with open(handle, encoding="utf-8", errors="replace") as present:
+        return present.read(KEYS_LINE + 1).splitlines()
+
+
+def _renamed(place: Place, folder: int, text: str, lost: frozenset[str], written: list[str]) -> list[str]:
+    """written, the jump's file first where a step after its rename failed: it holds text, which took from lost."""
+    path = names.JUMP_AUTHORIZED_KEYS
+    if not lost or path in written:
+        return written
+    kept = (place.owner, place.groups[path], KEY_MODE)
+    return [path, *written] if _holds(folder, names.JUMP_AUTHORIZED_KEYS_NAME, text.encode(), kept) else written
+
+
+def _ends(place: Place, lost: frozenset[str], written: list[str]) -> dict[str, Any]:
+    """Where the jump's file was written and took an address from a key of lost: the jump's sessions ended by each
+    key's fingerprint, and how many sessions' keys were unread and ends failed (tried again at each look). Looked at
+    place.settle apart, twice, then while a login of a key of lost has no process of its own, place.looks at most."""
+    if not lost or names.JUMP_AUTHORIZED_KEYS not in written:
+        return {}
+    ended: dict[str, int] = {}
+    if place.jump < 0:
+        return {"ended": ended, "unread": 0, "missed": 0}
+    done: set[int] = set()
+    had: set[int] = set()
+    unread: set[int] = set()
+    missed: set[int] = set()
+    for look in range(max(place.looks, 2)):
+        if look:
+            time.sleep(place.settle)
+        found, waiting = _scan(place)
+        sessions = {child: monitor for child, monitor in found.items() if child not in done}
+        had |= set(found.values())
+        keys: dict[int, str] = {}
+        with contextlib.suppress(Refused):
+            asked = sorted({*sessions.values(), *waiting})
+            keys = _keys(place, asked) if asked else keys
+        unread = {child for child, monitor in sessions.items() if monitor not in keys}
+        for child, monitor in sessions.items():
+            key = keys.get(monitor)
+            if key in lost and _ended(place, child, monitor, missed):
+                ended[key] = ended.get(key, 0) + 1
+                done.add(child)
+        if look and not any(keys.get(monitor) in lost for monitor in waiting - had):
+            break
+    return {"ended": ended, "unread": len(unread), "missed": len(missed)}
+
+
+def _ended(place: Place, child: int, monitor: int, missed: set[int]) -> bool:
+    """Whether the session child of monitor was ended by place.end; where its end failed, it is held in missed."""
+    try:
+        ended = place.end(child, lambda: _session(place, child) == monitor)
+    except OSError:
+        missed.add(child)
+        return False
+    missed.discard(child)
+    return ended
+
+
+def _scan(place: Place) -> tuple[dict[int, int], set[int]]:
+    """The jump's sessions now, each one's process with its parent's pid (_session); and root's logins with no process
+    of their own yet: a process of root's alone running a program of SSHD, under another, that is no one's parent."""
+    found: dict[int, int] = {}
+    logins: set[int] = set()
+    parents: set[int] = set()
+    for entry in place.proc.iterdir():
+        held = _status(place.proc, int(entry.name)) if entry.name.isdigit() else None
+        if held is None:
+            continue
+        parents.add(held[1])
+        if (monitor := _session(place, int(entry.name))) is not None:
+            found[int(entry.name)] = monitor
+        elif _root(place, int(entry.name), held) and _root(place, held[1], _status(place.proc, held[1])):
+            logins.add(int(entry.name))
+    return found, logins - parents
+
+
+def _root(place: Place, pid: int, held: tuple[tuple[int, ...], int] | None) -> bool:
+    return held is not None and set(held[0]) == {place.owner} and _program(place.proc, pid) in SSHD
+
+
+def _session(place: Place, pid: int) -> int | None:
+    """The parent's pid where pid is a session of the jump's: every uid of it place.jump, its parent's place.owner, and
+    both running the same OpenSSH server program of SSHD; None otherwise."""
+    held = _status(place.proc, pid)
+    if held is None or set(held[0]) != {place.jump}:
+        return None
+    parent = _status(place.proc, held[1])
+    program = _program(place.proc, pid)
+    if parent is None or set(parent[0]) != {place.owner} or program not in SSHD:
+        return None
+    return held[1] if _program(place.proc, held[1]) == program else None
+
+
+def _status(proc: Path, pid: int) -> tuple[tuple[int, ...], int] | None:
+    """Process pid's uids and its parent's pid, by proc's status; None where it cannot be read."""
+    try:
+        text = (proc / str(pid) / "status").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    fields: dict[str, str] = {}
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        fields[key] = value
+    try:
+        return tuple(int(uid) for uid in fields["Uid"].split()), int(fields["PPid"])
+    except (KeyError, ValueError):
+        return None
+
+
+def _program(proc: Path, pid: int) -> str | None:
+    try:
+        return os.readlink(proc / str(pid) / "exe").removesuffix(DELETED)
+    except OSError:
+        return None
+
+
+def _started(proc: Path, pid: int) -> int | None:
+    """When process pid started, in microseconds of journald's LOGGED clock, by proc's stat; None where unread."""
+    try:
+        text = (proc / str(pid) / "stat").read_text(encoding="utf-8")
+        ticks = int(text[text.rindex(")") + 2 :].split()[19])
+    except (OSError, UnicodeDecodeError, ValueError, IndexError):
+        return None
+    return ticks * 1_000_000 // os.sysconf("SC_CLK_TCK") - _slept()
+
+
+def _keys(place: Place, monitors: list[int]) -> dict[int, str]:
+    """The fingerprint of the key each of monitors logged in with, by journald's newest ACCEPTED line of it logged
+    since it started, where that login is the jump's account's; Refused where the journal cannot be read."""
+    started = {pid: _started(place.proc, pid) for pid in monitors}
+    newest: dict[int, tuple[str, str]] = {}
+    for line in place.journal(monitors).splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        held = entry if isinstance(entry, dict) else {}
+        pid, message, at = held.get("_PID"), held.get("MESSAGE"), held.get(LOGGED)
+        if not (isinstance(pid, str) and pid.isdigit() and isinstance(at, str) and at.isdigit()):
+            continue
+        found = ACCEPTED.fullmatch(message) if isinstance(message, str) else None
+        since = started.get(int(pid))
+        if found is not None and since is not None and int(at) >= since:
+            newest[int(pid)] = (found[1], found[2])
+    return {pid: key for pid, (account, key) in newest.items() if account == names.JUMP}
 
 
 def _each(

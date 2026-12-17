@@ -475,13 +475,20 @@ answer is lost or another's, it keeps the key and says where, and how to revoke 
 
 **The control VM made: `bootstrap.py`** (cards L18 and L18b). `aw control --address <ip>/<prefix> --gateway <ip>`,
 at a computer whose fleet names no controller, makes the control VM (`names.CONTROL_VM` unless `--name`) on the current
-host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, refused before the `yes` unless it
-is a template), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
+host's `proxmox_node`, a full clone of the base template (`proxmox_template_vmid`, or the template `proxmox_template_custom` names, card L18d:
+judged before the `yes` by the template stage's own `foreseen` on the host opened as a run opens it, with the fleet's
+vault, so that a guest there that is no usable template - a VM, a cut build's among them, a container, another node's
+guest, a template not this fleet's - is refused with the stage's sentence, as `deploy` refuses it; where the stage
+would build it, the build and its route said in the question, root's SSH or, on the seed route, the token, and after
+the `yes` built by `ensure`, as `deploy --only template` builds it, the control VM's VMID asked of Proxmox only then;
+on the seed route a build cut short is removed and finished by running again, and on the SSH route its VM is left and
+refused, card L18g), in no pool, so that no verb of the fleet's ever counts, changes or destroys it (`pve/outside.py`'s calls, [§16.5](5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges)). Its
 values are held to their forms before anything is asked (an IPv4 address, a name Proxmox takes); a run without a
 terminal asks nothing, and `control` offers no `--detach` (`Verb.detach`: a job that asks at the terminal it was
 typed at), its row a job's (`changes`) for the bootstrap's run. Under the fleet's lock the administrator
 logs in as `init` asks one (`engine/init_api.py`'s `signed_in`, its refusal said), its privileges are checked on `/`
-against `CONTROL_CALLS`, the plan is said with the VMID it takes, and only a `yes` goes on. Each step reads what is
+against `CONTROL_CALLS`, the plan is said with the VMID it takes (where the template is built first, that it is
+asked once it is built), and only a `yes` goes on. Each step reads what is
 there first, so a run that stopped anywhere is run again, and each is said as it is done: after the `yes` and before the
 clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
 state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its
@@ -1115,7 +1122,8 @@ a failure to reach it as `internal`. `device.revoke` is the page's alone and
 waits on the approval list as a listed job does: the transaction that consumes the approval refuses the last
 computer holding a passkey (`device.last`, so the fleet keeps a device that can approve) and marks the device revoked,
 so two approved at once never leave none; then admission's revoke above ends the device's connections and streams,
-its sessions no longer admit it and the key files are written again. A revoke whose key files or key holder were not
+its sessions no longer admit it and the key files are written again, which ends an editor's forwards through the jump
+(the updater's `keyfiles`, below). A revoke whose key files or key holder were not
 told is audited and answered `device.unwritten`, the device revoked all the same. The weaker point of item 13, the revoke in the design's review: a login by the device's SSH key stops at the
 key files' rewrite, not at a look-up of the store at each login, so a revoke whose rewrite fails leaves that key's
 line until the next write succeeds (`tests/unit/test_control_passkeys.py`).
@@ -1171,8 +1179,8 @@ node where one was named), once a minute for each reason and node and at most 10
 cannot fill the store. Both weaker points of the design's review are said on the page where each bears: beside every
 act, that the passkey's approval is checked by the same service that serves the page (item 8); beside the revoke, that
 the device's connections to the controller and its sessions end at once and its next login fails once its key file is
-rewritten (item 13). Beside the revoke and an editor's machines it also says that an editor's forward through the jump,
-open already, runs until it closes: ending it is card L35b (`tests/unit/test_control_controller_page.py`).
+rewritten (item 13). Beside the revoke and an editor's machines it also says that an editor's forwards through the jump
+end with that rewrite (`tests/unit/test_control_controller_page.py`).
 
 The first run's second leg is the hosting plan's task list, `lib/claude_vm/control/service/setup.py`, served at `/setup`
 by `page/tasks.py`: GitHub, how Claude signs in, the VM defaults, notifications and the first VM, each changeable later.
@@ -1356,6 +1364,30 @@ refuses a revoked device's attach), and the answer names the files written. One 
 releases': a second request at once is refused, never run twice, and an update under way holds no revoke's rewrite
 back. Each lock is a file of its folder that only root may open (0600, root's), never the folder itself, which any
 account that may read it could lock (`tests/unit/test_control_updater.py`).
+
+A rewrite ends no session of `sshd`'s (experiment X10's A2), and a session's `permitopen` is the line its login read, so
+one left open after its key's line loses an address could still open a forward there, whichever machine it forwards to
+now. So, under the same lock, the updater reads the jump's file it replaces, and once the new one is written (or renamed
+into place before a later step failed), `lost` of the check's module names the keys whose line forwards to an address
+the new line does not, or which have no line now: a revoke, an editor's machines narrowed, an address changed, and a
+machine whose address the fleet could not give at that rewrite, which then ends every forward of each editor that holds
+it. A key's first line of the jump's shape is read whole, in its one form or not, as `sshd` reads it; a key with no
+fingerprint (not base64) is passed over. It then ends every session of the jump's logged in with such a key, by its own
+pid: a session is a process all of whose uids are the jump's account's, whose parent is root's alone, both running the
+same OpenSSH server program of a fixed list (`sshd`, or `sshd-session` from 9.8); its key is the fingerprint of the
+newest `Accepted publickey for aw-jump` line, whole, that journald holds of this boot from that parent, root's
+(`_UID=0`), and logged since the parent started (its start in `/proc`, less the time the host was suspended), which
+`sshd` logs before it starts the session's process. A parent with no such line (journald dropped or has not yet written
+it, or cannot be read) leaves its session unread: counted, never ended. The session's process is held by a pidfd,
+checked again, and sent `SIGTERM`, never a process found by its name alone; an end that fails is tried again at each
+look, then counted. It looks a second apart, twice, and then again while a login of such a key has no process of its own
+yet (a root `sshd` under the listener that is no process's parent: its PAM session step still runs), ten looks at most,
+within the service's wait. The editor's other forwards end with it; its client may open again those to the machines it
+still holds, which the new line allows, and one that does not reconnect leaves them closed. The answer gives the
+sessions ended by each key's fingerprint, how many sessions' keys could not be read and how many ends failed, in a
+refusal too; the service audits each as a row of the device that holds that fingerprint, revoked or not (`jump.ended`),
+the unread and the failed as one row each (`jump.unread`, `jump.missed`), never a key or an address
+(`tests/unit/test_control_updater.py`, `tests/unit/test_control_keyfiles.py`, the `controller` scenario's jump case).
 
 The controller's upkeep is `lib/claude_vm/control/upkeep.py`, the text of each file the controller's role writes for it,
 and the updater's `patch`. **The interpreter** is patched by a weekly timer (`names.PATCH_TIMER`, randomised by six

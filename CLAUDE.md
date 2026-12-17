@@ -327,10 +327,10 @@ globs that name the files it rests on as well as they can, and its test holds it
   [§4.6](docs/architecture/lifecycle.md#46-aw-status-read-only-drawn-live) first. It sends Proxmox GETs alone and writes
   nothing of the fleet's folder, and dials no VM whose key is not filed here (`tests/unit/test_aw_status_pool.py`); it is
   no run, so it takes no lock and makes no job (`tests/unit/test_aw_lock_sets.py`); it loads no workflow and no Ansible
-  (`tests/unit/test_aw_cli_imports.py`). On a VM one probe, of a fixed `ALLOWED` list of programs, reads and changes
-  nothing, runs no `claude` and never says a token (`tests/unit/test_status_vms.py`,
-  `test_the_probe_runs_no_claude_and_never_says_a_token`). It keeps only apt's answers, in the state folder, and adds
-  no host key and no alias.
+  (`tests/unit/test_aw_cli_imports.py`). On a VM one probe, of a fixed `ALLOWED` list of programs, reads, and changes
+  nothing but the one pam_faillock failure a wrong sudo password costs (§4.6); it runs no `claude` and never says a token
+  (`tests/unit/test_status_vms.py`, `test_the_probe_runs_no_claude_and_never_says_a_token`). It keeps only apt's answers,
+  in the state folder, and adds no host key and no alias.
 - **`aw settings` reads without changing anything, but for the one value `--value` writes or `--reset` takes out, and
   never prints or writes a secret.** Read
   [§4.17](docs/architecture/lifecycle.md#417-aw-vault-and-aw-settings-the-fleets-files) first. Every setting is a row of

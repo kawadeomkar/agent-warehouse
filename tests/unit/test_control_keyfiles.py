@@ -21,6 +21,7 @@ import base64
 import contextlib
 import ipaddress
 import json
+import shutil
 import sqlite3
 import struct
 import subprocess
@@ -441,6 +442,136 @@ async def test_a_file_that_differs_from_the_device_table_is_found_and_sent_at_st
         assert await _writer(opened, sent, said, OUT_OF_FORM, read).start() == stale
     assert sent == ([LINES] if stale else [])
     assert said == SAID
+
+
+WIDER = 'restrict,port-forwarding,permitopen="192.0.2.3:22",permitopen="192.0.2.20:22",permitopen="192.0.2.21:22",'
+
+
+@pytest.mark.parametrize(
+    ("after", "taken"),
+    [
+        pytest.param(LINES[JUMP], (), id="the-same"),
+        pytest.param(LINES[JUMP][1:], (EDITOR,), id="a-line-gone"),
+        pytest.param((), (EDITOR, SECOND), id="both-gone"),
+        pytest.param((LINES[JUMP][0].replace('permitopen="192.0.2.3:22",', ""), LINES[JUMP][1]), (EDITOR,), id="fewer"),
+        pytest.param((LINES[JUMP][0].replace("192.0.2.3:", "192.0.2.4:"), LINES[JUMP][1]), (EDITOR,), id="moved"),
+        pytest.param((f'{WIDER}command="/usr/sbin/nologin" {EDITOR}', LINES[JUMP][1]), (), id="more"),
+        pytest.param((LINES[JUMP][1], LINES[JUMP][0]), (), id="reordered"),
+    ],
+)
+def test_lost_names_each_key_whose_jump_line_a_rewrite_takes_an_address_from(
+    after: tuple[str, ...], taken: tuple[str, ...]
+) -> None:
+    """A session's permitopen is the line its login read, so the updater ends the jump's sessions of each key that lost
+    names: its line gone or forwarding to an address the new one does not, never one that keeps or gains each. A key's
+    first line of the jump's shape, out of its one form or not, is read as sshd reads it; one of no such shape, or whose
+    key has no fingerprint, names none."""
+    assert keyfiles.lost(LINES[JUMP], after) == {keyfiles.fingerprint(key) for key in taken}
+    unsorted = LINES[JUMP][0].replace("192.0.2.3:", "192.0.2.30:")
+    assert keyfiles.lost((*LINES[JUMP], unsorted.replace(EDITOR, THIRD)), LINES[JUMP]) == {keyfiles.fingerprint(THIRD)}
+    assert keyfiles.lost((*LINES[JUMP], f'{WIDER}command="/bin/sh" {THIRD}'), LINES[JUMP]) == frozenset()
+    unprinted = (f'{WIDER}command="/usr/sbin/nologin" ssh-ed25519 %%%', f'{WIDER}command="/usr/sbin/nologin" alone')
+    assert keyfiles.lost((*LINES[JUMP], *unprinted), LINES[JUMP]) == frozenset()
+    twice = f'{WIDER}command="/usr/sbin/nologin" {EDITOR}'
+    assert keyfiles.lost((LINES[JUMP][0], twice, LINES[JUMP][1]), LINES[JUMP]) == frozenset()
+
+
+ANSWER = {"ok": True, "said": "Key files written.", "written": [JUMP]}
+SHA = "SHA256:" + "A" * 43
+
+
+@pytest.mark.parametrize(
+    ("answer", "ended"),
+    [
+        pytest.param(ANSWER, keyfiles.Ended({}, 0), id="none-lost"),
+        pytest.param(
+            {
+                **ANSWER,
+                "ended": {SHA: 2, "SHA256:short": 1, SHA[:-1] + "B": 0, SHA[:-1] + "C": True},
+                "unread": 3,
+                "missed": 1,
+            },
+            keyfiles.Ended({SHA: 2}, 3, 1),
+            id="ended",
+        ),
+        pytest.param({**ANSWER, "ended": [SHA], "unread": -1, "missed": "1"}, keyfiles.Ended({}, 0), id="out-of-form"),
+        pytest.param(
+            {"ok": False, "said": "The updater failed.", "written": [JUMP], "ended": {SHA: 1}, "unread": 2},
+            keyfiles.Ended({SHA: 1}, 2),
+            id="refused",
+        ),
+    ],
+)
+@pytest.mark.anyio
+async def test_written_gives_the_sessions_the_updater_ended_by_fingerprint_and_those_unread(
+    answer: dict[str, object], ended: keyfiles.Ended
+) -> None:
+    """The updater's answer to a rewrite names the jump's sessions it ended by each key's fingerprint, how many it could
+    not read and how many ends failed, its refusal too; written keeps a count of each fingerprint in its form, and a
+    count of none out of form, and raises a refusal with what it ended."""
+    import tempfile
+
+    folder = tempfile.mkdtemp(prefix="aw-k-")
+    asked: list[bytes] = []
+
+    async def answering(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        asked.append(await reader.readline())
+        writer.write(json.dumps(answer).encode() + b"\n")
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_unix_server(answering, f"{folder}/updater.socket")
+    try:
+        said = await keyfiles.written(LINES, f"{folder}/updater.socket")
+    except keyfiles.Unwritten as unwritten:
+        assert (answer["ok"], str(unwritten)) == (False, answer["said"])
+        said = unwritten.ended
+    finally:
+        server.close()
+        shutil.rmtree(folder, ignore_errors=True)
+    assert (dict(said.sessions), said.unread, said.missed) == (dict(ended.sessions), ended.unread, ended.missed)
+    files = {path: list(lines) for path, lines in LINES.items()}
+    assert json.loads(asked[0]) == {"request": "keyfiles", "files": files}
+
+
+@pytest.mark.anyio
+async def test_each_device_whose_jump_sessions_the_updater_ended_is_given_by_name_and_never_its_key(
+    tmp_path: Path,
+) -> None:
+    """The writer gives each fingerprint the updater ended sessions of as the device that holds it, a revoked one
+    among them, after the parts left out; one no device holds as none, and the sessions unread and the ends failed as
+    one more each; where the updater refuses, what it ended all the same before the refusal is raised."""
+    told: list[keyfiles.Ending] = []
+    said: list[Left] = []
+    ended = keyfiles.Ended({"SHA256:editor1": 2, "SHA256:gone1": 1, "SHA256:nobody": 1}, 3, 1)
+
+    async def send(files: keyfiles.Files) -> keyfiles.Ended:
+        return ended
+
+    async def left(part: Left) -> None:
+        said.append(part)
+        assert told == []
+
+    async def tell(part: keyfiles.Ending) -> None:
+        told.append(part)
+
+    async def refusing(files: keyfiles.Files) -> keyfiles.Ended:
+        raise keyfiles.Unwritten("The updater failed.", keyfiles.Ended({"SHA256:editor1": 1}, 0))
+
+    async with _store(tmp_path, [PASTED]) as opened:
+        await keyfiles.Keyfiles(opened, send, OUT_OF_FORM.get, left, ended=tell)()
+        assert said == SAID
+        assert told == [
+            keyfiles.Ending("editor1", keyfiles.ENDED, 2),
+            keyfiles.Ending("gone1", keyfiles.ENDED, 1),
+            keyfiles.Ending(None, keyfiles.ENDED, 1),
+            keyfiles.Ending(None, keyfiles.UNREAD, 3),
+            keyfiles.Ending(None, keyfiles.MISSED, 1),
+        ]
+        told.clear()
+        with pytest.raises(keyfiles.Unwritten, match="The updater failed"):
+            await keyfiles.Keyfiles(opened, refusing, OUT_OF_FORM.get, left, ended=tell)()
+    assert told == [keyfiles.Ending("editor1", keyfiles.ENDED, 1)]
 
 
 LOAD = """

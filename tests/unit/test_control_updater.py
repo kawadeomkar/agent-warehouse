@@ -33,6 +33,7 @@ import contextlib
 import dataclasses
 import errno
 import fcntl
+import functools
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -44,6 +45,7 @@ import pwd
 import re
 import shlex
 import shutil
+import signal
 import socket
 import stat
 import struct
@@ -182,11 +184,16 @@ class Host:
         return folder
 
 
+def _unasked(*given: object) -> bool:
+    raise AssertionError("the jump's sessions are read only where a test stands them in")
+
+
 @pytest.fixture
 def host(tmp_path: Path) -> Iterator[Host]:
     """A controller's folders made as root makes them, writable by no other, and a systemctl that answers list-units in
     its one form with listed, each unit and its state (the last repeats), fails the calls failing names once, and is
-    killed once at each call killing names, once done."""
+    killed once at each call killing names, once done; the jump's account is none, and its proc, journal and end are
+    stand-ins, never the machine's own."""
     umask = os.umask(0o022)
     for folder in ("opt/releases", "etc", "keys", "units"):
         (tmp_path / folder).mkdir(parents=True)
@@ -256,6 +263,10 @@ def host(tmp_path: Path) -> Iterator[Host]:
         mounts=tmp_path / "mountinfo",
         handed=tmp_path / "etc" / names.HANDED_NAME,
         group=os.getegid(),
+        proc=tmp_path / "proc",
+        jump=-1,
+        journal=_unasked,
+        end=_unasked,
     )
     try:
         yield Host(tmp_path, place, calls, listed, failing, killing)
@@ -1393,6 +1404,9 @@ def test_a_write_that_fails_between_the_two_leaves_the_bridge_s_file_and_names_t
         "ok": False,
         "said": f"The updater failed: {failed}. Key files written before it: {JUMP}.",
         "written": [JUMP],
+        "ended": {},
+        "unread": 0,
+        "missed": 0,
     }
     after = _written(host)
     assert (after[Path(JUMP).name][0], after[Path(BRIDGE).name]) == ("", made[Path(BRIDGE).name])
@@ -1530,6 +1544,227 @@ def test_a_keys_request_alone_is_read_whole_past_4096_bytes(
         monkeypatch.setattr(sys, "stdin", read)
         assert updater.main([]) == 0
     assert json.loads(capsys.readouterr().out) == {"ok": True}
+
+
+JUMPER = 4242
+HOLDERS = (
+    keyfiles.Key("editor1", "editor", _public(2), ("alpha",)),
+    keyfiles.Key("editor2", "editor", _public(4), ("alpha", "beta")),
+    keyfiles.Key("editor3", "editor", _public(5), ("beta",)),
+)
+HELD = {"alpha": "192.0.2.3", "beta": "192.0.2.4"}
+ONE, TWO, THREE = (keyfiles.fingerprint(holder.public_key) for holder in HOLDERS)
+SSHD = "/usr/sbin/sshd"
+SESSION = "/usr/lib/openssh/sshd-session"
+LISTENER = 10
+BOOT, EARLIER = "b" * 32, "a" * 32
+START = 5_000_000
+AFTER, BEFORE = START + 1_000_000, START - 1_000_000
+
+
+def _holding(*held: keyfiles.Key) -> dict[str, list[str]]:
+    return {path: list(lines) for path, lines in keyfiles.files(held, HELD.get).files.items()}
+
+
+def _process(proc: Path, pid: int, uid: int, parent: int, program: str, uids: tuple[int, ...] = ()) -> None:
+    folder = proc / str(pid)
+    folder.mkdir(parents=True, exist_ok=True)
+    each = "\t".join(str(one) for one in uids or (uid,) * 4)
+    (folder / "status").write_text(f"Name:\tsshd\nPPid:\t{parent}\nUid:\t{each}\n")
+    ticks = (START + updater._slept()) * os.sysconf("SC_CLK_TCK") // 1_000_000
+    (folder / "stat").write_text(f"{pid} (sshd: a) [priv]) S {parent} {'0 ' * 17}{ticks} 0\n")
+    with contextlib.suppress(FileExistsError):
+        (folder / "exe").symlink_to(program)
+
+
+def _login(proc: Path, monitor: int, program: str = SSHD, child: int = JUMPER) -> None:
+    _process(proc, monitor, os.geteuid(), LISTENER, program)
+    if child:
+        _process(proc, monitor + 1, child, monitor, program)
+
+
+def _accepted(pid: int, key: str, account: str = names.JUMP, **given: object) -> dict[str, object]:
+    held = {"uid": 0, "at": AFTER, "boot": BOOT, "tail": ""} | given
+    message = f"Accepted publickey for {account} from 192.0.2.1 port 50022 ssh2: ED25519 {key}{held['tail']}"
+    return {
+        "_PID": str(pid),
+        "_UID": str(held["uid"]),
+        "_BOOT_ID": held["boot"],
+        updater.LOGGED: str(held["at"]),
+        "MESSAGE": message,
+    }
+
+
+def _journalctl(
+    entries: list[dict[str, object]], asked: list[list[str]], made: Callable[[int], None]
+) -> Callable[[list[str], str, str], str]:
+    """journalctl as the updater runs it: each entry of the _PID, _UID and boot (--boot) its words name, the fields
+    --output-fields names with those it always prints; made is told each call's number before it answers."""
+
+    def out(argv: list[str], cwd: str, step: str) -> str:
+        assert (argv[0], "--output=json" in argv, cwd, step) == ("journalctl", True, "/", "journalctl")
+        made(len(asked))
+        asked.append(argv)
+        words: dict[str, set[str]] = {}
+        for word in argv:
+            if word.startswith("_"):
+                words.setdefault(word.partition("=")[0], set()).add(word.partition("=")[2])
+        fields = next(word for word in argv if word.startswith("--output-fields=")).partition("=")[2].split(",")
+        shown = {"_BOOT_ID", updater.LOGGED, *fields}
+        kept = [entry for entry in entries if all(str(entry.get(field)) in values for field, values in words.items())]
+        kept = [entry for entry in kept if "--boot" not in argv or entry["_BOOT_ID"] == BOOT]
+        lines = (json.dumps({field: value for field, value in entry.items() if field in shown}) for entry in kept)
+        return "\n".join(["not json", *lines])
+
+    return out
+
+
+def test_a_rewrite_ends_the_jump_s_sessions_of_each_key_it_takes_an_address_from_by_their_own_pids(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A session's permitopen is the line its login read: once the jump's file is written, each session of the jump (a
+    process all of whose uids are the jump's, its parent root's alone, both one OpenSSH program) of a key whose line
+    lost an address is ended by its own pid, its key the newest whole root line of this boot since its parent started;
+    looked at again while such a login has no process, a bounded number of times. Never another's, nor an unread key,
+    nor a pid used again; those unread and an end that fails are counted, the end tried again at each look, and one
+    ended (101 outlives its signal a while) is not ended again."""
+    proc, root = host.root / "proc", os.geteuid()
+    monkeypatch.setattr(updater, "_slept", lambda: 3 * 1_000_000)
+    _process(proc, LISTENER, root, 1, SSHD)
+    for monitor, program in ((100, SSHD + updater.DELETED), (200, SESSION), (210, SESSION), (300, SSHD), (400, SSHD)):
+        _login(proc, monitor, program)
+    _login(proc, 500, "/usr/bin/python3")
+    _login(proc, 600, child=root + 1)
+    _process(proc, 800, JUMPER, 1, SSHD)
+    _process(proc, 801, JUMPER, 800, SSHD)
+    _login(proc, 900, child=0)
+    _process(proc, 901, JUMPER, 900, SESSION)
+    _login(proc, 1000)
+    _process(proc, 1001, JUMPER, 1000, SSHD, (JUMPER, JUMPER, JUMPER, 0))
+    for monitor in (1200, 1300, 1700):
+        _login(proc, monitor)
+    for monitor in (1400, 1500, 1600):
+        _login(proc, monitor, child=0)
+    entries = [_accepted(pid, ONE) for pid in (100, 500, 600, 700, 800, 900, 1000, 1400, 1600, 1700)]
+    entries += [_accepted(200, TWO), _accepted(210, TWO), _accepted(400, ONE, names.BRIDGE), _accepted(1500, THREE)]
+    entries += [_accepted(300, ONE, at=START), _accepted(300, THREE), {**_accepted(300, THREE), "MESSAGE": "x"}]
+    entries += [_accepted(300, ONE, uid=JUMPER, at=AFTER + 1), _accepted(300, ONE, at=AFTER + 2, tail=" [preauth]")]
+    entries += [_accepted(1200, ONE, boot=EARLIER), _accepted(1300, ONE, at=BEFORE)]
+    asked: list[list[str]] = []
+    ended: list[tuple[int, bool | None]] = []
+
+    def made(call: int) -> None:
+        if call == 0:
+            _login(proc, 700)
+        if call == 2:
+            _process(proc, 1401, JUMPER, 1400, SSHD)
+
+    def end(pid: int, still: Callable[[], bool]) -> bool:
+        if pid == 211:
+            _process(proc, 211, root, 210, SESSION)
+        if pid == 1701 or (pid == 201 and (201, None) not in ended):
+            ended.append((pid, None))
+            raise OSError(errno.EMFILE, os.strerror(errno.EMFILE))
+        ended.append((pid, still()))
+        if ended[-1][1] and pid != 101:
+            shutil.rmtree(proc / str(pid))
+        return bool(ended[-1][1])
+
+    journal = functools.partial(updater._journal, out=_journalctl(entries, asked, made))
+    host.place = dataclasses.replace(host.place, jump=JUMPER, journal=journal, end=end, settle=0, looks=6)
+    assert host.ask(request="keyfiles", files=_holding(*HOLDERS))["written"] == [JUMP, BRIDGE]
+    assert (asked, ended) == ([], [])
+    narrowed = _holding(HOLDERS[1]._replace(machines=("beta",)), HOLDERS[2])
+    assert host.ask(request="keyfiles", files=narrowed) == {
+        "ok": True,
+        "said": f"Key files written: {JUMP}, {BRIDGE}. Sessions of the jump ended: 4. Sessions of the jump whose end"
+        " failed: 1.",
+        "written": [JUMP, BRIDGE],
+        "ended": {ONE: 3, TWO: 1},
+        "unread": 3,
+        "missed": 1,
+    }
+    assert [word for word in asked[0] if word.startswith("_PID=")] == [
+        f"_PID={pid}" for pid in (100, 200, 210, 300, 400, 1200, 1300, 1400, 1500, 1600, 1700)
+    ]
+    assert (len(asked), ended.count((1701, None))) == (6, 6)
+    assert sorted(set(ended), key=str) == sorted(
+        {(101, True), (201, None), (201, True), (211, False), (701, True), (1401, True), (1701, None)}, key=str
+    )
+
+    def unread(argv: list[str], cwd: str, step: str) -> str:
+        raise updater.Refused("journalctl ended with exit 1: it said nothing.")
+
+    ended.clear()
+    host.place = dataclasses.replace(host.place, journal=functools.partial(updater._journal, out=unread))
+    said = host.ask(request="keyfiles", files=_holding(HOLDERS[2]))
+    assert (said["ended"], said["unread"], said["missed"], ended) == ({}, 6, 0, [])
+
+
+def test_a_jump_s_file_renamed_before_a_later_step_fails_is_named_written_and_its_sessions_ended(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 579's L1: a step after the jump's file's rename failing (its folder's fsync), the file holds the new
+    lines all the same, so the not-ok answer names it written and ends the sessions of the keys it took from."""
+    proc = host.root / "proc"
+    _process(proc, LISTENER, os.geteuid(), 1, SSHD)
+    _login(proc, 100)
+    journal = functools.partial(updater._journal, out=_journalctl([_accepted(100, ONE)], [], lambda call: None))
+    host.place = dataclasses.replace(host.place, jump=JUMPER, journal=journal, end=lambda pid, still: still(), settle=0)
+    host.ask(request="keyfiles", files=_holding(*HOLDERS))
+    rewritten = updater._rewritten
+
+    def failing(place: updater.Place, folder: int, path: str, body: bytes) -> bool:
+        rewritten(place, folder, path, body)
+        raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+    monkeypatch.setattr(updater, "_rewritten", failing)
+    said = host.ask(request="keyfiles", files=_holding(HOLDERS[2]))
+    assert (said["ok"], said["written"], said["ended"], said["unread"]) == (False, [JUMP], {ONE: 1}, 0)
+
+
+@pytest.mark.skipif(not hasattr(os, "pidfd_open"), reason="pidfds are Linux's")
+def test_a_session_is_signalled_through_its_pidfd_only_while_it_is_still_the_process_meant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The process is held by a pidfd before it is checked again, and signalled through that pidfd alone, so that a
+    pid used again in between is never signalled."""
+    calls: list[tuple[object, ...]] = []
+    opening, sending = os.pidfd_open, signal.pidfd_send_signal
+
+    def opened(pid: int, *flags: int) -> int:
+        calls.append(("open", pid))
+        calls.append(("held", opening(pid, *flags)))
+        return int(calls[-1][1])
+
+    def sent(handle: int, number: int, *rest: object) -> None:
+        calls.append(("sent", handle, number))
+        sending(handle, number, *rest)
+
+    def still(answer: bool) -> Callable[[], bool]:
+        return lambda: calls.append(("still", answer)) or answer
+
+    monkeypatch.setattr(os, "pidfd_open", opened)
+    monkeypatch.setattr(signal, "pidfd_send_signal", sent)
+    sleeping = subprocess.Popen(["sleep", "30"])
+    try:
+        assert updater._end(sleeping.pid, still(False)) is False
+        assert sleeping.poll() is None
+        assert updater._end(sleeping.pid, still(True)) is True
+        assert sleeping.wait(timeout=10) == -signal.SIGTERM
+    finally:
+        sleeping.kill()
+        sleeping.wait()
+    first, second = calls[1][1], calls[4][1]
+    assert calls == [
+        ("open", sleeping.pid),
+        ("held", first),
+        ("still", False),
+        ("open", sleeping.pid),
+        ("held", second),
+        ("still", True),
+        ("sent", second, signal.SIGTERM),
+    ]
 
 
 @pytest.fixture

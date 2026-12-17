@@ -112,6 +112,7 @@ from test_status_work import _commit, _git
 from claude_vm import proxmox
 from claude_vm.cli import status_inputs
 from claude_vm.fleet import paths
+from claude_vm.guest import remote
 from claude_vm.ssh import runner
 from claude_vm.status import reach
 
@@ -172,13 +173,15 @@ SSH_FOLDER = ".ssh-stand-in"
 # and no further, as sudo's tgetpass reads one: a right one runs the command, with the rest of standard input
 # untouched; a wrong one is followed by "Sorry, try again." and the next line, up to sudo's three attempts
 # (passwd_tries), and the third ends with sudo's words, as experiment M-2 saw sudo 1.9.9 to 1.9.15 do. A standard
-# input that ends first is "no password was provided" (read from sudo's source, not run). Where it asks none, -S reads
-# nothing, as sudo does. The command runs as sudo's env_reset and secure_path leave it: HOME the target's (root/, or the
-# account's home for -u <account>), PATH the machine's (its bin/, the test's failing stand-ins, the system's folders)
-# whatever the caller's was, USER and LOGNAME the target, SUDO_USER the account, and STAND_IN, the stand-ins' own, and
-# GIT_CONFIG_NOSYSTEM, the machine's, kept; -E keeps the caller's variables but PATH, and --preserve-env=<names> those
-# named. -l lists, -v validates, -k and -K with no command end at once, and the long options are sudo's; -i and -s, a
-# shell, are refused.
+# input that ends first is "no password was provided" (read from sudo's source, not run). Each failed attempt is a
+# line of the machine's failed.log, as pam_faillock counts them (experiment X77): a wrong line, kept before "Sorry, try
+# again." is said, and an attempt whose input ended, which PAM counts too. Where it asks none, -S reads
+# nothing, as sudo does. The command runs as sudo's env_reset and secure_path leave it: HOME the target's (root/, or
+# the account's home for -u <account>), PATH the machine's (its bin/, the test's failing stand-ins, the system's
+# folders) whatever the caller's was, USER and LOGNAME the target, SUDO_USER the account, and STAND_IN, the stand-ins'
+# own, and GIT_CONFIG_NOSYSTEM, the machine's, kept; -E keeps the caller's variables but PATH, and
+# --preserve-env=<names> those named. -l lists, -v validates, -k and -K with no command end at once, and the long
+# options are sudo's; -i and -s, a shell, are refused.
 # The stand-in timeout, coreutils' `timeout DURATION COMMAND...` as the runner's far end uses it (runner.bounded), on
 # every system, macOS's having none: the command run in a group of timeout's own, the signals timeout passes on passed
 # on to it and the group; at DURATION seconds SIGTERM sent to both and 124 the status; else the command's status, or
@@ -233,12 +236,14 @@ except subprocess.TimeoutExpired:
     child.wait()
     sys.exit(124)
 if status < 0:
-    signal.signal(-status, signal.SIG_DFL)
+    if -status not in (signal.SIGKILL, signal.SIGSTOP):
+        signal.signal(-status, signal.SIG_DFL)
     os.kill(os.getpid(), -status)
 sys.exit(status)
 """
 
 # aw status's probe on a machine: the script on its standard input given to the bootstrap the line carried, argv[2],
+# read only once the bootstrap reads it, so that what it says before (reach.held_bootstrap's line) comes first,
 # what it is asked pointed at the machine's directory, argv[1], as test_status_vms.py's _vms points its probe's (its
 # adoption marker under slash/, the folder that stands for its / where the marker's helper reads it, owned by this
 # account in place of root, as the helper's STAND_IN owner is), and
@@ -248,22 +253,29 @@ STATUS_PROBE = r"""
 import io, json, os, sys
 
 machine, bootstrap = sys.argv[1:]
-program, asking = sys.stdin.read().rsplit("_last.main(json.loads(", 1)
-asked = json.loads(json.loads(asking.strip().removesuffix("))")))
-system = os.path.join(machine, "system")
-if "system" in asked:
-    asked["system"]["root"] = system
-if "tailscale" in asked:
-    each = asked["tailscale"]
-    each["foreign"] = [os.path.join(system, path.lstrip("/")) for path in each["foreign"]]
-    for key in ("marker", "joined"):
-        each[key] = os.path.join(machine, "home", "markers", os.path.basename(each[key]))
-if "adopted" in asked:
-    asked["adopted"] = os.path.join(machine, "slash", asked["adopted"].lstrip("/"))
-apt = "_last.apt_key = lambda: 'none'\n_last.upgrades = lambda timeout: {'upgrades': 0, 'security': 0}\n"
-sshd = f"_last.SSHD = {json.dumps(os.path.join(machine, 'bin', 'sshd'))}\n"
-owner = f"_last.MARKER_OWNER = {os.getuid()}\n"
-sys.stdin = io.StringIO(f"{program}{apt}{sshd}{owner}_last.main(json.loads({json.dumps(json.dumps(asked))}))\n")
+
+
+class Asked(io.StringIO):
+    def read(self, size=-1):
+        program, asking = sys.__stdin__.read().rsplit("_last.main(json.loads(", 1)
+        asked = json.loads(json.loads(asking.strip().removesuffix("))")))
+        system = os.path.join(machine, "system")
+        if "system" in asked:
+            asked["system"]["root"] = system
+        if "tailscale" in asked:
+            each = asked["tailscale"]
+            each["foreign"] = [os.path.join(system, path.lstrip("/")) for path in each["foreign"]]
+            for key in ("marker", "joined"):
+                each[key] = os.path.join(machine, "home", "markers", os.path.basename(each[key]))
+        if "adopted" in asked:
+            asked["adopted"] = os.path.join(machine, "slash", asked["adopted"].lstrip("/"))
+        apt = "_last.apt_key = lambda: 'none'\n_last.upgrades = lambda timeout: {'upgrades': 0, 'security': 0}\n"
+        sshd = f"_last.SSHD = {json.dumps(os.path.join(machine, 'bin', 'sshd'))}\n"
+        owner = f"_last.MARKER_OWNER = {os.getuid()}\n"
+        return f"{program}{apt}{sshd}{owner}_last.main(json.loads({json.dumps(json.dumps(asked))}))\n"
+
+
+sys.stdin = Asked()
 exec(bootstrap, {"__name__": "__main__"})
 """
 
@@ -312,6 +324,11 @@ def log(entry):
 def said(text):
     sys.stderr.write(text + "\n")
     sys.stderr.flush()
+
+
+def failed(why):
+    with open(os.path.join(machine, "failed.log"), "a") as out:
+        out.write(why + "\n")
 
 
 def ended(entry, outcome, *words):
@@ -402,12 +419,14 @@ if asks is not None:
             sys.stderr.flush()
         given = line()
         if given is None:
-            failed = attempt - 1
-            counted = [f"sudo: {failed} incorrect password attempt{'s' if failed != 1 else ''}"] if failed else []
+            failed("ended")
+            wrong = attempt - 1
+            counted = [f"sudo: {wrong} incorrect password attempt{'s' if wrong != 1 else ''}"] if wrong else []
             ended(entry, "refused: no password", "sudo: no password was provided", *counted)
         entry["read"] = attempt
         if hashlib.sha256(given).hexdigest() == asks:
             break
+        failed("wrong")
     else:
         ended(entry, "refused: a wrong password", f"sudo: {TRIES} incorrect password attempts")
 home = os.path.join(machine, "home" if user == account else "root")
@@ -586,16 +605,19 @@ def take(path, name, kind, body):
 
 def probed(line):
     """line, or where it is aw status's probe, word for word, the machine's own running of it: its sudo, as the
-    account, whose home the probe reads as the user's, and the stand-in of the probe's Python."""
+    account, whose home the probe reads as the user's (its shell before it where a password is sent), and the
+    stand-in of the probe's Python, given the bootstrap the line carried."""
     try:
         words = shlex.split(line)
     except ValueError:
         return line
     rest = words[: -len(PROBE)]
-    if words[-len(PROBE):] != PROBE or rest not in SUDOS:
+    if words[-len(PROBE):] not in PROBES or rest not in SUDOS:
         return line
-    sudo = [os.path.join(machine["directory"], "bin", "sudo"), *rest[1:], "-u", machine["account"]] if rest else []
-    python = [sys.executable, "-I", "-B", os.path.join(HERE, "status-probe.py"), machine["directory"], PROBE[-1]]
+    at = rest.index(BECOME) if rest else 0
+    own = os.path.join(machine["directory"], "bin", "sudo")
+    sudo = [*rest[:at], own, *rest[at + 1:], "-u", machine["account"]] if rest else []
+    python = [sys.executable, "-I", "-B", os.path.join(HERE, "status-probe.py"), machine["directory"], words[-1]]
     return shlex.join([*sudo, *python])
 
 
@@ -1123,6 +1145,12 @@ class Machine:
         """Every call of its sudo, in order: its -n and -S, the lines it read, and its outcome."""
         return harness._json_lines(self.directory / "sudo.log")
 
+    def failures(self) -> list[str]:
+        """Each failed attempt its sudo took, as pam_faillock counts them: "wrong" for a wrong line, "ended" for an
+        attempt whose input ended."""
+        held = self.directory / "failed.log"
+        return held.read_text().splitlines() if held.exists() else []
+
 
 def unbounded(word: str) -> str:
     """A command line the runner handed ssh, as the command was given: the far end's bound (runner.bounded, `timeout`
@@ -1363,7 +1391,16 @@ def ssh_stand_in(root: Path, machines: Iterable[Machine]) -> Path:
     own = {
         "REAL": shutil.which("ssh", path=os.defpath),
         "PROBE": [status_inputs.PYTHON, "-I", "-B", "-c", reach.BOOTSTRAP],
-        "SUDOS": [[], [status_inputs.BECOME_EXE, "-n", "-H"], [status_inputs.BECOME_EXE, "-S", "-p", "", "-H"]],
+        "PROBES": [
+            [status_inputs.PYTHON, "-I", "-B", "-c", each] for each in (reach.BOOTSTRAP, reach.held_bootstrap())
+        ],
+        "BECOME": status_inputs.BECOME_EXE,
+        "SUDOS": [
+            [],
+            [status_inputs.BECOME_EXE, "-n", "-H"],
+            [remote.SH, "-c", remote.NAMED, "sh", remote.ENV, remote.LOCALE, status_inputs.BECOME_EXE, "-S"]
+            + ["-p", "", "-H"],
+        ],
     }
     (folder / "ssh.py").write_text("".join(f"{name} = {value!r}\n" for name, value in own.items()) + SSH)
     (folder / "status-probe.py").write_text(STATUS_PROBE)

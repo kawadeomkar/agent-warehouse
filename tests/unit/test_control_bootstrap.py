@@ -15,7 +15,10 @@ by the route's words (routes.way), and a release of a repository the control VM 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
+import hashlib
+import inspect
 import json
 import re
 import shlex
@@ -29,16 +32,19 @@ from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives import serialization
-from harness import REPO, _pve, _pve_requests, fake_fleet
+from fleet_fixture import with_port
+from harness import ENGINE_POOL, REPO, _pve, _pve_requests, engine_grant, engine_token, fake_fleet
 from pki import proxmox_pki
 
 from claude_vm.control import bootstrap as control
 from claude_vm.control import names
 from claude_vm.control.client import control as later
-from claude_vm.engine import routes
-from claude_vm.fleet import hosts, overrides, paths, record, sealed, vaultkey
+from claude_vm.engine import fleet, routes, template
+from claude_vm.fleet import hosts, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.pve import access, client, outside, pin, privileges
 from claude_vm.pve.answers import Malformed, ProxmoxError
+from claude_vm.pve.client import Token
+from claude_vm.pve.storage import Files
 from claude_vm.runs import ask
 from claude_vm.runs import job as jobs
 from claude_vm.schema import check
@@ -722,13 +728,24 @@ def _calls(folder: Path, step: str) -> list[dict]:
 
 
 def _control(
-    host, pki, tmp_path: Path, monkeypatch, answers: dict, guard, release=True, steps=None, fields=FIELDS, **values
+    host,
+    pki,
+    tmp_path: Path,
+    monkeypatch,
+    answers: dict,
+    guard,
+    release=True,
+    steps=None,
+    fields=FIELDS,
+    stage: bool = False,
+    **values,
 ) -> tuple[int, list[str]]:
     """control's handler run in this process with the real run, at a terminal stood in, against the fake, in a home of
     its own at tmp_path (a run's locks are its process's for as long as it lives): the current host's place given, its
     vault's token HOST_UUID, each question answered by the first of answers, then HANDING, whose label ends it, else
-    its default; this program a release (or not), its host's fields those given, and the control VM a stand-in ssh that
-    answers INSTALLED, then each hand-over step's answers of steps (STORED and JOINED unless given)."""
+    its default; this program a release (or not), its host's fields those given, the control VM a stand-in ssh that
+    answers INSTALLED, then each hand-over step's answers of steps (STORED and JOINED unless given), and, unless stage,
+    the template stage's judgement stood in as the base template SETTINGS name found usable."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     root = _released(tmp_path / "release") if release else tmp_path
     monkeypatch.setattr(control, "PROGRAM_ROOT", root)
@@ -738,6 +755,14 @@ def _control(
     monkeypatch.setattr(control, "_place", lambda _environ: place)
     monkeypatch.setattr(control, "fleet_token", lambda _place, _environ: Secret(HOST_UUID))
     monkeypatch.setattr(ask, "terminal", lambda: 0)
+    if not stage:
+
+        async def usable(_ctx, _host, _settings, *, terminal):
+            return types.SimpleNamespace(template_id=SETTINGS["proxmox_template_vmid"]), None
+
+        opened = types.SimpleNamespace(name="pve", values={})
+        monkeypatch.setattr(control, "engine_host", lambda _place, _environ: contextlib.nullcontext(opened))
+        monkeypatch.setattr(template, "foreseen", usable)
     asked: list[str] = []
     labels = {**answers, **{label: answer for label, answer in HANDING.items() if label not in answers}}
 
@@ -1098,14 +1123,215 @@ def test_a_fleet_token_named_as_the_audit_token_is_refused_before_anything_is_as
         assert _pve_requests(host[1])[before:] == []
 
 
-def test_the_template_is_checked_before_the_yes(host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys) -> None:
-    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
-    monkeypatch.setitem(SETTINGS, "proxmox_template_vmid", 9010)
-    status, asked = _control(
-        host, pki, tmp_path, monkeypatch, login, engine_guard, address="192.0.2.61/24", gateway="192.0.2.1"
+FREE = 9400
+IMAGE_URL = "https://images.example/noble-server-cloudimg-amd64.img"
+IMAGE_BYTES = b"the stock cloud image, as its vendor serves it\n" * 64
+
+
+def _engine_settings(**changes: object) -> dict[str, object]:
+    """Every row's value for a run against pve, as overrides resolves them in this test's home, with changes over them
+    and the defaults worked out from them again (test_aw_engine_template.py's _settings)."""
+    resolved = overrides.resolve(paths.home(REPO), "pve")
+    settings = {**{name: found.value for name, found in resolved.items()}, **changes}
+    for row in registry.rows():
+        given = inspect.signature(row.default).parameters if callable(row.default) else {}
+        if row.name not in changes and given and set(given) & set(changes) and set(given) <= set(settings):
+            settings[row.name] = row.default(**{name: settings[name] for name in given})
+    return settings
+
+
+@pytest.fixture
+def unbuilt(tmp_path: Path, pki, home):
+    """A fake of its own with no guest at FREE, the engine's token granted the seed route's privileges (card E17),
+    the image served, a VM booted from its seed sealed on its second read: the fake as host gives it, and the host
+    the template stage runs against, its client a Files, its settings the seed route's with FREE as the template's."""
+    with_port(9, "pve")
+    for base in fake_fleet(tmp_path / "fake", engine=True, certificate=(pki["cert"], pki["key"])):
+        _pve(base, "PUT", "fake/administrator", userid=ADMIN, password=PASSWORD)
+        _pve(base, "PUT", "fake/agent-ready-after", polls=0)
+        _pve(base, "PUT", "fake/seal", after=1)
+        engine_grant(base, "/vms", "VM.Audit")
+        engine_grant(base, f"/storage/{STORAGE}", ",".join(sorted(privileges.needed("storage"))))
+        engine_grant(base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
+        seed = {"storage": "/storage/local", "node": f"/nodes/{NODE}", "pool": f"/pool/{ENGINE_POOL}"}
+        for kind, held in privileges.SEED_ROUTE:
+            engine_grant(base, seed[kind], ",".join(held))
+        (tmp_path / "image.img").write_bytes(IMAGE_BYTES)
+        _pve(base, "PUT", "fake/served", url=IMAGE_URL, path=str(tmp_path / "image.img"))
+        token_id, secret = engine_token(tmp_path / "fake")
+        settings = _engine_settings(
+            proxmox_template_vmid=FREE,
+            proxmox_template_image_url=IMAGE_URL,
+            proxmox_template_image_checksum=f"sha256:{hashlib.sha256(IMAGE_BYTES).hexdigest()}",
+            proxmox_template_image_signature="",
+            proxmox_template_route="api",
+            proxmox_template_file_storage="local",
+        )
+        with Files(base, pin.kept(pki["ca"]), Token(token_id, Secret(secret))) as files:
+            engine = types.SimpleNamespace(
+                name="pve",
+                client=files,
+                pool=ENGINE_POOL,
+                nic="net0",
+                user="dev",
+                host_flag="",
+                layout=hosts.Layout(paths.home(REPO)),
+                environ={},
+                values={name: overrides.Value(name, value, overrides.CLIENT) for name, value in settings.items()},
+            )
+            yield (base, tmp_path / "fake"), engine
+
+
+def _unbuilt_run(
+    unbuilt, pki, tmp_path: Path, monkeypatch, guard, address: str, answer: str = "yes", unopened: str = "", **changes
+) -> tuple[int, list[str]]:
+    """control run against unbuilt's fake, the template stage's host its engine, with changes over its settings; with
+    unopened, the host refused as it is opened, in those words."""
+    fake, engine = unbuilt
+    values = {name: value.value for name, value in engine.values.items()} | {"proxmox_template_vmid": FREE, **changes}
+    monkeypatch.setitem(SETTINGS, "proxmox_template_vmid", values["proxmox_template_vmid"])
+    opened = types.SimpleNamespace(
+        **{
+            **vars(engine),
+            "values": {name: overrides.Value(name, value, overrides.CLIENT) for name, value in values.items()},
+        }
     )
-    assert status == 1 and "VMID 9010 on pve is no template" in capsys.readouterr().err and len(asked) == 2
+
+    def engine_host(_place, _environ):
+        if unopened:
+            raise fleet.Refused(unopened)
+        return contextlib.nullcontext(opened)
+
+    monkeypatch.setattr(control, "engine_host", engine_host)
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": answer}
+    return _control(fake, pki, tmp_path, monkeypatch, login, guard, stage=True, address=address, gateway="192.0.2.1")
+
+
+def _guests(base: str) -> set[int]:
+    return {entry["vmid"] for entry in _pve(base, "GET", "cluster/resources", type="vm")["data"]}
+
+
+def _cloned_from(directory: Path) -> list[int]:
+    return [
+        int(each["path"].split("/qemu/")[1].split("/")[0])
+        for each in _pve_requests(directory)
+        if each.get("method") == "POST" and each.get("path", "").endswith("/clone")
+    ]
+
+
+def test_with_no_guest_at_the_template_s_vmid_the_template_stage_builds_it_and_the_clone_goes_on(
+    unbuilt, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L18d: the build and its route said in the yes's question, made after the yes by the template stage's own
+    road (the seed route here, as deploy --only template runs it), the control VM's VMID asked only then, though the
+    template's is the one Proxmox gives as free before it (review 577's L1), and cloned from it."""
+    (base, directory), _ = unbuilt
+    free = int(_pve(base, "GET", "cluster/nextid")["data"])
+    for name, seconds in (("POLL", 0.05), ("ASK", 0.05)):
+        monkeypatch.setattr(template, name, seconds)
+    status, asked = _unbuilt_run(
+        unbuilt, pki, tmp_path, monkeypatch, engine_guard, "192.0.2.71/24", proxmox_template_vmid=free
+    )
+    out = capsys.readouterr()
+    assert status == 0, out.err
+    question = asked[-1].splitlines()
+    how = control.BUILT_BY_API.format(storage="local")
+    assert question[0].endswith(f"The template stage builds it first on pve, as a deploy's builds it: {how}.")
+    assert question[0].startswith(
+        f'The base template "ubuntu-24.04-cloudinit" is not on the host: no guest has its ID, {free}.'
+    )
+    assert "at the VMID Proxmox gives as free once the template is built" in question[1]
+    vmid = control.recorded(tmp_path / "state" / "controller")["vmid"]
+    assert _config(base, free)["template"] == 1 and _cloned_from(directory).count(free) == 1 and vmid != free
+
+
+def test_on_the_seed_route_a_build_stopped_short_is_finished_by_running_again(
+    unbuilt, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """A build whose VM never seals is stopped at its deadline, its build VM removed as the stage removes it, and
+    nothing is cloned or filed; the run again builds the template and goes on (the SSH route's cut VM: card L18g)."""
+    (base, directory), _ = unbuilt
+    _pve(base, "PUT", "fake/seal", after=-1)
+    for name, seconds in (("DEADLINE", 0.4), ("POLL", 0.05), ("ASK", 0.05)):
+        monkeypatch.setattr(template, name, seconds)
+    status, _ = _unbuilt_run(unbuilt, pki, tmp_path / "first", monkeypatch, engine_guard, "192.0.2.72/24")
+    err = capsys.readouterr().err
+    assert (status, FREE in _guests(base), _cloned_from(directory).count(FREE)) == (
+        control.EXITS["failed"],
+        False,
+        0,
+    ), err
+    assert control.recorded(tmp_path / "first" / "state" / "controller") is None
+    _pve(base, "PUT", "fake/seal", after=1)
+    shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
+    status, _ = _unbuilt_run(unbuilt, pki, tmp_path / "again", monkeypatch, engine_guard, "192.0.2.72/24")
+    assert status == 0, capsys.readouterr().err
+    assert _config(base, FREE)["template"] == 1 and _cloned_from(directory).count(FREE) == 1
+
+
+@pytest.mark.parametrize(
+    ("vmid", "sentence"),
+    [
+        (9010, 'ID 9010 holds a VM, not the finished template "ubuntu-24.04-cloudinit": remove it (qm destroy 9010)'),
+        (8000, "ID 8000 holds a guest, which is no member of the pool aw-fleet, so it is not this fleet's"),
+        (9003, 'ID 9003 holds a container, not the base template "ubuntu-24.04-cloudinit": it is left as it is'),
+    ],
+)
+def test_a_guest_at_the_template_s_vmid_that_is_no_template_is_refused_with_the_stage_s_sentence_before_the_yes(
+    unbuilt, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, vmid: int, sentence: str
+) -> None:
+    """Review 577's H1 and M2: a VM in the fleet's pool, as a cut build on the SSH route leaves one, another node's
+    guest and a container are each judged by the template stage, said as deploy says them, nothing filed or built."""
+    (base, directory), _ = unbuilt
+    if vmid == 9010:
+        _pve(base, "PUT", "fake/pool-member", vmid=vmid, pool=ENGINE_POOL)
+    clones = len(_cloned_from(directory))
+    status, asked = _unbuilt_run(
+        unbuilt, pki, tmp_path, monkeypatch, engine_guard, "192.0.2.73/24", proxmox_template_vmid=vmid
+    )
+    err = capsys.readouterr().err.strip()
+    assert (status, len(asked), err.startswith(f"error: {sentence}")) == (control.EXITS["refused"], 2, True), err
+    assert "500" not in err and "what was made stays" not in err
+    assert not (tmp_path / "state" / "controller" / control.RECORD).exists() and len(_cloned_from(directory)) == clones
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_only_a_template_the_stage_finds_usable_is_cloned_and_a_custom_one_is_never_built(
+    unbuilt, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, custom: bool
+) -> None:
+    """Review 577's M1 and M3: the fake's template at 9000, outside the fleet's pool, is refused, not cloned; named by
+    proxmox_template_custom, with nothing at the VMID, no build is said and it is cloned as deploy clones it."""
+    (base, directory), _ = unbuilt
+    changes = {"proxmox_template_custom": "ubuntu-24.04-cloudinit"} if custom else {"proxmox_template_vmid": 9000}
+    before = _cloned_from(directory).count(9000)
+    status, asked = _unbuilt_run(unbuilt, pki, tmp_path, monkeypatch, engine_guard, "192.0.2.74/24", **changes)
+    err = capsys.readouterr().err.strip()
+    if custom:
+        assert status == 0 and asked[-1].startswith("control makes the control VM "), err
+        assert "a full clone of the base template 9000" in asked[-1] and FREE not in _guests(base)
+    else:
+        assert status == control.EXITS["refused"] and "so it is not this fleet's" in err and len(asked) == 2
+    assert _cloned_from(directory).count(9000) == before + custom
+
+
+@pytest.mark.parametrize("road", ["no", "ungranted", "unopened"])
+def test_a_no_a_stage_s_refusal_and_a_host_not_opened_leave_the_template_unbuilt(
+    unbuilt, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, road: str
+) -> None:
+    """Review 577's M4: a no to a pending build, the stage's foreseen refusing (no seed route's grant on the storage
+    named), and the fleet's host refused as it is opened: each said, exit refused, nothing filed and nothing built."""
+    (base, _), _ = unbuilt
+    changes = {"proxmox_template_file_storage": "local-lvm"} if road == "ungranted" else {}
+    unopened = "error: the fleet has no record of its own (fleet.json) yet: aw init writes it"
+    answer, refused = "no" if road == "no" else "yes", unopened if road == "unopened" else ""
+    status, asked = _unbuilt_run(
+        unbuilt, pki, tmp_path, monkeypatch, engine_guard, "192.0.2.75/24", answer, refused, **changes
+    )
+    err = capsys.readouterr().err.strip()
+    assert status == control.EXITS["refused"] and FREE not in _guests(base), err
     assert not (tmp_path / "state" / "controller" / control.RECORD).exists()
+    said = {"no": control.LEFT, "unopened": unopened}
+    assert err == said[road] if road in said else (err.startswith("error: ") and len(asked) == 2)
 
 
 def test_control_refuses_before_anything_is_asked_where_this_program_is_no_installed_release(
