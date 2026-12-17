@@ -593,7 +593,12 @@ def test_a_failed_deploy_job_s_record_keeps_its_failed_task_s_message_once_its_r
     Links(monkeypatch)
     said = configure.TASK_FAILED.format(name="alpha", task="Upgrade the packages", message="E: Could not get lock")
 
+    class Named(Run):
+        def read(self) -> dict[str, object]:
+            return {"started": 0.0, "machines": ["id-alpha"], "names": {"id-alpha": "alpha"}}
+
     async def failing(run: Run, host: object, chosen: object, plan: object, **more: object) -> object:
+        run.emit("stage", "id-alpha", "configure")
         run.emit("end", "id-alpha", said, outcome="failed")
         return (_ended("alpha", "failed"),)
 
@@ -601,13 +606,14 @@ def test_a_failed_deploy_job_s_record_keeps_its_failed_task_s_message_once_its_r
         return False
 
     monkeypatch.setattr(configure, "configure", failing)
-    kind = verbs.Deploy(_opening(_host(), Run("/failed-job")))
+    kind = verbs.Deploy(_opening(_host(), Named("/failed-job")))
     with _short() as folder:
         asyncio.run(_job(folder, {"names": ["alpha"], verbs.HOSTED: HOST}, kind, False, unstopped))
         shutil.rmtree(folder / "run")
         record = json.loads((folder / "jobs" / JOB / runs.RECORD).read_text())
     assert record["outcome"] == "failed"
-    assert record["machine_outcomes"] == {"id-alpha": {"outcome": "failed", "why": said}}
+    assert record["machine_outcomes"] == {"id-alpha": {"outcome": "failed", "stage": "configure", "why": said}}
+    assert (record["machines"], record["making"], record["names"]) == (["id-alpha"], {}, {"id-alpha": "alpha"})
 
 
 def test_with_no_reach_a_deploy_job_runs_on_no_host() -> None:

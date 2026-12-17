@@ -879,3 +879,33 @@ async def test_the_twenty_first_open_deploy_is_refused_full_binding_nothing_and_
     assert isinstance(error, dict) and (_code(refused), error["message"]) == (api.FULL, api.ERRORS[api.FULL].message)
     assert bound == [(0,)] and service.unit.started == [*twenty, status, admitted]
     assert acts[jobs.DEPLOYS_MOST :] == [(None, api.FULL), (twenty[0], "failed"), (admitted, "admitted")]
+
+
+class Slow(StandIn):
+    """A unit that answers its start only after a while, its job's row admitted meanwhile."""
+
+    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+        await asyncio.sleep(0.2)
+        await super().start(job, folder, method, arguments)
+
+
+@pytest.mark.anyio
+async def test_of_twenty_five_deploys_asked_at_once_while_their_units_start_twenty_start_and_five_are_full(
+    tmp_path: Path,
+) -> None:
+    async with _service(tmp_path, Slow()) as service:
+        asked = [service.ask("deploy", request_id=f"d{n}", names=[f"vm{n}"]) for n in range(jobs.DEPLOYS_MOST + 5)]
+        codes = [_code(reply) for reply in await asyncio.gather(*asked)]
+        started = list(service.unit.started)
+    assert (codes.count(None), codes.count(api.FULL)) == (jobs.DEPLOYS_MOST, 5)
+    assert len(started) == jobs.DEPLOYS_MOST
+
+
+@pytest.mark.anyio
+async def test_a_cancelling_deploy_still_counts_against_the_twenty(tmp_path: Path) -> None:
+    async with _service(tmp_path) as service:
+        twenty = [await service.started(request_id=f"d{n}", names=[f"vm{n}"]) for n in range(jobs.DEPLOYS_MOST)]
+        cancelled = await service.ask(jobs.CANCEL, id=twenty[0])
+        refused = await service.ask("deploy", request_id="d21", names=["vm21"])
+    assert cancelled["result"] == {"id": twenty[0], "state": "cancelling", "sent": True}
+    assert _code(refused) == api.FULL

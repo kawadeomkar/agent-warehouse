@@ -758,8 +758,10 @@ group and member as `names.py` gives them; each folder's, the tree's and each fi
 writable by another; each unit file equal to `install.units`; each started unit and OpenSSH's agent active and each
 socket at its owner and mode; `names.INPUTS` root's and holding the inputs the role gave its plan; the firewall's table
 loaded with the owner's interface and `nftables.service` not enabled; systemd holding no older text of a unit and each
-release service started after its unit's write; `arp_ignore` on the bridge; X10's F lists in what `sshd -T -C` applies
-to the bridge's and the jump's accounts. Then live: the updater, asked as the service's account, writes the bridge's key
+release service started after its unit's write; `arp_ignore` on the bridge; the jobs' slice bounded at
+`units.SLICE_MEMORY_MIB` and a job's unit at `OOMPolicy=kill`, as systemd reads them; X10's F lists in what `sshd -T -C`
+applies to the bridge's and the jump's accounts. Then live: the updater, asked as the service's account, writes the
+bridge's key
 line into the file `sshd` reads, its check read from the tree; `ssh` as the bridge's account is admitted by the real
 `sshd` and its forced program ends 0 with a JSON-RPC 2.0 line, the service's refusal of a device no store holds (the
 attach itself is the live tries'); root is refused by the updater; emptied, the file refuses the same key; polkit lets

@@ -57,7 +57,7 @@ from claude_vm.control.service.api import BUSY, Refused
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as runs
 from claude_vm.runs.attached import STOP_GRACE
-from claude_vm.secret import MARK
+from claude_vm.secret import MARK, Secret
 from claude_vm.text import one_line
 
 JOB = "0123456789abcdef"
@@ -421,13 +421,50 @@ RESULTS = [
 # wrote none failed, the unit's word in its why (review 481)
 @pytest.mark.parametrize("written", [None, "succeeded", "failed", "cancelled", "declined"])
 def test_the_result_the_unit_leaves_decides_no_outcome(written: str | None) -> None:
-    for result, code, status in RESULTS:
+    for result, code, status in [each for each in RESULTS if each[0] != units.OOM]:
         decided = starter.ended({} if written is None else {"outcome": written}, result, code, status)
         if written is not None:
             assert decided is None
         else:
             assert decided is not None and decided[0] == "failed"
             assert f"its unit left {result} ({code}, {status})" in decided[1]
+
+
+@pytest.mark.parametrize("written", [None, "cancelled", "succeeded"])
+def test_a_job_whose_unit_left_oom_kill_is_said_stopped_at_the_jobs_memory_bound_never_cancelled(
+    written: str | None,
+) -> None:
+    record = {} if written is None else {"outcome": written, "why": "Stopped by SIGTERM."}
+    decided = starter.ended(record, units.OOM, "killed", "KILL")
+    if written == "succeeded":
+        assert decided is None
+    else:
+        assert decided is not None and decided[0] == "failed" and "cancel" not in decided[1].lower()
+        assert f"memory bound, {units.SLICE_MEMORY_MIB} MiB of {names.JOBS_SLICE}" in decided[1]
+
+
+def test_a_machine_s_last_end_is_kept_with_its_stage_plain_struck_and_cut(tmp_path: Path) -> None:
+    where = _opened(tmp_path)
+    events = main.Events.opened(where)
+    held = "held-secret-of-the-job"
+    events.secrets.append(Secret(held))
+    events.add("stage", "id-a", "configure")
+    events.add("end", "id-a", "the first end", outcome="succeeded")
+    events.add("end", "id-a", f"E: \x1b[31m{held}\x1b[0m\nno lock " + "x" * 3000, outcome="failed")
+    events.add("stage", "new-1", "create")
+    events.add("join", "id-b", "new-1")
+    events.add("end", "id-b", "made", outcome="succeeded")
+    events.add("end", "id-c", "booted", outcome="failed", stage="boot")
+    events.add("stage", "id-d", "clone")
+    events.add("end", None, "done", outcome="failed")
+    kept, why = events.ended, str(events.ended["id-a"]["why"])
+    events.close()
+    os.close(where)
+    assert {machine: (each["outcome"], each["stage"]) for machine, each in kept.items()} == {
+        "id-a": ("failed", "configure"), "id-b": ("succeeded", "create"), "id-c": ("failed", "boot"),
+    }  # fmt: skip
+    assert len(why) == main.WHY_MOST and why.startswith(f"E: {MARK} no lock x") and why.endswith("…")
+    assert held not in why and "\x1b" not in why and "\n" not in why
 
 
 def _gone(state: Path, runtime: Path) -> starter.Units:
@@ -571,6 +608,7 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
     wanted = {
         f"User={names.JOB}",
         "KillMode=mixed",
+        "OOMPolicy=kill",
         "WatchdogSignal=SIGKILL",
         "Type=notify",
         "PrivateTmp=yes",
