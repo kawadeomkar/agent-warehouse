@@ -66,15 +66,17 @@ from test_aw_whole import _descriptors_of
 from test_processes import _until
 
 from claude_vm import runs
-from claude_vm.engine import aliases, create
+from claude_vm.engine import aliases, create, fleet
 from claude_vm.fleet import hosts as fleet_hosts
 from claude_vm.fleet import overrides, paths, record, sealed
 from claude_vm.hosts import model as hosts
 from claude_vm.pve import record as block
+from claude_vm.pve.client import Denied
 from claude_vm.runs import children, computer, lock_sets, locks
 from claude_vm.runs import job as jobs
 from claude_vm.schema import patterns, printer
 from claude_vm.ssh import hostkeys
+from claude_vm.vendors.transport import Unknown
 
 LIB = REPO / "lib"
 LOCKS_PY = LIB / "claude_vm" / "runs" / "locks.py"
@@ -2273,7 +2275,59 @@ def test_a_stop_the_route_kept_while_a_clone_was_recorded_sends_nothing(own_job,
     making = create.Making(ctx, host, route, create.Plan(), source, "alpha", "alpha", mine=mine)  # type: ignore[arg-type]
     with pytest.raises(create.Failed, match="alpha: the host refused to forward"):
         asyncio.run(making._clone())
-    assert client.sent == {} and own_job.read()["cloning"] == {}
+    assert client.sent == {} and (own_job.read()["cloning"], own_job.read()["sent"]) == ({}, [])
+    assert locks._ENTERED == {}
+
+
+@pytest.mark.parametrize("again", [100, 101])
+def test_a_clone_whose_answer_was_lost_keeps_its_name_as_sent_whatever_vmid_the_next_clone_gets(
+    own_job, monkeypatch, again
+) -> None:
+    # Review 600's H1: the answer of the clone onto 100 lost and nothing found there, the next clone is refused (403)
+    # onto the VMID nextid gives again, the same or another: the first was sent, so its name is kept in `sent`.
+    folder = locks._folder(locks._state_of(own_job))
+
+    class Lost(_Cloning):
+        def __init__(self, nextid: Path, template: Path) -> None:
+            super().__init__(nextid, template)
+            self.ids, self.calls = [100, again], list[int]()
+
+        def next_id(self) -> int:
+            return self.ids.pop(0)
+
+        def clone(self, node: str, source: int, newid: int, *_: object, **__: object) -> SimpleNamespace:
+            self.calls.append(newid)
+            if len(self.calls) == 1:
+                raise Unknown("the clone's answer was lost")
+            raise Denied(403, "the clone")
+
+        def permissions(self, path: str) -> SimpleNamespace:
+            return SimpleNamespace(privileges={fleet.AUDIT: True})
+
+        def resources(self, kind: str) -> list[object]:
+            return []
+
+    client = Lost(folder / NEXTID, folder / TEMPLATE)
+
+    @contextlib.asynccontextmanager
+    async def shield(*_: object) -> AsyncIterator[None]:
+        yield
+
+    monkeypatch.setattr(create, "judged_again", lambda host, source: None)
+    monkeypatch.setattr(create, "LISTING_LAG", -1.0)
+    values = {"proxmox_storage": SimpleNamespace(value="")}
+    host = SimpleNamespace(client=client, name="pve", pool="aw-pool", values=values, host_flag="")
+    source = SimpleNamespace(template_id=9000, node="pve")
+    ctx = SimpleNamespace(
+        job=own_job, emit=lambda *_, **__: None, cancelled=asyncio.Event(), stopping=threading.Event(), shield=shield
+    )
+    route = SimpleNamespace(stopped="")
+    mine = block.Claim(own_job.id)
+    making = create.Making(ctx, host, route, create.Plan(), source, "alpha", "alpha", mine=mine)  # type: ignore[arg-type]
+    with pytest.raises(Denied):
+        asyncio.run(making._clone())
+    assert client.calls == [100, again]
+    assert (own_job.read()["cloning"], own_job.read()["sent"]) == ({}, ["alpha"])
     assert locks._ENTERED == {}
 
 

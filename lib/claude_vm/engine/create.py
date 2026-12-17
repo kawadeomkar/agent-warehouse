@@ -628,6 +628,7 @@ class Making:
                         continue
                     except Unknown:
                         await self._settle(newid)
+                        await self._uncloned(newid, sent=True)
                         continue
                     except (Denied, Answered) as refused:
                         if not isinstance(refused, Answered) or refused.status < 500:
@@ -758,8 +759,9 @@ class Making:
         self.target = await self._read()
 
     async def _uncloned(self, newid: int, *, sent: bool = False) -> None:
-        """The clone onto newid taken out of this run's job record, where Proxmox refused it or this run saw its end
-        (and recorded the VM it made), its name then kept as one a clone was sent for; an error writing it said."""
+        """The clone onto newid taken out of this run's job record, where Proxmox refused it, or this run saw its end
+        (and recorded the VM it made) or settled its lost answer, its name then kept as one a clone was sent for; an
+        error writing it said."""
         from ..runs import job as jobs
 
         try:

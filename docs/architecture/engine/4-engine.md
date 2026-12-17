@@ -1165,10 +1165,11 @@ view draws none of them to come (card C60):
   said and the clone followed and recorded on the VM as ever, the VMID kept being what a later run finds it by (where
   the record is gone, none can, and that is said). A clone Proxmox refused (its VMID taken, a 4xx) is taken out of the
   job's record (`uncloned`), as nothing was made, and so is one whose end the run's own follow saw: ended failed, or
-  ended well and its VM recorded, its name then kept in `sent` (16.8), as is that of one whose answer was lost and whose
-  entry a later clone of the same name replaces: what a controller's agents' cap counts on (16.11). One answered with
-  a 5xx, which may come once a clone has begun, is kept, and a later run waits for it as for any other (`LEFT` says
-  that where none began, nothing is there).
+  ended well and its VM recorded, its name then kept in `sent` (16.8), as is that of one whose answer was lost once
+  `_settle` found nothing of this run's at its VMID, whatever VMID the next clone gets (and, where that write failed,
+  as a later clone of the same name replaces its entry): what a controller's agents' cap counts on (16.11). One
+  answered with a 5xx, which may come once a clone has begun, is kept, and a later run waits for it as for any other
+  (`LEFT` says that where none began, nothing is there).
   `template-<host>` is held shared until its task ends, so a rebuild waits for it, and `nextid` is let go once
   the call has answered. Once both are held, and before the VMID is asked for, the source is judged again
   (`judged_again`: still usable, the same ID on the same node, its cloud-init drive there), since a rebuild of another
