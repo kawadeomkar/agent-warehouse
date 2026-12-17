@@ -160,7 +160,10 @@ What it holds:
 - the screens' scripts: Copy, a machine's card, a folded section, the delete's Continue, and markup in a value shown
   as text;
 - a run's stream: one left open but silent while the page sleeps reopens by the 35 s stale rule, one cut reopens by
-  its error within seconds, and a fresh load while behind draws from the start: every event once;
+  its error within seconds, a fresh load while behind draws from the start, and a page hidden holds no stream, shown
+  again reopening it from its cursor: every event once;
+- notifications: `/setup`'s Turn on refused by the system says so and keeps nothing; allowed, the page's push manager
+  (stubbed) subscribes with the controller's key, and the subscription and the answer are kept;
 - the installed page: a manifest Chromium finds installable, the worker that keeps the offline page and the
   stylesheet alone in a cache named for them, that page in place of every screen while the control VM is out of
   reach, never a fleet document, its Try again the screen asked for, and no worker under a one-time link;

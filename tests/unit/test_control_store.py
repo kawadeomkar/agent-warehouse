@@ -44,6 +44,7 @@ TABLES = {
     "editor_machines",
     "signins",
     "enrolments",
+    "push_subscriptions",
 }
 LATER = "CREATE TABLE later (id INTEGER PRIMARY KEY) STRICT;"
 LIB = Path(__file__).resolve().parents[2] / "lib"

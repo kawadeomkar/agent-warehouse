@@ -1,0 +1,386 @@
+"""Notifications, lib/claude_vm/control/service/push.py and notices.py (docs/architecture/engine/11-control.md §16.11).
+
+A push is one request: its message encrypted as RFC 8291 has it, held byte for byte to that RFC's own example and to
+RFC 8188's, and signed by RFC 8292's VAPID, which the test checks as that RFC's own example token is checked. The
+service makes one when a run a device started ends while no page of that device's shows it and /setup's notifications
+are on, the store sealed or not, of its own words and the run's ID alone; a stand-in push service records each request
+and the test decrypts it. Open point 17's sending is a stand-in here: nothing reaches a push service.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import struct
+import time
+from collections.abc import AsyncIterator, Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+from claude_vm.control import names
+from claude_vm.control.names import Role
+from claude_vm.control.service import admission, api, audit, holder, main, notices, push, setup, store
+from claude_vm.runs import job as runs
+
+NAME = "control.stand-in.ts.net"
+ENDPOINT = "https://web.push.apple.com/QGuB9cVxH2N0iW5bqOq3"
+MARK = "alpha-said-this"
+# RFC 8291 section 5 and appendix A
+AS_PRIVATE = "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"
+UA_PRIVATE = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94"
+UA_PUBLIC = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
+AUTH, SALT = "BTBZMqHH6r4Tts7J_aSIgg", "DGv6ra1nlYgDCS1FRnbzlw"
+BODY = (
+    "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl"
+    "7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
+)
+PLAIN = b"When I grow up, I want to be a watermelon"
+# RFC 8188 section 3.1
+CODED_IKM = "yqdlZ-tYemfogSmv7Ws5PQ"
+CODED = "I1BsxtFttlv3u_Oo94xnmwAAEAAA-NAVub2qFgBEuQKRapoZu-IxkIva3MEB1PD-ly8Thjg"
+# RFC 8292 section 2.4, figure 1
+VAPID_TOKEN = (
+    "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJodHRwczovL3B1c2guZXhhbXBsZS5uZXQiLCJleHAiOjE0NTM1MjM3NjgsInN1YiI6"
+    "Im1haWx0bzpwdXNoQGV4YW1wbGUuY29tIn0.i3CYb7t4xfxCDquptFOepC9GAu_HLGkMlMuCGSK2rpiUfnK9ojFwDXb1JrErtmysazNjjvW2L9OkS"
+    "SHzvoD1oA"
+)
+SIGNED_BY = "BA1Hxzyi1RUM1b5wjxsn7nGxAszw2u61m164i3MrAIxHF6YK5h4SDYic-dRuU_RCPCfA5aq9ojSwk5Y2EmClBPs"
+VAPID_CLAIMS = {"aud": "https://push.example.net", "exp": 1453523768, "sub": "mailto:push@example.com"}
+JOBS = {
+    "deploy": "1a2b3c4d5e6f7a8b",
+    "read": "2a2b3c4d5e6f7a8b",
+    "check": "3a2b3c4d5e6f7a8b",
+    "shown": "4a2b3c4d5e6f7a8b",
+    "revoked": "5a2b3c4d5e6f7a8b",
+    "unsubscribed": "6a2b3c4d5e6f7a8b",
+    "off": "7a2b3c4d5e6f7a8b",
+    "gone": "8a2b3c4d5e6f7a8b",
+    "after": "9a2b3c4d5e6f7a8b",
+    "failing": "0b2b3c4d5e6f7a8b",
+}
+
+
+def _key(private: str) -> ec.EllipticCurvePrivateKey:
+    return ec.derive_private_key(int.from_bytes(push.unb64u(private), "big"), ec.SECP256R1())
+
+
+def _derived(salt: bytes, ikm: bytes, info: bytes, length: int) -> bytes:
+    return HKDF(algorithm=hashes.SHA256(), length=length, salt=salt, info=info).derive(ikm)
+
+
+def _opened(body: bytes, ikm: bytes) -> tuple[bytes, bytes]:
+    """The receiver's side of RFC 8188, written apart from push.py: the plaintext of a body of one record, its keyid."""
+    salt, (size, length) = body[:16], struct.unpack("!IB", body[16:21])
+    keyid, record = body[21 : 21 + length], body[21 + length :]
+    cek = _derived(salt, ikm, b"Content-Encoding: aes128gcm\x00", 16)
+    plain = AESGCM(cek).decrypt(_derived(salt, ikm, b"Content-Encoding: nonce\x00", 12), record, None)
+    assert len(record) <= size and plain.endswith(b"\x02"), "not one last record"
+    return plain[:-1], keyid
+
+
+def _decrypted(body: bytes, receiver: ec.EllipticCurvePrivateKey, auth: bytes) -> bytes:
+    """The receiver's side of RFC 8291: the sender's key from the body's keyid, then RFC 8188's."""
+    sender = body[21 : 21 + body[20]]
+    shared = receiver.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), sender))
+    own = receiver.public_key().public_bytes(*push.X962)
+    return _opened(body, _derived(auth, shared, b"WebPush: info\x00" + own + sender, 32))[0]
+
+
+def _verified(token: str, key: str) -> tuple[dict[str, object], dict[str, object]]:
+    """A VAPID token's header and claims, its ES256 signature verified by key, as a push service checks it."""
+    head, claims, signature = token.split(".")
+    raw = push.unb64u(signature)
+    public = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), push.unb64u(key))
+    encoded = encode_dss_signature(int.from_bytes(raw[:32], "big"), int.from_bytes(raw[32:], "big"))
+    public.verify(encoded, f"{head}.{claims}".encode(), ec.ECDSA(hashes.SHA256()))
+    return json.loads(push.unb64u(head)), json.loads(push.unb64u(claims))
+
+
+def test_the_body_is_rfc_8291_s_example_byte_for_byte_in_rfc_8188_s_one_record() -> None:
+    receiver = push.Subscription(ENDPOINT, push.unb64u(UA_PUBLIC), push.unb64u(AUTH))
+    body = push.encrypted(PLAIN, receiver, _key(AS_PRIVATE), push.unb64u(SALT))
+    assert body == push.unb64u(BODY)
+    assert _decrypted(body, _key(UA_PRIVATE), push.unb64u(AUTH)) == PLAIN
+    coded = push.coded(b"I am the walrus", push.unb64u(CODED_IKM), push.unb64u(CODED)[:16])
+    assert coded == push.unb64u(CODED) and _opened(coded, push.unb64u(CODED_IKM)) == (b"I am the walrus", b"")
+    fresh = ec.generate_private_key(ec.SECP256R1())
+    made = push.Subscription(ENDPOINT, fresh.public_key().public_bytes(*push.X962), os.urandom(16))
+    first, second = push.encrypted(PLAIN, made), push.encrypted(PLAIN, made)
+    assert first[:16] != second[:16] and first[21:86] != second[21:86]
+    assert _decrypted(first, fresh, made.auth) == PLAIN
+    most = push.RECORD - 1 - push.TAG
+    assert _decrypted(push.encrypted(b"x" * most, made), fresh, made.auth) == b"x" * most
+    with pytest.raises(push.Unfit):
+        push.encrypted(b"x" * (most + 1), made)
+    for unfit in (b"\x04" + bytes(64), made.key[:64], b"\x02" + made.key[1:33]):
+        with pytest.raises(push.Unfit):
+            push.encrypted(PLAIN, push.Subscription(ENDPOINT, unfit, made.auth))
+    assert [push.unb64u(text) for text in ("", "AA", "AAA", "AAAA")] == [b"", b"\0", b"\0\0", b"\0\0\0"]
+    for unfit_text in ("A", "AAAAA", "AA==", "A+/A", "AA A"):
+        with pytest.raises(push.Unfit):
+            push.unb64u(unfit_text)
+
+
+def test_the_vapid_token_signs_what_rfc_8292_s_example_signs_and_verifies_by_the_key_it_names() -> None:
+    assert _verified(VAPID_TOKEN, SIGNED_BY) == ({"typ": "JWT", "alg": "ES256"}, VAPID_CLAIMS)
+    key = ec.generate_private_key(ec.SECP256R1())
+    claims = VAPID_CLAIMS
+    made = push.token(str(claims["aud"]), str(claims["sub"]), int(str(claims["exp"])), key)
+    assert made.rpartition(".")[0] == VAPID_TOKEN.rpartition(".")[0]
+    assert _verified(made, push.public(key)) == ({"typ": "JWT", "alg": "ES256"}, VAPID_CLAIMS)
+    with pytest.raises(push.Unfit):
+        push.loaded(key.private_bytes(*_PEM)[:80])
+    other = ec.generate_private_key(ec.SECP384R1())
+    with pytest.raises(push.Unfit):
+        push.loaded(other.private_bytes(*_PEM))
+    assert push.public(push.loaded(key.private_bytes(*_PEM))) == push.public(key)
+
+
+_PEM = (serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+
+
+@dataclass
+class PushService:
+    """A stand-in push service, open point 17's send: each request recorded and answered status, or raising where
+    status is an exception; the subscription a browser's push manager would make, with its keys."""
+
+    receiver: ec.EllipticCurvePrivateKey = field(default_factory=lambda: ec.generate_private_key(ec.SECP256R1()))
+    auth: bytes = field(default_factory=lambda: os.urandom(16))
+    status: int | Exception = 201
+    asked: list[push.Request] = field(default_factory=list[push.Request])
+
+    async def __call__(self, request: push.Request) -> int:
+        self.asked.append(request)
+        if isinstance(self.status, Exception):
+            raise self.status
+        return self.status
+
+    def subscription(self, endpoint: str = ENDPOINT) -> dict[str, str]:
+        key = push.b64u(self.receiver.public_key().public_bytes(*push.X962))
+        return {"endpoint": endpoint, "p256dh": key, "auth": push.b64u(self.auth)}
+
+    def said(self, request: push.Request) -> object:
+        return json.loads(_decrypted(request.body, self.receiver, self.auth))
+
+
+@dataclass
+class Gone:
+    """The jobs' starter: every unit gone, so a settle closes its job."""
+
+    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+        return None
+
+    def busy(self) -> bool:
+        return False
+
+    async def alive(self, job: str) -> bool:
+        return False
+
+    async def cancel(self, job: str, by: str) -> bool:
+        return False
+
+
+PHONE = api.Caller(frozenset({notices.SUBSCRIBE, setup.ANSWER, setup.TASKS}), role=Role.SERVICE, device="phone1")
+
+
+def _devices(connection: Any) -> None:
+    for name, revoked in (("phone1", None), ("laptop1", None), ("gone1", 5)):
+        connection.execute(
+            "INSERT INTO devices (name, kind, node, added_at, revoked_at) VALUES (?, 'computer', ?, 0, ?)",
+            (name, f"n{name}", revoked),
+        )
+
+
+@dataclass
+class Made:
+    parts: main.Parts
+    folder: Path
+    service: PushService
+
+    async def ask(self, method: str, caller: api.Caller = PHONE, **given: object) -> dict[str, Any]:
+        return dict(await self.parts.api.dispatch(api.Request(method, given), caller))
+
+    async def ended(self, job: str, kind: str, device: str | None, outcome: str = "succeeded") -> None:
+        """job, a run of kind device asked, its machine's words in its arguments and events, closed in outcome."""
+        query = (
+            "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) "
+            "VALUES (?, ?, 'running', (SELECT id FROM devices WHERE name = ?), ?, ?, 0)"
+        )
+        arguments = json.dumps({"names": [MARK]})
+        await self.parts.store.write(lambda connection: connection.execute(query, (job, kind, device, job, arguments)))
+        (self.folder / job).mkdir()
+        (self.folder / job / "events.jsonl").write_text(json.dumps({"seq": 1, "kind": "log", "text": MARK}) + "\n")
+        (self.folder / job / runs.RECORD).write_text(json.dumps({"outcome": outcome}))
+        assert await self.parts.jobs.settle(job) == outcome
+        await asyncio.gather(*self.parts.notices.sending)
+
+
+@contextlib.asynccontextmanager
+async def _made(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Made]:
+    """The service's parts as main.parts joins them, the push signed by a key of the test's and sent to a stand-in push
+    service, the key holder sealed."""
+
+    async def sealed(self: holder.Holder) -> bool:
+        return True
+
+    async def held(self: holder.Holder) -> holder.Names | None:
+        return None
+
+    monkeypatch.setattr(admission, "accounts", lambda: {})
+    monkeypatch.setattr(holder.Holder, "sealed", sealed)
+    monkeypatch.setattr(holder.Holder, "held", held)
+    folder, service = tmp_path / "jobs", PushService()
+    folder.mkdir()
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        await opened.write(_devices)
+        trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"))
+        key = ec.generate_private_key(ec.SECP256R1())
+        parts = main.parts(
+            opened, trail, NAME, "3.1.0", units=lambda grants: Gone(), folder=folder, key=key, pushes=service
+        )
+        try:
+            yield Made(parts, folder, service)
+        finally:
+            await parts.notices.aclose()
+            await parts.jobs.aclose()
+            await trail.aclose()
+
+
+@pytest.mark.anyio
+async def test_a_run_s_end_is_one_push_the_stand_in_decrypts_made_while_the_store_is_sealed_with_no_word_of_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _made(tmp_path, monkeypatch) as made:
+        tasks = await made.ask(setup.TASKS)
+        line = next(one for one in tasks["result"]["tasks"] if one["task"] == setup.NOTIFICATIONS)
+        assert line["status"] == str(setup.Status.NOT_STARTED)
+        assert made.parts.notices.on and made.parts.page.push_key is not None
+        assert "result" in await made.ask(notices.SUBSCRIBE, **made.service.subscription())
+        assert "result" in await made.ask(setup.ANSWER, task=setup.NOTIFICATIONS, on="on")
+        assert await made.parts.keys.sealed()
+        before = time.time()
+        await made.ended(JOBS["deploy"], names.DEPLOY, "phone1")
+        [request] = made.service.asked
+    assert request.url == ENDPOINT
+    assert made.service.said(request) == {
+        "web_push": 8030,
+        "notification": {
+            "title": "A run is done",
+            "navigate": f"https://{NAME}/runs/{JOBS['deploy']}",
+            "tag": "runs",
+            "lang": "en",
+        },
+    }
+    assert MARK.encode() not in _decrypted(request.body, made.service.receiver, made.service.auth)
+    vapid = request.headers["authorization"]
+    token, _, key = vapid.removeprefix("vapid t=").partition(", k=")
+    assert key == made.parts.page.push_key
+    head, claims = _verified(token, key)
+    assert head == {"typ": "JWT", "alg": "ES256"} and claims["aud"] == "https://web.push.apple.com"
+    assert claims["sub"] == f"https://{NAME}" and before < int(str(claims["exp"])) <= time.time() + 24 * 3600
+    assert {name: value for name, value in request.headers.items() if name != "authorization"} == {
+        "content-encoding": "aes128gcm",
+        "content-type": "application/octet-stream",
+        "ttl": "43200",
+        "urgency": "high",
+        "topic": "runs",
+    }
+
+
+@pytest.mark.anyio
+async def test_no_push_for_a_run_a_page_shows_a_scheduled_one_a_key_s_check_another_device_or_while_turned_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async with _made(tmp_path, monkeypatch) as made:
+        await made.ask(notices.SUBSCRIBE, **made.service.subscription())
+        await made.ask(setup.ANSWER, task=setup.NOTIFICATIONS, on="on")
+        revoked = made.service.subscription()
+        query = "INSERT INTO push_subscriptions SELECT id, ?, ?, ?, 0 FROM devices WHERE name = 'gone1'"
+        given = (ENDPOINT, push.unb64u(revoked["p256dh"]), push.unb64u(revoked["auth"]))
+        await made.parts.store.write(lambda connection: connection.execute(query, given))
+        await made.ended(JOBS["read"], names.READ_STATUS, None)
+        await made.ended(JOBS["check"], names.CHECK_API_KEY, "phone1", "failed")
+        holding = made.parts.page.streams.open("phone1", JOBS["shown"])
+        await made.ended(JOBS["shown"], names.DEPLOY, "phone1")
+        assert holding is not None
+        made.parts.page.streams.left("phone1", holding)
+        await made.ended(JOBS["unsubscribed"], names.DEPLOY, "laptop1")
+        await made.ended(JOBS["revoked"], names.DEPLOY, "gone1")
+        assert made.service.asked == []
+        await made.ask(setup.ANSWER, task=setup.NOTIFICATIONS, on="off")
+        await made.ended(JOBS["off"], names.DEPLOY, "phone1")
+        assert made.service.asked == []
+        await made.ask(setup.ANSWER, task=setup.NOTIFICATIONS, on="on")
+        made.service.status = RuntimeError("the push service did not answer")
+        await made.ended(JOBS["failing"], names.DEPLOY, "phone1", "failed")
+        made.service.status = 410
+        await made.ended(JOBS["gone"], names.DEPLOY, "phone1", "cancelled")
+        await made.ended(JOBS["after"], names.DEPLOY, "phone1")
+        query = "SELECT count(*) FROM push_subscriptions WHERE device = 1"
+        held = await made.parts.store.read(lambda connection: connection.execute(query).fetchone()[0])
+    said = [cast(Any, made.service.said(request))["notification"]["title"] for request in made.service.asked]
+    assert said == ["A run failed", "A run was cancelled"] and held == 0
+    assert f"{names.SERVICE}: notices: {JOBS['failing']}: RuntimeError" in capsys.readouterr().err
+
+
+@pytest.mark.anyio
+async def test_a_device_s_subscription_is_one_of_a_push_service_s_kept_in_place_of_the_last_each_audited(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _made(tmp_path, monkeypatch) as made:
+        good = made.service.subscription()
+        unfit = [
+            {**good, "endpoint": ENDPOINT.replace("https", "http")},
+            {**good, "endpoint": ENDPOINT.replace("web.push.apple.com", "push.example.net")},
+            {**good, "endpoint": ENDPOINT.replace("web.push.apple.com", "web.push.apple.com:8443")},
+            {**good, "endpoint": ENDPOINT.replace("https://", "https://me@")},
+            {**good, "endpoint": ENDPOINT.replace("apple.com", "apple.com.example.net")},
+            {**good, "endpoint": "https://web.push.apple.com"},
+            {**good, "p256dh": push.b64u(b"\x04" + bytes(64))},
+            {**good, "p256dh": good["p256dh"] + "="},
+            {**good, "auth": push.b64u(bytes(15))},
+        ]
+        codes = [(await made.ask(notices.SUBSCRIBE, **given))["error"]["data"]["code"] for given in unfit]
+        assert codes == [notices.UNFIT] * len(unfit)
+        computer = api.Caller(frozenset({notices.SUBSCRIBE}), role=Role.SERVICE)
+        assert (await made.ask(notices.SUBSCRIBE, computer, **good))["error"]["data"]["code"] == notices.UNFIT
+        assert await made.ask(notices.SUBSCRIBE, **good) == {"result": {}}
+        again = PushService().subscription(ENDPOINT + "2")
+        assert await made.ask(notices.SUBSCRIBE, **again) == {"result": {}}
+        rows = await made.parts.store.read(
+            lambda connection: connection.execute("SELECT device, endpoint FROM push_subscriptions").fetchall()
+        )
+        audited = await made.parts.store.read(
+            lambda connection: connection.execute(
+                "SELECT outcome FROM audit WHERE operation = ? ORDER BY seq", (notices.SUBSCRIBE,)
+            ).fetchall()
+        )
+    assert rows == [(1, ENDPOINT + "2")]
+    assert [outcome for (outcome,) in audited] == [notices.UNFIT] * (len(unfit) + 1) + ["admitted"] * 2
+
+
+def test_the_signing_key_is_the_unit_s_credential_read_where_systemd_hands_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    key = ec.generate_private_key(ec.SECP256R1())
+    assert main.signing({}) is None and main.signing({"CREDENTIALS_DIRECTORY": str(tmp_path)}) is None
+    (tmp_path / names.PUSH_CREDENTIAL_NAME).write_bytes(key.private_bytes(*_PEM))
+    found = main.signing({"CREDENTIALS_DIRECTORY": str(tmp_path)})
+    assert found is not None and push.public(found) == push.public(key) and capsys.readouterr().err == ""
+    (tmp_path / names.PUSH_CREDENTIAL_NAME).write_bytes(b"not a key")
+    assert main.signing({"CREDENTIALS_DIRECTORY": str(tmp_path)}) is None
+    assert "no push is made: the push's signing key cannot be read" in capsys.readouterr().err
+    unsent = notices.Notices(cast(Any, None), cast(Any, None), NAME, lambda device, job: False, key)
+    assert not unsent.on
+    unsent.ended(JOBS["deploy"], "succeeded")
+    assert unsent.sending == set()

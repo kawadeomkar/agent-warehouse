@@ -157,7 +157,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
             name, values, asking = echoed
             tasks = [replace(one, answers=values) if one.task.name == name else one for one in tasks]
         context = {"ceremony": "", "title": "Set up", "tasks": tasks, "notice": notice, "done": done}
-        context |= {"request_id": asking}
+        context |= {"request_id": asking, "push_key": page.push_key or ""}
         templates = request.app.state.templates
         return templates.TemplateResponse(request, "setup.html", context, status_code=400 if problem else 200)
 

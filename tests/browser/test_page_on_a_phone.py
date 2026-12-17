@@ -3,13 +3,14 @@ tests/browser/served.py (docs/architecture/engine/11-control.md §16.11; the hos
 its passkey ceremonies and an approval with Chromium's virtual authenticator, which sets the user-verification flag
 (X12); the policy headers, no violation of them and each refusal of Trusted Types; every form the browser posts by
 itself past the guard; each phone rule at 360, 384, 402 and 767 px, by tests/browser/rules.js; a run's stream after a
-sleep, by each way it reopens, and after a fresh load while behind (X18); the installed page, its worker and its offline
-page, none under a one-time link; and axe-core's checks in light and dark. axe-core's file is held to its hash by
-tests/unit/test_control_phone.py.
+sleep, by each way it reopens, after a fresh load while behind (X18) and while hidden; notifications' Turn on (L42); the
+installed page, its worker and its offline page, none under a one-time link; and axe-core's checks in light and dark.
+axe-core's file is held to its hash by tests/unit/test_control_phone.py.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -17,9 +18,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 from playwright.sync_api import Browser, BrowserContext, Page, Request, expect, sync_playwright
-from served import HANDLE, MARKUP, NAME, ORIGIN, PHONE, PHONE2, QUIET_JOB, RUN_JOB, Served, served
+from served import HANDLE, HIDDEN_JOB, MARKUP, NAME, ORIGIN, PHONE, PHONE2, QUIET_JOB, RUN_JOB, Served, served
 
+from claude_vm.control.service import push
 from claude_vm.control.service.page import ceremony, guard, session
 
 AXE = Path(__file__).with_name("axe.min.js")
@@ -415,6 +418,90 @@ def test_a_run_s_stream_cut_reopens_from_its_cursor_after_its_error_well_before_
     logged = _logged(page)
     assert logged == [f"line {at}" for at in range(1, 11)], logged
     assert _cut(watched, page) == []
+    watched.context.close()
+
+
+SHOWN = """(state) => {
+  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+}"""
+
+
+def _held(page_served: Served, job: str) -> bool:
+    async def held() -> bool:
+        return page_served.parts.page.streams.watched("phone1", job)
+
+    return page_served.run(held())
+
+
+def test_a_run_s_page_hidden_holds_no_stream_of_its_run_and_shown_again_reopens_it_from_its_cursor(
+    page_served: Served, chromium: Browser
+) -> None:
+    """Card L42: a run's end is pushed where no page of its device's shows it, which the service knows by the stream a
+    shown page holds: a page hidden closes its stream at once, and shown again reopens it from its cursor, no event
+    lost or doubled."""
+    _declared(page_served, HIDDEN_JOB)
+    watched = _context(chromium, page_served, WIDTHS[0])
+    page = watched.context.new_page()
+    opened: list[str] = []
+    page.on("request", lambda request: opened.append(request.url) if "/events?" in request.url else None)
+    page.goto(f"{ORIGIN}/runs/{HIDDEN_JOB}")
+    expect(page.locator("#log")).to_contain_text("line 5")
+    assert _held(page_served, HIDDEN_JOB)
+    page.evaluate(SHOWN, "hidden")
+    for _ in range(100):
+        if not _held(page_served, HIDDEN_JOB):
+            break
+        page.wait_for_timeout(50)
+    assert not _held(page_served, HIDDEN_JOB)
+    page_served.said(HIDDEN_JOB, *_reports(6, 10))
+    page.evaluate(SHOWN, "visible")
+    expect(page.locator("#log")).to_contain_text("line 10")
+    assert opened == [f"{ORIGIN}/jobs/{HIDDEN_JOB}/events?after={at}" for at in (0, 6)]
+    assert _logged(page) == [f"line {at}" for at in range(1, 11)] and _held(page_served, HIDDEN_JOB)
+    assert _cut(watched, page) == []
+    watched.context.close()
+
+
+SUBSCRIBING = """
+window.__aw_permission = "denied";
+Notification.requestPermission = async () => window.__aw_permission;
+window.pushManager = {
+  subscribe: async (options) => {
+    sessionStorage.setItem("aw-key", options.applicationServerKey);
+    return { toJSON: () => (%s) };
+  },
+};
+"""
+
+
+def test_turning_notifications_on_asks_the_system_subscribes_by_the_controller_s_key_then_keeps_the_answer(
+    page_served: Served, chromium: Browser
+) -> None:
+    """Card L42: the task's Turn on asks the system's permission in its tap; refused, it says so and keeps nothing;
+    allowed, the page's push manager (WebKit's declarative one, X18) subscribes with the controller's public key, the
+    subscription is kept for the device and the answer after it."""
+    receiver = ec.generate_private_key(ec.SECP256R1())
+    endpoint = "https://web.push.apple.com/QGuB9cVxH2N0iW5bqOq3"
+    made = {"endpoint": endpoint, "keys": {"p256dh": push.public(receiver), "auth": push.b64u(bytes(range(16)))}}
+    watched = _context(chromium, page_served, WIDTHS[0])
+    watched.context.add_init_script(SUBSCRIBING % json.dumps(made))
+    page = watched.context.new_page()
+    page.goto(f"{ORIGIN}/setup")
+    page.locator("details#notifications").evaluate("(folded) => { folded.open = true; }")
+    turn_on = page.locator("#notifications button[type=submit]")
+    turn_on.click()
+    expect(page.locator("#push-said")).to_contain_text("not allowed")
+    assert watched.broken(page) == []
+    asked = "SELECT name FROM settings WHERE name = 'setup.notifications'"
+    assert page_served.rows("SELECT * FROM push_subscriptions") == [] and page_served.rows(asked) == []
+    page.evaluate("window.__aw_permission = 'granted'")
+    with page.expect_navigation():
+        turn_on.click()
+    assert page.evaluate("sessionStorage.getItem('aw-key')") == page_served.parts.page.push_key
+    kept = page_served.rows("SELECT devices.name, endpoint FROM push_subscriptions JOIN devices ON devices.id = device")
+    assert kept == [("phone1", endpoint)] and page_served.rows(asked) == [("setup.notifications",)]
+    assert watched.broken(page) == []
     watched.context.close()
 
 

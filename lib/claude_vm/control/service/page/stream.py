@@ -40,11 +40,12 @@ def frame(kind: str, data: Mapping[str, object], seq: int | None = None) -> byte
 
 
 class Held:
-    """One stream held open: closed by its device's revoke or the service's stop."""
+    """One stream of job's held open: closed by its device's revoke or the service's stop."""
 
-    def __init__(self) -> None:
+    def __init__(self, job: str = "") -> None:
         import asyncio
 
+        self.job = job
         self.closed = asyncio.Event()
 
     def close(self) -> None:
@@ -61,12 +62,12 @@ class Streams:
         self.most = most
         self._open: dict[str, set[Held]] = {}
 
-    def open(self, device: str) -> Held | None:
-        """A stream of device's held open; None where device holds most already."""
+    def open(self, device: str, job: str = "") -> Held | None:
+        """A stream of device's held open, of job's; None where device holds most already."""
         held = self._open.setdefault(device, set())
         if len(held) >= self.most:
             return None
-        made = Held()
+        made = Held(job)
         held.add(made)
         return made
 
@@ -81,6 +82,10 @@ class Streams:
     def held(self, device: str) -> int:
         """How many streams device holds open."""
         return len(self._open.get(device, ()))
+
+    def watched(self, device: str, job: str) -> bool:
+        """Whether device holds a stream of job's open: a page of its that shows the run."""
+        return any(each.job == job for each in self._open.get(device, ()))
 
     def close(self) -> None:
         """Every stream open ended."""

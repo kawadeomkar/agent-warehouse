@@ -172,6 +172,13 @@ CREATE TABLE attention_marks (
     dismissed_at INTEGER NOT NULL,
     PRIMARY KEY (kind, machine)
 ) STRICT;
+CREATE TABLE push_subscriptions (
+    device INTEGER PRIMARY KEY REFERENCES devices (id),
+    endpoint TEXT NOT NULL,
+    key BLOB NOT NULL CHECK (length(key) = 65),
+    auth BLOB NOT NULL CHECK (length(auth) = 16),
+    added_at INTEGER NOT NULL
+) STRICT;
 """
 MIGRATIONS: Final = (SCHEMA_1,)
 

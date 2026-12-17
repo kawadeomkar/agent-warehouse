@@ -402,6 +402,7 @@ class Holder:
         self.grants: dict[str, Grant] = {}
         self.shelf: dict[tuple[str, str], tuple[Secret, float]] = {}
         self.approved: dict[tuple[str, str], float] = {}
+        self._said: dict[tuple[str, str], float] = {}
         self._lock: asyncio.Lock | None = None
         self._handlers: dict[str, Handler] = {
             UNLOCK: self._unlock,
@@ -495,7 +496,7 @@ class Holder:
                 verb, name = (request.method, _named(request.method, request.params)) if handler else (None, None)
                 if grant is not None:
                     self.log(grant, verb, name, refused=code)
-                else:
+                elif not self._quiet(peer, request.method):
                     self._wrote(peer, request.method, name, None, code)
             except Exception as error:
                 self._failed(request.method, error)
@@ -719,6 +720,19 @@ class Holder:
             yield written
         finally:
             os.close(written)
+
+    def _quiet(self, peer: Peer, method: str) -> bool:
+        """Whether an agent's refused write goes unlogged: one was logged for its device and method within
+        api.SAID_EVERY, or api.KEPT_MOST are kept; else it is taken as logged now. Never a person's device."""
+        device = None if peer.device is None else self.devices.get(peer.device)
+        if device is None or device.kind is not Kind.AGENT:
+            return False
+        now = self.clock()
+        self._said = {key: at for key, at in self._said.items() if now - at < api.SAID_EVERY}
+        if (peer.device, method) in self._said or len(self._said) >= api.KEPT_MOST:
+            return True
+        self._said[peer.device or "", method] = now
+        return False
 
     def _wrote(
         self,

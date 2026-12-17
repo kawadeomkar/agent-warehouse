@@ -91,6 +91,8 @@ def test_the_service_is_started_with_its_name_and_release_from_the_release_s_env
     python = f"{names.RELEASES}/{RELEASE}/{updater.ENVIRONMENT}/bin/python"
     assert f"ExecStart={python} -I -m claude_vm.control.service.main --name {NAME} --release {RELEASE}" in service
     assert {"Type=notify", f"User={names.SERVICE}", f"ReadWritePaths={names.in_unit(names.JOBS_STATE)}"} <= set(service)
+    assert f"ImportCredential={names.PUSH_CREDENTIAL_NAME}" in service
+    assert not any(line.startswith("LoadCredential") for line in service)
     with pytest.raises(install.Refused):
         install.units(RELEASE, "control", 255)
     with pytest.raises(install.Refused):

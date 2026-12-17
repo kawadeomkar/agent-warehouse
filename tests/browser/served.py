@@ -23,12 +23,25 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 from test_control_approvals import Unit
 from test_control_screens import _document, _fleet, _item
 
 from claude_vm.control import names
 from claude_vm.control.job import status_read
-from claude_vm.control.service import admission, api, approvals, audit, health, holder, main, passkeys, setup, store
+from claude_vm.control.service import (
+    admission,
+    api,
+    approvals,
+    audit,
+    health,
+    holder,
+    main,
+    passkeys,
+    push,
+    setup,
+    store,
+)
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import session
 
@@ -38,7 +51,7 @@ PHONE, PHONE2, STRANGER = "100.64.0.7", "100.64.0.11", "100.64.0.13"
 NODES = {PHONE: "nPHONE1", PHONE2: "nPHONE2", STRANGER: "nSTRANGER"}
 ROOT = api.Caller(frozenset({passkeys.LINK}), 0, names.Role.ROOT)
 READ_JOB, OLDER_JOB = "3f9a0c1e7b2d4a58", "0a1b2c3d4e5f6071"
-RUN_JOB, QUIET_JOB = "5c6d7e8f9a0b1c2d", "6d7e8f9a0b1c2d3e"
+RUN_JOB, QUIET_JOB, HIDDEN_JOB = "5c6d7e8f9a0b1c2d", "6d7e8f9a0b1c2d3e", "7e8f9a0b1c2d3e4f"
 HANDLE = "9e1f" * 8
 VMS = {"alpha": 101, "beta": 102, "app": 103, "web": 201}
 MARKUP = '<img src="/x"> said <b>bold</b>'
@@ -267,7 +280,7 @@ def _certificate(folder: Path) -> str:
 
 def _put(connection: Any) -> None:
     """phone1, a computer on its node with an SSH key, so no link's device, and editor1, an editor; phone1's live link
-    for a phone, phone3; two status reads of the fleet's two hosts; two runs of deploy."""
+    for a phone, phone3; two status reads of the fleet's two hosts; three runs of deploy."""
     for name, kind, node in (("phone1", "computer", "nPHONE1"), ("editor1", "editor", None)):
         connection.execute(
             "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, ?, 0)",
@@ -287,7 +300,7 @@ def _put(connection: Any) -> None:
             " VALUES (?, ?, 'succeeded', ?, ?, ?, ?)",
             (job, names.READ_STATUS, job, given, ended - 30, ended),
         )
-    for job in (RUN_JOB, QUIET_JOB):
+    for job in (RUN_JOB, QUIET_JOB, HIDDEN_JOB):
         connection.execute(
             "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, device)"
             " VALUES (?, 'deploy', 'running', ?, '{\"names\": [\"delta\"]}', ?, 1)",
@@ -337,6 +350,10 @@ def served() -> Iterator[Served]:
     async def unreported() -> None:
         keys.asked.append(("report",))
 
+    async def pushed(request: push.Request) -> int:
+        keys.asked.append(("push", request.url))
+        return 201
+
     connect = asyncio.SelectorEventLoop.create_unix_connection
 
     async def guarded(self: asyncio.SelectorEventLoop, factory: Any, path: Any = None, **given: Any) -> Any:
@@ -361,7 +378,19 @@ def served() -> Iterator[Served]:
             await opened.write(_put)
             _documents(jobs)
             trail = await audit.Trail.open(opened, str(folder / "journal"))
-            made = main.parts(opened, trail, NAME, "3.1.0", Standing(), lambda grants: Unit(), folder=jobs, send=sent)
+            key = ec.generate_private_key(ec.SECP256R1())
+            made = main.parts(
+                opened,
+                trail,
+                NAME,
+                "3.1.0",
+                Standing(),
+                lambda grants: Unit(),
+                folder=jobs,
+                send=sent,
+                key=key,
+                pushes=pushed,
+            )
             made.health.report = health.Cached(unreported, health.REPORT_FOR, time.monotonic)
             page = dataclasses.replace(made.page, whois=whois)
             forwarding = Forwarding(page_app.application(page))
