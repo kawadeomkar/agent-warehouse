@@ -337,10 +337,13 @@ ROWS: tuple[Row, ...] = (
             " in `controller.json`, and the device's own key; at 0600 in a folder of the account's alone"
         ),
         writer="`aw control` at a computer whose fleet names no controller (control/bootstrap.py)",
-        when="each `aw control` before its hand-over ends, each file where it is not there",
+        when=(
+            "each `aw control` before its hand-over ends, each file where it is not there; `controller.json` again at"
+            " each, with the tailnet's name"
+        ),
         removed_by=(
             "nothing yet: the hand-over's last steps, not built yet, take the bootstrap key off the control VM (card"
-            " L18f); `aw control` gives `bootstrap.json` up itself where its VMID holds another's VM; you remove the"
+            " L18h); `aw control` gives `bootstrap.json` up itself where its VMID holds another's VM; you remove the"
             " client's files once the device is revoked"
         ),
         sources=("lib/claude_vm/control/bootstrap.py",),

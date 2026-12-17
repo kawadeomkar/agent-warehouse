@@ -77,7 +77,7 @@ INSTALLED = {
     "changed": 3,
 }
 # A stand-in ssh: each call's words and what it read added to calls.jsonl, the stub's also put in argv.json and stdin;
-# then the first left of its step's answers (the stub's, or the hand-over's store or tailnet), the last kept.
+# then the first left of its step's answers (the stub's, or the hand-over's store, tailnet or computer), the last kept.
 STAND_IN = (
     "import json, sys\n"
     "from pathlib import Path\n"
@@ -1000,9 +1000,16 @@ def test_this_computer_is_enrolled_over_the_tailnet_from_its_own_node_and_its_cl
     bootstrap account's SSH to the control VM's tailnet address, its host key checked as pinned, given the address the
     connection came from and, on standard input, this computer's device and its key's public half; the client's folder
     whole before it: controller.json naming a new controller's ID at its tailnet name, the key, and the host key under
-    that ID. A run again keeps the ID, the device and the key."""
+    that ID; dialled directly under a route through the host (review 588's M2). A run again keeps the ID, the device
+    and the key, and a tailnet that does not answer is said as this computer's (588's L4)."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.68/24", "gateway": "192.0.2.1", "name": "control-enrolled"}
+    hop = routes.Way(("-o", "ProxyCommand=ssh -W %h:%p pve.invalid"))
+
+    async def way(*_args) -> routes.Way:
+        return hop
+
+    monkeypatch.setattr(routes, "way", way)
     monkeypatch.setattr(control, "device_name", lambda: "laptop")
     status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)
     assert status == 0 and COMPUTED["said"] in capsys.readouterr().out
@@ -1022,13 +1029,20 @@ def test_this_computer_is_enrolled_over_the_tailnet_from_its_own_node_and_its_cl
     assert (options["HostKeyAlias"], call["argv"][-2]) == ("192.0.2.68", f"{names.BOOTSTRAP}@{TAILNET_IP}")
     assert call["argv"][:2] == ["-F", "none"] and options["UserKnownHostsFile"] == f'"{folder / "known_hosts"}"'
     assert call["argv"][-1] == f"{shlex.join([*control.HANDOVER, 'computer'])} {handover.PEER}"
+    [stored] = _calls(tmp_path / "first" / "ssh", "store")
+    assert hop.words[1] in stored["argv"] and hop.words[1] not in call["argv"]
     shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
     monkeypatch.setattr(control, "device_name", lambda: "another")
-    status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
+    steps = {"computer": [None]}
+    status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, steps=steps, **given)
     [again] = _calls(tmp_path / "again" / "ssh", "computer")
     kept = json.loads((tmp_path / "again" / "state" / "controller" / "controller.json").read_text())
-    assert status == 0 and json.loads(again["stdin"]) == json.loads(call["stdin"]) and kept == said
-    capsys.readouterr()
+    assert (
+        status == control.EXITS["failed"] and json.loads(again["stdin"]) == json.loads(call["stdin"]) and kept == said
+    )
+    head, tail = control.UNTAILED.replace("{at}", TAILNET_IP).split("{why}")
+    err = capsys.readouterr().err.strip()
+    assert err.startswith(head) and err.endswith(tail)
 
 
 @pytest.mark.parametrize(
