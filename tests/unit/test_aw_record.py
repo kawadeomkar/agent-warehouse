@@ -806,6 +806,8 @@ NAMES_A_DESCRIPTION = {
     "lib/claude_vm/pve/answers.py": "a configuration read back, its description among its fields",
     "lib/claude_vm/fleet/passthrough.py": "a role's spec read, whose description of an option is what a person reads of"
     " it: no VM's, and nothing sent",
+    "lib/claude_vm/control/service/page/operations.py": "a generated form's field, whose schema's description is what"
+    " a person reads of it: no VM's, and nothing sent",
     "lib/claude_vm/fleet/settings_verb.py": "the settings verb's reads, which print what a setting or an option does as"
     " its description, for a person to read: no VM's, and nothing sent",
     "lib/claude_vm/engine/golden.py": "the build VM's clone, which carries pve/ownership.py's one line naming the run's"

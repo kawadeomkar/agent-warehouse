@@ -409,7 +409,7 @@ def test_a_line_from_values_the_service_holds_says_a_public_setting_whole_and_ma
     assert public == {"vm_ssh_public_keys", "proxmox_node"}
     assert all(not row.secret for row in registry.rows() if row.public)
     given = {"names": ["alpha"], "set": ["proxmox_node=pve", "vm_ssh_public_keys=ssh-ed25519 AAAA me"]}
-    whole = "aw deploy alpha --set proxmox_node=pve --set 'vm_ssh_public_keys=ssh-ed25519 AAAA me'"
+    whole = shlex.join(["aw", "deploy", "alpha", *(word for one in given["set"] for word in ("--set", one))])
     assert operations.line("deploy", given, held=True) == whole
     assert _given(whole) == ("deploy", given)
     assert "<name>=<value>" in operations.line("deploy", given)
