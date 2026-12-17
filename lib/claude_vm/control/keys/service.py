@@ -726,9 +726,9 @@ class Holder:
 
     @contextlib.asynccontextmanager
     async def _writing(self, peer: Peer, verb: str) -> AsyncGenerator[list[tuple[str, int | None]]]:
-        """The store held for a write of no grant's, the release log opened and checked first so that nothing lands
-        unlogged; a line for each entry (its name and version) the body adds, written once the store is let go, though
-        the body then refuses."""
+        """The store held for a write, the release log opened and checked first so that nothing lands unlogged; a line
+        for each entry (its name and version) the body adds as it puts it, peer's grant's or else peer's own, written
+        once the store is let go, though the body then refuses."""
         self._made()
         with self._opened() as log:
             written: list[tuple[str, int | None]] = []
@@ -738,7 +738,10 @@ class Holder:
                     yield written
             finally:
                 for entry, version in written:
-                    self._wrote(peer, verb, entry, version, into=log)
+                    if peer.grant is not None:
+                        self.log(peer.grant, verb, entry, version, into=log)
+                    else:
+                        self._wrote(peer, verb, entry, version, into=log)
 
     def _granted(self, grant: Grant, entry: str, allowed: frozenset[str]) -> None:
         store.rule(entry)
@@ -784,14 +787,8 @@ class Holder:
             self._granted(peer.grant, entry, peer.grant.allowed.put)
         elif _device(peer):
             _fleet_s(entry)
-        if peer.grant is None:
-            async with self._writing(peer, PUT) as written:
-                version = await self._stored(entry, Secret(given["value"]), written)
-            return {"version": version}
-        async with self._serial():
-            self._still(PUT, peer)
-            version = await self._stored(entry, Secret(given["value"]), [])
-        self.log(peer.grant, PUT, entry, version)
+        async with self._writing(peer, PUT) as written:
+            version = await self._stored(entry, Secret(given["value"]), written)
         return {"version": version}
 
     async def _stored(self, entry: str, value: Secret, written: list[tuple[str, int | None]]) -> int:
@@ -966,8 +963,7 @@ class Holder:
             held = self._made()
             if held.sealed:
                 raise Refused("store.sealed")
-            made = await asyncio.to_thread(_keys_made, held)
-            written.extend((entry, held.kept[entry].version) for entry in made)
+            made = await asyncio.to_thread(_keys_made, held, written)
             if store.FLEET_KEY in made and not await self._loaded(KEYS_MAKE):
                 raise Refused("agent.unloaded")
             public = _publics(held)
@@ -1059,11 +1055,12 @@ def _jwt(key: Secret, issuer: str, now: int) -> str:
     return f"{signed}.{_b64(private.sign(signed.encode(), padding.PKCS1v15(), hashes.SHA256()))}"
 
 
-def _keys_made(held: store.Store) -> list[str]:
-    """Each of MADE_KEYS held keeps none of, made and put: their names."""
+def _keys_made(held: store.Store, written: list[tuple[str, int | None]]) -> list[str]:
+    """Each of MADE_KEYS held keeps none of, made and put, each added to written with its version as it is put: their
+    names."""
     made = [entry for entry in MADE_KEYS if entry not in held.kept]
     for entry in made:
-        held.put(entry, Secret(_ed25519()))
+        written.append((entry, held.put(entry, Secret(_ed25519()))))
     return made
 
 

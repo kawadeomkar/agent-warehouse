@@ -883,7 +883,8 @@ App's key and ID over the kept ones on the same grant, never by a device's put o
 Once GitHub's redirect has come, every failure ends the run naming the App to delete at `<web>/settings/apps`, and the
 browser is answered so: a code GitHub refuses, a conversion that fails in any way, a key the key holder does not take;
 where it takes the key and refuses the ID, the key is left, never read without an ID, and the next make puts its own
-over it (a replacing run's key is left beside the kept App's ID, so no mint works until a run replaces it again). A redirect that never comes ends the run
+over it (where an App was kept and the run replaces it, the new key is left beside the kept App's ID, so no mint
+works until a run replaces it again, and a failure of either put says to make it again with `replace`). A redirect that never comes ends the run
 naming the same page, where an App made after the fifteen minutes is left. One run at a time holds the lock
 `github-app`, which no mint takes. What starts the kind and hands it the fleet's settings is the wiring's, as for the
 mint; until then it refuses before anything is read, the key holder included.
@@ -1635,8 +1636,10 @@ make), so no enrolled device replaces the fleet key. Each write of no grant's (a
 `keys.make`), admitted or refused, is a line of the release log with the role, the device the bridge attached (none for
 the service's, whose audit row names the page's device, and root's), the name, the version and the refusal, never the
 value: the name where the store keeps it, a host's row alone (`token@`) where the host is not of the host's pattern,
-else none, so that a value typed as a name is never logged. The log is opened and checked before the store is touched,
-so a write that cannot be logged is refused with nothing written. A job's
+else none, so that a value typed as a name is logged only where it is of a host's form after a host's row. The log is
+opened and checked before the store is touched, for these writes and a grant's put alike, and a line is noted for each
+entry as it is put (`keys.make`'s two keys each), so a write that cannot be logged is refused with nothing written, and
+one refused after an entry landed (`keys.make` whose agent takes no key) still names it. A job's
 account may only redeem a grant, and only from the unit `grant.open` named, an instance of the job's template as the
 system manager names a socket's per-connection instance (which instance runs which job is the service's to say): the
 peer's control group, found by its pid as the connection is accepted in the `cgroup.procs` of each unit under the jobs

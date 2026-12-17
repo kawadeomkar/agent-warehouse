@@ -76,8 +76,9 @@ UNCONVERTED: Final = (
 )
 UNKEPT: Final = (
     "the GitHub App {slug} is made, but its key was not kept on the controller: delete it at"
-    " {web}/settings/apps/{slug}, then make it again"
+    " {web}/settings/apps/{slug}, then make it again{again}"
 )
+AGAIN: Final = f" with {REPLACE}"
 UNKEPT_ID: Final = (
     "the GitHub App {slug} is made and its key put in the key holder, but its ID was not kept, so no mint finds it:"
     " delete it at {web}/settings/apps/{slug}, then make it again; the key left is never read without an ID, and the"
@@ -148,7 +149,8 @@ class Answer:
 class Flow:
     """One run's page and GitHub's redirect to it: the work, its job's context, the client of the App's API opened
     before the page is served, the settings, GitHub's web address, the state GitHub hands back, the page's own path,
-    the redirects of another state refused, and done, the App's install page once it is made and kept."""
+    the redirects of another state refused, done, the App's install page once it is made and kept, and whether it
+    replaces an App kept."""
 
     def __init__(
         self,
@@ -158,8 +160,10 @@ class Flow:
         settings: Mapping[str, object],
         web: str,
         done: asyncio.Future[str],
+        replacing: bool = False,
     ) -> None:
         self.make, self.ctx, self.hub, self.settings, self.web, self.done = make, ctx, hub, settings, web, done
+        self.replacing = replacing
         self.state = secrets.token_urlsafe(NONCE_BYTES)
         self.page = "/" + secrets.token_urlsafe(NONCE_BYTES)
         self.port = 0
@@ -233,11 +237,12 @@ class Flow:
             try:
                 await self.ctx.put(store.GITHUB_APP_KEY, key)
             except Exception:
-                raise github.Failed(UNKEPT.format(slug=made.slug, web=self.web)) from None
+                again = AGAIN if self.replacing else ""
+                raise github.Failed(UNKEPT.format(slug=made.slug, web=self.web, again=again)) from None
             try:
                 await self.ctx.put(store.GITHUB_APP_ID, Secret(str(made.id)))
             except Exception:
-                unkept = UNREPLACED_ID if asked(self.ctx.arguments) else UNKEPT_ID
+                unkept = UNREPLACED_ID if self.replacing else UNKEPT_ID
                 raise github.Failed(unkept.format(slug=made.slug, web=self.web)) from None
         install = f"{self.web}/apps/{made.slug}/installations/new"
         named = self.settings.get("github_username")
@@ -288,9 +293,10 @@ class Make:
         except Exception as error:
             raise github.Failed(UNUSABLE.format(api=api, why=error)) from None
         with hub:
-            if not replacing and await kept(ctx):
+            app = await kept(ctx)
+            if app and not replacing:
                 raise github.Failed(KEPT)
-            flow = Flow(self, ctx, hub, settings, web, asyncio.get_running_loop().create_future())
+            flow = Flow(self, ctx, hub, settings, web, asyncio.get_running_loop().create_future(), app)
             try:
                 server = await asyncio.start_server(flow.answer, LOOPBACK, self.port, limit=LINE_MOST)
             except OSError as error:
