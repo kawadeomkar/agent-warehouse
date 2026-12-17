@@ -125,6 +125,8 @@ class Screens:
     folder: Path
     cookie: dict[str, str]
     logs: list[object]
+    fleet: list[str]
+    reported: dict[str, object]
 
     async def get(self, path: str, cookie: bool = True) -> httpx2.Response:
         headers = {"x-forwarded-for": PHONE, "x-forwarded-host": NAME}
@@ -163,6 +165,8 @@ WAITED = "a" * 32
 async def _gate(
     method: str, verb: str | None, given: Mapping[str, object], request: str, caller: api.Caller
 ) -> Mapping[str, object] | None:
+    if given.get("repos") == "then-differs":
+        raise api.Refused(approvals.THEN_DIFFERS, approval=WAITED)
     if given.get("repos") != "needs-approval":
         return None
     link = f"{ORIGIN}{approvals.PAGE}{WAITED}"
@@ -175,9 +179,10 @@ async def _screens(tmp_path: Path, code_seconds: int = 120) -> AsyncIterator[Scr
     folder.mkdir()
     starter = Starter()
     answers: list[object] = []
+    fleet, reported = ["nuc", "pve"], {"pve": {}, "nuc": {}}
 
     async def status(given: Mapping[str, object], caller: api.Caller) -> object:
-        return {"now": NOW, "hosts": {"pve": {}, "nuc": {}}, "read_job": "0" * 16}
+        return {"now": NOW, "hosts": dict(reported), "read_job": "0" * 16}
 
     async def logs(given: Mapping[str, object], caller: api.Caller) -> object:
         if answers:
@@ -185,7 +190,7 @@ async def _screens(tmp_path: Path, code_seconds: int = 120) -> AsyncIterator[Scr
         return await listed.handler(given, caller)
 
     async def hosts() -> list[str]:
-        return ["nuc", "pve"]
+        return list(fleet)
 
     async def machines(verb: str, arguments: Mapping[str, object]) -> list[approvals.Machine]:
         named = arguments.get("names")
@@ -213,22 +218,26 @@ async def _screens(tmp_path: Path, code_seconds: int = 120) -> AsyncIterator[Scr
         made = jobs.Jobs(opened, starter, trail.job, folder=folder, step=0.01, gate=_gate)
         listed = listing.operation(opened, folder)
         held = signins.Signins(opened, made, trail.job, machines, put=put, wait=2.0)
+        deploy, differs = held.then(verbs.operation(made, hosts)), approvals.REFUSALS[approvals.THEN_DIFFERS]
         operations = (
             made.follower(),
             made.canceller(starter.cancel),
             api.Operation("status", "status", status),
             dataclasses.replace(listed, handler=logs),
-            held.then(verbs.operation(made, hosts)),
+            dataclasses.replace(deploy, refusals={**deploy.refusals, approvals.THEN_DIFFERS: differs}),
             *held.operations(),
         )
         served = api.Api("3.1.0", operations, audit=trail.refused)
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
-        page = page_app.Page(NAME, served, admitted, made, Keys(), trail.act, whois, signins=held, code_seconds=seconds)
+        page = page_app.Page(
+            NAME, served, admitted, made, Keys(), trail.act, whois, signins=held, code_seconds=seconds, hosts=hosts
+        )
         token = await session.opened(opened, "phone1", "nPHONE1")
         assert token is not None
         transport = httpx2.ASGITransport(app=page_app.application(page))
         async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
-            yield Screens(client, opened, starter, folder, {"cookie": f"{session.COOKIE}={token}"}, answers)
+            cookie = {"cookie": f"{session.COOKIE}={token}"}
+            yield Screens(client, opened, starter, folder, cookie, answers, fleet, reported)
         await held.aclose()
         await made.aclose()
         await trail.aclose()
@@ -259,6 +268,7 @@ async def test_three_taps_make_a_vm_and_reach_the_sign_in_on_the_run_s_one_scree
         assert "/new" in _hrefs(fleet.text)
         opened = await screens.get("/new")
         assert opened.status_code == 200
+        assert "Empty: the fleet&#39;s default VM." in opened.text and "with no sign-in after it" in runs.UNNAMED
         request = re.search(r'name="request_id" value="([0-9a-f]{32})"', opened.text)
         assert (
             request is not None
@@ -496,6 +506,7 @@ def test_the_script_reopens_its_stream_by_its_own_cursor_and_draws_with_text_alo
         "CODE.test(code)",
         "if (!Number.isInteger(number) || number <= seq) return;",
         "field.blur();",
+        'const typing = card.contains(active) && active.tagName === "INPUT";',
     ):
         assert held in SCRIPT, held
     for unheld in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
@@ -548,3 +559,111 @@ async def test_the_code_s_life_is_read_from_the_controller_s_store_within_its_br
             )
             assert await settings.whole(opened, settings.CODE_SECONDS, otherwise) == read, kept
     assert settings.CODE_SECONDS in approvals.LISTED
+
+
+@pytest.mark.anyio
+async def test_a_refusal_that_is_the_request_s_own_draws_the_form_again_with_a_fresh_request_id_that_reaches_a_job(
+    tmp_path: Path,
+) -> None:
+    async with _screens(tmp_path) as screens:
+        first = await screens.post("/new", _form(name="delta", host="pve", request_id="r-a"))
+        assert first.status_code == 303
+        for body, kept in (
+            (_form(name="echo", host="pve", request_id="r-a"), "r-a"),
+            (_form(name="delta", host="nuc", repos="then-differs", request_id="r-b"), "r-b"),
+        ):
+            refused = await screens.post("/new", body)
+            assert refused.status_code == 400 and runs.ANEW in refused.text, refused.text
+            fresh = re.search(r'name="request_id" value="([^"]*)"', refused.text)
+            assert fresh is not None and fresh[1] != kept and re.fullmatch("[0-9a-f]{32}", fresh[1])
+        again = await screens.post("/new", _form(name="echo", host="pve", request_id=fresh[1]))
+        assert again.status_code == 303 and again.headers["location"] != first.headers["location"]
+        other = await screens.post("/new", _form(name="delta", host="pve", cores="0", request_id="r-c"))
+        assert 'value="r-c"' in other.text and runs.ANEW not in other.text
+
+
+@pytest.mark.anyio
+async def test_a_sign_in_s_lines_name_its_host_by_the_create_s_rule_on_every_screen_that_draws_it(
+    tmp_path: Path,
+) -> None:
+    with_host, alone = "aw login delta --only claude --host pve", "aw login delta --only claude"
+    (tmp_path / "two").mkdir()
+    async with _screens(tmp_path / "two") as screens:
+        created = await screens.post("/new", _form(name="delta", host="pve", signin="on", request_id="r-c"))
+        job = created.headers["location"].removeprefix("/runs/")
+        assert (await screens.attempts(job, "waiting"))["attempts"][0]["login"] == with_host
+        ((chained,),) = await screens.rows(f"SELECT id FROM jobs WHERE kind = '{signins.START}'")
+        assert (await screens.attempts(str(chained), "waiting"))["attempts"][0]["login"] == with_host
+    (tmp_path / "one").mkdir()
+    async with _screens(tmp_path / "one") as screens:
+        screens.fleet[:] = ["pve"]
+        created = await screens.post("/new", _form(name="delta", host="pve", signin="on", request_id="r-c"))
+        job = created.headers["location"].removeprefix("/runs/")
+        said = (await screens.attempts(job, "waiting"))["attempts"][0]
+        assert (said["login"], said["code"]) == (alone, "aw code delta")
+    (tmp_path / "own").mkdir()
+    async with _screens(tmp_path / "own") as screens:
+        echo = (await screens.post("/new", _form(name="echo", host="nuc", request_id="r-e"))).headers["location"]
+        for chained in (f"{signins.chain(echo.removeprefix('/runs/'))}0", "signin:x"):
+            forged = await screens.call(signins.START, machine="delta", request_id=chained)
+            assert forged["error"]["data"]["code"] == f"{signins.START}.{jobs.REQUEST_ID}:value", forged
+        assert (await screens.get(f"{echo}/signins")).json()["attempts"] == []
+        started = await screens.call(signins.START, machine="delta", request_id="r-own")
+        own = started["result"][signins.JOB]
+        delta = {"report": {"vms": [{"name": "delta"}]}}
+        cases = (
+            (["nuc", "pve"], {"pve": delta, "nuc": {}}, with_host),
+            (["nuc", "pve"], {"pve": delta}, with_host),
+            (["nuc", "pve"], {"pve": delta, "nuc": delta}, ""),
+            (["nuc", "pve"], {"pve": {}, "nuc": {}}, ""),
+            (["nuc", "pve"], {"elsewhere": delta}, ""),
+            (["pve"], {"pve": {}}, alone),
+        )
+        for fleet, reported, login in cases:
+            screens.fleet[:] = fleet
+            screens.reported.clear()
+            screens.reported.update(reported)
+            said = (await screens.attempts(own, "waiting"))["attempts"][0]
+            assert (said["login"], said["code"] == "") == (login, login == ""), (fleet, reported)
+
+
+@pytest.mark.anyio
+async def test_the_service_s_page_reads_the_code_s_life_from_its_store_on_the_run_s_screen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from claude_vm.control.service import main
+
+    monkeypatch.setattr(admission, "accounts", lambda: {})
+    job = "3f9a0c1e7b2d4a58"
+
+    async def whois(address: str) -> str | None:
+        return {PHONE: "nPHONE1"}.get(address)
+
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        await opened.write(
+            lambda connection: (
+                connection.execute(
+                    "INSERT INTO settings (name, value, changed_at) VALUES (?, '200', 0)", (settings.CODE_SECONDS,)
+                ),
+                connection.execute(
+                    "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at)"
+                    " VALUES ('phone1', 'computer', 'nPHONE1', 'ssh-ed25519 AAAA', 'SHA256:phone1', 0)"
+                ),
+                connection.execute(
+                    "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at)"
+                    f" VALUES ('{job}', 'deploy', 'succeeded', 'x', '{{}}', 0)"
+                ),
+            )
+        )
+        trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"))
+        made = main.parts(opened, trail, NAME, "3.1.0")
+        token = await session.opened(opened, "phone1", "nPHONE1")
+        transport = httpx2.ASGITransport(app=page_app.application(dataclasses.replace(made.page, whois=whois)))
+        headers = {"x-forwarded-for": PHONE, "x-forwarded-host": NAME, "cookie": f"{session.COOKIE}={token}"}
+        async with httpx2.AsyncClient(transport=transport, base_url="http://localhost") as client:
+            got = await client.get(f"/runs/{job}/signins", headers=headers)
+            assert token is not None and got.status_code == 200, got.text
+            said = got.json()
+        hosts = await made.page.hosts() if made.page.hosts is not None else ["unwired"]
+        await trail.aclose()
+    assert said == {"attempts": [], "paste": "200 seconds"} and hosts is None

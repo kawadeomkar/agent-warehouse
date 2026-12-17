@@ -239,11 +239,13 @@ class Signins:
         self._watching: dict[tuple[str, str], asyncio.Task[None]] = {}
 
     def operations(self) -> tuple[api.Operation, api.Operation]:
-        """The start, a machine's name; and the complete, an attempt's ID and its code; each with a request_id."""
+        """The start, a machine's name; and the complete, an attempt's ID and its code; each with a request_id, the
+        start's never in a chain's form (chain), which the chain alone gives."""
         request = api.Own("value", api._ID.fullmatch, True)
+        asked = api.Own("value", _asked, True)
         machine = api.Own("value", functools.partial(patterns.full, "vm_name"), True)
         attempt, code = api.Own("value", _ATTEMPT.fullmatch, True), api.Own("value", coded, True)
-        start = api.Operation(START, None, self._start, STARTS, {MACHINE: machine, jobs.REQUEST_ID: request})
+        start = api.Operation(START, None, self._start, STARTS, {MACHINE: machine, jobs.REQUEST_ID: asked})
         own = {ATTEMPT: attempt, CODE: code, jobs.REQUEST_ID: request}
         return start, api.Operation(COMPLETE, None, self._complete, COMPLETES, own)
 
@@ -485,6 +487,10 @@ def coded(value: str) -> bool:
     """Whether value has the form of the code claude.ai shows, `<code>#<state>`, and is one word: a paste of anything
     else is refused before it reaches claude, which ends an attempt at the first code it refuses."""
     return KINDS["word"].allows(value) and CODE_FORM.fullmatch(value) is not None
+
+
+def _asked(value: str) -> bool:
+    return api._ID.fullmatch(value) is not None and not value.startswith(f"{SIGNIN}:")
 
 
 def chain(job: str) -> str:

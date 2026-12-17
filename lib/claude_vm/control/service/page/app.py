@@ -8,7 +8,7 @@ from __future__ import annotations
 import functools
 import time
 import urllib.parse
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, cast
@@ -67,7 +67,7 @@ class Page:
     trail's act for what the page serves itself, whois, the stream's heartbeat in seconds, the fault hook given each
     failure behind a value handed on, the streams open, the passkeys' ceremonies, none served where None, the
     attention list the fleet's screens read, none read where None, the sign-in attempts a run's screen shows, none
-    where None, and how soon the sign-in card says to paste Claude's code, in seconds, said nowhere where None."""
+    where None, how soon its card says to paste Claude's code, in seconds, and the fleet's hosts, unread at None."""
 
     name: str
     api: api.Api
@@ -83,6 +83,7 @@ class Page:
     attention: screens.Listed | None = None
     signins: Signins | None = None
     code_seconds: Callable[[], Awaitable[int]] | None = None
+    hosts: Callable[[], Awaitable[Sequence[str] | None]] | None = None
 
 
 def refusal(code: str) -> dict[str, object]:
