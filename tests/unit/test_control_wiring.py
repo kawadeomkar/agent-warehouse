@@ -117,6 +117,8 @@ OPERATIONS = sorted(
         saves.LIST,
         saves.COLLECTED,
         saves.KEEP,
+        saves.KEPT,
+        saves.UNKEEP,
         setup.TASKS,
         setup.ANSWER,
         credentials.REPLACE,

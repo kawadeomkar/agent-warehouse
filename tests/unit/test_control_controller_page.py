@@ -290,8 +290,8 @@ async def test_a_recovery_key_is_removed_at_its_approval_audited_and_a_full_set_
 ) -> None:
     """saves.unkeep (card L35d), the page's at its passkey's approval: the page lists each recovery key kept with
     Remove; a full set refuses a new computer's pair until one is removed, then keeps it; the computer's own key, a
-    fingerprint not kept and the last recovery key are refused; the row names the fingerprint alone; a save sealed
-    after opens with a key left and not with the one removed."""
+    fingerprint not kept and the last recovery key are refused, and an agent's or a computer's ask is not admitted; the
+    row names the fingerprint alone; a save sealed after opens with a key left and not with the one removed."""
     age = sealing.age()
     ids = [age.x25519.Identity.generate() for _ in range(6)]
     old, first, second, third, new, fresh = (str(each.to_public()) for each in ids)
@@ -307,6 +307,13 @@ async def test_a_recovery_key_is_removed_at_its_approval_audited_and_a_full_set_
         drawn = (await page.get("/control")).text
         full = await page.api.dispatch(api.Request(saves.KEEP, pair), root)
         fp = saves.fingerprint
+        bridged = []
+        seats = admission.table(page.api.operations)
+        desk = api.Caller(seats[Role.BRIDGE, admission.Kind.COMPUTER], 1000, Role.BRIDGE, "desk1")
+        agent = api.Caller(seats[Role.BRIDGE, admission.Kind.AGENT], 1000, Role.BRIDGE, "agent1", agent=True)
+        for caller in (agent, desk):
+            asked = api.Request(saves.UNKEEP, {"fingerprint": fp(third), "request_id": "b1"})
+            bridged.append((await page.api.dispatch(asked, caller))["error"]["data"]["code"])
         own = await _acted(page, more, phone, saves.UNKEEP, {"fingerprint": fp(old)}, "k1")
         unknown = await _acted(page, more, phone, saves.UNKEEP, {"fingerprint": "0" * 16}, "k2")
         removed = await _acted(page, more, phone, saves.UNKEEP, {"fingerprint": fp(third)}, "k3")
@@ -325,7 +332,7 @@ async def test_a_recovery_key_is_removed_at_its_approval_audited_and_a_full_set_
     assert all(f'value="{each}"' in drawn for each in shown) and drawn.count('data-method="saves.unkeep"') == 3
     assert control.RECOVERY_NOTE.replace("'", "&#39;") in drawn and drawn.count("<span>Kept ") == 3
     assert control._recovery({"kept_at": NOW - 7200}, NOW).words == "Kept 2 h ago"
-    assert full["error"]["data"]["code"] == saves.FULL
+    assert full["error"]["data"]["code"] == saves.FULL and bridged == [api.NOT_ADMITTED] * 2
     codes = [one["error"]["data"]["code"] for one in (own, unknown, last)]
     assert codes == [f"{saves.UNKEEP}.computer", f"{saves.UNKEEP}.unknown", f"{saves.UNKEEP}.last"]
     answered = {key: value for key, value in removed["result"].items() if key != approvals.APPROVAL}
