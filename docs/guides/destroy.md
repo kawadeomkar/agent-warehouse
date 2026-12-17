@@ -102,6 +102,12 @@ which holds no key, says the save waits; the computer that holds the key collect
 save waiting with `control sync`, a word of the `control` command that comes with it. The recovery key opens a save
 too, should that computer be lost. At a controller one VM's save holds at most 4G.
 
+On the controller's page, a VM's screen has Delete: it lists what would go, each VM with its host and VM ID and what is
+saved first and released, under a field where you type the names, and Continue stays off until they match. Every
+destroy waits for a passkey's approval, whoever asked: the page then opens the approval, which names each VM and its
+host, and your passkey approves it. A destroy asked at a terminal or by an agent ends at the same page; an agent gives
+no names, so the page asks you to type them before your passkey.
+
 ## Reaching a VM
 
 Saving and releasing happen on the VM, over SSH, since what it holds is on its disk; a stopped VM is started for them

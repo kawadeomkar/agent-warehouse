@@ -1151,6 +1151,27 @@ draws the unlock card at its top, the ceremony `/unlock` serves, its machines fa
 service started said to be from before the restart; a key holder that does not answer leaves the attention list's notice
 in its place (`tests/unit/test_control_setup.py`).
 
+
+Deleting, and the page an approval is given on, are `page/deleting.py` over two templates. `/delete` names the machines
+of one host by `names` (comma-separated, each held to its pattern) and `host`, a link a template makes only with
+`delete_path(name, host)`, the environment's second maker of a path that holds a value, which the scan admits by name
+as it does `machine_path`; a machine's screen links to it for a VM, never an adopted machine, which is released. It
+reads the fleet as the screens do and draws each machine with its host, VM ID and state, what is saved first and
+released, the field the names are typed in above them, and the `aw destroy` line; a name no newest document holds, one
+on two hosts, an adopted machine or names on two hosts are said and asked no further. Its form, posted with the page's
+origin and a `request_id` the screen drew, so a reload asks the same approval, is `destroy` through `Api.dispatch` as
+the session's caller with the names as typed for `confirm`, and the service's `approval.required` sends the browser to
+`/approvals/<id>`; any other answer is said on the screen. The script keeps Continue off until the names typed are the
+machines' (commas, `-` and `_` alike, as `approvals.differs` compares them), which the service checks again. That
+page, the link an approval's answer names, so the one a terminal's request and an agent's end at too, draws the
+approval as `approval.get` answers the session's caller - each machine's name, VM ID and identity, the device that
+asked and its kind, the operation's `aw` line, the digest and the expiry - and where a destroy carries no typed names,
+an agent's, asks them in a field beside the passkey's button and says so there (`confirm.needed` otherwise). Its script
+asks `approval.get` for the options at each touch, so a fresh challenge after a refusal, and posts the assertion as the
+browser made it and the names as typed to `approval.approve` through `/call`, the API's one dispatch: no handler of the
+page's reads, re-encodes or computes anything the check reads (`tests/unit/test_control_delete_screens.py`). The page
+draws no Refuse: an approval ends unsigned at its expiry.
+
 The updater is `lib/claude_vm/control/updater/updater.py`, root's one program the service may ask: systemd hands it each
 connection to the updater's socket (`names.UPDATER_SOCKET`), and it answers only a peer the kernel says runs as the
 service's account (`SO_PEERCRED`). From that connection it reads one JSON line, a request of five (`update` to a release

@@ -176,6 +176,14 @@ def path(host: object, name: object) -> str:
     return f"/vm/{urllib.parse.quote(host, safe='')}/{urllib.parse.quote(name, safe='')}"
 
 
+def delete_path(name: object, host: object) -> str:
+    """The page's path of the delete screen for one machine, /delete?names=<name>&host=<host>, the name held to its
+    pattern with no comma and the host to its own; refused with ValueError otherwise."""
+    if not isinstance(host, str) or not isinstance(name, str) or "," in name or not _linked(host, name):
+        raise ValueError("a delete screen is named by a host's name and a VM's")
+    return "/delete?" + urllib.parse.urlencode({"names": name, "host": host})
+
+
 def _linked(host: str, name: str) -> bool:
     return patterns.full("current_host", host) and patterns.full("vm_name", name)
 

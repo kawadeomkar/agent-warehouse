@@ -50,6 +50,7 @@ p { margin: 0; }
 }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .btn.wide { width: 100%; }
+.btn.danger { background: var(--bad); border-color: var(--bad); color: var(--surface); }
 .btn[disabled] { opacity: .45; cursor: not-allowed; }
 .note, .warnline {
   display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border-radius: 8px; font-size: 13px;

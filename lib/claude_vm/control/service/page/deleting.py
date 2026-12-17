@@ -1,0 +1,281 @@
+"""The delete screen and the approval's page: /delete draws the machines named, the names typed above them, and asks
+destroy with those names as typed; /approvals/<id> draws an approval as approval.get answers it and asks the passkey,
+the assertion relayed through /call to approval.approve as it arrived (docs/architecture/engine/11-control.md
+§16.11)."""
+
+from __future__ import annotations
+
+import math
+import secrets
+import time
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from claude_vm.control import names
+from claude_vm.control.service import api, approvals
+from claude_vm.control.service.page import screens
+from claude_vm.schema import patterns, printer
+from claude_vm.schema.words import Line
+from claude_vm.text import one_line
+
+if TYPE_CHECKING:
+    from starlette.requests import Request
+    from starlette.responses import Response
+    from starlette.routing import Route
+
+    from claude_vm.control.service.page.app import Page
+
+DELETE: Final = "/delete"
+FIELDS: Final = ("names", "host", "confirm", "request_id")
+QUERY: Final = frozenset({"names", "host"})
+KINDS: Final = {"computer": "a computer", "agent": "an agent: it can ask, never approve", "editor": "an editor"}
+GONE: Final = "a device no longer enrolled"
+NOT_FOUND: Final = "{name}: no machine of that name in {where}"
+SEVERAL: Final = "{name} is on more than one host: delete it from its own machine's screen"
+ADOPTED: Final = "{name} is an adopted machine: it is released, never deleted"
+HOSTS: Final = "The names are on more than one host: delete each host's machines apart"
+UNANSWERED: Final = "The controller did not answer what its status reads found, so nothing is named to delete"
+DIGEST_SHOWN: Final = 16
+
+Caller = Callable[["Request"], Awaitable[api.Caller | None]]
+Posted = Callable[["Request", str], "int | None"]
+
+
+@dataclass(frozen=True)
+class Going:
+    """A machine a deletion reaches, every string one line: its name, host, VMID, state, and identity where known."""
+
+    name: str
+    host: str
+    vmid: str
+    state: str = ""
+    identity: str = ""
+
+
+@dataclass(frozen=True)
+class Delete:
+    """The delete screen: the names asked, their host, the machines found, what stops the deletion, the aw line, the
+    request's ID and what the controller said of the last try."""
+
+    names: tuple[str, ...]
+    host: str
+    going: tuple[Going, ...]
+    problems: tuple[str, ...]
+    command: str
+    request: str
+    said: str = ""
+
+
+@dataclass(frozen=True)
+class Asked:
+    """An approval as its page draws it: its ID, a title, the asking device and its kind's words, the machines, the
+    operation's aw line, the digest whole and shortened, its end, whether the person types the names, and the names
+    they are compared with."""
+
+    approval: str
+    title: str
+    agent: bool
+    device: str
+    kind: str
+    going: tuple[Going, ...]
+    command: str
+    method: str
+    digest: str
+    short: str
+    ends: str
+    minutes: int
+    typed: bool
+    names: str
+
+
+def named(value: object) -> tuple[str, ...] | None:
+    """The names of a delete's query, comma-separated, each held to its pattern and given once; None otherwise."""
+    if not isinstance(value, str) or not value:
+        return None
+    parts = tuple(value.split(","))
+    if len(set(parts)) != len(parts) or not all(patterns.full("vm_name", part) for part in parts):
+        return None
+    return parts
+
+
+def _destroy_line(names_given: Sequence[str], host: str) -> str:
+    try:
+        return printer.as_aw(Line("destroy", {"names": list(names_given)}, host))
+    except ValueError:
+        return ""
+
+
+def found(fleet: screens.Fleet, names_given: Sequence[str], host: str) -> tuple[tuple[Going, ...], tuple[str, ...]]:
+    """The machines of fleet the names reach, on host where given, and each reason the deletion cannot be asked."""
+    if not fleet.answered:
+        return (), (UNANSWERED,)
+    where = f"{host}'s newest status read" if host else "the newest status reads"
+    going: list[Going] = []
+    problems: list[str] = []
+    for name in names_given:
+        matches = [
+            machine
+            for group in fleet.groups
+            if not host or group.host == host
+            for machine in group.machines
+            if machine.name == name
+        ]
+        if not matches:
+            problems.append(NOT_FOUND.format(name=name, where=where))
+        elif len(matches) > 1:
+            problems.append(SEVERAL.format(name=name))
+        elif matches[0].adopted:
+            problems.append(ADOPTED.format(name=name))
+        else:
+            one = matches[0]
+            going.append(Going(one.name, one.host, one.vmid, one.state))
+    if len({one.host for one in going}) > 1:
+        problems.append(HOSTS)
+    return tuple(going), tuple(problems)
+
+
+def asked(result: Mapping[str, object], kind: str | None, now: float) -> Asked:
+    """The approval's page from approval.get's result and the asking device's kind (None where it is gone), at now."""
+    operation = result.get("operation")
+    operation = operation if isinstance(operation, Mapping) else {}
+    arguments = operation.get("arguments")
+    arguments = arguments if isinstance(arguments, Mapping) else {}
+    verb, method = screens._text(operation.get("verb")), screens._text(operation.get("method"))
+    host = screens._text(arguments.get(printer.HOST))
+    listed = operation.get("machines")
+    going = tuple(
+        Going(
+            screens._text(one.get("name")), host, screens._text(one.get("vmid")), "", screens._text(one.get("identity"))
+        )
+        for one in (listed if isinstance(listed, list) else [])
+        if isinstance(one, Mapping)
+    )
+    agent = kind == approvals.AGENT
+    typed = verb in approvals.TYPED and approvals.CONFIRM not in arguments
+    what = going[0].name if len(going) == 1 else f"{len(going)} machines"
+    on = f" on {host}" if host else ""
+    if verb in approvals.TYPED:
+        title = f"An agent asks to delete {what}{on}" if agent else f"Delete {what}{on}?"
+    else:
+        title = f"Approve {method}?"
+    values = {key: value for key, value in arguments.items() if key != printer.HOST}
+    try:
+        command = one_line(printer.line(verb, values, refused=False, host_flag=host or None), screens.LINE_MOST)
+    except (KeyError, TypeError, ValueError):
+        command = ""
+    digest = screens._text(result.get("digest"), 64)
+    expires = screens._number(result.get("expires_at"))
+    ends = "" if expires is None else time.strftime("%H:%M UTC", time.gmtime(expires))
+    minutes = 0 if expires is None else max(0, math.ceil((expires - now) / 60))
+    short = " ".join(digest[at : at + 4] for at in range(0, DIGEST_SHOWN, 4))
+    device = screens._text(operation.get("device"))
+    return Asked(
+        approval=screens._text(result.get(approvals.APPROVAL), 64),
+        title=title,
+        agent=agent,
+        device=device,
+        kind=GONE if kind is None else KINDS.get(str(kind), str(kind)),
+        going=going,
+        command=command,
+        method=method,
+        digest=digest,
+        short=f"{short} …" if digest else "",
+        ends=ends,
+        minutes=minutes,
+        typed=typed,
+        names=",".join(one.name for one in going),
+    )
+
+
+def routes(page: Page, caller_of: Caller, posted: Posted, clock: Callable[[], float]) -> list[Route]:
+    """The delete screen's and the approval page's routes, served to a session's caller alone, every request of the
+    service's made through the API's one dispatch as that caller."""
+    from starlette.responses import PlainTextResponse, RedirectResponse
+    from starlette.routing import Route
+
+    from claude_vm.control.service.page.app import FORM, form
+
+    def shown(request: Request, name: str, code: int = 200, **said: object) -> Response:
+        return request.app.state.templates.TemplateResponse(request, name, said, status_code=code)
+
+    def refused(status: int) -> Response:
+        return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
+
+    async def drawn(
+        request: Request, caller: api.Caller, names_given: tuple[str, ...], host: str, said: str = "", code: int = 200
+    ) -> Response:
+        fleet = screens.fleet(await page.api.dispatch(api.Request(screens.STATUS, {}), caller), clock())
+        going, problems = found(fleet, names_given, host)
+        host = going[0].host if going and not problems else host
+        delete = Delete(
+            names_given, host, going, problems, _destroy_line(names_given, host), secrets.token_hex(16), said
+        )
+        code = code if fleet.answered else 503
+        title = names_given[0] if len(names_given) == 1 else f"{len(names_given)} machines"
+        return shown(request, "delete.html", code, ceremony="delete", title=f"Delete {title}", delete=delete)
+
+    async def delete_page(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return RedirectResponse("/signin", 303)
+        query = request.query_params
+        if set(query) - QUERY or any(len(query.getlist(key)) != 1 for key in query):
+            return refused(400)
+        names_given, host = named(query.get("names")), query.get("host", "")
+        if names_given is None or (host and not patterns.full("current_host", host)):
+            return PlainTextResponse("Not found.\n", 404)
+        return await drawn(request, caller, names_given, host)
+
+    async def delete(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return refused(401)
+        status = posted(request, FORM)
+        if status is not None:
+            return refused(status)
+        given = form(await request.body(), FIELDS)
+        names_given = None if given is None else named(given["names"])
+        if given is None or names_given is None or not patterns.full("current_host", given["host"]):
+            return refused(400)
+        params = {"names": list(names_given), "host": given["host"], "confirm": given["confirm"]}
+        answer = await page.api.dispatch(
+            api.Request(names.DESTROY, {**params, "request_id": given["request_id"]}), caller
+        )
+        error = answer.get("error")
+        data = error.get("data") if isinstance(error, Mapping) else None
+        approval = data.get(approvals.APPROVAL) if isinstance(data, Mapping) else None
+        if isinstance(approval, str) and approvals._ID.fullmatch(approval) is not None:
+            return RedirectResponse(f"{approvals.PAGE}{approval}", 303)
+        said = screens._text(error.get("message"), screens.LINE_MOST) if isinstance(error, Mapping) else ""
+        result = answer.get("result")
+        job = screens._text(result.get("id")) if isinstance(result, Mapping) else ""
+        said = said or f"The controller started job {job}."
+        return await drawn(request, caller, names_given, given["host"], said, 422 if error else 200)
+
+    async def approval_page(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return RedirectResponse("/signin", 303)
+        approval = request.path_params["approval"]
+        if approvals._ID.fullmatch(approval) is None:
+            return PlainTextResponse("Not found.\n", 404)
+        answer = await page.api.dispatch(api.Request(approvals.GET, {approvals.APPROVAL: approval}), caller)
+        result, error = answer.get("result"), answer.get("error")
+        if not isinstance(result, Mapping):
+            data = error.get("data") if isinstance(error, Mapping) else None
+            code = data.get("code") if isinstance(data, Mapping) else None
+            status = {"approval.unknown": 404, "method.not_admitted": 403}.get(str(code), 409)
+            said = screens._text(error.get("message"), screens.LINE_MOST) if isinstance(error, Mapping) else ""
+            return shown(request, "approve.html", status, ceremony="", title="Approve", asked=None, said=said)
+        operation = result.get("operation")
+        device = operation.get("device") if isinstance(operation, Mapping) else None
+        kind = await page.admission.kind(device) if isinstance(device, str) else None
+        drawn_asked = asked(result, kind, clock())
+        return shown(request, "approve.html", ceremony="approve", title="Approve", asked=drawn_asked, said="")
+
+    return [
+        Route(DELETE, delete_page, methods=["GET"]),
+        Route(DELETE, delete, methods=["POST"]),
+        Route(f"{approvals.PAGE}{{approval}}", approval_page, methods=["GET"]),
+    ]
