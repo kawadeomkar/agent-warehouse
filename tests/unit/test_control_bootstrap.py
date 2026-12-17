@@ -49,8 +49,9 @@ from pki import proxmox_pki
 from claude_vm.control import bootstrap as control
 from claude_vm.control import handover, names
 from claude_vm.control.client import control as later
+from claude_vm.control.client import saves as client_saves
 from claude_vm.control.client import state as client_state
-from claude_vm.engine import fleet, routes, template
+from claude_vm.engine import fleet, report, routes, template
 from claude_vm.fleet import hosts, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.pve import access, client, outside, pin, privileges
 from claude_vm.pve.answers import Malformed, ProxmoxError
@@ -77,7 +78,7 @@ INSTALLED = {
     "changed": 3,
 }
 # A stand-in ssh: each call's words and what it read added to calls.jsonl, the stub's also put in argv.json and stdin;
-# then the first left of its step's answers (the stub's, or the hand-over's store, tailnet or computer), the last kept.
+# then the first left of its step's answers (the stub's, or a hand-over step's), the last kept.
 STAND_IN = (
     "import json, sys\n"
     "from pathlib import Path\n"
@@ -85,7 +86,8 @@ STAND_IN = (
     "if sys.argv[1:2] == ['-G']:\n"
     "    sys.exit(0)\n"
     "given = sys.stdin.buffer.read()\n"
-    "step = next((w for w in ('store', 'tailnet', 'computer') if w in sys.argv[-1].split()), 'stub')\n"
+    "words = ('store', 'tailnet', 'computer', 'passkey', 'approvers', 'saves')\n"
+    "step = next((w for w in words if w in sys.argv[-1].split()), 'stub')\n"
     "with open(here / 'calls.jsonl', 'a') as calls:\n"
     "    calls.write(json.dumps({'step': step, 'argv': sys.argv[1:], 'stdin': given.decode()}) + '\\n')\n"
     "if step == 'stub':\n"
@@ -113,7 +115,32 @@ JOINED = {
     "addresses": ["fd7a:115c:a1e0::9", TAILNET_IP],
     "tags": ["tag:aw-control"],
 }
-COMPUTED = {"ok": True, "said": "This computer is the controller's device laptop, from its tailnet node nLAPTOP."}
+COMPUTED = {
+    "ok": True,
+    "said": "This computer is the controller's device laptop, from its tailnet node nLAPTOP.",
+    "device": "laptop",
+    "node": "nLAPTOP",
+    "fingerprint": "SHA256:laptop",
+}
+SIGNED = {"ok": True, "signed": True, "said": "The passkey of laptop is enrolled: it approves."}
+LINKED = {
+    "ok": True,
+    "signed": False,
+    "said": "A one-time link for the first passkey of laptop is made.",
+    "link": "https://aw-control.tail0000.ts.net/enrol#" + "T" * 22,
+    "code": "ACD EFG",
+    "expires_at": 1_800_000_600,
+}
+APPROVED = {"ok": True, "done": True, "signers": 2, "said": "2 devices approve."}
+ONE = {"ok": True, "done": True, "signers": 1, "said": "1 device approves."}
+UNAPPROVED = {"ok": True, "done": False, "signers": 1, "said": "1 device approves."}
+KEPT = {
+    "ok": True,
+    "kept": True,
+    "changed": False,
+    "said": "The saves are sealed to this computer's key and the recovery key.",
+}
+UNKEPT = {"ok": True, "kept": False, "said": "This computer's key to the saves is not kept yet."}
 UNJOINED = {"ok": True, "joined": False, "said": "The control VM is not on the tailnet yet."}
 STORE_PASSPHRASE = "made up store passphrase l18c"
 HOST_UUID = "01234567-89ab-cdef-0123-456789abcdef"
@@ -734,13 +761,16 @@ def _released(root: Path) -> Path:
     return root
 
 
+HANDED = {"passkey": [SIGNED], "approvers": [APPROVED], "saves": [KEPT]}
+
+
 def _ssh(folder: Path, guard, answer: object, status: int = 0, said: str = "", **steps: list[object]) -> Path:
     """A stand-in ssh first on PATH: the words it is given and what it reads put in folder, then, for the stub, answer
     said as one line on its output, said on its error, and status its exit; for each hand-over step, its answers in
-    turn (STORED, JOINED and COMPUTED unless given), each a line on its output."""
+    turn (STORED, JOINED, COMPUTED, SIGNED, APPROVED and KEPT unless given), each a line on its output."""
     (folder / "bin").mkdir(parents=True, exist_ok=True)
     (folder / "ssh.py").write_text(STAND_IN)
-    answers = {"stub": [answer], "store": [STORED], "tailnet": [JOINED], "computer": [COMPUTED], **steps}
+    answers = {"stub": [answer], "store": [STORED], "tailnet": [JOINED], "computer": [COMPUTED], **HANDED, **steps}
     told = {
         step: [
             {"out": each, "err": said if step == "stub" else "", "status": status if step == "stub" else 0}
@@ -801,8 +831,8 @@ def _control(
     asked: list[str] = []
     labels = {**answers, **{label: answer for label, answer in HANDING.items() if label not in answers}}
 
-    async def answered(_running, text, default, choices=(), hidden=False, **_kwargs):
-        asked.append(text)
+    async def answered(_running, text, default, choices=(), hidden=False, shown=None, **_kwargs):
+        asked.append(text if shown is None else f"{shown.reveal()}\n{text}")
         return next((answer for label, answer in labels.items() if text.endswith(label)), default)
 
     monkeypatch.setattr(ask, "ask", answered)
@@ -858,7 +888,8 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
     assert out.startswith(f"The control VM control-asked (VMID {vmid}) runs at 192.0.2.30")
-    assert f"{INSTALLED['said']} {STORED['said']} {JOINED['said']} {COMPUTED['said']} The rest of the hand-over" in out
+    handed = [INSTALLED, STORED, JOINED, COMPUTED, SIGNED, APPROVED, KEPT]
+    assert f"{' '.join(each['said'] for each in handed)} The rest of the hand-over" in out
     # Step 4's ssh, once the login is closed, takes the words way gave, a jump of the person's own read with their
     # configuration (review 563's M1).
     sent = json.loads((tmp_path / "yes" / "ssh" / "argv.json").read_text())
@@ -1045,6 +1076,96 @@ def test_this_computer_is_enrolled_over_the_tailnet_from_its_own_node_and_its_cl
     head, tail = control.UNTAILED.replace("{at}", TAILNET_IP).split("{why}")
     err = capsys.readouterr().err.strip()
     assert err.startswith(head) and err.endswith(tail)
+
+
+def _sent(folder: Path, step: str) -> list[dict]:
+    return [json.loads(each["stdin"]) for each in _calls(folder, step)]
+
+
+def _reports(monkeypatch) -> list[str]:
+    """The texts the runs from here on report, as the view shows them at the terminal."""
+    said: list[str] = []
+    saying = report.say
+
+    def say(run, machine, matter, text, line, **more) -> None:
+        said.append(text)
+        saying(run, machine, matter, text, line, **more)
+
+    monkeypatch.setattr(report, "say", say)
+    return said
+
+
+def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_is_gone_on_from(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Steps 8 and 9 (card L18h) after step 7, each over the tailnet as step 7: the first passkey's link and code said
+    and waited for, then the second approver's way said and waited for, each wait a hand-over call of WAIT_STEP at
+    most; a run that waited in vain says what stays, and a run again makes a new link where no passkey signs yet, and
+    asks the second approver only where one is still missing."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.76/24", "gateway": "192.0.2.1", "name": "control-passkeyed"}
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    monkeypatch.setattr(control, "SECOND_WAITS", 1)
+    linked = control.LINKED.format(code=LINKED["code"], link=LINKED["link"])
+    reported = _reports(monkeypatch)
+    runs = (
+        ("first", {"passkey": [LINKED], "approvers": [UNAPPROVED]}, control.UNPASSKEYED.format(device="laptop")),
+        ("again", {"passkey": [LINKED], "approvers": [ONE, UNAPPROVED]}, control.UNAPPROVED),
+        ("last", {"approvers": [UNAPPROVED, APPROVED]}, ""),
+    )
+    seen = []
+    for run, steps, _ in runs:
+        if run != "first":
+            shutil.copytree(tmp_path / "first" / "state", tmp_path / run / "state")
+        status, _ = _control(host, pki, tmp_path / run, monkeypatch, login, engine_guard, steps=steps, **given)
+        out, err = capsys.readouterr()
+        ssh = tmp_path / run / "ssh"
+        waits = [(each["approvers"], each["seconds"]) for each in _sent(ssh, "approvers")]
+        said, reported[:] = reported[:], []
+        seen.append((status, err.strip(), linked in said, control.SECOND in said, waits, len(_sent(ssh, "saves"))))
+        assert _sent(ssh, "passkey") == [{"device": "laptop", "node": COMPUTED["node"]}]
+        assert [each["argv"][-1] for each in _calls(ssh, "passkey")] == [shlex.join([*control.HANDOVER, "passkey"])]
+    failed, most = control.EXITS["failed"], control.WAIT_STEP
+    assert seen == [
+        (failed, runs[0][2], True, False, [(1, most)] * control.PASSKEY_WAITS, 0),
+        (failed, runs[1][2], True, True, [(1, most), (2, 0), (2, most)], 0),
+        (0, "", False, True, [(2, 0), (2, most)], 1),
+    ]
+
+
+def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Step 10 (card L18h): this computer's key to the saves made at 0600 in the client's folder and its recipient
+    sent; where the controller keeps none yet, a recovery key minted, shown once with the question alone, and its
+    recipient sent beside the computer's only on a yes. A no keeps nothing and says so; a run again keeps the
+    computer's key and shows a new recovery key; neither secret reaches a file, a call or the output."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.77/24", "gateway": "192.0.2.1", "name": "control-recovered"}
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    written = "written down? (yes/no)"
+    steps = {"saves": [UNKEPT, {**KEPT, "changed": True}]}
+    status, asked = _control(
+        host, pki, tmp_path / "first", monkeypatch, {written: "no", **login}, engine_guard, steps=steps, **given
+    )
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["failed"], control.UNRECOVERED)
+    key = tmp_path / "first" / "state" / "controller" / client_saves.KEY
+    computer = client_saves.recipient(client_saves.key_of(key.read_bytes()))
+    assert key.stat().st_mode & 0o777 == 0o600
+    assert _sent(tmp_path / "first" / "ssh", "saves") == [{"computer": computer, "recovery": None}]
+    shutil.copytree(tmp_path / "first" / "state", tmp_path / "again" / "state")
+    status, again = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, steps=steps, **given)
+    out, err = capsys.readouterr()
+    sent = _sent(tmp_path / "again" / "ssh", "saves")
+    shown = [re.findall(r"AGE-SECRET-KEY-1\S+", each) for each in (*asked, *again)]
+    [first], [last] = [each for each in shown if each]
+    recovery = client_saves.recipient(client_saves.key_of(last.encode()))
+    assert status == 0 and KEPT["said"] in out and first != last and recovery != computer
+    assert sent == [{"computer": computer, "recovery": None}, {"computer": computer, "recovery": recovery}]
+    files = [path for path in tmp_path.rglob("*") if path.is_file() and path.name != client_saves.KEY]
+    every = b"".join(path.read_bytes() for path in files) + (out + err).encode()
+    held = [line for line in key.read_text().splitlines() if line.startswith(client_saves.KEY_LINE)]
+    assert len(held) == 1 and not [secret for secret in (first, last, *held) if secret.encode() in every]
 
 
 @pytest.mark.parametrize(

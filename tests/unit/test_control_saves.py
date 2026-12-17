@@ -221,6 +221,52 @@ async def test_the_service_keeps_the_keys_lists_the_saves_and_removes_one_only_f
 
 
 @pytest.mark.anyio
+async def test_root_keeps_the_computer_s_key_with_a_recovery_key_once_and_a_run_again_changes_nothing(
+    tmp_path: Path, keys
+) -> None:
+    """saves.keep (card L18h), root's at the hand-over: refused while this computer's recipient is not kept and no
+    recovery key, or the computer's own, comes with it; kept with one, audited as root; then answered unchanged."""
+    laptop, recovery, both = keys
+    computer, kept = str(laptop.to_public()), str(recovery.to_public())
+    root = api.Caller(frozenset({waiting.KEEP}), 0, Role.ROOT)
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        rows: list[tuple[object, ...]] = []
+
+        async def act(caller: api.Caller, method: str, outcome: str, subject: str | None) -> None:
+            rows.append((caller.role, method, outcome, subject))
+
+        held = waiting.Saves(opened, act, tmp_path / "jobs")
+        served = api.Api("3.1.0", held.operations())
+
+        async def asked(**given: object) -> dict[str, object]:
+            return await served.dispatch(api.Request(waiting.KEEP, given), root)  # type: ignore[return-value]
+
+        refused = [await asked(computer=computer), await asked(computer=computer, recovery=computer)]
+        unformed = await asked(computer=computer, recovery="age1")
+        made = await asked(computer=computer, recovery=kept)
+        again = await asked(computer=computer)
+        recipients = await held.recipients()
+    codes = [reply["error"]["data"]["code"] for reply in (*refused, unformed)]  # type: ignore[index]
+    assert codes == [waiting.UNRECOVERED, waiting.UNRECOVERED, "saves.keep.recovery:value"]
+    assert made["result"] == {"recipients": [computer, kept], "changed": True} and recipients == both
+    assert again["result"] == {"recipients": [computer, kept], "changed": False}
+    assert rows == [(Role.ROOT, waiting.RECIPIENTS, ADMITTED, both)]
+
+
+def test_the_hand_over_makes_this_computer_s_key_once_at_0600_and_mints_a_recovery_key_unkept(tmp_path: Path) -> None:
+    """ensured and minted (card L18h): the key file made in KEY's form where none is, then read, never made again."""
+    folder = tmp_path / "controller"
+    folder.mkdir(mode=0o700)
+    made = collecting.ensured(folder)
+    data = (folder / collecting.KEY).read_bytes()
+    line, recovery = collecting.minted()
+    assert collecting.ensured(folder) == made and (folder / collecting.KEY).read_bytes() == data
+    assert (folder / collecting.KEY).stat().st_mode & 0o777 == 0o600 and verbs.RECIPIENT.fullmatch(made)
+    assert collecting.recipient(collecting.key_of(line.encode())) == recovery != made
+    assert list(folder.iterdir()) == [folder / collecting.KEY]
+
+
+@pytest.mark.anyio
 async def test_a_bulk_channel_is_sent_its_save_s_header_then_its_bytes_and_any_other_caller_is_served_as_before(
     tmp_path: Path,
 ) -> None:

@@ -1,5 +1,6 @@
 """The page's ceremonies: a sign-in by a passkey of the node's own device, a fresh assertion before the store's unlock,
-a first passkey enrolled by a one-time link root mints for a node, and a device revoked behind an approval; every
+a first passkey enrolled by a one-time link root mints for a node, the devices whose passkeys sign, root's to read, and
+a device revoked behind an approval; every
 assertion is checked by the approvals' one check, in the service's process (docs/architecture/engine/11-control.md
 §16.11)."""
 
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.store import Store
 
 LINK: Final = "enrol.link"
+SIGNERS: Final = "enrol.signers"
 REVOKE: Final = "device.revoke"
 SIGNIN: Final = "signin"
 UNLOCK: Final = "unlock"
@@ -61,7 +63,7 @@ REFUSALS: Final = MappingProxyType(
 LINKS: Final = MappingProxyType(
     {
         "enrol.not_first": api.Error(api.LIVE, "a passkey is enrolled already: add a device from a signed-in one"),
-        "device.taken": api.Error(api.LIVE, "a device of that name is another node's, has a key, or was revoked"),
+        "device.taken": api.Error(api.LIVE, "a device of that name is no computer, is another node's, or was revoked"),
         "node.taken": api.Error(api.LIVE, "that node is another device's"),
     }
 )
@@ -140,14 +142,20 @@ class Passkeys:
         self.link_life = link_life
         self._begun: dict[str, _Begun] = {}
 
-    def operations(self) -> tuple[api.Operation, api.Operation]:
-        """enrol.link, root's: a first passkey's one-time link for a computer's node, its device written; and
-        device.revoke, a device revoked behind an approval."""
+    def operations(self) -> tuple[api.Operation, ...]:
+        """enrol.link, root's: a first passkey's one-time link for a computer's node, its device written or the one
+        device.first wrote; enrol.signers, root's: the devices whose passkeys sign; and device.revoke, a device revoked
+        behind an approval."""
         named = api.Own("value", DEVICE.fullmatch, True)
         own = {"name": named, "node": api.Own("value", STABLE_ID.fullmatch, True)}
         link = api.Operation(LINK, None, self._link, LINKS, own)
+        signers = api.Operation(SIGNERS, None, self._signers)
         act = approvals.Act(self._revocable, self._revoked)
-        return link, self.approvals.act(REVOKE, act, {"device": named}, REVOKES)
+        return link, signers, self.approvals.act(REVOKE, act, {"device": named}, REVOKES)
+
+    async def _signers(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        found = await self.store.read(lambda connection: connection.execute(SIGNERS_OF).fetchall())
+        return {"signers": [name for (name,) in found]}
 
     async def pending(self, device: str) -> bool:
         """Whether device is a link's, its first passkey not enrolled yet: no SSH key and no passkey."""
@@ -320,7 +328,7 @@ class Passkeys:
             return "enrol.not_first"
         row = connection.execute("SELECT id, kind, public_key, node, revoked_at FROM devices WHERE name = ?", (name,))
         found = row.fetchone()
-        if found is not None and (found[1:] != (approvals.APPROVER, None, node, None)):
+        if found is not None and (found[1], found[3], found[4]) != (approvals.APPROVER, node, None):
             return "device.taken"
         other = connection.execute(
             "SELECT 1 FROM devices WHERE node = ? AND name != ? AND revoked_at IS NULL", (node, name)
@@ -365,10 +373,12 @@ class Passkeys:
         return {"device": name, "revoked": True}
 
 
-SIGNING: Final = (
-    "SELECT passkeys.device FROM passkeys JOIN devices ON devices.id = passkeys.device "
+SIGNED: Final = (
+    "FROM passkeys JOIN devices ON devices.id = passkeys.device "
     "WHERE passkeys.revoked_at IS NULL AND devices.revoked_at IS NULL AND devices.kind = 'computer'"
 )
+SIGNING: Final = f"SELECT passkeys.device {SIGNED}"
+SIGNERS_OF: Final = f"SELECT DISTINCT devices.name {SIGNED} ORDER BY devices.name"
 
 
 def _service(device: str | None) -> api.Caller:

@@ -2,7 +2,7 @@
 each fetched down the bridge's bulk channel into a file of its own, held to its header's size and digest, opened with
 this computer's key (KEY, in the client's state folder) and unpacked by guest/export.py's bounded unpacker into this
 computer's destroy_sessions_dir (root), then removed on the controller by the digest of what it sealed; at a destroy's
-end, each its job said (after), and every save waiting (sync)."""
+end, each its job said (after), and every save waiting (sync). At the hand-over, KEY made and a recovery key minted."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import os
 import stat
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import IO, TYPE_CHECKING, Final
+from typing import IO, TYPE_CHECKING, Final, cast
 
 from claude_vm.control.client import state, transport
 from claude_vm.schema import printer
@@ -20,6 +20,7 @@ from claude_vm.schema.words import EXITS
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
+    from claude_vm.fleet.sealed import Identity
     from claude_vm.guest.export import Unsealed
 
 KEY: Final = "saves_key"
@@ -71,7 +72,10 @@ def root(environ: Mapping[str, str] | None = None) -> Path:
 def identity(controller: state.Controller) -> object | None:
     """This computer's key to the controller's saves: KEY in its state folder, the account's alone, in age's identity
     file form (key_of); None where there is none, Failed, with why, where it is there but cannot be read."""
-    path = controller.folder / KEY
+    return _identity(controller.folder / KEY)
+
+
+def _identity(path: Path) -> object | None:
     if not os.path.lexists(path):
         return None
     try:
@@ -83,6 +87,35 @@ def identity(controller: state.Controller) -> object | None:
         raise Failed(printer.said(UNREADABLE, {"path": path, "why": error.strerror or error})) from None
     except Failed as failed:
         raise Failed(printer.said(UNREADABLE, {"path": path, "why": failed})) from None
+
+
+def minted() -> tuple[str, str]:
+    """A new age key: its identity file's line, a secret, and its recipient, age1..., what a save is sealed to."""
+    from claude_vm.fleet import sealed
+
+    made = sealed.age().x25519.Identity.generate()
+    return str(made), recipient(made)
+
+
+def recipient(key: Identity) -> str:
+    """key's recipient, age1...: what a save is sealed to, which the controller keeps (Saves.keep)."""
+    return str(key.to_public())
+
+
+def ensured(folder: Path) -> str:
+    """This computer's recipient for the controller's saves: KEY in folder, made at 0600 where none is; Failed, with
+    why, where it is there but cannot be read."""
+    from claude_vm import store as atomic
+
+    path = folder / KEY
+    if not os.path.lexists(path):
+        line, made = minted()
+        atomic.replace(path, f"# this computer's key to the controller's saves\n{line}\n", 0o600)
+        return made
+    found = _identity(path)
+    if found is None:
+        raise Failed(printer.said(UNREADABLE, {"path": path, "why": "it is gone"}))
+    return recipient(cast("Identity", found))
 
 
 def key_of(data: bytes) -> object:

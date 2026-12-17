@@ -1125,6 +1125,21 @@ def _holding(tree: ast.AST) -> set[int]:
     return {id(node) for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr in PUBLIC}
 
 
+MINTS = "lib/claude_vm/control/client/saves.py"
+
+
+def _minting(tree: ast.AST) -> set[int]:
+    """The ids of the to_public attributes in recipient of the client's saves, card L18h: the recipient of this
+    computer's own key to the controller's saves, or of a recovery key it mints, never the vault key's public half."""
+    return {
+        id(node)
+        for function in ast.walk(tree)
+        if isinstance(function, ast.FunctionDef) and function.name == "recipient"
+        for node in ast.walk(function)
+        if isinstance(node, ast.Attribute) and node.attr == "to_public"
+    }
+
+
 def _public_half(rel: str, text: str) -> list[str]:
     """Each place text, the file at rel, makes or names a key's public half but the one sealed.py's _seal is allowed,
     and the key holder's store's own (HOLDS): an attribute, a name, an import or a string of the code. A program of
@@ -1133,7 +1148,8 @@ def _public_half(rel: str, text: str) -> list[str]:
         tree = ast.parse(text)
     except SyntaxError:
         return [f"{rel}: {word}" for word in PUBLIC if word in text]
-    allowed = {SEALS: _sealing, EXPORTS: _given, HOLDS: _holding, SAVES: _saved}.get(rel, lambda tree: set())(tree)
+    allowing = {SEALS: _sealing, EXPORTS: _given, HOLDS: _holding, SAVES: _saved, MINTS: _minting}
+    allowed = allowing.get(rel, lambda tree: set())(tree)
     docstrings = _docstrings(tree)
     found = []
     for node in ast.walk(tree):
@@ -1173,6 +1189,7 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
     assert len(_saved(ast.parse(programs[SAVES]))) == 1, "guest/export.py's _recipients parses a save's keys once"
     holding = len(_holding(ast.parse(programs[HOLDS])))
     assert holding == 5, "keys/store.py's recipient: made at a create and a rekey, checked at an unlock, parsed twice"
+    assert len(_minting(ast.parse(programs[MINTS]))) == 1, "client/saves.py's recipient makes a save's key's once"
 
 
 @pytest.mark.parametrize(
@@ -1194,6 +1211,7 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
         (HOLDS, "def f(path):\n    return ['age-keygen', '-y', path]\n"),
         (SAVES, "def _sealed(text):\n    return age.x25519.Recipient.from_str(text)\n"),
         (SAVES, "def _recipients(identity):\n    return identity.to_public()\n"),
+        (MINTS, "def minted(identity):\n    return identity.to_public()\n"),
     ],
     ids=[
         "printed",
@@ -1212,6 +1230,7 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
         "holder-age-keygen",
         "save-elsewhere",
         "save-public-half",
+        "minted-elsewhere",
     ],
 )
 def test_the_scan_finds_the_public_half_made_or_named_anywhere_but_the_one_call(rel: str, planted: str) -> None:

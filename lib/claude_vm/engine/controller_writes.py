@@ -327,26 +327,30 @@ ROWS: tuple[Row, ...] = (
         id="controller_bootstrap",
         path=(
             "the state folder's `controller/` (control/client/state.py's `folder`): `bootstrap.json`, `bootstrap_key`"
-            " with its `.pub`, `known_hosts`, `controller.json` and `key`"
+            " with its `.pub`, `known_hosts`, `controller.json`, `key` and `saves_key`"
         ),
         what=(
             "what `aw control` makes the control VM with: the VMID it took, with the plan it took it for (the host,"
             " node, name, address, gateway, name server and TPM) and the mark its clone's notes carry, the key its"
             " bootstrap account takes, and the control VM's host key, pinned by its address and by the controller's"
             " ID; then this computer's client folder: the controller's ID, its tailnet name and this computer's device"
-            " in `controller.json`, and the device's own key; at 0600 in a folder of the account's alone"
+            " in `controller.json`, the device's own key, and its key to the controller's saves (age's identity file,"
+            " card L18h); at 0600 in a folder of the account's alone"
         ),
-        writer="`aw control` at a computer whose fleet names no controller (control/bootstrap.py)",
+        writer=(
+            "`aw control` at a computer whose fleet names no controller (control/bootstrap.py; `saves_key`,"
+            " control/client/saves.py)"
+        ),
         when=(
             "each `aw control` before its hand-over ends, each file where it is not there; `controller.json` again at"
             " each, with the tailnet's name"
         ),
         removed_by=(
             "nothing yet: the hand-over's last steps, not built yet, take the bootstrap key off the control VM (card"
-            " L18h); `aw control` gives `bootstrap.json` up itself where its VMID holds another's VM; you remove the"
+            " L18i); `aw control` gives `bootstrap.json` up itself where its VMID holds another's VM; you remove the"
             " client's files once the device is revoked"
         ),
-        sources=("lib/claude_vm/control/bootstrap.py",),
+        sources=("lib/claude_vm/control/bootstrap.py", "lib/claude_vm/control/client/saves.py"),
     ),
     Row(
         id="export",

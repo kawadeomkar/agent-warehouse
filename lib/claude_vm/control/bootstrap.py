@@ -77,8 +77,38 @@ UNDER_WAY: Final = (
 GONE: Final = "error: the run stopped: what was made stays, and control run again goes on"
 HANDED: Final = (
     "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. {installed} {stored}"
-    " {joined} {enrolled} The rest of the hand-over (the passkeys and the second approver, the bootstrap key taken off,"
-    " the fleet's record naming the controller) is not built yet; once it is, control goes on from all of this: {line}"
+    " {joined} {enrolled} {passkey} {approvers} {saves} The rest of the hand-over (the bootstrap key taken off, the"
+    " control VM marked handed over, the fleet's record naming the controller) is not built yet; once it is, control"
+    " goes on from all of this: {line}"
+)
+WAIT_STEP: Final = 240
+PASSKEY_WAITS: Final = 3
+SECOND_WAITS: Final = 8
+LINKED: Final = (
+    "Open this link in this computer's browser, check that its page shows the code {code}, and enrol your passkey"
+    " there; the link holds for 10 minutes: {link}"
+)
+SECOND: Final = (
+    "Now add your phone as the second approver: on the controller's page in this computer's browser, add a phone,"
+    " approve it with this computer's passkey, and open the link it gives (its QR code) on the phone; control waits"
+    " for its passkey."
+)
+UNPASSKEYED: Final = (
+    "error: no passkey of {device} was enrolled while control waited: what was made stays, and control run again"
+    " makes a new link"
+)
+UNAPPROVED: Final = (
+    "error: no second approver was enrolled while control waited: what was made stays, and control run again goes on"
+    " from here"
+)
+RECOVERY_SHOWN: Final = (
+    "Your recovery key, shown this once and kept nowhere: write it down and keep it apart from this computer. With it,"
+    " a save of a VM's Claude Code sessions opens without this computer.\n\n    {key}\n"
+)
+RECOVERY_ASKED: Final = "Is the recovery key written down? (yes/no)"
+UNRECOVERED: Final = (
+    "error: the recovery key was not written down, so it was not kept: what was made stays, and control run again"
+    " shows a new one"
 )
 UNCLIENTED: Final = (
     "error: {folder} is no whole client's folder ({why}): what was made stays, and control run again goes on"
@@ -1111,6 +1141,7 @@ def control(run: Any, **values: object) -> int:
         from ..secret import Secret as Hidden
         from ..vendors.transport import TransportError
         from . import handover
+        from .client import saves as client_saves
 
         loop = asyncio.get_running_loop()
 
@@ -1139,7 +1170,7 @@ def control(run: Any, **values: object) -> int:
                 answer = await handed(ctx.job, folder, plan, handover.TAILNET, {**request, "key": plain}, way, program)
             return answer
 
-        async def enrolled(answer: Mapping[str, Any]) -> str:
+        async def enrolled(answer: Mapping[str, Any]) -> tuple[Mapping[str, Any], str]:
             from ..fleet.record import new_id
 
             dialled, address = reached_at(answer)
@@ -1158,7 +1189,46 @@ def control(run: Any, **values: object) -> int:
             found = await handed(
                 ctx.job, folder, plan, handover.COMPUTER, request, None, program, at=dialled, lost=lost
             )
-            return one_line(str(found["said"]), 300)
+            return found, dialled
+
+        async def over(dialled: str, step: str, request: Mapping[str, object]) -> dict[str, Any]:
+            lost = UNTAILED.replace("{at}", dialled)
+            return await handed(ctx.job, folder, plan, step, request, None, program, at=dialled, lost=lost)
+
+        async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:
+            for _ in range(waits):
+                request = {"device": device, "approvers": approvers, "seconds": WAIT_STEP}
+                answer = await over(dialled, handover.APPROVERS, request)
+                if answer.get("done") is True:
+                    return one_line(str(answer["said"]), 300)
+            raise Refused(refused)
+
+        async def passkeyed(dialled: str, device: str, node: str) -> tuple[str, str]:
+            answer = await over(dialled, handover.PASSKEY, {"device": device, "node": node})
+            if answer.get("signed") is not True:
+                link, code = answer.get("link"), answer.get("code")
+                if not (isinstance(link, str) and isinstance(code, str)):
+                    raise Refused(HANDOVER_LOST.format(why="its passkey answer named no link"))
+                say(LINKED.format(code=one_line(code, 20), link=one_line(link, 300)))
+                await approved(dialled, device, 1, PASSKEY_WAITS, UNPASSKEYED.format(device=device))
+            first = one_line(str(answer["said"]), 300)
+            request = {"device": device, "approvers": 2, "seconds": 0}
+            second = await over(dialled, handover.APPROVERS, request)
+            if second.get("done") is True:
+                return first, one_line(str(second["said"]), 300)
+            say(SECOND)
+            return first, await approved(dialled, device, 2, SECOND_WAITS, UNAPPROVED)
+
+        async def recovered(dialled: str) -> str:
+            computer = await asyncio.to_thread(client_saves.ensured, folder)
+            answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": None})
+            if answer.get("kept") is not True:
+                key, recovery = client_saves.minted()
+                shown = Hidden(RECOVERY_SHOWN.format(key=key))
+                if await ask.ask(ctx, RECOVERY_ASKED, "no", ("yes", "no"), shown=shown) != "yes":
+                    raise Refused(UNRECOVERED)
+                answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": recovery})
+            return one_line(str(answer["said"]), 300)
 
         def stage_refused(refusal: template.Refused) -> str:
             why = one_line(str(refusal), None).removeprefix("error: ")
@@ -1286,7 +1356,15 @@ def control(run: Any, **values: object) -> int:
             if tailnet is None:
                 return EXITS["refused"]
             joined_said = one_line(str(tailnet["said"]), 300)
-            enrolled_said = await enrolled(tailnet)
+            computer, dialled = await enrolled(tailnet)
+            device, node = computer.get("device"), computer.get("node")
+            if not (isinstance(device, str) and isinstance(node, str)):
+                raise Refused(HANDOVER_LOST.format(why="its computer answer named no device"))
+            passkey_said, approvers_said = await passkeyed(dialled, device, node)
+            saves_said = await recovered(dialled)
+        except client_saves.Failed as failed:
+            said.append(f"error: {failed}: what was made stays, and control run again goes on")
+            return EXITS["failed"]
         except Refused as refusal:
             said.append(str(refusal))
             return EXITS["failed"]
@@ -1298,7 +1376,10 @@ def control(run: Any, **values: object) -> int:
             "installed": put,
             "stored": kept_said,
             "joined": joined_said,
-            "enrolled": enrolled_said,
+            "enrolled": one_line(str(computer["said"]), 300),
+            "passkey": passkey_said,
+            "approvers": approvers_said,
+            "saves": saves_said,
             "line": again,
         }
         said.append(printer.said(HANDED, filled))

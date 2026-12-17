@@ -1,5 +1,6 @@
 """The saves a destroy job sealed (control/job/verbs.py's Saves), waiting in its job's folder to be collected
-(docs/architecture/engine/11-control.md §16.11): the recipients a job seals to, kept in the store; the list a computer
+(docs/architecture/engine/11-control.md §16.11): the recipients a job seals to, kept in the store, root's to keep at
+the hand-over; the list a computer
 reads; a save sent down the bridge's bulk channel, a header of its size and digest, then its bytes; and a save removed
 once a computer shows it opened what it sealed."""
 
@@ -30,6 +31,13 @@ if TYPE_CHECKING:
 LIST: Final = "save.list"
 COLLECTED: Final = "save.collected"
 RECIPIENTS: Final = "saves.recipients"
+KEEP: Final = "saves.keep"
+UNRECOVERED: Final = f"{KEEP}.recovery"
+KEEPS: Final = {
+    UNRECOVERED: api.Error(
+        api.LIVE, "this computer's key is not kept yet: give a recovery key of its own beside it, once"
+    ),
+}
 SENT: Final = "save.sent"
 NAME: Final = re.compile(r"([0-9a-f]{16})-([1-9][0-9]{0,5})")
 RECORD: Final = re.compile(r"save-([1-9][0-9]{0,5})\.json")
@@ -65,7 +73,7 @@ class Saves:
         row = await self.store.read(functools.partial(_setting, RECIPIENTS))
         return row if row is not None and verbs.recipients_of(row) else None
 
-    async def keep(self, recipients: Sequence[str]) -> None:
+    async def keep(self, recipients: Sequence[str], caller: api.Caller | None = None) -> None:
         """recipients kept as those a save is sealed to from now on (the enrolled computer's and the recovery key's);
         ValueError where they are not verbs.recipients_of's form."""
         from claude_vm.control.job import verbs
@@ -74,7 +82,7 @@ class Saves:
         if not verbs.recipients_of(joined):
             raise ValueError("the keys a save is sealed to are one to four age recipients")
         await self.store.write(functools.partial(_kept, RECIPIENTS, joined, int(time.time())))
-        await self.act(api.Caller(frozenset(), None, Role.SERVICE), RECIPIENTS, ADMITTED, joined)
+        await self.act(caller or api.Caller(frozenset(), None, Role.SERVICE), RECIPIENTS, ADMITTED, joined)
 
     def listed(self) -> list[dict[str, object]]:
         """Each save waiting, its record's LISTED members, oldest first."""
@@ -111,7 +119,12 @@ class Saves:
 
     def operations(self) -> tuple[api.Operation, ...]:
         """save.list, the saves waiting; save.collected, a save removed once the caller names the digest of what it
-        seals, which only a computer that opened it knows."""
+        seals, which only a computer that opened it knows; saves.keep, root's: the enrolled computer's recipient kept
+        with a recovery key's, unless it is kept already."""
+        from claude_vm.control.job import verbs
+
+        recipient = verbs.RECIPIENT.fullmatch
+        kept = {"computer": api.Own("value", recipient, needed=True), "recovery": api.Own("value", recipient)}
         own = {
             "save": api.Own("value", NAME.fullmatch, needed=True),
             "opened": api.Own("value", DIGEST.fullmatch, needed=True),
@@ -119,7 +132,18 @@ class Saves:
         return (
             api.Operation(LIST, None, self._list),
             api.Operation(COLLECTED, None, self._collected, refusals=REFUSALS, own=own),
+            api.Operation(KEEP, None, self._keep, refusals=KEEPS, own=kept),
         )
+
+    async def _keep(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        computer, recovery = str(arguments["computer"]), arguments.get("recovery")
+        held = await self.recipients()
+        if held is not None and computer in held.split(" "):
+            return {"recipients": held.split(" "), "changed": False}
+        if not isinstance(recovery, str) or recovery == computer:
+            raise api.Refused(UNRECOVERED)
+        await self.keep((computer, recovery), caller)
+        return {"recipients": [computer, recovery], "changed": True}
 
     async def _list(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         import asyncio
