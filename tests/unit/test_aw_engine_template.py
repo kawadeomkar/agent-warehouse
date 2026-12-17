@@ -643,6 +643,7 @@ ANOTHER_UUID = "9a0e1c2d-3b4f-4a5b-8c6d-7e8f90a1b2c3"
         pytest.param({"name": "other"}, MARKED, "holds a VM, not the finished", id="another-name"),
         pytest.param({}, {**MARKED, "uuid": ANOTHER_UUID}, "holds a VM, not the finished", id="a-copy"),
         pytest.param({}, {"kind": "build", "uuid": CUT_UUID}, "holds a VM, not the finished", id="no-job"),
+        pytest.param({}, {"kind": "build", "job": CUT_JOB}, "holds a VM, not the finished", id="no-uuid"),
         pytest.param({}, {**MARKED, "job": "not a job"}, "holds a VM, not the finished", id="a-job-of-no-form"),
         pytest.param({"template": 1}, MARKED, "holds the record of a build", id="converted"),
     ],
@@ -673,8 +674,19 @@ def test_a_cut_build_s_vm_is_judged_so_through_the_fake_by_compare_and_by_status
     found = fleet.compare(settings)
     assert (found.outcome, found.job, found.identity) == (judging.CUT, CUT_JOB, fleet.identity(9010))
     assert fleet.judged(settings) == found
+    here = SimpleNamespace(home=paths.home(REPO))
     with pytest.raises(template.Refused, match="since that run is no run of this computer's: where no build runs"):
-        template._ended(SimpleNamespace(home=paths.home(REPO)), found)
+        template._ended(here, found)
+    # Review 593's P5: its job's folder a link, which is never followed: refused, the jobs unread.
+    beside = jobs.create(paths.jobs_dir(here.home), "deploy", "deploy", "lab", [], {"kind": "terminal"}, True)
+    link = paths.jobs_dir(here.home) / CUT_JOB
+    link.symlink_to(beside.folder)
+    try:
+        with pytest.raises(template.Refused, match="since this computer's jobs could not be read .* is a link"):
+            template._ended(here, found)
+    finally:
+        link.unlink()
+        jobs.drop(beside)
 
 
 def _marked(identity: str, job: str) -> str:
@@ -1526,11 +1538,12 @@ def _qm_first(lab: Lab, case: str) -> None:
     _executable(qm, f'{shebang}\ncase " $* " in {case} esac\n{rest}')
 
 
-@pytest.mark.parametrize("road", ["failed", "stopped", "taken"])
+@pytest.mark.parametrize("road", ["failed", "stopped", "taken", "converted"])
 def test_a_build_that_fails_or_is_stopped_after_qm_create_removes_the_vm_it_made_and_nothing_else(lab, road) -> None:
     """Card L18g: the VM qm create made, still no template under the UUID this build gave it, is removed where a later
     step fails, said with the failure, and where the run is stopped, the stop raised again; where qm create is refused
-    since another guest took the ID meanwhile, that guest is left as it is. The customised copy is gone."""
+    since another guest took the ID meanwhile, that guest is left; where qm template converted it and then failed, the
+    template made is left for a run again (review 593's L1), said as such. The customised copy is gone."""
     if road == "stopped":
         with pytest.raises(asyncio.CancelledError):
             lab.build(stopping=_Stopping(lab))
@@ -1539,6 +1552,11 @@ def test_a_build_that_fails_or_is_stopped_after_qm_create_removes_the_vm_it_made
         said = _stopped(lab)
         assert f'"{NAME}" ({TEMPLATE}) could not be made on the Proxmox host: it ended with status 1' in said
         assert said.endswith(f"The base template was not built; the VM it made at VMID {TEMPLATE} was removed.")
+    elif road == "converted":
+        _qm_first(lab, f"*\" template \"*) echo 'template: 1' >> '{lab.qm}/{TEMPLATE}.conf'; exit 1 ;;")
+        said = _stopped(lab)
+        assert f'"{NAME}" ({TEMPLATE}) could not be made on the Proxmox host: it ended with status 1' in said
+        assert said.endswith(f"; the template this build made is left at VMID {TEMPLATE}: a run again judges it.")
     else:
         another = f"name: other\nsmbios1: uuid={ANOTHER_UUID}\n"
         _qm_first(lab, f"*\" create \"*) printf '{another}' > '{lab.qm}/{TEMPLATE}.conf'; exit 2 ;;")
@@ -1546,9 +1564,17 @@ def test_a_build_that_fails_or_is_stopped_after_qm_create_removes_the_vm_it_made
         assert f'"{NAME}" ({TEMPLATE}) could not be created on the Proxmox host' in said
         assert said.endswith(f"; VMID {TEMPLATE} holds a guest this build did not make, which is left as it is.")
     calls = [call[:2] for call in lab.qm_calls()]
-    steps = {"failed": ["create", "set", "destroy"], "stopped": ["create", "destroy"], "taken": []}[road]
+    steps = {
+        "failed": ["create", "set", "destroy"],
+        "stopped": ["create", "destroy"],
+        "taken": [],
+        "converted": ["create", "set", "set", "set"],
+    }[road]
     assert calls == [[step, str(TEMPLATE)] for step in steps], calls
-    assert lab.conf() == (["name: other", f"smbios1: uuid={ANOTHER_UUID}"] if road == "taken" else [])
+    if road == "converted":
+        assert "template: 1" in lab.conf() and lab.record()["kind"] == "template"
+    else:
+        assert lab.conf() == (["name: other", f"smbios1: uuid={ANOTHER_UUID}"] if road == "taken" else [])
     assert lab.in_images() == [IMAGE_FILE]
 
 
@@ -1576,6 +1602,23 @@ def test_a_cut_build_s_vm_left_at_the_id_is_removed_by_the_run_again_once_its_ru
         lab.job = first
     assert built.outcome == template.SAME and built.identity not in ("", cut)
     assert [call[:2] for call in lab.qm_calls()[calls:]][:2] == [["destroy", str(TEMPLATE)], ["create", str(TEMPLATE)]]
+
+
+def test_a_stop_asked_while_the_image_is_made_ready_removes_nothing(lab, monkeypatch) -> None:
+    """Review 593's L2: a run stopped during the image's fetch or customisation, the template it would rebuild judged
+    to differ: the stop is raised before its qm destroy, the template left as it is."""
+    lab.build()
+    calls = len(lab.qm_calls())
+    stop, real = threading.Event(), template._fetched
+
+    async def fetched(*args, **named):
+        await real(*args, **named)
+        stop.set()
+
+    monkeypatch.setattr(template, "_fetched", fetched)
+    with pytest.raises(asyncio.CancelledError):
+        lab.build(lab.settings(proxmox_template_cpu_type="x86-64-v3"), stopping=stop)
+    assert lab.qm_calls()[calls:] == [] and lab.record()["kind"] == "template"
 
 
 def _out_of_the_pool(lab: Lab) -> None:
@@ -1609,19 +1652,41 @@ def _rebuilt_elsewhere(lab: Lab) -> None:
     path.write_text(path.read_text().replace(lab.identity(), "0f0e0d0c-0b0a-4909-8807-060504030201"))
 
 
+def _cut_left(lab: Lab) -> None:
+    """A cut build's VM at the ID, which Proxmox would not remove in its run, that run since ended."""
+    (lab.qm / f"{TEMPLATE}.linked").write_text("")
+    with pytest.raises(asyncio.CancelledError):
+        lab.build(stopping=_Stopping(lab))
+    (lab.qm / f"{TEMPLATE}.linked").unlink()
+    lab.job.update(outcome="cancelled")
+
+
+CUT_ROAD = "a cut build's VM"
+
+
 @pytest.mark.parametrize(
-    ("change", "words"),
+    ("change", "words", "judged"),
     [
-        pytest.param(_out_of_the_pool, "is no member of the pool", id="taken out of the pool"),
-        pytest.param(_in_another_pool, "is no member of the pool", id="moved to another pool"),
-        pytest.param(_record_stripped, "keeps no record of this engine's build", id="its record stripped"),
-        pytest.param(_renamed, 'holds a template named "renamed-by-hand"', id="renamed"),
-        pytest.param(_another_guest, "is never rebuilt or cloned", id="another guest, the record copied"),
-        pytest.param(_rebuilt_elsewhere, "differs from its settings: cpu", id="rebuilt under another UUID"),
+        pytest.param(_out_of_the_pool, "is no member of the pool", "", id="taken out of the pool"),
+        pytest.param(_in_another_pool, "is no member of the pool", "", id="moved to another pool"),
+        pytest.param(_record_stripped, "keeps no record of this engine's build", "", id="its record stripped"),
+        pytest.param(_renamed, 'holds a template named "renamed-by-hand"', "", id="renamed"),
+        pytest.param(_another_guest, "is never rebuilt or cloned", "", id="another guest, the record copied"),
+        pytest.param(_rebuilt_elsewhere, "differs from its settings: cpu", "", id="rebuilt under another UUID"),
+        pytest.param(_rebuilt_elsewhere, "left when it was cut short", CUT_ROAD, id="cut, under another UUID"),
     ],
 )
-def test_a_template_that_changed_after_it_was_judged_is_never_destroyed(lab, monkeypatch, change, words) -> None:
-    lab.build()
+def test_a_template_that_changed_after_it_was_judged_is_never_destroyed(
+    lab, monkeypatch, change, words, judged
+) -> None:
+    """A template judged to differ, or a cut build's VM (card L18g, review 593's M1), changed at the ID in the minutes
+    the image takes: judged again just before its qm destroy, it is left as it is and nothing is built."""
+    if judged:
+        _cut_left(lab)
+    else:
+        lab.build()
+    calls = len(lab.qm_calls())
+    made = lab.made()
     real = template._fetched
 
     async def changed(*args, **named):
@@ -1630,11 +1695,11 @@ def test_a_template_that_changed_after_it_was_judged_is_never_destroyed(lab, mon
         change(lab)
 
     monkeypatch.setattr(template, "_fetched", changed)
-    refused = _stopped(lab, lab.settings(proxmox_template_cpu_type="x86-64-v3"))
-    assert f"The guest at ID {TEMPLATE} changed after it was judged to differ from its settings" in refused, refused
+    refused = _stopped(lab, None if judged else lab.settings(proxmox_template_cpu_type="x86-64-v3"))
+    said = judged or "to differ from its settings"
+    assert f"The guest at ID {TEMPLATE} changed after it was judged {said}" in refused, refused
     assert words in refused, refused
-    assert "destroy" not in [call[0] for call in lab.qm_calls()] and lab.conf()
-    assert lab.made() == [("file", str(lab.images / IMAGE_FILE), "engine"), ("template", str(TEMPLATE), "engine")]
+    assert lab.qm_calls()[calls:] == [] and lab.conf() and lab.made() == made
     assert lab.in_images() == [IMAGE_FILE]
 
 
@@ -2401,6 +2466,28 @@ def test_on_the_seed_route_a_refusal_once_the_build_began_is_a_failure(api, monk
     with pytest.raises(template.Failed, match="the put was refused"):
         _seed_route(api, terminal=False)
     assert not [each for each in api.said if each[0] == "next"], api.said
+
+
+def test_a_cut_build_s_vm_whose_run_still_runs_is_refused_by_foreseen_before_anything_is_asked(
+    api, monkeypatch
+) -> None:
+    """Review 593's FE: on the SSH route, what control asks its yes by (foreseen) refuses a cut build's VM whose run
+    still runs, as the build would, before root SSH is tried or anything asked."""
+    running = jobs.create(paths.jobs_dir(paths.home(REPO)), "deploy", "deploy", "lab", [], {"kind": "terminal"}, True)
+    api.fleet.plant(9010, name=NAME, description=_marked(api.fleet.identity(9010), running.id))
+    api.fleet.member(9010)
+    host = SimpleNamespace(**vars(api.host), home=paths.home(REPO))
+
+    async def standing(*args: object) -> None:
+        raise AssertionError("root SSH was tried")
+
+    monkeypatch.setattr(template, "_standing", standing)
+    try:
+        with pytest.raises(template.Refused, match="since that run still runs: where no build runs, remove it"):
+            asyncio.run(template.foreseen(_ApiRun([]), host, api.settings(proxmox_template_vmid=9010), terminal=True))
+    finally:
+        jobs.drop(running)
+    assert api.writes() == []
 
 
 def test_on_the_seed_route_a_cut_build_s_vm_is_refused_with_the_way_on_and_nothing_sent(api) -> None:

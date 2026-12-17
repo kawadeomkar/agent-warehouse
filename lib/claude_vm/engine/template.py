@@ -680,7 +680,7 @@ def _stopping(ctx: Context) -> None:
 
 async def _removed(at: _Host, base: judging.Base, made: str, nic: str) -> str:
     """The VM the build made at base's ID removed, where it is still that build's: no template, under the SMBIOS UUID
-    made. What is said of what is at the ID."""
+    made. What is said of what is at the ID, the template made, where qm template converted it, left for a run again."""
     vmid = base.template_id
     try:
         entry = judging.at(answers.resources(await _json(at, commands.LISTING, "The cluster's listing")), vmid)
@@ -690,6 +690,8 @@ async def _removed(at: _Host, base: judging.Base, made: str, nic: str) -> str:
         return f"the VM it made at VMID {vmid} may be left ({why}): a build over root SSH removes it once this run ends"
     if config is None:
         return f"nothing was left at VMID {vmid}"
+    if config.identity == made and config.template:
+        return f"the template this build made is left at VMID {vmid}: a run again judges it"
     if config.template or config.identity != made:
         return f"VMID {vmid} holds a guest this build did not make, which is left as it is"
     removed = await at(commands.destroy(vmid))
@@ -799,6 +801,7 @@ async def build(
             await _fetched(at, image, digest, made)
             if image.copy:
                 await _customised(at, image, made)
+            _stopping(ctx)
             if found.outcome in (DIFFERENT, judging.CUT):
                 await _destroyed(at, base, found, settings)
             _stopping(ctx)
