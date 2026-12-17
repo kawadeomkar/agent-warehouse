@@ -36,7 +36,7 @@
     <dt>Document</dt><dd>{{ machine.age.words }}{% if machine.age.clock %}, at {{ machine.age.clock }}{% endif %}, by status read job {{ machine.age.job }}</dd>
   </dl>
 </details>
-{% if machine.linked and not machine.adopted %}
+{% if machine.deletable %}
 <details class="sect">
   <summary><b>Delete</b> <span class="muted">asks the names, then your passkey</span></summary>
   <a class="btn" href="{{ delete_path(machine.name, machine.host) }}">Delete {{ machine.name }}…</a>
