@@ -1246,7 +1246,7 @@ is a device's not revoked, looked up at every request, so a revoke holds at once
 a live one-time link's own paths alone (L35c, above). Only a clear answer is kept 60
 seconds, a node or `peer not found`; any other failure is asked again at the next request. Every
 answer, a refusal too, carries the policy headers (a content security policy of the page's own origin with Trusted
-Types required, `nosniff`, no referrer, the opener and resource policies of the same origin, passkeys to the page
+Types required and one policy of them allowed, `page-worker`, by which the page registers its worker, `nosniff`, no referrer, the opener and resource policies of the same origin, passkeys to the page
 alone, `no-store`). A session is a random token in a `__Host-` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`,
 `Path=/`, twelve hours), stored by its SHA-256 with its device and the node it was made from, and a request is its
 session's only from that node, its device being that node's. A POST is taken only with the exact `Origin`, `https://`
@@ -1271,6 +1271,15 @@ the job's, once the session no longer admits it (an expiry); and a device holds 
 with 429, so one device's tabs never take uvicorn's 64 connections from the rest. One Jinja2 environment serves
 every template, autoescape on whatever a template's name and an undefined value an error, and no template marks a value
 safe or puts one in a script, a style, an event or style attribute or a URL (`tests/unit/test_control_page.py`).
+
+On a phone (card L41, the hosting plan's 17.5) the page is one column below 768 px, scrolls sideways at no width from
+360 px, keeps a control at 44 px each way and a text field's text at 16 px, and is installable: `base.html` links a
+manifest, `static/manifest.webmanifest`, standalone, its scope and start the whole page, with two icons, and
+`static/ceremony.js` registers one service worker, `static/sw.js`, served with `Service-Worker-Allowed: /` (the script
+URL passes through the `page-worker` policy, which takes that one URL alone). The worker keeps two answers, the offline
+page, `/offline`, which says the control VM cannot be reached, and the stylesheet; a page loaded fails over to that
+page alone, and the worker keeps nothing else: never a fleet document, a run or a ceremony's answer. The browser job,
+`tests/browser/`, holds each of these in a real Chromium ([Testing § the browser job](../../development/testing.md#the-browser-job)).
 
 The page's ceremonies are `lib/claude_vm/control/service/passkeys.py`, served by `page/ceremony.py` with one stylesheet
 and one ES module of the page's own, every assertion checked by the approvals' one check above, in the process that

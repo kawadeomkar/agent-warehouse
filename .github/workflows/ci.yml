@@ -444,6 +444,31 @@ jobs:
           path: ${{ runner.temp }}/trials
           if-no-files-found: warn
 
+  # The controller's page in a real Chromium at a phone's widths: its passkey
+  # ceremonies with the browser's virtual authenticator, the phone rules, the
+  # stream after a sleep, the offline page and axe-core's checks
+  # (docs/development/testing.md). The browser group is synced into the job's
+  # environment beside the control group `just install` synced, and the
+  # Chromium is Playwright's own download, the release its lock pins.
+  browser:
+    name: Browser (the page on a phone)
+    if: >-
+      !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
+      && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Browser tests
+        run: |
+          export UV_PROJECT_ENVIRONMENT="$(tools/env-run python -c 'import sys; print(sys.prefix)')"
+          tools/env-run uv sync --locked --inexact --group control --group browser
+          tools/env-run playwright install --with-deps --only-shell chromium
+          tools/env-run pytest tests/browser
+
   # The one check branch protection is to require: every job of the gate passed
   # or was skipped (dependency review is, on a push). Required alone, in place of
   # each job by name, it holds every job to the gate - a matrix entry added later
@@ -454,7 +479,7 @@ jobs:
   # request of the repository's own from stack/ onto stack/, where no job runs.
   result:
     name: CI result
-    needs: [lint, unit, unit-oldest, engine, dependency-review, molecule, debian, system]
+    needs: [lint, unit, unit-oldest, engine, dependency-review, molecule, debian, system, browser]
     if: >-
       always() && !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
       && github.event.pull_request.head.repo.full_name == github.repository)

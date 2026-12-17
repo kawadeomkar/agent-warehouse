@@ -830,6 +830,7 @@ def test_no_template_marks_a_value_safe_or_puts_one_in_a_script_style_or_url_pos
         "join.html",
         "machine.html",
         "new.html",
+        "offline.html",
         "operation.html",
         "operations.html",
         "run.html",

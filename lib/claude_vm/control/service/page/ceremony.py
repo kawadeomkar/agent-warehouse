@@ -1,6 +1,7 @@
 """The ceremonies' screens and requests: /signin, /enrol and /unlock, served from the service's passkeys behind the
-guard, with the page's one stylesheet and one ES module; and /join/<handle>/, a phone's or a computer's one-time link,
-its page and files under its own path (docs/architecture/engine/11-control.md §16.11)."""
+guard, with the page's static files (its stylesheet, its modules, the installed page's manifest, icons and service
+worker) and /offline; and /join/<handle>/, a phone's or a computer's one-time link, its page and files under its own
+path (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -28,7 +29,13 @@ FILES: Final = {
     "page.css": "text/css; charset=utf-8",
     "ceremony.js": "text/javascript; charset=utf-8",
     "runs.js": "text/javascript; charset=utf-8",
+    "sw.js": "text/javascript; charset=utf-8",
+    "manifest.webmanifest": "application/manifest+json",
+    "icon-192.png": "image/png",
+    "icon-512.png": "image/png",
 }
+WORKER: Final = "sw.js"
+WORKER_SCOPE: Final = {"service-worker-allowed": "/"}
 JSON: Final = "application/json"
 ENROLLING: Final = frozenset({"/enrol", "/enrol/begin", "/enrol/done", "/enrol/end"})
 
@@ -125,7 +132,10 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
         name = request.path_params["name"]
         if name not in files:
             return refused(404)
-        return Response(files[name], media_type=FILES[name])
+        return Response(files[name], media_type=FILES[name], headers=WORKER_SCOPE if name == WORKER else None)
+
+    async def offline_page(request: Request) -> Response:
+        return shown(request, "offline.html", "", title="Cannot reach the control VM")
 
     async def signin_page(request: Request) -> Response:
         device, _ = who(request)
@@ -251,6 +261,7 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
 
     return [
         Route("/static/{name}", static, methods=["GET"]),
+        Route("/offline", offline_page, methods=["GET"]),
         Route("/signin", signin_page, methods=["GET"]),
         Route("/signin/begin", signin_begin, methods=["POST"]),
         Route("/signin/done", signin_done, methods=["POST"]),
