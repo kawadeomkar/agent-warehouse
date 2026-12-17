@@ -602,7 +602,8 @@ def test_a_vm_whose_password_is_refused_first_leaves_another_vm_its_own_password
     assert _released(("alpha", "gamma"), job, secrets, password=PASSWORD) == EXITS["done"], _ends(heard)
     assert ALPHA not in fake.listed() and GAMMA not in fake.listed()
     asked, ran = (True, False, 0, "refused: a password is required"), (False, True, 1, "ran")
-    assert _sudo(alpha) == [asked, (False, True, 1, "refused: no password")], _sudo(alpha)
+    # alpha's -S ended at sudo's asking again (card J22): one failure, and no end of its own logged.
+    assert _sudo(alpha) == [asked] and alpha.failures() == ["wrong"], (_sudo(alpha), alpha.failures())
     found = _sudo(gamma)
     assert len(found) >= 10 and found == [asked, ran] * (len(found) // 2), found
     said = _reports(heard)

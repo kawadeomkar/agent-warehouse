@@ -233,11 +233,11 @@ def test_a_wrong_password_costs_one_attempt_never_reads_the_step_s_input_and_is_
     for _ in range(2):
         with pytest.raises(step.Failed, match=f"^sudo on the machine did not take {alpha.account}'s password"):
             _root(ctx, b"a line of the step's own\nand another\n", BRIEF)
-    # One -S session, one line read of it: the step's own lines were never sent to sudo as more attempts; the second
-    # call is refused by sudo -n alone.
+    # One -S session, one line read of it, ended at sudo's asking again (card J22): one failure, the step's own lines
+    # never sent to sudo as more attempts; the second call is refused by sudo -n alone.
     calls = alpha.sudo_calls()
     seen = [(call["n"], call["S"], call["read"]) for call in calls]
-    assert seen == [(True, False, 0), (False, True, 1), (True, False, 0)], calls
+    assert seen == [(True, False, 0), (True, False, 0)] and alpha.failures() == ["wrong"], (calls, alpha.failures())
     assert password.refused and asked == [1]
     assert not (alpha.root_home / "given").exists()
 

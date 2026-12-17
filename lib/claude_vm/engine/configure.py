@@ -41,7 +41,10 @@ one it passes over by what the run reads ended skipped before it is reached, `Co
    age); else the record's digests cleared first, and then: the play's
    variables made from the settings for the parts run (wiring.role_variables, the same parts as
    the child's `--tags`) and written in the run's directory through `system.variables`, held to every secret the run
-   holds; then the child, every one of those secrets struck from what it says. A failed task fails the VM, said in
+   holds; then the child, every one of those secrets struck from what it says, handed the vault's vm_password to
+   become root with only once the VM's own remote.Password has not been refused in the run, proved first by sudo
+   (remote.run_as_root of `true`) where nothing of the run has yet, so that a wrong one costs one failure where PAM
+   counts them and layer 1 is not started. A failed task fails the VM, said in
    this engine's words with the task named (cloud-init's own failure with this engine's lines), a VM layer 1 could not
    reach fails saying so, a child that ended otherwise fails with its last words (a play that did not load among
    them), and a run that ended well with no recap heard from the product's callback fails too: a callback of the same
@@ -189,6 +192,11 @@ LEFT = "left stopped"
 TASK_FAILED = '{name}: the task "{task}" failed: {message}'
 UNREACHABLE = "{name} could not be reached by layer 1: {message}"
 ENDED = "{name}: layer 1 ended with exit status {status} before any task failed: {said}"
+BECOME_REFUSED = (
+    "{name}: sudo on it did not take {account}'s password, the vault's vm_password, in this run, so layer 1 was not"
+    " started"
+)
+TRUE = ("true",)
 NO_RECAP = (
     "{name}: layer 1 ended well but no event of the product's own callback was heard, so what it did is not known: a"
     " callback plugin named aw_events beside the play or in a role was loaded in its place. Remove it, then run {line}"
@@ -590,6 +598,7 @@ class Configuring:
     late: str = ""
     key_removed: bool = False
     sudo_password: remote.Password | None = None
+    become_proved: bool = False
     kept: tuple[str, str] = ("", "")
     after: tuple[str, str] | None = None
     cloud_init_failed: tuple[str, ...] = ()
@@ -1195,6 +1204,8 @@ class Configuring:
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)
         if reached.hop is not None:
             await self.route.ready()
+        if become is not None:
+            await self._proved(reached, key)
         return await child(
             self.ctx.job,
             reached,
@@ -1251,6 +1262,19 @@ class Configuring:
         upgraded = PACKAGES_UPGRADED if "common" in parts else ""
         report.say(self.ctx, self.key, "configure", sentence.format(name=self.name) + upgraded, "")
         return True
+
+    async def _proved(self, reached: runner.Target, key: str) -> None:
+        """The VM's own remote.Password proved by sudo (remote.run_as_root of TRUE) once in the run, where nothing of
+        the run has seen it taken or refused; Failed, the VM's own, the step of key failed, where it was refused."""
+        password = self.password()
+        if not (password.taken or password.refused or self.become_proved):
+            env = dict(self.host.environ)
+            await remote.run_as_root(self.ctx.job, reached, TRUE, None, QUICK, env, password=password, become_exe=SUDO)
+            self.become_proved = True
+        if password.refused:
+            sentence = BECOME_REFUSED.format(name=self.name, account=reached.account)
+            self.step(key.removesuffix("-again"), "failed", sentence)
+            raise Failed(sentence, own=True)
 
     def _task_failed(self, ended: layer1.Ended) -> bool:
         """Whether layer 1 said a task of this VM failed or could not reach it: a failure of its own, never its exit

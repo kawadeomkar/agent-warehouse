@@ -14,15 +14,17 @@ where the limits set no bound on them.
 
 As root (`as_root`, the default), through `sudo` by its path, with its messages in the C locale so that its words are
 sudo's own: `sudo -n` first; and only where that is refused for want of a password, in sudo's words or sudo-rs's, and
-the run's `Password` gives one, a second session with `sudo -S -p ''`, held (the runner's `hold`): the password's line
-alone, which `sudo` reads to its newline before the program runs, then nothing more until the bootstrap's line says the
-program runs, and only then the same input; where it has not come `REFUSAL_GRACE` before the call's end, standard input
-is closed, so that sudo says its own refusal in time. So a wrong password costs one of sudo's attempts, never three,
-and no line of the script is ever read by sudo as a password; and where it was sent and sudo did not run the program
-with it, however the session ended, the `Password` is marked refused and sent to the machine no more in the run, which
-says so once, in that call's outcome: one sent on every read could lock an account where PAM counts the failures. The
-run's first send settles it: calls side by side wait for it, and send it only once sudo took it. Where sudo asks
-nothing, no password is sent, since it would reach the program's standard input. The password is a `Secret`, read
+the run's `Password` gives one, a second session with `sudo -S -p ''`, held (the runner's `hold`), its shell saying
+first the process sudo runs as (`PROCESS`): the password's line alone, which `sudo` reads to its newline before the
+program runs, then nothing more until the bootstrap's line says the program runs, and only then the same input. Where
+sudo asks again first (`ASKED_AGAIN`, on its standard error), that process is ended by SIGKILL from a connection of its
+own, at once, before its second read ends: so a wrong password costs one failure where PAM counts them (pam_faillock),
+never two, and the call ends then. Where neither has come `REFUSAL_GRACE` before the call's end, standard input is
+closed, so that sudo says its own refusal in time. No line of the script is ever read by sudo as a password; and where
+it was sent and sudo did not run the program with it, however the session ended, the `Password` is marked refused and
+sent to the machine no more in the run, which says so once, in that call's outcome. The run's first send settles it:
+calls side by side wait for it, and send it only once sudo took it. Where sudo asks nothing, no password is sent, since
+it would reach the program's standard input. The password is a `Secret`, read
 from it by the runner alone, in the one write of its line to the child's standard input, and here once, at the run's
 first ask, to make the forms a machine may say it back in (`_forms`: as sent; as the runner reads it, plain and
 stripped; one plain line; JSON's escapes; a C string's and a shell's backslashes), each put as its mark
@@ -106,6 +108,14 @@ LINES = 4096
 KEPT_SECONDS = 1.0
 # What the run says once, in the call where sudo did not run the program with the password.
 NOT_TAKEN = "sudo did not run the program with the password, which is sent to this machine no more in this run"
+# §16.10
+PROCESS = "agent-warehouse: sudo runs as process"
+PROCESS_LINE = re.compile(rf"{PROCESS} ([1-9][0-9]{{0,9}})")
+NAMED = f'echo "{PROCESS} $$" && exec "$@"'
+# §16.10
+ASKED_AGAIN = re.compile(r"Sorry, try again\.|(?:sudo|sudo-rs): Authentication failed, try again\.")
+# §16.10
+END_SECONDS = 10.0
 # How long before the call's end the second session's standard input is closed where the bootstrap's line has not
 # come: sudo, waiting on a second prompt after a wrong password, reads its end and says its own refusal within the
 # call's time, so the password is marked refused whatever the time left.
@@ -298,6 +308,12 @@ def _forms(secret: Secret) -> tuple[Secret, ...]:
     return tuple(Secret(form) for form in sorted(read) if form)
 
 
+def _until_asked(said: str) -> str:
+    """said up to sudo's asking again, where it says so: what came after is the end _end_sudo gave it."""
+    asked = ASKED_AGAIN.search(said)
+    return said if asked is None else said[: asked.end()]
+
+
 def _one_line(value: str, forms: tuple[Secret, ...] = ()) -> str:
     """value one plain line (text.one_line, never cut), each of forms put as its mark before it is made plain and
     after, which may join what a machine sent apart."""
@@ -390,12 +406,13 @@ def command(
 ) -> list[str]:
     """The command line that runs the helper's script on a machine: python given the bootstrap, or the program
     installed at installed given verb, as root through become_exe in the C locale where it is given - -n, or with
-    password -S -p '' - and nothing else."""
+    password -S -p '' after the shell's line that names sudo's process (NAMED) - and nothing else."""
     run = bundle.command(python, installed, verb)
     if become_exe is None:
         return run
-    sudo = [become_exe, "-S", "-p", "", "-H"] if password else [become_exe, "-n", "-H"]
-    return [ENV, LOCALE, *sudo, *run]
+    if password:
+        return [SH, "-c", NAMED, "sh", ENV, LOCALE, become_exe, "-S", "-p", "", "-H", *run]
+    return [ENV, LOCALE, become_exe, "-n", "-H", *run]
 
 
 def _wants_a_password(result: runner.Result) -> bool:
@@ -459,41 +476,106 @@ def below(status: int, lines: tuple[object, ...]) -> NotRun | None:
     return NotRun(f"its Python is older than the helper's floor, Python {floor}", sudo=False)
 
 
-async def _let_in(held: runner.Held, wait: float, started: Callable[[str], bool]) -> bool:
-    """Whether the line started takes came within wait seconds of the password's: sudo ran the program with it. Each
-    line before it is a shell's at login, read and dropped."""
-    lines = held.lines()
-    assert isinstance(lines, AsyncGenerator)
+@dataclasses.dataclass(frozen=True)
+class _Heard:
+    """What a second session said before its program ran: whether the line that says it runs came in time (let_in),
+    whether sudo asked for the password again first (again), and the process sudo runs as, None where its shell's line
+    (PROCESS_LINE) never came."""
+
+    let_in: bool
+    again: bool
+    process: int | None
+
+
+async def _let_in(held: runner.Held, wait: float, started: Callable[[str], bool]) -> _Heard:
+    """What the second session said within wait seconds of the password's (_Heard): the line started takes, or sudo's
+    asking again on its standard error, whichever came first. Each other line before them is a shell's at login, read
+    and dropped, but the last that names sudo's process."""
+    import asyncio
+
+    lines, errors = held.lines(), held.errors()
+    assert isinstance(lines, AsyncGenerator) and isinstance(errors, AsyncGenerator)
     until = time.monotonic() + wait
+    named: list[int] = []
+    came = asyncio.ensure_future(_came(lines, until, started, named))
+    again = asyncio.ensure_future(_asked_again(errors))
     try:
         # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
-        return await _came(lines, until, started)
-    except (TimeoutError, StopAsyncIteration):
-        pass
+        let_in, asked = await _first(came, again, until)
     finally:
+        came.cancel()
+        again.cancel()
+        await asyncio.gather(came, again, return_exceptions=True)
         await lines.aclose()
-    return False
+        await errors.aclose()
+    return _Heard(let_in, asked, named[-1] if named else None)
 
 
-async def _came(lines: AsyncGenerator[str], until: float, started: Callable[[str], bool]) -> bool:
-    """Whether a line of lines that started takes came before until (time.monotonic's), each before it dropped."""
+async def _first(came: asyncio.Future[bool], again: asyncio.Future[bool], until: float) -> tuple[bool, bool]:
+    """Which of came and again said yes first, before until (time.monotonic's): (True, False), (False, True), or
+    (False, False) where neither did."""
+    import asyncio
+
+    pending = {came, again}
+    while pending and (left := until - time.monotonic()) > 0:
+        done, pending = await asyncio.wait(pending, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+        said = {each for each in done if not each.cancelled() and each.exception() is None and each.result()}
+        if said:
+            return came in said, came not in said
+    return False, False
+
+
+async def _came(
+    lines: AsyncGenerator[str], until: float, started: Callable[[str], bool], named: list[int] | None = None
+) -> bool:
+    """Whether a line of lines that started takes came before until (time.monotonic's), each before it dropped, and
+    each process a line before it names (PROCESS_LINE) put in named."""
     import asyncio
 
     while (left := until - time.monotonic()) > 0:
-        if started(await asyncio.wait_for(anext(lines), left)):
+        line = await asyncio.wait_for(anext(lines), left)
+        if started(line):
+            return True
+        if named is not None and (found := PROCESS_LINE.fullmatch(line)):
+            named.append(int(found[1]))
+    return False
+
+
+async def _asked_again(errors: AsyncGenerator[str]) -> bool:
+    """Whether sudo said on its standard error that it asks for the password again (ASKED_AGAIN), before its end."""
+    async for line in errors:
+        if ASKED_AGAIN.fullmatch(line.strip()):
             return True
     return False
+
+
+async def _end_sudo(
+    job: Job,
+    target: runner.Target,
+    process: int,
+    env: Mapping[str, str],
+    until: float,
+    started: Callable[[Process], None] | None,
+) -> None:
+    """process, the sudo that asked again, ended by SIGKILL from a connection of its own, as the account, within
+    END_SECONDS and until (time.monotonic's): no signal it may catch, nor its input's end, which PAM counts again."""
+    seconds = min(END_SECONDS, until - time.monotonic())
+    if seconds > 0:
+        words = [SH, "-c", 'kill -s KILL "$1"', "sh", str(process)]
+        await runner.run(job, target, words, None, runner.Limits(seconds=seconds, silent=None), env, started)
 
 
 @dataclasses.dataclass(frozen=True)
 class _Session:
     """A second session's end: how the child ended, whether the password's line was sent (given), whether the line that
-    says the program runs came in time (let_in), and how long it was waited for."""
+    says the program runs came in time (let_in) or sudo asked again first and was ended (again), and how long it was
+    waited for."""
 
     result: runner.Result
     given: bool
     let_in: bool
     wait: float
+    again: bool = False
 
 
 async def _session(
@@ -511,28 +593,31 @@ async def _session(
     proves: bool = True,
 ) -> _Session:
     """The second session, held: words, sudo -S's, started; the password's line alone, then sent, only once a line runs
-    takes says sudo ran the program with it, within the time to say anything and REFUSAL_GRACE before until; standard
-    input closed, and its end read, all by until. password is marked taken once that line comes, where it proves sudo
-    took it (proves)."""
+    takes says sudo ran the program with it, within the time to say anything and REFUSAL_GRACE before until, or sudo
+    ended where it asked again first (_end_sudo); standard input closed, and its end read, all by until. password is
+    marked taken once that line comes, where it proves sudo took it (proves)."""
     left = until - time.monotonic()
     wait = left - REFUSAL_GRACE if limits.silent is None else min(limits.silent, left - REFUSAL_GRACE)
     held = await runner.hold(job, target, words, env, started, left, dataclasses.replace(limits, seconds=left))
-    given = let_in = False
+    given = let_in = again = False
     try:
         with contextlib.suppress(runner.Ended):
             await held.send(secret)
             given = True
-            let_in = await _let_in(held, wait, runs)
+            heard = await _let_in(held, wait, runs)
+            let_in, again = heard.let_in, heard.again
             if let_in:
                 if proves:
                     # sudo took it: calls side by side send it now, without waiting for this one's end.
                     password._settled(True)
                 await held.feed(sent)
+            elif again and heard.process is not None:
+                await _end_sudo(job, target, heard.process, env, until - REFUSAL_GRACE, started)
         await held.close()
         result = await held.result()
     finally:
         await held.end()
-    return _Session(result, given, let_in, wait)
+    return _Session(result, given, let_in, wait, again)
 
 
 async def _with_password(
@@ -558,6 +643,10 @@ async def _with_password(
     assert not isinstance(result, runner.Silent)
     if not (session.let_in or _after_started(result.lines) is not None):
         password._settled(False)
+        if session.again:
+            forms = password.forms()
+            said = _until_asked(_one_line(_struck(result, forms, limits.said).said, forms))
+            return NotRun(f"{said} - {NOT_TAKEN}" if said else NOT_TAKEN, sudo=True)
         if isinstance(outcome, NotRun):
             return NotRun(f"{outcome.said} - {NOT_TAKEN}" if outcome.said else NOT_TAKEN, sudo=True)
         assert isinstance(outcome, NotAnswered)
@@ -718,10 +807,12 @@ async def helper(
 
 
 def root_command(command: Sequence[str], become_exe: str = SUDO, word: str | None = None) -> list[str]:
-    """command as root through become_exe by its path, in the C locale: under -n; or, with word, under -S -p '', the
-    shell by its path saying RAN, then running it in its place only where the line it reads is word (_handshake)."""
+    """command as root through become_exe by its path, in the C locale: under -n; or, with word, under -S -p '' after
+    the shell's line that names sudo's process (NAMED), the shell by its path saying RAN, then running it in its place
+    only where the line it reads is word (_handshake)."""
     if word is not None:
-        return [ENV, LOCALE, become_exe, "-S", "-p", "", "-H", "--", SH, "-c", _handshake(word), "sh", *command]
+        sudo = [ENV, LOCALE, become_exe, "-S", "-p", "", "-H", "--"]
+        return [SH, "-c", NAMED, "sh", *sudo, SH, "-c", _handshake(word), "sh", *command]
     return [ENV, LOCALE, become_exe, "-n", "-H", "--", *command]
 
 
@@ -798,6 +889,7 @@ def _handed(session: _Session, result: runner.Result, password: Password) -> run
     if session.given and not (session.let_in or RAN in lines):
         password._settled(False)
         said = _one_line(getattr(result, "said", ""), password.forms())
+        said = _until_asked(said) if session.again else said
         return NotRun(f"{said} - {NOT_TAKEN}" if said else NOT_TAKEN, sudo=True)
     if RAN not in lines:
         return result

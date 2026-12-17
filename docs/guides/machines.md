@@ -24,6 +24,22 @@ aw release pi                   # end the logins this project made there, remove
   which is also the VMs' console password: a run gives it to every machine whose sudo asks one, so each such machine
   takes that same password. Nothing here sets or changes a machine's password.
 
+**A wrong sudo password costs one failure a run.** Where the vault's `vm_password` is not the machine's, sudo says
+`Sorry, try again.` at the run's first send, the run ends sudo there, before it reads a second attempt, and sends the
+password to that machine no more in the run: what needs root there fails, saying sudo did not take it, and layer 1 is
+not started. Where the machine counts failed logins with pam_faillock, each such run counts one, on every machine it
+reached: `aw init --check` reads the sudo of every machine listed. Ubuntu 24.04 keeps that count across logins, so
+under `deny=3` a third wrong run before `unlock_time` passes locks the account, and then sudo refuses even the right
+password until the lock times out or root resets the count, at the machine's console or from another account with
+sudo:
+
+```bash
+faillock --reset --user me
+```
+
+with the machine's account in place of `me`. Put the right password in the vault (`aw vault vm_password`) before the
+next run.
+
 ## Listing a machine
 
 The machines are listed in `.aw/fleet/machines.yml` (for an installed program,
