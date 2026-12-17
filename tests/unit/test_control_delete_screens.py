@@ -29,7 +29,7 @@ from test_control_approvals import RP, Soft, Unit
 from claude_vm.control import names
 from claude_vm.control.job import verbs
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, approvals, audit, jobs, store
+from claude_vm.control.service import admission, api, approvals, audit, controller, jobs, passkeys, settings, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import deleting, screens, session
 
@@ -43,6 +43,9 @@ FLEET = {
 }
 AGENT = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "agent1", agent=True)
 LAPTOP = api.Caller(frozenset({names.DESTROY}), 1000, Role.BRIDGE, "laptop1")
+ACTING = frozenset({passkeys.REVOKE, controller.ADD, controller.UPDATE, controller.REBOOT})
+SETTING = api.Caller(frozenset({settings.SET}), 1000, Role.BRIDGE, "agent1", agent=True)
+LONG = [f"machine-with-a-rather-long-name-{at:05d}" for at in range(8)]
 APPROVAL = re.compile(r"/approvals/([0-9a-f]{32})")
 
 
@@ -150,7 +153,31 @@ async def _browser(tmp_path: Path, fleet: Sequence[str] = ("pve", "nuc")) -> Asy
 
         work = jobs.Jobs(opened, unit, trail.job, folder / "jobs", 0.01, lambda: NOW, gate=cast(Any, gate))
         destroy = verbs.operation(work, hosts, names.DESTROY)
-        operations = (api.Operation(screens.STATUS, "status", status), destroy)
+
+        def free(given: Mapping[str, object], connection: Any) -> str | None:
+            return None
+
+        async def ran(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+            return {}
+
+        value = api.Own("value", None, True)
+        acts = (
+            made.act(passkeys.REVOKE, approvals.Act(free, ran), {"device": value}, {}),
+            made.act(controller.ADD, approvals.Act(free, ran, approvals.Reason.ENROL), {controller.KIND: value}, {}),
+            made.act(
+                controller.UPDATE,
+                approvals.Act(free, ran, approvals.Reason.CONTROLLER),
+                {controller.VERSION: value},
+                {},
+            ),
+            made.act(controller.REBOOT, approvals.Act(free, ran, approvals.Reason.CONTROLLER), {}, {}),
+        )
+        operations = (
+            api.Operation(screens.STATUS, "status", status),
+            destroy,
+            *settings.operations(opened, made),
+            *acts,
+        )
         served = api.Api("3.1.0", (*operations, *made.operations(work)))
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
         page = page_app.Page(RP, served, admitted, work, cast(Any, None), act, whois)
@@ -262,7 +289,8 @@ async def test_the_delete_screen_types_the_names_above_each_vm_and_the_approval_
         assert browser.checked == [(response, None)]
         resent = await browser.form("/delete", body)
         after = _read(resent.text)
-        assert resent.status_code == 200 and f"The controller started job {answer['result']['id']}." in after.words
+        assert f'<p class="okline">The controller started job {answer["result"]["id"]}.</p>' in resent.text
+        assert resent.status_code == 200
         assert "go" not in after.buttons and "typed" not in after.inputs
 
 
@@ -302,12 +330,12 @@ async def test_an_agent_s_request_asks_the_person_for_the_names_and_hands_them_t
 @pytest.mark.anyio
 async def test_a_terminal_s_request_shows_its_aw_line_its_host_and_what_it_does_to_the_sessions(tmp_path: Path) -> None:
     async with _browser(tmp_path, ("pve",)) as browser:
-        words = ["destroy_save_sessions=false", "destroy_allow_unrecorded=true"]
+        words = ["destroy_save_sessions=FALSE", "destroy_allow_unrecorded=true"]
         asked = {"names": ["alpha"], "confirm": "alpha", "set": words, "take_over": True, "request_id": "laptop-1"}
         error = (await browser.served.dispatch(api.Request(names.DESTROY, asked), LAPTOP))["error"]
         shown = _read((await browser.get(f"/approvals/{error['data']['approval']}")).text).words
         assert "Delete alpha on pve?" in shown and "alpha pve · VM 4010" in shown
-        assert "aw destroy alpha --confirm alpha --take-over --set destroy_save_sessions=false" in shown
+        assert "aw destroy alpha --confirm alpha --take-over --set destroy_save_sessions=FALSE" in shown
         assert "--set destroy_allow_unrecorded=true --host pve" in shown
         for said in (
             deleting.UNSAVED.format(said=words[0]),
@@ -316,6 +344,35 @@ async def test_a_terminal_s_request_shows_its_aw_line_its_host_and_what_it_does_
             deleting.TAKEN_OVER,
         ):
             assert said in shown, said
+
+
+@pytest.mark.anyio
+async def test_an_act_s_approval_is_titled_by_the_act_and_lists_what_it_approves_with_no_aw_line(
+    tmp_path: Path,
+) -> None:
+    laptop = api.Caller(ACTING, 1000, Role.BRIDGE, "laptop1")
+    acts = {
+        settings.SET: (
+            {"name": "github_projects", "value": "someone-else/private-repo"},
+            SETTING,
+            "Change the setting github_projects? Asked by agent1, an agent",
+        ),
+        passkeys.REVOKE: ({"device": "laptop2"}, laptop, "Revoke laptop2?"),
+        controller.ADD: ({controller.KIND: "agent"}, laptop, "Add a device of kind agent?"),
+        controller.UPDATE: ({controller.VERSION: "3.1.1"}, laptop, "Update the controller to 3.1.1?"),
+        controller.REBOOT: ({}, laptop, "Reboot the controller?"),
+    }
+    async with _browser(tmp_path) as browser:
+        for number, (method, (given, caller, title)) in enumerate(acts.items()):
+            asked = {**given, "request_id": f"act-{number}"}
+            error = (await browser.served.dispatch(api.Request(method, asked), caller))["error"]
+            shown = await browser.get(f"/approvals/{error['data']['approval']}")
+            words = _read(shown.text).words
+            assert shown.status_code == 200 and title in words and "aw control" not in words, method
+            assert deleting.SAVED not in words and deleting.RELEASED not in words, method
+            for name, value in given.items():
+                assert f"<li>{name}: {value}</li>" in shown.text, method
+            assert ("Arguments none" in words) is not bool(given), method
 
 
 @pytest.mark.anyio
@@ -391,3 +448,8 @@ def test_the_delete_path_holds_each_name_and_the_host_to_their_patterns() -> Non
     assert drawn.command == "" and drawn.title == "Delete alpha on pve?"
     assert drawn.arguments == ("confirm: -x", "host: pve", "names: alpha", "set: destroy_release=no")
     assert drawn.effects == (deleting.SAVED, deleting.UNRELEASED.format(said="destroy_release=no"))
+    for words in (["destroy_save_sessions= false"], ["destroy_save_sessions=true", "destroy_save_sessions=false"]):
+        assert deleting.effects({"set": words}) == (deleting.UNREAD_SET.format(said=" ".join(words)),)
+    arguments = {"names": LONG, "confirm": ",".join(LONG), "take_over": True, "set": ["destroy_release=false"]}
+    long = deleting.asked({"operation": {**operation, "arguments": {**arguments, "hosted": "pve"}}}, "computer", NOW)
+    assert long.command.endswith("--take-over --set destroy_release=false --host pve") and len(long.command) > 400

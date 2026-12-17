@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
 from claude_vm.control.job import verbs
-from claude_vm.control.service import api, approvals
+from claude_vm.control.service import api, approvals, controller, jobs, passkeys, settings
 from claude_vm.control.service.page import screens
 from claude_vm.fleet import overrides
 from claude_vm.schema import patterns, printer
@@ -60,6 +60,15 @@ GIVEN: Final = "{said}, given for this run"
 UNRECORDED_SET: Final = "A VM with no record of this fleet's is deleted too (--set {said})"
 TAKEN_OVER: Final = "Goes on where another computer's run is recorded on a machine (--take-over)"
 STOPPED: Final = "started for the save unless destroy_save_sessions is off, then deleted"
+UNREAD_SET: Final = "The run refuses this request's --set words as given ({said}), so it deletes nothing"
+SERVICE_OWN: Final = frozenset({verbs.HOSTED, verbs.MANY, verbs.SEALED, jobs.THEN})
+ACTED: Final = {
+    passkeys.REVOKE: "Revoke {device}?",
+    controller.ADD: "Add a device of kind {kind}?",
+    controller.UPDATE: "Update the controller to {version}?",
+    controller.REBOOT: "Reboot the controller?",
+    settings.SET: "Change the setting {name}?",
+}
 DIGEST_SHOWN: Final = 16
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
@@ -96,9 +105,9 @@ class Delete:
 
 @dataclass(frozen=True)
 class Asked:
-    """An approval as its page draws it: its ID, a title, the asking device and its kind's words, the machines, the
-    operation's aw line, else its arguments listed, what it does to the sessions and the releases, the digest whole and
-    shortened, its end, whether the person types the names, and the names they are compared with."""
+    """An approval as its page draws it: its ID, a title (an act's by the act), the asking device and its kind's words,
+    the machines, the aw line of a verb's own job, its arguments listed, what a destroy does to the sessions and the
+    releases, the digest whole and shortened, its end, whether the person types the names, and the names compared."""
 
     approval: str
     title: str
@@ -137,13 +146,20 @@ def _told(said: tuple[str, str] | None, unset: str, on: str, off: str) -> str:
 
 
 def effects(arguments: Mapping[str, object]) -> tuple[str, ...]:
-    """What a destroy's arguments do to the sessions and the releases: each --set of a setting a destroy takes as
-    given, the host's settings where none is, and --take-over."""
+    """What a destroy's arguments do to the sessions and the releases: each --set of a setting a destroy takes as the
+    run reads it (overrides.run_values), the host's settings where none is, and --take-over; where the run refuses the
+    --set words, that alone."""
     given = arguments.get("set")
+    words = [str(word) for word in given] if isinstance(given, list) else []
+    try:
+        read = overrides.run_values(words, secrets=(), environ={})
+    except (overrides.Refused, KeyError, TypeError, ValueError):
+        return (UNREAD_SET.format(said=one_line(" ".join(words), None)),)
     told: dict[str, tuple[str, str]] = {}
-    for word in given if isinstance(given, list) else []:
-        name, _, value = str(word).partition("=")
-        told[name] = (value.strip().lower(), one_line(str(word), screens.LINE_MOST))
+    for word in words:
+        name = word.partition("=")[0]
+        value = read.get(name)
+        told[name] = ("true" if value is True else "false" if value is False else "", one_line(word, None))
     said = [
         _told(told.get(SAVE), SAVED, SAVED_SET, UNSAVED),
         _told(told.get(RELEASE), RELEASED, RELEASED_SET, UNRELEASED),
@@ -160,7 +176,7 @@ def _listed(arguments: Mapping[str, object]) -> tuple[str, ...]:
     for name in sorted(arguments):
         value = arguments[name]
         shown = ", ".join(map(str, value)) if isinstance(value, list) else "yes" if value is True else str(value)
-        listed.append(one_line(f"{name}: {shown}", screens.LINE_MOST))
+        listed.append(one_line(f"{name}: {shown}", None))
     return tuple(listed)
 
 
@@ -200,6 +216,14 @@ def found(fleet: screens.Fleet, names_given: Sequence[str], host: str) -> tuple[
     return tuple(going), tuple(problems)
 
 
+def _titled(method: str, arguments: Mapping[str, object]) -> str:
+    said = {name: screens._text(value) for name, value in arguments.items()}
+    try:
+        return ACTED[method].format_map(said)
+    except KeyError:
+        return f"Approve {method}?"
+
+
 def asked(result: Mapping[str, object], kind: str | None, now: float) -> Asked:
     """The approval's page from approval.get's result and the asking device's kind (None where it is gone), at now."""
     operation = result.get("operation")
@@ -208,8 +232,9 @@ def asked(result: Mapping[str, object], kind: str | None, now: float) -> Asked:
     arguments = arguments if isinstance(arguments, Mapping) else {}
     verb, method = screens._text(operation.get("verb")), screens._text(operation.get("method"))
     host = screens._text(arguments.get(printer.HOST)) or screens._text(arguments.get(verbs.HOSTED))
-    fields = api._fields(VERBS[verb]) if verb in VERBS else {}
-    own = {key: value for key, value in arguments.items() if key in fields}
+    jobbed = verb in VERBS and verb == method and verb != approvals.ACTS
+    fields = api._fields(VERBS[verb]) if jobbed else {}
+    own = {key: value for key, value in arguments.items() if (key in fields if jobbed else key not in SERVICE_OWN)}
     listed = operation.get("machines")
     going = tuple(
         Going(
@@ -225,10 +250,10 @@ def asked(result: Mapping[str, object], kind: str | None, now: float) -> Asked:
     if verb in approvals.TYPED:
         title = f"An agent asks to delete {what}{on}" if agent else f"Delete {what}{on}?"
     else:
-        title = f"Approve {method}?"
+        title = _titled(method, own) if not jobbed else f"Approve {method}?"
     values = {key: value for key, value in own.items() if key != printer.HOST}
     try:
-        command = one_line(printer.line(verb, values, refused=False, host_flag=host or None), screens.LINE_MOST)
+        command = one_line(printer.line(verb, values, refused=False, host_flag=host or None), None) if jobbed else ""
     except (KeyError, TypeError, ValueError):
         command = ""
     digest = screens._text(result.get("digest"), 64)
