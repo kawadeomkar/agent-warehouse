@@ -12,6 +12,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import types
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -160,13 +161,18 @@ def test_a_store_request_out_of_its_form_is_refused_before_anything_is_asked(req
 
 class Tailscale:
     """tailscale's stand-in: each call's words and input kept, its status (each of coming in turn first, one a read),
-    Serve's, and what up and logout change."""
+    Serve's, and what up (after_up, else joined) and logout change."""
 
     def __init__(
-        self, status: dict | None = None, served: bool = False, tags: bool = True, coming: tuple[dict, ...] = ()
+        self,
+        status: dict | None = None,
+        served: bool = False,
+        tags: bool = True,
+        coming: tuple[dict, ...] = (),
+        after_up: tuple[dict, ...] = (),
     ) -> None:
         self.status = status or {"BackendState": "NeedsLogin"}
-        self.served, self.tags, self.coming = served, tags, list(coming)
+        self.served, self.tags, self.coming, self.after_up = served, tags, list(coming), after_up
         self.calls: list[tuple[list[str], bytes]] = []
 
     def __call__(self, words: list[str], **given: object) -> subprocess.CompletedProcess[bytes]:
@@ -175,6 +181,8 @@ class Tailscale:
         if verb == ["status", "--json"]:
             self.status = self.coming.pop(0) if self.coming else self.status
             out = json.dumps(self.status).encode()
+        elif verb[0] == "up" and self.after_up:
+            self.coming = json.loads(json.dumps(list(self.after_up)))
         elif verb[0] == "up":
             joined = json.loads(json.dumps(JOINED))
             if not self.tags:
@@ -257,46 +265,85 @@ def test_the_program_answers_one_line_and_refuses_another_step(monkeypatch, caps
 
 @pytest.fixture
 def settles(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The tailnet's settling at 0.2 s, read every 0.01 s."""
-    monkeypatch.setattr(handover, "SETTLE_MOST", 0.2)
-    monkeypatch.setattr(handover, "PAUSE", 0.01)
+    """A clock of the test's own that each pause moves on: the settle counted in reads, never in wall-clock time."""
+    clock = [0.0]
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(handover, "time", types.SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
 
 
 def _state(state: str, node_key: bool = True) -> dict:
     return {"BackendState": state, "HaveNodeKey": node_key}
 
 
+def _held(state: str, way: str) -> str:
+    return handover.HELD.format(state=state, way=way)
+
+
 @pytest.mark.parametrize(
     ("coming", "said"),
     [
-        ((_state("Stopped"),), handover.HELD_WAYS["Stopped"]),
-        ((_state("NeedsMachineAuth"),), handover.HELD_WAYS["NeedsMachineAuth"]),
-        ((_state("Starting"), _state("NeedsLogin")), handover.HELD_WAYS["NeedsLogin"]),
-        ((_state("Starting", False),) * 40, handover.UNHELD_WAY),
+        ((_state("Stopped"),), _held("Stopped", handover.HELD_WAYS["Stopped"])),
+        ((_state("NeedsMachineAuth"),), _held("NeedsMachineAuth", handover.HELD_WAYS["NeedsMachineAuth"])),
+        ((_state("Starting"), _state("NeedsLogin")), _held("NeedsLogin", handover.HELD_WAYS["NeedsLogin"])),
+        ((_state("Starting", False),), _held("Starting", handover.UNHELD_WAY)),
+        ((_state("NoState", False),), _held("NoState", handover.HELD_WAYS["NoState"])),
+        (({"HaveNodeKey": False},), handover.STATELESS),
     ],
-    ids=["stopped", "awaiting-approval", "login-expired", "never-settled"],
+    ids=["stopped", "awaiting-approval", "login-expired", "never-settled", "settled-nostate", "no-state"],
 )
 def test_a_node_with_a_login_or_unsettled_is_refused_by_its_state_and_given_no_key(settles, coming, said) -> None:
-    """tailscale#19501: a key is given only from a settled NeedsLogin or NoState with no node key (review 574's H1)."""
+    """tailscale#19501: a key is given only from a settled NeedsLogin with no node key (reviews 574's H1, 580's L2)."""
     tailscale = Tailscale(coming=coming)
     with pytest.raises(handover.Unhanded) as refused:
         handover.joined(_tailnet(KEY), run=tailscale)
-    assert str(refused.value) == handover.HELD.format(state=tailscale.status["BackendState"], way=said)
+    assert str(refused.value) == said
     assert [words[1] for words, _ in tailscale.calls] == ["status"] * len(tailscale.calls)
     assert all(not given for _, given in tailscale.calls)
 
 
 def test_a_state_that_settles_is_read_until_it_does_and_a_node_running_or_with_no_login_is_taken(settles) -> None:
-    """Starting read again until Running takes no key; until NeedsLogin with no node key, or NoState still at the
-    bound, asks for one."""
-    running = Tailscale(coming=(_state("Starting"), _state("Starting"), {**JOINED, "HaveNodeKey": True}))
-    assert handover.joined(_tailnet(KEY), run=running)["joined"] is True
-    verbs = [words[1] for words, _ in running.calls]
-    assert verbs.count("status") == 3 and "up" not in verbs
-    for coming in ((_state("NoState", False), _state("NeedsLogin", False)), (_state("NoState", False),) * 40):
-        asked = Tailscale(coming=coming)
-        assert handover.joined(_tailnet(), run=asked)["joined"] is False
-        assert {words[1] for words, _ in asked.calls} == {"status"}
+    """NoState or Starting read again until Running takes no key (review 580's P2); until NeedsLogin with no node key,
+    asks for one; never past SETTLE_MOST / PAUSE + 1 reads."""
+    for coming in ((_state("Starting"), _state("Starting")), (_state("NoState", False),)):
+        running = Tailscale(coming=(*coming, {**JOINED, "HaveNodeKey": True}))
+        assert handover.joined(_tailnet(KEY), run=running)["joined"] is True
+        verbs = [words[1] for words, _ in running.calls]
+        assert verbs.count("status") == len(coming) + 1 and "up" not in verbs
+    asked = Tailscale(coming=(_state("NoState", False), _state("NeedsLogin", False)))
+    assert handover.joined(_tailnet(), run=asked)["joined"] is False
+    assert [words[1] for words, _ in asked.calls] == ["status", "status"]
+    unsettled = Tailscale(coming=(_state("Starting", False),))
+    with pytest.raises(handover.Unhanded):
+        handover.joined(_tailnet(), run=unsettled)
+    assert len(unsettled.calls) == handover.SETTLE_MOST / handover.PAUSE + 1
+
+
+@pytest.mark.parametrize(
+    ("after", "said"),
+    [
+        ((_state("Starting", False), _state("Starting", False), JOINED), None),
+        (
+            (_state("NeedsMachineAuth"),),
+            handover.GIVEN.format(state="NeedsMachineAuth", way=handover.HELD_WAYS["NeedsMachineAuth"]),
+        ),
+        ((_state("NeedsLogin", False),), handover.GIVEN.format(state="NeedsLogin", way=handover.UNTAKEN_WAY)),
+    ],
+    ids=["settles-to-running", "awaiting-approval", "key-not-taken"],
+)
+def test_after_up_the_state_is_settled_again_and_one_not_running_is_said_with_the_key_given(settles, after, said):
+    """Review 580's P3c and its L1: the key given once, its state settled after up, and what is not running said."""
+    tailscale = Tailscale(after_up=after)
+    if said is None:
+        assert handover.joined(_tailnet(KEY), run=tailscale)["joined"] is True
+    else:
+        with pytest.raises(handover.Unhanded) as refused:
+            handover.joined(_tailnet(KEY), run=tailscale)
+        assert str(refused.value) == said
+    verbs = [words[1] for words, _ in tailscale.calls]
+    assert verbs.count("up") == 1 and verbs[verbs.index("up") + 1 :].count("status") >= len(after)
 
 
 def _found(**self_: object) -> dict:

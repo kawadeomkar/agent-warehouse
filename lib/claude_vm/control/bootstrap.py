@@ -113,6 +113,11 @@ HANDOVER_LOST: Final = (
     "error: the control VM's hand-over did not answer ({why}): what was made stays, and control run again goes on"
 )
 HANDOVER_REFUSED: Final = "error: the control VM's hand-over stopped: {said} What was made stays"
+AUDIT_TAKEN: Final = (
+    "error: the host {host}'s token is {token}, the name control gives the status reads' read-only token, which"
+    " it deletes and makes again: give the fleet's token another ID (init's --token-id), and run control again;"
+    " nothing was made"
+)
 UNTOKENED: Final = (
     "error: control hands the host {host}'s token to the control VM, and the vault holds none for it: {vault} puts it;"
     " nothing was made"
@@ -859,6 +864,7 @@ def control(run: Any, **values: object) -> int:
     from .. import runs
     from ..fleet import hosts, opened, overrides, paths, sealed
     from ..fleet.secrets import entry
+    from ..pve import outside
     from ..runs import ask, textlog
     from .client import control as later
     from .keys import store as store_names
@@ -881,6 +887,9 @@ def control(run: Any, **values: object) -> int:
         place = _place(dict(os.environ))
     except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
         return _refused(str(error))
+    if place.fields.token_id == outside.AUDIT:
+        token = f"{place.fields.token_user}!{place.fields.token_id}"
+        return _refused(AUDIT_TAKEN.format(host=place.host, token=token))
     plan = Plan(
         host=place.host,
         node=str(place.settings["proxmox_node"]),
@@ -994,7 +1003,12 @@ def control(run: Any, **values: object) -> int:
                 return EXITS["refused"]
             said_token = f"{place.fields.token_user}!{outside.AUDIT}"
             say(f"Making the status reads' read-only token {said_token}, as the administrator.")
-            audited = await asyncio.to_thread(outside.audit_token, login.admin, place.fields.token_user)
+            audited = await asyncio.to_thread(
+                outside.audit_token, login.admin, place.fields.token_user, place.fields.token_id
+            )
+        except outside.Taken as taken:
+            said.append(f"error: {taken}, so control deleted nothing: what was made stays")
+            return EXITS["refused"]
         except Refused as refusal:
             said.append(str(refusal))
             return EXITS["failed"]

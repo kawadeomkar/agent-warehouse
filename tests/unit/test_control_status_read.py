@@ -37,7 +37,7 @@ import pytest
 import test_control_schedule as scheduled
 from aw_machine import LOOPBACK, also_takes, filed, hop, hop_modes, machine, planted, ssh_stand_in
 from fleet_fixture import Template, recorded
-from harness import ENGINE_USER, REPO, _pve
+from harness import ENGINE_TOKEN, ENGINE_USER, REPO, _pve
 from pki import proxmox_pki
 from test_aw_status_pool import API_ONLY, FLEET_VMS, _aw, _made, _report
 
@@ -104,7 +104,7 @@ def _audited(held: Any, pki: Mapping[str, Any]) -> Secret:
     """The host's audit token as control makes it, as the administrator (pve/outside.py's audit_token): its secret."""
     _pve(held.base, "PUT", "fake/administrator", userid=ADMIN, password=PASSWORD)
     with access.login(held.base, pin.kept(pki["ca"]), ADMIN, Secret(PASSWORD), None) as admin:
-        return outside.audit_token(admin, ENGINE_USER)
+        return outside.audit_token(admin, ENGINE_USER, ENGINE_TOKEN)
 
 
 class Holder:

@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -620,7 +621,9 @@ def test_the_row_and_its_calls() -> None:
     }
     assert set(later.MAKING) == making
     functions = {
-        name for name, value in vars(outside).items() if callable(value) and value.__module__ == outside.__name__
+        name
+        for name, value in vars(outside).items()
+        if isinstance(value, types.FunctionType) and value.__module__ == outside.__name__
     }
     assert {call.name for call in privileges.CONTROL_CALLS} == functions - {"notes", "marked"}
 
@@ -719,19 +722,19 @@ def _calls(folder: Path, step: str) -> list[dict]:
 
 
 def _control(
-    host, pki, tmp_path: Path, monkeypatch, answers: dict, guard, release: bool = True, steps=None, **values
+    host, pki, tmp_path: Path, monkeypatch, answers: dict, guard, release=True, steps=None, fields=FIELDS, **values
 ) -> tuple[int, list[str]]:
     """control's handler run in this process with the real run, at a terminal stood in, against the fake, in a home of
     its own at tmp_path (a run's locks are its process's for as long as it lives): the current host's place given, its
     vault's token HOST_UUID, each question answered by the first of answers, then HANDING, whose label ends it, else
-    its default; this program a release (or not), and the control VM a stand-in ssh that answers INSTALLED, then each
-    hand-over step's answers of steps (STORED and JOINED unless given)."""
+    its default; this program a release (or not), its host's fields those given, and the control VM a stand-in ssh that
+    answers INSTALLED, then each hand-over step's answers of steps (STORED and JOINED unless given)."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     root = _released(tmp_path / "release") if release else tmp_path
     monkeypatch.setattr(control, "PROGRAM_ROOT", root)
     _ssh(tmp_path / "ssh", guard, INSTALLED, **(steps or {}))
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
-    place = control._Place(home, "pve", "pve", host[0], pin.kept(pki["ca"]), None, SETTINGS, FIELDS, VALUES)
+    place = control._Place(home, "pve", "pve", host[0], pin.kept(pki["ca"]), None, SETTINGS, fields, VALUES)
     monkeypatch.setattr(control, "_place", lambda _environ: place)
     monkeypatch.setattr(control, "fleet_token", lambda _place, _environ: Secret(HOST_UUID))
     monkeypatch.setattr(ask, "terminal", lambda: 0)
@@ -980,7 +983,7 @@ def test_a_held_audit_token_is_deleted_and_made_again_with_separation_and_its_on
         held = admin.token_make(FIELDS.token_user, outside.AUDIT, "made by hand", False)
         admin.acl_set("/", "Administrator", token)
         before = len(_pve_requests(host[1]))
-        secret = outside.audit_token(admin, FIELDS.token_user)
+        secret = outside.audit_token(admin, FIELDS.token_user, FIELDS.token_id)
         sent = {each["method"] for each in _pve_requests(host[1])[before:]}
         assert sent == {call.method for call in privileges.CONTROL_CALLS if call.name == "audit_token"}
         [user] = [each for each in admin.users() if each.userid == FIELDS.token_user]
@@ -1074,6 +1077,25 @@ def test_a_state_folder_that_cannot_be_written_is_said_and_no_traceback(
         and "Traceback" not in err
     )
     assert not (folder / control.RECORD).exists()
+
+
+def test_a_fleet_token_named_as_the_audit_token_is_refused_before_anything_is_asked(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 580's H1: control would delete the token the fleet runs on, so its ID being AUDIT is refused first, and
+    audit_token itself refuses it before any call."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    fields = dataclasses.replace(FIELDS, token_id=outside.AUDIT)
+    given = {"address": "192.0.2.68/24", "gateway": "192.0.2.1"}
+    status, asked = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, fields=fields, **given)
+    token = f"{FIELDS.token_user}!{outside.AUDIT}"
+    assert status == control.EXITS["refused"] and asked == []
+    assert capsys.readouterr().err == control.AUDIT_TAKEN.format(host="pve", token=token) + "\n"
+    with _admin(host, pki) as admin:
+        before = len(_pve_requests(host[1]))
+        with pytest.raises(outside.Taken, match=re.escape(token)):
+            outside.audit_token(admin, FIELDS.token_user, outside.AUDIT)
+        assert _pve_requests(host[1])[before:] == []
 
 
 def test_the_template_is_checked_before_the_yes(host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys) -> None:

@@ -26,7 +26,7 @@ REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
 RUNNING: Final = "Running"
 UNSETTLED: Final = ("NoState", "Starting")
-KEYLESS: Final = ("NeedsLogin", "NoState")
+KEYLESS: Final = "NeedsLogin"
 SETTLE_MOST: Final = 30.0
 PAUSE: Final = 1.0
 HTTPS: Final = 443
@@ -52,10 +52,13 @@ HELD_WAYS: Final = MappingProxyType(
         " control again.",
         "NeedsLogin": "it has a node key, a login that ended; a key is never given to a node with a login, so log it"
         " out there (tailscale logout), and run control again.",
+        "NoState": "its daemon did not settle in 30 s; see to tailscaled there, and run control again.",
     }
 )
-UNJOINED: Final = "tailscale up ended, and the control VM's tailnet state is {state}."
 UNHELD_WAY: Final = "the hand-over joins only a node with no login; see to it there, and run control again."
+GIVEN: Final = "The key was given to tailscale up, and the control VM's Tailscale is {state}: {way}"
+UNTAKEN_WAY: Final = "it took no login from the key; make another single-use key, and run control again with it."
+STATELESS: Final = "tailscale status names no state of the control VM's Tailscale: nothing was asked."
 
 type Ask = Callable[[str, Mapping[str, str]], object]
 type Run = Callable[..., subprocess.CompletedProcess[bytes]]
@@ -141,9 +144,9 @@ def joined(
     request: Mapping[str, Any], tailscale: Sequence[str] = TAILSCALE, run: Run | None = None
 ) -> dict[str, object]:
     """Step 6's tailnet, its state settled first: joined with the single-use key on tailscale's standard input from a
-    state with no login alone, as a tagged node or logged out again, any other state not running refused (HELD); Serve
-    to the page's socket where https and it has none. The answer: joined, its name, stable node ID and addresses, and
-    whether Serve is on; or, with no key given and none held, not joined, which asks for one."""
+    settled NeedsLogin with no node key alone, as a tagged node or logged out again, any other state refused (HELD,
+    GIVEN after up); Serve to the page's socket where https and it has none. The answer: joined, its name, stable node
+    ID and addresses, and whether Serve is on; or, from NeedsLogin with no key given, not joined, which asks for one."""
     import subprocess
 
     run = run or subprocess.run
@@ -157,10 +160,9 @@ def joined(
         words = [*tailscale, "up", "--auth-key=file:/dev/stdin", f"--hostname={hostname}"]
         _ran(run, words, key.encode(), JOIN_MOST, "tailscale up")
         found = _settled(tailscale, run)
-        if _keyless(found):
-            raise Unhanded(UNJOINED.format(state=_state(found)))
         if _state(found) != RUNNING:
-            raise Unhanded(_held(found))
+            way = UNTAKEN_WAY if _keyless(found) else HELD_WAYS.get(_state(found), UNHELD_WAY)
+            raise Unhanded(GIVEN.format(state=_state(found), way=way))
     node = _node(found)
     if not node["tags"]:
         _ran(run, [*tailscale, "logout"], b"", CALL_MOST, "tailscale logout")
@@ -177,11 +179,14 @@ def joined(
 
 
 def _state(found: Mapping[str, Any]) -> str:
-    return str(found.get("BackendState") or "NoState")
+    state = found.get("BackendState")
+    if not (isinstance(state, str) and state):
+        raise Unhanded(STATELESS)
+    return state
 
 
 def _keyless(found: Mapping[str, Any]) -> bool:
-    return _state(found) in KEYLESS and found.get("HaveNodeKey") is not True
+    return _state(found) == KEYLESS and found.get("HaveNodeKey") is not True
 
 
 def _held(found: Mapping[str, Any]) -> str:
