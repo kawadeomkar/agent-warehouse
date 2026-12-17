@@ -102,7 +102,6 @@ LOCKS_OF = {
     "cancel": "none",
     "control": "fleet",
     "mcp": "none",
-    "control": "fleet",
 }
 # The verbs that read the fleet's settings to do their work, which take --set; and those of them that run the system
 # layer, which take -v.
@@ -243,7 +242,6 @@ def test_no_verb_of_the_table_is_one_the_add_on_took() -> None:
 # option that takes no value names none, nor do init's words, which init refuses whatever they are: neither is here.
 PATTERN_OF: dict[str, dict[str, str]] = {
     "": {"--attended": "attended"},
-    "control": {"--address": "ip_prefix", "--gateway": "address", "--nameserver": "address", "--name": "vm_name"},
     "help": {"<command>": "verb"},
     "init": {
         "--address": "address",
@@ -296,7 +294,15 @@ PATTERN_OF: dict[str, dict[str, str]] = {
     "host": {"<name>": "current_host", "--for": "vm_names", "--host": "host_name"},
     "logs": {"<job>": "job_id"},
     "cancel": {"<job>": "job_id"},
-    "control": {"<word>": "control_word", "--add-device": "device_kind", "--update": "release"},
+    "control": {
+        "<word>": "control_word",
+        "--address": "ip_prefix",
+        "--gateway": "address",
+        "--nameserver": "address",
+        "--name": "vm_name",
+        "--add-device": "device_kind",
+        "--update": "release",
+    },
     "mcp": {
         "--attended": "attended",
         "--browser": "text",
@@ -313,12 +319,6 @@ PATTERN_OF: dict[str, dict[str, str]] = {
 # never a folder).
 EXAMPLE_OF: dict[str, dict[str, str | None]] = {
     "": {"--attended": None},
-    "control": {
-        "--address": "192.0.2.20/24",
-        "--gateway": "192.0.2.1",
-        "--nameserver": "192.0.2.1",
-        "--name": "aw-control",
-    },
     "help": {"<command>": "deploy"},
     "init": {
         "--address": "pve.example",
@@ -371,7 +371,15 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
     "host": {"<name>": "lab2", "--for": "alpha,beta", "--host": "lab2"},
     "logs": {"<job>": "3f9a0c1e7b2d4a58"},
     "cancel": {"<job>": "3f9a0c1e7b2d4a58"},
-    "control": {"<word>": None, "--add-device": None, "--update": "v3.0.0"},
+    "control": {
+        "<word>": None,
+        "--address": "192.0.2.20/24",
+        "--gateway": "192.0.2.1",
+        "--nameserver": "192.0.2.1",
+        "--name": "aw-control",
+        "--add-device": None,
+        "--update": "v3.0.0",
+    },
     "mcp": {
         "--attended": None,
         "--browser": None,

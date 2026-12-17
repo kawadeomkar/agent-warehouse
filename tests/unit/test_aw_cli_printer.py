@@ -1316,10 +1316,6 @@ NAMED_IN_A_SENTENCE = {
     " the module is for: no line to run, so none the printer writes",
     ("lib/claude_vm/guest/helper/claude_sessions_info.py", ""): "an Ansible module's documentation, which says what"
     " the module is for: no line to run, so none the printer writes",
-    ("lib/claude_vm/control/updater/updater.py", "_planned"): "root's updater, on the distribution's python3 with the"
-    " standard library alone, imports no printer: its refusal names the person's command, run at a computer",
-    ("lib/claude_vm/control/updater/updater.py", "_newer"): "root's updater, on the distribution's python3 with the"
-    " standard library alone, imports no printer: its refusal names the person's command, run at a computer",
     ("lib/claude_vm/cli/main.py", "version"): "aw --version's line, the program, the release that runs and its folder "
     "(aw v3.0.0, installed in <folder>), names a version, not a command: no line to run, so none the printer writes",
     ("lib/claude_vm/control/updater/updater.py", "_planned"): "the updater's refusal, said on the controller and "

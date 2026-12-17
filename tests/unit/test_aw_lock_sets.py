@@ -233,7 +233,7 @@ def test_a_verb_whose_run_is_no_job_is_refused_by_runs_run_before_anything_is_ma
     def body(ctx: object) -> None:
         pytest.fail("the body of a verb that is no run")
 
-    for verb, values in (("host", {"name": "nuc"}), ("vault", {"rotate": True}), ("status", {}), ("control", {})):
+    for verb, values in (("host", {"name": "nuc"}), ("vault", {"rotate": True}), ("status", {})):
         draft = runs.Draft(state / paths.JOBS, verb, f"aw {verb}", None, [], {"kind": "terminal"}, True, values=values)
         with pytest.raises(ValueError, match="no verb whose run is a job"):
             runs.run(draft, body)  # type: ignore[arg-type]

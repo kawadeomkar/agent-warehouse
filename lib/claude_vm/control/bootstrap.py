@@ -583,13 +583,17 @@ def _place(environ: Mapping[str, str]) -> _Place:
 def control(run: Any, **values: object) -> int:
     """control's handler (words.py's row) at a computer whose fleet names no controller: the plan from the current
     host's settings, then, under the fleet's lock, the administrator's login, the privileges checked, the yes asked at
-    the terminal, and the control VM made (§16.11). The exit status."""
+    the terminal, and the control VM made (§16.11); the controller's later words refused (client/control.py's
+    computer). The exit status."""
     import sys
 
     from .. import runs
     from ..fleet import hosts, opened, overrides, paths
     from ..runs import ask, textlog
+    from .client import control as later
 
+    if any(values.get(field) not in (None, False, "") for field in later.FIELDS):
+        return later.computer(run, **values)
     if values.get("retire") is True:
         return _refused(UNBUILT)
     try:
