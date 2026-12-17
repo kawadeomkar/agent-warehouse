@@ -13,7 +13,7 @@ found, and a machine with no choice made pushes nothing.
 The App is made by GitHub's manifest flow: the job serves a page on the controller's loopback, the owner's browser posts
 it to GitHub, and GitHub's redirect brings a code back to the page, which the job converts for the App's ID and key and
 puts in the key holder alone. A redirect of another state is never converted, a refused code keeps nothing, and a run
-with an App kept makes none.
+with an App kept makes none unless it is asked to replace it, when it puts the new App's key and ID over the kept ones.
 
 GitHub is tests/molecule/fake_github_api.py with --app and --manifest, answering as GitHub did in X15; the owner's
 browser is stood in by the test over HTTP; the machine is F30's stand-in (tests/unit/aw_machine.py), reached through
@@ -774,6 +774,41 @@ async def test_the_owner_s_browser_makes_the_app_and_a_mint_works_after_it_with_
     assert fake.reached(_held(alpha)) == ["alpha"]
 
 
+@pytest.mark.anyio
+async def test_a_run_asked_to_replace_puts_a_new_app_over_the_kept_one_and_says_a_key_left_beside_its_id(
+    tmp_path: Path,
+) -> None:
+    """A run asked to replace serves its page with an App kept, never asking for it, and GitHub's redirect puts the new
+    App's key, then its ID, over the kept ones on the make's grant; where the ID's put is refused after the key's, the
+    run says that the new key is left beside the kept ID, so no mint works until a run replaces it again."""
+    kept = {store.GITHUB_APP_ID: "1", store.GITHUB_APP_KEY: "the kept App's key"}
+    keys, stub = Keys(kept, names.MAKE_GITHUB_APP), Converting(PEM)
+
+    async def settings(ctx: main.Context) -> Mapping[str, object]:
+        return {}
+
+    async with _context(tmp_path, keys, replace=True) as ctx:
+        run = asyncio.ensure_future(github_manifest.Make(settings=settings, client=stub, port=0, wait=30)(ctx))
+        action, said = _form((await asyncio.to_thread(_get, await asyncio.to_thread(_waiting, tmp_path)))[2])
+        state = urllib.parse.parse_qs(urllib.parse.urlsplit(action).query)["state"][0]
+        back = await asyncio.to_thread(_get, f"{said['redirect_url']}?code=c0de4&state={state}")
+        assert await run == "succeeded"
+    assert back[0] == 303 and stub.codes == ["c0de4"]
+    assert keys.kept == {store.GITHUB_APP_KEY: PEM, store.GITHUB_APP_ID: APP}
+    assert keys.asked == [("secret.put", store.GITHUB_APP_KEY), ("secret.put", store.GITHUB_APP_ID)]
+    refused = Keys(kept, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_ID}))
+    (tmp_path / "refused").mkdir()
+    async with _context(tmp_path / "refused", refused, replace=True) as ctx:
+        done = asyncio.get_running_loop().create_future()
+        flow = github_manifest.Flow(github_manifest.Make(), ctx, stub, {}, github_manifest.GITHUB_WEB, done)
+        answer = await flow.routed("GET", f"{github_manifest.BACK}?code=c0de5&state={flow.state}")
+    left = flow.done.exception()
+    assert answer.status == 502 and isinstance(left, github.Failed) and str(left) in html.unescape(answer.body)
+    assert "put in the key holder over the kept App's, but its ID was not kept" in str(left)
+    assert str(left).endswith("then make it again with replace")
+    assert refused.kept == {store.GITHUB_APP_ID: "1", store.GITHUB_APP_KEY: PEM}
+
+
 def _refused_browser(tmp_path: Path) -> tuple[tuple[int, str], tuple[int, str]]:
     """A redirect to the page with another state, then one with the page's state and a code GitHub does not hold: what
     the page answers each."""
@@ -881,7 +916,7 @@ def _request(given: bytes) -> tuple[str, str] | None:
 
 def test_the_make_s_kind_grant_lock_and_what_it_reads_and_answers() -> None:
     """The job's table holds the kind; its grant gets the App's ID and puts it and the key, never gets the key or signs;
-    its lock is the App's own, held by no mint; it takes no arguments and refuses before anything is read until the
+    its lock is the App's own, held by no mint; it takes replace alone and refuses before anything is read until the
     fleet's settings reach a job. GitHub's web address follows its API's; the manifest is X15's; a conversion's answer
     is an App only with an ID, a slug and an RSA key, its rule the key holder's, and an owner's login only GitHub's;
     the page reads one HTTP/1 request with its headers bounded. The conversion and its two puts end within a stop's
@@ -897,9 +932,11 @@ def test_the_make_s_kind_grant_lock_and_what_it_reads_and_answers() -> None:
     assert github_manifest.grant(names.MINT_GITHUB, {"machine": "m"}) is None
     assert github_manifest.PLAN.locks({}) == {github_manifest.LOCK: jobs.Mode.EXCLUSIVE}
     assert github_manifest.LOCK not in {github.LOCK, github_app.lock("m"), jobs.machine("m")}
-    github_manifest.asked({})
-    with pytest.raises(github.Failed, match="takes no arguments"):
-        github_manifest.asked({"port": 1})
+    asked = [github_manifest.asked(given) for given in ({}, {"replace": False}, {"replace": True})]
+    assert asked == [False, False, True]
+    for wrong in ({"port": 1}, {"replace": "yes"}, {"replace": 1}, {"replace": True, "port": 1}):
+        with pytest.raises(github.Failed, match="takes replace alone, true or false"):
+            github_manifest.asked(wrong)
     with pytest.raises(github.Failed, match="do not reach a job yet"):
         asyncio.run(github_manifest.unsettled(None))  # type: ignore[arg-type]
     for api_url, expected in WEBSITES:
@@ -1042,7 +1079,7 @@ async def test_a_run_with_an_app_kept_a_port_taken_no_redirect_and_a_stop_each_e
         assert keys.asked == [] and "https://127.0.0.1:1" in str(bad.value)
         with pytest.raises(github.Failed, match="kept on the controller already") as kept:
             await github_manifest.Make(settings=settings, client=stub, port=0)(ctx)
-    assert "github_app_id and github_app_key, through the service's secret.put" in str(kept.value)
+    assert f"replaced by this run asked to replace one ({names.MAKE_GITHUB_APP} with replace)" in str(kept.value)
     assert keys.asked == [("secret.get", store.GITHUB_APP_ID)] and keys.kept == {store.GITHUB_APP_ID: APP}
     empty = Keys({}, names.MAKE_GITHUB_APP)
     with socket.socket() as taken:

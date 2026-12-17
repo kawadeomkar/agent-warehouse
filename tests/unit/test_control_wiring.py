@@ -32,7 +32,7 @@ import test_control_keyfiles
 from test_control_job import _handed, _serving
 
 from claude_vm.control import names
-from claude_vm.control.job import apikey, github, github_app, images, status_read, verbs
+from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
 from claude_vm.control.job import main as job
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys import service as keys
@@ -443,8 +443,9 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     and the job's table runs its kind's work, which reaches through the one reach: a sign-in its machine by the
     identity resolved at admission and the name asked, a code taken from the key holder first, a renewal the running
     machines after the fleet's scopes, a mint its machine by identity once opted in, a build its own host and a
-    collection every host; a machine reached that is another fails the job; the App's making, of the controller, fails
-    as its own work says until the fleet's settings reach a job. A status read is given the settings the
+    collection every host; a machine reached that is another fails the job; the App's making, of the controller
+    (asked to replace one kept), fails as its own work says until the fleet's settings reach a job. A status read is
+    given the settings the
     fleet works out at the ask; the attention list's mark of an item gone is forgotten only after a read that succeeded
     with every host landed. Each ends with what its work says over the stand-ins."""
     held, reach, fleet = Keyholder(), Reach(), Fleet()
@@ -472,7 +473,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             *((names.READ_STATUS, {jobs.REQUEST_ID: f"r-read-{each}"}) for each in range(3)),
             (names.RENEW_GITHUB, {"signin": True, jobs.REQUEST_ID: "r-renew"}),
             (names.MINT_GITHUB, {"machine": IDENTITY, jobs.REQUEST_ID: "r-mint"}),
-            (names.MAKE_GITHUB_APP, {jobs.REQUEST_ID: "r-app"}),
+            (names.MAKE_GITHUB_APP, {github_manifest.REPLACE: True, jobs.REQUEST_ID: "r-app"}),
             (names.BUILD_IMAGES, {images.HOST: "lab", jobs.REQUEST_ID: "r-build"}),
             (names.COLLECT_IMAGES, {jobs.REQUEST_ID: "r-collect"}),
             (names.DEPLOY, {"names": ["alpha"], jobs.REQUEST_ID: "r-deploy"}),

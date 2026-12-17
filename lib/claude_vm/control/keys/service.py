@@ -1,7 +1,7 @@
 """The key holder: the sealed store behind its socket, one JSON-RPC 2.0 request a line as the service's API frames it,
 each verb admitted by the peer's account, a bridge's by its device's kind, a device's put or removal for the closed
 list's fleet-wide names alone; a grant redeemed on the job's own connection from its unit, an input taken once; every
-release, every refusal on a grant and every device's put or removal a line of a log the key holder alone writes; a
+release, every refusal on a grant and every write of no grant's a line of a log the key holder alone writes; a
 job's unit found in the jobs slice's cgroup.procs, never /proc (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import stat
 import struct
 import sys
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -88,7 +88,7 @@ DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
 )
 GRANTED: Final = frozenset({GET, PUT, INPUT_TAKE, SIGN, EXPORT})
 REMOVABLE: Final = frozenset({"anthropic_api_key"})
-WRITES: Final = frozenset({PUT, REMOVE})
+WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE})
 PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         UNLOCK: frozenset({"slot", "secret"}),
@@ -191,6 +191,10 @@ class Allowed:
 
 TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
 FLEETS: Final = frozenset(row.name for row in ROWS if row.scope == "global")
+HOSTED: Final = frozenset(
+    {row.name for row in ROWS if row.scope == "host"}
+    | {name for name, (scope, _) in store.ADDED.items() if scope == "host"}
+)
 GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
     {
         names.READ_STATUS: Allowed(frozenset({store.AUDIT_TOKEN, store.PROBE_KEY}), every_host=True),
@@ -455,11 +459,11 @@ class Holder:
 
     async def dispatch(self, request: api.Request, peer: Peer) -> dict[str, object]:
         """{"result": ...}, or {"error": ...} with a code of ERRORS, a line of the release log where peer holds a
-        grant or is a device's put or removal; a refusal of a code or facts ERRORS has not got, or any other exception,
+        grant or is a write of no grant's; a refusal of a code or facts ERRORS has not got, or any other exception,
         is internal and given to fault."""
         handler = self._handlers.get(request.method)
         grant = peer.grant
-        written = request.method in WRITES and _device(peer)
+        written = request.method in WRITES and grant is None
         failed: Exception | None = None
         code: str = "internal"
         facts: Mapping[str, str] = {}
@@ -671,10 +675,12 @@ class Holder:
         name: str | None = None,
         version: int | None = None,
         refused: str | None = None,
+        into: int | None = None,
         **more: object,
     ) -> None:
-        """One line of the release log: grant's (None where the line is no grant's), the verb, the name and version
-        where one was released, the refusal and more; store.Unreadable where the log is no file of LOG_MODE."""
+        """One line of the release log, into the log opened already where given: grant's (None where the line is no
+        grant's), the verb, the name and version where one was released, the refusal and more; store.Unreadable where
+        the log is no file of LOG_MODE."""
         line: dict[str, object] = {
             "time": datetime.fromtimestamp(self.clock(), UTC).isoformat(timespec="milliseconds"),
             "grant": None if grant is None else grant.digest,
@@ -687,18 +693,52 @@ class Holder:
         }
         if refused is not None:
             line["refused"] = refused
+        said = (json.dumps(line, separators=(",", ":")) + "\n").encode()
+        if into is not None:
+            os.write(into, said)
+            return
+        with self._opened() as written:
+            os.write(written, said)
+
+    @contextlib.contextmanager
+    def _opened(self) -> Generator[int]:
+        """The release log opened to append, closed after; store.Unreadable where it is no file of LOG_MODE."""
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
         written = os.open(self.folder / LOG, flags, LOG_MODE)
         try:
             held = os.fstat(written)
             if not stat.S_ISREG(held.st_mode) or stat.S_IMODE(held.st_mode) != LOG_MODE:
                 raise store.Unreadable(f"the release log is not a regular file of mode {LOG_MODE:o}")
-            os.write(written, (json.dumps(line, separators=(",", ":")) + "\n").encode())
+            yield written
         finally:
             os.close(written)
 
-    def _wrote(self, peer: Peer, verb: str, name: str | None, version: int | None, refused: str | None = None) -> None:
-        self.log(None, verb, name, version, refused, device=peer.device, role=peer.role)
+    def _wrote(
+        self,
+        peer: Peer,
+        verb: str,
+        name: str | None,
+        version: int | None,
+        refused: str | None = None,
+        into: int | None = None,
+    ) -> None:
+        self.log(None, verb, name, version, refused, into, device=peer.device, role=peer.role)
+
+    @contextlib.asynccontextmanager
+    async def _writing(self, peer: Peer, verb: str) -> AsyncGenerator[list[tuple[str, int | None]]]:
+        """The store held for a write of no grant's, the release log opened and checked first so that nothing lands
+        unlogged; a line for each entry (its name and version) the body adds, written once the store is let go, though
+        the body then refuses."""
+        self._made()
+        with self._opened() as log:
+            written: list[tuple[str, int | None]] = []
+            try:
+                async with self._serial():
+                    self._still(verb, peer)
+                    yield written
+            finally:
+                for entry, version in written:
+                    self._wrote(peer, verb, entry, version, into=log)
 
     def _granted(self, grant: Grant, entry: str, allowed: frozenset[str]) -> None:
         store.rule(entry)
@@ -744,17 +784,23 @@ class Holder:
             self._granted(peer.grant, entry, peer.grant.allowed.put)
         elif _device(peer):
             _fleet_s(entry)
+        if peer.grant is None:
+            async with self._writing(peer, PUT) as written:
+                version = await self._stored(entry, Secret(given["value"]), written)
+            return {"version": version}
         async with self._serial():
             self._still(PUT, peer)
-            held = self._made()
-            version = held.put(entry, Secret(given["value"]))
-            if entry == store.FLEET_KEY and not held.sealed:
-                await self._loaded(PUT)
-        if peer.grant is not None:
-            self.log(peer.grant, PUT, entry, version)
-        elif _device(peer):
-            self._wrote(peer, PUT, entry, version)
+            version = await self._stored(entry, Secret(given["value"]), [])
+        self.log(peer.grant, PUT, entry, version)
         return {"version": version}
+
+    async def _stored(self, entry: str, value: Secret, written: list[tuple[str, int | None]]) -> int:
+        held = self._made()
+        version = held.put(entry, value)
+        written.append((entry, version))
+        if entry == store.FLEET_KEY and not held.sealed:
+            await self._loaded(PUT)
+        return version
 
     async def _remove(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         entry = given["name"]
@@ -762,11 +808,9 @@ class Holder:
             _fleet_s(entry)
         if entry not in REMOVABLE:
             raise Refused("secret.kept")
-        async with self._serial():
-            self._still(REMOVE, peer)
+        async with self._writing(peer, REMOVE) as written:
             self._made().remove(entry)
-        if _device(peer):
-            self._wrote(peer, REMOVE, entry, None)
+            written.append((entry, None))
         return {}
 
     async def _input_put(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -918,11 +962,12 @@ class Holder:
         one's public line."""
         import asyncio
 
-        async with self._serial():
+        async with self._writing(peer, KEYS_MAKE) as written:
             held = self._made()
             if held.sealed:
                 raise Refused("store.sealed")
             made = await asyncio.to_thread(_keys_made, held)
+            written.extend((entry, held.kept[entry].version) for entry in made)
             if store.FLEET_KEY in made and not await self._loaded(KEYS_MAKE):
                 raise Refused("agent.unloaded")
             public = _publics(held)
@@ -992,7 +1037,8 @@ def _named(method: str, params: object) -> str | None:
     try:
         store.rule(name)
     except Refused:
-        return None
+        row, at, _ = name.partition(AT)
+        return row + AT if at and row in HOSTED else None
     return name
 
 

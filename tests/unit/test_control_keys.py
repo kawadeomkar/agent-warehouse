@@ -13,8 +13,8 @@ the key holder's ProtectProc= hides), redeems its grant once on a connection of 
 its kind and target allow and takes an input once; the grant ends with that connection, and what was left on the shelf
 for its job is dropped. Root adds and removes slots and re-keys. A put seals the value to the store's recipient, kept in
 clear, so it works while sealed; an unlock that finds the recipient changed says so, never counting it. Every release,
-every refusal on a grant and every put or removal a device sends is a line of the release log, naming the grant by a
-digest or the device by its name and never holding a value.
+every refusal on a grant and every write of no grant's (a device's, root's) is a line of the release log, naming the
+grant by a digest or the device by its name and never holding a value; a write that cannot be logged lands nothing.
 Wrong unlocks are counted per slot in a file, each doubling the wait from one second to a ceiling, one tried at a time,
 so a restart keeps the wait. The peers are given in this process (Peer), and through a real socket the test is its own
 peer, its control group given by a stand-in.
@@ -298,7 +298,7 @@ async def _redeemed(holder: Holder, job_id: str = "job-1", kind: str = names.REA
 
 
 def _kept(holder: Holder, entries: Mapping[str, str]) -> None:
-    """Each of entries put in holder's store by the key holder's own road (root's, a grant's), never a device's."""
+    """Each of entries put straight into holder's store, as root's or a grant's put would, with no peer."""
     assert holder.store is not None
     for name, value in entries.items():
         holder.store.put(name, Secret(value))
@@ -353,13 +353,15 @@ async def test_the_service_takes_the_api_key_out_sealed_or_not_and_no_other_secr
     assert await _ok(Holder({}, folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE) == {}
     holder = _holder(folder)
     await _ok(holder, SERVICE, "secret.put", name="anthropic_api_key", value=CODE)
+    await _ok(holder, SERVICE, "secret.put", name="vm_password", value=CODE)
     named = (await _ok(holder, SERVICE, "status"))["secrets"]
     assert await _ok(holder, SERVICE, "secret.remove", name="anthropic_api_key") == {}
     left = (await _ok(holder, SERVICE, "status"))["secrets"]
-    asked = [(SERVICE, "anthropic_api_key"), (SERVICE, "probe_key"), (BRIDGE, "anthropic_api_key")]
+    asked = [(SERVICE, "anthropic_api_key"), (SERVICE, "vm_password"), (SERVICE, "probe_key"), (BRIDGE, "vm_password")]
     codes = [_code(await _call(holder, peer, "secret.remove", name=name)) for peer, name in asked]
-    assert (named, left) == ({"anthropic_api_key": 1}, {})
-    assert codes == ["secret.unset", "secret.device", "method.not_admitted"]
+    kept = (await _ok(holder, SERVICE, "status"))["secrets"]
+    assert (named, left, kept) == ({"anthropic_api_key": 1, "vm_password": 1}, {"vm_password": 1}, {"vm_password": 1})
+    assert codes == ["secret.unset", "secret.kept", "secret.device", "method.not_admitted"]
     assert CODE not in (folder / store.FILE).read_text()
 
 
@@ -440,6 +442,64 @@ async def test_a_device_puts_and_takes_out_the_fleet_s_secrets_of_the_closed_lis
     ]
     written = (folder / service.LOG).read_text()
     assert [value for value in (*OWN.values(), *FLEETS.values()) if value in written] == []
+
+
+NAMED = {
+    HOST_UUID: None,
+    CODE: None,
+    f"token@{HOST_UUID}": "token@",
+    f"audit_token@-{CODE}": "audit_token@",
+    "token@lab": "token@lab",
+    f"vm_password@{HOST_UUID}": None,
+    f"{HOST_UUID}@lab": None,
+}
+
+
+@pytest.mark.anyio
+async def test_a_write_of_no_grant_s_logs_no_value_given_as_a_name_root_s_too_and_none_lands_where_it_cannot_be_logged(
+    tmp_path: Path,
+) -> None:
+    """Card L21i (review 587's M1, L1, L2, L3): a value sent as a device's name is never in the release log, a host's
+    row named alone where its host is not of the host's pattern; root's puts are lines too; and where the log cannot be
+    written, a device's or root's write is refused with nothing put or taken out."""
+    folder = tmp_path / "keys"
+    holder = _unsealed(folder)
+    codes = [
+        _code(await _call(holder, peer, method, name=name, **({"value": CODE} if method == "secret.put" else {})))
+        for name in NAMED
+        for peer in (BRIDGE, SERVICE)
+        for method in ("secret.put", "secret.remove")
+    ]
+    assert codes == [
+        code if (peer, method) != ("bridge", "secret.remove") else "method.not_admitted"
+        for name in NAMED
+        for code in ["secret.device" if name == "token@lab" else "secret.unknown"]
+        for peer in ("bridge", "service")
+        for method in ("secret.put", "secret.remove")
+    ]
+    assert await _ok(holder, ROOT, "secret.put", name="token@lab", value=HOST_UUID) == {"version": 1}
+    assert await _ok(holder, SERVICE, "secret.put", name="anthropic_api_key", value=CODE) == {"version": 1}
+    lines = _log(folder)
+    assert [line["name"] for line in lines[: 4 * len(NAMED)]] == [name for name in NAMED.values() for _ in range(4)]
+    members = ("role", "device", "verb", "name", "version")
+    assert [tuple(line.get(member) for member in members) for line in lines[-2:]] == [
+        ("root", None, "secret.put", "token@lab", 1),
+        ("service", None, "secret.put", "anthropic_api_key", 1),
+    ]
+    assert HOST_UUID not in (folder / service.LOG).read_text() and CODE not in (folder / service.LOG).read_text()
+    assert holder.store is not None
+    held = holder.store.names()
+    (folder / service.LOG).chmod(0o644)
+    unlogged = [
+        await _call(holder, BRIDGE, "secret.put", name="vm_password", value=CODE),
+        await _call(holder, SERVICE, "secret.put", name="github_token", value=CODE),
+        await _call(holder, SERVICE, "secret.remove", name="anthropic_api_key"),
+        await _call(holder, ROOT, "secret.put", name="token@nuc", value=HOST_UUID),
+        await _call(holder, ROOT, "keys.make"),
+    ]
+    assert [_code(answer) for answer in unlogged] == ["internal"] * 5
+    assert holder.store.names() == held == {"token@lab": 1, "anthropic_api_key": 1}
+    assert len(_log(folder)) == len(lines)
 
 
 @pytest.mark.anyio
@@ -814,6 +874,16 @@ async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_o
     assert holder.store is not None and holder.store.names() == {store.FLEET_KEY: 1, store.PROBE_KEY: 1}
     assert _code(await _call(Holder({}, folder), ROOT, "keys.make")) == "store.sealed"
     assert _code(await _call(holder, SERVICE, "keys.make")) == "method.not_admitted"
+    members = ("role", "verb", "name", "version", "refused")
+    said = [tuple(line.get(member) for member in members) for line in _log(folder)]
+    assert said == [
+        ("root", "keys.make", None, None, "store.sealed"),
+        ("root", "keys.make", store.FLEET_KEY, 1, None),
+        ("root", "keys.make", store.PROBE_KEY, 1, None),
+        ("root", "keys.make", None, None, "store.sealed"),
+        ("service", "keys.make", None, None, "method.not_admitted"),
+    ]
+    assert store.ARMOR not in (folder / service.LOG).read_text()
 
 
 OPEN = {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A}

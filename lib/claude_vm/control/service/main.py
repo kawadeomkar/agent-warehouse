@@ -400,7 +400,7 @@ def parts(
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
         made.operation(names.RENEW_GITHUB, None, github.PLAN, renew),
         made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint),
-        made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN),
+        made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, {github_manifest.REPLACE: api.Own("flag")}),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
         *(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
