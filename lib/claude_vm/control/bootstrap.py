@@ -696,8 +696,8 @@ def _keyed(folder: Path, public: object) -> str:
 
 def _marked(where: Any, controller: str, handed: bool, machines: Sequence[str] | None = None, key: str = "") -> None:
     """The fleet's record at where, read again, written handing the fleet over to controller (card J15's field), its
-    machines those given, else those it lists already, and key kept as that controller's (J13a); or, where handed,
-    naming it (§16.11). Refused, what was made staying, where it cannot."""
+    machines those given, else those it lists already (none once it names controller with none), and key kept as that
+    controller's (J13a); or, where handed, naming it (§16.11). Refused, what was made staying, where it cannot."""
     from ..fleet import record as records
 
     try:
@@ -707,7 +707,7 @@ def _marked(where: Any, controller: str, handed: bool, machines: Sequence[str] |
         named = controller if handed else found.controller
         held = found.handing_over
         left = tuple(machines) if machines is not None else held.machines if held is not None else ()
-        over = None if handed else records.HandingOver(controller, left)
+        over = None if handed or (named == controller and not left) else records.HandingOver(controller, left)
         known = {each.controller for each in found.controllers}
         added = (records.Controller(controller, key),) if key and controller not in known else ()
         form = max(found.format, records.CONTROLLED)
@@ -730,8 +730,9 @@ def _handed(folder: Path, where: Any, controller: str, name: str, identity: str)
 
 
 def _off(where: Any, controller: str, name: str) -> None:
-    """name taken off the list of the fleet's record's hand-over to controller, its VM handed over; Refused, what was
-    made staying, where the record hands over to no such controller."""
+    """name taken off the list of the fleet's record's hand-over to controller, its VM or adopted machine handed over
+    (the hand-over gone where the record names controller and none is left); Refused, what was made staying, where the
+    record hands over to no such controller."""
     from ..fleet import record as records
 
     try:
@@ -740,7 +741,8 @@ def _off(where: Any, controller: str, name: str) -> None:
         if found is None or held is None or held.controller != controller:
             raise records.Refused(f"error: {records.path(where)} hands the fleet over to no controller {controller}")
         left = tuple(each for each in held.machines if each.casefold() != name.casefold())
-        records.write(where, replace(found, handing_over=records.HandingOver(controller, left)))
+        over = None if found.controller == controller and not left else records.HandingOver(controller, left)
+        records.write(where, replace(found, handing_over=over))
     except (records.Refused, ValueError) as refusal:
         raise Refused(f"{one_line(str(refusal), None).rstrip('.')}: what was made stays") from None
 
