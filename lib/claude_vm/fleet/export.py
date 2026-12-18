@@ -182,21 +182,36 @@ def packed(data: bytes) -> bytes:
     return b"".join([*parts, packing.flush()])
 
 
-def store_of(members: Mapping[str, bytes]) -> bytes:
-    """The store a control VM's export carries (SERVICE_STORE of members, read's), unpacked, MOST_STORE bytes at most;
-    Refused where it is past that, cut short, or followed by what is no part of it."""
+def store_of(members: Mapping[str, bytes]) -> bytearray:
+    """The store a control VM's export carries (SERVICE_STORE of members, read's), unpacked a CHUNK at a time into one
+    buffer, MOST_STORE bytes at most; Refused as soon as it passes that, or where it is cut short or followed by what is
+    no part of it."""
     import zlib
 
     unpacking = zlib.decompressobj(31)
     try:
-        data = unpacking.decompress(members[SERVICE_STORE], MOST_STORE + 1)
+        data = _unpacked(unpacking, members[SERVICE_STORE])
     except zlib.error:
         raise Refused(f"error: the export's {SERVICE_STORE} does not unpack: nothing is read") from None
-    if len(data) > MOST_STORE or unpacking.unconsumed_tail:
+    if data is None:
         raise Refused(f"error: the export's {SERVICE_STORE} unpacks past the {MOST_STORE} bytes read: nothing is read")
     if not unpacking.eof or unpacking.unused_data:
         raise Refused(f"error: the export's {SERVICE_STORE} is cut short or followed by more: nothing is read")
     return data
+
+
+def _unpacked(unpacking: Any, packed: bytes) -> bytearray | None:
+    """packed unpacked by unpacking a CHUNK at a time into one buffer; None once it passes MOST_STORE. A loop of its
+    own, so that store_of's handler covers a raise at its back edge (tests/unit/test_aw_back_edges.py)."""
+    data, given = bytearray(), packed
+    while True:
+        part = unpacking.decompress(given, CHUNK)
+        data += part
+        if len(data) > MOST_STORE:
+            return None
+        given = unpacking.unconsumed_tail
+        if unpacking.eof or not (part or given):
+            return data
 
 
 def _recipient(text: str) -> object:
@@ -354,22 +369,21 @@ def _members(plain: bytes) -> dict[str, bytes]:
     """The archive plain's members by name, each held as _entry holds it, once, its padding zero, all within
     MOST_TOTAL, and nothing but zero blocks, two at least, after the last."""
     found: dict[str, bytes] = {}
+    view, length = memoryview(plain), len(plain)
     at = total = 0
-    while (header := plain[at : at + BLOCK]) != bytes(BLOCK):
-        if len(header) < BLOCK or len(found) == MOST_ENTRIES:
+    while plain.count(0, at, at + BLOCK) != BLOCK:
+        if length - at < BLOCK or len(found) == MOST_ENTRIES:
             raise Refused("error: the export ends before its archive does, or holds more than an export does")
-        name, size = _entry(header)
+        name, size = _entry(bytes(view[at : at + BLOCK]))
         total += 0 if name == SERVICE_STORE else size
-        padded = -(-size // BLOCK) * BLOCK
-        data, padding = plain[at + BLOCK : at + BLOCK + size], plain[at + BLOCK + size : at + BLOCK + padded]
-        if name in found or total > MOST_TOTAL or len(data) < size:
+        start, padded = at + BLOCK, -(-size // BLOCK) * BLOCK
+        if name in found or total > MOST_TOTAL or length - start < size:
             raise Refused(f"error: the export holds {name} twice, cut short, or past its bound: nothing is read")
-        if padding.strip(b"\x00"):
+        if plain.count(0, start + size, start + padded) != min(length, start + padded) - (start + size):
             raise Refused(f"error: the export pads {name} with what is no zero: nothing is read")
-        found[name] = data
-        at += BLOCK + padded
-    end = plain[at:]
-    if len(end) < 2 * BLOCK or end.strip(b"\x00"):
+        found[name] = bytes(view[start : start + size])
+        at = start + padded
+    if length - at < 2 * BLOCK or plain.count(0, at) != length - at:
         raise Refused("error: the export holds what follows its archive's end, or no whole end: nothing is read")
     return found
 
@@ -400,8 +414,6 @@ def _held(members: Mapping[str, bytes]) -> None:
         raise Refused(
             f"error: the export holds {said_name}, which an export of its mode never carries: nothing is read"
         )
-    if mode == CONTROLLER and not members[SERVICE_STORE].startswith(GZIP):
-        raise Refused(f"error: the export's {SERVICE_STORE} is no store gzip packed: nothing is read")
     number = manifest.get("format")
     if not isinstance(number, int) or isinstance(number, bool) or number < 1:
         raise Refused(f"error: the export's {MANIFEST} is no manifest this program reads: nothing is read")
@@ -410,6 +422,8 @@ def _held(members: Mapping[str, bytes]) -> None:
             f"error: the export is in format {number}, where this program reads {FORMAT} at most:"
             f" {record.way_out('it')}"
         )
+    if mode == CONTROLLER and not members[SERVICE_STORE].startswith(GZIP):
+        raise Refused(f"error: the export's {SERVICE_STORE} is no store gzip packed: nothing is read")
     fleet = manifest.get("fleet")
     if mode == CONTROLLER and fleet is None:
         return

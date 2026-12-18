@@ -195,6 +195,21 @@ def test_a_control_vm_s_export_is_refused_by_name_as_it_is_opened() -> None:
     assert str(refused.value) == importing.CONTROLLERS.format(nothing=importing.NOTHING)
 
 
+def test_a_file_past_a_fleet_s_export_is_refused_by_its_size_before_a_byte_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """init --import reads a fleet's export, 2 * MOST_TOTAL at most, never a control VM's larger bound: a file one byte
+    past it is refused by its size, and one at it is read whole."""
+    assert importing.MOST_IMPORTED == 2 * export.MOST_TOTAL < export.MOST_SOURCE
+    monkeypatch.setattr(importing, "MOST_IMPORTED", 10)
+    given = tmp_path / "export.age"
+    given.write_bytes(b"x" * 10)
+    assert importing.source(given) == b"x" * 10
+    given.write_bytes(b"x" * 11)
+    with pytest.raises(importing.Refused, match="is larger than a fleet's export, 10 bytes"):
+        importing.source(given)
+
+
 def _found(fleet: str, named: str, stores: dict[str, int] | None = None) -> importing.Export:
     """An export of fleet whose fleet.json names named, at stores."""
     held = dict(stores or record.first(named).stores)

@@ -907,26 +907,28 @@ sealed with a passphrase, asked twice, hidden, at a terminal (`vault_verb`'s hid
 umask, nothing left where a write fails; never past the bounds `read` takes back, and never in the fleet's folder or in
 a git work tree (`git rev-parse --show-toplevel` from the target's folder), which a person copies or a commit may
 publish: the refusal names a place outside. A fleet with no host's folder is refused (`HOSTLESS`): an import reads no
-fleet of machines alone yet. The handler holds the fleet's lock exclusively, as `init` does in every
-mode, opens the key as `vault` does, and checks the target and the fleet before it asks the passphrase. The dispatch
-hands it `init --export` (16.3's `BY_OPTION`, whose option given at all, even empty, takes its handler, and given empty
-is refused there in one sentence), so `engine/init.py` never sees it; `init.2` and `init.3` keep `--recipient` beside
-`--export` and `--export` from init's other options and `--detach`. `read(source, keys, ask)` is its one reader, for the
-import: the file's bytes in, the members by name out, nothing written; a file sealed with a passphrase is opened with
-the one `ask` gives, any other with the first of `keys` that opens it. It reads the archive itself, block by block,
-never with `tarfile`: an entry is a plain file at a name of the list (`TOP`, `HOST_MEMBER`), once, within `MOST_MEMBER`,
+fleet of machines alone yet. The handler holds the fleet's lock exclusively, as `init` does in every mode, opens the key
+as `vault` does, and checks the target and the fleet before it asks the passphrase. The dispatch hands it `init
+--export` (16.3's `BY_OPTION`, whose option given at all, even empty, takes its handler, and given empty is refused
+there in one sentence), so `engine/init.py` never sees it; `init.2` and `init.3` keep `--recipient` beside `--export`
+and `--export` from init's other options and `--detach`. `read(source, keys, ask)` is its one reader, for the import:
+the file's bytes in, the members by name out, nothing written; a file sealed with a passphrase is opened with the one
+`ask` gives, any other with the first of `keys` that opens it. It reads the archive itself, block by block, never with
+`tarfile`: an entry is a plain file at a name of the list (`TOP`, `HOST_MEMBER`), once, within `MOST_MEMBER`,
 `MOST_ENTRIES` of them within `MOST_TOTAL`, its header's checksum right and its padding zero, then nothing but zero
 blocks, two at least, and the four every export holds there, or the whole is refused in one sentence and nothing is
 returned; a link, a folder, a pax or GNU header, a name outside the list, bytes past the archive's end and a manifest in
 a newer format among them. A file sealed with a passphrase whose scrypt work factor is past what this computer opens
-(age refuses it at once, as excessive) is refused in a sentence of its own (`NOT_OPENED_HERE`): the factor in the
-file's header, and a computer about as fast as the one that sealed it. A control VM's scheduled export
-([§16.11](11-control.md)) is the same file with the mode `controller`, no fleet's ID, and `CONTROLLER_TOP`'s four members
-alone (`manifest.json`, `service.sqlite.gz`, the store gzip packed, within `MOST_PACKED` and outside the total, which
-`store_of` unpacks within `MOST_STORE`, `keys.json` and `audit.json`); a member of the other mode's list in either is
-refused by its name, and the import refuses a controller's export by name
-(`importing.CONTROLLERS`): a control VM made again reads it. `tests/unit/test_aw_fleet_export.py` holds it, with every file of a fleet `aw init` made
-either carried or named there as one computer's.
+(age refuses it at once, as excessive) is refused in a sentence of its own (`NOT_OPENED_HERE`): the factor in the file's
+header, and a computer about as fast as the one that sealed it. A control VM's scheduled export
+([§16.11](11-control.md)) is the same file with the mode `controller`, no fleet's ID, and `CONTROLLER_TOP`'s four
+members alone (`manifest.json`, `service.sqlite.gz`, the store gzip packed, within `MOST_PACKED` and outside the total,
+which `store_of` unpacks within `MOST_STORE`, `keys.json` and `audit.json`); a member of the other mode's list in either
+is refused by its name, the manifest's format checked before the store's packing, and the import refuses a controller's
+export by name (`importing.CONTROLLERS`): a control VM made again reads it. The import reads a file of `MOST_IMPORTED`
+at most, twice `MOST_TOTAL`, a fleet's export's bound; a larger one is refused by its size before a byte is read.
+`tests/unit/test_aw_fleet_export.py` holds it, with every file of a fleet `aw init` made either carried or named there
+as one computer's.
 
 **An import: `importing.py`** (the add-on's, on base-next, card D15). `aw init --import <file>` writes this computer's
 folder of a fleet from an export. The file is opened with `export.read`, by this computer's own key where it has one

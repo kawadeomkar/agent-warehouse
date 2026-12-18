@@ -321,6 +321,16 @@ HOSTILE = {
         lambda: _archive([CONTROLLERS[0], (export.SERVICE_STORE, b"s"), *CONTROLLERS[2:]]),
         f"the export's {export.SERVICE_STORE} is no store gzip packed",
     ),
+    "a newer control VM's store packed otherwise": (
+        lambda: _archive(
+            [
+                (export.MANIFEST, json.dumps({"format": 2, "mode": export.CONTROLLER}).encode()),
+                (export.SERVICE_STORE, b"s"),
+                *CONTROLLERS[2:],
+            ]
+        ),
+        "the export is in format 2, where this program reads 1 at most",
+    ),
     "a mode this program never writes": (
         lambda: _archive([(export.MANIFEST, json.dumps({"format": 1, "fleet": FLEET, "mode": "x"}).encode()), *KEPT]),
         "the export's manifest.json is no manifest this program reads",
