@@ -76,7 +76,7 @@ and says where the export is. An export that cannot be written stops the run bef
 A run that stops anywhere is run again with the same options: each step reads what is there first and goes on from
 where the last run got to. A run whose output is no terminal is refused before anything is made, until a run at the
 terminal has reached the last step. A fleet of more than one host is refused before anything is made: `aw control`
-hands over a fleet of one host so far.
+hands over a fleet of one host, and its VMs, so far.
 
 ## The hand-over
 
@@ -100,7 +100,24 @@ The last line says the record names the controller. From then on:
   the saves.
 
 `aw init` at this computer never copies a pool's mark of none over a record that names the controller: it refuses,
-and says how to bring the record up. The machines of the fleet are not handed over by `aw control` yet.
+and says how to bring the record up.
+
+### A fleet with VMs
+
+Where the fleet already has VMs, the plan names them, and the last step hands each one over before the control VM's
+own last ssh. First the fleet's record lists them as still to hand over; then, one VM at a time, the run logs in to it
+with your key, as `aw deploy` does, and puts the fleet's key on the account the fleet logs in as (its automation
+account where it has one, otherwise `vm_user`), beside your own key, which stays; then it sets the VM's cloud-init keys
+in Proxmox to the fleet's key, as the administrator, and takes the VM off the list. Changing those keys makes the
+VM's next start a new cloud-init instance: it adds the keys Proxmox lists and removes none, keeps its SSH host keys
+and sign-ins, and puts the password back to the one Proxmox holds for it (`cipassword`), where it holds one.
+
+A VM the run cannot hand over stops it with a sentence that names the VM: one that is stopped (start it first), one
+the run cannot log in to, or one whose `authorized_keys` holds the fleet's key commented out, which is taken as your
+no. The VMs left stay listed, and neither the pool's mark nor the record names the control VM; `aw control` run again
+hands the rest over, a VM no longer in the pool taken off the list, and then finishes. Each VM keeps your key until
+the control VM has proved the fleet's key on it, which comes with the control VM's own import of the fleet. Machines of
+your own ([Machines of your own](machines.md)) are not handed over by `aw control` yet.
 
 ## The machine slot's way out
 
