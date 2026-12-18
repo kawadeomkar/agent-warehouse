@@ -1092,6 +1092,15 @@ _VERBS: tuple[Verb, ...] = (
                 refused(NO_TOOL_CONTROL),
             ),
             _value(
+                "export",
+                "secret_file",
+                "file",
+                "Where the fleet's export the hand-over writes first goes, a new file outside the fleet's folder and "
+                "any git work tree: a file in your home folder where not given",
+                refused(NO_TOOL_CONTROL),
+                example="~/fleet.age",
+            ),
+            _value(
                 "add-device",
                 "device_kind",
                 "kind",

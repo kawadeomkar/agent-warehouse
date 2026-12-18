@@ -590,18 +590,21 @@ state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark
 notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
 run again giving another plan, at another host too, is refused before anything is written.
 
-A fleet with machines (its pool's VMs, templates aside, and those `machines.yml` lists, as the administrator reads them
-before the `yes`: `fleet_machines`) is exported first (card L19a), so that a hand-over stopped anywhere leaves a fleet
-the person rebuilds: before the `yes` the export's place is chosen in the person's home folder
-(`aw-fleet-<the fleet's ID's first eight>-<the time, UTC>.age`, `export_target`), held to `fleet/export.py`'s
-`checked` (never there, in the fleet's folder or in a git work tree) and the vault's key opened, each refused
-`UNEXPORTED` with nothing made; the plan names it (`EXPORTING`); after the `yes` its passphrase is asked twice, hidden
-(`EXPORT_UNTYPED`, `EXPORT_UNMATCHED`); and once the plan is filed, before the clone, `fleet/export.py`'s `write`
-writes it, the one export of D14 that `aw init --import` reads, and `bootstrap.json` keeps its place (`exported`;
-`EXPORTED`, said with the run's last lines). A write refused or failing stops there (`EXPORT_REFUSED`): no control VM
-is made and no machine changed. A run again before the last step whose `bootstrap.json` names an export that is still
-there writes none and names it (`EXPORT_KEPT`); one with the hand-over under way, from which machines change (card
-L19), asks nothing of it and writes none (`tests/unit/test_control_bootstrap.py`). A run again judges the
+Every hand-over is exported first (card L19a; review 607's M1: a fleet with no VM too, since card L19c's controller
+imports it), so that a hand-over stopped anywhere leaves a fleet the person rebuilds. The vault's key is opened once,
+before the `yes`, for the host's token and the export alike (`vault_key`). Before the `yes` the export's place is
+`--export`'s file or one in the person's home folder (`aw-fleet-<the fleet's ID's first eight>-<the time, UTC>.age`,
+`export_target`), held to `fleet/export.py`'s `checked` (never there, in the fleet's folder or in a git work tree:
+`UNEXPORTED`, which names `--export`, with nothing made), and the plan names it (`EXPORTING`). Right after the `yes`
+its passphrase is asked twice, hidden (`EXPORT_UNTYPED`, `EXPORT_UNMATCHED`), and `fleet/export.py`'s `write` writes
+it, the one export of D14 that `aw init --import` reads, before the bootstrap key, any template build and the clone,
+so that nothing of the fleet or Proxmox changes first (`EXPORTED`, said with the run's last lines). A write refused
+stops there (`EXPORT_REFUSED`). `bootstrap.json` keeps its place: at once where it is there, else as it is first
+written, so a run stopped between the two writes a second export when run again. A run again before the last step
+whose `bootstrap.json` names an export that is still there writes none and names it (`EXPORT_KEPT`, whatever its
+`--export` says); one moved away is written again, its passphrase asked again. A run again with the hand-over under
+way, from which machines change (card L19), asks nothing of it, writes none and names it
+(`tests/unit/test_control_bootstrap.py`). A run again judges the
 guest at that VMID by its own configuration, never the listing's lagging name: a clone's lock is a clone under way,
 waited out as `create` waits, 600 s at most, the run's stop heeded and the listing's lag of 15 s waited after the
 clone's `Exists`. A VM whose notes carry the mark is the control VM, whatever its name; any guest at a VMID this run
