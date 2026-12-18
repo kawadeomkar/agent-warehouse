@@ -340,13 +340,12 @@ class Relation(enum.StrEnum):
 
 
 SELF = "self"
-ANY = "any"
-ROOT_SEES = frozenset({"permission", "not-root-only"})
+ANY = marker.ANY
+ROOT_SEES = marker.ROOT_SEES
 # §16.9
 FORMATS = frozenset({1, 2})
 CONTROLLED = 2
 CONTROL = Line("control", host_flag="")
-HEX = frozenset("0123456789abcdef")
 FAULT = (
     "error: fleet.json is no record of a party of the fleet ({why}): a fault in this party's own files, which no"
     " machine's marker makes; restore it from your copy of the fleet's folder"
@@ -489,16 +488,9 @@ class PartyDecision:
 
 
 def token_of(read: marker.Absent | marker.Fields | marker.Unreadable) -> str:
-    """What a read saw, as L20's compare-and-write names it: absent; sha256:<digest> of the bytes read, a marker's
-    fields or Unreadable(content); unreadable:<reason> where no byte was read. ValueError for a read of bytes without
-    their digest, or a digest on a read of none."""
-    if isinstance(read, marker.Absent):
-        return "absent"
-    reason = read.reason if isinstance(read, marker.Unreadable) else None
-    read_bytes, digest = reason in (None, marker.CONTENT), read.digest
-    if read_bytes != (isinstance(digest, str) and len(digest) == 64 and set(digest) <= HEX):
-        raise ValueError("a read of a marker's bytes carries their SHA-256, and only such a read")
-    return f"sha256:{digest}" if read_bytes else f"unreadable:{reason}"
+    """What a read saw, as the compare-and-write names it (guest/marker.py's token, card L20): absent; sha256:<digest>
+    of the bytes read; unreadable:<reason> where no byte was read. ValueError as token's."""
+    return marker.token(read)
 
 
 def relation_of(party: Party, read: marker.Absent | marker.Fields | marker.Unreadable) -> Relation:
