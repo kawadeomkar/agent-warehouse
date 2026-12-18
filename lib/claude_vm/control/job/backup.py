@@ -71,11 +71,10 @@ def archive(data: bytes, document: str, trail: dict[str, object], made: float) -
 
 
 def sealed(plain: bytes, recipients: tuple[str, ...]) -> bytes:
-    """plain sealed in memory to each of recipients, as age's binary file."""
-    from claude_vm.fleet import sealed as age
+    """plain sealed in memory to each of recipients, as a save is (guest/export.py's sealed_to)."""
+    from claude_vm.guest import export
 
-    pyrage = age.age()
-    return pyrage.encrypt(plain, [pyrage.x25519.Recipient.from_str(each) for each in recipients])
+    return export.sealed_to(plain, recipients)
 
 
 async def work(ctx: Context) -> str:

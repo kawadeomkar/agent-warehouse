@@ -158,7 +158,8 @@ def test_no_two_rows_share_a_name() -> None:
 
 def test_today_s_documented_settings_the_engine_keeps_are_93_rows_and_the_other_nine_have_none() -> None:
     # 98, and the seven options of claude_code's and github_projects' 2.x tasks layer 2 reads as rows since card K28.
-    assert len(ROWS) == 105
+    # Card L24 adds control_export_dir, a computer's own.
+    assert len(ROWS) == 106
     for name in (*OLDER, OLDER_VPN, *LEFT):
         with pytest.raises(KeyError):
             registry.row(name)
@@ -219,6 +220,7 @@ OF_THIS_COMPUTER = {
     "deploy_sign_in": "global",
     "deploy_code": "global",
     "destroy_sessions_dir": "global",
+    "control_export_dir": "global",
     "login_desktop": "global",
 }
 # Each host's own, by home: what kinds.py has each host set for itself or never inherit, the pool, and the search
@@ -379,6 +381,7 @@ def test_a_path_of_this_computer_s_says_how_it_is_read() -> None:
     paths = [each for each in registry.rows() if each.type == "path"]
     assert sorted(each.name for each in paths) == [
         "claude_ssh_identity_file",
+        "control_export_dir",
         "destroy_sessions_dir",
         "ssh_executable",
         "ssh_identity_file",

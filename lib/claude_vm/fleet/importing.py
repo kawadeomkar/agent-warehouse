@@ -124,7 +124,7 @@ def opened(data: bytes, keys: Sequence[Secret], ask: Callable[[], Secret | None]
         raise Refused(f"error: the export's {export.KEY} is no age key: {NOTHING}") from None
     made, version = manifest.get("made"), manifest.get("version")
     return Export(
-        manifest["fleet"],
+        str(manifest["fleet"]),
         one_line(made if isinstance(made, str) else "at a time it does not say", SAID_MOST),
         one_line(version, SAID_MOST) if isinstance(version, str) else None,
         {name: data for name, data in members.items() if name not in NOT_STAGED},

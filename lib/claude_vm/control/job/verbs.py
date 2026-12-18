@@ -130,8 +130,8 @@ GUARD: Final = (
 _REFUSED: Final = (
     (
         PROGRAM,
-        "claude_settings_sync_keys claude_ssh_identity_file claude_ssh_options destroy_sessions_dir ssh_executable"
-        " ssh_identity_file vault_key_command vault_key_file vm_ssh_options vscode_user_settings_file",
+        "claude_settings_sync_keys claude_ssh_identity_file claude_ssh_options control_export_dir destroy_sessions_dir"
+        " ssh_executable ssh_identity_file vault_key_command vault_key_file vm_ssh_options vscode_user_settings_file",
     ),
     (
         REPOSITORIES,
