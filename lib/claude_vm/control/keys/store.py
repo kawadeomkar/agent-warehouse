@@ -42,7 +42,10 @@ GITHUB_REFUSED: Final = "github_refused"
 GITHUB_DELIVERED: Final = "github_delivered"
 GITHUB_APP_ID: Final = "github_app_id"
 GITHUB_APP_KEY: Final = "github_app_key"
-UNEXPORTED: Final = frozenset({GITHUB_LOGIN, GITHUB_ACCESS, GITHUB_EXPIRES, GITHUB_REFUSED, GITHUB_DELIVERED})
+GITHUB_APP_STARTED: Final = "github_app_started"
+UNEXPORTED: Final = frozenset(
+    {GITHUB_LOGIN, GITHUB_ACCESS, GITHUB_EXPIRES, GITHUB_REFUSED, GITHUB_DELIVERED, GITHUB_APP_STARTED}
+)
 CHANGE_TOKEN: Final = "token"
 ARMOR: Final = "OPENSSH " + "PRIVATE KEY-----"
 OPENSSH_KEY: Final = ValueRule(
@@ -60,6 +63,11 @@ APP_KEY: Final = ValueRule(
     rf"-----BEGIN {RSA_ARMOR}\n[A-Za-z0-9+/=\n]{{1,16384}}-----END {RSA_ARMOR}\n?",
     "a GitHub App's private key as GitHub gives it, an RSA key in PEM",
 )
+SPENT: Final = "spent"
+STARTED: Final = ValueRule(
+    rf"[0-9a-f]{{64}} [0-9]{{1,20}} [01]|{SPENT}",
+    "a start of the App's making: its state's SHA-256, its time and whether it replaces one; or spent",
+)
 DELIVERED: Final = ValueRule(
     r"[0-9a-f]{64}(?:\n[!-~]{1,255}){0,1024}", "a token's SHA-256, then each machine's key that took it, a line each"
 )
@@ -75,6 +83,7 @@ ADDED: Final[Mapping[str, tuple[str, ValueRule]]] = MappingProxyType(
         GITHUB_DELIVERED: ("global", DELIVERED),
         GITHUB_APP_ID: ("global", APP_ID),
         GITHUB_APP_KEY: ("global", APP_KEY),
+        GITHUB_APP_STARTED: ("global", STARTED),
     }
 )
 

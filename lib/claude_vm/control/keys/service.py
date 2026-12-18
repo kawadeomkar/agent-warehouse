@@ -222,8 +222,10 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.MINT_GITHUB: Allowed(
             frozenset({store.GITHUB_APP_ID}), sign=frozenset({store.GITHUB_APP_KEY}), agent=True
         ),
-        names.MAKE_GITHUB_APP: Allowed(
-            frozenset({store.GITHUB_APP_ID}), put=frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_KEY})
+        names.MAKE_GITHUB_APP: Allowed(frozenset({store.GITHUB_APP_ID}), put=frozenset({store.GITHUB_APP_STARTED})),
+        names.COMPLETE_GITHUB_APP: Allowed(
+            frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_STARTED}),
+            put=frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_KEY, store.GITHUB_APP_STARTED}),
         ),
         names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),

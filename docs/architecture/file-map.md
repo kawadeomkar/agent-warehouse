@@ -351,7 +351,7 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   after its stop that writes its exit record, and the kinds of work, github.py the
                                   renewal of the owner's GitHub login and its delivery; github_app.py, the GitHub App's
                                   token minted for one machine's repositories (L29); github_manifest.py, the App made by
-                                  GitHub's manifest flow, its ID and key kept (L29b); status_read.py, the status read
+                                  GitHub's manifest flow, a start and a complete, its ID and key kept (L29b, L49); status_read.py, the status read
                                   job: its work, row, lock, grant and documents (L14), and the operation status, which
                                   answers a client from them (L21b); images.py, the golden image built and collected by
                                   jobs of their own on the scheduler's rows; verbs.py, the base's deploy and destroy run
@@ -361,7 +361,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   the kick unit's one call; client/, the command line as the controller's client (L21):
                                   remote.py, a verb asked and followed; transport.py, the one ssh connection a call;
                                   follow.py, a job followed; state.py, the controller's folder; status.py, status drawn
-                                  from the controller's documents (L21b)
+                                  from the controller's documents (L21b); app.py, the GitHub App's page on this
+                                  computer's loopback, its redirect handed to the complete (L49)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 
