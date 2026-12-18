@@ -120,7 +120,8 @@ the store; each part left out is said on its log and in an audit row of the devi
 `tests/unit/test_control_wiring.py`). Which machines each editor device holds is the store's `editor_machines`, set on
 the controller's page (L35a, below); the writer reads it with the devices in its one read (`keyfiles.held`), and the
 `Fleet`'s `address(machine)` gives each its address, synchronous and with no call out, `None` for a machine it does not
-know, which is said as left out (the service's `Fleet` knows none until the fleet is opened, L46a). The enrolment
+know, which is said as left out: the opened fleet's is `None` only where the machine is gone, never for one its host's
+newest read left unread (below, `lib/claude_vm/control/service/opened.py`). The enrolment
 refuses a name or key out of form where it enters (L35), and the controller's role installs the bridge
 as a wrapper that runs it under `python3 -I -S` and `sshd`'s configuration (L17).
 
@@ -325,7 +326,8 @@ as the fleet's layer (`Read`'s `layers`, `overrides.resolve`'s), this computer's
 unopened with a note and a row each host keeps said to be each host's, with no change line; `--value` and `--reset` of a client row write this computer's file as at a computer, and of a
 fleet-wide one ask `settings.set`, typed here first, waiting for an approval as `control`'s words wait; `--host`,
 `edit` and a row each host keeps are refused with nothing asked. Jobs at the controller do not read the kept settings
-yet, the agents' cap aside: the service's `Fleet` (L46a) is to read them as the fleet's layer. `vault` asks the
+yet, the agents' cap aside: the service's `Fleet` reads the fleet's home alone (L46a's first part, below), and is to read
+them as the fleet's layer. `vault` asks the
 controller's `vault` (`lib/claude_vm/control/service/lists.py`), which starts and writes nothing: the entries of the
 vault's closed list the key holder's store keeps, by name only (`Holder.held`, from the key holder's `status`; never an
 entry of the key holder's own, the fleet key's or a token it minted, and never a value), with the fleet's hosts (null
@@ -1145,7 +1147,8 @@ its period changed. No read compares against settings or digests older than the 
 fresh)`) gives every read it starts, the row's at each due time and an asker's alike, one argument, `SETTINGS`, the JSON
 text of each host's settings as `fresh` works them out at that ask (the service's `Fleet` is to call
 `lib/claude_vm/cli/status_given.py`'s `settings` for each host, no secret and no function in them; until the
-controller's fleet is opened, `Unopened` refuses the read, `status.unopened`) and its deadline,
+controller's fleet is opened, `Unopened` refuses the read, `status.unopened`, and the opened fleet refuses it
+`status.unvaulted` until a vault is on the service's side) and its deadline,
 and takes none from the row or the asker; the scheduler's contract is unchanged, since a row's start is a dispatch of
 that operation (a start made again after a tick that failed, its settings changed meanwhile, is refused
 `request.reused`, and the row records the first start's job all the same, found by its `request_id`). The work itself cannot work them out: it holds neither the vault's key nor the VM user's password a
@@ -1553,14 +1556,29 @@ own, never a tick's operation, each round a second long at least, so a change sa
 the watch nor holds the loop): with the fleet's
 hosts read, the renewal's, and the status read's and each host's images' where there is a host, an empty fleet
 dropping them; with the machines the App's opt-in mints for read, one mint row each (`github.mint.` and twelve hex
-digits of the identity's SHA-256), and `drop` removes a machine gone, never with a list it could not read. Two ports are left to what opens the controller's fleet, which no card has
-built yet: the service's `Fleet` (its hosts, each host's settings for a status read worked out at the ask, the machines
-a request names, the opt-in and machines the approvals list reads at each ask, the identities the App mints for, the
-seed route, the machines an editor device opens, its changes), `Unopened` until then, which puts no row, refuses a
-status read (`status.unopened`), gives an editor no machine and reads the fleet as unread, so each request the
-approvals list names waits for a person; and the job's `Reach` (a machine by its identity, refused where the name
-asked is not its, as a layer-2 step context; the running machines; the fleet's scopes and `github_app`; the hosts
-opened), each kind's own refusal until then; what the production reach holds is card L46a's. The App's making
+digits of the identity's SHA-256), and `drop` removes a machine gone, never with a list it could not read; after the
+rows, the key files are sent again where either differs from what the store and the fleet's addresses make, so an
+editor's jump line follows a machine's new address. The service's `Fleet` (its hosts, each host's settings for a
+status read worked out at the ask, the machines a request names, the opt-in and machines the approvals list reads at
+each ask, the identities the App mints for, the seed route, a machine's address, its changes) is `Unopened` where the
+controller holds no fleet, which puts no row, refuses a status read (`status.unopened`), gives an editor no machine
+and reads the fleet as unread, so each request the approvals list names waits for a person. Where the fleet's home on
+the controller (the service's state folder, `names.SERVICE_STATE`, as a home: its `fleet` folder, which the hand-over's
+import is to write, L19c) holds a fleet's record, the service reads it as `lib/claude_vm/control/service/opened.py`'s `Opened`: the hosts and the
+fleet's settings by the base's readers of a home (`fleet/hosts.py`, `overrides.resolve`), a host whose settings cannot
+be read taken as seeded, so its base template is held exclusively; and the machines, each by its identity in the
+engine's form (`agent-warehouse-<SMBIOS UUID>`, `fleet.Target.identity`, never a bare UUID), its VMID, state and
+address, only from a document that landed a read: of the newest reads that succeeded, the newest that landed each host
+the newest read asked, a host no read landed this time keeping the machines it had, a machine that came with no
+address keeping its last, so an address is `None` only where its machine is gone (a read that landed its host lists it
+no more, or its host left the home). A request's machines are those it names, whole; the approvals list is given the
+opt-in and the machines unread, since its machines are a pool's at the ask, never a document read earlier; the App
+mints for every machine found while the opt-in is on. A status read is refused `status.unvaulted`, since its settings
+need the vault, which is not on the service's side. Its `changed` returns once the home's files or the newest read that
+succeeded differ from what it last saw, counted from the fleet's making, having held the machines again
+(`tests/unit/test_control_opened.py`). The job's `Reach` (a machine by its identity, refused where the name asked is
+not its, as a layer-2 step context; the running machines; the fleet's scopes and `github_app`; the hosts opened) is
+each kind's own refusal until card L46a's later parts build it. The App's making
 (`credentials.app` and `credentials.app.complete`) is wired as two jobs, each its grant, work and plan, their settings
 their own `unsettled` until that reach gives them; what asks for them from a computer, and serves its page there, is
 L46a's too. Neither the vault nor a machine's
