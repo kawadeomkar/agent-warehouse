@@ -4,6 +4,7 @@ size bounded by its ages, the audit trail folded and never cut."""
 from __future__ import annotations
 
 import functools
+import json
 import os
 import re
 import shutil
@@ -13,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
-from claude_vm.control.service import api, audit, jobs, passkeys, saves, schedule, signins
+from claude_vm.control.service import api, attention, audit, jobs, passkeys, saves, schedule, signins
 
 if TYPE_CHECKING:
     from claude_vm.control.service.audit import Trail
@@ -57,42 +58,48 @@ class Retention:
         self.trail = trail
         self.folder = Path(folder)
         self.clock = clock
-        self.last: dict[str, object] | None = None
 
     def operation(self) -> api.Operation:
         """store.sweep, which the scheduler's row alone starts: the sweep, its counts answered."""
         return api.Operation(SWEEP, None, self._swept)
 
     async def record(self) -> dict[str, object] | None:
-        """The last sweep's record, for health: when, what it removed and folded, the store's size after; None before
-        one ran."""
-        return self.last
+        """The last sweep's record as the store keeps it, for health: when, what it removed and folded, the newest
+        fold's seq, the break the fold stopped at, the store's size after; None before one ran."""
+        return await self.store.read(_recorded)
 
     async def sweep(self) -> dict[str, object]:
         """One sweep: each ended job past JOBS_KEPT that nothing reads again (sweepable) whose folder holds no save
         waiting removed with its folder, JOBS_MOST at most; the rows _cleared clears; the trail folded past AUDIT_KEPT;
-        VACUUM where a VACUUM_PART of the file is free pages. Its record."""
+        VACUUM where a VACUUM_PART of the file is free pages. Its record, kept in the store."""
         import asyncio
 
         now = self.clock()
         found = await self.store.read(functools.partial(sweepable, self.lasting(), now - JOBS_KEPT, JOBS_MOST))
         gone = await asyncio.to_thread(_unfoldered, self.folder, found)
-        counts = await self.store.write(functools.partial(self._cleared, gone, now))
+        counts, folds = await self.store.write(functools.partial(self._cleared, gone, now))
         await self.trail.flush()
         free, pages, size = await self.store.read(_pages)
         vacuumed = free > 0 and free * VACUUM_PART >= pages
         if vacuumed:
             await self.store.vacuum()
             size = (await self.store.read(_pages))[2]
-        self.last = {"at": now, **counts, "size": size, "vacuumed": vacuumed}
-        return self.last
+        record: dict[str, object] = {"at": now, **counts, **folds, "size": size, "vacuumed": vacuumed}
+        await self.store.write(functools.partial(_kept, record))
+        return record
 
-    def _cleared(self, gone: Sequence[str], now: int, connection: sqlite3.Connection) -> dict[str, int]:
+    def _cleared(
+        self, gone: Sequence[str], now: int, connection: sqlite3.Connection
+    ) -> tuple[dict[str, int], dict[str, int | None]]:
         counts = cleared(gone, now, connection)
-        counts["folded"] = audit.fold(connection, now - AUDIT_KEPT, self.trail.sent, now, FOLD_MOST)
+        held = attention.copied_from(connection)
+        counts["folded"], stopped = audit.fold(connection, now - AUDIT_KEPT, now, FOLD_MOST, held)
+        first = audit.anchor(connection)[1]
+        folds = {"fold": first - 1 if first > 1 else None, "stopped": stopped}
         detail = ", ".join(f"{name} {count}" for name, count in counts.items())
-        self.trail.job(connection, jobs.Act(None, None, SWEEP, None, audit.ADMITTED, detail=detail))
-        return counts
+        subject = None if folds["fold"] is None else f"fold {folds['fold']}"
+        self.trail.job(connection, jobs.Act(None, None, SWEEP, None, audit.ADMITTED, subject=subject, detail=detail))
+        return counts, folds
 
     async def _swept(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         return await self.sweep()
@@ -181,6 +188,18 @@ def cleared(gone: Sequence[str], now: int, connection: sqlite3.Connection) -> di
     devices = connection.execute(f"DELETE FROM push_subscriptions WHERE device IN ({_REVOKED})").rowcount
     devices += connection.execute(f"DELETE FROM editor_machines WHERE device IN ({_REVOKED})").rowcount
     return {"jobs": removed, "approvals": approvals, "sessions": sessions, "links": links, "devices": devices}
+
+
+def _kept(record: Mapping[str, object], connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "INSERT INTO store_swept (one, record) VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET record = excluded.record",
+        (json.dumps(record),),
+    )
+
+
+def _recorded(connection: sqlite3.Connection) -> dict[str, object] | None:
+    found = connection.execute("SELECT record FROM store_swept").fetchone()
+    return None if found is None else json.loads(found[0])
 
 
 def _pages(connection: sqlite3.Connection) -> tuple[int, int, int]:

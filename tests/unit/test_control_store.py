@@ -40,6 +40,8 @@ TABLES = {
     "job_locks",
     "audit",
     "audit_folds",
+    "audit_sent",
+    "store_swept",
     "schedules",
     "attention_marks",
     "editor_machines",

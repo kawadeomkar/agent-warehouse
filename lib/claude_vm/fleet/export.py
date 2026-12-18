@@ -256,9 +256,7 @@ def _written(target: Path, data: bytes) -> None:
         raise Refused(f"error: {_said(target)} cannot be made ({why}): no export is written") from None
     try:
         os.fchmod(handle, paths.FILE_MODE)
-        view = memoryview(data)
-        while view:
-            view = view[os.write(handle, view) :]
+        _put(handle, memoryview(data))
         os.fsync(handle)
     except BaseException as error:
         os.close(handle)
@@ -268,6 +266,13 @@ def _written(target: Path, data: bytes) -> None:
             raise Refused(f"error: {_said(target)} could not be written ({why}): nothing is left there") from None
         raise
     os.close(handle)
+
+
+# §16.8
+def _put(handle: int, view: memoryview) -> None:
+    """view written to handle whole."""
+    while view:
+        view = view[os.write(handle, view) :]
 
 
 def work_tree(folder: Path) -> str | None:

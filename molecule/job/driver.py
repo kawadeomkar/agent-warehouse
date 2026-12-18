@@ -12,6 +12,7 @@ exit 0 only where none did.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import stat
@@ -87,6 +88,31 @@ def put(container: str, path: str, text: str) -> bool:
     return True
 
 
+def found() -> Path | None:
+    """The folder of uv's own CPython of this interpreter's version, by its real path, whose name is uv's key for it;
+    None where uv has none."""
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    asked = ["uv", "python", "find", "--no-config", "--managed-python", "--system", "--no-python-downloads", version]
+    done = subprocess.run(asked, capture_output=True, text=True, timeout=60, check=False)
+    return Path(done.stdout.strip()).resolve().parents[1] if done.returncode == 0 and done.stdout.strip() else None
+
+
+@functools.cache
+def standalone() -> Path:
+    """found's folder, uv's own CPython installed first where uv has none: a build that carries its own libraries, so
+    that it runs in the container, where this interpreter, built against this computer's, may not."""
+    if found() is None:
+        version = f"{sys.version_info.major}.{sys.version_info.minor}"
+        asked = ["uv", "python", "install", "--no-config", version]
+        done = subprocess.run(asked, capture_output=True, text=True, timeout=600, check=False)
+        if done.returncode != 0:
+            raise SystemExit(f"uv python install {version} ended with {done.returncode}: {done.stderr}")
+    folder = found()
+    if folder is None:
+        raise SystemExit("uv has no CPython of its own of this interpreter's version, even after its install")
+    return folder
+
+
 def setup(container: str) -> dict[str, object]:
     made = subprocess.run(["docker", "exec", container, "id", "-u", names.SERVICE], capture_output=True).returncode != 0
     for account in (names.SERVICE, names.JOB) if made else ():
@@ -95,7 +121,7 @@ def setup(container: str) -> dict[str, object]:
         docker(container, "groupadd", "--force", "--system", group)
         for member in (member for member in members if member in (names.SERVICE, names.JOB)):
             docker(container, "usermod", "--append", "--groups", group, member)
-    changed = [made, copied(container, Path(sys.base_prefix), f"{OPT}/python", ["."])]
+    changed = [made, copied(container, standalone(), f"{OPT}/python", ["."])]
     site = Path(sysconfig.get_path("purelib"))
     wanted = sorted(entry.name for entry in site.iterdir() if entry.name.split(".")[0].split("-")[0] in PACKAGES)
     there = docker(container, PYTHON, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")

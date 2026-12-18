@@ -155,7 +155,7 @@ the machine's own profile alone, never this computer's /etc/profile, whose `path
 developer's own `claude` and `gh`, ahead of the machine's; where it still finds `claude`, `gh` or `tailscale` outside the
 test's own directory, it runs nothing and the test fails (`tests/unit/test_aw_machine.py`). The stand-in `ssh` refuses every other road to a
 login shell - a shell named by its path, or `sh`, `dash`, `ksh` or `zsh`, with `-l` or `--login` - and any interactive
-shell, which would read this computer's profile or rc, so a machine's one login shell is the `bash` its `PATH` finds. The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
+shell, which would read this computer's profile or rc, so a machine's one login shell is the `bash` its `PATH` finds. A command's interpreter by its path, `/usr/bin/python3` (the helper's), is the machine's own `python3`, the test's Python, since macOS's is 3.9, under the helper's floor; and a machine's `setsid` stands for util-linux's, which macOS lacks (`tests/unit/aw_machine.py`). The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
 and neither is a local socket reached by its path. The network refusal is the test process's alone: for a child it
 starts, only the fakes hold it. The fixture `home` makes that home, for a test that writes there. The guard's changes
 are a `MonkeyPatch` of its own, undone at its own teardown, so a test's `monkeypatch.undo()` leaves them in place, and
@@ -721,9 +721,12 @@ each, no unit loaded, no folder and no process of the account. It runs on the on
 Ubuntu 22.04's (systemd 249) or 26.04's (259).
 
 The `job` scenario runs no play on its container either. `molecule/job/driver.py`'s setup makes the service's and the
-jobs' accounts, the jobs' folder theirs at the mode the starter asks (`aw-service:aw-job` 2700), this checkout's
-interpreter with the few packages the job's modules import and its `lib/` (the image's own Python is older than the
-floor), and the card's units as `lib/claude_vm/control/job/units.py` writes them, a drop-in giving the template
+jobs' accounts, the jobs' folder theirs at the mode the starter asks (`aw-service:aw-job` 2700), uv's own CPython of
+this checkout's version, installed first where uv has none, with the few packages the job's modules import and its
+`lib/` (the image's own Python is older than the floor; uv's build carries its own libraries, where this checkout's
+interpreter may not run in the container: CI's, from `actions/setup-python`, finds its `libpython` only through
+`LD_LIBRARY_PATH` and needs the runner's newer OpenSSL), and the card's units as `lib/claude_vm/control/job/units.py`
+writes them, a drop-in giving the template
 `molecule/job/work.py` to run, the card's `main.main` with the scenario's three kinds of work and the add-on's own
 deploy; the converge is changed exactly where anything it writes differs from what is there (a copy, a unit, the
 folder's mode, the accounts). `verify.yml` runs `molecule/job/service.py` as the service's account: it makes each job's
@@ -751,8 +754,9 @@ runtime directory kept after its unit, inputs of the job's own account taken, or
 it.
 
 The `controller` scenario converges the add-on's role, `roles/controller/`, on a container that boots systemd. Its
-prepare lays a release there with `molecule/controller/driver.py`: this checkout's interpreter as the release's
-environment with the packages the add-on's programs import, at their start or in a function (a guard in
+prepare lays a release there with `molecule/controller/driver.py`: uv's own CPython of this checkout's version, as the
+`job` scenario's, as the release's environment, with the packages the add-on's programs import, at their start or in a
+function (a guard in
 `tests/unit/test_control_updater.py` fails on one it lacks), its `lib/` and its signers file, and the agents' bridge as
 an empty bridge. The converge runs the role as the computer runs it, and the idempotence step runs it again unchanged.
 The side effect is a run that stops part way (review 523's M1): with `sshd` holding a drop-in of a release before and a
@@ -781,8 +785,8 @@ record, no host being opened for it (X30's B0, which lost every job to the servi
 cgroup namespace of its own, without which the key holder refuses the job's grant). Last, the updater updates
 twice in a row, each time to a release the driver signs in a repository in the container, its tree and signers file
 its own, which the updater fetches and builds itself, its uv from PyPI as the lock holds it and the packages through
-it, the interpreter this checkout's, laid among the Pythons under uv's key for it, the one name uv finds a managed
-Python by, so that uv downloads none; the second from the release the
+it, the interpreter uv's own CPython of this checkout's version, laid among the Pythons under its folder's name,
+uv's key for it, the one name uv finds a managed Python by, so that uv downloads none; the second from the release the
 first built, by the road a mark an update cut short leaves. A job the service's own starter asks for the moment the
 first update's link moves is refused as a busy controller (X21). After each, every unit is the new release's plan, the
 tree's files, the `.pth` and the signers file are its, the service and the key holder run from its folder, the job

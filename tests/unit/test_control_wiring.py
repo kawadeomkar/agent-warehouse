@@ -646,6 +646,8 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
 
         made.keyfiles.send = ending
         await main.started(made)
+        sweep_said = (await made.api.dispatch(api.Request(retention.SWEEP, {}), CALLER))["result"]
+        healthy = await made.health.record()
         left = await made.store.read(
             lambda connection: connection.execute(
                 "SELECT operation, subject, outcome FROM audit WHERE operation = ?", (keyfiles.REQUEST,)
@@ -719,6 +721,7 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
     assert len(mint) <= 32 and mint.startswith(main.MINT_ROW) and mint != other
     repairs = [(item.machine, item.line["command"]) for item in listed if item.kind == images.REPAIR]
     assert repairs == [("lab", "aw x")]
+    assert isinstance(sweep_said, dict) and sweep_said["folded"] == 0 and healthy["swept"] == sweep_said
 
 
 class Restless(Fleet):

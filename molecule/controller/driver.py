@@ -15,9 +15,9 @@ written, which this checkout's install does not write, and run again it changes 
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
-import platform
 import shlex
 import subprocess
 import sys
@@ -221,6 +221,31 @@ def copied(container: str, source: Path, target: str, entries: list[str]) -> boo
     return True
 
 
+def found() -> Path | None:
+    """The folder of uv's own CPython of this interpreter's version, by its real path, whose name is uv's key for it;
+    None where uv has none."""
+    version = f"{sys.version_info.major}.{sys.version_info.minor}"
+    asked = ["uv", "python", "find", "--no-config", "--managed-python", "--system", "--no-python-downloads", version]
+    done = subprocess.run(asked, capture_output=True, text=True, timeout=60, check=False)
+    return Path(done.stdout.strip()).resolve().parents[1] if done.returncode == 0 and done.stdout.strip() else None
+
+
+@functools.cache
+def standalone() -> Path:
+    """found's folder, uv's own CPython installed first where uv has none: a build that carries its own libraries, so
+    that it runs in the container, where this interpreter, built against this computer's, may not."""
+    if found() is None:
+        version = f"{sys.version_info.major}.{sys.version_info.minor}"
+        asked = ["uv", "python", "install", "--no-config", version]
+        done = subprocess.run(asked, capture_output=True, text=True, timeout=600, check=False)
+        if done.returncode != 0:
+            raise SystemExit(f"uv python install {version} ended with {done.returncode}: {done.stderr}")
+    folder = found()
+    if folder is None:
+        raise SystemExit("uv has no CPython of its own of this interpreter's version, even after its install")
+    return folder
+
+
 def _site_entries() -> list[str]:
     """The entries of this environment's site-packages that the add-on's programs load, at their start or where a
     function imports one (tests/unit/test_control_updater.py's guard)."""
@@ -245,7 +270,7 @@ def _site_entries() -> list[str]:
 def release(container: str) -> dict[str, object]:
     folder = install.release_folder(RELEASE)
     environment = f"{folder}/{updater.ENVIRONMENT}"
-    changed = [copied(container, Path(sys.base_prefix), environment, ["."])]
+    changed = [copied(container, standalone(), environment, ["."])]
     python = install.python(RELEASE)
     docker(container, "sh", "-c", f"[ -e {python} ] || ln -s python3 {python}")
     there = docker(container, python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")
@@ -856,22 +881,21 @@ def _recorded(container: str, tag: str) -> None:
 
 def _origin(container: str) -> None:
     """ORIGIN, a bare repository of root's, and WORK, its work tree: this checkout's pyproject.toml and uv.lock, which
-    the updater's uv syncs from, and the first release's lib/; and names.PYTHONS holding this checkout's interpreter
-    under uv's key for it (_managed), so that uv's sync finds its Python there and downloads none."""
+    the updater's uv syncs from, and the first release's lib/; and names.PYTHONS holding uv's own CPython of this
+    checkout's version (standalone) under uv's key for it (_managed), so that uv's sync finds its Python there and
+    downloads none."""
     docker(container, "sh", "-c", f"rm -rf {ORIGIN} {WORK}; git init -q --bare {ORIGIN}; git init -q -b main {WORK}")
     copied(container, REPO, WORK, ["pyproject.toml", "uv.lock", "roles/controller"])
     first = install.release_folder(RELEASE)
     cached = f"find {WORK}/lib -name __pycache__ -prune -exec rm -rf {{}} +"
     docker(container, "sh", "-c", f"cp -a {first}/lib {WORK}/; {cached}")
-    copied(container, Path(sys.base_prefix).resolve(), f"{names.PYTHONS}/{_managed()}", ["."])
+    copied(container, standalone(), f"{names.PYTHONS}/{_managed()}", ["."])
     docker(container, "chmod", "-R", "go-w", names.PYTHONS)
 
 
 def _managed() -> str:
-    """This checkout's interpreter by uv's key for a Python it manages, the one name it finds one under: implementation,
-    version, system, machine and libc."""
-    libc = "gnu" if platform.libc_ver()[0] == "glibc" else "musl"
-    return f"{sys.implementation.name}-{platform.python_version()}-{sys.platform}-{platform.machine()}-{libc}"
+    """standalone's Python by uv's key for a Python it manages, the one name it finds one under: its folder's."""
+    return standalone().name
 
 
 def _tagged(container: str, tag: str, public: str, added: str = "") -> None:
