@@ -32,7 +32,8 @@ APPROVERS: Final = "approvers"
 SAVES: Final = "saves"
 NAME: Final = "name"
 HAND: Final = "hand"
-STEPS: Final = (STORE, TAILNET, COMPUTER, NAME, PASSKEY, APPROVERS, SAVES, HAND)
+RESTORE: Final = "restore"
+STEPS: Final = (STORE, TAILNET, COMPUTER, NAME, PASSKEY, APPROVERS, SAVES, HAND, RESTORE)
 PEER: Final = '"${SSH_CONNECTION%% *}"'
 REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
@@ -46,7 +47,19 @@ HTTPS: Final = 443
 JOIN_MOST: Final = 120.0
 CALL_MOST: Final = 30.0
 STORE_FIELDS: Final = frozenset({"passphrase", "machine", "secrets"})
+RESTORE_FIELDS: Final = STORE_FIELDS | {"digest", "seq", "hash", "document", "store"}
+SYSTEMCTL: Final = ("systemctl",)
+IMPORTED: Final = "imported"
+STORE_FILE: Final = "store.sqlite"
+SERVICE_MOST: Final = 120.0
+UNRESTORED: Final = "The restore's request is not of its form: nothing was done."
+OTHER_STORE: Final = (
+    "The control VM's key holder keeps a store that is not this export's: nothing was imported. A controller is"
+    " rebuilt on a control VM made for it."
+)
+UNLOADED: Final = "The key holder did not load the export's store after its restart: nothing more was done."
 TAILNET_FIELDS: Final = frozenset({"key", "hostname", "https"})
+FREED: Final = "name"
 COMPUTER_FIELDS: Final = frozenset({"device", "key"})
 KEY_MOST: Final = 1024
 API_MOST: Final = 60.0
@@ -77,6 +90,11 @@ UNTAGGED: Final = (
     " tagged and pre-authorised (the guide, A control VM), and run control again with it."
 )
 UNSERVED: Final = "Tailscale Serve did not take the page's socket: {why}"
+UNFREED: Final = (
+    "The control VM joined the tailnet as {joined}, not as {name}, which a device of the tailnet still holds, so it is"
+    " logged out again: remove the old controller's device in the tailnet's admin console, then run control again with"
+    " a new key."
+)
 HELD: Final = "The control VM's Tailscale is {state}, so no key was asked: {way}"
 HELD_WAYS: Final = MappingProxyType(
     {
@@ -114,6 +132,23 @@ def stored(
         _asked(ask, "slot.add", {"slot": "passphrase", "secret": passphrase})
     else:
         _opened(ask, passphrase)
+    key, public = _filled(ask, make, slot, machine, secrets)
+    said = "made with its passphrase" if made else "opened by its passphrase"
+    slotted = f", its machine slot sealed to {key}" if key else ", with no machine slot"
+    return {
+        "ok": True,
+        "said": f"The key holder's store is {said}{slotted}, and keeps the fleet key and {len(secrets)} tokens.",
+        "made": made,
+        "slot": key,
+        "public": public,
+    }
+
+
+def _filled(
+    ask: Ask, make: Callable[[], str], slot: str, machine: bool, secrets: Mapping[str, str]
+) -> tuple[str | None, object]:
+    """The store opened: its machine slot made where asked and none is, the two keys made where it keeps none, each
+    secret put; the machine slot's key and the two keys' public lines."""
     try:
         key = None if slots.recorded(slot) == slots.NONE else slots.recorded(slot)
     except ValueError:
@@ -127,15 +162,151 @@ def stored(
     public = keys.get("public") if isinstance(keys, Mapping) else None
     for entry, value in secrets.items():
         _asked(ask, "secret.put", {"name": entry, "value": value})
-    said = "made with its passphrase" if made else "opened by its passphrase"
+    return key, public
+
+
+def restored(
+    request: Mapping[str, Any],
+    document: bytes,
+    packed: bytes,
+    ask: Ask = slots.asked,
+    make: Callable[[], str] = slots.make,
+    slot: str = names.SLOT_KEY,
+    run: Run | None = None,
+    keys_folder: Path = Path(names.KEYS_STATE),
+    service_folder: Path = Path(names.SERVICE_STATE),
+) -> dict[str, object]:
+    """The rebuild's store (card L24b): the export's key holder's document loaded where the key holder keeps no store
+    and opened by the passphrase, its first unlock, before anything of the export's service store is read (review 609's
+    M2); then as stored, the machine slot, the keys and the secrets; then the service's store replaced, stopped, by the
+    export's, checked against its trail's head and cleared (restore.cleared), unless it is that export's already, and
+    the service started either way."""
+    import subprocess
+
+    from claude_vm.control import restore
+    from claude_vm.control.keys import store as keys_store
+
+    passphrase, machine, secrets = _store_request({field: request.get(field) for field in STORE_FIELDS})
+    digest, head = _restore_request(request, document, packed)
+    run = run or subprocess.run
+    status = _asked(ask, "status", {})
+    marker = keys_folder / IMPORTED
+    if not (isinstance(status, Mapping) and status.get("made") is True):
+        _written(marker, f"{digest}\n".encode())
+        _written(keys_folder / keys_store.FILE, document, names.KEYS)
+        _ran(run, [*SYSTEMCTL, "restart", names.KEYS_UNIT], b"", SERVICE_MOST, "systemctl restart")
+        status = _asked(ask, "status", {})
+        if not (isinstance(status, Mapping) and status.get("made") is True):
+            raise Unhanded(UNLOADED)
+    elif _read(marker) != digest:
+        raise Unhanded(OTHER_STORE)
+    _opened(ask, passphrase)
+    key, public = _filled(ask, make, slot, machine, secrets)
+    path = service_folder / STORE_FILE
+    taken = _imported(path) == digest
+    if not taken:
+        store = _unpacked(packed)
+        try:
+            restore.checked(store, head)
+        except restore.Refused as refused:
+            raise Unhanded(f"{one_line(str(refused), 300).removeprefix('error: ')}.") from None
+        cleared = restore.cleared(store, digest, int(time.time()))
+        del store
+        _ran(run, [*SYSTEMCTL, "stop", names.SERVICE_UNIT], b"", SERVICE_MOST, "systemctl stop")
+        (service_folder / f"{STORE_FILE}-journal").unlink(missing_ok=True)
+        _written(path, cleared, names.SERVICE)
+    _ran(run, [*SYSTEMCTL, "start", names.SERVICE_UNIT], b"", SERVICE_MOST, "systemctl start")
     slotted = f", its machine slot sealed to {key}" if key else ", with no machine slot"
-    return {
-        "ok": True,
-        "said": f"The key holder's store is {said}{slotted}, and keeps the fleet key and {len(secrets)} tokens.",
-        "made": made,
-        "slot": key,
-        "public": public,
-    }
+    said = (
+        f"The export's key holder's store is opened by its passphrase{slotted}, and the service's store is the"
+        f" export's{' already' if taken else ''}, its page sessions cleared and a review of every device owed."
+    )
+    return {"ok": True, "said": said, "made": False, "slot": key, "public": public, "imported": not taken}
+
+
+def _restore_request(request: Mapping[str, Any], document: bytes, packed: bytes) -> tuple[str, tuple[int, str]]:
+    import re
+
+    digest, seq, hashed = (request.get(field) for field in ("digest", "seq", "hash"))
+    if (
+        set(request) != RESTORE_FIELDS
+        or request.get("document") != len(document)
+        or request.get("store") != len(packed)
+    ):
+        raise Unhanded(UNRESTORED)
+    if not (isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)):
+        raise Unhanded(UNRESTORED)
+    if type(seq) is not int or seq < 0 or not (isinstance(hashed, str) and re.fullmatch(r"[0-9a-f]{64}", hashed)):
+        raise Unhanded(UNRESTORED)
+    return digest, (seq, hashed)
+
+
+def _unpacked(packed: bytes) -> bytes:
+    from claude_vm.fleet import export
+
+    try:
+        return bytes(export.store_of({export.SERVICE_STORE: packed}))
+    except export.Refused as refused:
+        raise Unhanded(f"{one_line(str(refused), 300).removeprefix('error: ')}.") from None
+
+
+def _imported(path: Path) -> str | None:
+    """The export's digest the service's store at path keeps (restore.IMPORTED), None where it keeps none."""
+    import sqlite3
+
+    from claude_vm.control import restore
+
+    if not path.exists():
+        return None
+    try:
+        connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        found = connection.execute("SELECT value FROM settings WHERE name = ?", (restore.IMPORTED,)).fetchone()
+    except sqlite3.Error:
+        return None
+    finally:
+        connection.close()
+    return None if found is None else str(found[0])
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _written(path: Path, data: bytes, account: str | None = None) -> None:
+    """data written at path whole, by a rename, 0600, owned by account where one is named and this is root; Unhanded
+    where it cannot be."""
+    import os
+    import pwd
+
+    scratch = path.with_name(f".{path.name}.restoring")
+    try:
+        scratch.unlink(missing_ok=True)
+        handle = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
+        try:
+            if account is not None and os.geteuid() == 0:
+                owner = pwd.getpwnam(account)
+                os.fchown(handle, owner.pw_uid, owner.pw_gid)
+            _wrote(handle, data)
+        finally:
+            os.close(handle)
+        os.replace(scratch, path)
+    except (OSError, KeyError) as error:
+        raise Unhanded(f"{path} was not written: {type(error).__name__}.") from None
+
+
+def _wrote(handle: int, data: bytes) -> None:
+    import os
+
+    view = memoryview(data)
+    while view:
+        view = view[os.write(handle, view) :]
+    os.fsync(handle)
 
 
 def _store_request(request: Mapping[str, Any]) -> tuple[str, bool, dict[str, str]]:
@@ -179,11 +350,15 @@ def joined(
     """Step 6's tailnet, its state settled first: joined with the single-use key on tailscale's standard input from a
     settled NeedsLogin with no node key alone, as a tagged node or logged out again, any other state refused (HELD,
     GIVEN after up); Serve to the page's socket where https and it has none. The answer: joined, its name, stable node
-    ID and addresses, and whether Serve is on; or, from NeedsLogin with no key given, not joined, which asks for one."""
+    ID and addresses, and whether Serve is on; or, from NeedsLogin with no key given, not joined, which asks for one;
+    a node joined under another full name than the request's FREED (a rebuild's, card L24b) logged out and refused."""
     import subprocess
 
     run = run or subprocess.run
-    key, hostname, https = _tailnet_request(request)
+    freed = request.get(FREED)
+    key, hostname, https = _tailnet_request({field: value for field, value in request.items() if field != FREED})
+    if FREED in request and not (isinstance(freed, str) and 0 < len(freed) <= 253):
+        raise Unhanded("The tailnet's request is not of its form: nothing was done.")
     found = _settled(tailscale, run)
     if _state(found) != RUNNING:
         if not _keyless(found):
@@ -200,6 +375,9 @@ def joined(
     if not node["tags"]:
         _ran(run, [*tailscale, "logout"], b"", CALL_MOST, "tailscale logout")
         raise Unhanded(UNTAGGED)
+    if isinstance(freed, str) and node["name"] != freed:
+        _ran(run, [*tailscale, "logout"], b"", CALL_MOST, "tailscale logout")
+        raise Unhanded(UNFREED.format(joined=node["name"], name=freed))
     served = https and _served(tailscale, run, str(node["name"]))
     if https and not served:
         mount = f"unix:{names.PAGE_SOCKET}"
@@ -562,11 +740,36 @@ def _served(tailscale: Sequence[str], run: Run, name: str) -> bool:
     return isinstance(web, dict) and f"{name}:{HTTPS}" in web
 
 
+def _framed(given: Any) -> tuple[dict[str, Any] | None, bytes, bytes]:
+    """The restore's request on given, a binary stream: its JSON line, then the document and the packed store of the
+    sizes it names, and nothing after; (None, ...) where it is not so."""
+    from claude_vm.control.keys import store
+    from claude_vm.fleet import export
+
+    line = given.readline(REQUEST_MOST + 1)
+    request = json.loads(line) if len(line) <= REQUEST_MOST and line.endswith(b"\n") else None
+    sizes = (request.get("document"), request.get("store")) if isinstance(request, dict) else (None, None)
+    bounds = (store.MOST, export.MOST_PACKED)
+    if not all(type(size) is int and 0 < size <= most for size, most in zip(sizes, bounds, strict=True)):
+        return None, b"", b""
+    document, packed = given.read(sizes[0]), given.read(sizes[1])
+    if len(document) != sizes[0] or len(packed) != sizes[1] or given.read(1):
+        return None, b"", b""
+    return request, document, packed
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """One step, its request read on standard input: 0 with its answer, 1 with a refusal's, a line each."""
     words = list(sys.argv[1:] if argv is None else argv)
-    raw = sys.stdin.buffer.read(REQUEST_MOST + 1)
     try:
+        if words[:1] == [RESTORE]:
+            request, document, packed = _framed(sys.stdin.buffer)
+            if len(words) != 1 or request is None:
+                raise Unhanded(UNRESTORED)
+            answer = restored(request, document, packed)
+            print(json.dumps(answer), flush=True)
+            return 0
+        raw = sys.stdin.buffer.read(REQUEST_MOST + 1)
         request = json.loads(raw) if len(raw) <= REQUEST_MOST else None
         if len(words) != 1 + (words[:1] == [COMPUTER]) or words[0] not in STEPS or not isinstance(request, dict):
             raise Unhanded(f"control's hand-over takes one of {', '.join(STEPS)} and one request: nothing was done.")

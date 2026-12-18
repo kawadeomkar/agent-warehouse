@@ -16,8 +16,10 @@
 <p class="note" id="approve-note">{{ approve_note }}</p>
 <p class="okline" id="acted" role="status" hidden></p>
 <p class="warnline bad" id="said" role="alert" hidden></p>
-<details class="sect">
+<details class="sect"{% if control.review %} open{% endif %}>
   <summary><b>Devices</b> <span class="muted">{{ control.devices|length }}</span></summary>
+  {% if control.review %}<p class="warnline">{{ review_note }}</p>
+  <form method="post" class="act" data-method="devices.reviewed"><button class="btn" type="submit">Every device listed is mine</button></form>{% endif %}
   <div class="rows">
   {% for d in control.devices %}
     <div class="r">

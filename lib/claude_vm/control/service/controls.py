@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
+from claude_vm.control import restore
 from claude_vm.control.service import api, approvals, controller, jobs, keyfiles, passkeys, saves
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.control.service.page import guard
@@ -28,6 +29,7 @@ REMOVE: Final = "passkey.remove"
 TRAIL: Final = "audit.list"
 RUNNING: Final = "job.list"
 FREE: Final = jobs.FREE
+REVIEWED: Final = "devices.reviewed"
 TRAIL_MOST: Final = 50
 DAY: Final = 86400
 RUNNING_MOST: Final = 20
@@ -60,6 +62,7 @@ SHOWN: Final = (
     REMOVE,
     FREE,
     saves.UNKEEP,
+    REVIEWED,
 )
 HOLDING: Final = MappingProxyType(
     {
@@ -75,6 +78,7 @@ FREEING: Final = MappingProxyType(
         jobs.RUNNING: api.Error(api.LIVE, "an agent's create of that name still runs: it counts until it ends"),
     }
 )
+REVIEWING: Final = MappingProxyType({"review.none": api.Error(api.LIVE, "no review of the devices is owed")})
 REMOVING: Final = MappingProxyType(
     {
         "passkey.unknown": api.Error(api.LIVE, "no passkey of that ID, of a device not revoked, that is not removed"),
@@ -126,8 +130,9 @@ class Controls:
         self.clock = clock
 
     def operations(self) -> tuple[api.Operation, ...]:
-        """device.list, audit.list and job.list, the page's reads; device.machines, passkey.remove and, with freeing,
-        agents.free, acts the approval runs."""
+        """device.list, audit.list and job.list, the page's reads; device.machines, passkey.remove, devices.reviewed,
+        the review of every device an import owes ended (card L24b), and, with freeing, agents.free, acts the approval
+        runs."""
         device = {"device": api.Own("value", keyfiles.DEVICE.fullmatch, True)}
         held = {**device, "machines": api.Own("value", lambda value: names(value) is not None, True)}
         removed = {"passkey": api.Own("value", PASSKEY.fullmatch, True)}
@@ -141,17 +146,19 @@ class Controls:
             api.Operation(RUNNING, None, self._running),
             self.approving.act(MACHINES, approvals.Act(_holding, self._held), held, HOLDING),
             self.approving.act(REMOVE, approvals.Act(self._removable, self._removed), removed, REMOVING),
+            self.approving.act(REVIEWED, approvals.Act(_reviewing, self._reviewed), {}, REVIEWING),
             *(self.approving.act(FREE, act, named, FREEING) for act in freeing),
         )
 
     async def _devices(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         devices, held, keys = await self.store.read(_listed)
+        review = await self.store.read(restore.reviewing)
         shown = [
             {**one, **({"machines": list(held.get(str(one["name"]), ()))} if one["kind"] == "editor" else {})}
             for one in devices
         ]
         counted = {} if self.counted is None else {"agents": await self.counted()}
-        return {"device": caller.device, "devices": shown, "passkeys": keys, **counted}
+        return {"device": caller.device, "devices": shown, "passkeys": keys, "review": review, **counted}
 
     async def _trail(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         trail = await self.store.read(functools.partial(_trail, self.clock() - DAY))
@@ -186,10 +193,21 @@ class Controls:
         connection.execute("UPDATE passkeys SET revoked_at = ? WHERE id = ?", (self.clock(), passkey))
         return None
 
+    async def _reviewed(self, given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        await self.act(caller, REVIEWED, ADMITTED, None)
+        return {"reviewed": True}
+
     async def _removed(self, given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
         passkey = str(given["passkey"])
         await self.act(caller, REMOVE, ADMITTED, approvals.subject(bytes.fromhex(passkey)))
         return {"passkey": passkey, "removed": True}
+
+
+def _reviewing(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
+    if not restore.reviewing(connection):
+        return "review.none"
+    connection.execute("DELETE FROM settings WHERE name = ?", (restore.REVIEW,))
+    return None
 
 
 def _holding(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
