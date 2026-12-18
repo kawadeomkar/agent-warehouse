@@ -451,7 +451,9 @@ place, the rest byte for byte, and refused over no mark, another fleet's, anothe
 `may_change(mark, record)` is the rule a changing run reads before its first
 change: nothing where the mark is the fleet's that `fleet.json` names, with no control VM; else one sentence, for a pool
 with no mark, a mark of another fleet (naming both IDs), or a mark that names any control VM: "this fleet has a control
-VM: change it there, or retire it", which the base never writes and always refuses.
+VM: change it there, or retire it", which the base never writes and always refuses; where the record hands the fleet
+over to that control VM and names none yet (`FINISHING`, a hand-over stopped between the mark and the record), the
+sentence says that `aw control` run again at this computer finishes it ([§16.11](11-control.md)).
 `tests/unit/test_aw_fleet_mark.py` holds the three modules, with a scan that nothing else of `fleet/` or `runs/` makes
 a folder, and that each imports the standard library alone.
 

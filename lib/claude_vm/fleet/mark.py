@@ -25,8 +25,9 @@ the control VM, compared first, and never over another fleet's or another contro
 `may_change(mark, record)` is the rule every changing run reads before its first change: None where the mark is this
 fleet's, as `fleet.json` names it, with no control VM; else one sentence: the pool carries no mark; the mark names
 another fleet; or it names a control VM, any value but `none`, which the base never writes and always refuses ("this
-fleet has a control VM: change it there, or retire it"). Writing the comment is the administrator's, in E; its copy
-into the record is mode.py's, made only by the commands that change the fleet's mode.
+fleet has a control VM: change it there, or retire it"; FINISHING where the record hands over to that control VM, a
+hand-over stopped between the mark and the record, which control run again finishes). Writing the comment is the
+administrator's, in E; its copy into the record is mode.py's, made only by the commands that change the fleet's mode.
 
 Standard library only, with the patterns and record.py.
 """
@@ -127,6 +128,13 @@ def _controlled(found: Mark) -> str:
     return f"error: this fleet has a control VM ({found.controller}): change it there, or retire it"
 
 
+# §16.11
+FINISHING = (
+    "error: this fleet is being handed over to the control VM {controller}, which the pool's mark names and this"
+    " computer's record does not yet: control run again at this computer finishes the hand-over"
+)
+
+
 def render(mark: Mark, comment: str) -> str:
     """comment with the mark in place, controller=none, and the rest kept byte for byte: as it is where it holds that
     mark already, else with the mark at its end, after one space where it does not end in white space. Refused where
@@ -176,7 +184,7 @@ def _unmarked(fleet: str) -> str:
 def may_change(mark: Mark | None, record: FleetRecord) -> str | None:
     """None where a run may change the fleet record names: the pool's mark is that fleet's, with no control VM. Else the
     one sentence that says why not: the pool carries no mark; its mark names another fleet; or it names a control VM,
-    any value but none."""
+    any value but none (FINISHING where the record hands over to it)."""
     if not isinstance(record, FleetRecord):
         raise TypeError(f"a fleet's record is a FleetRecord, not a {type(record).__name__}")
     if mark is None:
@@ -186,6 +194,9 @@ def may_change(mark: Mark | None, record: FleetRecord) -> str | None:
     if mark.fleet != record.fleet:
         return _another_fleet(mark, record.fleet)
     if mark.controller != NONE:
+        handing = record.handing_over
+        if handing is not None and handing.controller == mark.controller and record.controller == NONE:
+            return FINISHING.format(controller=mark.controller)
         return _controlled(mark)
     return None
 

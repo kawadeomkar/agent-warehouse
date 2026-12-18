@@ -66,7 +66,8 @@ written down.
 
 A run that stops anywhere is run again with the same options: each step reads what is there first and goes on from
 where the last run got to. A run whose output is no terminal is refused before anything is made, until a run at the
-terminal has reached the last step.
+terminal has reached the last step. A fleet of more than one host is refused before anything is made: `aw control`
+hands over a fleet of one host so far.
 
 ## The hand-over
 
@@ -74,7 +75,10 @@ The last step hands the fleet over. Before it is sent, the fleet's record (`flee
 handed over to the control VM. On the control VM, the key the bootstrap logged in with is taken off and its account
 closed (expired); the control VM's updater does both again at each start where a run was cut short between them. Once
 the control VM answers, the pool's mark on Proxmox names it, then the record names it as the fleet's controller, and
-only then is the bootstrap key removed on this computer. A run cut short before the record is run again and finishes;
+only then is the bootstrap key removed on this computer. A last step whose login Proxmox refuses, or that you leave,
+keeps what was made and says so. A run cut short before the record is run again and finishes; one cut short between
+the mark and the record leaves every other command at this computer refused, saying that `aw control` run again
+finishes the hand-over;
 one cut short between the record and the key's removal leaves the key behind, which the next `aw` command asked of the
 control VM removes, saying so (not `aw init`, `aw install` or `aw control --join`, which stay at this computer).
 

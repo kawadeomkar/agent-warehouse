@@ -42,8 +42,8 @@ BEHIND = {
 
 
 class Refused(ValueError):
-    """The mark cannot be copied into the record: another fleet's or another control VM than its hand-over's (both
-    named), or above FORMAT. Nothing is written."""
+    """The mark cannot be copied into the record: another fleet's, another control VM than its hand-over's (both
+    named), a mark of none over a record naming a control VM (NAMED), or above FORMAT. Nothing is written."""
 
 
 def _checked(record: records.FleetRecord, mark: marks.Mark) -> None:

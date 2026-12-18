@@ -123,6 +123,14 @@ LACKING_MARK: Final = (
     " CONTROL_CALLS): what was made stays, and control run again as an administrator who holds them goes on"
 )
 MARK_LOST: Final = "error: {why}: what was made stays, and control run again goes on"
+LOGIN_LOST: Final = (
+    "error: {why}: the control VM {name} is made and stays, and control run again signs in again and finishes the"
+    " hand-over"
+)
+SEVERAL: Final = (
+    "error: the fleet has more than one host ({hosts}), and control hands over a fleet of one host alone: its last"
+    " step names the current host's pool mark alone and gives the controller that host's tokens alone; {tail}"
+)
 MARK_REFUSED: Final = (
     "error: the pool {pool}'s mark cannot name the controller {controller} ({why}): what was made stays, and control"
     " run again goes on"
@@ -1203,11 +1211,11 @@ def _place(environ: Mapping[str, str]) -> _Place:
 
 
 def control(run: Any, **values: object) -> int:
-    """control's handler (words.py's row) where the fleet names no controller: under the fleet's lock, the login and
-    privileges, the template judged, the yes, the control VM made, the release, store and tailnet, this computer
-    enrolled; then the last step, again as the administrator: the record handing over, the hand ssh, the pool's mark
-    then the record naming the controller, the key removed (§16.11). A record handing over sends the last step alone;
-    the controller's later words are client/control.py's. The exit status."""
+    """control's handler (words.py's row) where the fleet names no controller and has one host (SEVERAL): under the
+    fleet's lock, the login and privileges, the template judged, the yes, the control VM made, the release, store and
+    tailnet, this computer enrolled; then the last step, again as the administrator: the record handing over, the hand
+    ssh, the pool's mark then the record naming the controller, the key removed (§16.11). A record handing over sends
+    the last step alone; the controller's later words are client/control.py's. The exit status."""
     import sys
 
     from .. import runs
@@ -1262,6 +1270,11 @@ def control(run: Any, **values: object) -> int:
         filled = {"file": records.path(place.home), "init": Line("init", {}, host_flag="")}
         return _refused(printer.said(UNRECORDED, filled))
     handing = fleet_record.handing_over
+    others = () if place.reached is None else place.reached.others
+    if others:
+        listed = ", ".join(sorted({place.host, *(other.name for other in others)}))
+        tail = "nothing was made" if handing is None else "what was made stays, and nothing was sent"
+        return _refused(SEVERAL.format(hosts=listed, tail=tail))
     if not ask.shows() and handing is None:
         return _refused(NO_SCREEN)
     said: list[str] = []
@@ -1355,7 +1368,8 @@ def control(run: Any, **values: object) -> int:
                     engine_init._Asking(ctx), place.url, place.pinned, place.through, place.address
                 )
             except engine_init.Refused as refusal:
-                raise Refused(f"error: {refusal.sentence.removeprefix('error: ')}") from None
+                why = refusal.sentence.removeprefix("error: ").partition(": nothing was made on ")[0]
+                raise Refused(LOGIN_LOST.format(why=why, name=plan.name)) from None
             if login is None:
                 raise Refused(UNMARKED)
             try:

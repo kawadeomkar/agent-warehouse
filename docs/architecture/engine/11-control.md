@@ -730,7 +730,9 @@ refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until the la
 then hands the fleet over, and a run again sends that step alone and shows nothing (card L18j;
 `tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`, `tests/unit/test_control_saves.py`,
 `tests/unit/test_control_passkeys.py`). A fleet with no record (`fleet.json`) is refused `UNRECORDED` before that: the
-hand-over hands over the fleet `aw init` made.
+hand-over hands over the fleet `aw init` made. A fleet of more than one host is refused `SEVERAL` before anything is
+made or sent, run again or not: the last step names the current host's pool mark alone and gives the controller that
+host's tokens alone, so every host's mark is card L19's, which lifts the refusal (review 606's M3).
 The last step, `hand` (cards L18i and L18j), goes over the tailnet too and is the bootstrap key's last ssh. Where the
 controller is not marked handed over, the updater's `bridged` installs the release again under the tailnet's name with
 the interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4:
@@ -761,13 +763,15 @@ The fleet's record carries the hand-over (card L18j, format 2, `CONTROLLED`, whi
 `controller.json` names, no machine with it (`handing_over`), and once the step answers, or its key is taken as removed,
 the pool's mark names the controller first (card L18j, review 605's H1), then the record names it, the hand-over done;
 the bootstrap's record keeps its VMID, plan and mark alone. The mark is the administrator's to write, so the last step
-signs in again (`init_api.signed_in`, `lacking` checked, `LACKING_MARK` or `UNMARKED` with the hand-over kept), reads
+signs in again (`init_api.signed_in`, `lacking` checked; a login Proxmox refuses `LOGIN_LOST`, one left `UNMARKED`, a
+privilege lacking `LACKING_MARK`, each with the control VM made and the hand-over kept, which a run again finishes), reads
 the pool's comment and holds it to `mark.named` before the step is sent (this fleet's mark, of none or of this
 controller; another fleet's, another controller's or none at all refused `MARK_REFUSED`, nothing sent), and after the
 step reads and writes it again (`pve/outside.py`'s `pool_marked`, `Pool.Audit` and `Pool.Allocate` among
-`CONTROL_CALLS`), closing the login. A run stopped between the mark and the record finds the mark named and the record
-handing over, and finishes: a run again sends the last step (`KEY_GONE`) and writes both again, which hold already for
-the mark, and `aw init` meanwhile copies the mark into the record as J18's copy does a finished hand-over
+`CONTROL_CALLS`), closing the login on every road. A run stopped between the mark and the record finds the mark named
+and the record handing over, and `aw control` run again finishes it: it sends the last step (`KEY_GONE`) and writes
+both again, which hold already for the mark. Meanwhile `aw init` and every changing verb at this computer are refused
+by `may_change`, whose sentence there (`mark.FINISHING`) names `control` run again
 ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); `init` never copies a
 mark of none over a record that names a controller. A run again
 with the hand-over under way asks nothing and first checks that it goes to the controller `controller.json` names

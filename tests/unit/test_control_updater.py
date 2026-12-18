@@ -37,6 +37,7 @@ import functools
 import hashlib
 import importlib.machinery
 import importlib.util
+import io
 import json
 import marshal
 import os
@@ -53,6 +54,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -2497,7 +2499,8 @@ def test_a_handed_over_controller_closes_the_bootstrap_account_at_each_start_of_
 ) -> None:
     """Card L18j (review 605's M1): unmarked, closed does nothing; marked handed over, the bootstrap account's key file
     removed and usermod run where shadow names no expiry come, nothing where both are done, a usermod that fails
-    refused; main closes before its road, a refusal said in the journal and the road still taken."""
+    refused; main closes before its road, the weekly patch's and a request's (review 606's L2), a refusal said in the
+    journal and the road still taken."""
     logged, usermod = tmp_path / "usermod.log", tmp_path / "usermod"
     usermod.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(logged))}\n')
     usermod.chmod(0o755)
@@ -2521,3 +2524,12 @@ def test_a_handed_over_controller_closes_the_bootstrap_account_at_each_start_of_
     assert updater.main([updater.PATCH]) == 0
     said = capsys.readouterr()
     assert said.out == "patched True\n" and "The hand-over's close: usermod ended with exit 1" in said.err
+    keys.write_text("ssh-ed25519 AAAA aw-bootstrap\n")
+    monkeypatch.setattr(updater, "Place", lambda: place)
+    monkeypatch.setattr(updater, "peer", lambda _handle, _account: None)
+    monkeypatch.setattr(updater, "answer", lambda line, given: {"ok": given is place, "said": line.decode().strip()})
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(fileno=lambda: 0, buffer=io.BytesIO(b"asked\n")))
+    assert updater.main([]) == 0
+    said = capsys.readouterr()
+    assert json.loads(said.out) == {"ok": True, "said": "asked"} and not keys.exists()
+    assert said.err == f"The hand-over's close: {keys} removed.\nThe hand-over's close: {names.BOOTSTRAP} expired.\n"
