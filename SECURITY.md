@@ -292,9 +292,10 @@ rule of [CLAUDE.md](CLAUDE.md) with its test; a finding that breaks one is in sc
 - the service keeps no secret but the key that signs its notifications, is handed no value by the key holder and runs
   no step of a job;
 - a job gets only what its kind allows, on a grant it redeems itself from its own unit;
-- an approval is verified by one check, on the passkey's assertion as it arrived and the approval as it was stored;
-- a machine is changed by one job at a time;
-- no job waits on a person;
+- an approval is verified by one check, on the passkey's assertion as it arrived and the approval as it was stored, or,
+  where you turned on `approvals_cli typed:<device>`, by that computer's terminal (below);
+- a job changes only the machines it names, each under a lock of its own;
+- no job waits on a person, but the two below that still do;
 - the status read job changes nothing and holds its two credentials only for its run;
 - no administrator's credential reaches the control VM.
 
@@ -306,6 +307,12 @@ Its trade-offs, which reports that only restate are not treated as vulnerabiliti
 - **A revoked device's SSH login ends at a rewrite, not a look-up.** A revoke closes the device's connections and
   sessions at once, but `sshd` reads the device's key from a file the control VM writes again; where that write fails,
   the key's line stays until the next write succeeds, and the revoke says so.
+- **Under `approvals_cli typed:<device>`, one computer's terminal is the approval.** You turn it on for one computer;
+  its own listed requests through its terminal are then admitted with no passkey: a destroy of the VMs typed there, a
+  fleet-wide change, a start, the repositories or a push given under the GitHub App, the control VM's update or reboot,
+  a setting, a secret replaced.
+  Adding or revoking a device, an enrolment and the setting itself still take a passkey, and a request from the page,
+  another device or an agent is never admitted this way.
 - **The service holds one key**, the one that signs its notifications to the devices that turned them on, a credential
   of its unit that systemd hands it.
 - **A step back to the release before loses what was written since a store's migration.** Two releases are kept, the
@@ -315,9 +322,16 @@ Its trade-offs, which reports that only restate are not treated as vulnerabiliti
 - **The ways back go through the Proxmox administrator.** A phone and this computer each hold a passkey; with both
   lost, or the passphrase forgotten, the way back is the administrator's console on the control VM, or new
   secrets for the whole fleet ([Locked out](docs/guides/control-vm.md#locked-out-and-the-ways-back)).
-- **Not built yet:** `aw control --retire`, a control VM made again from its export, one lock for a Claude sign-in and
-  a deploy of the same VM, and a lost computer's key taken off the machines by a job; until then the last is done by
-  hand on each machine.
+- **Not built yet:**
+  - two jobs still wait on a person, each holding its lock: GitHub's first sign-in, up to about 15 minutes at
+    GitHub's page, and the GitHub App's setup, up to 15 minutes for the browser to come back; each is to be split into
+    a job that starts it and one that completes it;
+  - `aw control --retire`, and a control VM made again from its export;
+  - one lock for a Claude sign-in and a deploy of the same VM;
+  - a deploy job is granted every secret of the fleet's store, the VMs' `sudo` password among them, not only its own
+    machine's;
+  - your own SSH key stays on every VM after the hand-over to a control VM, until you take it off;
+  - a lost computer's key taken off the machines by a job; until then it is done by hand on each machine.
 
 ## Secrets committed by mistake
 
