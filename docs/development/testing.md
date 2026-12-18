@@ -250,7 +250,8 @@ tools/env-run python -I tools/aw destroy m2-trial --confirm=m2-trial
   holds a `+` line for each command it ran: keep it, it is the record of the roles and grants.
 - `init --check` then prints only `ok` lines.
 - A second `deploy --only template` or `--only provision` changes nothing.
-- A whole `deploy m2-trial --only configure` also runs layer 2's parts, which want `github_username` set.
+- A whole `deploy m2-trial --only configure` also runs layer 2's parts; with `github_username` empty its checkouts
+  are passed over, said under NEXT STEPS, and the rest runs.
 
 **The removal, by the records.** Remove only what the trial's records say it made, each by the name or ID they hold,
 never by a default name:

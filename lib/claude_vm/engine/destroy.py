@@ -670,6 +670,8 @@ async def _one(
                 started.append(Started(owned))
                 target = await _started(ctx, host, target, how, started[-1])
                 step(START_STEP, "done", stage=first)
+            else:
+                step(START_STEP, "skipped", stage=first)
             reached, sudo = await _ready(ctx, host, target, reach, bool(started), step, first, before, password)
             if how.save:
                 line_said = await _save(ctx, host, target, how, reached, sudo, step, paused, password)
@@ -699,6 +701,8 @@ async def _one(
             if seen is not None:
                 _stood_back(ctx, (now,), how, *seen, one=_its(how, name, host.host_flag, True))
             owned = now.owned or owned
+        else:
+            step(STOP_STEP, "skipped")
         if ctx.cancelled.is_set():
             raise Failed("the run was stopped before its deletion was sent")
         step(DELETE_STEP)
@@ -983,6 +987,7 @@ async def _ready(
     reached = await _reached(ctx, host, target, reach, started, before)
     if isinstance(reached, str):
         step(REACH_STEP, "skipped", stage=stage)
+        step(SUDO_STEP, "skipped", stage=stage)
         return reached, ""
     step(REACH_STEP, "done", stage=stage)
     step(SUDO_STEP, stage=stage)
@@ -1016,9 +1021,13 @@ async def _save(
     from ..guest import export
 
     if isinstance(reached, str):
+        step(PAUSE_STEP, "skipped", stage=SAVE)
+        step(SAVE_STEP, "skipped", stage=SAVE)
         return UNSAVED.format(why=reached.rstrip("."))
     env = dict(host.environ)
-    if not sudo:
+    if sudo:
+        step(PAUSE_STEP, "skipped", stage=SAVE)
+    else:
         step(PAUSE_STEP, stage=SAVE)
         await _paused(ctx, host, reached, env, paused, password)
         step(PAUSE_STEP, "done", stage=SAVE)
@@ -1064,6 +1073,8 @@ async def _release(
     key, name, api = target.identity, target.name, _api(host)
     hostname = _hostname(host, name)
     if isinstance(reached, str) or sudo:
+        for each in (*((PAUSE_STEP,) if pause else ()), CLAUDE_STEP, GITHUB_STEP, TAILSCALE_STEP):
+            step(each, "skipped", stage=RELEASE)
         why = (reached if isinstance(reached, str) else sudo).rstrip(".")
         unreleased = NOT_RELEASED.format(why=why, left=release.left(api, hostname))
         report.say(ctx, key, MATTER, unreleased, "")

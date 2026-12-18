@@ -100,11 +100,14 @@ in another escape (`printf %q`'s `$'...'` of a control character, a URL's); noth
 what a shell printed at login before it is dropped, as the bootstrap drops what comes before its mark) and ended by
 itself: its exit status, each line after the bootstrap's parsed as JSON, NaN, Infinity, a number past a float and a
 nesting past 64 levels refused, every string in it, keys too, made one plain line (`text.one_line`), and what it said on
-its standard error as one plain line - a `NotRun` - it never started, no line of the bootstrap's: sudo refused it, or
-the machine's interpreter could not be run - or a `NotAnswered`: not reached (ssh's 255, or nothing said within its
+its standard error as one plain line - a `NotRun` - it never started, no line of the bootstrap's: sudo refused it, marked
+where it asked for a password, or the machine's interpreter could not be run or ended before that line - or a `NotAnswered`: not reached (ssh's 255, or nothing said within its
 time), or out of its time, its answer's parse too, ended with what the run started for it, the lines it sent before kept
 where every one parses within a second; or more than it may send, in bytes or in lines, or a line that is no JSON,
-refused whole. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
+refused whole. A helper verb's `NotRun` as root where sudo asked for no password is said by `step.not_run` as not run
+as root, in the machine's own words, a password held or not, since sudo's own refusal and an interpreter that ended
+before its first line read alike; it names the vault only where sudo asked for one and none is held; a root step's
+command (`run_as_root`) meets sudo's own refusal as its own exit status. `lib/claude_vm/guest/states.py`'s `read(job, target, parts, settings=...)` runs `probe` for the parts
 asked (`system`, `claude`, `github`, `work`, `tailscale`) and returns `lib/claude_vm/status/found.py`'s records
 of its answer (`ssh_found`), the parts not asked left out, so that a layer-2 step and status say each state by one
 definition, which `tests/unit/test_aw_status_roles.py` holds to `tests/unit/status_roles.json`, the 2.x roles' answers
@@ -626,7 +629,8 @@ and the password in no word or variable of any child, file of the run, event, te
 strikes, nor in what the command says back; no password, a wrong one, a sudo that asks none, one that asks at `-n` and
 not at `-S`, and one whose `RAN` comes late, where nothing runs. `run_steps(ctx, steps)` runs a
 machine's steps in order, each between two `step` events, its part and the run's stage on each, the end `done` with
-whether it changed anything or `failed` with why; the first that fails stops the machine, and a run that is stopping
+whether it changed anything, `skipped` where its apply raised `Passed` (its settings leave it nothing to do, said),
+or `failed` with why; the first that fails stops the machine, and a run that is stopping
 starts no next step. It returns the machine's outcome, each step's change and why it failed.
 
 **Claude Code's install.** `lib/claude_vm/guest/layer2/claude_install.py`'s step `claude-install` is every way Claude
@@ -743,8 +747,14 @@ Nothing removes a checkout.
 Over ssh, GitHub's published SSH host keys (the API's `/meta`, which takes no token) are read on this computer by the
 one transport, and the verb puts them in the account's `known_hosts`, replacing a stale line of github.com's. A
 repository not cloned or a checkout git failed to pull fails the step, each named with git's last line, the rest
-cloned. The
-token joins the run's redaction list before anything is read (`github.wanted`). `tests/unit/test_aw_clones.py`
+cloned. With `github_username` empty, as `init` leaves it at an Enter, nothing of the account is read or done (no
+listing, no clone, no identity derived); the projects folder is still made where it is not there, which `aw code`
+opens, and a `git_user_name` or `git_user_email` set still written where the run manages gh. The step ends done where
+it made or wrote one, else skipped, its line (`status/lines.py`'s `checkouts_unnamed`, which `aw status` says too)
+recorded under NEXT STEPS' `github_identity` either way; a `github_projects` list or the VM's own list has no
+account to compare its names with, and is refused by name: `--repos` or `github_projects` by the deploy at its start
+(`deploy.unnamed`, before anything is made), and each again by the step. The token joins the run's redaction list
+before anything is read (`github.wanted`). `tests/unit/test_aw_clones.py`
 holds the copy against `tests/molecule/fake_github_api.py`, local bare repositories and stand-in machines, holds that the copy chooses what
 2.x's module chose, and that a redirect is never followed with the token.
 
@@ -1117,7 +1127,9 @@ address from RFC 5737's documentation ranges, never a real network's, and a dire
 state as the stand-in VMs make theirs (`tests/unit/test_status_vms.py`), the files the probe reads, `root/`, the
 home a command run under its `sudo` is given, and a `bin/` of stand-ins found first on its `PATH`: the
 `systemctl`, `dpkg-query` and `getent`, the fakes' `tailscale`, a `claude` and a `gh` of `tests/unit/aw_signins.py`, a
-`python3` that is the test's own Python, on every system (macOS's own is 3.9), and a `sudo` of its own. The `claude` and
+`python3` that is the test's own Python, on every system (macOS's own is 3.9), coreutils' `timeout` as the runner's
+far end uses it, a `bash` that is this computer's own run with no system profile
+([§11.1](../testing.md#111-unit--just-test-unit)), and a `sudo` of its own. The `claude` and
 the `gh` sign in as Claude Code 2.1.333 and gh 2.106.0 do held over `ssh` with no terminal (experiment X26), and hand
 every other call to the fakes, `tests/molecule/fake_claude.sh` and `tests/molecule/fake_gh.sh`, sourced as they are,
 which 2.x's tests keep: `claude auth login` never ends at its input's end, only at SIGTERM, which it logs and ends with

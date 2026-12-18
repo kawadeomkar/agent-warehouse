@@ -620,7 +620,7 @@ def test_a_wrong_password_costs_one_attempt_and_is_sent_to_no_machine_again_in_t
     # Said once: the run's next calls, on the machine and on another, take sudo -n's refusal and send nothing.
     for made in (alpha, beta):
         again = _helper(job, made, asked={}, as_root=True, password=password, limits=limits)
-        assert again == remote.NotRun("sudo: a password is required", sudo=True), again
+        assert again == remote.NotRun("sudo: a password is required", sudo=True, asked=True), again
     assert asked == [1] and [entry["S"] for entry in alpha.sudo_calls()] == [False, True, False]
     assert beta.sudo_calls() == [{"n": True, "S": False, "read": 0, "outcome": "refused: a password is required"}]
     assert [len(made.calls()) for made in (alpha, beta)] == [3, 1]
@@ -643,7 +643,7 @@ def test_with_no_password_held_sudo_s_refusal_is_said(tmp_path, engine_guard, jo
     alpha = _reached(tmp_path, engine_guard, sudo_password=RIGHT)
     password = remote.Password(lambda: None) if held else None
     answer = _helper(job, alpha, asked={}, as_root=True, password=password)
-    assert answer == remote.NotRun("sudo: a password is required", sudo=True), answer
+    assert answer == remote.NotRun("sudo: a password is required", sudo=True, asked=True), answer
     assert [entry["n"] for entry in alpha.sudo_calls()] == [True] and len(alpha.calls()) == 1
 
 
@@ -673,6 +673,9 @@ def test_sudo_rs_s_refusal_for_want_of_a_password_is_read_as_sudo_s(tmp_path, en
     # Asked once and sent: the -S call is the machine's own stand-in's, which took it and ran the program.
     assert asked == [1] and alpha.sudo_calls() == [{"n": False, "S": True, "read": 1, "outcome": "ran"}]
     assert len(alpha.calls()) == 2
+    # With none held, its refusal is marked as sudo asking for one: not_run's sentence names the vault (F55).
+    answer = _helper(job, alpha, asked={}, as_root=True, password=None)
+    assert answer == remote.NotRun(f"{name}: interactive authentication is required", sudo=True, asked=True), answer
 
 
 @pytest.mark.parametrize("canary", CANARIES, ids=["digits", "past ascii", "quote", "control", "trailing"])
@@ -744,7 +747,7 @@ def test_a_wrong_password_is_marked_refused_however_its_session_ends(tmp_path, e
     # Each sent once in the run: the next calls take sudo -n's refusal and send nothing.
     for given in (password, password, hanging, hanging):
         again = _helper(job, alpha, asked={}, as_root=True, password=given, limits=limits)
-        assert again == remote.NotRun("sudo: a password is required", sudo=True), again
+        assert again == remote.NotRun("sudo: a password is required", sudo=True, asked=True), again
     assert [entry["S"] for entry in alpha.sudo_calls()] == [False, True]
     assert _text(alpha.directory / "sent.log") == "sent\n"
 
@@ -791,7 +794,7 @@ def test_calls_side_by_side_send_a_wrong_password_once_in_all(tmp_path, engine_g
     said = [outcome for outcome in outcomes if remote.NOT_TAKEN in repr(outcome)]
     assert len(said) == 1 and said[0].said.endswith(f"1 incorrect password attempt - {remote.NOT_TAKEN}"), outcomes
     assert [outcome for outcome in outcomes if outcome not in said] == [
-        remote.NotRun("sudo: a password is required", sudo=True)
+        remote.NotRun("sudo: a password is required", sudo=True, asked=True)
     ] * 5
     # A right one, side by side: settled by the first, then sent by each, its source asked once.
     asked.clear()
@@ -906,6 +909,43 @@ def test_tailscale_is_read_as_root(tmp_path, engine_guard, job) -> None:
     assert records["tailscale"] == today["tailscale"] and records["vpn"] == today["vpn"], records
     assert records["tailscale"]["installed"] and records["tailscale"]["ours"], records["tailscale"]
     assert [entry["n"] for entry in alpha.sudo_calls()] == [True]
+
+
+# sudo 1.9's own refusals with no "sudo:" before them: a user allowed some commands alone, and one with no rule.
+UNPREFIXED = (
+    "Sorry, user dev is not allowed to execute '/usr/bin/python3 -I -B -c x' as root on alpha.",
+    "dev is not in the sudoers file.",
+)
+SAYS = """
+import sys
+sys.stderr.write(@SAID@ + "\\n")
+sys.exit(1)
+"""
+
+
+@pytest.mark.parametrize("said", UNPREFIXED, ids=["not allowed", "no rule"])
+def test_sudo_s_own_refusal_with_no_prefix_is_sudo_s_and_the_user_s_parts_are_read(tmp_path, engine_guard, job, said):
+    """sudo 1.9 says some refusals with no "sudo:" first: the helper's NotRun is still sudo's, not asking, and
+    states.read still reads the user's parts and says root's not read, as at v3.0.0 (review 489's finding 3 is met
+    by not_run's words, never by narrowing NotRun.sudo)."""
+    alpha = _reached(tmp_path, engine_guard)
+    _sudo(alpha, SAYS, SAID=repr(said))
+    answer = _helper(job, alpha, asked={}, as_root=True, password=remote.Password(lambda: None))
+    assert answer == remote.NotRun(said, sudo=True), answer
+    records = asyncio.run(
+        states.read(
+            job,
+            target(alpha),
+            ["claude", "tailscale"],
+            settings=_settings(alpha),
+            name="alpha",
+            python="python3",
+            become_exe="sudo",
+            env=dict(os.environ),
+        )
+    )
+    assert records["claude"]["login_stored"] is True and records["tailscale"] is None, records
+    assert records["unread"] == {"claude": "", "tailscale": f"sudo refused: {said}"}, records
 
 
 def test_where_sudo_refuses_the_user_s_reads_stand_and_root_s_part_is_said_not_read(tmp_path, engine_guard, job):

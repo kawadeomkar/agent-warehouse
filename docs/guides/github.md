@@ -7,7 +7,13 @@ Each deploy clones your GitHub repositories onto the VM and signs `gh` in there,
 
 `github_projects`, a setting of the fleet's, is a list of repository names. Leave it empty and every repository
 owned by `github_username` (which `aw init` writes from its `--github-user`) is cloned; list names to clone only
-those. Forks and archived repositories are skipped unless `github_projects_include_forks` /
+those. With `github_username` empty - `aw init` asked for it and you pressed Enter - a deploy clones nothing and
+goes on: the rest of the VM is set up, its projects folder made, `gh` signed in as below, a `git_user_name` or
+`git_user_email` you set written, and the run says once, under NEXT STEPS and in `aw status`, what to set:
+`aw settings github_username --value <account>`. While it is empty a `github_projects` list, or `--repos` given to a
+run, is refused at the deploy's start before anything is made, since there is no account to compare its names with; a
+list a VM's record already holds is refused by its configure. Forks and archived
+repositories are skipped unless `github_projects_include_forks` /
 `github_projects_include_archived` are true, and `github_projects_exclude` always wins. One VM can have a list of its
 own instead: [Repositories](vms.md#repositories). A repository with nothing in it yet - created, no commit pushed - is
 skipped and named as empty, and cloned by the first run after its first push. A repository whose name starts with a
@@ -165,7 +171,8 @@ Commits need an identity. `git_user_name` and `git_user_email` are written to `~
 left empty, each is derived only where `~/.gitconfig` has none, so an identity you set on the VM stays: the display
 name (or login) and GitHub's noreply address, `<id>+<login>@users.noreply.github.com`, of the account the token
 belongs to, or of `github_username` without one, so no private email lands in commits by default. An organisation
-gives none, which the run says: set the two, or sign gh in as yourself.
+gives none, which the run says: set the two, or sign gh in as yourself. With `github_username` empty nothing is
+derived, even where gh is signed in, and the run's line about it says so: set the two, or name the account.
 
 ## Cloning over SSH
 

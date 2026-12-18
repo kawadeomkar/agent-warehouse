@@ -5,7 +5,9 @@ and session, the signals it ignores or blocks (as Python reads them, and on Linu
 not Python), and the descriptors it has open. A child meant to outlive its run is outlive's: unmarked, in a session of
 its own, its standard streams /dev/null, in no registry. A child runs in the folder it is given, which is an absolute
 path, and otherwise where the run does. A run started with another job's marker carries none from the moment its program
-hands the verb on, and nor do the children it starts outside start (route.py's ssh, proc.py's ps). A child the terminal
+hands the verb on, and nor do the children it starts outside start (route.py's ssh, proc.py's ps); started so, the
+program runs itself again once without the marker, its pid, words and ignored signals kept, and writes nothing, and an
+ordinary start runs once (review 460, finding 1). A child the terminal
 stopped is asking's, route.py's ssh in a process group of its own among them, and one stopped for any other reason is
 not. The rules with a test of their own: what a forked child runs before its exec is signal's two calls alone; in the
 new engine's code a child process is started only through children.py, the SSH runner's among them, by a scan for every
@@ -23,6 +25,7 @@ import ast
 import asyncio
 import contextlib
 import errno
+import importlib.util
 import itertools
 import json
 import os
@@ -174,6 +177,7 @@ def nothing_starts(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
 def test_unmarked_takes_the_job_s_marker_away(made) -> None:
     # The program's own name for it, which it takes out of its environment at its start, is the same.
     assert children.MARKER == "AGENT_WAREHOUSE_JOB" == main.MARKER and patterns.full("job_id", made.id)
+    assert main.MARKERS == (children.MARKER, "AGENT_WAREHOUSE_ENV_MADE")
     marked = {"PATH": "/usr/bin", children.MARKER: made.id}
     assert children.unmarked(marked) == {"PATH": "/usr/bin"}
     # A copy: what was given is left as it was.
@@ -760,6 +764,136 @@ def test_a_run_started_with_another_job_s_marker_carries_none_and_nor_do_childre
     assert children_said() == ["none", "none"]
     # A child started through start carries the run's own marker.
     assert _probe(made, children.GROUP)["marker"] == made.id
+
+
+# A stand-in for tools/aw's start, main.main on this file's own path and the words, after it says, as a line of JSON in
+# the file named, each time it starts: its pid, the interpreter's words, whether it is isolated and ignores SIGINT, the
+# names of the variables of ours its environment holds, as Python reads it and as Linux shows it, its sys.executable and
+# sys.prefix, and where it finds PyYAML (yaml), which only the test's virtualenv holds.
+STARTED = r"""
+import importlib.util, json, os, signal, sys
+sys.path.insert(0, {lib!r})
+shown = None
+if os.path.isfile("/proc/self/environ"):
+    with open("/proc/self/environ", "rb") as environ:
+        shown = sorted(each.partition(b"=")[0].decode() for each in environ.read().split(b"\0") if each)
+ours = lambda names: sorted(name for name in names if name.startswith("AGENT_WAREHOUSE_"))
+start = {{
+    "pid": os.getpid(), "argv": sys.orig_argv, "isolated": sys.flags.isolated,
+    "ignored": signal.getsignal(signal.SIGINT) == signal.SIG_IGN, "seen": ours(os.environ),
+    "shown": None if shown is None else ours(shown),
+    "venv": [sys.executable, sys.prefix, getattr(importlib.util.find_spec("yaml"), "origin", None)],
+}}
+with open({said!r}, "a") as said:
+    said.write(json.dumps(start) + "\n")
+from claude_vm.cli import main
+sys.exit(main.main([__file__, *sys.argv[1:]]))
+"""
+MADE = "AGENT_WAREHOUSE_ENV_MADE"
+
+
+@pytest.mark.parametrize(
+    ("where", "given", "again"),
+    [
+        # The job's marker runs it again wherever it starts.
+        ("checkout", (children.MARKER,), True),
+        # Both, in a release: one run again, without either.
+        ("release", (children.MARKER, MADE), True),
+        # The launcher's word alone, inherited outside a checkout: run again.
+        ("release", (MADE,), True),
+        # The word alone in a checkout, its own launcher's for its install, which --install-env reads: kept, one start.
+        ("checkout", (MADE,), False),
+        # Nothing handed: one start, in a checkout and in a release.
+        ("checkout", (), False),
+        ("release", (), False),
+    ],
+)
+def test_a_start_handed_a_marker_runs_again_once_without_it_its_pid_words_and_ignored_signals_kept(
+    tmp_path, where, given, again
+) -> None:
+    # Review 460, finding 1: main.py popped the marker from os.environ alone, so the environment the system shows for
+    # the process, which an end by marker reads (proc.carrying), kept the job's ID whatever launcher started it. The
+    # launcher's word that it made the environment is a checkout's own, for its install, and inherited anywhere else.
+    top = tmp_path / "started"
+    if where == "checkout":
+        root = top / "co"
+        (root / ".git").mkdir(parents=True)
+        (root / "justfile").write_text("")
+    else:
+        root = top / paths.NAME / paths.RELEASES / "v9.9.9"
+        root.mkdir(parents=True)
+        (root / "release.json").write_text("{}\n")
+    # The stand-in is never tools/aw, which a test reaches only through aw_kit: main reads the checkout or release
+    # from the program's path alone, its folder's parent (main.checkout, then paths.kind), wherever in root it sits.
+    program = root / "stand-in" / "aw"
+    program.parent.mkdir()
+    said = top / "starts"
+    program.write_text(STARTED.format(lib=str(REPO / "lib"), said=str(said)))
+    assert paths.kind(root) == ("installed" if where == "release" else where)
+    env = {"PATH": os.defpath, "HOME": str(top / "home"), **dict.fromkeys(given, OTHER_JOB)}
+    # The interpreter by another spelling of its path, so that the run again's argv[0], sys.executable, differs from it.
+    interpreter = Path(sys.executable)
+    spelled = str(interpreter.parent / ".." / interpreter.parent.name / interpreter.name)
+    # A start that ignores SIGINT, as one under nohup or with & does, and a word with a space in it.
+    started = subprocess.Popen(
+        ["/bin/sh", "-c", 'trap "" INT; exec "$@"', "sh", spelled, "-I", str(program), "help", "two words"],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    out, err = started.communicate(timeout=60)
+    assert "Traceback" not in err, err
+    starts = [json.loads(line) for line in said.read_text().splitlines()]
+    first, last = starts[0], starts[-1]
+    linux = first["shown"] is not None
+    assert first["seen"] == sorted(given) and (not linux or first["shown"] == sorted(given)), first
+    assert len(starts) == (2 if again else 1), starts
+    assert {each["pid"] for each in starts} == {started.pid}
+    assert last["argv"][1:] == first["argv"][1:] == ["-I", str(program), "help", "two words"]
+    # argv[0] as the platform's start makes it: on Linux the one handed, spelled at the first start and
+    # sys.executable at the run again; macOS's framework stub hands its Python.app's own path to both (H55, PR #394).
+    if again:
+        assert last["argv"][0] == (sys.executable if first["argv"][0] == spelled else first["argv"][0]), starts
+    # Each start the test's virtualenv's, by its interpreter, its prefix and a package only it holds.
+    venv = [sys.executable, sys.prefix, importlib.util.find_spec("yaml").origin]
+    assert all(each["venv"] == venv for each in starts), (venv, starts)
+    assert last["isolated"] == 1 and last["ignored"] and first["ignored"], starts
+    kept = [] if again else sorted(given)
+    assert last["seen"] == kept and (not linux or last["shown"] == kept), last
+    # Nothing written at either start: neither the home nor any file beside the program's own.
+    assert sorted(each.name for each in top.iterdir()) == sorted([root.relative_to(top).parts[0], "starts"])
+
+
+def test_a_marked_start_with_pythonexecutable_set_runs_the_verb_and_never_the_program_it_names(tmp_path) -> None:
+    # Review 484, finding 3: CPython makes sys.executable the program PYTHONEXECUTABLE names, under -I too, so a run
+    # again would exec that program with the start's words. A stand-in for it, in a virtualenv of the test's own
+    # pyvenv.cfg, which the start then takes as its own, says it ran in a file beside it.
+    top = tmp_path / "started"
+    root = top / paths.NAME / paths.RELEASES / "v9.9.9"
+    root.mkdir(parents=True)
+    (root / "release.json").write_text("{}\n")
+    program = root / "stand-in" / "aw"
+    program.parent.mkdir()
+    said = top / "starts"
+    program.write_text(STARTED.format(lib=str(REPO / "lib"), said=str(said)))
+    elsewhere = tmp_path / "elsewhere" / "bin" / "python"
+    elsewhere.parent.mkdir(parents=True)
+    shutil.copy(Path(sys.prefix, "pyvenv.cfg"), tmp_path / "elsewhere")
+    elsewhere.write_text('#!/bin/sh\nprintf "%s\\n" "$*" > "$0.ran"\nexit 9\n')
+    elsewhere.chmod(0o755)
+    marked = dict.fromkeys((children.MARKER, MADE), OTHER_JOB)
+    env = {"PATH": os.defpath, "HOME": str(top / "home"), "PYTHONEXECUTABLE": str(elsewhere), **marked}
+    started = subprocess.run(
+        [sys.executable, "-I", str(program), "help"], env=env, capture_output=True, text=True, timeout=60
+    )
+    assert not Path(f"{elsewhere}.ran").exists(), Path(f"{elsewhere}.ran").read_text()
+    assert started.returncode == 0 and "Traceback" not in started.stderr, started.stderr
+    assert "aw help" in started.stdout, started.stdout
+    starts = [json.loads(line) for line in said.read_text().splitlines()]
+    # One start, whose sys.executable is the program named: the case is met, and nothing ran again.
+    assert len(starts) == 1 and starts[0]["venv"][0] == str(elsewhere), starts
+    assert starts[0]["seen"] == sorted(marked), starts
 
 
 # ---------------------------------------------------------------- a child the terminal stopped ----

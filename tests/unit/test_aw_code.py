@@ -279,6 +279,9 @@ def test_code_s_plan_says_the_github_sign_in_and_the_remote_control_unit_the_set
     option passed through, whose default is layer 2's (remote_control.unit)."""
     plan, notes = _plan()
     assert SIGNED_IN in plan and "/etc/systemd/system/claude-remote-control.path" in plan
+    assert "deploy delta --tags github_projects" in plan
+    plan = _plan(github_username="")[0]
+    assert SIGNED_IN in plan and "--tags github_projects" not in plan and "private repositories" not in plan
     assert (notes["github_auth"], notes["code_remote_control_unit"]) == (True, "claude-remote-control")
     plan, notes = _plan(github_auth=False)
     assert SIGNED_IN not in plan and notes["github_auth"] is False

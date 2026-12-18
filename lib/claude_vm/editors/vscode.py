@@ -148,11 +148,13 @@ def _claude_lines(inputs: OpenInputs) -> list[str]:
 def _github_said(inputs: OpenInputs) -> str:
     if inputs.github_held:
         return inputs.github_held
+    if not inputs.github_signed_in:
+        return ""
+    if not inputs.github_user:
+        return "Signed in to GitHub."
     return (
         "Signed in to GitHub. To clone your private repositories here too, run on your machine:"
         f" {common.program(inputs)} deploy {inputs.vm.name} --tags github_projects{inputs.host_flag}"
-        if inputs.github_signed_in
-        else ""
     )
 
 

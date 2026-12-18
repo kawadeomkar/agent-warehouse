@@ -369,11 +369,31 @@ def test_the_work_after_runs_on_every_machine_signed_in_at_once(job, monkeypatch
     monkeypatch.setattr(step, "run_steps", run_steps)
     run = _run(job)
     targets = [
-        login.Target(name, f"id-{name}", SimpleNamespace(job=job, machine=f"id-{name}"), run, "", SimpleNamespace())
+        login.Target(
+            name, f"id-{name}", SimpleNamespace(job=job, machine=f"id-{name}", settings={}), run, "", SimpleNamespace()
+        )
         for name in ("a", "b")
     ]
     assert asyncio.run(signin_github.GitHub().after(targets)) == {}
     assert sorted(begun) == ["id-a", "id-b"]
+
+
+def test_the_work_after_leaves_the_clones_out_where_github_username_names_no_account(job, monkeypatch) -> None:
+    """Review 478, 4: configure said the checkouts' line once; a sign-in after it runs gh's step alone there."""
+    ran: dict[str, list[str]] = {}
+
+    async def run_steps(ctx, steps) -> step.Ran:
+        ran[ctx.machine] = [each.name for each in steps]
+        return step.Ran("succeeded")
+
+    monkeypatch.setattr(step, "run_steps", run_steps)
+    run = _run(job)
+    targets = []
+    for name, user in (("named", "octocat"), ("unnamed", "")):
+        ctx = SimpleNamespace(job=job, machine=name, settings={"github_username": user})
+        targets.append(login.Target(name, name, ctx, run, "", SimpleNamespace()))
+    assert asyncio.run(signin_github.GitHub().after(targets)) == {}
+    assert ran == {"named": ["github-auth", "clones"], "unnamed": ["github-auth"]}, ran
 
 
 @pytest.fixture

@@ -12,7 +12,9 @@ nothing and writes nothing but the run's line on the VM and its clearing (card G
 or its join's, leaves the VM finished and aliased, said with the line that retries it once the alias is written, and
 still said and kept where the alias then fails; a node logged out by hand whose record says it joined is never sent the
 key again, since "joined before" is the record's; the vault's fleet secrets struck from a run of layer 2's parts alone;
-with vpn none, neither Tailscale's package nor its join runs, and nothing is recorded joined.
+with vpn none, neither Tailscale's package nor its join runs, and nothing is recorded joined; with github_username empty
+and github_projects' own steps, gh's sign-in runs, the checkouts end skipped with their one line, and the VM is finished
+(card F53).
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ from test_aw_configure import TOUCHED, Swapped, _provisioned, _tasks
 from test_aw_create import Made, _making, _ok, _open
 from test_aw_tailscale import KEYS, NODE, ON_STDIN
 
-from claude_vm.engine import aliases, configure, fleet
+from claude_vm.engine import aliases, configure, deploy, fleet
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed
 from claude_vm.guest import desired, system
@@ -44,6 +46,7 @@ from claude_vm.runs import rundir
 from claude_vm.schema.rules import CONFIGURE_ROLES
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
+from claude_vm.status.lines import checkouts_unnamed
 
 ORDER = [
     "system",
@@ -57,6 +60,8 @@ ORDER = [
     "home",
     "alias",
 ]
+# Layer 2's own steps, before a fixture stands them in.
+LAYER_2 = configure.layer_2
 STOOD_IN = {
     "claude_code": ("claude-install", "claude-settings", "remote-control"),
     "github_projects": ("github-auth", "clones"),
@@ -213,10 +218,45 @@ def test_layer_2_s_steps_are_today_s_order_each_of_its_part() -> None:
     for part, names in {**STOOD_IN, "tailscale": ("vpn-join",)}.items():
         made = configure.layer_2(part)
         assert tuple(each.name for each in made) == names and {each.part for each in made} == {part}
+        assert configure.PART_STEPS[part] == names
     declared = [each.key for each in configure.STEPS]
     assert [key for key in declared if key in ORDER] == ORDER
     with pytest.raises(ValueError):
         configure.layer_2("common")
+
+
+def test_a_configure_declares_only_the_steps_its_options_leave_it() -> None:
+    # Card C60: a step its options rule out is never declared, so never drawn to come: start without --start, the key
+    # without --remove-key, a part --tags leaves out; a dry run declares what it reads.
+    def keys(plan: configure.Plan, check: bool = False) -> list[str]:
+        [stage] = configure.declared(plan, check=check).stages
+        assert stage.key == configure.STAGE
+        return [each.key for each in stage.steps]
+
+    every = [each.key for each in configure.STEPS]
+    layer_2 = [key for part in configure.LAYER_2 for key in configure.PART_STEPS[part]]
+    assert keys(configure.Plan.read()) == [key for key in every if key not in ("start", "key")]
+    assert keys(configure.Plan.read(None, True)) == [key for key in every if key != "key"]
+    removing = dataclasses.replace(configure.Plan.read(), remove_key="SHA256:held")
+    assert keys(removing) == [key for key in every if key != "start"]
+    assert keys(configure.Plan.read("common")) == ["reach", "system", "home", "alias"]
+    claude = ["claude-install", "claude-settings", "remote-control"]
+    assert keys(configure.Plan.read("claude_code")) == ["reach", *claude, "home", "alias"]
+    assert keys(configure.Plan.read("tailscale")) == ["reach", "tailscale", "vpn-join", "home", "alias"]
+    assert keys(configure.Plan.read(), check=True) == ["reach", "system", *layer_2]
+    assert keys(dataclasses.replace(removing, start=True), check=True) == ["reach", "system", *layer_2]
+    assert keys(configure.Plan.read("tailscale"), check=True) == ["reach", "system", "vpn-join"]
+    assert keys(configure.Plan.read("claude_code"), check=True) == ["reach", *claude]
+    # deploy's: the stage's own, and the chain's configure stage, as the plan declares it.
+    plan = configure.Plan.read("common")
+    assert deploy.declared(configure.STAGE, True, plan) == configure.declared(plan)
+    assert deploy.declared(configure.STAGE, True, plan, check=True) == configure.declared(plan, check=True)
+    for images in (True, False):
+        chain = deploy.declared(None, images, plan)
+        kept = [each.key for each in deploy.CHAIN.stages if images or each.key != deploy.GOLDEN]
+        assert [each.key for each in chain.stages] == kept
+        assert chain.stage(configure.STAGE) == configure.declared(plan).stages[0]
+    assert deploy.declared("provision", True, plan).stages[0].key == "provision"
 
 
 def test_the_join_field_s_one_writer_adds_and_sets_the_stage_and_keyed_only_where_given(monkeypatch) -> None:
@@ -353,6 +393,25 @@ def test_with_vpn_none_neither_tailscale_s_package_nor_its_join_runs_and_nothing
     assert "tailscale" not in _started(heard) and "vpn-join" in _started(heard)
     assert made.record(vmid).joined == () and parts.joins[-1].seen == {}
     assert any("is left as it is" in line for line in _reports(heard)), _reports(heard)
+
+
+def test_a_whole_configure_with_no_github_user_passes_the_checkouts_over_makes_the_projects_folder_and_finishes(
+    made, job, heard, parts, monkeypatch
+) -> None:
+    [(vmid, machine)] = _provisioned(made, "delta").values()
+    parts.machines[machine.identity] = machine
+    stood_in = configure.layer_2
+    monkeypatch.setattr(
+        configure, "layer_2", lambda part: LAYER_2(part) if part == "github_projects" else stood_in(part)
+    )
+    done, _ = _configured(job, machine, configure.Plan.read(), vpn="none")
+    assert (done.outcome, done.stage) == ("succeeded", "finished"), _reports(heard)
+    ends = {event.text: event.data["outcome"] for event in _steps(heard) if "outcome" in event.data}
+    assert (ends["github-auth"], ends["clones"]) == ("done", "done"), ends
+    assert (machine.home / "projects").is_dir()
+    line = f"delta: {checkouts_unnamed('aw deploy delta --tags github_projects')}"
+    said = [event.text for event in heard if event.kind == "next" and event.data["matter"] == "github_identity"]
+    assert said == [line] and made.record(vmid).stage == "finished"
 
 
 def test_tags_naming_layer_2_s_parts_run_them_alone_and_leave_the_stage(made, job, heard, parts) -> None:

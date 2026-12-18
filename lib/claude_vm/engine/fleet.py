@@ -132,6 +132,7 @@ EVERY_VM = "/vms"
 AUDIT = "VM.Audit"
 # The privilege a VM's address is read with, which the role on the pool gives (pve/privileges.py's agent row).
 AGENT_PRIVILEGE = "VM.GuestAgent.Audit"
+POOL_PRIVILEGE = "Pool.Audit"
 # The most of a VM's word an error of one VM's quotes.
 SAID_MOST = 200
 # What a name to create is held to: the name Proxmox takes for a VM, said without the name given.
@@ -433,11 +434,26 @@ def key_ready(
 
 
 def _pool(host: Host) -> Pool:
-    """The host's pool, with its comment and its members: Refused where Proxmox does not take the token, the pool is
-    not there, or the host does not answer."""
+    """The host's pool, with its comment and its members: Refused where Proxmox does not take the token, refuses it
+    the pool, the pool is not there, or the host does not answer."""
     try:
         return host.client.pool(host.pool)
     except Denied as error:
+        if error.status != 401:
+            raise Refused(
+                said(
+                    "{error}: reading the pool {pool} on {host}, where the fleet's VMs are, needs {privilege} on it,"
+                    " which the role on the pool gives, or the pool is not there, so nothing was read: {init} makes"
+                    " it and grants the role on it",
+                    {
+                        "error": str(error),
+                        "pool": host.pool,
+                        "host": host.name,
+                        "privilege": POOL_PRIVILEGE,
+                        "init": Line("init", {"host": host.name}),
+                    },
+                )
+            ) from None
         raise Refused(
             f"{error}: the token was not taken for the pool {host.pool} on {host.name}, where the fleet's VMs are,"
             " so nothing was read. Check the token's secret, its expiry and its user's"
@@ -937,7 +953,7 @@ def _elsewhere(host: Host, names: Sequence[str]) -> list[str]:
                 )
     for other in unanswered:
         lines.append(
-            f"{other} did not answer, so whether it has a VM of these names is not known: its alias, once written,"
+            f"{other} could not be read, so whether it has a VM of these names is not known: its alias, once written,"
             " records it"
         )
     return lines

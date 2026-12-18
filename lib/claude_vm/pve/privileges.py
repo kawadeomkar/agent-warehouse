@@ -4,7 +4,8 @@ Proxmox checks it on, as Proxmox checks it (docs/architecture/engine/5-pve.md §
 init grants from it (needed: E1 makes the engine's role of it), the permission check names what the token lacks of it
 (E6), and the fake Proxmox (tests/molecule/fake_pve_api.py) enforces it when a test turns that on (for_request), so
 that a test proves what the engine's token can and cannot do from the same table init grants. Experiment 6 corrected
-it on a Proxmox VE 9.2.21 host, 2026-11-22 (E14). Proxmox VE 9's names only: the engine speaks to no older host (O9).
+it on a Proxmox VE 9.2.21 host, 2026-11-22 (E14), and experiment 6a its pool read on 9.2.27, 2026-12-14 (B39). Proxmox
+VE 9's names only: the engine speaks to no older host (O9).
 
 Each row is one privilege of one call: a call that needs several has a row for each, and needs every one. A row's kind
 says where Proxmox checks it:
@@ -30,9 +31,9 @@ they cover, and a row with keys is checked only for a request that sends one of 
 its call covers is one the engine does not send (keys(), which the client holds every write to), and the fake refuses
 it.
 
-A row with no privilege needs none (the version, a pool read by its poolid, the next free VMID, the token's own
-tasks and permissions). Where the call's path names the object a row is checked on, for_request gives the concrete ACL
-path; where it does not, the call names it in its parameters (a clone's pool, its new VM and its storage) or its VM's
+A row with no privilege needs none (the version, the next free VMID, the token's own tasks and permissions). Where
+the call's path names the object a row is checked on, for_request gives the concrete ACL path; where it does not, the
+call names it in its parameters (a pool read's poolid; a clone's pool, its new VM and its storage) or its VM's
 configuration does (a clone's bridges, its source's network cards'; the storage of the disk a resize grows), or the
 call lists such objects, each listed only where the row's privilege is held on it (GET /cluster/resources, a node's
 storages and bridges, a storage's disks, each by its VM): Proxmox's own code says
@@ -120,7 +121,7 @@ CALLS = (
     Call("resources", "GET", "/cluster/resources", "Pool.Audit", "pool"),
     Call("resources", "GET", "/cluster/resources", "Sys.Audit", "node"),
     # §16.5
-    Call("pool", "GET", "/pools", None, None),
+    Call("pool", "GET", "/pools", "Pool.Audit", "pool"),
     Call("config", "GET", CONFIG, "VM.Audit", "vm"),
     Call("current", "GET", "/nodes/{node}/qemu/{vmid}/status/current", "VM.Audit", "vm"),
     Call("next_id", "GET", "/cluster/nextid", None, None),

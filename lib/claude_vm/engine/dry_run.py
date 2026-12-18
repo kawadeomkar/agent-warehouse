@@ -159,6 +159,8 @@ class Checking(configure.Configuring):
         if configure.TAILSCALE in self.plan.parts and self.values.get("vpn") == configure.TAILSCALE:
             parts = (*parts, configure.TAILSCALE)
         if not parts:
+            if configure.TAILSCALE in self.plan.parts:
+                self.step("system", "skipped")
             return []
         self.step("system")
         checked = await self._play(layer1.check, reached, parts, "system")

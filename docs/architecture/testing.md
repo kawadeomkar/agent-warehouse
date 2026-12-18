@@ -145,7 +145,12 @@ and a socket's `connect` refused for anything over IP that is not loopback, with
 the test ends, a stand-in that was reached or a connection that was refused fails it, even where the code swallowed
 the refusal. Then it ends, by its pid, every process still in a session the stand-in `ssh` started a machine's
 command in ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), which a real
-`sshd` would have left running, so that no test leaves one on the computer. The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
+`sshd` would have left running, so that no test leaves one on the computer. A stand-in machine's login shell, the sign-ins' `bash -lc`, reads
+the machine's own profile alone, never this computer's /etc/profile, whose `path_helper` on macOS puts Homebrew's folder, and the
+developer's own `claude` and `gh`, ahead of the machine's; where it still finds `claude`, `gh` or `tailscale` outside the
+test's own directory, it runs nothing and the test fails (`tests/unit/test_aw_machine.py`). The stand-in `ssh` refuses every other road to a
+login shell - a shell named by its path, or `sh`, `dash`, `ksh` or `zsh`, with `-l` or `--login` - and any interactive
+shell, which would read this computer's profile or rc, so a machine's one login shell is the `bash` its `PATH` finds. The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
 and neither is a local socket reached by its path. The network refusal is the test process's alone: for a child it
 starts, only the fakes hold it. The fixture `home` makes that home, for a test that writes there. The guard's changes
 are a `MonkeyPatch` of its own, undone at its own teardown, so a test's `monkeypatch.undo()` leaves them in place, and
@@ -778,10 +783,11 @@ no host key, no login and no identity is left.
   source's reading: experiment 6's host had one node). What Proxmox checks in a method's code instead (a configuration
   write's keys, a clone's and a resize's storage and bridges, another's task) is a 403 here where Proxmox's schema
   would answer a 400 first; the client refuses a malformed name before sending it. A request for an object that does
-  not exist is answered as Proxmox answers it, the privilege checked first there too; a pool read by its `poolid` needs
-  none, so one that does not exist is `500 pool '<pool>' does not exist` to any token (experiment 6, `auth/pool-writes`),
-  and the pools listed with no `poolid`, which the engine never asks, are those the token holds `Pool.Audit` on
-  (`POOLS_LISTED`, Proxmox's own check, as `DECLARED_AUDIT` is); a request to a node the cluster does not have is the
+  not exist is answered as Proxmox answers it, the privilege checked first there too; a pool read by its `poolid` asks
+  `Pool.Audit` on the pool (experiment 6a), so one that does not exist is the 403 on its path to a token without it
+  there, as the deprecated `GET /pools/<pool>`'s declared check answers it, and `500 pool '<pool>' does not exist` only
+  past that; the pools listed with no `poolid`, which the engine never asks, are those the token holds the same row on,
+  read as a listing (`LISTINGS`); a request to a node the cluster does not have is the
   403 on that node's path, to a token without `Sys.Audit` there. The path is read as Proxmox's router reads one, decoded whole, then split, an empty part dropped,
   and a form, a body's or a query's, as `decode_urlencoded` reads one: its fields split on `&` or `;`, each value cut
   at its next `=`; `delete=0` deletes nothing, as `update_vm_api` reads it. A linked clone that names a storage is
@@ -800,7 +806,7 @@ no host key, no login and no identity is left.
   `Administrator` are there and never made again, and a role ID starting `PVE` in any case is a 400. An ACL path Proxmox
   does not know, a token ID its pattern refuses, a pool ID with a space or a `:`, and `GET /pools` with `type` and no
   `poolid` are the schema's 400, each under its parameter; a nested pool under no parent is `create_pool`'s 500; the
-  deprecated `POST /pools/<pool>` is 501; `GET /pools?poolid=` is answered to any token with every member; an empty
+  deprecated `POST /pools/<pool>` is 501; `GET /pools?poolid=` is answered to a token holding `Pool.Audit` on the pool, with every member; an empty
   `comment` removes the key. A deleted VM's ACL entries go with it. Every refusal's body says its words again as its
   `message`, a 400's `Parameter verification failed.`. A deletion of a running VM is refused at the call; a start of a
   running VM fails in its task, and a start, a stop, a shutdown and a resize of a locked VM fail in theirs; a resize

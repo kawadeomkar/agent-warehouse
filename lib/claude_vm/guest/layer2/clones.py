@@ -50,6 +50,14 @@ of, that private repositories are not listed while no token lists, and each chec
 sentence under NEXT STEPS' `github_identity`. A repository that could not be cloned, or a checkout git failed to
 pull, fails the step, naming each with git's last line; the rest are cloned.
 
+**With no account named** (github_username empty, as init leaves it at an Enter) nothing of the account is read or
+done: no listing, no clone, no identity derived. The projects folder is still made where it is not there, as above,
+and a value of git_user_name or git_user_email still written where the run manages gh, the identity read first. The
+step says one line under NEXT STEPS' `github_identity`, status/lines.py's checkouts_unnamed, which aw status says too,
+and ends done where it made the folder or wrote a key, else skipped. A github_projects list, or the machine's own list,
+has no account to compare its names with, and is refused by name, never cloned unchecked; the deploy refuses a list
+it is given at its start, before anything is made, and this refusal stays for a VM's own list and aw login's run.
+
 The token is on the run's redaction list before anything is read (github.wanted), and no message, event, argument or
 difference carries it. Standard library; asyncio is imported inside the coroutine that reads GitHub's keys.
 """
@@ -67,8 +75,9 @@ from claude_vm import sessions, text
 from claude_vm.fleet import registry
 from claude_vm.guest import bundle, remote
 from claude_vm.guest.layer2 import github
-from claude_vm.guest.layer2.step import Context, Difference, Failed
+from claude_vm.guest.layer2.step import Context, Difference, Failed, Passed
 from claude_vm.ssh import runner
+from claude_vm.status.lines import checkouts_unnamed, listed_unnamed
 from claude_vm.vendors import proxy, transport, trust
 
 # The settings this step reads, by name: the rows; the rows 2.x's role options became, each with its row's default
@@ -388,11 +397,6 @@ def wanted(ctx: Context) -> Wanted:
     step's own."""
     gh = github.wanted(ctx)
     username = _line(ctx, "github_username")
-    if not username:
-        raise Failed(
-            "github_username names no GitHub account, so no repository can be listed: set it to the account whose"
-            " repositories the machines clone"
-        )
     protocol = _setting(ctx, "github_projects_clone_protocol")
     if protocol not in PROTOCOLS:
         raise Failed(f"github_projects_clone_protocol is one of {', '.join(PROTOCOLS)}")
@@ -409,10 +413,15 @@ def wanted(ctx: Context) -> Wanted:
         isinstance(own, str) or not isinstance(own, Sequence) or not all(isinstance(one, str) for one in own)
     ):
         raise Failed("the machine's own list of repositories is a list of names")
+    include = _names(ctx, "github_projects")
+    if not username and include:
+        raise Failed(listed_unnamed("github_projects"))
+    if not username and own:
+        raise Failed(listed_unnamed(f"{gh.name}'s own list of repositories, from its --repos,"))
     return Wanted(
         gh,
         username,
-        _names(ctx, "github_projects"),
+        include,
         _names(ctx, "github_projects_exclude"),
         _switch(ctx, "github_projects_include_forks"),
         _switch(ctx, "github_projects_include_archived"),
@@ -658,6 +667,20 @@ class State:
         return needed and self.listing.user.get("type") == ORGANIZATION
 
 
+@dataclasses.dataclass(frozen=True)
+class Unnamed:
+    """The probe's state where github_username names no GitHub account: the settings; the projects folder, whether it
+    is under the home and whether it is there; the keys of the identity set here that are to be written; and the line
+    the step says."""
+
+    want: Wanted
+    folder: str
+    under_home: bool
+    there: bool
+    writes: Mapping[str, str]
+    line: str
+
+
 class Clones:
     """The step: see the module's docstring. python: the machine's interpreter the listing and the helper run on;
     meta: where GitHub's published SSH host keys are read, by default the API's own /meta."""
@@ -673,15 +696,14 @@ class Clones:
         self.python = python
         self.meta = meta
 
-    async def probe(self, ctx: Context) -> State:
+    async def probe(self, ctx: Context) -> State | Unnamed:
         """The settings held, gh's state, the identity, the listing, its selection and the checkouts as they are:
-        nothing changed."""
+        nothing changed; with no account named, only the projects folder and an identity set here."""
         want = wanted(ctx)
+        if not want.username:
+            return await self._unnamed(ctx, want)
         found = await github.read(ctx)
-        home = want.home or await self._home(ctx)
-        folder = sessions.projects_dir(want.folder, home)
-        if not folder.startswith("/") or folder.splitlines() != [folder]:
-            raise Failed(f"the projects folder is an absolute path on the machine, one line: not {folder!r}")
+        folder, under = await self._where(ctx, want)
         identity = await self._identity(ctx) if want.gh.auth else {}
         needed = identity_needed(want.gh.auth, frozenset(identity), want.name, want.email)
         listed = await listing(ctx, want, self.python, needed)
@@ -695,26 +717,22 @@ class Clones:
             reason=private_reason(found),
         )
         writes = (
-            {
-                key: value
-                for key, value in identity_wanted(frozenset(identity), want.name, want.email, listed.user).items()
-                if identity.get(key) != value
-            }
+            _writes(identity, identity_wanted(frozenset(identity), want.name, want.email, listed.user))
             if want.gh.auth
             else {}
         )
         keys = await self._keys(ctx, want) if want.protocol != HTTPS else ()
         plan = await self._verb(ctx, want, folder, selection, keys, check=True)
-        under = folder == home.rstrip("/") or folder.startswith(home.rstrip("/") + "/")
         return State(want, found, folder, under, identity, writes, listed, selection, keys, plan)
 
-    async def apply(self, ctx: Context, state: State) -> bool:
-        want, changed = state.want, False
-        for key, value in state.writes.items():
-            result = await ctx.run(["git", "config", "--global", key, value], limits=QUICK)
-            if not (isinstance(result, runner.Done) and result.status == 0):
-                raise Failed(f"git's {key} could not be set on {want.gh.name}: {_said(want, _failure(result))}")
-            changed = True
+    async def apply(self, ctx: Context, state: State | Unnamed) -> bool:
+        changed = await self._write(ctx, state.want, state.writes)
+        if isinstance(state, Unnamed):
+            if not state.there:
+                await self._folder(ctx, state)
+                changed = True
+            return self._passed(ctx, state, changed)
+        want = state.want
         if not state.plan["folder"]:
             await self._folder(ctx, state)
             changed = True
@@ -739,8 +757,14 @@ class Clones:
             )
         return changed
 
-    def difference(self, state: State) -> Difference | None:
+    def difference(self, state: State | Unnamed) -> Difference | None:
         """What the run would do to the checkouts and the identity: never a token."""
+        if isinstance(state, Unnamed):
+            made = [f"git's {' and '.join(state.writes)} set"] if state.writes else []
+            made += [] if state.there else [f"{state.folder} made"]
+            if not made:
+                return None
+            return Difference("the projects folder and the git identity", "no repository to clone", "; ".join(made))
         plan = state.plan
         said: list[str] = []
         if state.writes:
@@ -766,6 +790,27 @@ class Clones:
         )
 
     # ------------------------------------------------------------ the reads and the writes ----
+
+    async def _unnamed(self, ctx: Context, want: Wanted) -> Unnamed:
+        """With no account named: the projects folder, whether it is there, and the keys of an identity set here."""
+        folder, under = await self._where(ctx, want)
+        there = await ctx.run(["test", "-d", folder], limits=QUICK)
+        if not (isinstance(there, runner.Done) and there.status in (0, 1)):
+            raise Failed(f"{folder} could not be read on the machine: {_failure(there)}")
+        writes: dict[str, str] = {}
+        if want.gh.auth and (want.name or want.email):
+            identity = await self._identity(ctx)
+            writes = _writes(identity, identity_wanted(frozenset(identity), want.name, want.email, {}))
+        line = f"{want.gh.name}: {checkouts_unnamed(want.gh.configure_command)}"
+        return Unnamed(want, folder, under, there.status == 0, writes, line)
+
+    async def _where(self, ctx: Context, want: Wanted) -> tuple[str, bool]:
+        """The projects folder, and whether it is under the account's home."""
+        home = want.home or await self._home(ctx)
+        folder = sessions.projects_dir(want.folder, home)
+        if not folder.startswith("/") or folder.splitlines() != [folder]:
+            raise Failed(f"the projects folder is an absolute path on the machine, one line: not {folder!r}")
+        return folder, folder == home.rstrip("/") or folder.startswith(home.rstrip("/") + "/")
 
     @staticmethod
     async def _home(ctx: Context) -> str:
@@ -871,7 +916,16 @@ class Clones:
             )
         return document
 
-    async def _folder(self, ctx: Context, state: State) -> None:
+    @staticmethod
+    async def _write(ctx: Context, want: Wanted, writes: Mapping[str, str]) -> bool:
+        """The identity's keys written to the account's ~/.gitconfig: whether any was."""
+        for key, value in writes.items():
+            result = await ctx.run(["git", "config", "--global", key, value], limits=QUICK)
+            if not (isinstance(result, runner.Done) and result.status == 0):
+                raise Failed(f"git's {key} could not be set on {want.gh.name}: {_said(want, _failure(result))}")
+        return bool(writes)
+
+    async def _folder(self, ctx: Context, state: State | Unnamed) -> None:
         """The projects folder made, 0755: as the account under its home, else as root and given to the account."""
         if state.under_home:
             result = await ctx.run(["sh", "-c", MAKE_FOLDER, "sh", state.folder], limits=QUICK)
@@ -887,6 +941,21 @@ class Clones:
         from claude_vm.engine import report
 
         report.say(ctx.job, ctx.machine, "github_identity", *reported(state, done))
+
+    @staticmethod
+    def _passed(ctx: Context, state: Unnamed, changed: bool) -> bool:
+        """The line said; the step done where the folder was made or an identity written, else passed."""
+        from claude_vm.engine import report
+
+        report.say(ctx.job, ctx.machine, "github_identity", state.line, state.line)
+        if not changed:
+            raise Passed(state.line)
+        return True
+
+
+def _writes(identity: Mapping[str, str], wanted: Mapping[str, str]) -> dict[str, str]:
+    """The keys of wanted the account's identity does not hold already."""
+    return {key: value for key, value in wanted.items() if identity.get(key) != value}
 
 
 def _answered(document: object) -> TypeIs[_Done]:
