@@ -758,9 +758,9 @@ NAMED_CASE = re.compile(r"test_\w+|Test[A-Z]\w*")
 # What holds a rule: a test file, or a Molecule scenario (a role's, or one of molecule/).
 HOLDER = re.compile(rf"{NAMED_TEST.pattern}|(?:roles/\w+/)?molecule/\w+(?:/\w+)?")
 # The memory page: a file past 200 lines "consume[s] more context and may reduce adherence"; the root, which holds
-# every security line, about 430.
+# every security line, about 470.
 RULES_LINES = 200
-ROOT_LINES = 437
+ROOT_LINES = 467
 
 
 # The owner's rule (2026-12-09): every security line is a group of CLAUDE.md, never of a rules file.
@@ -802,6 +802,12 @@ SECURITY_GROUPS = (
     "`gitleaks --staged` scans the index",
     "Every become, layer 1's, layer 2's and status's probe's, is root",
     "ansible-core 2.22 masks every secret it registered",
+    "On a controller, the service keeps no secret",
+    "A job gets only what its kind allows, on a grant it redeems itself.",
+    "An approval is verified by one check",
+    "A machine is changed by one job at a time",
+    "No job waits on a person.",
+    "The status read job changes nothing",
 )
 
 

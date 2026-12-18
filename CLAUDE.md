@@ -380,6 +380,36 @@ globs that name the files it rests on as well as they can, and its test holds it
   as a job by the `aw-job` account and its unit alone, and no administrator's credential reaches the control VM.** Read
   [§16.11](docs/architecture/engine/11-control.md) first (`test_control_names.py`, `test_control_admission.py`,
   `test_control_keys.py`, `test_control_install.py`, `test_control_bootstrap.py::test_no_credential_reaches_the_vm`).
+- **On a controller, the service keeps no secret, is handed no value by the key holder and runs no job's step.** A
+  secret posted to it goes to the key holder and into no row of its store; its one key of its own is the push
+  signing key, its unit's credential. Read [§16.11](docs/architecture/engine/11-control.md) first
+  (`test_control_keys.py::test_no_verb_of_the_service_or_the_bridge_returns_a_value`,
+  `test_control_keys.py::test_the_service_and_the_bridge_can_neither_get_nor_redeem`, `test_control_audit.py`,
+  `test_control_push.py::test_the_signing_key_is_the_unit_s_credential_read_where_systemd_hands_it`).
+- **A job gets only what its kind allows, on a grant it redeems itself.** The service opens the grant from the job's
+  admitted row for the unit it started; the key holder hands it once, to the peer in that unit's control group, and
+  releases only the names its kind's table gives that target (the sudo password narrowed to one machine: card L46a).
+  Read [§16.11](docs/architecture/engine/11-control.md) first (`test_control_wiring.py`,
+  `test_control_keys.py::test_a_grant_is_redeemed_once_from_the_unit_it_names_alone_and_the_log_names_it_by_a_digest`,
+  `test_control_keys.py::test_a_name_outside_the_grant_s_kind_and_target_is_refused_and_logged`).
+- **An approval is verified by one check, on the assertion as it arrived and the approval's stored row.** The page
+  relays the assertion unread with the names a person typed and computes nothing the check reads, the job is admitted
+  in the transaction that spends the approval, and an agent's device never gives one. Read [§16.11](docs/architecture/engine/11-control.md) first
+  (`test_control_approvals.py`, `test_control_delete_screens.py`).
+- **A machine is changed by one job at a time: each machine a job names is an exclusive lock row, checked in the
+  transaction that writes the job.** A sign-in and a deploy of one VM under one name is card L46a's; one job for each
+  machine of a run over several, under a parent, no card builds yet. Read
+  [§16.11](docs/architecture/engine/11-control.md) first (`test_control_jobs.py`, `test_control_signins.py`).
+- **No job waits on a person.** An approval is given before its job is admitted, and a sign-in's code waits in the
+  service's attempt, on the service's own clock, until a job of its own completes it (`login` as jobs: card L21e). Read
+  [§16.11](docs/architecture/engine/11-control.md) first
+  (`test_control_signins.py::test_an_attempt_nobody_completes_is_expired_by_the_service_s_own_clock_and_nothing_of_it_lives_on`,
+  `test_control_approvals.py::test_a_verified_assertion_whose_job_is_not_admitted_is_spent_its_count_kept_and_the_approval_pending`).
+- **The status read job changes nothing and holds its two credentials only for its run.** Its grant is the probe key
+  and each host's audit token, whatever its arguments; it reads Proxmox by GET alone, and its agent ends with it. Read
+  [§16.11](docs/architecture/engine/11-control.md) first
+  (`test_control_status_read.py::test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_leaves_no_agent`,
+  `test_control_bootstrap.py::test_a_held_audit_token_is_deleted_and_made_again_with_separation_and_its_one_grant`).
 
 ## Architecture, and why it looks like this
 
