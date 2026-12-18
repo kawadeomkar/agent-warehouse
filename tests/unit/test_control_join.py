@@ -7,8 +7,10 @@ An enrolled device asks device.add of a phone, or of a computer it names, and a 
 then, live ten minutes. The page's guard admits a node that no device holds to that link's own path alone, and only
 while the link is live and unused; the link's one use writes the device with its node (a computer's with the key aw
 made there), spends it, and mints a passkey's link the new device's browser opens. Every other path stays refused to a
-node no device holds, and the approval, the link's making, its use and its expiry are audited, never its token. Driven
-in this process through httpx's transport and the software passkey of test_control_approvals.py, as L35a's tests are.
+node no device holds, and the approval, the link's making, its use and its expiry are audited, never its token. A device
+whose passkey was never made (L35e) is held to its enrolment and a live link's paths, and a fresh link opened from its
+node ends it, audited, and joins the new one. Driven in this process through httpx's transport and the software passkey
+of test_control_approvals.py, as L35a's tests are.
 """
 
 from __future__ import annotations
@@ -49,7 +51,7 @@ from claude_vm.control.service import (
     store,
 )
 from claude_vm.control.service.page import app as page_app
-from claude_vm.control.service.page import guard
+from claude_vm.control.service.page import ceremony, guard
 from claude_vm.schema.words import EXITS
 
 NOW = 1_800_000_000
@@ -253,6 +255,88 @@ async def test_a_phone_adds_a_named_computer_that_joins_by_aw_with_its_own_key_f
     assert keyfiles.bridge_line("laptop2", str(public)) in page.sent[-1][BRIDGE]
     assert "the device laptop2" in out.getvalue() and link.startswith(f"https://{RP}/enrol#")
     assert "result" in enrolled and enrolled["code"] == minted["code"] and held == [(1,)]
+
+
+@pytest.mark.anyio
+async def test_a_device_whose_passkey_prompt_was_refused_joins_by_a_fresh_link_that_ends_it_audited(
+    tmp_path: Path,
+) -> None:
+    """X74a's iPhone: the passkey prompt refused at /enrol and the token dropped, the device is held to its enrolment
+    and told why; a fresh link from a signed-in device, opened from its node, ends it in the same transaction, audited,
+    and joins and enrols the new one."""
+    async with _joining(tmp_path) as (page, _, _):
+        phone = Soft()
+        await page.enrol(phone)
+        first = (await _approved(page, phone, {"kind": "phone"}, "r1"))["result"]
+        handle, token = _parts(str(first["link"]))
+        used = (await page.post(f"/join/{handle}/open", {"link": token}, PHONE2)).json()["result"]
+        stale = str(used["link"]).rpartition("#")[2]
+        begun = (await page.post("/enrol/begin", {"link": stale}, PHONE2)).json()
+        held = [await page.get(path, PHONE2) for path in ("/", "/control", f"/join/{handle}/")]
+        second = (await _approved(page, phone, {"kind": "phone"}, "r2"))["result"]
+        handle2, token2 = _parts(str(second["link"]))
+        shown = (await page.get(f"/join/{handle2}/", PHONE2)).status_code
+        joined = (await page.post(f"/join/{handle2}/open", {"link": token2}, PHONE2)).json()["result"]
+        gone = await page.rows("SELECT count(*) FROM devices WHERE name = ?", first["device"])
+        old = (await page.post("/enrol/begin", {"link": stale}, PHONE2)).json()
+        enrolled = await _enrolled(page, Soft(OTHER_SCALAR, COPY), str(joined["link"]), PHONE2)
+        drawn = (await page.get("/control", PHONE2)).status_code
+        devices = await page.rows("SELECT name FROM devices WHERE node = 'nPHONE2'")
+        trail = await page.rows("SELECT operation, subject FROM audit WHERE operation LIKE 'join%' ORDER BY seq")
+        replaced = await page.rows("SELECT detail FROM audit WHERE operation = ?", controller.JOIN_REPLACED)
+        unsaid = await _secret_free(page, token, token2, stale)
+    a, b = f"device:{first['device']}", f"device:{second['device']}"
+    assert "result" in begun and [each.status_code for each in held] == [403] * 3
+    assert {each.text for each in held} == {ceremony.PENDING.decode()}
+    assert shown == 200 and joined["device"] == second["device"] != first["device"]
+    assert gone == [(0,)] and _code(old) == passkeys.UNKNOWN
+    assert "result" in enrolled and drawn == 200 and devices == [(second["device"],)]
+    assert trail == [
+        (controller.JOIN_LINK, a),
+        (controller.JOIN, a),
+        (controller.JOIN_LINK, b),
+        (controller.JOIN_REPLACED, a),
+        (controller.JOIN, b),
+    ]
+    assert replaced == [(f"by {b} from node:nPHONE2",)] and unsaid
+
+
+@pytest.mark.anyio
+async def test_a_fresh_link_ends_only_its_own_node_s_pending_device_and_only_with_its_right_token(
+    tmp_path: Path,
+) -> None:
+    """Two devices pending, each on its node: a wrong token, an enrolled device's node and the transaction asked to
+    end a device with a passkey or another node's are each refused with nothing ended; the right token from one
+    node ends that node's device alone, and the other's link still opens."""
+    async with _joining(tmp_path) as (page, _, acting):
+        phone = Soft()
+        await page.enrol(phone)
+        pending: dict[str, tuple[str, str]] = {}
+        for at, request in ((PHONE2, "o1"), (DESK2, "o2")):
+            minted = (await _approved(page, phone, {"kind": "phone"}, request))["result"]
+            handle, token = _parts(str(minted["link"]))
+            used = (await page.post(f"/join/{handle}/open", {"link": token}, at)).json()["result"]
+            pending[at] = (str(minted["device"]), str(used["link"]).rpartition("#")[2])
+        fresh = (await _approved(page, phone, {"kind": "phone"}, "o3"))["result"]
+        handle, token = _parts(str(fresh["link"]))
+        wrong = (await page.post(f"/join/{handle}/open", {"link": "C" * 22}, DESK2)).json()
+        enrolled = (await page.post(f"/join/{handle}/open", {"link": token}, PHONE)).json()
+        refused: list[str] = []
+        for node, device in (("nPHONE1", "phone1"), ("nDESK2", pending[PHONE2][0])):
+            with pytest.raises(api.Refused) as raised:
+                await acting.joined(handle, token, node, None, device)
+            refused.append(raised.value.code)
+        kept = await page.rows("SELECT name FROM devices WHERE node IN ('nPHONE2', 'nDESK2') ORDER BY node")
+        used = (await page.post(f"/join/{handle}/open", {"link": token}, DESK2)).json()["result"]
+        after = await page.rows("SELECT name, node FROM devices WHERE node IN ('nPHONE2', 'nDESK2') ORDER BY node")
+        other = (await page.post("/enrol/begin", {"link": pending[PHONE2][1]}, PHONE2)).json()
+        replaced = await page.rows("SELECT subject, detail FROM audit WHERE operation = ?", controller.JOIN_REPLACED)
+    assert _code(wrong) == controller.JOIN_UNKNOWN and _code(enrolled) == controller.JOIN_DEVICE
+    assert refused == [controller.JOIN_DEVICE] * 2
+    assert kept == [(pending[DESK2][0],), (pending[PHONE2][0],)]
+    assert used["device"] == fresh["device"]
+    assert after == [(fresh["device"], "nDESK2"), (pending[PHONE2][0], "nPHONE2")] and "result" in other
+    assert replaced == [(f"device:{pending[DESK2][0]}", f"by device:{fresh['device']} from node:nDESK2")]
 
 
 @pytest.mark.anyio

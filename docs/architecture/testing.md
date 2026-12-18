@@ -752,7 +752,8 @@ it.
 
 The `controller` scenario converges the add-on's role, `roles/controller/`, on a container that boots systemd. Its
 prepare lays a release there with `molecule/controller/driver.py`: this checkout's interpreter as the release's
-environment with the packages the add-on's programs import, its `lib/` and its signers file, and the agents' bridge as
+environment with the packages the add-on's programs import, at their start or in a function (a guard in
+`tests/unit/test_control_updater.py` fails on one it lacks), its `lib/` and its signers file, and the agents' bridge as
 an empty bridge. The converge runs the role as the computer runs it, and the idempotence step runs it again unchanged.
 The side effect is a run that stops part way (review 523's M1): with `sshd` holding a drop-in of a release before and a
 drop-in sorting first that sets a look-up program, a run naming the owner's interface writes its files and stops at its

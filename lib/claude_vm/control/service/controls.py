@@ -53,6 +53,7 @@ SHOWN: Final = (
     controller.JOIN_LINK,
     controller.JOIN,
     controller.JOIN_EXPIRED,
+    controller.JOIN_REPLACED,
     controller.REBOOT,
     controller.UPDATE,
     MACHINES,
