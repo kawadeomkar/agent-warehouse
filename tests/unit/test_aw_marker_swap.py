@@ -139,37 +139,60 @@ def test_an_honest_replace_between_the_look_and_the_open_is_looked_at_again(tmp_
     assert verb.look(str(root), OWNER) == (verb.DONE, {"now": "unreadable:changed"})
 
 
-def test_the_walk_refuses_a_link_a_file_and_a_folder_others_may_write_on_the_way(tmp_path) -> None:
-    def made(case: str) -> Path:
+def test_the_walk_refuses_a_link_a_file_and_a_folder_another_may_write_or_own_on_the_way(tmp_path) -> None:
+    """Review 616's H1: a link at var, at lib and at the folder; a folder at 0757 (other's bit alone) at /, lib and the
+    folder, and one at 0775 or 0777; folders that are not the expected owner's; each refused, nothing written."""
+
+    def made(case: str) -> tuple[Path, Path]:
         root, name = _slash(tmp_path / case, folder=False)
-        lib = name.parent.parent
-        if case == "link":
-            name.parent.symlink_to(tmp_path)
+        lib, elsewhere = name.parent.parent, tmp_path / case / "elsewhere"
+        (elsewhere / "lib").mkdir(parents=True)
+        for folder in (elsewhere, elsewhere / "lib"):
+            folder.chmod(0o755)
+        if case == "link-var":
+            lib.rmdir()
+            lib.parent.rmdir()
+            lib.parent.symlink_to(elsewhere)
+        elif case == "link-lib":
+            lib.rmdir()
+            lib.symlink_to(elsewhere / "lib")
+        elif case == "link":
+            name.parent.symlink_to(elsewhere / "lib")
         elif case == "file":
             name.parent.write_bytes(b"x\n")
-        elif case == "writable":
+        elif case in ("group-folder", "other-folder"):
             name.parent.mkdir(mode=0o755)
-            name.parent.chmod(0o775)
-        elif case == "writable-lib":
-            lib.chmod(0o777)
+            name.parent.chmod(0o775 if case == "group-folder" else 0o757)
+        elif case in ("open-lib", "other-lib", "other-root"):
+            (lib if case != "other-root" else root).chmod({"open-lib": 0o777}.get(case, 0o757))
         elif case == "bare":
-            (root / "var" / "lib").rmdir()
-        return root
+            lib.rmdir()
+        return root, elsewhere
 
+    linked, unsafe = (verb.IN_THE_WAY, {"error": "linked-folder"}), (verb.IN_THE_WAY, {"error": "unsafe-path"})
     refused = {
-        "link": (verb.IN_THE_WAY, {"error": "link"}),
+        "link-var": linked,
+        "link-lib": linked,
+        "link": linked,
         "file": (verb.IN_THE_WAY, {"error": "not-a-directory"}),
-        "writable": (verb.IN_THE_WAY, {"error": "unsafe-path"}),
-        "writable-lib": (verb.IN_THE_WAY, {"error": "unsafe-path"}),
+        "group-folder": unsafe,
+        "other-folder": unsafe,
+        "open-lib": unsafe,
+        "other-lib": unsafe,
+        "other-root": unsafe,
+        "another-owner": unsafe,
         "bare": (verb.FAILED, {"error": "ENOENT"}),
     }
     for case, answer in refused.items():
-        root = made(case)
-        assert _swap(root, MARKER, "absent") == answer, case
-        assert verb.drop("absent", str(root), OWNER) == (answer if case != "bare" else (verb.DONE, {"changed": False}))
+        root, elsewhere = made(case)
+        owner = (OWNER[0] + 1, OWNER[1]) if case == "another-owner" else OWNER
+        assert verb.swap(MARKER, "absent", str(root), owner) == answer, case
+        assert verb.drop("absent", str(root), owner) == (answer if case != "bare" else (verb.DONE, {"changed": False}))
         looked = (verb.DONE, {"now": f"unreadable:{answer[1]['error']}" if case != "bare" else "absent"})
-        assert verb.look(str(root), OWNER) == looked, case
+        assert verb.look(str(root), owner) == looked, case
+        assert sorted(path.name for path in elsewhere.rglob("*")) == ["lib"], (case, "nothing is written through it")
     assert list((tmp_path / "bare" / "slash" / "var").iterdir()) == []
+    assert not (tmp_path / "another-owner" / "slash" / "var" / "lib" / "agent-warehouse").exists()
 
 
 def test_a_folder_another_writer_made_first_is_taken_as_found(tmp_path, monkeypatch) -> None:
@@ -256,6 +279,32 @@ def test_drop_removes_only_a_regular_file_the_comparison_accepted(tmp_path) -> N
     assert verb.drop(_digest(MARKER), str(root), OWNER) == (verb.DIFFERS, {"error": "differs", "now": "absent"})
 
 
+def test_a_sweep_that_fails_is_answered_and_a_change_whose_folder_fsync_fails_is_made(tmp_path, monkeypatch) -> None:
+    """Review 616's L2 and L3: listdir's OSError answers 5 with its errno, as drop's; a failed fsync of the folder after
+    the rename or unlink answers the change made, which it is."""
+    root, name = _slash(tmp_path)
+    _marker(name)
+    listed = os.listdir
+
+    def failing(*_args):
+        raise OSError(5, "EIO")
+
+    monkeypatch.setattr(os, "listdir", failing)
+    assert _swap(root, NEWER, _digest(MARKER)) == (verb.FAILED, {"error": "EIO"})
+    assert verb.drop(_digest(MARKER), str(root), OWNER) == (verb.FAILED, {"error": "EIO"})
+    monkeypatch.setattr(os, "listdir", listed)
+    synced = os.fsync
+
+    def folder_fails(descriptor: int) -> None:
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            raise OSError(5, "EIO")
+        synced(descriptor)
+
+    monkeypatch.setattr(os, "fsync", folder_fails)
+    assert _swap(root, NEWER, _digest(MARKER)) == (verb.DONE, {"changed": True}) and name.read_bytes() == NEWER
+    assert verb.drop(_digest(NEWER), str(root), OWNER) == (verb.DONE, {"changed": True}) and _left(name) == []
+
+
 def test_what_the_verbs_take_and_refuse_as_bad_requests(tmp_path, monkeypatch, capsys) -> None:
     root, _name = _slash(tmp_path)
     for expect in ("any", "sha256:" + "0" * 63, "sha256:" + "G" * 64, "unreadable:nope", "", 3, None):
@@ -287,6 +336,7 @@ def _answer(line: object, status: int = 0) -> remote.Answer:
 
 
 def test_a_token_is_the_read_s_and_an_answer_is_held_to_its_words() -> None:
+    assert verb.TOKEN_REASONS == marker.REASONS | marker.WALKED, "review 616's L7: both sides' token words are one"
     read = marker.parse(MARKER)
     assert marker.token(marker.Absent()) == "absent" and marker.token(read) == _digest(MARKER)  # type: ignore[arg-type]
     assert marker.token(marker.parse(b"x\n")) == _digest(b"x\n")
@@ -375,19 +425,59 @@ CONTROL = Path(__file__).resolve().parents[2] / "lib" / "claude_vm" / "control"
 AT_THE_COMPUTER: frozenset[str] = frozenset()
 
 
-def _marker_uses(tree: ast.AST) -> set[str]:
-    """Each way a module reaches the marker other than guest/marker.py's read: a call of any other function of it by
-    its module's name, a verb of the helper's or the marker's path by its words, an import of the helper's files."""
-    found = set()
+MARKER_MODULE, HELPER = "claude_vm.guest.marker", "claude_vm.guest.helper"
+REACHING = frozenset(
+    {"write", "remove", "swap", "drop", "look", "read_outcome", "read_line", "_changed", "_compared"}
+    | {"WRITE", "REMOVE", "SWAP", "DROP", "LOOK", "PATH"}
+)
+
+
+def _absolute(node: ast.ImportFrom, module: str) -> str:
+    if not node.level:
+        return node.module or ""
+    base = module.split(".")[: -node.level]
+    return ".".join([*base, node.module] if node.module else base)
+
+
+def _dotted(node: ast.expr) -> list[str] | None:
+    names = []
+    while isinstance(node, ast.Attribute):
+        names.append(node.attr)
+        node = node.value
+    return [node.id, *reversed(names)] if isinstance(node, ast.Name) else None
+
+
+def _marker_uses(tree: ast.AST, module: str = "claude_vm.control.planted") -> set[str]:
+    """Each way a module (its dotted name, __init__ kept) reaches the marker but by guest/marker.py's read: a name of
+    REACHING by any name an import binds, an import of the helper's files, a verb of the helper's or the path by its
+    words, as J6's and J18's scans resolve imports and aliases."""
+    found, bound = set(), {"marker": MARKER_MODULE}
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "marker":
-            if node.attr in ("write", "remove", "swap", "drop", "look", "read_outcome", "read_line"):
-                found.add(f"marker.{node.attr}")
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                head = alias.name.split(".")[0]
+                bound[alias.asname or head] = alias.name if alias.asname else head
+                if f"{alias.name}.".startswith(f"{HELPER}."):
+                    found.add(f"import {alias.name}")
+        elif isinstance(node, ast.ImportFrom):
+            whole = _absolute(node, module)
+            for alias in node.names:
+                bound[alias.asname or alias.name] = f"{whole}.{alias.name}"
+                if f"{whole}.{alias.name}.".startswith(f"{HELPER}."):
+                    found.add(f"import {whole}.{alias.name}")
+                if whole == MARKER_MODULE and (alias.name in REACHING or alias.name == "*"):
+                    found.add(f"marker.{alias.name}")
+    for node in ast.walk(tree):
+        names = _dotted(node) if isinstance(node, ast.Attribute) else None
+        if names and names[0] in bound:
+            whole = ".".join([bound[names[0]], *names[1:]])
+            if whole.startswith(f"{MARKER_MODULE}.") and whole.split(".")[3] in REACHING:
+                found.add(f"marker.{whole.split('.')[3]}")
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            if node.value.startswith("marker-") or marker.PATH in node.value or "agent-warehouse/adopted" in node.value:
-                found.add(repr(node.value))
-        if isinstance(node, ast.ImportFrom) and "helper" in (node.module or "").split("."):
-            found.add(f"from {node.module}")
+            text = node.value
+            words = "agent-warehouse" in text and "adopted" in text
+            if text.startswith("marker-") or marker.PATH in text or "/var/lib/agent-warehouse" in text or words:
+                found.add(repr(text))
     return found
 
 
@@ -397,13 +487,39 @@ def test_no_module_of_the_controller_writes_or_removes_a_marker_or_reads_it_but_
     found = {}
     for path in sorted(CONTROL.rglob("*.py")):
         name = str(path.relative_to(CONTROL.parent))
-        uses = _marker_uses(ast.parse(path.read_text(), name))
+        module = ".".join(path.relative_to(CONTROL.parents[1]).with_suffix("").parts)
+        uses = _marker_uses(ast.parse(path.read_text(), name), module)
         if name in AT_THE_COMPUTER:
             uses -= {"marker.swap", "marker.drop"}
         if uses:
             found[name] = sorted(uses)
     assert found == {}, found
-    planted = ast.parse("from claude_vm.guest import marker\nmarker.write(job, at, data)\nmarker.read(job, at)\n")
-    assert _marker_uses(planted) == {"marker.write"}
-    planted = ast.parse("from claude_vm.guest.helper import marker_read\nx = 'marker-read'\n")
-    assert _marker_uses(planted) == {"from claude_vm.guest.helper", "'marker-read'"}
+    planted = {
+        "from claude_vm.guest import marker\nmarker.write(job, at, data)\nmarker.read(job, at)\n": {"marker.write"},
+        "from claude_vm.guest.marker import write\nwrite(job, at, data)\n": {"marker.write"},
+        "from claude_vm.guest.marker import remove as gone, read\n": {"marker.remove"},
+        "from claude_vm.guest import marker as m\nm.write(job, at, data)\n": {"marker.write"},
+        "from ..guest import marker as m\nm.drop(job, at, token)\n": {"marker.drop"},
+        "from .. import guest\nguest.marker.swap(job, at, data, token)\n": {"marker.swap"},
+        "import claude_vm.guest.marker\nclaude_vm.guest.marker.remove(job, at)\n": {"marker.remove"},
+        "import claude_vm.guest.marker as m\nm.LOOK\n": {"marker.LOOK"},
+        "from claude_vm.guest import marker, remote\nremote.helper(job, at, marker.WRITE, stdin=data)\n": {
+            "marker.WRITE"
+        },
+        "import claude_vm.guest.helper.marker\n": {"import claude_vm.guest.helper.marker"},
+        "from claude_vm.guest import helper\n": {"import claude_vm.guest.helper"},
+        "from ..guest.helper import marker_read\nx = 'marker-read'\n": {
+            "import claude_vm.guest.helper.marker_read",
+            "'marker-read'",
+        },
+        "from claude_vm.guest import marker\ncommand = f'sudo rm -f {marker.PATH}'\n": {"marker.PATH"},
+        "import os\nos.unlink(os.path.join('/var/lib/agent-warehouse', 'adopted'))\n": {"'/var/lib/agent-warehouse'"},
+        "where = 'agent-warehouse' + '/' + 'x'\nwhat = 'agent-warehouse adopted'\n": {"'agent-warehouse adopted'"},
+        "from claude_vm.guest import marker\nmarker._changed('marker-remove', job, at)\n": {
+            "marker._changed",
+            "'marker-remove'",
+        },
+        "from claude_vm.guest import marker\nmarker.read(job, at)\nmarker.Fields\n": set(),
+    }
+    for code, uses in planted.items():
+        assert _marker_uses(ast.parse(code), "claude_vm.control.planted") == uses, code
