@@ -140,6 +140,22 @@ renamed over the last, its folder synced after; a scratch copy a killed backup l
 the next. An open that is cancelled closes what it opened on the store's thread, the loop never waiting for it, and a
 close that is cancelled still closes the connection (`tests/unit/test_control_store.py`).
 
+The store is kept to a size by `lib/claude_vm/control/service/retention.py`, a sweep the scheduler starts each day (its
+row `store.sweep`, put at the service's start beside the export's; the operation is the service's own, in no role's
+methods). It removes an ended job's row past `JOBS_KEPT` (30 days), its ended sign-ins and its folder, the folder first
+and the row only once the folder is gone, so that a folder that cannot be removed keeps its row for the next sweep; at
+most `JOBS_MOST` (5,000) a sweep, within the scheduler's deadline. It keeps every job something reads again: an open
+one, one a lock or an open sign-in names, the one a row of the schedules last started, the newest of each kind and state
+and of each scheduler's row and state (attention, health and the builds read the newest), each job of a kind whose verb
+makes or deletes VMs (the agents' cap counts them, so a repeat of their request ID is answered for as long as the store
+holds the job; any other's is admitted anew past 30 days), and one whose folder holds a save that waits. It removes
+approvals expired and those consumed past 30 days that no job names, sessions expired and those of revoked devices,
+links spent or expired that made no passkey, and a revoked device's pushes and editors' machines; a device's row stays,
+since its name and ID are never given again. The audit trail is folded, never cut (below). Each sweep is one audit row
+of what it removed, and a `VACUUM` gives the file's free pages back once they are a quarter of it. Health says the last
+sweep. A store grown by two years of scheduled jobs and a session a day stays near 1.5 MiB
+(`tests/unit/test_control_retention.py`).
+
 Jobs are `lib/claude_vm/control/service/jobs.py`. A job-starting call names its whole lock set (a machine's identity
 exclusively, a host's template shared by a clone and exclusive for a rebuild), and one transaction of the store reads
 the asking device again and refuses it where it is revoked, answers the device's repeat of the call's `request_id` with
@@ -472,14 +488,14 @@ its store's document on its grant (`store.export`, ciphertext alone), and makes 
 bound. The bound was sized from review 609's growth probe, about 470 bytes a job and 384 to 1,100 scheduled jobs a day
 for none to ten minted machines: some three to eight years to the bound at the scheduled jobs' rate alone, and half that
 to the attention list's item, which names the store's size against it from half the bound (`store.large`); the store's
-retention is card L24c's. A trail that breaks is exported as it is and the job succeeds. The check goes on past each
-break, the row's stored hash the next one's anchor, and the last row it breaks at and how many are said in an event
-(`backup.broken`), which the attention list keeps as one item by that row (`audit.broken`): a dismissal holds for each
-export after that finds the same last break, and a row changed after it is an item of its own. Health's last backup is
-the newest export job that ended, its ID, state and end, with the copy's time and check and the store's size against the
-bound. `save.list` gives an export's kind; `aw control sync` collects it into the computer's `control_export_dir`, in
-neither the fleet's folder nor a git work tree, fetched as a save is, opened by the base's reader with `saves_key` and
-kept whole as `export-<time>-<save>.age`, never over a file, then removed on the controller by the digest of what it
+retention (above) keeps it far below. A trail that breaks is exported as it is and the job succeeds. The check goes on
+past each break, the row's stored hash the next one's anchor, and the last row it breaks at and how many are said in an
+event (`backup.broken`), which the attention list keeps as one item by that row (`audit.broken`): a dismissal holds for
+each export after that finds the same last break, and a row changed after it is an item of its own. Health's last backup
+is the newest export job that ended, its ID, state and end, with the copy's time and check and the store's size against
+the bound. `save.list` gives an export's kind; `aw control sync` collects it into the computer's `control_export_dir`,
+in neither the fleet's folder nor a git work tree, fetched as a save is, opened by the base's reader with `saves_key`
+and kept whole as `export-<time>-<save>.age`, never over a file, then removed on the controller by the digest of what it
 seals; with no folder named, each waits and is said to (`tests/unit/test_control_backup.py`). A control VM made again
 from it is not built yet (card L24's Notes).
 
@@ -1135,6 +1151,15 @@ The chain is no evidence against the service's own account: the hash has no key,
 table, its sequence and every hash, after which `verify` finds nothing. The one evidence against it is journald's copy,
 its `AW_SEQ` and `AW_HASH`; the scheduled export carries the store's head (below), and a `verify` anchored on the
 journal's last entry is not built (card L24's Notes: the service's account reads no journal).
+The trail is folded behind a checkpoint, never cut: the store's `audit_folds` keeps, for each fold, the last folded
+row's sequence and hash, and only then are the rows up to it deleted, which the triggers allow of a folded row alone;
+they refuse a fold of a hash that is not the row's, at or behind the last fold, or of the last row. The sweep folds the
+rows past `AUDIT_KEPT` (a year) that journald has been sent, never past a break and at most `FOLD_MOST` (200,000) a
+sweep (`audit.fold`). `breaks` and `verify` start from the newest fold's hash, so a row changed or cut after it still
+breaks the chain, and a fold changed by hand breaks it at its first row; the export's head is the last row's and
+verifies the same way. A fold is not signed: no key exists that the service's account does not hold, so a signature
+would add nothing the hash does not; the evidence for the rows a fold replaced is journald's copy, whose `AW_HASH` at
+the fold's `AW_SEQ` is the fold's hash (card L24c's Notes).
 Once an act's transaction has committed, each row not
 yet sent is sent, in order, as one datagram in journald's native format to its socket (`names.JOURNAL_SOCKET`), with
 exactly the fields `MESSAGE`, `PRIORITY` (5), `SYSLOG_IDENTIFIER` (`agent-warehouse-audit`), `MESSAGE_ID` (one fixed ID
@@ -1211,14 +1236,16 @@ its host, its source, its level and its sentence with its numbers taken out, so 
 `attention_marks`, holds through a change of a figure; a mark is forgotten once its item is gone, and a cause that comes
 back comes back undismissed. The health record is `lib/claude_vm/control/service/health.py`, the one method `health`,
 the page's, a computer's and an agent's: the release, the API's schema and the store's version, the interpreter's
-SQLite, uptime, the jobs by state and the oldest open one, the scheduler's held flag and last tick, the last backup
-(the newest export's end, the store copy's check, and the store's size against the export's bound), when the newest status read ended, sealed or not, free disk in the service's state directory, the
-addresses a socket listens on at `sshd`'s port by the kernel's tables, whether a restart is pending, the key the
-machine slot rests on, and, from the updater's report, whether an update was cut short (`update_pending`), which may
-have left the job socket stopped until the updater's next request; a part that raises or cannot be read is null, and an agent's device is not told the oldest open
-job, which may be another device's. The updater's report is asked once in 15 seconds however many calls come (`Cached`:
-calls at once share one answer, and a failure is kept as none for as long), so that no device's polling starts the
-updater's root work more often (reviews 465 and 467, card L18c; `tests/unit/test_control_schedule.py`).
+SQLite, uptime, the jobs by state and the oldest open one, the scheduler's held flag and last tick, the last backup (the
+newest export's end, the store copy's check, and the store's size against the export's bound), the last sweep of the
+store (its time, what it removed and folded, and the size after; `store.sweep`), when the newest status read ended,
+sealed or not, free disk in the service's state directory, the addresses a socket listens on at `sshd`'s port by the
+kernel's tables, whether a restart is pending, the key the machine slot rests on, and, from the updater's report,
+whether an update was cut short (`update_pending`), which may have left the job socket stopped until the updater's next
+request; a part that raises or cannot be read is null, and an agent's device is not told the oldest open job, which may
+be another device's. The updater's report is asked once in 15 seconds however many calls come (`Cached`: calls at once
+share one answer, and a failure is kept as none for as long), so that no device's polling starts the updater's root work
+more often (reviews 465 and 467, card L18c; `tests/unit/test_control_schedule.py`).
 
 Approvals are `lib/claude_vm/control/service/approvals.py`. A request on the list waits for a person's approval, whoever
 asked: an agent asks exactly where the page or a terminal does, and can never give one. An agent's device at

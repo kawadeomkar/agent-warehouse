@@ -82,6 +82,11 @@ def named(connection: sqlite3.Connection) -> frozenset[str]:
     return frozenset(name for (name,) in connection.execute("SELECT name FROM schedules"))
 
 
+def holding(connection: sqlite3.Connection) -> frozenset[str]:
+    """The jobs the rows name as their last start's, which the store keeps while a row names them (card L24c)."""
+    return frozenset(job for (job,) in connection.execute("SELECT job FROM schedules WHERE job IS NOT NULL"))
+
+
 def next_due(due_at: int, period: int | None, now: int) -> int | None:
     """When a row started at now is due again: due_at and a whole number of periods, the first past now, so a row
     overdue by many periods runs once; None for a row of no period."""
