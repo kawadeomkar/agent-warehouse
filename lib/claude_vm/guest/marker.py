@@ -1,8 +1,8 @@
-"""A machine's adoption marker: its three lines, and the fourth once its first whole configure succeeded (`render`,
-`parse`, `unfinished`), its state for a fleet (`state`), read, written and removed by the helper's verbs through
-guest/remote.py's helper alone, its base read by base-read (docs/architecture/engine/10-guest.md §16.10). A read is
-Absent, Fields, Unreadable or NotReached; a change Done, Refused, SudoRefused or NotReached: an ID held to its
-pattern, a fixed word, sudo's words, remote.py's sentence, or ssh's or the machine's words in one line."""
+"""A machine's adoption marker: its lines (`render`, `parse`, `unfinished`), its state for a fleet (`state`), the
+token of a read (`token`), read, written and removed by the helper's verbs through guest/remote.py's helper alone, the
+add-on's compare-and-write and -remove (`swap`, `drop`) among them, its base read by base-read (§16.10). A read is
+Absent, Fields, Unreadable or NotReached; a change Done, Differs, Refused, SudoRefused or NotReached: an ID held to its
+pattern, a token, a fixed word, sudo's words, remote.py's sentence, or ssh's or the machine's words in one line."""
 
 from __future__ import annotations
 
@@ -30,6 +30,7 @@ MOST = 4096
 NONE = "none"
 LIMITS = runner.Limits(seconds=20)
 READ, WRITE, REMOVE = "marker-read", "marker-write", "marker-remove"
+LOOK, SWAP, DROP = "marker-look", "marker-swap", "marker-drop"
 REASONS = frozenset(
     {
         "link",
@@ -49,8 +50,24 @@ REASONS = frozenset(
 CONTENT = "content"
 CONFIGURED = "configured="
 IN_THE_WAY = frozenset(
-    {"directory", "link", "not-a-directory", "fifo", "char-device", "block-device", "socket", "not-a-regular-file"}
+    {
+        "directory",
+        "link",
+        "not-a-directory",
+        "unsafe-path",
+        "fifo",
+        "char-device",
+        "block-device",
+        "socket",
+        "not-a-regular-file",
+    }
 )
+# §16.10
+ABSENT_TOKEN, DIGEST, UNREADABLE_TOKEN, ANY = "absent", "sha256:", "unreadable:", "any"
+ROOT_SEES = frozenset({"permission", "not-root-only"})
+WALKED = frozenset({"not-a-directory", "unsafe-path"})
+DIFFERS = 3
+HEX = frozenset("0123456789abcdef")
 FAILURES = frozenset(errno.errorcode.values())
 BAD_REQUEST = "bad-request"
 WRITE_FAILED = "write-failed"
@@ -117,6 +134,21 @@ class Refused:
 
 
 @dataclasses.dataclass(frozen=True)
+class Differs:
+    """The compare-and-write or -remove changed nothing, since what stands at the name now is not what was expected:
+    the token of what stands there now."""
+
+    now: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Seen:
+    """What stands at the marker's name as root sees it (marker-look): its token."""
+
+    now: str
+
+
+@dataclasses.dataclass(frozen=True)
 class SudoRefused:
     """sudo did not run the verb as root: what it said, one plain line."""
 
@@ -134,6 +166,7 @@ class Base:
 
 Read = Absent | Fields | Unreadable | NotReached
 Changed = Done | Refused | SudoRefused | NotReached
+Swapped = Done | Differs | Refused | SudoRefused | NotReached
 
 
 def _date(text: str) -> datetime.date | None:
@@ -150,20 +183,24 @@ def _day(date: object) -> str | None:
     return day if day is not None and patterns.full("date", day) else None
 
 
-def render(name: str, date: datetime.date, fleet: str, configured: datetime.date | None = None) -> bytes:
-    """The marker's bytes for a machine adopted as name on date into fleet, controller=none, and configured=<day> where
-    configured names the day its first whole configure succeeded. ValueError where a value is not its pattern's, or the
-    whole is past MOST."""
+def render(
+    name: str, date: datetime.date, fleet: str, configured: datetime.date | None = None, *, controller: str = NONE
+) -> bytes:
+    """The marker's bytes for a machine adopted as name on date into fleet, naming controller (none, the base's, or the
+    add-on's controller's ID), and configured=<day> where configured names the day its first whole configure
+    succeeded. ValueError where a value is not its pattern's, or the whole is past MOST."""
     day = _day(date)
     if not isinstance(name, str) or not patterns.full("vm_name", name) or day is None:
         raise ValueError("a marker carries a machine's name and the day it was adopted on")
     if not isinstance(fleet, str) or not patterns.full("fleet_id", fleet):
         raise ValueError("a marker carries a fleet's ID")
+    if not isinstance(controller, str) or not (controller == NONE or patterns.full("fleet_id", controller)):
+        raise ValueError("a marker carries none or a controller's ID")
     finished = _day(configured)
     if configured is not None and finished is None:
         raise ValueError("a marker carries the day its machine's first whole configure succeeded on")
     last = f"{CONFIGURED}{finished}\n" if finished else ""
-    data = f"adopted as {name} on {day}\nfleet={fleet}\ncontroller={NONE}\n{last}".encode("ascii")
+    data = f"adopted as {name} on {day}\nfleet={fleet}\ncontroller={controller}\n{last}".encode("ascii")
     if len(data) > MOST:
         raise ValueError(f"a marker is at most {MOST} bytes")
     return data
@@ -213,6 +250,40 @@ def state(fleet: str, read: Absent | Fields | Unreadable) -> str:
     if read.controller != NONE:
         return CONTROLLER
     return THIS if read.fleet == fleet else OTHER
+
+
+def token(read: Absent | Fields | Unreadable) -> str:
+    """What a read saw, as the compare-and-write names it: absent; sha256:<digest> of the bytes read, a marker's fields
+    or Unreadable(content); unreadable:<reason> where no byte was read. ValueError for a read of bytes without their
+    digest, or a digest on a read of none."""
+    if isinstance(read, Absent):
+        return ABSENT_TOKEN
+    reason = read.reason if isinstance(read, Unreadable) else None
+    read_bytes, digest = reason in (None, CONTENT), read.digest
+    if read_bytes != (isinstance(digest, str) and len(digest) == 64 and set(digest) <= HEX):
+        raise ValueError("a read of a marker's bytes carries their SHA-256, and only such a read")
+    return f"{DIGEST}{digest}" if read_bytes else f"{UNREADABLE_TOKEN}{reason}"
+
+
+def is_token(text: object) -> bool:
+    """Whether text is a token the machine may answer: absent, sha256:<64 hex digits>, or unreadable:<one of
+    REASONS, or of WALKED, a folder on root's walk>."""
+    if not isinstance(text, str):
+        return False
+    if text.startswith(DIGEST):
+        digest = text.removeprefix(DIGEST)
+        return len(digest) == 64 and set(digest) <= HEX
+    unreadable = text.startswith(UNREADABLE_TOKEN) and text.removeprefix(UNREADABLE_TOKEN) in REASONS | WALKED
+    return text == ABSENT_TOKEN or unreadable
+
+
+def described(now: str) -> str:
+    """A token in plain words, for the line a run says before a typed name's write: what root sees at the name."""
+    if now == ABSENT_TOKEN:
+        return "no marker"
+    if now.startswith(DIGEST):
+        return f"a file whose SHA-256 is {now.removeprefix(DIGEST)}"
+    return f"something that is no marker to read ({now.removeprefix(UNREADABLE_TOKEN)})"
 
 
 def _one(outcome: remote.Outcome) -> tuple[int, dict[str, object]] | NotReached:
@@ -284,6 +355,32 @@ def changed_outcome(outcome: remote.Outcome) -> Changed:
     if status == 6 and reason == BAD_REQUEST:
         return Refused(status, reason)
     return NotReached(BAD_ANSWER)
+
+
+def swapped_outcome(outcome: remote.Outcome) -> Swapped:
+    """What marker-swap's or marker-drop's outcome says: changed_outcome's, or Differs with the token of what stands at
+    the name now, where its status is DIFFERS."""
+    one = _one(outcome) if not isinstance(outcome, remote.NotRun) else None
+    if isinstance(one, tuple) and one[0] == DIFFERS:
+        line = one[1]
+        now = line.get("now") if set(line) == {"error", "now"} and line.get("error") == "differs" else None
+        return Differs(now) if isinstance(now, str) and is_token(now) else NotReached(BAD_ANSWER)
+    return changed_outcome(outcome)
+
+
+def seen_outcome(outcome: remote.Outcome) -> Seen | Refused | SudoRefused | NotReached:
+    """What marker-look's outcome says: the token root sees, or its refusal held to its fixed words."""
+    if isinstance(outcome, remote.NotRun) and outcome.sudo:
+        return SudoRefused(outcome.said)
+    one = _one(outcome)
+    if isinstance(one, NotReached):
+        return one
+    status, line = one
+    now = line.get("now") if set(line) == {"now"} else None
+    if status == 0 and isinstance(now, str) and is_token(now):
+        return Seen(now)
+    found = changed_outcome(outcome) if status != 0 else NotReached(BAD_ANSWER)
+    return found if not isinstance(found, Done) else NotReached(BAD_ANSWER)
 
 
 def base_outcome(outcome: remote.Outcome) -> Base | NotReached:
@@ -425,3 +522,151 @@ async def remove(
 ) -> Changed:
     """The marker on target removed by marker-remove as root where it is a regular file, password the run's."""
     return await _changed(REMOVE, job, target, b"", env, password, python, become_exe, limits, started, stand_in)
+
+
+def _expected(expect: object, shown: object) -> str:
+    """expect, the token a compare-and-write or -remove sends: token(shown), the read whose outcome the person or the
+    run was shown, or ANY after an Unreadable root may see otherwise. Refused (runner's) for any other."""
+    if not isinstance(shown, (Absent, Fields, Unreadable)):
+        raise runner.Refused("a compare-and-write names the read it was decided on: absent, a marker or unreadable")
+    if expect == ANY:
+        if isinstance(shown, Unreadable) and shown.reason in ROOT_SEES:
+            return ANY
+        raise runner.Refused(
+            "any is sent only for a typed name after a read the account could not make for its permissions"
+        )
+    if not isinstance(expect, str) or expect != token(shown):
+        raise runner.Refused("a compare-and-write sends the token of the read it was decided on")
+    return expect
+
+
+async def look(
+    job: Job,
+    target: runner.Target,
+    *,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: tuple[str, int, int] | None = None,
+) -> Seen | Refused | SudoRefused | NotReached:
+    """What stands at the marker's name on target as root sees it, by marker-look as root, password the run's."""
+    outcome = await remote.helper(
+        job,
+        target,
+        LOOK,
+        asked=_asked(stand_in),
+        as_root=True,
+        password=password,
+        limits=limits,
+        env=env,
+        python=python,
+        become_exe=become_exe,
+        started=started,
+    )
+    return seen_outcome(outcome)
+
+
+async def _compared(
+    verb: str,
+    job: Job,
+    target: runner.Target,
+    stdin: bytes,
+    expect: str,
+    shown: Absent | Fields | Unreadable,
+    said: Callable[[str], None] | None,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    python: str,
+    become_exe: str,
+    limits: runner.Limits,
+    started: Callable[[Process], None] | None,
+    stand_in: tuple[str, int, int] | None,
+) -> Swapped:
+    expect = _expected(expect, shown)
+    if expect == ANY:
+        if said is None:
+            raise runner.Refused("any is sent only where the run says first what root sees at the marker's name")
+        looked = await remote.helper(
+            job,
+            target,
+            LOOK,
+            asked=_asked(stand_in),
+            as_root=True,
+            password=password,
+            limits=limits,
+            env=env,
+            python=python,
+            become_exe=become_exe,
+            started=started,
+        )
+        seen = seen_outcome(looked)
+        if not isinstance(seen, Seen):
+            return seen
+        said(seen.now)
+        expect = seen.now
+    outcome = await remote.helper(
+        job,
+        target,
+        verb,
+        asked={**_asked(stand_in), "expect": expect},
+        stdin=stdin,
+        as_root=True,
+        password=password,
+        limits=limits,
+        env=env,
+        python=python,
+        become_exe=become_exe,
+        started=started,
+    )
+    return swapped_outcome(outcome)
+
+
+async def swap(
+    job: Job,
+    target: runner.Target,
+    data: bytes,
+    expect: str,
+    *,
+    shown: Absent | Fields | Unreadable,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    said: Callable[[str], None] | None = None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: tuple[str, int, int] | None = None,
+) -> Swapped:
+    """data, a marker render made, written on target by marker-swap as root only where what stands there is what shown
+    saw (expect, its token; ANY after a root-only read, said(root's token) first): Differs otherwise. Refused (runner's)
+    before anything starts where data is no marker, or expect is not shown's."""
+    if not isinstance(data, bytes) or not isinstance(parse(data), Fields):
+        raise runner.Refused("a marker swapped in is one render made")
+    return await _compared(
+        SWAP, job, target, data, expect, shown, said, env, password, python, become_exe, limits, started, stand_in
+    )
+
+
+async def drop(
+    job: Job,
+    target: runner.Target,
+    expect: str,
+    *,
+    shown: Absent | Fields | Unreadable,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    said: Callable[[str], None] | None = None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: tuple[str, int, int] | None = None,
+) -> Swapped:
+    """The marker on target removed by marker-drop as root only where what stands there is what shown saw, as swap
+    compares: a regular file alone, Differs otherwise."""
+    return await _compared(
+        DROP, job, target, b"", expect, shown, said, env, password, python, become_exe, limits, started, stand_in
+    )

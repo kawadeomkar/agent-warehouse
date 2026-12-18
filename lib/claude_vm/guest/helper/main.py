@@ -15,6 +15,9 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
 - present: layer 1's states, read as root for guest/desired.py's table (present.py): one JSON document.
 - marker-read, marker-write, marker-remove: the adoption marker read as the machine's account, written from standard
   input and removed as root (marker.py): one JSON line, and the verb's own exit status.
+- marker-look, marker-swap, marker-drop: the add-on's, root's token of the marker, and its compare-and-write from
+  standard input and compare-and-remove, each as root under the folder's lock (marker.py): one JSON line, and the verb's
+  own exit status.
 - base-read: what layer 1's raw base check reads of the machine, its os-release's family, uname's machine and its
   userland's bits, as the account (marker.py): one JSON line.
 - keylines-connection, keylines-files, keylines-list, keylines-remove, keylines-add: the account's connection, as the
@@ -55,6 +58,9 @@ STEPS = {
     "marker-read": ("marker", "read"),
     "marker-write": ("marker", "write"),
     "marker-remove": ("marker", "remove"),
+    "marker-look": ("marker", "look"),
+    "marker-swap": ("marker", "swap"),
+    "marker-drop": ("marker", "drop"),
     "base-read": ("marker", "base"),
     "keylines-connection": ("keylines", "connection"),
     "keylines-files": ("keylines", "files"),
