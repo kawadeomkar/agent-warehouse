@@ -1084,9 +1084,11 @@ def _fleet(at: Path) -> tuple[str, str | None]:
 
 
 def _vault(home: paths.Home) -> Secret:
-    """home's vault key, the vault made holding the host's token where there is no key (card L19a's export)."""
+    """home's vault key, the vault made holding the host's token where there is no key, with the host's folder an
+    export needs (card L19a's export, card L24's HOSTLESS)."""
     if home.key_file.exists():
         return Secret(home.key_file.read_text(encoding="ascii").strip())
+    (paths.fleet_dir(home) / overrides.HOSTS / "pve").mkdir(parents=True, exist_ok=True)
     key = vaultkey.make_key(home.key_file)
     sealed.create(home, key)
     sealed.put(home, key, "token", Secret(HOST_UUID), host="pve")
