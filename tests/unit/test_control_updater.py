@@ -2490,3 +2490,34 @@ def test_the_first_install_runs_only_before_the_hand_over_and_names_control_upda
     said = "This controller was handed over: control --update v1.1.0 asks it for a release; nothing is installed."
     assert answered == {"ok": False, "said": said}
     assert host.place.current.resolve().name == "v1.0.0" and not (host.place.releases / "v1.1.0").exists()
+
+
+def test_a_handed_over_controller_closes_the_bootstrap_account_at_each_start_of_the_updater(
+    host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Card L18j (review 605's M1): unmarked, closed does nothing; marked handed over, the bootstrap account's key file
+    removed and usermod run where shadow names no expiry come, nothing where both are done, a usermod that fails
+    refused; main closes before its road, a refusal said in the journal and the road still taken."""
+    logged, usermod = tmp_path / "usermod.log", tmp_path / "usermod"
+    usermod.write_text(f'#!/bin/sh\necho "$@" >> {shlex.quote(str(logged))}\n')
+    usermod.chmod(0o755)
+    keys, shadow = tmp_path / "bootstrap" / "authorized_keys", tmp_path / "shadow"
+    keys.parent.mkdir()
+    keys.write_text("ssh-ed25519 AAAA aw-bootstrap\n")
+    shadow.write_text(f"root:*:20000:0:99999:7:::\n{names.BOOTSTRAP}:!:20000:0:99999:7:::\n")
+    place = dataclasses.replace(host.place, bootstrap=keys, shadow=shadow, usermod=str(usermod))
+    assert updater.closed(place) == [] and keys.exists() and not logged.exists()
+    place.handed.write_text("{}\n")
+    assert updater.closed(place) == [f"{keys} removed", f"{names.BOOTSTRAP} expired"]
+    assert not keys.exists() and logged.read_text() == f"--expiredate 1 {names.BOOTSTRAP}\n"
+    shadow.write_text(f"{names.BOOTSTRAP}:!:20000:0:99999:7::1:\n")
+    assert updater.closed(place) == []
+    shadow.write_text(f"{names.BOOTSTRAP}:!:20000:0:99999:7:::\n")
+    refusing = dataclasses.replace(place, usermod=updater.REFUSING)
+    with pytest.raises(updater.Refused, match="usermod ended with exit 1"):
+        updater.closed(refusing)
+    monkeypatch.setattr(updater, "Place", lambda: refusing)
+    monkeypatch.setattr(updater, "patch", lambda given: f"patched {given is refusing}")
+    assert updater.main([updater.PATCH]) == 0
+    said = capsys.readouterr()
+    assert said.out == "patched True\n" and "The hand-over's close: usermod ended with exit 1" in said.err

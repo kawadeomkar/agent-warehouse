@@ -839,8 +839,12 @@ def test_the_record_carries_a_hand_over_from_the_add_on_s_format_and_reads_it_ba
 
 # ---------------------------------------------------------------- the seams the add-on takes up ----
 
-# The workflows that decide a listed machine, by module under lib/claude_vm and function.
-DECIDERS = {"engine/deploy.py": "adopting", "engine/adoption.py": "kept"}
+# The workflows that decide a listed machine, by module under lib/claude_vm and its functions (review 605's L1).
+DECIDERS = {
+    "engine/deploy.py": ("adopting", "_checked"),
+    "engine/adoption.py": ("kept",),
+    "engine/login.py": ("deciding",),
+}
 ROUTED = (
     "from the format that names a controller (record.CONTROLLED), every decision of a listed machine goes through"
     " party_of and decide_party, never J6's decide, which reads a client's record as a computer's: raise record.FORMAT"
@@ -864,7 +868,11 @@ def _called(where: str, function: str) -> set[str]:
 
 
 def test_the_format_that_names_a_controller_waits_for_every_decision_to_go_through_decide_party() -> None:
-    calls = {f"{where}:{function}": _called(where, function) for where, function in DECIDERS.items()}
+    calls = {
+        f"{where}:{function}": _called(where, function)
+        for where, functions in DECIDERS.items()
+        for function in functions
+    }
     unrouted = sorted(
         name for name, called in calls.items() if "decide" in called or not {"party_of", "decide_party"} <= called
     )

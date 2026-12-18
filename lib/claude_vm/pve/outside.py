@@ -1,12 +1,12 @@
-"""The administrator's calls on the control VM, which the fleet's pool never holds (card L18; §16.5): a clone
-into no pool with notes of its own, its configuration written and its disk grown with the digest they were read at, its
-start, one file read through its guest agent, and the status reads' read-only token (card L18c). Each is sent once, by
-the client's own sending (Exists, Locked and DigestMismatch told as every write's are), and decides nothing;
-privileges.CONTROL_CALLS holds the rows."""
+"""The administrator's calls on the control VM, which the fleet's pool never holds (card L18; §16.5): a clone into no
+pool with notes of its own, its configuration written and its disk grown with the digest they were read at, its start,
+one file read through its guest agent, the status reads' read-only token (card L18c), and the pool's mark named at the
+last step (card L18j). Each is sent once, by the client's own sending (Exists, Locked and DigestMismatch told as every
+write's are), and decides nothing; privileges.CONTROL_CALLS holds the rows."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
 from . import answers
@@ -116,3 +116,13 @@ def audit_token(admin: Administrator, user: str, fleet: str) -> Secret:
     token = admin.token_make(user, AUDIT, AUDIT_NOTE, True)
     admin.acl_set("/", AUDITOR, token.id)
     return token.secret
+
+
+def pool_marked(admin: Administrator, pool: str, named: Callable[[str], str], write: bool = True) -> bool:
+    """pool's comment read and named's of it, which refuses as it says, sent in its place where write and it differs:
+    whether it differs (§16.11's last step, fleet/mark.py's named)."""
+    comment = admin.pool(pool).comment
+    after = named(comment)
+    if write and after != comment:
+        admin.pool_comment(pool, after)
+    return after != comment

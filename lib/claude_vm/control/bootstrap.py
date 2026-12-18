@@ -1,8 +1,8 @@
-"""control's bootstrap at a computer (cards L18 to L18f; docs/architecture/engine/11-control.md §16.11): the plan and
-the yes; as the administrator, the control VM cloned outside the fleet's pool, configured, started, its host key pinned;
-over the bootstrap account's SSH, this program's release installed there, its store and the tailnet, then this computer
-enrolled as its client over the tailnet. Each step reads what is there before it acts, so a run that stopped is run
-again; the administrator's credential never leaves memory."""
+"""control's bootstrap at a computer (cards L18 to L18j, §16.11): the plan, the yes; as the administrator, the control
+VM cloned outside the fleet's pool, configured, started, its host key pinned; over the bootstrap account's SSH, the
+release, store and tailnet, this computer enrolled. The last step: the fleet's record handing over, the hand ssh, the
+pool's mark then the record naming the controller, the bootstrap key removed. Each step reads what is there before it
+acts, the last the record's hand-over, so a run that stopped is run again; the credential never leaves memory."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import time
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -113,6 +114,19 @@ FORGOTTEN: Final = (
 )
 UNHANDED: Final = "error: {folder} names no tailnet name of the controller's: what was made stays"
 KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
+UNMARKED: Final = (
+    "error: the administrator's login was left, and the last step names the controller in the pool's mark as the"
+    " administrator: what was made stays, and control run again goes on"
+)
+LACKING_MARK: Final = (
+    "error: the administrator {who} lacks {privileges} on /, which control's calls ask (pve/privileges.py's"
+    " CONTROL_CALLS): what was made stays, and control run again as an administrator who holds them goes on"
+)
+MARK_LOST: Final = "error: {why}: what was made stays, and control run again goes on"
+MARK_REFUSED: Final = (
+    "error: the pool {pool}'s mark cannot name the controller {controller} ({why}): what was made stays, and control"
+    " run again goes on"
+)
 WAIT_STEP: Final = 200
 PASSKEY_WAITS: Final = 3
 SECOND_WAITS: Final = 8
@@ -1189,11 +1203,11 @@ def _place(environ: Mapping[str, str]) -> _Place:
 
 
 def control(run: Any, **values: object) -> int:
-    """control's handler (words.py's row) at a computer whose fleet names no controller: the plan from the current
-    host's settings, then, under the fleet's lock, the administrator's login, the privileges checked, the base template
-    judged by the template stage, the yes asked at the terminal, the template built where the stage builds it, the
-    control VM made, this program's release installed there, the hand-over's store and tailnet, and this computer
-    enrolled (§16.11); the controller's later words refused (client/control.py's computer). The exit status."""
+    """control's handler (words.py's row) where the fleet names no controller: under the fleet's lock, the login and
+    privileges, the template judged, the yes, the control VM made, the release, store and tailnet, this computer
+    enrolled; then the last step, again as the administrator: the record handing over, the hand ssh, the pool's mark
+    then the record naming the controller, the key removed (§16.11). A record handing over sends the last step alone;
+    the controller's later words are client/control.py's. The exit status."""
     import sys
 
     from .. import runs
@@ -1262,6 +1276,7 @@ def control(run: Any, **values: object) -> int:
 
         from ..engine import fleet, init_api, report, routes, template
         from ..engine import init as engine_init
+        from ..fleet import mark as marks
         from ..fleet.secrets import KINDS
         from ..pve import outside
         from ..pve.answers import ProxmoxError
@@ -1334,17 +1349,57 @@ def control(run: Any, **values: object) -> int:
             request = {"name": name, "agents": BRIDGE, "address": plan.ip}
             return name, one_line(str((await over(dialled, handover.NAME, request, INSTALL_MOST))["said"]), 300)
 
+        async def administered() -> Administrator:
+            try:
+                login = await init_api.signed_in(
+                    engine_init._Asking(ctx), place.url, place.pinned, place.through, place.address
+                )
+            except engine_init.Refused as refusal:
+                raise Refused(f"error: {refusal.sentence.removeprefix('error: ')}") from None
+            if login is None:
+                raise Refused(UNMARKED)
+            try:
+                missing = await asyncio.to_thread(lacking, login.admin)
+            except BaseException:
+                login.admin.close()
+                raise
+            if missing:
+                login.admin.close()
+                raise Refused(LACKING_MARK.format(who=login.who, privileges=", ".join(missing)))
+            return login.admin
+
+        async def pool_marked(admin: Administrator, controller: str, write: bool) -> None:
+            mark = marks.Mark(fleet_record.fleet, controller)
+            try:
+                await asyncio.to_thread(outside.pool_marked, admin, plan.pool, partial(marks.named, mark), write)
+            except marks.Refused as refusal:
+                why = one_line(str(refusal), 300).removeprefix("error: ")
+                raise Refused(MARK_REFUSED.format(pool=plan.pool, controller=controller, why=why)) from None
+
         async def last(at: str, full: str, controller: str, before: bool) -> str:
             if before:
                 await asyncio.to_thread(held_key, folder)
-            await asyncio.to_thread(_marked, place.home, controller, False)
-            say("Handing the controller over in this last ssh: the agents' bridge named, the bootstrap account closed.")
+            say("Signing in as the host's administrator again: the last step names the controller in the pool's mark.")
             try:
-                answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
-            except Unanswered as refusal:
-                if not (before and DENIED in str(refusal)):
-                    raise
-                answer = {"said": KEY_GONE}
+                admin = await administered()
+            except (ProxmoxError, TransportError) as error:
+                raise Refused(MARK_LOST.format(why=one_line(str(error), 300))) from None
+            try:
+                await pool_marked(admin, controller, False)
+                await asyncio.to_thread(_marked, place.home, controller, False)
+                say("Handing the controller over in this last ssh: the agents' bridge named, the bootstrap key closed.")
+                try:
+                    answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
+                except Unanswered as refusal:
+                    if not (before and DENIED in str(refusal)):
+                        raise
+                    answer = {"said": KEY_GONE}
+                say(f"Naming the controller {controller} in the pool {plan.pool}'s mark, as the administrator.")
+                await pool_marked(admin, controller, True)
+            except (ProxmoxError, TransportError) as error:
+                raise Refused(MARK_LOST.format(why=one_line(str(error), 300))) from None
+            finally:
+                admin.close()
             await asyncio.to_thread(_marked, place.home, controller, True)
             await asyncio.to_thread(forget_key, folder)
             return f"{one_line(str(answer['said']), 300)} {FORGOTTEN}"

@@ -318,7 +318,8 @@ def hand(
 ) -> dict[str, object]:
     """The last step (card L18i): unless the controller is marked handed over (place.handed), the release installed
     again with the LAN interface as the agents' bridge and no owner's interface, then marked; then the bootstrap
-    account expired and its key file removed, so that this ssh is its last (§16.11)."""
+    account's key file removed and the account expired, so that this ssh is its last and a run again is refused by
+    the key (§16.11; the updater's closed finishes both)."""
     import os
     import pwd
     import subprocess
@@ -333,14 +334,14 @@ def hand(
         found = (bridge or updater.bridged)(where, name, address)
         if found.get("ok") is not True:
             raise Unhanded(f"The updater did not hand the controller over: {one_line(str(found.get('said')), 600)}")
-    _ran(run or subprocess.run, EXPIRED, b"", CALL_MOST, "usermod")
     try:
         keys = (home or Path(pwd.getpwnam(names.BOOTSTRAP).pw_dir)) / ".ssh" / "authorized_keys"
         keys.unlink(missing_ok=True)
     except (KeyError, OSError) as error:
         raise Unhanded(f"The bootstrap account's key was not removed ({type(error).__name__}).") from None
-    said = f"The controller {name} is handed over: the agents' bridge named, the bootstrap account expired and its key"
-    said += " removed."
+    _ran(run or subprocess.run, EXPIRED, b"", CALL_MOST, "usermod")
+    said = f"The controller {name} is handed over: the agents' bridge named, the bootstrap account's key removed"
+    said += " and the account expired."
     return {"ok": True, "said": said, "handed": True}
 
 

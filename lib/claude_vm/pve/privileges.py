@@ -22,8 +22,9 @@ says where Proxmox checks it:
 The administrator's calls (ACCESS_CALLS, card B14) are rows of their own, on kinds of their own (ACCESS_KINDS: /access,
 a realm, a user, a pool by its poolid, an entry's own path), apart from CALLS: needed() reads none of them, and no row
 of theirs is one init grants. The control VM's calls (CONTROL_CALLS, card L18, pve/outside.py) are the administrator's
-too, on the one VM no pool holds: rows apart from ROWS, which needed() and the fake's enforcement never read, and which
-control checks the administrator holds on / before it asks anything more (control/bootstrap.py's lacking).
+too, on the one VM no pool holds and on the pool's mark its last step names (card L18j): rows apart from ROWS, which
+needed() and the fake's enforcement never read, and which control checks the administrator holds on / before it asks
+anything more (control/bootstrap.py's lacking).
 
 Where Proxmox takes either of two privileges, or either of two paths, the row says so: its privilege, or its kind, is
 then a tuple of the alternatives, any of which suffices (a node's storages take Datastore.Audit or
@@ -307,6 +308,8 @@ CONTROL_CALLS = (
     Call("audit_token", "POST", TOKEN, "User.Modify", "user"),
     Call("audit_token", "DELETE", TOKEN, "User.Modify", "user"),
     Call("audit_token", "PUT", "/access/acl", "Permissions.Modify", "acl"),
+    Call("pool_marked", "GET", "/pools", "Pool.Audit", "pool"),
+    Call("pool_marked", "PUT", "/pools", "Pool.Allocate", "pool"),
 )
 ENGINE_ROWS = (*CALLS, *STORAGE_CALLS)
 ROWS = (*CALLS, *ACCESS_CALLS, *STORAGE_CALLS)

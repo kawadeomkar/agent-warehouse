@@ -445,7 +445,10 @@ pattern, a field missing or out of place, a line broken inside it), or begins on
 with no mark, and no sentence says a byte of the comment but an ID that matched its pattern. `render(mark, comment)`
 puts the mark at the comment's end, after one space where it does not end in white space, since Proxmox's page edits
 a pool's comment on one line, and keeps the rest byte for byte; it writes `controller=none` alone, and never over
-another mark or one it cannot read. `may_change(mark, record)` is the rule a changing run reads before its first
+another mark or one it cannot read. `named(mark, comment)` is the add-on's one other writer, `control`'s last step
+([§16.11](11-control.md), card L18j): this fleet's mark of none, or of that control VM already, named the control VM in
+place, the rest byte for byte, and refused over no mark, another fleet's, another control VM's or one it cannot read.
+`may_change(mark, record)` is the rule a changing run reads before its first
 change: nothing where the mark is the fleet's that `fleet.json` names, with no control VM; else one sentence, for a pool
 with no mark, a mark of another fleet (naming both IDs), or a mark that names any control VM: "this fleet has a control
 VM: change it there, or retire it", which the base never writes and always refuses.
@@ -458,8 +461,9 @@ pool's comment through `may_change`; so the record keeps a copy of the mark's co
 commands that change the fleet's mode or bring a record in, and never by a read. `copy_mark(record, mark)` is the record
 with the mark's controller: the record itself where it names it already, at `CONTROLLED` where the mark names a control
 VM, its hand-over under way kept (card J15; none once the mark names that control VM with no machine left to hand over),
-and refused, nothing written, where the mark is another fleet's (naming both IDs), where it names another control VM
-than the hand-over's (naming both), and where the copy's format is above `record.FORMAT`, the one this program writes
+and refused, nothing written, where the mark is another fleet's (naming both IDs), where it names none over a record
+that names a control VM (`NAMED`, review 605's H1), where it names another control VM than the hand-over's (naming
+both), and where the copy's format is above `record.FORMAT`, the one this program writes
 (none since card L18j raised it to `CONTROLLED`). Its callers hold the fleet's lock (or a staging folder of their own), read the mark and
 write `fleet.json` through `record.write`, only where the copy changes
 it (`engine/init.py`'s `mark_copied`). On base-next they are two: every init whose host step read the mark (with the
@@ -468,15 +472,18 @@ last step; and `init --import`, each host's mark, read and held to the export's 
 `fleet.json` before the folder is renamed into place, a refused copy leaving the home as it was. The add-on's commands
 that change the mode call `mark_copied` too, each as its own card says. `behind(record, mark)` is the one line of a
 fixed list (`BEHIND`) where the mark is this fleet's and names another controller than the record: both, with only IDs
-their pattern held, and, in words and no command line, the add-on's ways to bring the record up: the adding, retiring or
-change of the control VM made again where it stopped, or a current export brought in over the record by the add-on's
-import. It names no `aw` command, since every one base-next has refuses that state: `init --import` refuses a home that
+their pattern held, and, in words and no command line, the add-on's ways to bring the record up: the adding or change
+of the control VM made again where it stopped, or a current export brought in over the record by the add-on's import.
+A mark of none over a record that names a control VM is no stop of this computer's: the hand-over names the mark
+before the record, and a retire (card L25, its step 7) writes the record, `controller: none` with `retiring` and the
+controller kept as `retired`, before the mark, so the mark's same words are told apart by that order, and the line
+says the import alone, for a retire made at another computer. It names no `aw` command, since every one base-next has refuses that state: `init --import` refuses a home that
 holds the fleet, and a fleet whose mark names a control VM into any home. `status` (`cli/status_pool.py`, beside the
 mark's refusal, in one item, and nothing where this computer has no record) and `init --check`
 (`engine/init_checks.py`'s pool check) read the comment, say that line, and write nothing. It is pure, the standard
 library with `mark.py` and `record.py`, and not under `engine/`, so that status calls it inside G15's import boundary.
 In the base no command writes a mark that names a control VM, so every copy there is equal and the line is said only of
-a comment changed by hand. `tests/unit/test_aw_mixed_mark.py` holds it, with a scan that nothing reads the comment and
+a comment changed by hand; the add-on's `control` writes one at its last step. `tests/unit/test_aw_mixed_mark.py` holds it, with a scan that nothing reads the comment and
 writes the record: no module of `status/`, status's entry or `init --check`'s names `copy_mark`, D2's `copy_into` or
 `mark_copied`, or calls `record.write` or `record.raised`, and the commands that change the mode each call
 `mark_copied`.
