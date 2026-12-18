@@ -120,6 +120,7 @@ OPERATIONS = sorted(
         controls.MACHINES,
         controls.REMOVE,
         controls.FREE,
+        controls.REVIEWED,
         saves.LIST,
         saves.COLLECTED,
         saves.KEEP,

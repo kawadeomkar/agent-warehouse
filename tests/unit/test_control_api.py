@@ -342,6 +342,7 @@ CLASSES = {
     "controller.busy": api.LIVE,
     "controller.full": api.LIVE,
     "store.sealed": api.SEALED,
+    "devices.review": api.LIVE,
     "internal": api.INTERNAL,
 }
 
