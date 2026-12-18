@@ -15,4 +15,4 @@
           - setup
           - "{{ groups['claude_vms'] | first }}"
       register: job_converged
-      changed_when: (job_converged.stdout_lines | last | from_json).changed
+      changed_when: job_converged.rc == 0 and (job_converged.stdout_lines | last | from_json).changed

@@ -723,7 +723,9 @@ Ubuntu 22.04's (systemd 249) or 26.04's (259).
 The `job` scenario runs no play on its container either. `molecule/job/driver.py`'s setup makes the service's and the
 jobs' accounts, the jobs' folder theirs at the mode the starter asks (`aw-service:aw-job` 2700), this checkout's
 interpreter with the few packages the job's modules import and its `lib/` (the image's own Python is older than the
-floor), and the card's units as `lib/claude_vm/control/job/units.py` writes them, a drop-in giving the template
+floor), its shared `libpython` in the container's `/usr/local/lib` where it was built with one (the interpreter CI's
+`actions/setup-python` gives finds its own only through `LD_LIBRARY_PATH`), and the card's units as
+`lib/claude_vm/control/job/units.py` writes them, a drop-in giving the template
 `molecule/job/work.py` to run, the card's `main.main` with the scenario's three kinds of work and the add-on's own
 deploy; the converge is changed exactly where anything it writes differs from what is there (a copy, a unit, the
 folder's mode, the accounts). `verify.yml` runs `molecule/job/service.py` as the service's account: it makes each job's
@@ -752,7 +754,8 @@ it.
 
 The `controller` scenario converges the add-on's role, `roles/controller/`, on a container that boots systemd. Its
 prepare lays a release there with `molecule/controller/driver.py`: this checkout's interpreter as the release's
-environment with the packages the add-on's programs import, at their start or in a function (a guard in
+environment, its shared `libpython` where the container's loader finds it as the `job` scenario's is, with the
+packages the add-on's programs import, at their start or in a function (a guard in
 `tests/unit/test_control_updater.py` fails on one it lacks), its `lib/` and its signers file, and the agents' bridge as
 an empty bridge. The converge runs the role as the computer runs it, and the idempotence step runs it again unchanged.
 The side effect is a run that stops part way (review 523's M1): with `sshd` holding a drop-in of a release before and a

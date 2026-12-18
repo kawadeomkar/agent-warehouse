@@ -221,6 +221,19 @@ def copied(container: str, source: Path, target: str, entries: list[str]) -> boo
     return True
 
 
+def library(container: str) -> bool:
+    """This interpreter's shared libpython, where it was built with one, put in the container's /usr/local/lib, where
+    its loader finds it from any folder the interpreter is copied to: whether it was."""
+    name = str(sysconfig.get_config_var("INSTSONAME") or "")
+    source = Path(sys.base_prefix) / "lib"
+    if not sysconfig.get_config_var("Py_ENABLE_SHARED") or not name or not (source / name).is_file():
+        return False
+    if not copied(container, source, "/usr/local/lib", [name]):
+        return False
+    docker(container, "ldconfig")
+    return True
+
+
 def _site_entries() -> list[str]:
     """The entries of this environment's site-packages that the add-on's programs load, at their start or where a
     function imports one (tests/unit/test_control_updater.py's guard)."""
@@ -245,7 +258,7 @@ def _site_entries() -> list[str]:
 def release(container: str) -> dict[str, object]:
     folder = install.release_folder(RELEASE)
     environment = f"{folder}/{updater.ENVIRONMENT}"
-    changed = [copied(container, Path(sys.base_prefix), environment, ["."])]
+    changed = [copied(container, Path(sys.base_prefix), environment, ["."]), library(container)]
     python = install.python(RELEASE)
     docker(container, "sh", "-c", f"[ -e {python} ] || ln -s python3 {python}")
     there = docker(container, python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")

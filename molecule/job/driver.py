@@ -87,6 +87,19 @@ def put(container: str, path: str, text: str) -> bool:
     return True
 
 
+def library(container: str) -> bool:
+    """This interpreter's shared libpython, where it was built with one, put in the container's /usr/local/lib, where
+    its loader finds it from any folder the interpreter is copied to: whether it was."""
+    name = str(sysconfig.get_config_var("INSTSONAME") or "")
+    source = Path(sys.base_prefix) / "lib"
+    if not sysconfig.get_config_var("Py_ENABLE_SHARED") or not name or not (source / name).is_file():
+        return False
+    if not copied(container, source, "/usr/local/lib", [name]):
+        return False
+    docker(container, "ldconfig")
+    return True
+
+
 def setup(container: str) -> dict[str, object]:
     made = subprocess.run(["docker", "exec", container, "id", "-u", names.SERVICE], capture_output=True).returncode != 0
     for account in (names.SERVICE, names.JOB) if made else ():
@@ -95,7 +108,7 @@ def setup(container: str) -> dict[str, object]:
         docker(container, "groupadd", "--force", "--system", group)
         for member in (member for member in members if member in (names.SERVICE, names.JOB)):
             docker(container, "usermod", "--append", "--groups", group, member)
-    changed = [made, copied(container, Path(sys.base_prefix), f"{OPT}/python", ["."])]
+    changed = [made, copied(container, Path(sys.base_prefix), f"{OPT}/python", ["."]), library(container)]
     site = Path(sysconfig.get_path("purelib"))
     wanted = sorted(entry.name for entry in site.iterdir() if entry.name.split(".")[0].split("-")[0] in PACKAGES)
     there = docker(container, PYTHON, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")
