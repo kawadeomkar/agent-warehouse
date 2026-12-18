@@ -48,9 +48,11 @@ BROKEN_SAID: Final = (
 )
 LARGE_SAID: Final = "the service's store is {size} MiB, and an export carries {most} MiB of it: past that none is made"
 REVIEW_SAID: Final = (
-    "the controller was rebuilt from an export: every device came back as it was then, so no device but the page is"
-    " answered until a person reviews them all at the page's Devices"
+    "the controller was rebuilt from an export: every device came back as it was then, so each is answered for the"
+    " review alone (the page's Devices, a revoke, a passkey's removal) until the computer that rebuilt it ends it with"
+    " {reviewed}"
 )
+REVIEWED: Final = Line("control", {"word": "reviewed"}, host_flag="")
 SEALED_SAID: Final = (
     "the controller is sealed: nothing scheduled runs and no job is given a secret until the store is unlocked"
 )
@@ -172,7 +174,8 @@ def stored(
     from claude_vm.fleet import export
 
     items = [Item(SEALED, CONTROLLER, line("problem", SEALED_SAID))] if sealed else []
-    items += [Item(REVIEW, CONTROLLER, line("problem", REVIEW_SAID))] if review else []
+    said = printer.said(REVIEW_SAID, {"reviewed": REVIEWED})
+    items += [Item(REVIEW, CONTROLLER, line("problem", said))] if review else []
     if 2 * size >= export.MOST_STORE:
         said = LARGE_SAID.format(size=size >> 20, most=export.MOST_STORE >> 20)
         items.append(Item(LARGE, CONTROLLER, line("problem", said)))
@@ -257,7 +260,7 @@ class Attention:
         said = await self.documents.read(newest[0]) if newest is not None else {}
         repaired = [item for job in built for item in repairs(await self.said(job))] if self.said is not None else []
         breaks = broken(await self.said(exported)) if self.said is not None and exported is not None else []
-        listed = [*stored(sealed, ended, copied, size, review), *documented(said), *repaired, *breaks]
+        listed = [*stored(sealed, ended, copied, size, review is not None), *documented(said), *repaired, *breaks]
         items = sorted(listed, key=lambda item: LEVELS.index(item.line["level"]))
         return [replace(item, dismissed_at=marks.get((item.kind, item.machine))) for item in items]
 
@@ -310,7 +313,7 @@ def _known(
     list[str],
     str | None,
     int,
-    bool,
+    str | None,
 ]:
     rows = schedule.named(connection)
     every = connection.execute(_ENDED, (schedule.SUCCEEDED, *FAILED)).fetchall()

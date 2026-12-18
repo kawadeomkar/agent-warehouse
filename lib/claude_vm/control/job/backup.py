@@ -38,7 +38,7 @@ class Failed(Exception):
     """Why no export was written, one sentence."""
 
 
-def head(data: bytes) -> dict[str, object]:
+def head(data: bytes | bytearray) -> dict[str, object]:
     """The audit trail's head in the store data, a SQLite file's bytes, opened in memory alone: its last row's seq and
     hash, and the last row where its chain breaks (audit.breaks), None where it holds none, with how many; Failed where
     the file fails SQLite's quick_check or holds no trail."""

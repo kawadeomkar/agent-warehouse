@@ -47,10 +47,9 @@ HTTPS: Final = 443
 JOIN_MOST: Final = 120.0
 CALL_MOST: Final = 30.0
 STORE_FIELDS: Final = frozenset({"passphrase", "machine", "secrets"})
-RESTORE_FIELDS: Final = STORE_FIELDS | {"digest", "seq", "hash", "document", "store"}
+RESTORE_FIELDS: Final = STORE_FIELDS | {"digest", "seq", "hash", "document", "store", "device"}
 SYSTEMCTL: Final = ("systemctl",)
 IMPORTED: Final = "imported"
-STORE_FILE: Final = "store.sqlite"
 SERVICE_MOST: Final = 120.0
 UNRESTORED: Final = "The restore's request is not of its form: nothing was done."
 OTHER_STORE: Final = (
@@ -58,6 +57,7 @@ OTHER_STORE: Final = (
     " rebuilt on a control VM made for it."
 )
 UNLOADED: Final = "The key holder did not load the export's store after its restart: nothing more was done."
+UNREAD_STORE: Final = "The service's store at {path} is not read ({why}): nothing was replaced, so run control again."
 TAILNET_FIELDS: Final = frozenset({"key", "hostname", "https"})
 FREED: Final = "name"
 COMPUTER_FIELDS: Final = frozenset({"device", "key"})
@@ -174,20 +174,20 @@ def restored(
     slot: str = names.SLOT_KEY,
     run: Run | None = None,
     keys_folder: Path = Path(names.KEYS_STATE),
-    service_folder: Path = Path(names.SERVICE_STATE),
 ) -> dict[str, object]:
     """The rebuild's store (card L24b): the export's key holder's document loaded where the key holder keeps no store
     and opened by the passphrase, its first unlock, before anything of the export's service store is read (review 609's
-    M2); then as stored, the machine slot, the keys and the secrets; then the service's store replaced, stopped, by the
-    export's, checked against its trail's head and cleared (restore.cleared), unless it is that export's already, and
-    the service started either way."""
+    M2); then as stored, the machine slot, the keys and the secrets; then the service, stopped, given the export's
+    store, checked against its trail's head and cleared (restore.cleared), unless it keeps that export's already; the
+    tailnet step starts it once the old name is the controller's (joined)."""
     import subprocess
 
     from claude_vm.control import restore
     from claude_vm.control.keys import store as keys_store
+    from claude_vm.control.service import store as service_stores
 
     passphrase, machine, secrets = _store_request({field: request.get(field) for field in STORE_FIELDS})
-    digest, head = _restore_request(request, document, packed)
+    digest, head, device = _restore_request(request, document, packed)
     run = run or subprocess.run
     status = _asked(ask, "status", {})
     marker = keys_folder / IMPORTED
@@ -202,30 +202,32 @@ def restored(
         raise Unhanded(OTHER_STORE)
     _opened(ask, passphrase)
     key, public = _filled(ask, make, slot, machine, secrets)
-    path = service_folder / STORE_FILE
+    path = service_stores.PATH
     taken = _imported(path) == digest
     if not taken:
         store = _unpacked(packed)
         try:
             restore.checked(store, head)
+            cleared = restore.cleared(store, digest, int(time.time()), device)
         except restore.Refused as refused:
             raise Unhanded(f"{one_line(str(refused), 300).removeprefix('error: ')}.") from None
-        cleared = restore.cleared(store, digest, int(time.time()))
         del store
         _ran(run, [*SYSTEMCTL, "stop", names.SERVICE_UNIT], b"", SERVICE_MOST, "systemctl stop")
-        (service_folder / f"{STORE_FILE}-journal").unlink(missing_ok=True)
+        path.with_name(f"{path.name}-journal").unlink(missing_ok=True)
         _written(path, cleared, names.SERVICE)
-    _ran(run, [*SYSTEMCTL, "start", names.SERVICE_UNIT], b"", SERVICE_MOST, "systemctl start")
     slotted = f", its machine slot sealed to {key}" if key else ", with no machine slot"
     said = (
         f"The export's key holder's store is opened by its passphrase{slotted}, and the service's store is the"
-        f" export's{' already' if taken else ''}, its page sessions cleared and a review of every device owed."
+        f" export's{' already' if taken else ''}, its page sessions cleared and a review of every device owed; the"
+        " service starts once the tailnet gives the controller its old name."
     )
     return {"ok": True, "said": said, "made": False, "slot": key, "public": public, "imported": not taken}
 
 
-def _restore_request(request: Mapping[str, Any], document: bytes, packed: bytes) -> tuple[str, tuple[int, str]]:
+def _restore_request(request: Mapping[str, Any], document: bytes, packed: bytes) -> tuple[str, tuple[int, str], str]:
     import re
+
+    from claude_vm.control.service import keyfiles
 
     digest, seq, hashed = (request.get(field) for field in ("digest", "seq", "hash"))
     if (
@@ -238,20 +240,24 @@ def _restore_request(request: Mapping[str, Any], document: bytes, packed: bytes)
         raise Unhanded(UNRESTORED)
     if type(seq) is not int or seq < 0 or not (isinstance(hashed, str) and re.fullmatch(r"[0-9a-f]{64}", hashed)):
         raise Unhanded(UNRESTORED)
-    return digest, (seq, hashed)
+    device = request.get("device")
+    if not (isinstance(device, str) and keyfiles.DEVICE.fullmatch(device)):
+        raise Unhanded(UNRESTORED)
+    return digest, (seq, hashed), device
 
 
-def _unpacked(packed: bytes) -> bytes:
+def _unpacked(packed: bytes) -> bytearray:
     from claude_vm.fleet import export
 
     try:
-        return bytes(export.store_of({export.SERVICE_STORE: packed}))
+        return export.store_of({export.SERVICE_STORE: packed})
     except export.Refused as refused:
         raise Unhanded(f"{one_line(str(refused), 300).removeprefix('error: ')}.") from None
 
 
 def _imported(path: Path) -> str | None:
-    """The export's digest the service's store at path keeps (restore.IMPORTED), None where it keeps none."""
+    """The export's digest the service's store at path keeps (restore.IMPORTED), None where there is none or it keeps
+    none; Unhanded where it cannot be read, busy or not a store, which is never taken for none (review 615's L1)."""
     import sqlite3
 
     from claude_vm.control import restore
@@ -260,12 +266,12 @@ def _imported(path: Path) -> str | None:
         return None
     try:
         connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
-    except sqlite3.Error:
-        return None
+    except sqlite3.Error as error:
+        raise Unhanded(UNREAD_STORE.format(path=path, why=one_line(str(error), 200))) from None
     try:
         found = connection.execute("SELECT value FROM settings WHERE name = ?", (restore.IMPORTED,)).fetchone()
-    except sqlite3.Error:
-        return None
+    except sqlite3.Error as error:
+        raise Unhanded(UNREAD_STORE.format(path=path, why=one_line(str(error), 200))) from None
     finally:
         connection.close()
     return None if found is None else str(found[0])
@@ -349,9 +355,9 @@ def joined(
 ) -> dict[str, object]:
     """Step 6's tailnet, its state settled first: joined with the single-use key on tailscale's standard input from a
     settled NeedsLogin with no node key alone, as a tagged node or logged out again, any other state refused (HELD,
-    GIVEN after up); Serve to the page's socket where https and it has none. The answer: joined, its name, stable node
-    ID and addresses, and whether Serve is on; or, from NeedsLogin with no key given, not joined, which asks for one;
-    a node joined under another full name than the request's FREED (a rebuild's, card L24b) logged out and refused."""
+    GIVEN after up); for a rebuild (FREED), as that full name or logged out and refused, then the service started; Serve
+    to the page's socket where https and it has none. The answer: joined, its name, stable node ID, addresses, whether
+    Serve is on; or, from NeedsLogin with no key given, not joined, which asks for one."""
     import subprocess
 
     run = run or subprocess.run
@@ -378,6 +384,8 @@ def joined(
     if isinstance(freed, str) and node["name"] != freed:
         _ran(run, [*tailscale, "logout"], b"", CALL_MOST, "tailscale logout")
         raise Unhanded(UNFREED.format(joined=node["name"], name=freed))
+    if isinstance(freed, str):
+        _ran(run, [*SYSTEMCTL, "start", names.SERVICE_UNIT], b"", SERVICE_MOST, "systemctl start")
     served = https and _served(tailscale, run, str(node["name"]))
     if https and not served:
         mount = f"unix:{names.PAGE_SOCKET}"
