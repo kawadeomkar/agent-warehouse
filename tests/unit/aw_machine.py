@@ -14,7 +14,8 @@
   appended to its `sshd.log`), a bash that is this computer's own run with no system profile, and a sudo of its own. As
   a login shell that bash reads the home's profile alone, never this computer's /etc/profile (macOS's puts Homebrew's
   folder first), and where it then finds claude, gh or tailscale outside the test's own directory and the machines' it
-  runs nothing, exits 126 and names each in the desktop stand-ins' calls.log, which fails the test (LOGIN). That sudo
+  runs nothing, exits 126 and names each in the desktop stand-ins' calls.log, which fails the test (LOGIN). A setsid
+  stands for util-linux's, which macOS lacks (SETSID). That sudo
   runs the command as the same user, with root/ as its HOME and its secure_path as its PATH, and records each call's -n
   and -S in the machine's `sudo.log`; made with `sudo_password=`, it refuses -n for want of one and on -S reads a line
   an attempt, up to sudo's three, each kept as a digest only.
@@ -24,8 +25,9 @@
   accept-new or whose first BatchMode is not yes; checks the key of the machine at the address, under the first
   HostKeyAlias (or the address), in the files of the first UserKnownHostsFile, as ssh checks it: one filed passes, none
   filed is refused under yes and filed under accept-new, another filed is refused, each in ssh's words; appends its
-  words and the names of its environment's variables to that machine's `calls.log`; runs the command after the address
-  with /bin/sh -c in the machine's home as sshd runs one with no terminal, in a session of its own out of its own
+  words and the names of its environment's variables to that machine's `calls.log`; runs the command after the address,
+  the machine's interpreter by its path (bundle.PYTHON) its python3, with /bin/sh -c in the machine's home as sshd runs
+  one with no terminal, in a session of its own out of its own
   process tree (a keeper forked away from it, with nothing of its environment, as sshd's own process, waits for the
   command and hands its status back on a pipe), on pipes it holds, with that HOME, its bin/ first on PATH, the test's
   own failing stand-ins next and the system's folders last, GIT_CONFIG_NOSYSTEM, since a VM's git reads no system config
@@ -112,7 +114,7 @@ from test_status_work import _commit, _git
 from claude_vm import proxmox
 from claude_vm.cli import status_inputs
 from claude_vm.fleet import paths
-from claude_vm.guest import remote
+from claude_vm.guest import bundle, remote
 from claude_vm.ssh import runner
 from claude_vm.status import reach
 
@@ -137,7 +139,20 @@ CONTROL = Path("/aw-machines/cp")
 SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
 # The stand-ins of a machine's bin/, by name: each a program of the machines' shared folder (PROGRAMS), linked, as
 # today's harness keeps one copy of each, since macOS scans each program it has not run before.
-TOOLS = ("systemctl", "dpkg-query", "getent", "gh", "tailscale", "claude", "sudo", "python3", "timeout", "sshd", "bash")
+TOOLS = (
+    "systemctl",
+    "dpkg-query",
+    "getent",
+    "gh",
+    "tailscale",
+    "claude",
+    "sudo",
+    "python3",
+    "timeout",
+    "sshd",
+    "bash",
+    "setsid",
+)
 # The stand-in bash's BASH_ENV, read by this computer's bash run with --noprofile: for a login shell, the home's profile
 # as bash reads one, then the guard of the tools a login shell must find on the machine alone (the folders it allows
 # filled in by _programs); for any other, nothing. BASH_ENV is left to no command.
@@ -293,6 +308,21 @@ if [ -f "$machine/authorized-keys-file" ]; then
     words="$(cat "$machine/authorized-keys-file")"
 fi
 printf 'port 22\nauthorizedkeysfile %s\nauthorizedkeyscommand none\n' "$words"
+"""
+
+# util-linux's setsid, which macOS lacks: the command in a session of its own, forked first where the caller leads its
+# group, as setsid(1) without --wait does, its caller answered at once.
+SETSID = r"""
+import os, sys
+
+if os.getpgrp() == os.getpid() and os.fork():
+    os._exit(0)
+os.setsid()
+try:
+    os.execvp(sys.argv[1], sys.argv[1:])
+except (IndexError, OSError) as error:
+    sys.stderr.write(f"setsid: {error}\n")
+    os._exit(127)
 """
 
 SUDO = r"""
@@ -981,6 +1011,11 @@ if valued.get("L") and os.path.exists(forward_held) and (first(options, "exitonf
             said(f"bind [{taken}]:{taken_port}: Address already in use\r\nchannel_setup_fwd_listener_tcpip: cannot"
                  f" listen to port: {taken_port}\r\nCould not request local forwarding.", 255)
 log(calls, "forward, never opened" if valued.get("L") else "ran")
+# The machine's own interpreter by its path (bundle.PYTHON) is its python3, the test's own Python: a machine's meets the
+# helper's floor, which this computer's may not (macOS's /usr/bin/python3 is 3.9).
+line = re.sub(
+    rf"(?<![^\s'\"]){re.escape(PYTHON)}(?![^\s'\"])", os.path.join(machine["directory"], "bin", "python3"), line
+)
 env = {"HOME": machine["home"], "PATH": machine["path"], "STAND_IN": machine["home"], "GIT_CONFIG_NOSYSTEM": "1"}
 if os.path.exists(os.path.join(machine["directory"], "connection")):
     with open(os.path.join(machine["directory"], "connection")) as reached:
@@ -1187,6 +1222,7 @@ def _programs(root: Path) -> Path:
         "timeout": f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "timeout.py"}" "${{LC_CTYPE-{UNSET}}}" "$@"\n',
         "bash": f'#!/bin/sh\nBASH_ENV="{folder / "login.bash"}"\nexport BASH_ENV\n'
         f'exec "{real_bash}" --noprofile "$@"\n',
+        "setsid": f'#!/bin/sh\nexec "{sys.executable}" -I "{folder / "setsid.py"}" "$@"\n',
     }
     standing = _test_stand_ins()
     (folder / "login.bash").write_text(
@@ -1198,6 +1234,7 @@ def _programs(root: Path) -> Path:
         )
     )
     (folder / "sudo.py").write_text(SUDO)
+    (folder / "setsid.py").write_text(SETSID)
     (folder / "signins.py").write_text(Path(aw_signins.__file__).read_text())
     (folder / "servers.py").write_text(Path(servers.__file__).read_text())
     for fake in ("fake_claude.sh", "fake_gh.sh"):
@@ -1390,6 +1427,7 @@ def ssh_stand_in(root: Path, machines: Iterable[Machine]) -> Path:
     # This computer's own ssh, by its path, for -G alone, which reads the test's own configuration and dials nothing.
     own = {
         "REAL": shutil.which("ssh", path=os.defpath),
+        "PYTHON": bundle.PYTHON,
         "PROBE": [status_inputs.PYTHON, "-I", "-B", "-c", reach.BOOTSTRAP],
         "PROBES": [
             [status_inputs.PYTHON, "-I", "-B", "-c", each] for each in (reach.BOOTSTRAP, reach.held_bootstrap())
