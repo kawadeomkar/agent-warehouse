@@ -44,6 +44,12 @@ On an adopted machine ([Machines of your own](machines.md)) rows 5, 14 and 23 ho
 holds no key for reads there by default, the lock binds the product's own clients alone, and the fleet's key logs in
 to the owner's own account.
 
+The GitHub App of row 7 is made by GitHub's own manifest flow, and no job of the control VM waits on you while you
+make it: a short job says the App's manifest and ends; the computer you ask from shows a page on its own loopback whose
+one button posts the manifest to GitHub; once you have made the App there, GitHub sends your browser back to that page,
+which hands what GitHub brought to a second short job, which keeps the App's ID and key in the key holder alone. Make
+the App within an hour of the first job, or start again.
+
 What a control VM asks of you in return: a tailnet, a phone, two passkeys (this computer's and the phone's), a
 passphrase, and a recovery key written down.
 
@@ -63,10 +69,10 @@ Five programs, each under an account of its own, and root's updater. What each h
 Among the jobs, the status read job reads every host on a schedule, with the host's read-only token and a key the
 machines force to the read: it changes nothing, and holds both only while it runs. A job does not wait for you: an
 approval is given before its job starts, and a Claude sign-in's attempt waits in the service for your code, which goes
-to the key holder, and a job of its own finishes it. Two jobs still wait for you, each holding its lock while it does:
-GitHub's first sign-in, for up to about 15 minutes while you enter its code at GitHub's page, and the GitHub App's
-setup, for up to 15 minutes until your browser comes back from GitHub. Making each two jobs, one that starts it and one
-that finishes it, is not built yet.
+to the key holder, and a job of its own finishes it; the GitHub App's setup is two short jobs in the same way (above).
+One job still waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while
+you enter its code at GitHub's page. Making it two jobs, one that starts it and one that finishes it, is not built
+yet.
 
 ## Making one
 

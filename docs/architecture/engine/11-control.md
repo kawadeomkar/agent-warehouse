@@ -1107,35 +1107,46 @@ of the token's hour, so that two refused or failed mints in a row still leave a 
 the machine is the job's `Reach` by its identity, so until a reach is given it refuses before anything is read
 (`tests/unit/test_control_github_app.py`).
 
-The App itself is made by GitHub's manifest flow at the controller (X15's case 1), the kind `credentials.app`,
-`lib/claude_vm/control/job/github_manifest.py`, so that nothing of it is put by hand. It reads the fleet's settings
-first and opens the client of the App's API before anything else, so that a setting it cannot use (`tls_ca_file`) ends
-the run before GitHub makes anything. With no App kept, the job serves a page on the controller's loopback, port 18915,
-at a path of its own said in a `github.app` event, as a sign-in's page is said: the owner opens it in a browser whose
-port reaches that loopback (an SSH forward), and its one form posts the App's manifest to GitHub with a state of the
-run's own, a private App with its webhook off, contents to write and metadata to read, whose redirect is the page. A
-request not read within 10 s is answered as unread. The owner makes the App at GitHub's page, and GitHub's redirect
-brings a one-time code back; a redirect of another state is refused, its code never converted, the first said and the
-rest counted when the run ends, and the job waits on, fifteen minutes at most. The code is converted at the App's API,
-`github_app_api_url` (GitHub's web address is github.com's for api.github.com, an Enterprise server's without its
-`/api/v3`, else the API's own), with no other credential, within 8 s, so that the conversion and the two puts after it
-end inside a stop's grace, shielded from it; the App's key, then its ID, go into the key holder on the job's grant,
-which gets the ID and puts the two and nothing else: the ID last, so that a mint finds no App until both are kept.
-Nothing else of GitHub's answer is kept but the account it names the App's owner (its client and webhook secrets are
-dropped), and neither the code nor the key is in an event, a file or a sentence; the browser is then sent to the App's
-install page, which the job says too, to install it on that account (or `github_username`'s where GitHub names none) on
-the repositories the machines list, saying so where the two differ, since a private App is installed on its own account
-alone. A run with an App kept makes none unless it is asked to replace it (its one argument, `replace`, true), and says
-so: an App deleted at GitHub, or whose key is lost, is replaced by that run, admitted as a make is, which puts the new
-App's key and ID over the kept ones on the same grant, never by a device's put of the two, which the key holder refuses.
-Once GitHub's redirect has come, every failure ends the run naming the App to delete at `<web>/settings/apps`, and the
+The App itself is made by GitHub's manifest flow (X15's case 1) as two jobs, so that nothing of it is put by hand and no
+job waits on a person, as a sign-in is split: the start, `credentials.app`, and the complete,
+`credentials.app.complete`, both `lib/claude_vm/control/job/github_manifest.py`. Each reads the fleet's settings first
+and opens the client of the App's API before anything else, so that a setting it cannot use (`tls_ca_file`) ends it
+before GitHub makes anything. The start takes `digest`, the SHA-256 of a state the computer that asks makes and keeps,
+`port`, that computer's loopback port GitHub's redirect comes back to, and `replace`; with no App kept, or `replace`
+true, it keeps `github_app_started` in the key holder (the digest, its time and `replace`; a transient name, never
+exported) and says in a `github.app` event GitHub's form, `<web>/settings/apps/new`, and the App's manifest, a private
+App with its webhook off, contents to write and metadata to read, whose redirect is `http://127.0.0.1:<port>/made`;
+then it ends. The state itself never reaches the controller but as the complete's input. The page is the client's,
+`lib/claude_vm/control/client/app.py`: served on that computer's loopback at a path of its own, said to the person, its
+one form posts the manifest to GitHub with the state, and a request not read within 10 s is answered as unread. The
+owner makes the App at GitHub's page, and GitHub's redirect brings a one-time code back to the page; a redirect of
+another state is refused there, its code never handed on, the first said and the rest counted, and the client waits,
+fifteen minutes at most, then says where an App made since is left. The first redirect of its state starts the
+complete and puts the state and the code at the key holder as its inputs, as an API key's check is handed its key, so
+neither is a job's argument or in its row; the complete takes the two within 10 s, and refuses, converting nothing:
+no start, or one spent; a state whose digest is not the start's, leaving that start waiting; and a start more than an
+hour old, the life of GitHub's code. It spends the start in the key holder before it converts, so that no code
+completes it twice. The code is converted at the App's API, `github_app_api_url` (GitHub's web address is github.com's
+for api.github.com, an Enterprise server's without its `/api/v3`, else the API's own), with no other credential, within
+8 s, so that the conversion and the two puts after it end inside a stop's grace, shielded from it; the App's key, then
+its ID, go into the key holder on the complete's grant, which gets the ID and the start and puts the three and nothing
+else: the ID last, so that a mint finds no App until both are kept. The start's grant gets the ID and puts the start
+alone. Nothing else of GitHub's answer is kept but the account it names the App's owner (its client and webhook
+secrets are dropped), and neither the state, the code nor the key is in an event, a file or a sentence; the browser is
+then sent to the App's install page, which the complete says too, to install it on that account (or
+`github_username`'s where GitHub names none) on the repositories the machines list, saying so where the two differ,
+since a private App is installed on its own account alone. A start with an App kept is refused unless it is asked to
+replace it, and says so: an App deleted at GitHub, or whose key is lost, is replaced by such a start's complete, admitted
+as a make is, which puts the new App's key and ID over the kept ones on the same grant, never by a device's put of the
+two, which the key holder refuses; a complete whose start was not asked to replace, an App kept since, puts nothing.
+Once the code is in hand, every failure ends the complete naming the App to delete at `<web>/settings/apps`, and the
 browser is answered so: a code GitHub refuses, a conversion that fails in any way, a key the key holder does not take;
 where it takes the key and refuses the ID, the key is left, never read without an ID, and the next make puts its own
-over it (where an App was kept and the run replaces it, the new key is left beside the kept App's ID, so no mint
-works until a run replaces it again, and a failure of either put says to make it again with `replace`). A redirect that never comes ends the run
-naming the same page, where an App made after the fifteen minutes is left. One run at a time holds the lock
-`github-app`, which no mint takes. What starts the kind and hands it the fleet's settings is the wiring's, as for the
-mint; until then it refuses before anything is read, the key holder included.
+over it (where an App was kept and the complete replaces it, the new key is left beside the kept App's ID, so no mint
+works until a make replaces it again, and a failure of either put says to make it again with `replace`). Each job holds
+the lock `github-app`, which no mint takes, for its own run alone: nothing holds it between the two. What starts the
+kinds and hands them the fleet's settings is the wiring's, as for the mint; until then each refuses before anything is
+read, the key holder included.
 
 The audit trail is `lib/claude_vm/control/service/audit.py`. Every act the service admits or refuses, from the API or
 from the page, is one row of the store's `audit` table, written in the act's own transaction: a job admitted, refused or
@@ -1434,8 +1445,9 @@ status read (`status.unopened`), gives an editor no machine and reads the fleet 
 approvals list names waits for a person; and the job's `Reach` (a machine by its identity, refused where the name
 asked is not its, as a layer-2 step context; the running machines; the fleet's scopes and `github_app`; the hosts
 opened), each kind's own refusal until then; what the production reach holds is card L46a's. The App's making
-(`credentials.app`) is wired as a job, its grant, work and plan, its settings its own `unsettled` until that reach
-gives them; how a browser reaches its page is L46a's too. Neither the vault nor a machine's
+(`credentials.app` and `credentials.app.complete`) is wired as two jobs, each its grant, work and plan, their settings
+their own `unsettled` until that reach gives them; what asks for them from a computer, and serves its page there, is
+L46a's too. Neither the vault nor a machine's
 identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
 fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
 service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows

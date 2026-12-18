@@ -1332,9 +1332,10 @@ ADDED: tuple[Row, ...] = (
         "With a control VM, how a terminal approves what waits for a person's approval: page, the approval's page "
         "opened in this computer's browser, where a passkey registered at this computer approves it with one touch; "
         "typed:<device>, the names typed at that one computer (or --confirm) alone, with no passkey, so that whoever "
-        "holds its key, an agent with a shell there included, can destroy VMs and change listed settings with no "
-        "person's gesture. A device added or revoked, and a change to this setting, take a passkey under both. key, "
-        "a FIDO key touched at the terminal, is not built yet. Standalone nothing reads it.",
+        "holds its key, an agent with a shell there included, can have every listed request that computer asks at its "
+        "own terminal admitted with no person's gesture. A device added, enrolled or revoked, and a change to this "
+        "setting, never go that way: they take a passkey under both. key, a FIDO key touched at the terminal, is not "
+        "built yet. Standalone nothing reads it.",
         form=APPROVALS_CLI,
     ),
     # Proxmox and the VMs.
