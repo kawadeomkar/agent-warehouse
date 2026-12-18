@@ -1833,6 +1833,23 @@ def control(run: Any, **values: object) -> int:
             ours = printer.said("{line}", {"line": again})
             return f"error: {why}" if ours in why else printer.said(STAGE_AGAIN, {"why": why, "line": again})
 
+        async def signed_elsewhere(admins: list[Administrator]) -> str:
+            for other in others:
+                say(SIGNING_IN.format(host=other.host))
+                try:
+                    signed = await init_api.signed_in(
+                        engine_init._Asking(ctx), other.url, other.pinned, other.through, other.address
+                    )
+                except engine_init.Refused as refusal:
+                    return f"error: {refusal.sentence.removeprefix('error: ')}"
+                if signed is None:
+                    return LEFT
+                admins.append(signed.admin)
+                missing = await asyncio.to_thread(lacking, signed.admin, ELSEWHERE_CALLS)
+                if missing:
+                    return LACKING.format(who=signed.who, privileges=", ".join(missing))
+            return ""
+
         if handing is not None:
             return await rehanded(handing.controller)
         if again_run and (await asyncio.to_thread(recorded, folder) or {}).get("handing") is True:
@@ -1865,23 +1882,10 @@ def control(run: Any, **values: object) -> int:
             if missing:
                 said.append(LACKING.format(who=login.who, privileges=", ".join(missing)))
                 return EXITS["refused"]
-            for other in others:
-                say(SIGNING_IN.format(host=other.host))
-                try:
-                    signed = await init_api.signed_in(
-                        engine_init._Asking(ctx), other.url, other.pinned, other.through, other.address
-                    )
-                except engine_init.Refused as refusal:
-                    said.append(f"error: {refusal.sentence.removeprefix('error: ')}")
-                    return EXITS["refused"]
-                if signed is None:
-                    said.append(LEFT)
-                    return EXITS["refused"]
-                elsewhere.append(signed.admin)
-                missing = await asyncio.to_thread(lacking, signed.admin, ELSEWHERE_CALLS)
-                if missing:
-                    said.append(LACKING.format(who=signed.who, privileges=", ".join(missing)))
-                    return EXITS["refused"]
+            unsigned = await signed_elsewhere(elsewhere)
+            if unsigned:
+                said.append(unsigned)
+                return EXITS["refused"]
             try:
                 fresh_rebuild = restoring is not None and not again_run
                 kept = None if fresh_rebuild else await asyncio.to_thread(prepared, folder, plan)
