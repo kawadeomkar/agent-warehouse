@@ -23,6 +23,7 @@ text, so a value with a newline after it is refused. The three modules import th
 from __future__ import annotations
 
 import ast
+import dataclasses
 import os
 import stat
 import subprocess
@@ -501,6 +502,20 @@ def test_a_mark_that_names_any_control_vm_is_refused(controller: str) -> None:
     assert mark.may_change(Mark(FLEET, controller), record.first(FLEET)) == (
         f"error: this fleet has a control VM ({controller}): change it there, or retire it"
     )
+
+
+def test_a_mark_naming_the_control_vm_the_record_hands_over_to_says_control_run_again_finishes() -> None:
+    # Review 606's M1: §16.11's stop between the pool's mark and the record.
+    over = record.HandingOver(CONTROLLER, ())
+    handing = dataclasses.replace(record.first(FLEET), format=record.CONTROLLED, handing_over=over)
+    assert mark.may_change(Mark(FLEET, CONTROLLER), handing) == (
+        f"error: this fleet is being handed over to the control VM {CONTROLLER}, which the pool's mark names and this"
+        " computer's record does not yet: control run again at this computer finishes the hand-over"
+    )
+    controlled = "error: this fleet has a control VM ({}): change it there, or retire it"
+    assert mark.may_change(Mark(FLEET, OTHER), handing) == controlled.format(OTHER)
+    named = dataclasses.replace(handing, controller=CONTROLLER, handing_over=None)
+    assert mark.may_change(Mark(FLEET, CONTROLLER), named) == controlled.format(CONTROLLER)
 
 
 def test_a_pool_with_no_mark_is_refused() -> None:
