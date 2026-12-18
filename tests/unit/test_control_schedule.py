@@ -792,6 +792,7 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
         "oldest_open": {"id": "0000000000000007", "kind": "deploy", "since": 40},
         "scheduler": {"held": False, "ticked_at": 1000},
         "backup": {"at": 800, "check": "ok"},
+        "swept": None,
         "status_read": 950,
         "sealed": False,
         "slot": "none",

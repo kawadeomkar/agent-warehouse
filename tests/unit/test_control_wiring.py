@@ -53,6 +53,7 @@ from claude_vm.control.service import (
     main,
     notices,
     passkeys,
+    retention,
     saves,
     schedule,
     settings,
@@ -91,6 +92,7 @@ OPERATIONS = sorted(
         jobs.FOLLOW,
         jobs.CANCEL,
         schedule.KICK,
+        retention.SWEEP,
         approvals.GET,
         approvals.APPROVE,
         approvals.READ,
@@ -702,16 +704,18 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
     ]
     renewal = (github.ROW, names.RENEW_GITHUB, "{}", github.PERIOD)
     exported = (backup.ROW, names.EXPORT_BACKUP, "{}", backup.PERIOD)
+    swept = (retention.ROW, retention.SWEEP, "{}", retention.PERIOD)
     hosts = [
         (status_read.ROW, names.READ_STATUS, "{}", status_read.PERIOD),
         renewal,
         exported,
+        swept,
         (images.build_row("lab"), names.BUILD_IMAGES, '{"host":"lab"}', images.DAY),
         (images.COLLECT_ROW, names.COLLECT_IMAGES, "{}", images.HOUR),
     ]
-    assert sorted(empty) == sorted([renewal, exported, *minted])
+    assert sorted(empty) == sorted([renewal, exported, swept, *minted])
     assert sorted(first) == sorted(named) == sorted([*hosts, *minted])
-    assert sorted(kept) == sorted(hosts) and sorted(emptied) == sorted([renewal, exported])
+    assert sorted(kept) == sorted(hosts) and sorted(emptied) == sorted([renewal, exported, swept])
     assert len(mint) <= 32 and mint.startswith(main.MINT_ROW) and mint != other
     repairs = [(item.machine, item.line["command"]) for item in listed if item.kind == images.REPAIR]
     assert repairs == [("lab", "aw x")]
@@ -762,7 +766,7 @@ async def test_the_start_outlives_a_send_refused_keeps_an_unread_host_s_dismissa
         await asyncio.wait_for(main.Unopened().changed(), STEP)
     said = capsys.readouterr().err.splitlines()
     assert f"{names.SERVICE}: {keyfiles.REQUEST}: Unwritten" in said and f"{names.SERVICE}: rows: OSError" in said
-    assert len(put) == 6 and marks == 1 and 2 <= calls <= 6, (put, marks, calls)
+    assert len(put) == 7 and marks == 1 and 2 <= calls <= 6, (put, marks, calls)
     assert len(watches) == 1 and made.watching == set() and all(task.cancelled() for task in watches)
 
 

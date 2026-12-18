@@ -335,6 +335,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   controller and collected at a computer (L23);
                                   service/backup.py and job/backup.py, the scheduled export of the controller's
                                   store, sealed to the saves' keys and collected by control sync (L24);
+                                  service/retention.py, the daily sweep that keeps the service's store to a size,
+                                  its audit trail folded behind a checkpoint (L24c);
                                   service/page/, the page: its guard, session, stream, templates and screens, a new VM's and the runs';
                                   service/setup.py, the first run's task list the page draws at /setup (L40);
                                   service/credentials.py, a fleet secret replaced at the page behind its approval (L39);

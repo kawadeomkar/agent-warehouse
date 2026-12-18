@@ -128,9 +128,10 @@ class Cached:
 
 class Health:
     """The record of the service whose store, scheduler and release are given; sealed is the seal's state, backup the
-    last backup's record ({"at", "check"}, or None); the machine slot's key is slot's record, the free disk folder's,
-    the addresses sshd's port's in tables, a restart pending is reboot's existence, and report the updater's, asked
-    once in report_for seconds by clock (Cached); uptime is a monotonic clock read once at the start."""
+    last backup's record ({"at", "check"}, or None), swept the store's last sweep's (L24c); the machine slot's key is
+    slot's record, the free disk folder's, the addresses sshd's port's in tables, a restart pending is reboot's
+    existence, and report the updater's, asked once in report_for seconds by clock (Cached); uptime is a monotonic
+    clock read once at the start."""
 
     def __init__(
         self,
@@ -148,12 +149,14 @@ class Health:
         uptime: Callable[[], float] = time.monotonic,
         report_for: float = REPORT_FOR,
         clock: Callable[[], float] = time.monotonic,
+        swept: Backup | None = None,
     ) -> None:
         self.store = store
         self.scheduler = scheduler
         self.sealed = sealed
         self.release = release
         self.backup = backup
+        self.swept = swept
         self.folder = folder
         self.tables = tuple(tables)
         self.reboot = Path(reboot)
@@ -186,6 +189,7 @@ class Health:
             "oldest_open": oldest,
             "scheduler": {"held": self.scheduler.held, "ticked_at": self.scheduler.ticked_at},
             "backup": await _part(self.backup),
+            "swept": None if self.swept is None else await _part(self.swept),
             "status_read": None if newest is None else newest[1],
             "sealed": None if sealed is None else bool(sealed),
             "slot": await _part(functools.partial(asyncio.to_thread, slots.recorded, self.slot)),
