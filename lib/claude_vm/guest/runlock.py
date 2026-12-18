@@ -51,11 +51,11 @@ class NotReached:
     why: str
 
 
-def holder_of(value: object) -> Holder | None:
-    """The Holder value names, held to run-hold's words; None for anything else."""
-    if not isinstance(value, Mapping):
+def holder_of(named: object) -> Holder | None:
+    """The Holder named names, held to run-hold's words; None for anything else."""
+    if not isinstance(named, Mapping):
         return None
-    fleet, run, since = value.get("fleet"), value.get("run"), value.get("since")
+    fleet, run, since = named.get("fleet"), named.get("run"), named.get("since")
     if not (isinstance(fleet, str) and isinstance(run, str) and type(since) is int and since >= 0):
         return None
     return Holder(fleet, run, since)
