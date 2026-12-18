@@ -14,8 +14,10 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import sqlite3
+import tempfile
 import threading
 import time
 import types
@@ -205,6 +207,17 @@ class _Bridged:
 
     def end(self) -> None:
         pass
+
+
+@pytest.fixture
+def short() -> Iterator[Path]:
+    """A folder short enough for the bridge's socket under it (a Unix socket's path is short: 104 bytes on macOS, whose
+    temporary folder is long)."""
+    folder = Path(tempfile.mkdtemp(prefix="l30a-", dir="/tmp"))
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 @pytest.fixture
@@ -402,7 +415,7 @@ class _Bridge:
 
 
 def test_the_agents_server_s_tools_reach_the_controller_as_its_device_and_its_destroy_waits_for_a_person(
-    tmp_path: Path, home: Path, served: _Served, monkeypatch: pytest.MonkeyPatch
+    short: Path, home: Path, served: _Served, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Review 590's H1 and H2, through tools/mcp registered with --device: no run asks host --json; hosts is plain aw
     host, the controller's hosts by name; destroy shows no dialog, sends no --confirm and is answered its approval,
@@ -412,7 +425,7 @@ def test_the_agents_server_s_tools_reach_the_controller_as_its_device_and_its_de
     for mark, value in filled.items():
         child = child.replace(mark, value)
     monkeypatch.setattr(World, "args", lambda self, given=World.args: [*given(self), f"--device={AGENT}"])
-    with made_world(tmp_path / "server", home, child) as world:
+    with made_world(short / "server", home, child) as world:
         folder = _folder(world.control / "fleet-state" / state.FOLDER, COMPUTER)
         _folder(folder / state.AGENTS / AGENT, AGENT)
         bridge = _Bridge(served, world.control / "bridge")
@@ -443,7 +456,7 @@ def test_the_agents_server_s_tools_reach_the_controller_as_its_device_and_its_de
 
 
 def test_with_a_device_the_server_s_words_hold_its_settings_set_waits_on_nothing_and_release_is_a_terminal_s(
-    tmp_path: Path, home: Path, served: _Served, monkeypatch: pytest.MonkeyPatch
+    short: Path, home: Path, served: _Served, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Review 594's M1, L1 and L4, through tools/mcp registered with --device: a listed setting's settings_set is
     answered its approval, said for approval_read, never waited on; an unlisted one is written and its report read;
@@ -454,7 +467,7 @@ def test_with_a_device_the_server_s_words_hold_its_settings_set_waits_on_nothing
     for mark, value in filled.items():
         child = child.replace(mark, value)
     monkeypatch.setattr(World, "args", lambda self, given=World.args: [*given(self), f"--device={AGENT}"])
-    with made_world(tmp_path / "server", home, child) as world:
+    with made_world(short / "server", home, child) as world:
         folder = _folder(world.control / "fleet-state" / state.FOLDER, COMPUTER)
         _folder(folder / state.AGENTS / AGENT, AGENT)
         bridge = _Bridge(served, world.control / "bridge")

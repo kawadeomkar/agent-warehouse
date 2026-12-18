@@ -338,6 +338,20 @@ class Forge:
         _run(["git", "push", "-q", str(self.bare), f"refs/tags/{tag}"], self.work)
 
 
+@pytest.fixture(autouse=True)
+def suspended(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The microseconds this boot has been suspended, held at one second for every test: proc's start times and the
+    updater's read of them agree, and CLOCK_BOOTTIME, which updater._slept reads, is Linux's alone."""
+    monkeypatch.setattr(updater, "_slept", lambda: 1_000_000)
+
+
+def _system_python() -> str:
+    """The system's own python3 where the updater runs, Linux's; elsewhere the test's own (macOS's /usr/bin/python3 is
+    3.9, older than the updater's tomllib). Run with -S, either has the standard library alone."""
+    found = shutil.which("python3", path="/usr/bin")
+    return found if found and sys.platform == "linux" else sys.executable
+
+
 @pytest.fixture
 def forge(host: Host, monkeypatch: pytest.MonkeyPatch) -> Forge:
     monkeypatch.setattr(updater, "SCHEMES", ("https", "file"))
@@ -1870,6 +1884,9 @@ def test_a_session_is_signalled_through_its_pidfd_only_while_it_is_still_the_pro
 def short() -> Iterator[Path]:
     """A folder short enough for a Unix socket's path."""
     folder = Path(tempfile.mkdtemp(prefix="l34a-", dir="/tmp"))
+    # The test's own group, as a folder made on Linux has: macOS's /tmp gives its own (wheel), whose setgid bit, the
+    # jobs' folder's (starter.JOBS_MODE), chmod clears for an account not of that group.
+    os.chown(folder, -1, os.getegid())
     try:
         yield folder
     finally:
@@ -1957,7 +1974,7 @@ def test_the_updater_runs_on_the_distribution_s_python_alone_and_answers_one_lin
     """As the updater's unit runs it, on the system's own python3 where there is one, a connection its standard input:
     names.py read by its path, the standard library alone, and an answer of one JSON line, to a peer that is not the
     service's account a refusal before its request is read."""
-    python = shutil.which("python3", path="/usr/bin") or sys.executable
+    python = _system_python()
     ours, theirs = socket.socketpair()
     with ours, theirs:
         ours.sendall(b'{"request": "report"}\n')
@@ -2001,7 +2018,7 @@ def test_the_updater_answers_a_request_on_the_distribution_s_python(host: Host, 
     P1a)."""
     host.made("v2.0.0", host.root / "store.sqlite", 1)
     updater.switch(host.place, "v2.0.0")
-    python = shutil.which("python3", path="/usr/bin") or sys.executable
+    python = _system_python()
     ours, theirs = socket.socketpair()
     with ours, theirs:
         ours.sendall(_line(request="report") if request_ == "report" else _line(request="keyfiles", files=FILES))
@@ -2297,7 +2314,7 @@ def test_the_report_names_the_units_an_update_left_to_restart_and_whether_the_fi
 
 def test_the_patch_unit_runs_the_updater_with_patch_and_a_refusal_ends_it_with_exit_1(tmp_path: Path) -> None:
     """As the patch's unit runs it: no release installed here, so it says why on its standard error and ends with 1."""
-    python = shutil.which("python3", path="/usr/bin") or sys.executable
+    python = _system_python()
     done = subprocess.run(
         [python, "-I", "-S", str(UPDATER), updater.PATCH],
         capture_output=True,
@@ -2369,7 +2386,7 @@ def test_the_first_install_takes_the_release_by_its_tag_checked_and_synced_runs_
         "controller_owner_interface": "eth0",
         "controller_listen": [],
     }
-    assert played["cwd"] == played["home"] and not Path(str(played["cwd"])).exists()
+    assert played["cwd"] == os.path.realpath(str(played["home"])) and not Path(str(played["cwd"])).exists()
     kept = folder.stat().st_ino
     (host.root / "role-changed").write_text("0")
     answered = _first(forge, "v1.0.0")
