@@ -10,11 +10,14 @@ against a stand-in ssh: a checkout refused first, the one ssh call's options, wh
 refusal said as what was made stays and a busy updater and a lost answer as what a run again goes on from, and the
 stub the control VM runs as root, its folder gone however it ends. And review 560's: step 4 after the login is closed,
 by the route's words (routes.way), and a release of a repository the control VM cannot clone refused first. And review
-563's: the route settled before the yes, its words on step 4's line, which takes ssh_executable and names its port."""
+563's: the route settled before the yes, its words on step 4's line, which takes ssh_executable and names its port.
+And card L19's: the fleet's VMs said in the plan, listed in the record before the first changes, each taken off once
+handed, a VM refused or the last ssh lost keeping the list and the mark unnamed, and a run again finishing it."""
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import dataclasses
 import hashlib
@@ -23,6 +26,7 @@ import json
 import re
 import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import threading
@@ -49,7 +53,7 @@ from harness import (
 from pki import proxmox_pki
 
 from claude_vm.control import bootstrap as control
-from claude_vm.control import handover, names
+from claude_vm.control import handover, machines, names
 from claude_vm.control.client import control as later
 from claude_vm.control.client import saves as client_saves
 from claude_vm.control.client import state as client_state
@@ -106,7 +110,16 @@ STAND_IN = (
     "sys.stderr.write(answer['err'])\n"
     "sys.exit(answer['status'])\n"
 )
-STORED = {"ok": True, "said": "The key holder's store is made with its passphrase, with no machine slot.", "made": True}
+# The fleet key's public line the store step answers: a key no one holds the private half of.
+FLEET_KEY = "ssh-ed25519 " + base64.b64encode(
+    struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes(range(64, 96))
+).decode("ascii")
+STORED = {
+    "ok": True,
+    "said": "The key holder's store is made with its passphrase, with no machine slot.",
+    "made": True,
+    "public": {"probe_key": None, "fleet_ssh_key": FLEET_KEY},
+}
 TAILNET_IP = "100.64.0.9"
 JOINED = {
     "ok": True,
@@ -871,6 +884,7 @@ def _control(
     fleet: bool = True,
     reached=None,
     sealing: bool = False,
+    vms: tuple[str, ...] = (),
     **values,
 ) -> tuple[int, list[str]]:
     """control's handler run in this process with the real run, at a terminal stood in, against the fake, in a home of
@@ -880,7 +894,8 @@ def _control(
     answers INSTALLED, then each hand-over step's answers of steps (STORED and JOINED unless given), and, unless stage,
     the template stage's judgement stood in as the base template SETTINGS name found usable; a terminal unless piped,
     the fleet's record made where missing and the pool marked (_pooled) unless fleet is false, an answer that is an
-    exception raised, the place's reached host (its others) reached, and the export sealed to KEPT_BY unless sealing."""
+    exception raised, the place's reached host (its others) reached, the export sealed to KEPT_BY unless sealing, and
+    vms the names of the fleet's VMs its pool lists (machines.listed)."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     root = _released(tmp_path / "release") if release else tmp_path
     monkeypatch.setattr(control, "PROGRAM_ROOT", root)
@@ -901,6 +916,7 @@ def _control(
     monkeypatch.setattr(control, "fleet_token", lambda _place, _environ: Secret(HOST_UUID))
     monkeypatch.setattr(ask, "terminal", lambda: 0)
     monkeypatch.setattr(ask, "shows", lambda: not piped)
+    monkeypatch.setattr(machines, "listed", lambda _host, _tail=machines.STAYS: vms)
     if not stage:
 
         async def usable(_ctx, _host, _settings, **_kwargs):
@@ -1057,7 +1073,7 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
         access.Administrator, "resources", lambda self, kind: lagging.pop() if lagging else listed(self, kind)
     )
     status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
-    assert (status, control.recorded(folder), lagging) == (0, kept, [])
+    assert (status, control.recorded(folder), lagging) == (0, {**kept, "fleet_key": FLEET_KEY}, [])
     named = [
         entry
         for entry in _pve(base, "GET", "cluster/resources", type="vm")["data"]
@@ -1131,6 +1147,77 @@ def _before_the_last_step(first: Path, into: Path, handing: bool = True) -> Path
 
 def _unhanded(first: Path, into: Path) -> Path:
     return _before_the_last_step(first, into, handing=False)
+
+
+def _handing(monkeypatch, base: str, at: Path, refused: dict[str, str]) -> list[tuple]:
+    """Each VM's hand-over (machines._one) stood in, its route too: each one met, with the list of the record at at
+    and the controller it and the pool's mark name then, and what it was given; refused["name"]'s refused."""
+    met: list[tuple] = []
+
+    async def settle(_ctx, _host) -> object:
+        return types.SimpleNamespace()
+
+    async def one(_ctx, _host, _route, _admin, name, key, ids) -> str:
+        found = record.read(_home(at))
+        assert found is not None and found.handing_over is not None
+        named = mark.parse(_comment(base)).controller
+        met.append((name, found.handing_over.machines, found.controller, named, f"{key.type} {key.data}", ids))
+        if name == refused.get("name"):
+            raise machines.Refused(machines.UNKEYED.format(name=name, why="refused here"))
+        return f"{name} is handed over."
+
+    monkeypatch.setattr(routes, "settle", settle)
+    monkeypatch.setattr(machines, "_one", one)
+    return met
+
+
+LOST = {"raw": {"out": None, "err": "Connection to 192.0.2.60 closed by remote host.\n", "status": 255}}
+
+
+@pytest.mark.parametrize("stop", ["alpha", "beta", "hand"])
+def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_controller_and_a_run_again_finishes(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, stop
+) -> None:
+    """The plan names the fleet's VMs and their next start; the record lists them, the controller's key kept, before
+    the first is met; each is taken off once handed over. A VM refused, or the last ssh lost after the last VM, ends the
+    run with the VMs left listed, the mark and the record naming no controller; a run again hands the rest over alone,
+    then names it in both (card L19)."""
+    base, _ = host
+    refused, first, again = {"name": stop}, tmp_path / "first", tmp_path / "again"
+    met = _handing(monkeypatch, base, first, refused)
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.60/24", "gateway": "192.0.2.1"}
+    steps = {"hand": [LOST]} if stop == "hand" else {}
+    vms = ("alpha", "beta")
+    status, asked = _control(host, pki, first, monkeypatch, login, engine_guard, steps=steps, vms=vms, **given)
+    err = capsys.readouterr().err.strip()
+    assert control.HANDING_VMS.format(names="alpha, beta") in _yes(asked)
+    folder = first / "state" / "controller"
+    named = json.loads((folder / client_state.FILE).read_text())["controller"]
+    fleet_id = record.read(_home(first)).fleet
+    left = {"alpha": ("alpha", "beta"), "beta": ("beta",), "hand": ()}[stop]
+    lists = [("alpha", ("alpha", "beta")), ("beta", ("beta",))][: 1 if stop == "alpha" else 2]
+    assert [(name, listed) for name, listed, *_ in met] == lists
+    assert {(each[2], each[3], each[4], each[5]) for each in met} == {
+        (record.NONE, mark.NONE, FLEET_KEY, (fleet_id, named))
+    }
+    assert status == control.EXITS["failed"] and err.startswith("error: "), err
+    assert (stop == "hand") is (len(_calls(first / "ssh", "hand")) == 1)
+    found = record.read(_home(first))
+    assert found is not None and found.handing_over == record.HandingOver(named, left)
+    assert (found.controller, found.controllers) == (record.NONE, (record.Controller(named, FLEET_KEY),))
+    assert mark.parse(_comment(base)).controller == mark.NONE
+    assert control.recorded(folder)["fleet_key"] == FLEET_KEY
+    _copied(first, again)
+    met = _handing(monkeypatch, base, again, {})
+    status, _ = _control(host, pki, again, monkeypatch, {}, engine_guard, **given)
+    out = capsys.readouterr().out.strip()
+    assert status == 0 and [name for name, *_ in met] == list(left), out
+    assert all(f"{name} is handed over." in out for name in left), out
+    found = record.read(_home(again))
+    assert found is not None and (found.controller, found.handing_over) == (named, None)
+    assert found.controllers == (record.Controller(named, FLEET_KEY),)
+    assert mark.parse(_comment(base)) == mark.Mark(fleet_id, named)
 
 
 BUSY = {"ok": False, "busy": True, "said": "A request is under way: nothing is installed."}
@@ -1394,10 +1481,10 @@ def test_the_record_unwritten_keeps_the_key_and_an_answered_refusal_in_ssh_s_wor
     given = {"address": "192.0.2.69/24", "gateway": "192.0.2.1", "name": "control-unmarked"}
     marked = control._marked
 
-    def unwritten(where: paths.Home, controller: str, handed: bool) -> None:
+    def unwritten(where: paths.Home, controller: str, handed: bool, *rest) -> None:
         if handed:
             raise OSError(28, "No space left on device", str(record.path(where)))
-        marked(where, controller, handed)
+        marked(where, controller, handed, *rest)
 
     monkeypatch.setattr(control, "_marked", unwritten)
     status = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)[0]
@@ -1432,10 +1519,10 @@ def test_a_run_stopped_between_the_pool_s_mark_and_the_record_is_finished_and_an
     given = {"address": "192.0.2.71/24", "gateway": "192.0.2.1", "name": "control-marked"}
     marked = control._marked
 
-    def stopped(where: paths.Home, controller: str, handed: bool) -> None:
+    def stopped(where: paths.Home, controller: str, handed: bool, *rest) -> None:
         if handed:
             raise control.Refused("error: the run stopped")
-        marked(where, controller, handed)
+        marked(where, controller, handed, *rest)
 
     monkeypatch.setattr(control, "_marked", stopped)
     status = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)[0]
