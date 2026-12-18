@@ -55,6 +55,7 @@ HOST_KEY_MOST: Final = 4096
 JOIN: Final = "join"
 JOIN_LINK: Final = "join.link"
 JOIN_EXPIRED: Final = "join.expired"
+JOIN_REPLACED: Final = "join.replaced"
 RELEASE: Final = re.compile(r"v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?\Z")
 UPDATER_MOST: Final = 3900.0
 ANSWER_MOST: Final = 1 << 16
@@ -263,16 +264,18 @@ class Controller:
             functools.partial(_joining, handle, self.clock(), self.audit)
         )
 
-    async def joined(self, handle: str, token: str, node: str, key: str | None) -> Mapping[str, object]:
-        """The link of handle and token used, once, from node, no device's: its device written with node (a computer's
-        with key), the link spent and a passkey's link minted for that device's browser; Refused with a JOINS code,
-        the use audited either way and never the token."""
+    async def joined(
+        self, handle: str, token: str, node: str, key: str | None, pending: str | None = None
+    ) -> Mapping[str, object]:
+        """The link of handle and token used, once, from node, no device's or pending's alone (node's, with no key,
+        passkey or session, then ended, audited): its device written with node (a computer's with key), the link spent
+        and a passkey's link minted for that device's browser; Refused with a JOINS code, audited, never the token."""
         stamp = keyfiles.fingerprint(key) if key is not None and _keyed(key) else None
         line = None if key is None else self.host_key()
         if key is not None and line is None:
             raise api.Refused(JOIN_HOST)
         passkey, now = secrets.token_urlsafe(passkeys.LINK_BYTES), self.clock()
-        given = (handle, _digest(token), node, key, stamp, _digest(passkey), now)
+        given = (handle, _digest(token), node, key, stamp, _digest(passkey), now, pending)
         answer = await self.store.write(functools.partial(_joined, given, self.audit))
         if isinstance(answer, api.Refused):
             raise answer
@@ -509,6 +512,11 @@ def _taken(name: str, now: int, connection: sqlite3.Connection) -> bool:
     return connection.execute(live, (name, now, passkeys.ATTEMPTS)).fetchone() is not None
 
 
+PENDING: Final = (
+    "SELECT id FROM devices WHERE name = ? AND node = ? AND revoked_at IS NULL AND public_key IS NULL "
+    "AND NOT EXISTS (SELECT 1 FROM passkeys WHERE passkeys.device = devices.id) "
+    "AND NOT EXISTS (SELECT 1 FROM sessions WHERE sessions.device = devices.id)"
+)
 ASKED: Final = "FROM enrolments JOIN devices ON devices.id = enrolments.device AND devices.revoked_at IS NULL"
 
 
@@ -559,9 +567,11 @@ def _minted(
 
 
 def _joined(
-    given: tuple[str, bytes, str, str | None, str | None, bytes, int], audit: jobs.Audit, connection: sqlite3.Connection
+    given: tuple[str, bytes, str, str | None, str | None, bytes, int, str | None],
+    audit: jobs.Audit,
+    connection: sqlite3.Connection,
 ) -> tuple[str, str, str] | api.Refused:
-    handle, digest, node, key, stamp, passkey, now = given
+    handle, digest, node, key, stamp, passkey, now, pending = given
     _swept(now, audit, connection)
     row = connection.execute(
         "SELECT enrolments.digest, enrolments.device, enrolments.code, enrolments.kind, enrolments.name "
@@ -582,7 +592,11 @@ def _joined(
         return refused(JOIN_UNKNOWN, kind, name)
     if (kind == COMPUTER) != (key is not None):
         return refused(JOIN_KIND, kind, name)
-    if connection.execute("SELECT 1 FROM devices WHERE node = ? AND revoked_at IS NULL", (node,)).fetchone():
+    ended = None if pending is None else connection.execute(PENDING, (pending, node)).fetchone()
+    if pending is not None and ended is None:
+        return refused(JOIN_DEVICE, kind, name)
+    held_by = connection.execute("SELECT id FROM devices WHERE node = ? AND revoked_at IS NULL", (node,)).fetchall()
+    if any(ended is None or each[0] != ended[0] for each in held_by):
         return refused(JOIN_NODE, kind, name)
     if key is not None and (
         stamp is None or connection.execute("SELECT 1 FROM devices WHERE fingerprint = ?", (stamp,)).fetchone()
@@ -590,6 +604,11 @@ def _joined(
         return refused(JOIN_KEY, kind, name)
     if connection.execute("SELECT 1 FROM devices WHERE name = ?", (name,)).fetchone() is not None:
         return refused(TAKEN, kind, name)
+    if ended is not None:
+        connection.execute("DELETE FROM enrolments WHERE device = ?", (ended[0],))
+        connection.execute("DELETE FROM devices WHERE id = ?", (ended[0],))
+        detail = f"by device:{name} from node:{node}"
+        audit(connection, jobs.Act(asker, None, JOIN_REPLACED, None, "admitted", None, f"device:{pending}", detail))
     made = connection.execute(
         "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at) VALUES (?, ?, ?, ?, ?, ?)",
         (name, approvals.APPROVER, key, stamp, node, now),

@@ -21,7 +21,8 @@ by its tag, checked and synced as an update's, runs the release's own role by it
 once; run again it changes nothing, finishes a stop at each step, takes the newer of the computer's and current's, and
 refuses an update cut short, another's tag, a failed role and a request out of its form. And review 560's: the tag
 checked against the computer's signers whatever the machine's file holds, a kept release changed refused, the lock, a
-job, two interfaces, the role making current, and no first install once the hand-over's mark stands.
+job, two interfaces, the role making current, and no first install once the hand-over's mark stands. And X74a's: each
+release carries every package the add-on imports, a function's own import too.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ import fcntl
 import functools
 import hashlib
 import importlib.machinery
+import importlib.metadata
 import importlib.util
 import io
 import json
@@ -52,15 +54,18 @@ import stat
 import struct
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 import types
 import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import ModuleType
 
 import pytest
-from harness import GIT_ENV, REPO
+import tomllib
+from harness import GIT_ENV, REPO, load_module
 
 from claude_vm.cli import install
 from claude_vm.control import names
@@ -1076,11 +1081,7 @@ def test_the_controller_scenario_lays_its_python_under_the_key_uv_finds_a_manage
     """Review 551's M3: uv takes a Python it manages by its folder's name alone, uv's key for it, so the controller
     scenario lays this checkout's interpreter among the Pythons under the key it builds, which uv finds there (its
     entries linked: uv passes over a folder that is itself a link)."""
-    loaded = importlib.util.spec_from_file_location("controller_driver", REPO / "molecule" / "controller" / "driver.py")
-    assert loaded is not None and loaded.loader is not None
-    driver = importlib.util.module_from_spec(loaded)
-    loaded.loader.exec_module(driver)
-    laid = tmp_path / driver._managed()
+    laid = tmp_path / _driver()._managed()
     laid.mkdir()
     for each in Path(sys.base_prefix).resolve().iterdir():
         (laid / each.name).symlink_to(each)
@@ -1089,6 +1090,83 @@ def test_the_controller_scenario_lays_its_python_under_the_key_uv_finds_a_manage
     argv = ["uv", "python", "find", "--no-config", "--managed-python", "--no-python-downloads", version]
     found = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=60, check=False)
     assert found.returncode == 0, found
+
+
+def _driver() -> ModuleType:
+    return load_module(REPO / "molecule" / "controller" / "driver.py", "controller_driver", register=False)
+
+
+def _reached(roots: list[str]) -> set[str]:
+    """Every module outside claude_vm and the standard library that a module of lib/ reached from roots imports, at
+    its top or in a function, each claude_vm module it imports followed, read from its source."""
+    seen, found, todo = set(), set(), list(roots)
+    while todo:
+        name = todo.pop()
+        path = REPO / "lib" / Path(*name.split("."))
+        file = path / "__init__.py" if path.is_dir() else path.with_suffix(".py")
+        if name in seen or not file.is_file():
+            continue
+        seen.add(name)
+        package = name if file.name == "__init__.py" else name.rpartition(".")[0]
+        for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                named = [each.name for each in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = package.rsplit(".", node.level - 1)[0] if node.level else ""
+                module = ".".join(part for part in (base, node.module) if part)
+                inner = module.startswith("claude_vm.")
+                named = [module, *(f"{module}.{each.name}" for each in node.names if inner)]
+            else:
+                continue
+            for each in named:
+                top = each.partition(".")[0]
+                if top == "claude_vm":
+                    todo.append(each)
+                elif top not in sys.stdlib_module_names and top != "__future__":
+                    found.add(each)
+    return found
+
+
+CARRIED = """
+import importlib, json, sys
+sys.path[:0] = [{site!r}, {lib!r}]
+failed = {{}}
+for name in {modules!r}:
+    try:
+        importlib.import_module(name)
+    except Exception as error:
+        failed[name] = repr(error)
+print(json.dumps(failed))
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the scenario's release is a Linux site-packages")
+def test_each_release_carries_every_package_the_add_on_imports_where_a_function_runs_too(tmp_path: Path) -> None:
+    """X74a's and X30's finding: each module outside the standard library that the add-on's programs reach, imported
+    at a module's top or in a function, is a package the updater's sync installs (uv.lock, tools/stale_scripts.py)
+    and imports in a child that has only the entries of site-packages the controller scenario's release carries."""
+    driver = _driver()
+    found = _reached([name for name in driver.IMPORTED if name.startswith("claude_vm.")])
+    assert {"segno", "yaml", "fido2.server", "fido2.webauthn", "certifi"} <= found, sorted(found)
+    stale_scripts = load_module(REPO / "tools" / "stale_scripts.py", register=False)
+    entries = tomllib.loads((REPO / "uv.lock").read_text(encoding="utf-8"))["package"]
+    root = next(package for package in entries if package["name"] == "agent-warehouse")
+    roots = [*root["dependencies"], *root["dev-dependencies"][updater.GROUP]]
+    synced = stale_scripts.reached({package["name"]: package for package in entries}, roots)
+    owners = importlib.metadata.packages_distributions()
+    unsynced = sorted(
+        name
+        for name in found
+        if not any(stale_scripts.normalized(owner) in synced for owner in owners.get(name.partition(".")[0], ()))
+    )
+    site, carried = Path(sysconfig.get_path("purelib")), tmp_path / "site"
+    carried.mkdir()
+    for entry in driver._site_entries():
+        (carried / entry).symlink_to(site / entry)
+    script = CARRIED.format(site=str(carried), lib=str(REPO / "lib"), modules=sorted(found))
+    result = subprocess.run([sys.executable, "-I", "-S", "-c", script], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert unsynced == [] and json.loads(result.stdout) == {}
 
 
 def test_a_running_release_no_order_places_is_refused_before_anything_is_fetched(host: Host) -> None:

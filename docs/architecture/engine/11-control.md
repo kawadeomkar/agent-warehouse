@@ -516,8 +516,8 @@ person's that no device holds to that link's own paths alone, `/join/<handle>/`,
 is not a live row's is refused as any stranger is. The new device opens the link once: its open posts the token
 (`/join/<handle>/open`, with a computer's SSH public key, ed25519, made there), and in one transaction the token is
 compared, a wrong one counted (`join.unknown`, the fifth try ending the link), the kind held to the key (`join.kind`),
-the node held to be no live device's (`join.node`; a device's own node asking is `join.device`), the key to the key
-files' form and no device's (`join.key`); the device is written with its node (a phone a computer with no SSH key, as
+the node held to be no live device's (`join.node`; a device's own node asking is `join.device`, but a pending
+device's, which the open ends, below), the key to the key files' form and no device's (`join.key`); the device is written with its node (a phone a computer with no SSH key, as
 L35's first passkey is, a computer with its key), the link deleted, spent at its first use, and a first-passkey link
 of L35's bound to the new device is minted with the same comparison code, so the new device's browser goes on to
 `/enrol` and enrols its own passkey there. A computer's open answers the controller's host key too (`join.host_key`
@@ -1389,7 +1389,13 @@ Each open of the link counts an attempt, the fifth refused before a registration
 node is refused `enrol.node`, as a registration that is not verified is refused and counted; the passkey is
 registered, resident and with user verification required, and the link spent in the transaction that stores it, and
 the device's session made after, so the link enrols once. A person who sees another code ends the link from the
-page. A sign-in begins a ceremony of the node's own device: a 32-byte challenge held in the process five minutes,
+page. A prompt the browser refuses or the person cancels leaves the link as it was, and the page offers *Start again*,
+which opens the same link again, an attempt counted. Every other path answers a device still pending 403 with why and
+what to do (`ceremony.PENDING`); a fresh one-time link of a phone's or a computer's, above, admits its node to that
+link's paths while the link lives, and its open from that node with the right token ends the pending device (a device
+of that node with no SSH key, passkey or session) and its links in the transaction that writes the new one, audited
+`join.replaced` with the new device and the node, so a cancelled prompt is mended by a fresh link with nothing swept by
+hand; another node's pending device is untouched (card L35e, `tests/unit/test_control_join.py`). A sign-in begins a ceremony of the node's own device: a 32-byte challenge held in the process five minutes,
 never stored, bound to its purpose, device and node and spent at its first answer, at most four held a device, the
 options naming that device's passkeys alone, its assertion verified, its counter kept and the session made in one
 transaction; each outcome is audited, a ceremony unknown or a device with no passkey too. The unlock asks the passkey again in the same way, then hands the passphrase to the key holder's `unlock` for
