@@ -269,13 +269,13 @@ Ubuntu or Debian family (Raspberry Pi OS 64-bit is `ID=debian`), a machine but `
 verbs of the same file (card L20) change the marker where two parties may write it, a person's computer and a
 controller: `marker-look`, `marker-swap` and `marker-drop`, each as root. Each walks from `/` a folder at a time - `var`,
 `lib` and `agent-warehouse`, each opened relative to the last with `O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC` and each,
-`/` too, root's with no group or other write bit - refusing a link (`link`), a file (`not-a-directory`) or a folder
-others may write (`unsafe-path`) on the way with 4; `marker-swap` makes the last folder as `marker-write` does, an
+`/` too, root's with no group or other write bit - refusing a link (`linked-folder`, a word apart from a link at the
+marker's name, `link`), a file (`not-a-directory`) or a folder another may write (`unsafe-path`) on the way with 4; `marker-swap` makes the last folder as `marker-write` does, an
 `EEXIST` at its `mkdir` taken as another writer's folder and opened with the same checks (experiment X75's B3 to B5).
 It then takes an `flock` on the marker's folder, held for the comparison and the change, and says what stands at the
 name as a token (`token`, the one J6a's `token_of` gives a decision): `absent`, `sha256:<digest>` of the bytes read
 (a marker's, or bytes that do not parse), or `unreadable:<why>` - the read's reasons, or the walk's - the name looked
-at again at most three times where an honest replace lands between its `lstat` and its open. `marker-look` answers
+at three times in all where an honest replace lands between its `lstat` and its open. `marker-look` answers
 that token (a folder in the way is `unreadable:<why>`); `marker-swap` writes its standard input as `marker-write` does
 and `marker-drop` unlinks a regular file, each only where the token now equals the one it was asked to expect, the
 token of the read whose outcome the person or the run was shown, and otherwise changes nothing and exits 3 with the
@@ -286,7 +286,10 @@ process is gone, which a SIGKILL before the rename leaves for good and no reader
 `any`, the one token that names nothing, is taken only after `Unreadable(permission)` or `Unreadable(not-root-only)`,
 reads the account could not make that root may see otherwise: `marker-look` is asked first, the run says what root
 sees (`said`, in `described`'s words) before the write, and the write expects that token. The decision made from the
-outcomes is card J6's, and every write of the marker that a controller's fleet may meet goes through these.
+outcomes is card J6's. Every write of the add-on's is to go through these, and only swaps are kept apart by the lock:
+configure's `_finished`, deploy's adopt and `aw release` still write and remove the marker by `marker-write` and
+`marker-remove`, which take no lock, until cards L20b, L20e and L44 route them. Once a change is made, a failed
+`fsync` of the folder after it still answers that it was made.
 `tests/unit/test_aw_marker.py` and `tests/unit/test_aw_marker_swap.py` hold it on F30's stand-in machines and in their
 own process; the `marker` scenario holds root's half
 ([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).

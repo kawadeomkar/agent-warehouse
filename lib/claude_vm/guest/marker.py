@@ -55,6 +55,7 @@ IN_THE_WAY = frozenset(
         "link",
         "not-a-directory",
         "unsafe-path",
+        "linked-folder",
         "fifo",
         "char-device",
         "block-device",
@@ -65,7 +66,7 @@ IN_THE_WAY = frozenset(
 # §16.10
 ABSENT_TOKEN, DIGEST, UNREADABLE_TOKEN, ANY = "absent", "sha256:", "unreadable:", "any"
 ROOT_SEES = frozenset({"permission", "not-root-only"})
-WALKED = frozenset({"not-a-directory", "unsafe-path"})
+WALKED = frozenset({"not-a-directory", "unsafe-path", "linked-folder"})
 DIFFERS = 3
 HEX = frozenset("0123456789abcdef")
 FAILURES = frozenset(errno.errorcode.values())

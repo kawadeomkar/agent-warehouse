@@ -35,7 +35,6 @@ DEADLINE = 5.0
 DONE, DIFFERS, IN_THE_WAY, FAILED, BAD, LATE = 0, 3, 4, 5, 6, 9
 WRITING = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 OPENING = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-FOLDER_KINDS = {errno.ELOOP: "link", errno.ENOTDIR: "not-a-directory"}
 PRINTABLE = frozenset(b"\n" + bytes(range(0x20, 0x7F)))
 MARKER_MODE = 0o644
 FOLDER_MODE = 0o755
@@ -44,8 +43,9 @@ ROOT = ("/", (0, 0))
 EXPECT = "expect"
 ABSENT, DIGEST, UNREADABLE = "absent", "sha256:", "unreadable:"
 UNSAFE = "unsafe-path"
+LINKED_FOLDER = "linked-folder"
 WALK_KINDS = {errno.ELOOP: "link", errno.ENOTDIR: "not-a-directory"}
-TOKEN_REASONS = frozenset({*REASONS, "not-a-directory", UNSAFE})
+TOKEN_REASONS = frozenset({*REASONS, "not-a-directory", UNSAFE, LINKED_FOLDER})
 LOOKS = 3
 # §16.10
 LITTER = re.compile(r"\.adopted\.([0-9]{1,10})\.[0-9a-f]{16}\Z")
@@ -74,8 +74,8 @@ def _folder(root: str, owner: tuple[int, int], make: bool) -> int | tuple[int, d
     except FileNotFoundError:
         return (FAILED, {"error": "ENOENT"}) if make else (DONE, {"changed": False})
     except OSError as error:
-        if error.errno in FOLDER_KINDS:
-            return IN_THE_WAY, {"error": "link" if os.path.islink(path) else FOLDER_KINDS[error.errno]}
+        if error.errno in WALK_KINDS:
+            return IN_THE_WAY, {"error": "link" if os.path.islink(path) else WALK_KINDS[error.errno]}
         return FAILED, {"error": _named(error)}
     if made:
         try:
@@ -148,7 +148,7 @@ def _put(folder: int, content: bytes, owner: tuple[int, int]) -> tuple[int, dict
         os.rename(temporary, NAME, src_dir_fd=folder, dst_dir_fd=folder)
         temporary = None
         PENDING.clear()
-        os.fsync(folder)
+        _synced(folder)
         return DONE, {"changed": True}
     except OSError as error:
         return FAILED, {"error": _named(error)}
@@ -174,12 +174,20 @@ def remove(root: str = "/", owner: tuple[int, int] = (0, 0)) -> tuple[int, dict[
         if not stat.S_ISREG(seen.st_mode):
             return IN_THE_WAY, {"error": KINDS.get(stat.S_IFMT(seen.st_mode), OTHER)}
         os.unlink(NAME, dir_fd=folder)
-        os.fsync(folder)
+        _synced(folder)
         return DONE, {"changed": True}
     except OSError as error:
         return FAILED, {"error": _named(error)}
     finally:
         os.close(folder)
+
+
+def _synced(folder: int) -> None:
+    """folder's entries made durable where its fsync can: the change it follows is made whatever it says."""
+    try:
+        os.fsync(folder)
+    except OSError:
+        pass
 
 
 def _safe(descriptor: int, owner: tuple[int, int]) -> bool:
@@ -192,7 +200,7 @@ def _in_the_way(parent: int, name: str, error: OSError) -> tuple[int, dict[str, 
         linked = stat.S_ISLNK(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode)
     except OSError:
         linked = False
-    return IN_THE_WAY, {"error": "link" if linked else WALK_KINDS[error.errno or errno.ENOTDIR]}
+    return IN_THE_WAY, {"error": LINKED_FOLDER if linked else WALK_KINDS[error.errno or errno.ENOTDIR]}
 
 
 def _walked(root: str, owner: tuple[int, int], make: bool) -> int | tuple[int, dict[str, object]] | None:
@@ -348,6 +356,8 @@ def swap(
         _swept(folder)
         now = _token(folder, owner)
         return (DIFFERS, {"error": "differs", "now": now}) if now != expect else _put(folder, content, owner)
+    except OSError as error:
+        return FAILED, {"error": _named(error)}
     finally:
         os.close(folder)
 
@@ -373,7 +383,7 @@ def drop(expect: object, root: str = "/", owner: tuple[int, int] = (0, 0)) -> tu
         if not stat.S_ISREG(seen.st_mode):
             return IN_THE_WAY, {"error": KINDS.get(stat.S_IFMT(seen.st_mode), OTHER)}
         os.unlink(NAME, dir_fd=folder)
-        os.fsync(folder)
+        _synced(folder)
         return DONE, {"changed": True}
     except OSError as error:
         return FAILED, {"error": _named(error)}
