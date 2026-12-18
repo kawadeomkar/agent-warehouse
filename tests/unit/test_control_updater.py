@@ -1096,10 +1096,12 @@ def _driver() -> ModuleType:
     return load_module(REPO / "molecule" / "controller" / "driver.py", "controller_driver", register=False)
 
 
-def _reached(roots: list[str]) -> set[str]:
-    """Every module outside claude_vm and the standard library that a module of lib/ reached from roots imports, at
-    its top or in a function, each claude_vm module it imports followed, read from its source."""
-    seen, found, todo = set(), set(), list(roots)
+def _reached(roots: list[str]) -> dict[str, str]:
+    """Each import of a module outside claude_vm and the standard library, as the source writes it, by that module,
+    in a module of lib/ reached from roots, at its top or in a function, each claude_vm import followed."""
+    seen: set[str] = set()
+    found: dict[str, str] = {}
+    todo = list(roots)
     while todo:
         name = todo.pop()
         path = REPO / "lib" / Path(*name.split("."))
@@ -1111,11 +1113,13 @@ def _reached(roots: list[str]) -> set[str]:
         for node in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
                 named = [each.name for each in node.names]
+                written = {each.name: f"import {each.name}" for each in node.names}
             elif isinstance(node, ast.ImportFrom):
                 base = package.rsplit(".", node.level - 1)[0] if node.level else ""
                 module = ".".join(part for part in (base, node.module) if part)
                 inner = module.startswith("claude_vm.")
                 named = [module, *(f"{module}.{each.name}" for each in node.names if inner)]
+                written = {module: ast.unparse(node)}
             else:
                 continue
             for each in named:
@@ -1123,31 +1127,32 @@ def _reached(roots: list[str]) -> set[str]:
                 if top == "claude_vm":
                     todo.append(each)
                 elif top not in sys.stdlib_module_names and top != "__future__":
-                    found.add(each)
+                    found[written[each]] = each
     return found
 
 
 CARRIED = """
-import importlib, json, sys
+import json, sys
 sys.path[:0] = [{site!r}, {lib!r}]
 failed = {{}}
-for name in {modules!r}:
+for written in {statements!r}:
     try:
-        importlib.import_module(name)
+        exec(written, {{}})
     except Exception as error:
-        failed[name] = repr(error)
+        failed[written] = repr(error)
 print(json.dumps(failed))
 """
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the scenario's release is a Linux site-packages")
 def test_each_release_carries_every_package_the_add_on_imports_where_a_function_runs_too(tmp_path: Path) -> None:
-    """X74a's and X30's finding: each module outside the standard library that the add-on's programs reach, imported
-    at a module's top or in a function, is a package the updater's sync installs (uv.lock, tools/stale_scripts.py)
-    and imports in a child that has only the entries of site-packages the controller scenario's release carries."""
+    """X74a's and X30's finding: each import outside the standard library that the add-on's programs reach, at a
+    module's top or in a function, is of a package the updater's sync installs (uv.lock, tools/stale_scripts.py),
+    and runs as the source writes it in a child given only the site-packages entries the scenario's release carries."""
     driver = _driver()
     found = _reached([name for name in driver.IMPORTED if name.startswith("claude_vm.")])
-    assert {"segno", "yaml", "fido2.server", "fido2.webauthn", "certifi"} <= found, sorted(found)
+    modules = set(found.values())
+    assert {"segno", "yaml", "fido2.server", "fido2.webauthn", "certifi"} <= modules, sorted(modules)
     stale_scripts = load_module(REPO / "tools" / "stale_scripts.py", register=False)
     entries = tomllib.loads((REPO / "uv.lock").read_text(encoding="utf-8"))["package"]
     root = next(package for package in entries if package["name"] == "agent-warehouse")
@@ -1156,17 +1161,31 @@ def test_each_release_carries_every_package_the_add_on_imports_where_a_function_
     owners = importlib.metadata.packages_distributions()
     unsynced = sorted(
         name
-        for name in found
+        for name in modules
         if not any(stale_scripts.normalized(owner) in synced for owner in owners.get(name.partition(".")[0], ()))
     )
     site, carried = Path(sysconfig.get_path("purelib")), tmp_path / "site"
     carried.mkdir()
     for entry in driver._site_entries():
         (carried / entry).symlink_to(site / entry)
-    script = CARRIED.format(site=str(carried), lib=str(REPO / "lib"), modules=sorted(found))
+    script = CARRIED.format(site=str(carried), lib=str(REPO / "lib"), statements=sorted(found))
     result = subprocess.run([sys.executable, "-I", "-S", "-c", script], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-2000:]
     assert unsynced == [] and json.loads(result.stdout) == {}
+
+
+PROGRAM = re.compile(r'-m(?:", "| )(claude_vm(?:\.\w+)+)')
+
+
+def test_every_program_lib_starts_by_its_module_is_a_root_of_the_release_and_its_guard() -> None:
+    """Review 608's M1: each program lib/ starts by `-m claude_vm.…` (a unit's ExecStart, the status read's child, the
+    hand-over) is named in the driver's IMPORTED, so the scenario's release carries what it imports and the guard
+    above walks it."""
+    started: set[str] = set()
+    for path in sorted((REPO / "lib").rglob("*.py")):
+        started |= set(PROGRAM.findall(path.read_text(encoding="utf-8")))
+    assert {"claude_vm.cli.status_given", "claude_vm.control.handover", "claude_vm.control.keys.main"} <= started
+    assert sorted(started - set(_driver().IMPORTED)) == []
 
 
 def test_a_running_release_no_order_places_is_refused_before_anything_is_fetched(host: Host) -> None:

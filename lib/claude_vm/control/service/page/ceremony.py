@@ -43,8 +43,9 @@ SHELL_CACHE: Final = b'"page-shell"'
 JSON: Final = "application/json"
 ENROLLING: Final = frozenset({"/enrol", "/enrol/begin", "/enrol/done", "/enrol/end"})
 PENDING: Final = (
-    b"Not admitted: this device has no passkey yet, so it is held to its enrolment. Open its one-time link again, or a"
-    b" fresh one made at your computer or on a signed-in device's page: opened here, it takes this device's place.\n"
+    b"Not admitted: this device has no passkey yet, so it is held to its enrolment. Make a fresh one-time link at your"
+    b" computer or on a signed-in device's page and open it here: it takes this device's place. Or open this device's"
+    b" own link again, if you still have it.\n"
 )
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]

@@ -262,8 +262,9 @@ async def test_a_device_whose_passkey_prompt_was_refused_joins_by_a_fresh_link_t
     tmp_path: Path,
 ) -> None:
     """X74a's iPhone: the passkey prompt refused at /enrol and the token dropped, the device is held to its enrolment
-    and told why; a fresh link from a signed-in device, opened from its node, ends it in the same transaction, audited,
-    and joins and enrols the new one."""
+    and told why; a fresh link from a signed-in device, opened from its node, ends it in the same transaction, audited
+    on the asker's row and drawn on the control screen, and joins and enrols the new one, whose ID is never the ended
+    device's (review 608)."""
     async with _joining(tmp_path) as (page, _, _):
         phone = Soft()
         await page.enrol(phone)
@@ -274,6 +275,7 @@ async def test_a_device_whose_passkey_prompt_was_refused_joins_by_a_fresh_link_t
         begun = (await page.post("/enrol/begin", {"link": stale}, PHONE2)).json()
         held = [await page.get(path, PHONE2) for path in ("/", "/control", f"/join/{handle}/")]
         second = (await _approved(page, phone, {"kind": "phone"}, "r2"))["result"]
+        ended = await page.rows("SELECT id FROM devices WHERE name = ?", first["device"])
         handle2, token2 = _parts(str(second["link"]))
         shown = (await page.get(f"/join/{handle2}/", PHONE2)).status_code
         joined = (await page.post(f"/join/{handle2}/open", {"link": token2}, PHONE2)).json()["result"]
@@ -281,16 +283,22 @@ async def test_a_device_whose_passkey_prompt_was_refused_joins_by_a_fresh_link_t
         old = (await page.post("/enrol/begin", {"link": stale}, PHONE2)).json()
         enrolled = await _enrolled(page, Soft(OTHER_SCALAR, COPY), str(joined["link"]), PHONE2)
         drawn = (await page.get("/control", PHONE2)).status_code
-        devices = await page.rows("SELECT name FROM devices WHERE node = 'nPHONE2'")
+        devices = await page.rows("SELECT id, name FROM devices WHERE node = 'nPHONE2'")
         trail = await page.rows("SELECT operation, subject FROM audit WHERE operation LIKE 'join%' ORDER BY seq")
-        replaced = await page.rows("SELECT detail FROM audit WHERE operation = ?", controller.JOIN_REPLACED)
+        replaced = await page.rows(
+            "SELECT devices.name, audit.detail FROM audit JOIN devices ON devices.id = audit.device "
+            "WHERE audit.operation = ?",
+            controller.JOIN_REPLACED,
+        )
+        shown_on = (await page.get("/control")).text
         unsaid = await _secret_free(page, token, token2, stale)
     a, b = f"device:{first['device']}", f"device:{second['device']}"
     assert "result" in begun and [each.status_code for each in held] == [403] * 3
     assert {each.text for each in held} == {ceremony.PENDING.decode()}
     assert shown == 200 and joined["device"] == second["device"] != first["device"]
     assert gone == [(0,)] and _code(old) == passkeys.UNKNOWN
-    assert "result" in enrolled and drawn == 200 and devices == [(second["device"],)]
+    assert "result" in enrolled and drawn == 200 and [name for _, name in devices] == [second["device"]]
+    assert devices[0][0] > ended[0][0]
     assert trail == [
         (controller.JOIN_LINK, a),
         (controller.JOIN, a),
@@ -298,7 +306,8 @@ async def test_a_device_whose_passkey_prompt_was_refused_joins_by_a_fresh_link_t
         (controller.JOIN_REPLACED, a),
         (controller.JOIN, b),
     ]
-    assert replaced == [(f"by {b} from node:nPHONE2",)] and unsaid
+    assert replaced == [("phone1", f"by {b} from node:nPHONE2")] and unsaid
+    assert f"<b>Replaced by a fresh link opened on it</b><span>{a.replace(':', ' ')}, by phone1</span>" in shown_on
 
 
 @pytest.mark.anyio

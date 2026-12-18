@@ -88,6 +88,8 @@ STOPS = (
 DEVICE = "scenario_phone"
 KEY = "/root/scenario-key"
 IMPORTED = (
+    "claude_vm.cli.status_given",
+    "claude_vm.control.handover",
     "claude_vm.control.install",
     "claude_vm.control.service.main",
     "claude_vm.control.service.page.app",
