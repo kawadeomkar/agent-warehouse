@@ -286,8 +286,9 @@ process is gone, which a SIGKILL before the rename leaves for good and no reader
 `any`, the one token that names nothing, is taken only after `Unreadable(permission)` or `Unreadable(not-root-only)`,
 reads the account could not make that root may see otherwise: `marker-look` is asked first, the run says what root
 sees (`said`, in `described`'s words) before the write, and the write expects that token. The decision made from the
-outcomes is card J6's, and every write of the marker that a controller's fleet may meet goes through these. `tests/unit/test_aw_marker.py` holds it on
-F30's stand-in machines and in its own process; the `marker` scenario holds root's half
+outcomes is card J6's, and every write of the marker that a controller's fleet may meet goes through these.
+`tests/unit/test_aw_marker.py` and `tests/unit/test_aw_marker_swap.py` hold it on F30's stand-in machines and in their
+own process; the `marker` scenario holds root's half
 ([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
 
 **A machine's key lines** (card J17, the add-on's: built on base-next, and nothing of 3.0 calls it). A controller logs

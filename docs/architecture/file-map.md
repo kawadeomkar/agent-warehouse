@@ -395,7 +395,8 @@ molecule/
                                   list does not name kept by a converge;
                                   last, an image's system layer and the generalise play by image_build.py
   marker/                         the new engine's adoption marker as root in a container: driver.py, the helper's
-                                  marker verbs run there through docker exec, and race.py, readers racing two writers
+                                  marker verbs run there through docker exec, race.py, readers racing two writers,
+                                  and swap_race.py, two roots racing on the compare-and-write and a killed write
   keeper/                         the add-on's keeper of Claude's sign-in in a transient unit, as root in a container
                                   that boots systemd: driver.py, the helper's signin verbs and keeper.py's writer run
                                   there through docker exec against the engine's stand-in claude
