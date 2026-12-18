@@ -27,7 +27,7 @@ UNCONSUMED: Final = (
     " AND id NOT IN (SELECT approval FROM jobs WHERE approval IS NOT NULL)"
 )
 NOTHING: Final = "nothing is read"
-FLEETS: Final = "error: the file is a fleet's export, not a control VM's: aw init --import reads it; " + NOTHING
+FLEETS: Final = "error: the file is a fleet's export, which init's --import reads, not a control VM's: " + NOTHING
 UNHEADED: Final = f"error: the export's trail head is none this program wrote: {NOTHING}"
 NOT_A_STORE: Final = f"error: the export's store is no controller's store: {NOTHING}"
 NEWER: Final = "error: the export's store is of schema {found}, where this program reads {most} at most: " + NOTHING
