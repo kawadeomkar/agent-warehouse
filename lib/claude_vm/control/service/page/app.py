@@ -66,11 +66,11 @@ class Keys(Protocol):
 
 @dataclass(frozen=True)
 class Page:
-    """What the page serves from: the control VM's name, the API, admission, the jobs, the key holder, the audit trail's
-    act for what the page serves itself, whois, the stream's beat in seconds, the fault hook for a value handed on, the
-    streams open, the passkeys' ceremonies, the fleet's attention list, a run's sign-in attempts, how soon its card says
-    to paste Claude's code, the fleet's hosts, the key holder's names (Holder.held), the one-time links of a phone or a
-    computer joining, and whether a secret's replace waits approved (credentials.ready): each None not served."""
+    """What the page serves from: the control VM's name, the API, admission, the jobs, the key holder, the trail's act
+    for what the page serves itself, whois, the stream's beat in seconds, the fault hook for a value handed on, the
+    streams open, the passkeys' ceremonies, the attention list, a run's sign-in attempts, how soon its card says to
+    paste Claude's code, the hosts, the key holder's names, the one-time links of a device joining, whether a secret's
+    replace waits approved, and the key a device's push subscription names (push.public): each None not served."""
 
     name: str
     api: api.Api
@@ -90,6 +90,7 @@ class Page:
     held: Callable[[], Awaitable[Names | None]] | None = None
     joins: ceremony.Joins | None = None
     ready: credentials.Ready | None = None
+    push_key: str | None = None
 
 
 def refusal(code: str) -> dict[str, object]:
@@ -218,7 +219,7 @@ def application(page: Page) -> guard.App:
         return JSONResponse({"result": {}} if outcome == ADMITTED else {"error": refusal(outcome)})
 
     async def streamed(request: Request, device: str, job: str, after: int) -> AsyncGenerator[bytes]:
-        holding = page.streams.open(device)
+        holding = page.streams.open(device, job)
         if holding is None:
             return
         page.admission.hold(device, holding)

@@ -448,9 +448,9 @@ key: `key_of`), into this computer's own `destroy_sessions_dir` (`root`, held as
 save's name held to the service's form before a path is made of it, fetched into a file of its own, refused past the
 most a sealed save of 4G may be or for a digest that differs, opened, and unpacked by `export.unseal` with the base's
 bounded unpacker into `<vm>-<time>/` with `sessions.json`, and then removed on the controller. A device without the
-key says each save waits, and a key there but unreadable says so; `sync` at the computer that holds it collects every
-save waiting, the word `control sync` wired with the `control` command's words, into the same `root`
-(`tests/unit/test_control_saves.py`).
+key says each save waits, and a key there but unreadable says so; `aw control sync` at the computer that holds it
+collects every save waiting into the same `root` (card L18j: `client/control.py`'s `sync` word;
+`tests/unit/test_control_saves.py`).
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
 verb's row (`schema/words.py`, with the fleet's lock, one row with L18's bootstrap below) gives `unlock` and the
@@ -608,7 +608,8 @@ ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) an
 `known_hosts` by its address, another key filed for that address refused (the file's line for the address alone is
 read, review 552's L6: step 7 files the controller's own line beside it). The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
-folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed once the VM is made. Then step 4 installs
+folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed once the VM is made, and the last step
+signs in again for the pool's mark alone (below). Then step 4 installs
 the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
 a repository that is no `https://` address, which the control VM could not clone, are refused before anything is asked)
 by the updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, by the route a run settles for the host
@@ -629,7 +630,8 @@ computer's signers, then `_synced`'s walk, every file root's alone); runs the re
 `ansible-playbook` from its own `roles/` and `lib/`, so that the plan is made from the release installed and never from
 a checkout, with a play and configuration of its own, whose task makes `current` where none is (a first install); and
 otherwise only then makes `current` name it by one rename. The control
-VM's name and agents' bridge are placeholders until the hand-over gives them, the owner's interface is the one that
+VM's name (until `controller.json` keeps the tailnet's, which a run again's step 4 sends: card L18j) and agents' bridge
+are placeholders until the hand-over gives them, the owner's interface is the one that
 holds the address, so that the firewall admits this SSH and the next, and `controller_listen` is none. A refusal is said
 as what was made stays; a busy updater and an answer lost, as what a run again goes on from: run again, `first` changes
 nothing
@@ -687,7 +689,8 @@ refusal is said by the service's own sentence.
 Then, over the tailnet as well, the `name` step (card L18i, review 596's M1) installs the release current names
 again by the updater's `first` (`updater.renamed`: its record's version and repository, the machine's own signers
 file) under the full name step 6 answers, so that `--name`, the passkeys' RP ID and the page's host are the tailnet's
-before step 8's link is made; step 4's placeholder `<--name>.invalid` stands only until then. A tailnet answer that
+before step 8's link is made; step 4's placeholder `<--name>.invalid` stands only until then, and step 4 run again
+sends the name `controller.json` keeps (card L18j). A tailnet answer that
 names no full name (MagicDNS off) is refused `UNNAMED`, what was made staying. The bridge stays step 4's placeholder,
 and the owner's interface the LAN's, until the last step.
 
@@ -716,34 +719,75 @@ the third such run), the first call is refused `saves.keep.full`, before any rec
 (`saves.unkeep.last`), audited with the fingerprint as its subject (`recovery:<fingerprint>`), never a key; then the
 hand-over is run again. Both are the page's alone (admission's `PAGE`). A removal changes the saves sealed from then
 on: a save already waiting was sealed to the key removed and still opens with it until it is collected, since the
-controller holds no identity to seal it again.
+controller holds no identity to seal it again. So does a save sealed after the removal by a destroy asked before it:
+a destroy reads the keys at its ask (`verbs.py`'s `sealed` argument, stored with its approval), so one whose approval
+was given after the removal (up to `TTL`, 300 s) or whose job was still running seals to the keys kept at its ask
+(review 603's M1; no refusal is built). The removal's row and the keep's both name keys by fingerprint
+(`saves.recipients`' row the kept keys' fingerprints, joined), never a key; a key keeps the time it was first kept,
+which a removal or a keep again does not change.
 Since the link and the recovery key are shown at the terminal alone, a run whose standard output is no terminal is
-refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until step 10 is passed: the bootstrap's record
-then says `saved` (`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`,
-`tests/unit/test_control_saves.py`, `tests/unit/test_control_passkeys.py`).
-The last step, `hand` (card L18i), goes over the tailnet too and is the bootstrap key's last ssh. Where the controller
-is not marked handed over, the updater's `bridged` installs the release again under the tailnet's name with the
-interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4: the
-two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock, after
-which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the bootstrap
-account's `~/.ssh/authorized_keys` is removed. The VM's cloud-init `sshkeys` stay as they are: a change of its
-cloud-init configuration (its address, name server, user or keys, or a Proxmox that computes another instance ID)
-makes the next boot a new instance, which writes the host keys again and also the default user's keys and sudo rule,
-so the bootstrap account's line comes back (review 601's M2). The computer's copy is therefore removed, both halves
-(`FORGOTTEN`), once the record says `handed` and never before, so the line that comes back opens nothing for that
-copy. The bootstrap account itself stays: open to sshd, which reads its `~/.ssh/authorized_keys`, with cloud-init's
-sudo rule and no key; so any other copy of the private half, taken before the hand-over (a backup of the computer's
-state folder made between step 2 and the last step), opens root after a new cloud-init instance, over the tailnet
-(review 602's L4). Closing the account in sshd itself at the hand-over is L18j's to weigh. The bootstrap's record is
-marked `handing` before the step is sent and `handed` once it answers; a run again with `handing` asks nothing and
-first checks that `bootstrap_key` is there, is an ed25519 key and is the key its `.pub` names, refused `UNHELD` with
-`handing` kept where it is not (review 601's M1: ssh refuses a missing or another key in the same words as a key the
-controller no longer takes), then goes to the last step alone, at the name `controller.json` keeps, where ssh's own
-refusal of the bootstrap key (`DENIED`, on `_sent`'s road where no answer came, `Unanswered`) is taken as the key
-removed (`KEY_GONE`); a refusal the controller answered, whatever its words, and any other keeps `handing` and the
-key, and with `handed` it sends nothing (`WAS_OVER`). A run again that sends the step itself says so (`NOW_HANDED`); `REHANDED` is for a hand-over an
-earlier run made. The fleet's record
-naming the controller (format 2) is not built yet, and the run says so.
+refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until the last step was sent: the fleet's record
+then hands the fleet over, and a run again sends that step alone and shows nothing (card L18j;
+`tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`, `tests/unit/test_control_saves.py`,
+`tests/unit/test_control_passkeys.py`). A fleet with no record (`fleet.json`) is refused `UNRECORDED` before that: the
+hand-over hands over the fleet `aw init` made. A fleet of more than one host is refused `SEVERAL` before anything is
+made or sent, run again or not: the last step names the current host's pool mark alone and gives the controller that
+host's tokens alone, so every host's mark is card L19's, which lifts the refusal (review 606's M3).
+The last step, `hand` (cards L18i and L18j), goes over the tailnet too and is the bootstrap key's last ssh. Where the
+controller is not marked handed over, the updater's `bridged` installs the release again under the tailnet's name with
+the interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4:
+the two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock,
+after which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the
+bootstrap account's `~/.ssh/authorized_keys` is removed and the account expired (`usermod --expiredate 1`), each again
+where `names.HANDED` is there, the updater not asked; an expiry that fails is said, the key file already gone. The key
+goes first (review 605's M1): under `UsePAM yes`, sshd takes the key of an expired account and PAM's account step then
+ends the session with no "Permission denied", so a stop between an expiry and the key's removal would leave a run
+again neither `DENIED` nor answered; a stop the other way round leaves the key refused, which a run again takes as
+`KEY_GONE` (L18k's container or L43's host confirms the PAM order). The controller finishes both by itself: the
+updater, at each start where `names.HANDED` is there, removes that key file and expires the account where the shadow
+file names no expiry come (`updater.closed`, said to the journal and never refusing the request;
+`tests/unit/test_control_updater.py`). The VM's cloud-init `sshkeys` stay as they are: a change of its cloud-init
+configuration (its address, name server, user or keys, or a Proxmox that computes another instance ID) makes the next
+boot a new instance, which writes the host keys again and also the default user's keys and sudo rule, so the bootstrap
+account's line comes back (review 601's M2). The expiry closes the account against that (review 602's L4): sshd's
+account check (PAM's, or its own reading of the shadow file without PAM) refuses an expired account whatever key it
+holds, as sudo's refuses its rule, and cloud-init, which makes a user only where it is missing, leaves the expiry as it
+is (to be seen on a real Proxmox by L43's run). sshd's own configuration was weighed and not taken: the role writes
+its drop-in inside `bridged`, before `names.HANDED`, so an account closed there would be closed by a run that may yet
+fail, and its refusal of the key read as `KEY_GONE` by a run again with nothing marked; the key's removal and the
+expiry come after the mark. The computer's copy is removed, both halves (`FORGOTTEN`), once the fleet's record names the controller and
+never before, so that no road leaves the hand-over with the key gone and the record not saying so.
+
+The fleet's record carries the hand-over (card L18j, format 2, `CONTROLLED`, which `raised` writes at every
+`fleet.json` the next verb reads): before the step is sent it is written handing the fleet over to the controller
+`controller.json` names, no machine with it (`handing_over`), and once the step answers, or its key is taken as removed,
+the pool's mark names the controller first (card L18j, review 605's H1), then the record names it, the hand-over done;
+the bootstrap's record keeps its VMID, plan and mark alone. The mark is the administrator's to write, so the last step
+signs in again (`init_api.signed_in`, `lacking` checked; a login Proxmox refuses `LOGIN_LOST`, one left `UNMARKED`, a
+privilege lacking `LACKING_MARK`, each with the control VM made and the hand-over kept, which a run again finishes), reads
+the pool's comment and holds it to `mark.named` before the step is sent (this fleet's mark, of none or of this
+controller; another fleet's, another controller's or none at all refused `MARK_REFUSED`, nothing sent), and after the
+step reads and writes it again (`pve/outside.py`'s `pool_marked`, `Pool.Audit` and `Pool.Allocate` among
+`CONTROL_CALLS`), closing the login on every road. A run stopped between the mark and the record finds the mark named
+and the record handing over, and `aw control` run again finishes it: it sends the last step (`KEY_GONE`) and writes
+both again, which hold already for the mark. Meanwhile `aw init` and every changing verb at this computer are refused
+by `may_change`, whose sentence there (`mark.FINISHING`) names `control` run again
+([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); `init` never copies a
+mark of none over a record that names a controller. A run again
+with the hand-over under way asks nothing and first checks that it goes to the controller `controller.json` names
+(`ELSEWHERE` otherwise), that `bootstrap_key` is there, is an ed25519 key and is the key its `.pub` names, refused
+`UNHELD` with the hand-over kept where it is not (review 601's M1: ssh refuses a missing or another key in the same
+words as a key the controller no longer takes), then goes to the last step alone, at the name `controller.json` keeps,
+where ssh's own refusal of the bootstrap key (`DENIED`, on `_sent`'s road where no answer came, `Unanswered`) is taken
+as the key removed (`KEY_GONE`); a refusal the controller answered, whatever its words, and any other keeps the
+hand-over and the key. A run again that sends the step itself says so (`NOW_HANDED`); `REHANDED` is for a hand-over an
+earlier run made. Once the record names the controller every verb but `init` and `install` is the controller's
+([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)'s dispatch): `aw control` with the bootstrap's options is refused `MADE`, and any verb asked of the controller
+(never `init`, `install` or `control --join`) first removes a bootstrap key a run stopped between the record and the key's removal left (`client/control.py`'s
+`unbootstrapped`, said). The run's last line (`RECORDED`) says the record names the controller, every verb is asked
+of it, and `aw control sync` collects the sessions a destroy saves there. No machine of the fleet is handed over here:
+card L19 names the machines' markers
+([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
 `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
@@ -1381,8 +1425,10 @@ patterns and makes each one segment, and the scan refuses any other (`tests/unit
 `tests/unit/test_control_page.py`).
 
 The controller's page, `/control`, is `page/control.py` over one template, served to a session's caller alone, as the
-screens are, and read as that caller through `Api.dispatch`: the health record, and three reads of the page's own in
-`lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone: `device.list` (the devices not
+screens are, and read as that caller through `Api.dispatch`: the health record, three reads of the page's own in
+`lib/claude_vm/control/service/controls.py`, each a method of admission's `PAGE` alone, and a fourth, `saves.kept`
+(`lib/claude_vm/control/service/saves.py`, `PAGE`'s alone too: each recovery key's fingerprint and when it was kept,
+drawn under Recovery keys with a Remove button for `saves.unkeep`): `device.list` (the devices not
 revoked with each editor's machines, the session's own named, the passkeys not removed with when each last signed
 in or approved, and the agents' cap: `agents_vm_cap`, each name it counts and those only ended creates count, each
 drawn with a Free button for `agents.free`), `audit.list` (the newest 50 rows of the sign-ins, unlocks, enrolments, revokes, approvals and the
@@ -1426,10 +1472,12 @@ asked only where VMs sign in to Claude, since an API key turns Remote Control of
 nothing waiting or refused is marked by `setup.answer` as `setup.defaults` with no answer, audited, and the task is
 Completed once that mark or any of its settings is kept. Every other answer, which no setting holds, is kept by `setup.answer` in the store's settings as `setup.<task>`, held to that task's
 own choices, a secret's shape refused in any field and never said back, a refusal audited as the answer is; its readers
-are cards still to come: GitHub's and Claude's ways the deploy at a controller (L46a), notifications L42. `setup.tasks`
+are cards still to come: GitHub's and Claude's ways the deploy at a controller (L46a); notifications' answer is read by
+the service's notices (below). `setup.tasks`
 works out each status at every read (Not started, In progress, Completed, Cannot start yet, There is a problem) from
 those, the key holder's names and the logins it says GitHub refused, never a value, the machines the newest status
-documents list, and whether the controller sends notifications, which none does yet, so that task cannot start; a task
+documents list, and whether the controller sends notifications, which it does only with a signing key and a way to send
+(open point 17, not chosen yet), so that task cannot start until then; a task
 that needs another carries that one's reason. Both methods are the page's alone, since no verb at a terminal asks them.
 An API key a choice on `/setup` needs is checked first: the page starts a job of `apikey.check`
 (`lib/claude_vm/control/job/apikey.py`, the page's method alone, its grant none of the store's secrets) with no
@@ -1523,6 +1571,36 @@ client's `request_id` in the chain's form, `signin:<job>:<n>`. A paste is held t
 the script and again by `signin.complete`, before anything reaches claude, which ends an attempt at the first code it
 refuses; a refused code leaves the attempt `failed` with claude's own words and Start a new sign-in offered
 (`tests/unit/test_control_runs.py`).
+
+Notifications (card L42) are `service/notices.py` over `service/push.py`. A run a device started that ends (each state
+`jobs.settle` closes it in) while `/setup`'s notifications are on and no page of that device's holds the run's stream is
+told to that device by one push, the store sealed or not: no secret of the key holder's is read. A run of the
+scheduler's (no device), a key's check (`apikey.check`), a revoked device or one with no subscription is told nothing,
+and a push says the words of its state (A run is done, failed, was cancelled, declined, lost) and opens the run's page,
+never a word of the run's: WebKit's declarative push, `{"web_push": 8030, "notification": {title, navigate, tag,
+lang}}`, which the iPhone shows with no worker's code (experiment X18). `push.py`, about 120 lines over `cryptography`,
+makes the one request: the message, at most the 3,993 octets every push service takes (RFC 8291 section 4, a body of
+4,096), encrypted as RFC 8291 has it in RFC 8188's `aes128gcm` as one record with a fresh salt and a fresh sender's key,
+and signed by RFC 8292's VAPID, an ES256 token for the endpoint's origin, 12 hours long, its contact the controller's
+own URL, with a TTL of 12 hours, urgency high and the run's ID as its topic and its tag, so a run's notice is replaced
+by none but its own; `tests/unit/test_control_push.py` holds it to those RFCs' own examples byte for byte and decrypts
+each request a stand-in push service records. The signing key is a credential of the service's unit,
+`agent-warehouse-push` by `ImportCredential=` (no separate unit for notifications), which `main.signing` reads from the
+unit's credentials folder; with none no push is made, and one that is there but cannot be read, or is no P-256 private
+key, is said once and no push is made. The request leaves the controller by a send function alone, which is open point
+17 (from the VM itself, or by a host's relay), not chosen here, and whose contract is one POST of the request to its URL
+as given, no redirect followed (one would hand the VAPID token to another origin), and the answer's status alone read,
+waited for 30 seconds at most: until it is, the service runs with none, `setup.tasks` says notifications cannot start
+and `/setup` draws no form for them. Where both are given, a save of `/setup`'s notifications with Turn on chosen asks
+the system's permission in its tap, subscribes through the page's push manager (`window.pushManager`, WebKit's
+declarative one, or the worker's) with the controller's public key and sends the subscription with `push.subscribe` (the
+page's alone, admission `PAGE`), which keeps one subscription for the caller's device in place of the last, its endpoint
+an https URL of Apple's, Google's or Mozilla's push service with no port or user and its keys a P-256 point and a
+16-octet secret, else `push.subscription`, audited either way; the answer is kept after it. A push the push service
+answers 404 or 410 takes that device's subscription out, and no other; any other answer but a 2xx (a refused VAPID key's
+403, a 429, a 5xx), a send that fails or one past its 30 seconds is said on the service's standard error with its job
+and the status where there is one, and keeps the subscription. A run's page closes its stream as it is hidden and opens
+it again from its cursor as it is shown, so the stream a page holds is the service's word that the run is in view.
 
 The fleet-wide screens, `/settings`, `/hosts` and `/credentials`, are `page/fleetwide.py`, and All operations,
 `/operations`, is `page/operations.py`; each is served to a session's caller alone and asks the service through
@@ -1780,7 +1858,9 @@ value: the name where the store keeps it, a host's row alone (`token@`) where th
 else none, so that a value typed as a name is logged only where it is of a host's form after a host's row. The log is
 opened and checked before the store is touched, for these writes and a grant's put alike, and a line is noted for each
 entry as it is put (`keys.make`'s two keys each), so a write that cannot be logged is refused with nothing written, and
-one refused after an entry landed (`keys.make` whose agent takes no key) still names it. A job's
+one refused after an entry landed (`keys.make` whose agent takes no key) still names it. An agent's refused write is
+a line once a minute for its device and method at most (`api.SAID_EVERY`, `api.KEPT_MOST` kept), as the service audits
+it, so a loop of refusals cannot fill the log (review 587's L4); a person's device's is a line each time. A job's
 account may only redeem a grant, and only from the unit `grant.open` named, an instance of the job's template as the
 system manager names a socket's per-connection instance (which instance runs which job is the service's to say): the
 peer's control group, found by its pid as the connection is accepted in the `cgroup.procs` of each unit under the jobs

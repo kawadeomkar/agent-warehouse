@@ -97,6 +97,22 @@ def _retired(fleet_id: str, *names: str) -> record.FleetRecord:
 # ---------------------------------------------------------------- the record ----
 
 
+def test_a_raise_lifts_a_record_to_this_format_and_keeps_the_controller_and_the_hand_over() -> None:
+    # Card L18j (review 605's F12 and F14): a raise writes FORMAT and the stores, and nothing else of the record.
+    where, _ = _made()
+    fleet_id, older = _fleet_id(), {**record.KNOWN, "vault": 1}
+    record.path(where).unlink()
+    record.write(where, record.FleetRecord(1, fleet_id, record.KNOWN))
+    assert record.raised(where) == record.FleetRecord(record.FORMAT, fleet_id, record.KNOWN) == record.read(where)
+    over = record.HandingOver(C, ())
+    for controller, handing in ((record.NONE, over), (C, None)):
+        written = record.FleetRecord(record.CONTROLLED, fleet_id, older, controller, handing)
+        record.path(where).unlink()
+        record.write(where, written)
+        raised = dataclasses.replace(written, stores=record.KNOWN)
+        assert record.raised(where) == raised == record.read(where), controller
+
+
 def test_the_record_carries_a_retire_written_exported_and_read_back_equal_and_no_other_shape(monkeypatch, tmp_path):
     # The add-on's format alone: the retired control VM and the machines still to finish, a VM's name among them
     # (L25's), carried whole by an export and kept by a raise; a machine leaves the list, the field gone with the last.
@@ -200,7 +216,7 @@ def test_a_machine_still_to_finish_is_taken_by_its_typed_name_alone_and_refused_
         assert (found.outcome, found.question, found.sentence, found.exit) == want, (machine, name, asked, named)
     # Only a listed machine is decided, and none carries the VM's name; a run keeps the VM whatever it decided.
     targets = [SimpleNamespace(kind="vm", name=VM), SimpleNamespace(kind=adoption.KIND, name="nas")]
-    decided = adoption.Decided(F, {"nas": read}, {"nas": Asked.PLAIN})
+    decided = adoption.Decided(record.first(F), {"nas": read}, {"nas": Asked.PLAIN})
     assert machines_yml.name_refusal(VM) and adoption.kept(decided, targets) == (targets[0],)
     # The list's names are compared in any case, as the runs take them.
     assert adoption.finishing(dataclasses.replace(RETIRING, to_finish=frozenset({"Pi"})), read, machine=M)

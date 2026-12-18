@@ -54,6 +54,8 @@ as a site with search, at <https://kawadeomkar.github.io/agent-warehouse/>.
   vault's key: copied to another computer, or kept as the backup.
 - [A lost computer](guides/lost-computer.md) - the token made again, its key taken off every VM, the secrets
   replaced, and a new computer's key put on a VM through Proxmox.
+- [A control VM](guides/control-vm.md) - what an always-on VM of the fleet's adds, `aw control` to make one and hand
+  the fleet over, and `aw control sync`.
 
 ## Reference
 

@@ -469,13 +469,13 @@ class Deciding:
     (adoption.kept), each machine's decision, and each one refused or not reached, by key: its name and its sentence."""
 
     decided: adoption.Decided
-    decisions: tuple[adoption.Decision, ...]
+    decisions: tuple[adoption.PartyDecision, ...]
     left: Mapping[str, tuple[str, str]]
     unreached: int
 
 
 async def deciding(run: Context, host: fleet.Host, route: routes.Route, asked: Asked) -> Deciding | None:
-    """Each listed machine asked read for its marker and decided (adoption.decide) before anything is read of its
+    """Each listed machine asked read for its marker and decided (adoption.decide_party) before anything is read of its
     sign-ins: a login changes a machine, and adopts none, so only a marker of this fleet's lets one in, and an agent's
     tool is asked as such; one not reached, or refused, said and left out. None where no listed machine is named."""
     import asyncio
@@ -487,8 +487,9 @@ async def deciding(run: Context, host: fleet.Host, route: routes.Route, asked: A
     found = await asyncio.to_thread(fleet.requested, host, asked.machines, change=False, addresses=False)
     reached = await route.targets(found.targets)
     way = adoption.Asked.AGENT if asked.agent else adoption.Asked.PLAIN
+    party = adoption.party_of(host.fleet)
     reads: dict[str, marker.Absent | marker.Fields | marker.Unreadable] = {}
-    decisions: list[adoption.Decision] = []
+    decisions: list[adoption.PartyDecision] = []
     left: dict[str, tuple[str, str]] = {}
     unreached = 0
     for target, at in zip(found.targets, reached, strict=True):
@@ -508,7 +509,7 @@ async def deciding(run: Context, host: fleet.Host, route: routes.Route, asked: A
             report.say(run, target.identity, "vm", sentence, _line(again))
             left[target.identity], unreached = (target.name, sentence), unreached + 1
             continue
-        decision = adoption.decide(host.fleet.fleet, read, way, machine=target.name)
+        decision = adoption.decide_party(party, read, way, machine=target.name)
         if decision.outcome is adoption.Outcome.REFUSE:
             deploy = printer.line("deploy", {"names": [target.name]}, refused=False, host_flag="")
             report.say(run, target.identity, "vm", decision.sentence, deploy)
@@ -516,7 +517,7 @@ async def deciding(run: Context, host: fleet.Host, route: routes.Route, asked: A
         reads[target.name] = read
         decisions.append(decision)
     how = dict.fromkeys(reads, way)
-    return Deciding(adoption.Decided(host.fleet.fleet, reads, how), tuple(decisions), left, unreached)
+    return Deciding(adoption.Decided(host.fleet, reads, how), tuple(decisions), left, unreached)
 
 
 def _refused(sentence: str) -> int:

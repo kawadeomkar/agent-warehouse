@@ -1246,7 +1246,7 @@ def test_rotate_refuses_where_another_fleet_keeps_its_settings_newer_than_it_rea
     other = paths.home(REPO, {**_env(home), paths.VARIABLE: str(home / ".config/agent-warehouse")})
     record.write(other, record.FleetRecord(1, "7a2b3c4d-5e6f-4a70-8b8c-9d0e1f2a3b4c", {**record.KNOWN, "settings": 2}))
     sealed.create(other, made)
-    for text, what in (("", "its settings"), ('{"format": 2}\n', "its record (fleet.json)")):
+    for text, what in (("", "its settings"), ('{"format": 3}\n', "its record (fleet.json)")):
         if text:
             record.path(other).write_text(text)
         with pytest.raises(vaultkey.Failed) as refused:

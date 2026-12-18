@@ -197,10 +197,10 @@ def _now() -> int:
 
 class Jobs:
     """The jobs of store, each with its folder under folder, started by starter; audit writes an act's row in the act's
-    own transaction; step is how long an open job's watch and a follower wait before they look again; fault is given
-    each exception a watch or a follower goes on past, with its job, and one fault raises is passed over; gate, where
-    given, answers or refuses a job-starting request before its admission (or admits and starts it through these jobs),
-    or returns None to let it be admitted."""
+    own transaction; step is how long a watch and a follower wait before they look again; fault is given each exception
+    a watch or a follower goes on past, with its job, one fault raises passed over; gate, where given, answers or
+    refuses a job-starting request before its admission (or admits and starts it), or returns None to let it be
+    admitted; ended, where given, is told each job closed and the state it closed in."""
 
     def __init__(
         self,
@@ -213,6 +213,7 @@ class Jobs:
         fault: Callable[[str, BaseException], None] | None = None,
         gate: Gate | None = None,
         cap: Cap | None = None,
+        ended: Callable[[str, str], None] | None = None,
     ) -> None:
         self.store = store
         self.starter = starter
@@ -223,6 +224,7 @@ class Jobs:
         self.fault = fault
         self.gate = gate
         self.cap = cap
+        self.ended = ended
         self.plans: dict[str, Plan] = {}
         self.verbs: dict[str, str | None] = {}
         self.follows: dict[str, Follows] = {}
@@ -298,7 +300,14 @@ class Jobs:
         record = await asyncio.to_thread(_record, self.folder / job)
         ended = _outcome(record) or LOST
         await asyncio.to_thread(saves.unrecorded, self.folder / job)
-        await self.store.write(functools.partial(_close, self.audit, job, ended, self.clock(), made=cloned(record)))
+        closed = await self.store.write(
+            functools.partial(_close, self.audit, job, ended, self.clock(), made=cloned(record))
+        )
+        if closed and self.ended is not None:
+            try:
+                self.ended(job, ended)
+            except Exception as error:
+                self._said(job, error)
         return ended
 
     async def counted(self) -> Mapping[str, object]:
@@ -853,9 +862,9 @@ def _admit(
 
 def _close(
     audit: Audit, job: str, state: str, now: int, connection: sqlite3.Connection, made: frozenset[str] | None = None
-) -> None:
+) -> bool:
     """job closed in state at now, its lock rows with it; each name it creates freed that made, its exit record's
-    word, holds not, and said in its audit row's detail."""
+    word, holds not, and said in its audit row's detail. Whether it was open to close."""
     row = connection.execute(f"SELECT kind, creates FROM jobs WHERE id = ? AND {_IN_OPEN}", (job, *OPEN)).fetchone()
     if row is not None:
         freed = [] if row[1] is None or made is None else sorted(set(json.loads(row[1])) - made)
@@ -866,3 +875,4 @@ def _close(
         connection.execute("DELETE FROM job_locks WHERE job = ?", (job,))
         detail = f"{FREED}: {', '.join(freed)}" if freed else None
         audit(connection, Act(None, None, row[0], job, state, detail=detail))
+    return row is not None

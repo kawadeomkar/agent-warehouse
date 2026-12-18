@@ -1,8 +1,8 @@
-"""The updater (cards L15, L16, L34a, L17a, L17b, L18b; §16.11): one JSON line on names.UPDATER_SOCKET's connection asks
-root to update to a release and apply its plan, reboot, restart the service, report, or write sshd's key files, and one
-JSON line answers; with PATCH it patches the release's Python, with FIRST it installs control's first release. Run as
-`python3 -I -S` by the distribution's Python, it imports the standard library alone and reads names.py by its path; for
-the key files, their check by its path, from the tree above it."""
+"""The updater (cards L15 to L18j, §16.11): handed over, each start closes the bootstrap account first (closed); a JSON
+line on names.UPDATER_SOCKET's connection asks root to update, reboot, restart the service, report, or write sshd's key
+files, and one answers; PATCH patches the release's Python, FIRST installs control's first release. Run as `python3 -I
+-S` by the distribution's Python, it imports the standard library alone and reads names.py by its path; for the key
+files, their check by its path, from the tree above it."""
 
 from __future__ import annotations
 
@@ -223,10 +223,10 @@ def _end(pid: int, still: Callable[[], bool]) -> bool:
 @dataclasses.dataclass(frozen=True)
 class Place:
     """Where the updater acts, names.py's paths on a controller; systemctl, its words to its status and output; nft,
-    needrestart, proc and firewall, the programs, folder and file the report reads, proc the jump's too; keys, check and
-    groups, the key files' folder, check's module and each file's group; jump, journal, end, settle and looks, the
-    jump's account, a login's key read, a session's end, the wait between looks and their most; units, tree and inputs,
-    where a release's plan is applied and the file it is applied for; mounts, /run's table; owner and group, root's."""
+    needrestart, proc and firewall, what the report reads, proc the jump's too; keys, check and groups, the key files'
+    folder, check's module and each file's group; jump, journal, end, settle and looks, the jump's account, a login's
+    key read, a session's end, the waits; units, tree and inputs, where a plan is applied and for what; mounts, /run's
+    table; owner and group, root's; bootstrap, shadow and usermod, what closed reads and runs."""
 
     releases: Path = Path(names.RELEASES)
     current: Path = Path(names.CURRENT)
@@ -253,6 +253,9 @@ class Place:
     group: int = dataclasses.field(default_factory=os.getegid)
     ip: str = "ip"
     handed: Path = Path(names.HANDED)
+    bootstrap: Path = dataclasses.field(default_factory=lambda: _authorized(names.BOOTSTRAP))
+    shadow: Path = Path("/etc/shadow")
+    usermod: str = "usermod"
     jump: int = dataclasses.field(default_factory=lambda: _uid(names.JUMP))
     journal: Callable[[list[int]], str] = _journal
     end: Callable[[int, Callable[[], bool]], bool] = _end
@@ -281,6 +284,14 @@ def _uid(account: str) -> int:
         return -1
 
 
+def _authorized(account: str) -> Path:
+    """account's authorized_keys; a path under os.devnull, which cannot exist, where there is no such account."""
+    try:
+        return Path(pwd.getpwnam(account).pw_dir) / ".ssh" / "authorized_keys"
+    except KeyError:
+        return Path(os.devnull) / ".ssh" / "authorized_keys"
+
+
 def _gid(account: str) -> int:
     """account's own group; -1, which owns no file, where there is no such account."""
     try:
@@ -289,10 +300,42 @@ def _gid(account: str) -> int:
         return -1
 
 
+def closed(place: Place) -> list[str]:
+    """Where the controller is marked handed over (place.handed), the bootstrap account's key file removed and the
+    account expired, each where it is not yet, whatever the last step's run did (card L18j, §16.11): what was done.
+    Refused where usermod fails."""
+    if not os.path.lexists(place.handed):
+        return []
+    done = []
+    if os.path.lexists(place.bootstrap):
+        os.unlink(place.bootstrap)
+        done.append(f"{place.bootstrap} removed")
+    if not _expired(place.shadow, names.BOOTSTRAP):
+        _out([place.usermod, "--expiredate", "1", names.BOOTSTRAP], "/", "usermod")
+        done.append(f"{names.BOOTSTRAP} expired")
+    return done
+
+
+def _expired(shadow: Path, account: str) -> bool:
+    """Whether shadow's line for account names an expiry day that has come; True where it holds no line for account,
+    so that no account is made."""
+    for each in shadow.read_text(encoding="utf-8").splitlines():
+        fields = each.split(":")
+        if fields[0] == account and len(fields) > 7:
+            return fields[7].isdigit() and int(fields[7]) <= time.time() // 86400
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
+    place = Place()
+    try:
+        for each in closed(place):
+            sys.stderr.write(f"The hand-over's close: {each}.\n")
+    except (Refused, OSError) as failed:
+        sys.stderr.write(f"The hand-over's close: {_plain(str(failed))}\n")
     if (sys.argv[1:] if argv is None else argv) == [PATCH]:
         try:
-            said = patch(Place())
+            said = patch(place)
         except (Refused, OSError) as failed:
             sys.stderr.write(f"{_plain(str(failed))}\n")
             return 1
@@ -300,14 +343,14 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if (sys.argv[1:] if argv is None else argv) == [FIRST]:
         os.umask(0o022)
-        sys.stdout.write(json.dumps(installing(sys.stdin.buffer.read(KEYS_LINE + 1), Place())) + "\n")
+        sys.stdout.write(json.dumps(installing(sys.stdin.buffer.read(KEYS_LINE + 1), place)) + "\n")
         return 0
     try:
         peer(sys.stdin.fileno(), names.SERVICE)
     except Refused as refused:
         said = {"ok": False, "said": str(refused)}
     else:
-        said = answer(sys.stdin.buffer.readline(KEYS_LINE + 1), Place())
+        said = answer(sys.stdin.buffer.readline(KEYS_LINE + 1), place)
     sys.stdout.write(json.dumps(said) + "\n")
     sys.stdout.flush()
     return 0

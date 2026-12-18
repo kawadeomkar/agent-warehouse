@@ -26,17 +26,24 @@ NEWER = (
 # §16.9
 HEAD = "this computer's record of the fleet ({file}) names {held}, where the pool's mark names {marked}: the record is"
 # §16.9
-WAY = ", or bring in a current export of the fleet over this record with the add-on's import"
+IMPORT = "bring in a current export of the fleet over this record with the add-on's import"
+WAY = f", or {IMPORT}"
+ELSEWHERE = f"where the control VM was retired at another computer, {IMPORT}"
+NAMED = (
+    "error: the pool's mark names no control VM, where this computer's record ({file}) names the control VM {record}:"
+    " nothing is copied over it, since a hand-over names the mark before the record and a retire the record before"
+    f" the mark; {ELSEWHERE}"
+)
 BEHIND = {
     "added": HEAD + " behind the pool; where adding that control VM stopped half way, add it again" + WAY,
-    "retired": HEAD + " behind the pool; where retiring the control VM stopped half way, retire it again" + WAY,
+    "retired": HEAD + f" behind the pool, which no copy brings over a record naming a control VM; {ELSEWHERE}",
     "changed": HEAD + " behind the pool; where the change of control VM stopped half way, make it again" + WAY,
 }
 
 
 class Refused(ValueError):
-    """The mark cannot be copied into the record: another fleet's or another control VM than its hand-over's (both
-    named), or above FORMAT. Nothing is written."""
+    """The mark cannot be copied into the record: another fleet's, another control VM than its hand-over's (both
+    named), a mark of none over a record naming a control VM (NAMED), or above FORMAT. Nothing is written."""
 
 
 def _checked(record: records.FleetRecord, mark: marks.Mark) -> None:
@@ -49,18 +56,20 @@ def _checked(record: records.FleetRecord, mark: marks.Mark) -> None:
 def copy_mark(record: records.FleetRecord, mark: marks.Mark) -> records.FleetRecord:
     """record with the mark's controller and its hand-over kept (none once it names that control VM with no machine
     left): record itself where it names it already; at CONTROLLED where the mark names a control VM. Refused, naming
-    both, where the mark is another fleet's or names another control VM than the hand-over's (HANDING), and where the
-    copy's format is above record.FORMAT, which this program writes (NEWER)."""
+    both, where the mark is another fleet's, names none over a record naming a control VM (NAMED), or names another
+    control VM than the hand-over's (HANDING), and where the copy's format is above record.FORMAT (NEWER)."""
     _checked(record, mark)
     if mark.fleet != record.fleet:
         raise Refused(ANOTHER.format(mark=mark.fleet, record=record.fleet, file=records.FILE))
     if mark.controller == record.controller:
         return record
+    if mark.controller == marks.NONE:
+        raise Refused(NAMED.format(file=records.FILE, record=record.controller))
     handing = record.handing_over
-    if handing is not None and mark.controller not in (marks.NONE, handing.controller):
+    if handing is not None and mark.controller != handing.controller:
         filled = {"mark": mark.controller, "file": records.FILE, "handing": handing.controller}
         raise Refused(HANDING.format_map(filled))
-    form = record.format if mark.controller == marks.NONE else max(record.format, records.CONTROLLED)
+    form = max(record.format, records.CONTROLLED)
     if form > records.FORMAT:
         filled = {"controller": mark.controller, "file": records.FILE, "needs": form, "writes": records.FORMAT}
         raise Refused(NEWER.format_map(filled))

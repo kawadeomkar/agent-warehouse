@@ -241,7 +241,7 @@ def status_line(fleet: str, read: marker.Absent | marker.Fields | marker.Unreada
     return said(HELD[state], values)
 
 
-def run_exit(decisions: Iterable[Decision], *, failed: int = 0) -> int:
+def run_exit(decisions: Iterable[Decision | PartyDecision], *, failed: int = 0) -> int:
     """A run's exit status: EXITS' failed where a machine failed (not reached, or its change failed after its
     decision), else machine_refused where one was refused, else left_out where a run with no names left one out, else
     done."""
@@ -262,23 +262,29 @@ class Listed(Protocol):
 
 @dataclasses.dataclass(frozen=True)
 class Decided:
-    """What a run decided at its start (§16.4): this fleet's ID, each listed machine's marker as read then, by the name
-    machines.yml gives it (none for a machine not reached), how the run was asked of each, and whether it named any."""
+    """What a run decided at its start (§16.4): this fleet's record, each listed machine's marker as read then, by the
+    name machines.yml gives it (none for a machine not reached), how the run was asked of each, and whether it named
+    any."""
 
-    fleet: str
+    record: Recorded
     reads: Mapping[str, marker.Absent | marker.Fields | marker.Unreadable]
     asked: Mapping[str, Asked]
     named: bool = True
 
+    @property
+    def fleet(self) -> str:
+        return self.record.fleet
+
 
 def kept[T: Listed](decided: Decided | None, targets: Sequence[T]) -> tuple[T, ...]:
     """targets but each listed machine (kind KIND) the run's start did not decide to change or adopt, every one where
-    decided is None (a run that decided none); a VM is kept. Raises as decide."""
+    decided is None (a run that decided none); a VM is kept. Raises as party_of and decide_party."""
     going: set[str] = set()
+    party = None if decided is None else party_of(decided.record)
     for target in targets:
-        if decided is not None and target.kind == KIND and target.name in decided.reads:
+        if decided is not None and party is not None and target.kind == KIND and target.name in decided.reads:
             read, asked = decided.reads[target.name], decided.asked[target.name]
-            decision = decide(decided.fleet, read, asked, machine=target.name, named=decided.named)
+            decision = decide_party(party, read, asked, machine=target.name, named=decided.named)
             if decision.outcome is not Outcome.REFUSE:
                 going.add(target.name)
     return tuple(target for target in targets if target.kind != KIND or target.name in going)

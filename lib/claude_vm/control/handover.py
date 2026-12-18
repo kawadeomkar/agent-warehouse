@@ -36,6 +36,7 @@ STEPS: Final = (STORE, TAILNET, COMPUTER, NAME, PASSKEY, APPROVERS, SAVES, HAND)
 PEER: Final = '"${SSH_CONNECTION%% *}"'
 REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
+EXPIRED: Final = ("usermod", "--expiredate", "1", names.BOOTSTRAP)
 RUNNING: Final = "Running"
 UNSETTLED: Final = ("NoState", "Starting")
 KEYLESS: Final = "NeedsLogin"
@@ -313,12 +314,15 @@ def hand(
     bridge: Callable[..., Mapping[str, Any]] | None = None,
     place: Any = None,
     home: Path | None = None,
+    run: Run | None = None,
 ) -> dict[str, object]:
     """The last step (card L18i): unless the controller is marked handed over (place.handed), the release installed
     again with the LAN interface as the agents' bridge and no owner's interface, then marked; then the bootstrap
-    account's key file removed, so that this ssh is its last."""
+    account's key file removed and the account expired, so that this ssh is its last and a run again is refused by
+    the key (§16.11; the updater's closed finishes both)."""
     import os
     import pwd
+    import subprocess
 
     from claude_vm.control.updater import updater
 
@@ -335,7 +339,9 @@ def hand(
         keys.unlink(missing_ok=True)
     except (KeyError, OSError) as error:
         raise Unhanded(f"The bootstrap account's key was not removed ({type(error).__name__}).") from None
-    said = f"The controller {name} is handed over: the agents' bridge named and the bootstrap account's key removed."
+    _ran(run or subprocess.run, EXPIRED, b"", CALL_MOST, "usermod")
+    said = f"The controller {name} is handed over: the agents' bridge named, the bootstrap account's key removed"
+    said += " and the account expired."
     return {"ok": True, "said": said, "handed": True}
 
 

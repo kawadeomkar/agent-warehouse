@@ -286,7 +286,8 @@ def test_control_is_the_add_on_s_verb_its_word_and_kinds_held_to_their_patterns(
     # making of the control VM; with nothing given at a computer it is refused in one line before anything is asked.
     assert checks.check("control", {"word": "unlock"}) is None
     assert checks.check("control", {"add_device": "agent"}) is None
-    for values in ({"word": "sync"}, {"add_device": "tablet"}, {"update": "main"}):
+    assert checks.check("control", {"word": "sync"}) is None
+    for values in ({"word": "rsync"}, {"add_device": "tablet"}, {"update": "main"}):
         assert checks.check("control", values) not in (None, checks.no_such_command()), values
     assert main([str(REPO / "tools" / "aw"), "control"]) == EXITS["refused"]
     said = capsys.readouterr()

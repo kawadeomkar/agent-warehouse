@@ -2,26 +2,29 @@
 mark_copied, engine/init_import.py, status's and init --check's line; docs/architecture/engine/9-fleet.md §16.9).
 
 In this process: copy_mark takes the mark's controller, at the add-on's format where it names one, keeping a hand-over,
-and refuses another fleet's mark or another control VM than its hand-over's, naming both, and a copy above record.FORMAT
-until the add-on raises it; behind says one line of its fixed list only where the mark and the record name different
-controllers, each naming the same aw commands (none); mark_copied writes fleet.json only where the copy changes it, and
-nothing where it is refused; status's reader says behind's line beside the mark's refusal, and nothing where this
-computer has no record; mode.py imports nothing of claude_vm.engine; init --import, a stand-in mark through the test's
-own seam, copies it into the staged fleet.json before the rename, and a refused copy leaves the home byte for byte; and
-the invariant, with a test of its own: nothing that reads the comment (status/, status's entry, init --check's modules)
-names the copy or calls record.write or record.raised, and each command that changes the fleet's mode calls mark_copied.
+and refuses another fleet's mark, a mark of none over a record naming a control VM (review 605's H1) or another control
+VM than its hand-over's, naming both, and a copy above record.FORMAT, held at 1 as a release's before card L18j; behind
+says one line of its fixed list only where the mark and the record name different controllers, each naming the same aw
+commands (none); mark_copied writes fleet.json only where the copy changes it, and nothing where it is refused; status's
+reader says behind's line beside the mark's refusal, and nothing where this computer has no record; mode.py imports
+nothing of claude_vm.engine; init --import, a stand-in mark through the test's own seam, copies it into the staged
+fleet.json before the rename, and a refused copy leaves the home byte for byte; and the invariant, with a test of its
+own: nothing that reads the comment (status/, status's entry, init --check's modules) names the copy or calls
+record.write or record.raised, and each command that changes the fleet's mode calls mark_copied.
 
 Through tools/aw, against E4's fake Proxmox, whose pool's comment carries the mark: init with a host on a fleet of
 machines alone (init --host, its first run with a host), and init --import, each leave fleet.json's controller the
 comment's; then in a fleet with a host and a stand-in machine, the comment changed by hand to name a control VM:
 status and init --check each say behind's line and leave fleet.json byte for byte, every aw command the line names
 is run from there and taken, and a deploy of the machine sends Proxmox nothing and adopts it as the record says,
-controller=none.
+controller=none; and a record naming the controller under a mark of none (review 605's H1) is refused the copy by
+init, and said by init --check with no word of a retire.
 """
 
 from __future__ import annotations
 
 import ast
+import dataclasses
 import json
 import os
 import re
@@ -91,11 +94,11 @@ def _the_same(base: str) -> str:
 
 
 def test_copy_mark_takes_the_mark_s_controller_and_refuses_another_fleet_naming_both(monkeypatch) -> None:
+    monkeypatch.setattr(record, "FORMAT", 1)
     first = record.first(FLEET)
     assert mode.copy_mark(first, mark.Mark(FLEET, mark.NONE)) is first
     rows = (
         (first, mark.Mark(FLEET, CONTROLLER), CONTROLLER, record.CONTROLLED),
-        (_controlled(), mark.Mark(FLEET, mark.NONE), mark.NONE, record.CONTROLLED),
         (_controlled(), mark.Mark(FLEET, SECOND), SECOND, record.CONTROLLED),
     )
     for held, found, controller, _ in rows:
@@ -113,6 +116,9 @@ def test_copy_mark_takes_the_mark_s_controller_and_refuses_another_fleet_naming_
         assert f"names the fleet {OTHER}, where this computer's record (fleet.json) is the fleet {FLEET}'s" in str(
             refused.value
         )
+    with pytest.raises(mode.Refused) as refused:
+        mode.copy_mark(_controlled(), mark.Mark(FLEET, mark.NONE))
+    assert str(refused.value) == mode.NAMED.format(file=record.FILE, record=CONTROLLER)
     for held, found in ((first, mark.Mark(FLEET, mark.NONE).line), ({"fleet": FLEET}, mark.Mark(FLEET, mark.NONE))):
         with pytest.raises(TypeError):
             mode.copy_mark(held, found)  # type: ignore[arg-type]
@@ -130,7 +136,8 @@ def test_copy_mark_keeps_a_hand_over_under_way_and_refuses_another_control_vm_th
     assert mode.copy_mark(handing, mark.Mark(FLEET, CONTROLLER)) == client
     assert mode.copy_mark(done, mark.Mark(FLEET, CONTROLLER)) == _controlled()
     assert mode.copy_mark(client, mark.Mark(FLEET, CONTROLLER)) is client
-    assert mode.copy_mark(client, mark.Mark(FLEET, mark.NONE)) == handing
+    with pytest.raises(mode.Refused, match=re.escape(mode.NAMED.format(file=record.FILE, record=CONTROLLER))):
+        mode.copy_mark(client, mark.Mark(FLEET, mark.NONE))
     for held in (handing, client):
         with pytest.raises(mode.Refused) as refused:
             mode.copy_mark(held, mark.Mark(FLEET, SECOND))
@@ -162,19 +169,20 @@ def test_behind_says_one_line_of_its_fixed_list_only_where_the_controllers_diffe
         named = f"names {record_s}, where the pool's mark names {mark_s}"
         assert line is not None and "\n" not in line, (held, found)
         assert line.startswith(f"this computer's record of the fleet (fleet.json) {named}: the record is behind"), line
-        assert line.endswith(WAY), line
         assert set(re.findall(UUID, line)) <= {held.controller, found.controller}, line
         lines.append(line)
-    assert [line.removesuffix(WAY).split("behind the pool; where ")[-1] for line in lines] == [
-        "adding that control VM stopped half way, add it again",
-        "retiring the control VM stopped half way, retire it again",
-        "the change of control VM stopped half way, make it again",
+    # Review 605's H1: a record naming a control VM under a mark of none tells nobody to retire it.
+    assert [line.split("behind the pool")[-1] for line in lines] == [
+        f"; where adding that control VM stopped half way, add it again{WAY}",
+        f", which no copy brings over a record naming a control VM; {mode.ELSEWHERE}",
+        f"; where the change of control VM stopped half way, make it again{WAY}",
     ], lines
     # The first case is the one base-next reaches, whose program test runs each aw command it names.
     assert all(COMMAND.findall(line) == COMMAND.findall(lines[0]) for line in lines), lines
 
 
 def test_mark_copied_writes_fleet_json_only_where_the_copy_changes_it(home, monkeypatch) -> None:
+    monkeypatch.setattr(record, "FORMAT", 1)
     where = paths.home(REPO)
     record.write(where, record.first(FLEET))
     kept = record.path(where).read_bytes()
@@ -326,6 +334,39 @@ def test_init_s_first_run_with_a_host_on_a_fleet_of_machines_alone_leaves_the_re
     assert _the_same(fake.base) == mark.NONE and record.read(_home()) == held
 
 
+def test_init_at_a_computer_whose_record_names_the_controller_never_copies_a_mark_of_none_over_it(
+    fake,  # noqa: F811
+    secret_file,  # noqa: F811
+) -> None:
+    """Review 605's H1, its probe: the record as a hand-over leaves it, the controller named, under a mark of none:
+    init --check says behind's line, which tells nobody to retire, and init refuses the copy (NAMED), the record kept
+    byte for byte; under the mark naming that controller, as control's last step leaves it, the record kept alike."""
+    assert _init(fake, "--no-prompt", "--machines").returncode == EXITS["done"]
+    held = record.read(_home())
+    assert held is not None
+    mark_pool(fake.base, held.fleet)
+    with_port(fake.port)
+    given = _given(fake, "--host", "pve", secret=secret_file)
+    ran = _init(fake, *given)
+    assert ran.returncode == _due(ran.stdout), ran
+    hosted = record.read(_home())
+    assert hosted is not None
+    record.write(_home(), dataclasses.replace(hosted, format=record.CONTROLLED, controller=CONTROLLER))
+    kept = record.path(_home()).read_bytes()
+    checked = _init(fake, "--check")
+    said = " ".join(checked.stdout.split())
+    assert checked.returncode == EXITS["refused"] and "retire it again" not in said, said
+    assert f"names the control VM {CONTROLLER}, where the pool's mark names none" in said, said
+    again = _init(fake, *given)
+    said = " ".join(again.stderr.split())
+    assert again.returncode == EXITS["refused"] and "since a hand-over names the mark before the record" in said, said
+    assert record.path(_home()).read_bytes() == kept
+    mark_pool(fake.base, held.fleet, controller=CONTROLLER)
+    named = _init(fake, *given)
+    assert record.path(_home()).read_bytes() == kept, named
+    assert mark.parse(_comment(fake.base)) == mark.Mark(held.fleet, CONTROLLER)
+
+
 def test_init_import_leaves_the_record_the_mark_s(lab) -> None:  # noqa: F811
     ssh = refusing_ssh(lab.home)
     ran = run_aw("init", "--import", str(lab.file), "--confirm", lab.made.fleet, home=lab.home, first_on_path=[ssh])
@@ -342,10 +383,11 @@ def test_the_import_copies_a_stand_in_mark_into_the_staged_record_before_the_ren
     monkeypatch.setattr(vaultkey, "undumpable", lambda: None)
     engine_guard.first_on_path(refusing_ssh(lab.home))
     fleet, read, written, staged = lab.made.fleet, init_import._read, importing.written, []
+    marked = [OTHER]
 
     async def stand_in(host: object) -> object:
         found = await read(host)
-        return mark.Mark(fleet, CONTROLLER) if isinstance(found, mark.Mark) else found
+        return mark.Mark(marked[0], CONTROLLER) if isinstance(found, mark.Mark) else found
 
     def at_the_rename(home: paths.Home, where: paths.Home, *rest: object, **named: object) -> list[str]:
         staged.append(record.read(where))
@@ -355,9 +397,9 @@ def test_the_import_copies_a_stand_in_mark_into_the_staged_record_before_the_ren
     monkeypatch.setattr(importing, "written", at_the_rename)
     before = _snapshot(lab.home)
     assert _imported(import_=str(lab.file), confirm=fleet) == EXITS["refused"]
-    assert _newer(CONTROLLER) in capsys.readouterr().err
+    assert f"names the fleet {OTHER}, where" in capsys.readouterr().err
     assert (_snapshot(lab.home), staged) == (before, [])
-    monkeypatch.setattr(record, "FORMAT", record.CONTROLLED)
+    marked[0] = fleet
     assert _imported(import_=str(lab.file), confirm=fleet) == EXITS["done"], capsys.readouterr().err
     assert [(each.fleet, each.controller) for each in staged if each is not None] == [(fleet, CONTROLLER)], staged
     assert record.read(paths.home(REPO)) == staged[0]

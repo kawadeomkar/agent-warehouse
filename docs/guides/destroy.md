@@ -103,7 +103,9 @@ save waiting with `control sync`, a word of the `control` command that comes wit
 too, should that computer be lost. At a controller one VM's save holds at most 4G. The controller keeps three
 recovery keys at most beside the computer's: the controller's page lists them under Recovery keys, each by its
 fingerprint and when it was kept, and Remove takes one off at your passkey's approval (never the last), after which
-the saves are sealed without it; a save already waiting still opens with it until it is collected.
+the saves are sealed without it; a save already waiting still opens with it until it is collected, and so does a
+save of a delete asked before you removed it, since a delete takes the keys when it is asked (its approval waits up
+to 5 minutes, and its job may still be running).
 
 On the controller's page, a VM's screen has Delete: it lists what would go, each VM with its host and VM ID and what is
 saved first and released (unless the host's settings turn either off), under a field where you type the names, and

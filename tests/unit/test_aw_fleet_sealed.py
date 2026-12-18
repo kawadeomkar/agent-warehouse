@@ -682,10 +682,10 @@ def test_a_newer_vault_is_refused_by_name_before_anything_is_decrypted(
 
 def test_a_newer_fleet_record_is_refused_as_newer(fleet, key: Secret, seen) -> None:
     sealed.create(fleet, key)
-    record.path(fleet).write_text(json.dumps({"format": 2, "fleet": FLEET, "stores": dict(record.KNOWN)}))
+    record.path(fleet).write_text(json.dumps({"format": 3, "fleet": FLEET, "stores": dict(record.KNOWN)}))
     with pytest.raises(sealed.Newer) as refused:
         sealed.read(fleet, key)
-    assert "its record (fleet.json) in format 2" in _refused(refused, seen)
+    assert "its record (fleet.json) in format 3" in _refused(refused, seen)
     record.path(fleet).write_text("not a record")
     with pytest.raises(sealed.Unreadable) as refused:
         sealed.put(fleet, key, "github_token", Secret(WORD))

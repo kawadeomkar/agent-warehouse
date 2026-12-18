@@ -331,9 +331,7 @@ ROWS: tuple[Row, ...] = (
         ),
         what=(
             "what `aw control` makes the control VM with: the VMID it took, with the plan it took it for (the host,"
-            " node, name, address, gateway, name server and TPM), the mark its clone's notes carry and, once the"
-            " controller keeps this computer's key to the saves, that it does (card L18h), and that the last step was"
-            " sent and answered (card L18i), the key its"
+            " node, name, address, gateway, name server and TPM) and the mark its clone's notes carry, the key its"
             " bootstrap account takes, and the control VM's host key, pinned by its address and by the controller's"
             " ID; then this computer's client folder: the controller's ID, its tailnet name and this computer's device"
             " in `controller.json`, the device's own key, and its key to the controller's saves (age's identity file,"
@@ -348,9 +346,10 @@ ROWS: tuple[Row, ...] = (
             " each, with the tailnet's name"
         ),
         removed_by=(
-            "`aw control` removes `bootstrap_key` and its `.pub` once the record says `handed` (card L18i): the last"
-            " step takes the key off the control VM, but a new cloud-init instance writes the VM's kept cloud-init SSH"
-            " keys back into the bootstrap account, so a copy kept here would open root there again; `aw control`"
+            "`aw control` removes `bootstrap_key` and its `.pub` once the fleet's record names the controller (card"
+            " L18j), or its next word at the client where a run was cut short between the two: the last step expires"
+            " the bootstrap account and takes the key off the control VM, but a new cloud-init instance writes the"
+            " VM's kept cloud-init SSH keys back into that account, so no copy is kept here; `aw control`"
             " gives `bootstrap.json` up itself where its VMID holds another's VM; you remove the client's files once"
             " the device is revoked"
         ),

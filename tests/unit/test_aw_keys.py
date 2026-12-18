@@ -50,7 +50,7 @@ from aw_machine import machine, ssh_stand_in, target
 from harness import REPO
 
 from claude_vm.engine import configure, deploy, fleet
-from claude_vm.fleet import overrides, paths
+from claude_vm.fleet import overrides, paths, record
 from claude_vm.guest import desired, keylines, keys
 from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
@@ -1182,7 +1182,7 @@ def test_a_listed_machine_s_key_in_authorized_keys2_alone_is_taken_out_and_each_
     _stood(monkeypatch, _sshd(tmp_path, "")[0])
     first, second = _owner_s(pi.home, FIRST[3:])
     # The run's start decided to adopt pi (deploy.py's adopting), as deploy --adopt pi --only configure does.
-    decided = adoption.Decided(_fleet_id(), {"pi": marker.Absent()}, {"pi": adoption.Asked.ADOPT})
+    decided = adoption.Decided(record.first(_fleet_id()), {"pi": marker.Absent()}, {"pi": adoption.Asked.ADOPT})
 
     def plan(seed: int) -> configure.Plan:
         return dataclasses.replace(configure.Plan.read(None, False, _fingerprint(seed)), decided=decided)
@@ -1275,7 +1275,7 @@ def test_a_listed_machine_s_key_is_taken_from_the_files_its_read_listed_and_a_li
     third = pi.home / ".ssh" / "third"
     third.write_bytes(_key(E, "in the third alone").encode() + b"\n" + FIRST[3])
     third.chmod(0o600)
-    decided = adoption.Decided(_fleet_id(), {"pi": marker.Absent()}, {"pi": adoption.Asked.ADOPT})
+    decided = adoption.Decided(record.first(_fleet_id()), {"pi": marker.Absent()}, {"pi": adoption.Asked.ADOPT})
 
     def run(seed: int, files: str) -> configure.Configured:
         said.write_text(f"authorizedkeysfile {files}\n")

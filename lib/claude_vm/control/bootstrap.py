@@ -1,8 +1,8 @@
-"""control's bootstrap at a computer (cards L18 to L18f; docs/architecture/engine/11-control.md §16.11): the plan and
-the yes; as the administrator, the control VM cloned outside the fleet's pool, configured, started, its host key pinned;
-over the bootstrap account's SSH, this program's release installed there, its store and the tailnet, then this computer
-enrolled as its client over the tailnet. Each step reads what is there before it acts, so a run that stopped is run
-again; the administrator's credential never leaves memory."""
+"""control's bootstrap at a computer (cards L18 to L18j, §16.11): the plan, the yes; as the administrator, the control
+VM cloned outside the fleet's pool, configured, started, its host key pinned; over the bootstrap account's SSH, the
+release, store and tailnet, this computer enrolled. The last step: the fleet's record handing over, the hand ssh, the
+pool's mark then the record naming the controller, the bootstrap key removed. Each step reads what is there before it
+acts, the last the record's hand-over, so a run that stopped is run again; the credential never leaves memory."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import time
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -35,11 +36,8 @@ if TYPE_CHECKING:
 
 NAME: Final = names.CONTROL_VM
 RECORD: Final = "bootstrap.json"
-KEY: Final = "bootstrap_key"
+KEY: Final = state.BOOTSTRAP_KEY
 FORMAT: Final = 1
-SAVED: Final = "saved"
-HANDING: Final = "handing"
-OVER: Final = "handed"
 DENIED: Final = "Permission denied (publickey"
 HOST_KEY: Final = "/etc/ssh/ssh_host_ed25519_key.pub"
 BOOT_FINISHED: Final = "/var/lib/cloud/instance/boot-finished"
@@ -85,18 +83,26 @@ UNDER_WAY: Final = (
 GONE: Final = "error: the run stopped: what was made stays, and control run again goes on"
 HANDED: Final = (
     "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. {installed} {stored}"
-    " {joined} {enrolled} {named} {passkey} {approvers} {saves} {handed} The rest of the hand-over (the fleet's record"
-    " naming the controller) is not built yet; once it is, control goes on from all of this: {line}"
+    " {joined} {enrolled} {named} {passkey} {approvers} {saves} {handed} {recorded}"
 )
 REHANDED: Final = (
-    "The control VM {name} (VMID {vmid}) was handed over by an earlier run of control: {handed} The rest of the"
-    " hand-over (the fleet's record naming the controller) is not built yet; once it is, control goes on from all of"
-    " this: {line}"
+    "The control VM {name} (VMID {vmid}) was handed over by an earlier run of control: {handed} {recorded}"
 )
 NOW_HANDED: Final = (
-    "The control VM {name} (VMID {vmid}) is handed over by this run of control, its last step sent again: {handed} The"
-    " rest of the hand-over (the fleet's record naming the controller) is not built yet; once it is, control goes on"
-    " from all of this: {line}"
+    "The control VM {name} (VMID {vmid}) is handed over by this run of control, its last step sent again: {handed}"
+    " {recorded}"
+)
+RECORDED: Final = (
+    "The fleet's record ({file}) names the controller {controller}: from this computer every verb is asked of it, and"
+    " {sync} collects the sessions a destroy saves there."
+)
+UNRECORDED: Final = (
+    "error: {file} is not there, and control hands the fleet that init made over to the control VM: run {init} first;"
+    " nothing was made"
+)
+ELSEWHERE: Final = (
+    "error: the fleet's record ({file}) hands the fleet over to the controller {handing}, where {folder} names"
+    " {kept}: nothing was sent"
 )
 UNHELD: Final = (
     "error: this computer's bootstrap key ({key}) is missing, is no ed25519 key, or is not the key {key}.pub names, so"
@@ -108,7 +114,27 @@ FORGOTTEN: Final = (
 )
 UNHANDED: Final = "error: {folder} names no tailnet name of the controller's: what was made stays"
 KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
-WAS_OVER: Final = "The controller was handed over, and the bootstrap key removed, in an earlier run."
+UNMARKED: Final = (
+    "error: the administrator's login was left, and the last step names the controller in the pool's mark as the"
+    " administrator: what was made stays, and control run again goes on"
+)
+LACKING_MARK: Final = (
+    "error: the administrator {who} lacks {privileges} on /, which control's calls ask (pve/privileges.py's"
+    " CONTROL_CALLS): what was made stays, and control run again as an administrator who holds them goes on"
+)
+MARK_LOST: Final = "error: {why}: what was made stays, and control run again goes on"
+LOGIN_LOST: Final = (
+    "error: {why}: the control VM {name} is made and stays, and control run again signs in again and finishes the"
+    " hand-over"
+)
+SEVERAL: Final = (
+    "error: the fleet has more than one host ({hosts}), and control hands over a fleet of one host alone: its last"
+    " step names the current host's pool mark alone and gives the controller that host's tokens alone; {tail}"
+)
+MARK_REFUSED: Final = (
+    "error: the pool {pool}'s mark cannot name the controller {controller} ({why}): what was made stays, and control"
+    " run again goes on"
+)
 WAIT_STEP: Final = 200
 PASSKEY_WAITS: Final = 3
 SECOND_WAITS: Final = 8
@@ -405,7 +431,7 @@ def held_key(folder: Path) -> None:
 
 
 def forget_key(folder: Path) -> None:
-    """Both halves of folder's bootstrap key removed, once the controller is marked handed over (review 601's M2)."""
+    """Both halves of folder's bootstrap key removed, once the fleet's record names the controller (review 601's M2)."""
     (folder / KEY).unlink(missing_ok=True)
     (folder / f"{KEY}.pub").unlink(missing_ok=True)
 
@@ -460,22 +486,29 @@ def _record(folder: Path, plan: Plan, vmid: int) -> dict[str, Any]:
     return said
 
 
-def _saved(folder: Path, mark: str = SAVED) -> None:
-    """The record in folder marked: step 10 passed, the controller keeping this computer's key to the saves (SAVED);
-    the last step sent (HANDING) or answered (OVER)."""
-    from .. import store as atomic
+def _marked(where: Any, controller: str, handed: bool) -> None:
+    """The fleet's record at where, read again, written handing the fleet over to controller with no machine left to
+    hand (card J15's field), or, where handed, naming it (§16.11); Refused, what was made staying, where it cannot."""
+    from ..fleet import record as records
 
-    said = recorded(folder)
-    if said is not None and said.get(mark) is not True:
-        atomic.replace(folder / RECORD, json.dumps({**said, mark: True}, indent=2) + "\n", 0o600)
-
-
-def _was_saved(folder: Path, mark: str = SAVED) -> bool:
     try:
-        said = recorded(folder)
+        found = records.read(where)
+        if found is None:
+            raise records.Refused(f"error: {records.path(where)} is not there")
+        named = controller if handed else found.controller
+        over = None if handed else records.HandingOver(controller, ())
+        form = max(found.format, records.CONTROLLED)
+        records.write(where, replace(found, format=form, controller=named, handing_over=over))
+    except records.Refused as refused:
+        raise Refused(f"{one_line(str(refused), None).rstrip('.')}: what was made stays") from None
+
+
+def kept_name(folder: Path) -> str | None:
+    """The controller's tailnet name controller.json keeps (client_name's), None where it keeps none."""
+    try:
+        return client_name(folder)
     except Refused:
-        return False
-    return said is not None and said.get(mark) is True
+        return None
 
 
 def client_name(folder: Path) -> str:
@@ -956,16 +989,17 @@ def released(root: Path) -> tuple[str, str, str]:
     return record["version"], record["repository"], signers
 
 
-def payload(plan: Plan, root: Path) -> bytes:
+def payload(plan: Plan, root: Path, tailnet: str | None = None) -> bytes:
     """What STUB reads on the control VM: SENT's files from root's tree, and the updater's FIRST request for root's
-    release, the control VM's placeholder name and bridge (step 7's name gives the one, card L18i), and its address."""
+    release, the controller's name (tailnet, once step 7 kept it, else a placeholder), the placeholder bridge and the
+    address."""
     version, repository, signers = released(root)
     files = {name: (root / "lib" / "claude_vm" / name).read_text(encoding="utf-8") for name in SENT}
     request = {
         "version": version,
         "repository": repository,
         "signers": signers,
-        "name": UNJOINED.format(name=plan.name),
+        "name": tailnet or UNJOINED.format(name=plan.name),
         "agents": BRIDGE,
         "address": plan.ip,
     }
@@ -1072,7 +1106,7 @@ async def installed(
     """Step 4 (§16.11): root's release, PROGRAM_ROOT's by default, installed on the control VM by its updater's FIRST,
     over the bootstrap account's SSH by way, the ssh program ssh: what it said; Refused, saying what was made stays,
     where it refused or did not answer in most."""
-    given = payload(plan, root or PROGRAM_ROOT)
+    given = payload(plan, root or PROGRAM_ROOT, kept_name(folder))
     found = await _sent(job, argv(folder, plan.ip, way, ssh), given, most, INSTALL_LOST)
     if not found["ok"]:
         refused = INSTALL_BUSY if found.get("busy") is True else INSTALL_REFUSED
@@ -1177,15 +1211,16 @@ def _place(environ: Mapping[str, str]) -> _Place:
 
 
 def control(run: Any, **values: object) -> int:
-    """control's handler (words.py's row) at a computer whose fleet names no controller: the plan from the current
-    host's settings, then, under the fleet's lock, the administrator's login, the privileges checked, the base template
-    judged by the template stage, the yes asked at the terminal, the template built where the stage builds it, the
-    control VM made, this program's release installed there, the hand-over's store and tailnet, and this computer
-    enrolled (§16.11); the controller's later words refused (client/control.py's computer). The exit status."""
+    """control's handler (words.py's row) where the fleet names no controller and has one host (SEVERAL): under the
+    fleet's lock, the login and privileges, the template judged, the yes, the control VM made, the release, store and
+    tailnet, this computer enrolled; then the last step, again as the administrator: the record handing over, the hand
+    ssh, the pool's mark then the record naming the controller, the key removed (§16.11). A record handing over sends
+    the last step alone; the controller's later words are client/control.py's. The exit status."""
     import sys
 
     from .. import runs
     from ..fleet import hosts, opened, overrides, paths, sealed
+    from ..fleet import record as records
     from ..fleet.secrets import entry
     from ..pve import outside
     from ..runs import ask, textlog
@@ -1227,7 +1262,20 @@ def control(run: Any, **values: object) -> int:
         tpm=tpm,
     )
     folder = state.folder(place.home)
-    if not ask.shows() and not _was_saved(folder):
+    try:
+        fleet_record = records.read(place.home)
+    except records.Refused as refused:
+        return _refused(str(refused))
+    if fleet_record is None:
+        filled = {"file": records.path(place.home), "init": Line("init", {}, host_flag="")}
+        return _refused(printer.said(UNRECORDED, filled))
+    handing = fleet_record.handing_over
+    others = () if place.reached is None else place.reached.others
+    if others:
+        listed = ", ".join(sorted({place.host, *(other.name for other in others)}))
+        tail = "nothing was made" if handing is None else "what was made stays, and nothing was sent"
+        return _refused(SEVERAL.format(hosts=listed, tail=tail))
+    if not ask.shows() and handing is None:
         return _refused(NO_SCREEN)
     said: list[str] = []
     program = str(place.values["ssh_executable"].value or SSH)
@@ -1241,6 +1289,7 @@ def control(run: Any, **values: object) -> int:
 
         from ..engine import fleet, init_api, report, routes, template
         from ..engine import init as engine_init
+        from ..fleet import mark as marks
         from ..fleet.secrets import KINDS
         from ..pve import outside
         from ..pve.answers import ProxmoxError
@@ -1276,7 +1325,7 @@ def control(run: Any, **values: object) -> int:
                 answer = await handed(ctx.job, folder, plan, handover.TAILNET, {**request, "key": plain}, way, program)
             return answer
 
-        async def enrolled(answer: Mapping[str, Any]) -> tuple[Mapping[str, Any], str]:
+        async def enrolled(answer: Mapping[str, Any]) -> tuple[Mapping[str, Any], str, str]:
             from ..fleet.record import new_id
 
             dialled, address = reached_at(answer)
@@ -1295,7 +1344,7 @@ def control(run: Any, **values: object) -> int:
             found = await handed(
                 ctx.job, folder, plan, handover.COMPUTER, request, None, program, at=dialled, lost=lost
             )
-            return found, dialled
+            return found, dialled, controller
 
         async def over(
             dialled: str, step: str, request: Mapping[str, object], most: float = HANDOVER_MOST
@@ -1313,29 +1362,75 @@ def control(run: Any, **values: object) -> int:
             request = {"name": name, "agents": BRIDGE, "address": plan.ip}
             return name, one_line(str((await over(dialled, handover.NAME, request, INSTALL_MOST))["said"]), 300)
 
-        async def last(at: str, full: str, before: bool) -> str:
-            if before and await asyncio.to_thread(_was_saved, folder, OVER):
-                await asyncio.to_thread(forget_key, folder)
-                return WAS_OVER
+        async def administered() -> Administrator:
+            try:
+                login = await init_api.signed_in(
+                    engine_init._Asking(ctx), place.url, place.pinned, place.through, place.address
+                )
+            except engine_init.Refused as refusal:
+                why = refusal.sentence.removeprefix("error: ").partition(": nothing was made on ")[0]
+                raise Refused(LOGIN_LOST.format(why=why, name=plan.name)) from None
+            if login is None:
+                raise Refused(UNMARKED)
+            try:
+                missing = await asyncio.to_thread(lacking, login.admin)
+            except BaseException:
+                login.admin.close()
+                raise
+            if missing:
+                login.admin.close()
+                raise Refused(LACKING_MARK.format(who=login.who, privileges=", ".join(missing)))
+            return login.admin
+
+        async def pool_marked(admin: Administrator, controller: str, write: bool) -> None:
+            mark = marks.Mark(fleet_record.fleet, controller)
+            try:
+                await asyncio.to_thread(outside.pool_marked, admin, plan.pool, partial(marks.named, mark), write)
+            except marks.Refused as refusal:
+                why = one_line(str(refusal), 300).removeprefix("error: ")
+                raise Refused(MARK_REFUSED.format(pool=plan.pool, controller=controller, why=why)) from None
+
+        async def last(at: str, full: str, controller: str, before: bool) -> str:
             if before:
                 await asyncio.to_thread(held_key, folder)
-            await asyncio.to_thread(_saved, folder, HANDING)
-            say("Handing the controller over in this last ssh: the agents' bridge named, the bootstrap key removed.")
+            say("Signing in as the host's administrator again: the last step names the controller in the pool's mark.")
             try:
-                answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
-            except Unanswered as refusal:
-                if not (before and DENIED in str(refusal)):
-                    raise
-                answer = {"said": KEY_GONE}
-            await asyncio.to_thread(_saved, folder, OVER)
+                admin = await administered()
+            except (ProxmoxError, TransportError) as error:
+                raise Refused(MARK_LOST.format(why=one_line(str(error), 300))) from None
+            try:
+                await pool_marked(admin, controller, False)
+                await asyncio.to_thread(_marked, place.home, controller, False)
+                say("Handing the controller over in this last ssh: the agents' bridge named, the bootstrap key closed.")
+                try:
+                    answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
+                except Unanswered as refusal:
+                    if not (before and DENIED in str(refusal)):
+                        raise
+                    answer = {"said": KEY_GONE}
+                say(f"Naming the controller {controller} in the pool {plan.pool}'s mark, as the administrator.")
+                await pool_marked(admin, controller, True)
+            except (ProxmoxError, TransportError) as error:
+                raise Refused(MARK_LOST.format(why=one_line(str(error), 300))) from None
+            finally:
+                admin.close()
+            await asyncio.to_thread(_marked, place.home, controller, True)
             await asyncio.to_thread(forget_key, folder)
             return f"{one_line(str(answer['said']), 300)} {FORGOTTEN}"
 
-        async def rehanded() -> int:
+        def recorded_said(controller: str) -> str:
+            sync = Line("control", {"word": "sync"}, host_flag="")
+            return printer.said(RECORDED, {"file": records.path(place.home), "controller": controller, "sync": sync})
+
+        async def rehanded(handing: str) -> int:
             try:
                 kept = await asyncio.to_thread(prepared, folder, plan)
+                client = await asyncio.to_thread(client_kept, folder)
+                if client is None or client[0] != handing:
+                    named = {"file": records.path(place.home), "handing": handing, "folder": folder / state.FILE}
+                    raise Refused(ELSEWHERE.format(**named, kept=client[0] if client else "none"))
                 full = await asyncio.to_thread(client_name, folder)
-                handed_said = await last(full, full, before=True)
+                handed_said = await last(full, full, handing, before=True)
             except Refused as refusal:
                 said.append(str(refusal))
                 return EXITS["failed"]
@@ -1344,9 +1439,8 @@ def control(run: Any, **values: object) -> int:
                 said.append(UNREACHED.format(why=why))
                 return EXITS["failed"]
             vmid = (kept or {}).get("vmid")
-            earlier = handed_said == WAS_OVER or handed_said.startswith(KEY_GONE)
-            filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "line": again}
-            said.append(printer.said(REHANDED if earlier else NOW_HANDED, filled))
+            filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "recorded": recorded_said(handing)}
+            said.append(printer.said(REHANDED if handed_said.startswith(KEY_GONE) else NOW_HANDED, filled))
             return EXITS["done"]
 
         async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:
@@ -1387,7 +1481,6 @@ def control(run: Any, **values: object) -> int:
                 answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": recovery})
                 if answer.get("kept") is not True:
                     raise Refused(UNKEPT.format(said=one_line(str(answer.get("said")), 300)))
-            await asyncio.to_thread(_saved, folder)
             return one_line(str(answer["said"]), 300)
 
         async def asked(question: str, what: str, shown: Hidden, enter: str = "") -> object:
@@ -1401,8 +1494,8 @@ def control(run: Any, **values: object) -> int:
             ours = printer.said("{line}", {"line": again})
             return f"error: {why}" if ours in why else printer.said(STAGE_AGAIN, {"why": why, "line": again})
 
-        if await asyncio.to_thread(_was_saved, folder, HANDING):
-            return await rehanded()
+        if handing is not None:
+            return await rehanded(handing.controller)
         stack = contextlib.ExitStack()
         try:
             engine = stack.enter_context(await asyncio.to_thread(engine_host, place, environ))
@@ -1524,14 +1617,14 @@ def control(run: Any, **values: object) -> int:
             if tailnet is None:
                 return EXITS["refused"]
             joined_said = one_line(str(tailnet["said"]), 300)
-            computer, dialled = await enrolled(tailnet)
+            computer, dialled, controller = await enrolled(tailnet)
             device, node = computer.get("device"), computer.get("node")
             if not (isinstance(device, str) and isinstance(node, str)):
                 raise Refused(HANDOVER_LOST.format(why="its computer answer named no device"))
             full, named_said = await renamed(dialled, tailnet)
             passkey_said, approvers_said = await passkeyed(dialled, device, node)
             saves_said = await recovered(dialled)
-            handed_said = await last(dialled, full, before=False)
+            handed_said = await last(dialled, full, controller, before=False)
         except client_saves.Failed as failed:
             said.append(f"error: {failed}: what was made stays, and control run again goes on")
             return EXITS["failed"]
@@ -1552,7 +1645,7 @@ def control(run: Any, **values: object) -> int:
             "approvers": approvers_said,
             "saves": saves_said,
             "handed": handed_said,
-            "line": again,
+            "recorded": recorded_said(controller),
         }
         said.append(printer.said(HANDED, filled))
         return EXITS["done"]
