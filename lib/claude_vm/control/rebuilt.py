@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from claude_vm.fleet.paths import Home
     from claude_vm.fleet.record import FleetRecord
     from claude_vm.pve.access import Administrator
+    from claude_vm.pve.answers import Resource
 
 REBUILD: Final = "rebuild"
 OTHERS: Final = ("word", "add_device", "update", "reboot", "approval", "join", "approve", "retire", "export")
@@ -222,7 +223,7 @@ def standing(admin: Administrator, old: Old) -> Standing | None:
     from claude_vm.vendors.transport import TransportError
 
     try:
-        listed = [entry for entry in admin.resources("vm") if entry.vmid == old.vmid and entry.type == "qemu"]
+        listed = _vms(admin, old.vmid)
         if not listed:
             return None
         config = admin.config(listed[0].node, old.vmid)
@@ -234,6 +235,11 @@ def standing(admin: Administrator, old: Old) -> Standing | None:
     if current.status != "stopped":
         raise Refused(OLD_RUNS.format(vmid=old.vmid, node=listed[0].node))
     return Standing(listed[0].node, config.values.get("onboot") == "1", config.digest)
+
+
+def _vms(admin: Administrator, vmid: int) -> list[Resource]:
+    """The host's qemu VMs at vmid: a function of its own, its loop out of standing's try (§16.8)."""
+    return [entry for entry in admin.resources("vm") if entry.vmid == vmid and entry.type == "qemu"]
 
 
 def unbooted(admin: Administrator, old: Old, found: Standing | None) -> None:
