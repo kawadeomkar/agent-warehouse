@@ -843,9 +843,17 @@ refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until the la
 then hands the fleet over, and a run again sends that step alone and shows nothing (card L18j;
 `tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`, `tests/unit/test_control_saves.py`,
 `tests/unit/test_control_passkeys.py`). A fleet with no record (`fleet.json`) is refused `UNRECORDED` before that: the
-hand-over hands over the fleet `aw init` made. A fleet of more than one host is refused `SEVERAL` before anything is
-made or sent, run again or not: the last step names the current host's pool mark alone and gives the controller that
-host's tokens alone, so every host's mark is card L19b's, which lifts the refusal (review 606's M3).
+hand-over hands over the fleet `aw init` made. A fleet of several hosts is handed over whole (card L19b, review 606's
+M3): the control VM is made on the current host, and every other host (`reached.others`, each read as `--host` reads
+it: `_place`) is signed in to as its administrator before the yes, again at the last step, its privileges checked
+against the calls control sends there alone (`ELSEWHERE_CALLS`: the read-only token, the pool's mark, the VMs' keys);
+the plan names them (`OTHER_HOSTS`). After the yes each host's read-only token is made, and the store step gives the
+key holder each host's two tokens (the vault's and the read-only one, by the host's name). At the last step each
+host's pool mark is checked, the VMs of every host handed over (below), and, once the ssh answers, each host's mark
+named in turn, the current host's first, then the record: a stop between two hosts' marks leaves the record handing
+over, and a run again names the marks again, a mark naming that controller already taken as named; a host whose
+login, privileges or mark is refused leaves every mark unnamed (`tests/unit/test_control_bootstrap.py`, two hosts on
+the fake).
 The last step, `hand` (cards L18i and L18j), goes over the tailnet too and is the bootstrap key's last ssh. Where the
 controller is not marked handed over, the updater's `bridged` installs the release again under the tailnet's name with
 the interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4:
@@ -902,7 +910,7 @@ of it, and `aw control sync` collects the sessions a destroy saves there. Adopte
 ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
 `--retire` is card L25's.
 
-The fleet's VMs on its one host are handed over at the last step, before its ssh, at the computer and by the person's
+The fleet's VMs on every host are handed over at the last step, before its ssh, at the computer and by the person's
 key (card L19). The fleet key's public line the store step answers (`handover.stored`'s `public`) is kept in the
 bootstrap's record (`fleet_key`, `UNFLEETED` where it names none), so a run again has it. The plan names the VMs the
 pool's members show the fleet owns (`control/machines.py`'s `owned` and `listed`: `engine/fleet.py`'s `members` and
