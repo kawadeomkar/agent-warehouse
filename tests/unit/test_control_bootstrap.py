@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import errno
 import hashlib
 import inspect
 import json
@@ -30,6 +31,7 @@ import types
 import urllib.parse
 from pathlib import Path
 
+import pyrage
 import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa as rsa_keys
@@ -53,7 +55,7 @@ from claude_vm.control.client import control as later
 from claude_vm.control.client import saves as client_saves
 from claude_vm.control.client import state as client_state
 from claude_vm.engine import fleet, init_api, report, routes, template
-from claude_vm.fleet import hosts, mark, overrides, paths, record, registry, sealed, vaultkey
+from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.hosts import model
 from claude_vm.pve import access, client, outside, pin, privileges
 from claude_vm.pve.answers import Malformed, ProxmoxError
@@ -1175,6 +1177,124 @@ def test_a_refused_last_step_keeps_the_hand_over_under_way_and_a_run_again_refus
     assert mark.parse(_comment(host[0])) == mark.Mark(unnamed.fleet, named)
     assert "by this run of control" in out_done and f"{HANDED_OVER['said']} {control.FORGOTTEN}" in out_done
     assert _fleet(tmp_path / "done") == (named, None) and _halves(record_done) == []
+
+
+SEALED_WITH = "made up export passphrase l19a"
+SEALING = {"sealed with:": Secret(SEALED_WITH), "export's passphrase again:": Secret(SEALED_WITH)}
+
+
+@contextlib.contextmanager
+def _machined(base: str, monkeypatch, at: Path):
+    """alpha (VMID 9010) in the fleet's pool while it lasts, taken off after; at's fleet with a vault holding the host's
+    token, whose key control's vault_key gives; the person's home folder at/person: the vault's key (card L19a)."""
+    at.mkdir(parents=True, exist_ok=True)
+    (at / "person").mkdir()
+    monkeypatch.setenv("HOME", str(at / "person"))
+    record.write(_home(at), record.first(record.new_id()))
+    key = vaultkey.make_key(_home(at).key_file)
+    sealed.create(_home(at), key)
+    sealed.put(_home(at), key, "token", Secret(HOST_UUID), host="pve")
+    monkeypatch.setattr(control, "vault_key", lambda _place, _environ: key)
+    _pooled(base, record.read(_home(at)).fleet)
+    _pve(base, "PUT", "pools", poolid=POOL, vms="9010")
+    try:
+        yield key
+    finally:
+        _pve(base, "PUT", "pools", poolid=POOL, vms="9010", delete=1)
+
+
+def _person(at: Path) -> list[str]:
+    return sorted(each.name for each in (at / "person").iterdir())
+
+
+def _cloning(monkeypatch, at: Path) -> list[list[str]]:
+    """What the person's home folder at/person holds at each clone of the control VM, as the clone is sent."""
+    seen: list[list[str]] = []
+    cloned = outside.clone
+
+    def clone(admin, node, source, newid, name, mark):
+        seen.append(_person(at))
+        return cloned(admin, node, source, newid, name, mark)
+
+    monkeypatch.setattr(outside, "clone", clone)
+    return seen
+
+
+def test_a_fleet_with_machines_is_exported_before_the_control_vm_is_made_and_a_run_again_never_writes_it_twice(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L19a: at a fleet whose pool holds a VM, the yes names the export, its passphrase is asked twice after it,
+    and the export is in the home folder before the clone, read back by the base's reader as the fleet was; a run again
+    with the hand-over under way asks nothing of it and writes none, nor one before the last step that names it."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes", **SEALING}
+    given = {"address": "192.0.2.67/24", "gateway": "192.0.2.1", "name": "control-export"}
+    first = tmp_path / "first"
+    with _machined(host[0], monkeypatch, first) as key:
+        seen = _cloning(monkeypatch, first)
+        refused = _control(host, pki, first, monkeypatch, login, engine_guard, steps={"hand": [DENIED]}, **given)
+        err_first = capsys.readouterr().err
+        [name] = _person(first)
+        written = first / "person" / name
+        kept = _unhanded(first, tmp_path / "unhanded")
+        _copied(first, tmp_path / "again")
+        again = _control(host, pki, tmp_path / "again", monkeypatch, {}, engine_guard, **given)
+        out_again = capsys.readouterr().out
+        unhanded = _control(host, pki, tmp_path / "unhanded", monkeypatch, login, engine_guard, **given)
+        out_unhanded = capsys.readouterr().out
+    assert refused[0] == control.EXITS["failed"] and seen == [[name]] and re.fullmatch(r"aw-fleet-\w{8}-\w+\.age", name)
+    [question] = [each for each in refused[1] if each.endswith("Make it? (yes/no)")]
+    assert control.EXPORTING.format(target=written, count=1) in question
+    at = refused[1].index(question)
+    assert refused[1][at + 1 : at + 3] == [control.EXPORT_ASK, control.EXPORT_AGAIN]
+    assert control.EXPORTED.format(target=written) in err_first
+    members = export.read(written.read_bytes(), [], lambda: Secret(SEALED_WITH))
+    carried, found = json.loads(members[record.FILE]), record.read(_home(first))
+    assert found is not None and carried["fleet"] == found.fleet
+    assert (carried["controller"], carried.get("handing_over")) == (record.NONE, None)
+    assert json.loads(kept.read_text())["export"] == str(written) and sealed.opens(_home(first), key)
+    own = pyrage.x25519.Identity.from_str(members[export.KEY].decode("ascii").strip())
+    assert json.loads(pyrage.decrypt(members[sealed.FILE], [own]))["secrets"] == {"token@pve": HOST_UUID}
+    # With the hand-over under way (L19's machines listed from here), a run again writes none and asks nothing of it.
+    assert again[0] == 0 and _signed(again[1]) and _person(first) == [name] and name not in out_again
+    assert unhanded[0] == 0 and _person(first) == [name] and control.EXPORT_KEPT.format(target=written) in out_unhanded
+    assert not any(each.endswith((control.EXPORT_ASK, control.EXPORT_AGAIN)) for each in unhanded[1])
+
+
+@pytest.mark.parametrize("road", ["differ", "work tree", "unwritten"])
+def test_an_export_refused_stops_before_the_control_vm_and_any_machine_and_writes_nothing(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, road: str
+) -> None:
+    """Card L19a: two passphrases that differ, a home folder in a git work tree (before the yes) and a write that
+    fails, each refused, the clone never sent and no export left in the home folder; the bootstrap key made only
+    where the write was tried, after the yes and the passphrase."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes", **SEALING}
+    given = {"address": "192.0.2.68/24", "gateway": "192.0.2.1", "name": "control-unexported"}
+    if road == "differ":
+        login["export's passphrase again:"] = Secret("another passphrase")
+    with _machined(host[0], monkeypatch, tmp_path):
+        seen = _cloning(monkeypatch, tmp_path)
+        if road == "work tree":
+            subprocess.run(["git", "init", "-q", str(tmp_path / "person")], check=True)
+        if road == "unwritten":
+            monkeypatch.setattr(export, "_written", _full)
+        status, asked = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, **given)
+    err = capsys.readouterr().err.strip()
+    folder = tmp_path / "state" / "controller"
+    left = [".git"] if road == "work tree" else []
+    assert status == control.EXITS["refused"] and seen == [] and _person(tmp_path) == left
+    assert (folder / control.KEY).exists() is (road == "unwritten")
+    if road == "differ":
+        assert err == control.EXPORT_UNMATCHED and asked[-1].endswith(control.EXPORT_AGAIN)
+    elif road == "work tree":
+        assert err.startswith("error: ") and "git work tree" in err and err.endswith(": nothing was made")
+        assert not any(each.endswith("(yes/no)") for each in asked)
+    else:
+        assert err == control.EXPORT_REFUSED.format(why=f"{tmp_path / 'person'}: No space left on device")
+        assert "export" not in json.loads((folder / control.RECORD).read_text())
+
+
+def _full(target: Path, data: bytes) -> None:
+    raise OSError(errno.ENOSPC, "No space left on device", str(target.parent))
 
 
 def test_a_run_again_whose_bootstrap_key_is_gone_or_another_or_whose_hand_over_is_another_s_is_refused_before_its_ssh(
