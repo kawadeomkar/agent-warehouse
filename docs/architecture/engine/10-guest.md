@@ -287,16 +287,18 @@ process is gone, which a SIGKILL before the rename leaves for good and no reader
 reads the account could not make that root may see otherwise: `marker-look` is asked first, the run says what root
 sees (`said`, in `described`'s words) before the write, and the write expects that token. The decision made from the
 outcomes is card J6's. Every write of the add-on's is to go through these, and only swaps are kept apart by the lock:
-configure's `_finished`, deploy's adopt and `aw release` still write and remove the marker by `marker-write` and
-`marker-remove`, which take no lock, until cards L20b, L20e and L44 route them. Once a change is made, a failed
-`fsync` of the folder after it still answers that it was made.
+the hand-over's at the person's computer swaps, with the token of the plan's own read (card L20b, `control/adopted.py`,
+the one module of `control/` that swaps a marker, [§16.11](11-control.md)); configure's `_finished`, deploy's adopt and
+`aw release` still write and remove the marker by `marker-write` and `marker-remove`, which take no lock, until cards
+L20e and L44 route them. Once a change is made, a failed `fsync` of the folder after it still answers that it was made.
 `tests/unit/test_aw_marker.py` and `tests/unit/test_aw_marker_swap.py` hold it on F30's stand-in machines and in their
 own process; the `marker` scenario holds root's half
 ([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
 
 **A machine's key lines** (card J17, the add-on's: built on base-next, and nothing of 3.0 calls it). A controller logs
-in to an adopted machine with a key line on the person's account, which the add-on's hand-over adds (card L20) and a
-take by typed name, `release`, the retire and the take-over remove (cards J13a, J16, L26): each through
+in to an adopted machine with a key line on the person's account, which the add-on's hand-over adds (card L20b,
+[§16.11](11-control.md)) and a take by typed name, `release`, the retire and the take-over remove (cards J13a, J16,
+L26): each through
 `lib/claude_vm/guest/keylines.py` and four verbs of the helper, `lib/claude_vm/guest/helper/keylines.py`, sent by
 `remote.py`'s `helper` alone under a wall clock of 20 seconds a call (`LIMITS`), each answering one JSON line and
 ending itself after 5 seconds with 9 and no line, as the marker's verbs do. Which files: every file sshd reads for the
