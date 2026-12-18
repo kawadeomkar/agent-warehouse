@@ -155,7 +155,7 @@ the machine's own profile alone, never this computer's /etc/profile, whose `path
 developer's own `claude` and `gh`, ahead of the machine's; where it still finds `claude`, `gh` or `tailscale` outside the
 test's own directory, it runs nothing and the test fails (`tests/unit/test_aw_machine.py`). The stand-in `ssh` refuses every other road to a
 login shell - a shell named by its path, or `sh`, `dash`, `ksh` or `zsh`, with `-l` or `--login` - and any interactive
-shell, which would read this computer's profile or rc, so a machine's one login shell is the `bash` its `PATH` finds. The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
+shell, which would read this computer's profile or rc, so a machine's one login shell is the `bash` its `PATH` finds. A command's interpreter by its path, `/usr/bin/python3` (the helper's), is the machine's own `python3`, the test's Python, since macOS's is 3.9, under the helper's floor; and a machine's `setsid` stands for util-linux's, which macOS lacks (`tests/unit/aw_machine.py`). The guard is `PATH`'s: a program started by its absolute path, such as `/usr/bin/security`, is not caught,
 and neither is a local socket reached by its path. The network refusal is the test process's alone: for a child it
 starts, only the fakes hold it. The fixture `home` makes that home, for a test that writes there. The guard's changes
 are a `MonkeyPatch` of its own, undone at its own teardown, so a test's `monkeypatch.undo()` leaves them in place, and
