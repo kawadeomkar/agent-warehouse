@@ -1,7 +1,7 @@
-"""A control VM's export (fleet/export.py's mode CONTROLLER) opened and checked once, wherever one is read back: the
-rebuild's (card L24b), the hand-over's and the retire's (§16.11). `opened` reads it by the base's one reader, unpacks
-and checks its store against the trail's head it carries and parses the key holder's document; `cleared` is the store
-a controller takes back. Every refusal is a `Refused`, one sentence that says no secret."""
+"""A control VM's export (fleet/export.py's mode CONTROLLER) opened and checked once, by the rebuild (card L24b) and
+L25's take-over of a dead controller; a fleet's export is read by export.read_digested (§16.11). `opened` unpacks and
+checks its store against the trail's head it carries and parses the key holder's document; `cleared` is the store a
+controller takes back. Every refusal is a `Refused`, one sentence that says no secret."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ from claude_vm.text import one_line
 MADE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 REVIEW: Final = "devices.review"
 IMPORTED: Final = "import.digest"
-PENDING: Final = "pending"
 IMPORT: Final = "controller.import"
 CLEARED: Final = ("sessions", "enrolments", "push_subscriptions")
 UNCONSUMED: Final = (
@@ -37,6 +36,13 @@ DIFFERS: Final = (
     " the store was changed after the export was sealed, so " + NOTHING
 )
 UNPARSED: Final = "error: the export's key holder's document is none this program wrote ({why}): " + NOTHING
+UNREVIEWED: Final = (
+    "error: the export's store holds no computer {device} not revoked, and the review a rebuild owes is ended only at"
+    " that computer: run control --rebuild at a computer of the controller's, so " + NOTHING
+)
+COMPUTER: Final = (
+    "SELECT 1 FROM devices WHERE name = ? AND kind = 'computer' AND revoked_at IS NULL AND public_key IS NOT NULL"
+)
 
 
 class Refused(ValueError):
@@ -49,7 +55,7 @@ class Restored:
     the trail's last row and hash, where its chain last breaks with how many breaks, when it was made (UTC, as its
     manifest says it), and the digest of the archive, which only a key that opens it knows."""
 
-    store: bytes
+    store: bytes | bytearray
     packed: bytes
     document: bytes
     seq: int
@@ -71,7 +77,7 @@ def opened(source: bytes, keys: Sequence[Secret]) -> Restored:
         manifest = export.manifest_of(members)
         if manifest.get("mode") != export.CONTROLLER:
             raise Refused(FLEETS)
-        store = bytes(export.store_of(members))
+        store = export.store_of(members)
     except export.Refused as refused:
         raise Refused(str(refused)) from None
     head = _head(members[export.AUDIT_HEAD])
@@ -109,7 +115,7 @@ def _head(data: bytes) -> tuple[int, str]:
     return seq, hashed
 
 
-def checked(store: bytes, head: tuple[int, str]) -> dict[str, object]:
+def checked(store: bytes | bytearray, head: tuple[int, str]) -> dict[str, object]:
     """The store's own head (job/backup.py's head) where store is a controller's of a schema this program reads, whole
     by SQLite's quick_check, and its trail's last row and hash are head's; Refused otherwise."""
     from claude_vm.control.job import backup
@@ -139,15 +145,18 @@ def checked(store: bytes, head: tuple[int, str]) -> dict[str, object]:
     return found
 
 
-def cleared(store: bytes, digest: str, at: int, account: str = names.ROOT) -> bytes:
+def cleared(store: bytes | bytearray, digest: str, at: int, device: str, account: str = names.ROOT) -> bytes:
     """store as a controller takes it back from the export of digest: its page sessions, enrolments, push subscriptions
-    and approvals no job consumed removed, a review of every device owed (REVIEW) and the export's digest kept
-    (IMPORTED), one row of the trail saying so at at."""
+    and approvals no job consumed removed, a review of every device owed to device, the computer that rebuilt it
+    (REVIEW), and the export's digest kept (IMPORTED), one row of the trail saying so at at; Refused where device is
+    none of its computers."""
     from claude_vm.control.service import audit
 
     connection = sqlite3.connect(":memory:", autocommit=False)
     try:
         connection.deserialize(store)
+        if connection.execute(COMPUTER, (device,)).fetchone() is None:
+            raise Refused(UNREVIEWED.format(device=device))
         for table in CLEARED:
             connection.execute(f"DELETE FROM {table}")
         connection.execute(UNCONSUMED)
@@ -155,7 +164,7 @@ def cleared(store: bytes, digest: str, at: int, account: str = names.ROOT) -> by
             "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)"
             " ON CONFLICT (name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at"
         )
-        connection.executemany(upsert, [(REVIEW, PENDING, at), (IMPORTED, digest, at)])
+        connection.executemany(upsert, [(REVIEW, device, at), (IMPORTED, digest, at)])
         entry = audit.Entry(None, account, IMPORT, audit.ADMITTED, subject=f"export:{digest[:16]}")
         audit.append(entry, at, connection)
         connection.commit()
@@ -164,13 +173,26 @@ def cleared(store: bytes, digest: str, at: int, account: str = names.ROOT) -> by
         connection.close()
 
 
-def reviewing(connection: sqlite3.Connection) -> bool:
-    """Whether the store connection reads owes the review of every device an import asks (REVIEW)."""
-    found = connection.execute("SELECT 1 FROM settings WHERE name = ? AND value = ?", (REVIEW, PENDING)).fetchone()
-    return found is not None
+def reviewing(connection: sqlite3.Connection) -> str | None:
+    """The computer the store connection reads owes the review of every device an import asks (REVIEW) to; None where
+    none is owed."""
+    found = connection.execute("SELECT value FROM settings WHERE name = ?", (REVIEW,)).fetchone()
+    return None if found is None else str(found[0])
 
 
-def setting(store: bytes, name: str) -> str | None:
+def reviewer(store: bytes | bytearray, device: str) -> None:
+    """Refused where store holds no computer device, not revoked and keyed, to end the review a rebuild owes."""
+    connection = sqlite3.connect(":memory:", autocommit=True)
+    try:
+        connection.deserialize(store)
+        found = connection.execute(COMPUTER, (device,)).fetchone()
+    finally:
+        connection.close()
+    if found is None:
+        raise Refused(UNREVIEWED.format(device=device))
+
+
+def setting(store: bytes | bytearray, name: str) -> str | None:
     """The value store's settings keep for name, None where it keeps none or store is no store."""
     connection = sqlite3.connect(":memory:", autocommit=True)
     try:

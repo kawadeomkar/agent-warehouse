@@ -82,7 +82,6 @@ ACTED: Final = {
     settings.SET: "Change the setting {name}?",
     controls.REMOVE: "Remove a passkey?",
     saves.UNKEEP: "Remove the recovery key {fingerprint}?",
-    controls.REVIEWED: "Is every device listed yours, each one you revoked since the export revoked again?",
     controls.MACHINES: "Set the machines {device} holds?",
     controls.FREE: "Free the name {name} from the agents' cap?",
     credentials.REPLACE: "Replace the secret {name}?",

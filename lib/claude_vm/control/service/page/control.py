@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Final
 from claude_vm.control.client import status as told
 from claude_vm.control.service import api, approvals, controls, health, saves
 from claude_vm.control.service.audit import ADMITTED
+from claude_vm.schema import printer
+from claude_vm.schema.words import Line
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
@@ -22,6 +24,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.page.app import Page
 
 PATH: Final = "/control"
+REVIEWED: Final = Line("control", {"word": "reviewed"}, host_flag="")
 FIELD_MOST: Final = 120
 DISK_LOW: Final = 2 << 30
 DAY: Final = 86400
@@ -73,8 +76,9 @@ LEFT_SAID: Final = "Parts left out of the key files now: {count}; the service's 
 UNWRITTEN_SAID: Final = "{done}; its key file not yet written"
 REVIEW_NOTE: Final = (
     "This controller was rebuilt from an export, so every device it lists came back as it was then, one revoked since"
-    " among them. Revoke each that is not yours; then say every device listed is yours. Until then no device but this"
-    " page is answered."
+    " among them, and each passkey with it. Revoke each device that is not yours, and remove each passkey that is not;"
+    " then end the review at the computer that rebuilt it with {reviewed}. Until then every device, this page"
+    " too, is answered for this review alone."
 )
 APPROVE_NOTE: Final = (
     "Each change on this page asks your passkey, which signs that one operation. It is checked by the same service on"
@@ -377,7 +381,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         drawn = control(page.name.partition(".")[0], answers, clock())
         context = {"title": "Controller", "ceremony": "control", "control": drawn}
         context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE, "held_note": HELD_NOTE}
-        context |= {"review_note": REVIEW_NOTE}
+        context |= {"review_note": printer.said(REVIEW_NOTE, {"reviewed": REVIEWED})}
         context |= {"passkey_note": PASSKEY_NOTE, "restart_wait": RESTART_WAIT, "free_note": FREE_NOTE}
         context |= {"recovery_note": RECOVERY_NOTE}
         return request.app.state.templates.TemplateResponse(request, "control.html", context)

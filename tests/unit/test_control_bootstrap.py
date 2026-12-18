@@ -2674,17 +2674,19 @@ REBUILT_AT = {"address": "192.0.2.66/24", "gateway": "192.0.2.1"}
 
 
 def _lost(host, pki, tmp_path: Path, monkeypatch, engine_guard) -> tuple[Path, Path, object]:
-    """A controller handed over at tmp_path/first, its computer's folder, fleet and vault key copied into
-    tmp_path/again, and an export of a controller sealed to that computer's key to the saves: the client folder, the
-    export and the key."""
+    """A controller handed over at tmp_path/first, its control VM then stopped, its computer's folder, fleet and vault
+    key copied into tmp_path/again, and an export of a controller that holds this computer's device, sealed to its key
+    to the saves: the client folder, the export and the key."""
     from test_control_restore import _store
 
     status, _ = _control(host, pki, tmp_path / "first", monkeypatch, LOGIN, engine_guard, **REBUILT_AT)
     assert status == 0
     _copied(tmp_path / "first", tmp_path / "again")
     folder = tmp_path / "again" / "state" / "controller"
+    _pve(host[0], "POST", f"nodes/{NODE}/qemu/{control.recorded(folder)['vmid']}/status/stop")
     key = client_saves.key_of((folder / client_saves.KEY).read_bytes())
-    store = asyncio.run(_store(tmp_path / "old"))
+    device = json.loads((folder / client_state.FILE).read_text())["device"]
+    store = asyncio.run(_store(tmp_path / "old", device))
     document = '{"format": 1, "slots": {}, "secrets": {}}\n'
     plain = exporting.archive(export.packed(store), document, exporting.head(store), 1_800_000_000.0)
     sealed_to = (str(key.to_public()),)  # type: ignore[attr-defined]
@@ -2695,15 +2697,21 @@ def _lost(host, pki, tmp_path: Path, monkeypatch, engine_guard) -> tuple[Path, P
 def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_takes_its_name_back(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
-    """The old controller is asked once whether it answers; the plan says the export; a new control VM is made, the
-    old one's pin dropped; the restore step sends the export's document and packed store after its line, with the
+    """The old controller is asked once whether it answers; the plan says the export and the old control VM, stopped,
+    which is set not to start at boot and nothing else; a new control VM is made, the old one's pin dropped; the
+    restore step sends the export's document and packed store after its line, with this computer's device and the
     status reads' token alone, the host's token being the export's; the tailnet must give the old name back; no
-    computer, passkey, approver or saves step is sent; the record keeps the export's digest, and the fleet's record
-    and the pool's mark name the same controller; the sentence asks the review and GitHub's sign-in again."""
+    computer, passkey, approver or saves step is sent; this computer's agents are pinned again; the fleet's record and
+    the pool's mark name the same controller, and the finished record keeps no rebuild, so the same export again asks
+    the controller first; the sentence asks the review's end here and GitHub's sign-in again."""
     base, _ = host
     folder, made, key = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
     capsys.readouterr()
     old, controller = control.recorded(folder), _fleet(tmp_path / "again")[0]
+    before = _config(base, old["vmid"])
+    agent = folder / client_state.AGENTS / "agent1"
+    agent.mkdir(parents=True)
+    (agent / client_state.KNOWN_HOSTS).write_text("the lost control VM's host key\n")
     full = json.loads((folder / client_state.FILE).read_text())["address"]
     asked_old: list[str] = []
     monkeypatch.setattr(rebuilt, "answering", lambda client, _dir: bool(asked_old.append(client.controller)))
@@ -2721,15 +2729,51 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     [tailnet] = [json.loads(each["stdin"]) for each in _calls(ssh, "tailnet")]
     assert status == 0 and asked_old == [controller], out
     assert rebuilt.asked(controller, str(made), found) in _yes(asked)
+    assert rebuilt.OLD_KEPT.format(vmid=old["vmid"]) in _yes(asked)
+    after = _config(base, old["vmid"])
+    assert (after.pop("onboot"), before.pop("onboot"), after.pop("digest") != before.pop("digest")) == ("0", "1", True)
+    assert after == before and after["protection"] == "1"
     assert [step for step in ("store", "computer", "passkey", "approvers", "saves") if _calls(ssh, step)] == []
-    assert tail == found.document + found.packed and request["digest"] == found.digest == kept["rebuild"]
+    assert tail == found.document + found.packed and request["digest"] == found.digest
     assert (request["seq"], request["hash"], request["passphrase"]) == (found.seq, found.hashed, STORE_PASSPHRASE)
-    assert list(request["secrets"]) == ["audit_token@pve"]
+    assert list(request["secrets"]) == ["audit_token@pve"] and request["device"] == client_state_device(folder)
+    assert (agent / client_state.KNOWN_HOSTS).read_bytes() == (folder / client_state.KNOWN_HOSTS).read_bytes()
+    assert {"rebuild", "handing", "old"} & kept.keys() == set()
     assert (tailnet[handover.FREED], tailnet["hostname"]) == (full, full.partition(".")[0])
     assert kept["vmid"] != old["vmid"] and not (folder / control.KEY).exists()
     assert _fleet(tmp_path / "again") == (controller, None)
     assert mark.parse(_comment(base)).controller == controller
     assert out.startswith(f"The controller {controller} is rebuilt") and "GitHub" in out, out
+    assert "aw control reviewed" in out
+    asked_old.clear()
+    monkeypatch.setattr(rebuilt, "answering", lambda client, _dir: not asked_old.append(client.controller))
+    again = {"rebuild": str(made), **REBUILT_AT}
+    status, _ = _control(host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, steps=steps, **again)
+    assert status == control.EXITS["refused"] and asked_old == [controller]
+    assert capsys.readouterr().err.strip() == rebuilt.ANSWERS.format(controller=controller, address=full)
+
+
+def client_state_device(folder: Path) -> str:
+    return json.loads((folder / client_state.FILE).read_text())["device"]
+
+
+def test_a_rebuild_beside_its_old_control_vm_running_is_refused_after_the_login_with_nothing_made(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    base, _ = host
+    folder, made, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
+    old = control.recorded(folder)
+    _pve(base, "POST", f"nodes/{NODE}/qemu/{old['vmid']}/status/start")
+    capsys.readouterr()
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    guests = _guests(base)
+    again = {"rebuild": str(made), **REBUILT_AT}
+    status, asked = _control(host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, **again)
+    err = capsys.readouterr().err.strip()
+    assert status == control.EXITS["refused"] and not any(text.endswith("Make it? (yes/no)") for text in asked)
+    assert err == rebuilt.OLD_RUNS.format(vmid=old["vmid"], node=NODE)
+    assert _guests(base) == guests and control.recorded(folder) == old
+    assert _config(base, old["vmid"])["onboot"] == "1"
 
 
 def test_a_rebuild_beside_a_controller_that_answers_is_refused_before_anything_is_asked_or_made(
