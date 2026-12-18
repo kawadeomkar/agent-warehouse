@@ -36,6 +36,10 @@ def _is_new(path: Path) -> bool:
     return str(rel).startswith("tools/aw") or str(rel) == "tools/comments"
 
 
+def _is_python(path: Path, text: str) -> bool:
+    return path.suffix == ".py" or (text.startswith("#!") and "python" in text.split("\n", 1)[0])
+
+
 def _package(path: Path) -> str | None:
     """The package a file's relative imports start from, for a module of lib/; None for any other file."""
     if not path.is_relative_to(LIB):
@@ -109,7 +113,7 @@ def _imported_by_the_engine() -> list[str]:
     """Each module of claude_vm outside the engine's subpackages that a file of the engine's imports itself."""
     found = set()
     for path in repo_files("lib/claude_vm", "tools", untracked=True):
-        text = path.read_text() if _is_new(path) else ""
+        text = path.read_text(errors="replace") if _is_new(path) else ""
         if path.suffix == ".py" or (text.startswith("#!") and "python" in text.split("\n", 1)[0]):
             for module in _imported(ast.parse(text), _package(path)):
                 if module.split(".")[0] == "claude_vm" and module != "claude_vm" and not _within(module, NEW_MODULES):

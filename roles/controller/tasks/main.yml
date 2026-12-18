@@ -1,0 +1,364 @@
+---
+# The add-on's control VM from one release: what lib/claude_vm/control/install.py's plan lists, applied by state
+# modules, every name read from names.py through the role's one lookup (docs/architecture/engine/11-control.md §16.11).
+- name: Read systemd's version
+  ansible.builtin.command:
+    argv: [systemctl, --version]
+  register: controller_systemd_said
+  changed_when: false
+  check_mode: false
+
+- name: Read the file system /run is on
+  ansible.builtin.command:
+    argv: [findmnt, -n, -o, FSTYPE, --target, /run]
+  register: controller_run_said
+  changed_when: false
+  check_mode: false
+
+- name: Make the install's plan from the release's names
+  ansible.builtin.set_fact:
+    controller_plan: >-
+      {{ lookup('controller_install', release=controller_release, name=controller_name, agents=controller_bridge,
+                owner=controller_owner_interface, listen=controller_listen, systemd=controller_systemd | int,
+                distribution=ansible_facts.distribution, codename=ansible_facts.distribution_release,
+                machine=ansible_facts.architecture, run=controller_run_said.stdout) }}
+
+- name: Install what managing an apt repository needs
+  ansible.builtin.apt:
+    name: "{{ controller_plan.repository_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Vendored keys (files/, the tailscale and dev_tools roles' own), so that a swapped download cannot supply its own;
+# tests/unit/test_pins.py holds their fingerprints, and the plan their SHA-256, so that an update refuses a new key.
+- name: Assert each vendored key is the one the plan names
+  ansible.builtin.assert:
+    that:
+      - lookup('ansible.builtin.file', item.key, rstrip=false) | hash('sha256') == item.sha256
+    fail_msg: >-
+      roles/controller/files/{{ item.key }} is not the key lib/claude_vm/control/install.py's KEYS names: give KEYS the
+      file's SHA-256 in the same change, or put the vendor's key back.
+    quiet: true
+  loop: "{{ controller_plan.repositories }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Add Tailscale's and GitHub CLI's apt repositories
+  ansible.builtin.deb822_repository:
+    name: "{{ item.name }}"
+    types: deb
+    uris: "{{ item.uris }}"
+    suites: "{{ item.suites }}"
+    components: "{{ item.components }}"
+    architectures: "{{ item.architectures }}"
+    signed_by: "{{ lookup('ansible.builtin.file', item.key) }}"
+    state: present
+  loop: "{{ controller_plan.repositories }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: controller_repositories
+
+- name: Install the control VM's packages, Tailscale and gh among them
+  ansible.builtin.apt:
+    name: "{{ controller_plan.packages }}"
+    state: present
+    update_cache: "{{ controller_repositories is changed }}"
+
+- name: Make the add-on's groups
+  ansible.builtin.group:
+    name: "{{ item }}"
+    system: true
+  loop: "{{ controller_plan.groups }}"
+
+- name: Make the add-on's five accounts
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    group: "{{ item.group }}"
+    groups: "{{ item.groups }}"
+    append: false
+    shell: "{{ item.shell }}"
+    home: "{{ item.home }}"
+    create_home: false
+    system: true
+  loop: "{{ controller_plan.accounts }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Make the add-on's folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop: "{{ controller_plan.folders }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Install the tree the updater and the key files' check run from, root's alone
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.path }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop: "{{ controller_plan.tree }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Read where the release's environment keeps its packages
+  ansible.builtin.command:
+    argv: ["{{ controller_plan.lib.python }}", -I, -c, "import sysconfig; print(sysconfig.get_path('purelib'))"]
+  register: controller_purelib
+  changed_when: false
+  check_mode: false
+
+# A release's environment holds the packages alone (uv installs no project), so its programs, run as -I -m, import the
+# release's own lib/ through this file.
+- name: Put the release's lib/ on its environment's path
+  ansible.builtin.copy:
+    content: "{{ controller_plan.lib.content }}"
+    dest: "{{ controller_purelib.stdout }}/{{ controller_plan.lib.name }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Install the release's signers file
+  ansible.builtin.copy:
+    src: "{{ controller_plan.signers.src }}"
+    dest: "{{ controller_plan.signers.path }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Read whether a release is current
+  ansible.builtin.stat:
+    path: "{{ controller_plan.current }}"
+    follow: false
+  register: controller_current
+
+# The updater switches the link by a rename after this; the role points it only where there is none yet.
+- name: Make the release current where none is
+  ansible.builtin.file:
+    src: "{{ controller_plan.release }}"
+    dest: "{{ controller_plan.current }}"
+    state: link
+  when: not controller_current.stat.exists
+
+- name: Write the control VM's files
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "{{ item.path }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+    validate: "{{ item.validate | default(omit, true) }}"
+  loop: "{{ controller_plan.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+
+# Each apply below reads the machine, never this run's writes, so that a run stopped after a write is finished by the
+# next (review 523's M1).
+- name: Read the agents' bridge's ARP setting
+  ansible.builtin.command:
+    argv: [sysctl, -e, -n, "{{ controller_plan.sysctl.key }}"]
+  register: controller_arp
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# A bridge not made yet takes the file from udev's systemd-sysctl when it is.
+- name: Apply the agents' bridge's ARP setting where the bridge holds another
+  ansible.builtin.command:
+    argv: [sysctl, -e, -p, "{{ controller_plan.sysctl.path }}"]
+  when: controller_arp.stdout not in ['', controller_plan.sysctl.value]
+  changed_when: true
+
+- name: Check sshd's whole configuration
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -t]
+  changed_when: false
+  check_mode: false
+
+- name: Read what sshd will apply to each account's connection
+  ansible.builtin.command:
+    argv: [/usr/sbin/sshd, -T, -C, "user={{ item }},host=controller,addr=127.0.0.1"]
+  loop: "{{ (controller_plan.key_files.keys() | list) + [controller_plan.admin] }}"
+  register: controller_sshd_read
+  changed_when: false
+  check_mode: false
+
+- name: Assert each account reads its own key file and none runs a look-up program
+  ansible.builtin.assert:
+    that:
+      - "'authorizedkeyscommand none' in item.stdout_lines"
+      - >-
+        (item.item == controller_plan.admin
+         and controller_plan.key_files.values() | map('regex_replace', '^', 'authorizedkeysfile ')
+             | select('in', item.stdout_lines) | list == [])
+        or ('authorizedkeysfile ' ~ controller_plan.key_files[item.item]) in item.stdout_lines
+    fail_msg: >-
+      sshd would run a look-up program for {{ item.item }}, or read another key file than the one the updater writes for
+      it: another drop-in under /etc/ssh/sshd_config.d/ that sorts first, or /etc/ssh/sshd_config itself after its
+      Include, sets AuthorizedKeysFile or AuthorizedKeysCommand. Remove that setting and run the install again.
+    quiet: true
+  loop: "{{ controller_sshd_read.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Read when sshd last read its configuration
+  ansible.builtin.command:
+    argv: [systemctl, show, ssh.service, --timestamp=unix, --property=ActiveState, --property=StateChangeTimestamp]
+  register: controller_sshd_read
+  changed_when: false
+  check_mode: false
+
+- name: Read when sshd's drop-in was written
+  ansible.builtin.stat:
+    path: "{{ controller_plan.drop_in }}"
+    get_checksum: false
+  register: controller_drop_in_stat
+
+# sshd shows no configuration it holds: its last start or reload before the drop-in's write is the change.
+- name: Reload sshd, changed where it last read its configuration before its drop-in was written
+  ansible.builtin.command:
+    argv: [systemctl, try-reload-or-restart, ssh.service]
+  changed_when: >-
+    controller_sshd_read.stdout is search('^ActiveState=active$', multiline=True)
+    and controller_drop_in_stat.stat.mtime | int > controller_sshd_read_at
+
+- name: Read whether ssh.socket binds an address before it is assigned
+  ansible.builtin.command:
+    argv: [systemctl, show, ssh.socket, --property=FreeBind, --value]
+  register: controller_free_bind
+  changed_when: false
+  check_mode: false
+
+- name: Read whether nftables.service is enabled
+  ansible.builtin.command:
+    argv: [systemctl, is-enabled, nftables.service]
+  register: controller_nftables
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# nftables.service flushes every table at its start and stop, Tailscale's chains too: the firewall's own unit loads its
+# one table alone.
+- name: Assert ssh.socket binds the tailnet's address before it exists
+  ansible.builtin.assert:
+    that: controller_free_bind.stdout == 'yes'
+    fail_msg: >-
+      ssh.socket must bind the tailnet's address before tailscale0 holds it, as Ubuntu's own unit does (FreeBind=yes): a
+      drop-in of ssh.socket sets FreeBind=no. Remove that setting, run systemctl daemon-reload, then run the install
+      again.
+    quiet: true
+
+- name: Assert nftables.service is not enabled
+  ansible.builtin.assert:
+    that: controller_nftables.stdout != 'enabled'
+    fail_msg: >-
+      nftables.service must not be enabled: its start and stop flush every table, Tailscale's chains too, which
+      tailscaled does not put back. Run systemctl disable nftables.service and move any rules of your own into a table
+      that a unit of your own loads, then run the install again.
+    quiet: true
+
+- name: Write the add-on's units
+  ansible.builtin.copy:
+    content: "{{ item.content }}"
+    dest: "{{ item.path }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ controller_plan.units }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+# A template is no unit systemd loads; an instance is loaded from the template's file as it is then. xargs hands
+# systemctl the names as its arguments.
+- name: Read whether systemd holds an older text of any of the add-on's units
+  ansible.builtin.command:
+    argv: [xargs, systemctl, show, --property=NeedDaemonReload, --value]
+    stdin: "{{ controller_loaded_units | join(' ') }}"
+  register: controller_units_read
+  changed_when: false
+  check_mode: false
+
+- name: Reload systemd's units where it holds an older text of one
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: "'yes' in controller_units_read.stdout_lines"
+  changed_when: true
+
+- name: Read each release service's state and its process's start
+  ansible.builtin.command:
+    argv: [systemctl, show, "{{ item }}", --timestamp=unix, --property=ActiveState, --property=ExecMainStartTimestamp]
+  loop: "{{ controller_plan.restarted }}"
+  register: controller_services_read
+  changed_when: false
+  check_mode: false
+
+- name: Read when each release service's unit was written
+  ansible.builtin.stat:
+    path: "{{ (controller_plan.units | selectattr('name', '==', item) | first).path }}"
+    get_checksum: false
+  loop: "{{ controller_plan.restarted }}"
+  register: controller_services_written
+
+- name: Name no service to restart yet
+  ansible.builtin.set_fact:
+    controller_stale: []
+
+- name: Name each running service whose process started before its unit was written
+  ansible.builtin.set_fact:
+    controller_stale: "{{ controller_stale + [item.0.item] }}"
+  loop: "{{ controller_services_read.results | zip(controller_services_written.results) | list }}"
+  loop_control:
+    label: "{{ item.0.item }}"
+  when:
+    - item.0.stdout is search('^ActiveState=active$', multiline=True)
+    - >-
+      item.1.stat.mtime | int
+      > item.0.stdout | regex_search('^ExecMainStartTimestamp=@[0-9]+$', multiline=True) | default('@0', true)
+      | split('@') | last | int
+
+# Restarted, never stopped: a stop would empty the key holder's descriptor store. The agent comes first, and the key
+# holder, PartOf it, restarts with it and loads it again (review 517's L1, 523's L6), in one systemctl call, so once.
+- name: Restart each running service whose process is older than its unit
+  ansible.builtin.command:
+    argv: [xargs, systemctl, try-restart]
+    stdin: "{{ controller_stale | join(' ') }}"
+  when: controller_stale | length > 0
+  changed_when: true
+
+- name: Read the firewall's table as loaded
+  ansible.builtin.command:
+    argv: [nft, list, table, "{{ controller_plan.firewall.family }}", "{{ controller_plan.firewall.table }}"]
+  register: controller_table_before
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# A start does nothing to an active oneshot: its reload loads the file, in one transaction. Where the firewall has not
+# started yet, the start below loads it.
+- name: Load the firewall's file into its running table
+  ansible.builtin.command:
+    argv: [systemctl, try-reload-or-restart, "{{ controller_plan.firewall.unit }}"]
+  changed_when: false
+
+- name: Read the firewall's table as loaded now, changed where the load changed it
+  ansible.builtin.command:
+    argv: [nft, list, table, "{{ controller_plan.firewall.family }}", "{{ controller_plan.firewall.table }}"]
+  register: controller_table_after
+  changed_when: controller_table_after.stdout != controller_table_before.stdout
+  failed_when: false
+  check_mode: false
+
+- name: Enable and start the firewall, the sockets and the timers
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: "{{ controller_plan.started }}"

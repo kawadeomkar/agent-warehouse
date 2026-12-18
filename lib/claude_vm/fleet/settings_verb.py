@@ -151,6 +151,13 @@ CREATED = (
     "a VM gets it when it is created: one that exists keeps what it was made with ({status} shows one that differs)"
 )
 BUILT = "the template gets it when it is built: one that exists stays as it is"
+# §16.10
+KEYS_ROWS = frozenset({"vm_ssh_public_keys"})
+KEYS = (
+    "{vms} puts each key it lists that is missing on every VM's account, and the same with an adopted machine's name on"
+    " that machine's; each takes one off only with --remove-key, as {remove} does on a machine; a new VM gets them when"
+    " it is created"
+)
 NEXT_RUN = "the next run uses it"
 # edit's sentences.
 NO_TERMINAL = "error: {edit} opens your editor, at a terminal: none is here, so nothing was opened"
@@ -213,12 +220,19 @@ def _host_flag(host: str | None, many: bool, row_home: str, scope: str) -> str:
 class Read:
     """One read of the fleet's settings, for one host: the files, every value with its layer, and the rows built."""
 
-    def __init__(self, home: paths.Home, host: str | None, many: bool, environ: Mapping[str, str]):
+    def __init__(
+        self,
+        home: paths.Home,
+        host: str | None,
+        many: bool,
+        environ: Mapping[str, str],
+        layers: overrides.Layers | None = None,
+    ):
         self.home = home
         self.host = host
         self.many = many
         self.environ = environ
-        self.values = overrides.resolve(home, host, environ=environ)
+        self.values = overrides.resolve(home, host, environ=environ, layers=layers)
         fleet, own, client = overrides.files(home, host)
         self.where = {
             overrides.DEFAULT: "default",
@@ -336,7 +350,7 @@ class Read:
         try:
             key = vaultkey.open(self.home, key_file=key_file, key_command=key_command, environ=self.environ)
             self.opened = dict(sealed.read(self.home, key) or {})
-        except (vaultkey.Refused, sealed.Refused) as error:
+        except vaultkey.Refused as error:
             self.unread = VAULT_UNREAD + str(error).removeprefix("error: ")
 
     # ------------------------------------------------------------------------------------------- the forms ----
@@ -591,8 +605,10 @@ def show(
     changed: bool = False,
     json: bool = False,
     host: str | None = None,
+    made: Callable[[paths.Home, str | None, bool, Mapping[str, str]], Read] | None = None,
 ) -> int:
-    """aw settings's reads, each form its documented output (the module's docstring). Returns the exit status."""
+    """aw settings's reads, each form its documented output (the module's docstring), read by made (Read where None).
+    Returns the exit status."""
     every = all is True or (changed is True and not name)
     if not name and not every:
         return usage(json is True)
@@ -600,7 +616,7 @@ def show(
     try:
         home = paths.home(PROGRAM_ROOT, environ)
         where, many = _host(home, host, environ)
-        read = Read(home, where, many, environ)
+        read = (made or Read)(home, where, many, environ)
         if every:
             rows, target = read.everything(vault=all is True), {"kind": "all"}
         elif name in registry.GROUPS or name in passthrough.described():
@@ -731,7 +747,7 @@ def _hunted(read: Read) -> _Hunted:
     try:
         key = vaultkey.open(read.home, key_file=key_file, key_command=key_command, environ=read.environ)
         opened = sealed.read(read.home, key) or {}
-    except (vaultkey.Refused, sealed.Refused) as error:
+    except vaultkey.Refused as error:
         raise _Refused(f"{VAULT_SHUT} ({str(error).removeprefix('error: ')})") from None
     held = tuple(
         value
@@ -875,10 +891,14 @@ def applies(name: str, host_flag: str) -> list[str]:
     roles |= {role for role, read in READ_BY.items() if name in read}
     found = []
     configured = [role for role in CONFIGURED if role in roles]
-    if configured:
-        deploy = Line("deploy", {"only": "configure", "tags": ",".join(configured)}, host_flag=host_flag)
+    deploy = Line("deploy", {"only": "configure", "tags": ",".join(configured)}, host_flag=host_flag)
+    if configured and name not in KEYS_ROWS:
         found.append(said(CONFIGURES, {"deploy": deploy}))
-    if "proxmox_vm" in roles:
+    if name in KEYS_ROWS:
+        vms = deploy if configured else Line("deploy", {"only": "configure"}, host_flag=host_flag)
+        remove = Line("deploy", {"names": PLACEHOLDER, "only": "configure", "remove_key": PLACEHOLDER}, host_flag="")
+        found.append(said(KEYS, {"vms": vms, "remove": remove}))
+    elif "proxmox_vm" in roles:
         found.append(said(CREATED, {"status": _STATUS}))
     if "proxmox_template" in roles:
         found.append(BUILT)

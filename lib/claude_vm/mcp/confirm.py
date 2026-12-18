@@ -1,4 +1,5 @@
-"""What the person confirms before an agent deletes a VM or changes a setting, and which settings an agent may change.
+"""What the person confirms before an agent deletes a VM, releases a machine or changes a setting, and which settings
+an agent may change.
 
 Two gates, unequal (verified on 2.1.309 to 2.1.319): requiresUserInteraction's Yes/No prompt, which Claude Code shows
 before every call whatever the permission rules say, which no hook of the calling project's can answer, and which -p
@@ -71,6 +72,23 @@ def destroy_message(names: list[str], report: Json, typed: str, host: str = "") 
         "It first saves each VM's own Claude Code sessions here, then signs it out of Claude, GitHub and Tailscale."
     )
     return "\n".join(lines)
+
+
+def release_message(name: str, typed: str) -> str:
+    """The release's dialog: what a release of the machine ends and what to type - first, as the deletion's - then
+    that nothing is uninstalled, and what the run refuses whatever is typed here."""
+    return "\n".join(
+        (
+            f"This releases {name}, an adopted machine machines.yml lists: it ends the logins this project made on it"
+            " (Claude Code, with the vault's API key in its settings; GitHub; Tailscale, whose device is deleted from"
+            " the tailnet: each one its own marker records), takes off Remote Control's units, and removes its SSH"
+            " alias and this fleet's adoption marker.",
+            f"To release, type: {typed}",
+            "Nothing is uninstalled: what its deploys installed stays on it, and the run says what. A machine whose"
+            " marker names another fleet or a controller, or cannot be read, is left: only the user releases it, at a"
+            " terminal. A VM, or a name machines.yml does not list, is refused by the run: destroy deletes a VM.",
+        )
+    )
 
 
 def setting_message(name: str, current: str, new: str, typed: str, where: str = "local.yml") -> str:
@@ -154,6 +172,7 @@ REFUSED = frozenset(
         "claude_ssh_host_domain",
         "claude_ssh_identity_file",
         "claude_ssh_options",
+        "control_export_dir",
         "destroy_sessions_dir",
         "destroy_sessions_max_size",
         "editor_files_dir",

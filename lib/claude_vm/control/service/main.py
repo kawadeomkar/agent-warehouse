@@ -1,0 +1,734 @@
+"""The service's entry: one process that takes the API's socket and the page's from systemd by name, never makes a
+socket of its own, and serves the API's JSON-RPC and the page's application on one event loop
+(docs/architecture/engine/11-control.md §16.11)."""
+
+from __future__ import annotations
+
+import contextlib
+import functools
+import hashlib
+import os
+import re
+import socket
+import sys
+from collections.abc import Callable, Generator, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Final, Protocol, override
+
+from claude_vm.control import names
+from claude_vm.control.service import api
+from claude_vm.text import one_line
+
+if TYPE_CHECKING:
+    import asyncio
+    from pathlib import Path
+
+    import uvicorn
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from claude_vm.control.job.main import Work
+    from claude_vm.control.service import approvals
+    from claude_vm.control.service.admission import Admission
+    from claude_vm.control.service.approvals import Approvals, Machine
+    from claude_vm.control.service.attention import Attention
+    from claude_vm.control.service.audit import Trail
+    from claude_vm.control.service.health import Health
+    from claude_vm.control.service.holder import Holder
+    from claude_vm.control.service.jobs import Jobs, Starter
+    from claude_vm.control.service.keyfiles import Ending, Keyfiles, Left, Send
+    from claude_vm.control.service.notices import Notices
+    from claude_vm.control.service.page.app import Page
+    from claude_vm.control.service.page.guard import App
+    from claude_vm.control.service.push import Send as Push
+    from claude_vm.control.service.saves import Saves
+    from claude_vm.control.service.schedule import Scheduler
+    from claude_vm.control.service.signins import Signins
+    from claude_vm.control.service.starter import Grants
+    from claude_vm.control.service.store import Store
+
+API: Final = names.API_SOCKET_UNIT
+PAGE: Final = names.PAGE_SOCKET_UNIT
+FIRST: Final = 3
+GRACE: Final = 5
+CONCURRENCY: Final = 64
+EVENT_MOST: Final = 16_384
+STEP: Final = 0.05
+NAME: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+")
+RELEASE: Final = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}")
+MINT_ROW: Final = "github.mint."
+CAP: Final = "agents_vm_cap"
+CODE_SECONDS: Final = "claude_signin_code_seconds"
+STATUS_ROWS: Final = "status."
+IMAGES_ROWS: Final = "images."
+MACHINE: Final = "machine"
+UNOPENED: Final = "status.unopened"
+UNOPENED_ERROR: Final = api.Error(api.LIVE, "the controller holds no fleet yet, so no host's settings are read")
+LEFT: Final = "left"
+PAUSE: Final = 1.0
+
+
+class Refused(Exception):
+    """The service cannot start as it was started; its message says why, in the service's own words."""
+
+
+def take(environ: Mapping[str, str], pid: int, first: int = FIRST) -> dict[str, socket.socket]:
+    """The two sockets systemd handed this process (LISTEN_PID, LISTEN_FDS, LISTEN_FDNAMES), by their socket
+    units' names, from descriptor first on; Refused, each descriptor left as it was, for any other set."""
+    named = environ.get("LISTEN_FDNAMES", "").split(":")
+    if environ.get("LISTEN_PID") != str(pid) or environ.get("LISTEN_FDS") != str(len(named)):
+        raise Refused("systemd handed the service no sockets.")
+    if sorted(named) != sorted((API, PAGE)):
+        raise Refused(f"systemd hands the service {API} and {PAGE}, and nothing else.")
+    taken: dict[str, socket.socket] = {}
+    for offset, name in enumerate(named):
+        try:
+            handed = socket.socket(fileno=first + offset)
+        except OSError:
+            handed = None
+        else:
+            taken[name] = handed
+        if handed is None or handed.family != socket.AF_UNIX or handed.type != socket.SOCK_STREAM:
+            for each in taken.values():
+                each.detach()
+            raise Refused(f"{name} is no stream socket of the file system's.")
+        handed.set_inheritable(False)
+    return taken
+
+
+def config(app: App) -> uvicorn.Config:
+    """uvicorn's settings for the page: HTTP/1.1 by h11 alone, no WebSocket, no lifespan, no proxy headers taken, no
+    access log and no log settings of its own."""
+    import uvicorn
+
+    return uvicorn.Config(
+        app,
+        http="h11",
+        ws="none",
+        lifespan="off",
+        proxy_headers=False,
+        server_header=False,
+        access_log=False,
+        log_config=None,
+        timeout_graceful_shutdown=GRACE,
+        limit_concurrency=CONCURRENCY,
+        h11_max_incomplete_event_size=EVENT_MOST,
+    )
+
+
+def _server(settings: uvicorn.Config) -> uvicorn.Server:
+    import uvicorn
+
+    class Server(uvicorn.Server):
+        @override
+        @contextlib.contextmanager
+        def capture_signals(self) -> Generator[None]:
+            yield
+
+    return Server(settings)
+
+
+async def serve(
+    served: api.Api,
+    admit: api.Admit,
+    page: Page,
+    sockets: Mapping[str, socket.socket],
+    stop: asyncio.Event,
+    ready: Callable[[], None] = lambda: None,
+    stopping: Callable[[], None] = lambda: None,
+    bulk: api.Bulk | None = None,
+) -> None:
+    """The API on the API's socket and page's application on the page's, on the running loop, until stop is set or the
+    page's server ends; ready is called once both listen, and stopping, the page's streams ended, as the stop begins;
+    a bulk channel's save sent by bulk. Neither socket's path is removed."""
+    import asyncio
+
+    from claude_vm.control.service.page import app
+
+    server = _server(config(app.application(page)))
+    listening = await api.serve(sockets[API], served, admit, bulk)
+    serving = asyncio.create_task(server.serve(sockets=[sockets[PAGE]]))
+    try:
+        while not server.started and not serving.done():
+            await asyncio.sleep(STEP)
+        if not serving.done():
+            ready()
+            stopped = asyncio.create_task(stop.wait())
+            await asyncio.wait({serving, stopped}, return_when=asyncio.FIRST_COMPLETED)
+            stopped.cancel()
+    finally:
+        stopping()
+        page.streams.close()
+        server.should_exit = True
+        listening.close()
+        listening.close_clients()
+        await serving
+        await listening.wait_closed()
+
+
+def _fault(where: str) -> Callable[..., None]:
+    def said(*given: object) -> None:
+        parts = (names.SERVICE, where, *(str(each) for each in given[:-1]), type(given[-1]).__name__)
+        print(": ".join(parts), file=sys.stderr)
+
+    return said
+
+
+class Fleet(Protocol):
+    """The controller's fleet as the service reads it (§16.11): its hosts' names, None where unread; each host's
+    settings for a status read, worked out at the ask; the machines a request names; the opt-in and machines the
+    approvals list and the agents' cap read at each ask, agents_vm_cap and claude_signin_code_seconds; the identities
+    the App's opt-in mints for, None where unread; whether a host takes the seed route; a machine's address, None where
+    unknown, with no wait; and changed, which suspends until the fleet may have changed since it was last called."""
+
+    async def hosts(self) -> Sequence[str] | None: ...
+
+    async def fresh(self) -> Mapping[str, Mapping[str, object]]: ...
+
+    async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]: ...
+
+    async def approving(self) -> approvals.Fleet: ...
+
+    async def agents_cap(self) -> int: ...
+
+    async def code_seconds(self) -> int: ...
+
+    async def minted(self) -> Sequence[str] | None: ...
+
+    def seeded(self, host: str) -> bool: ...
+
+    def address(self, machine: str) -> str | None: ...
+
+    async def changed(self) -> None: ...
+
+
+class Unopened:
+    """No fleet on the controller: no host and no machine known, nothing minted, so no row is put; a status read asked
+    is refused (UNOPENED); the approvals list reads the fleet unread, so each request it lists waits for a person, and
+    the agents' cap, at the setting's default, counts each VM an agent's deploy names as one it makes; no machine's
+    address is known, so an editor device opens none; and the fleet never changes."""
+
+    async def hosts(self) -> Sequence[str] | None:
+        return None
+
+    async def fresh(self) -> Mapping[str, Mapping[str, object]]:
+        raise api.Refused(UNOPENED)
+
+    async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
+        return ()
+
+    async def approving(self) -> approvals.Fleet:
+        from claude_vm.control.service import approvals
+
+        return approvals.UNREAD
+
+    async def agents_cap(self) -> int:
+        from claude_vm.fleet import registry
+
+        most = registry.row(CAP).default
+        return most if isinstance(most, int) else 0
+
+    async def code_seconds(self) -> int:
+        from claude_vm.fleet import registry
+
+        seconds = registry.row(CODE_SECONDS).default
+        return seconds if isinstance(seconds, int) else 0
+
+    async def minted(self) -> Sequence[str] | None:
+        return None
+
+    def seeded(self, host: str) -> bool:
+        return False
+
+    def address(self, machine: str) -> str | None:
+        return None
+
+    async def changed(self) -> None:
+        import asyncio
+
+        await asyncio.Event().wait()
+
+
+Granting = Callable[[str, Mapping[str, object]], "tuple[str, str] | None"]
+
+
+def granting() -> Mapping[str, Granting]:
+    """Each kind's grant by its method (starter.Grants for that method alone): the kind's own, a sign-in's for its
+    machine by its name."""
+    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
+    from claude_vm.control.service import backup
+
+    return {
+        names.START_SIGNIN: _signin_grant,
+        names.COMPLETE_SIGNIN: _signin_grant,
+        names.READ_STATUS: status_read.grant,
+        names.CHECK_API_KEY: apikey.grant,
+        names.RENEW_GITHUB: github.grant,
+        names.MINT_GITHUB: github_app.grant,
+        names.MAKE_GITHUB_APP: github_manifest.grant,
+        names.BUILD_IMAGES: images.grant,
+        names.COLLECT_IMAGES: images.grant,
+        names.EXPORT_BACKUP: backup.grant,
+        names.DEPLOY: verbs.grant,
+        names.DESTROY: verbs.grant,
+    }
+
+
+def grants(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
+    """The grant a job of method is opened with (starter.Grants): its kind's own, for the target its kind names; None
+    for a method no kind grants."""
+    found = granting().get(method)
+    return None if found is None else found(method, arguments)
+
+
+def _signin_grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
+    machine = arguments.get(MACHINE)
+    return (method, machine) if isinstance(machine, str) and machine else None
+
+
+def mint_row(identity: str) -> str:
+    """The name of the row that mints for the machine identity: MINT_ROW and the first 12 hex digits of its SHA-256."""
+    return MINT_ROW + hashlib.sha256(identity.encode()).hexdigest()[:12]
+
+
+def _units(granted: Grants) -> Starter:
+    from claude_vm.control.service import starter
+
+    return starter.Units(grants=granted)
+
+
+@dataclass(frozen=True)
+class Parts:
+    """The service's parts on one store: its audit trail, its side of the key holder, the jobs and their units, the
+    scheduler, the health record, the API with every operation, admission and the page; the sign-ins, the approvals,
+    the attention list, the fleet they read, the key files' writer, the saves destroy jobs sealed, the notifications,
+    and the service's own watches: each status read's end, which makes the list forget, and the fleet's changes."""
+
+    store: Store
+    trail: Trail
+    keys: Holder
+    jobs: Jobs
+    scheduler: Scheduler
+    health: Health
+    api: api.Api
+    admission: Admission
+    page: Page
+    signins: Signins
+    approvals: Approvals
+    attention: Attention
+    fleet: Fleet
+    keyfiles: Keyfiles
+    saves: Saves
+    notices: Notices
+    watching: set[asyncio.Task[None]] = field(default_factory=set["asyncio.Task[None]"])
+
+
+def parts(
+    opened: Store,
+    trail: Trail,
+    name: str,
+    release: str,
+    fleet: Fleet | None = None,
+    units: Callable[[Grants], Starter] = _units,
+    work: Mapping[str, Work] | None = None,
+    folder: Path | str = names.JOBS_STATE,
+    send: Send | None = None,
+    key: ec.EllipticCurvePrivateKey | None = None,
+    pushes: Push | None = None,
+) -> Parts:
+    """The service's parts made and joined on the running loop, over the store opened and its trail, for the control
+    VM's name and release, the fleet it reads (Unopened where none), the jobs, each with its folder under folder,
+    started by units(grants) and done by the job's table (work), the key files sent by send (the updater's where None),
+    a push signed by key and sent by pushes (none where either is None); nothing is started. Refused where an operation
+    starts a kind the job's table has no work for or no grant is given for."""
+    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
+    from claude_vm.control.job import main as job
+    from claude_vm.control.service import (
+        admission,
+        approvals,
+        attention,
+        backup,
+        controller,
+        controls,
+        credentials,
+        health,
+        holder,
+        jobs,
+        keyfiles,
+        listing,
+        lists,
+        notices,
+        passkeys,
+        push,
+        saves,
+        schedule,
+        settings,
+        setup,
+        signins,
+    )
+    from claude_vm.control.service.page import app as page_app
+    from claude_vm.control.service.page import guard, stream
+
+    try:
+        roles = admission.accounts()
+    except (KeyError, ValueError) as error:
+        raise Refused(f"The service's accounts are not as the controller's role makes them: {error}") from None
+    read = Unopened() if fleet is None else fleet
+    keys = holder.Holder(opened, fault=_fault("key holder"))
+    approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving)
+
+    async def revoke(device: str) -> bool:
+        return await admitted.revoke(device, marked=True)
+
+    ceremonies = passkeys.Passkeys(opened, approving, trail.job, trail.act, revoke, keys.unlock, keys.sealed)
+    starting = units(grants)
+
+    async def fleet_machines() -> frozenset[str] | None:
+        return (await read.approving()).machines
+
+    capping = jobs.Cap(functools.partial(settings.cap, opened, read.agents_cap), fleet_machines)
+    streams = stream.Streams()
+    told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
+    made = jobs.Jobs(
+        opened, starting, trail.job, folder, fault=_fault("jobs"), gate=approving.gate, cap=capping, ended=told.ended
+    )
+
+    async def cancel(job_id: str, by: str) -> bool:
+        return await starting.cancel(job_id, by)
+
+    scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
+    held = signins.Signins(opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving)
+    listed = attention.Attention(
+        opened, status_read.Documents(folder), keys.sealed, said=functools.partial(_said, made)
+    )
+    watching: set[asyncio.Task[None]] = set()
+    waiting = saves.Saves(opened, trail.act, folder, approving, kept=lambda: backup.due(scheduler, scheduler.clock()))
+    backed = backup.Backups(opened, waiting.recipients, waiting, trail.act)
+    record = health.Health(opened, scheduler, keys.sealed, release, backed.record)
+    renew = {"signin": api.Own("flag"), "deliver": api.Own("flag")}
+    mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
+    kinds = (
+        *held.operations(),
+        _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
+        made.operation(names.RENEW_GITHUB, None, github.PLAN, renew),
+        made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint),
+        made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, {github_manifest.REPLACE: api.Own("flag")}),
+        made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
+        *(
+            made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
+            for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
+        ),
+        held.then(verbs.operation(made, read.hosts)),
+        verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
+        backed.operation(made),
+    )
+    missing = sorted(set(made.plans) - set(job.WORK if work is None else work))
+    if missing:
+        raise Refused(f"The job's table has no work for {', '.join(missing)}, which an operation starts.")
+    ungranted = sorted(set(made.plans) - set(granting()))
+    if ungranted:
+        raise Refused(f"No grant is given for {', '.join(ungranted)}, which an operation starts.")
+    shown = status_read.shown(opened, status_read.Documents(folder))
+
+    async def counted() -> int | None:
+        answer = await shown.handler({}, api.Caller(frozenset(), role=names.Role.SERVICE))
+        return setup.machines(answer)
+
+    tasks = setup.Setup(opened, trail.act, keys.held, counted, keys.remove, notifies=told.on)
+    left, ended = functools.partial(_left, trail), functools.partial(_ended, trail)
+    writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.address, left, ended=ended)
+    acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name, fault=_fault("key holder"))
+    page_calls = controls.Controls(
+        opened, approving, trail.act, writer, read.address, counted=made.counted, freeing=made.freeing
+    )
+    operations = (
+        made.follower(),
+        made.canceller(cancel),
+        scheduler.operation(),
+        record.operation(),
+        shown,
+        listing.operation(opened, folder),
+        *lists.operations(keys.held, read.hosts),
+        *settings.operations(opened, approving),
+        credentials.operation(approving, keys.approved),
+        *kinds,
+        *approving.operations(made),
+        *ceremonies.operations(),
+        *acting.operations(),
+        *page_calls.operations(),
+        *waiting.operations(),
+        *tasks.operations(),
+        *told.operations(),
+    )
+    served = api.Api(release, operations, _fault("operation"), trail.refused)
+    admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)
+    page = page_app.Page(
+        name,
+        served,
+        admitted,
+        made,
+        keys,
+        trail.act,
+        guard.Whois(),
+        fault=_fault("page"),
+        passkeys=ceremonies,
+        attention=listed,
+        signins=held,
+        code_seconds=functools.partial(settings.whole, opened, settings.CODE_SECONDS, read.code_seconds),
+        hosts=read.hosts,
+        held=keys.held,
+        joins=acting,
+        ready=credentials.ready(approving),
+        streams=streams,
+        push_key=push.public(key) if key is not None and told.on else None,
+    )
+    parted = (served, admitted, page, held, approving, listed, read, writer, waiting, told, watching)
+    return Parts(opened, trail, keys, made, scheduler, record, *parted)
+
+
+async def _left(trail: Trail, part: Left) -> None:
+    """A part the key files left out, said on the service's log, the device and which part, and as an audit row of
+    the device; never the part itself."""
+    from claude_vm.control.service import keyfiles
+
+    print(f"{names.SERVICE}: {keyfiles.REQUEST}: {one_line(part.device, None)}: {part.part}", file=sys.stderr)
+    caller = api.Caller(frozenset(), role=names.Role.SERVICE)
+    await trail.act(caller, keyfiles.REQUEST, LEFT, subject=part.device)
+
+
+async def _ended(trail: Trail, part: Ending) -> None:
+    """The jump's sessions the updater ended at a rewrite, or whose key it could not read, said on the service's log
+    with the device and how many, and as an audit row of the device; never a key or an address."""
+    from claude_vm.control.service import keyfiles
+
+    said = f"{one_line(part.device, None) or '-'}: {part.outcome}: {part.sessions}"
+    print(f"{names.SERVICE}: {keyfiles.REQUEST}: {said}", file=sys.stderr)
+    caller = api.Caller(frozenset(), role=names.Role.SERVICE)
+    await trail.act(caller, keyfiles.REQUEST, part.outcome, subject=part.device)
+
+
+async def _said(made: Jobs, job: str) -> list[Mapping[str, object]]:
+    return [notice.event async for notice in made.follow(job)]
+
+
+def _forgetting(
+    operation: api.Operation, made: Jobs, listed: Attention, watching: set[asyncio.Task[None]]
+) -> api.Operation:
+    """operation, a status read's, refused with UNOPENED where no fleet is, each job it starts followed to its end, and
+    the attention list's marks whose items are gone forgotten once it succeeded with every host landed."""
+    import asyncio
+    import dataclasses
+
+    from claude_vm.control.service import jobs
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        answer = await operation.handler(given, caller)
+        job = answer.get("id") if isinstance(answer, Mapping) else None
+        if isinstance(job, str) and given.get(jobs.VALIDATE_ONLY) is not True:
+            task = asyncio.create_task(_forgot(made, listed, job))
+            watching.add(task)
+            task.add_done_callback(watching.discard)
+        return answer
+
+    refusals = {**operation.refusals, UNOPENED: UNOPENED_ERROR}
+    return dataclasses.replace(operation, handler=asked, refusals=refusals)
+
+
+async def _forgot(made: Jobs, listed: Attention, job: str) -> None:
+    from claude_vm.control.job import status_read
+
+    try:
+        unread = await _unread(made, job, status_read.NOT_LANDED)
+        if not unread and await made.state(job) == "succeeded":
+            await listed.forget()
+    except Exception as error:
+        _fault("attention")(job, error)
+
+
+async def _unread(made: Jobs, job: str, kind: str) -> list[object]:
+    """The events of kind the job said; a loop of its own, out of the caller's try (test_aw_back_edges.py)."""
+    return [notice async for notice in made.follow(job) if notice.event.get("kind") == kind]
+
+
+async def rows(made: Parts) -> list[str]:
+    """The scheduler's rows of each kind, put through its keep where missing or changed, due now: with the fleet's hosts
+    read, the renewal's, and the status read's and each host's images' where there is a host, none where there is not;
+    with the machines the App mints for read, a mint's for each and none for a machine gone. The names put."""
+    from claude_vm.control.job import github, github_app, images, status_read
+
+    scheduler, now = made.scheduler, made.scheduler.clock()
+    put: list[str] = []
+    hosts = await made.fleet.hosts()
+    if hosts is not None:
+        if await scheduler.keep(github.ROW, names.RENEW_GITHUB, {}, due_at=now, period=github.PERIOD):
+            put.append(github.ROW)
+    if hosts:
+        if await status_read.put(scheduler, now):
+            put.append(status_read.ROW)
+        put += await images.put(scheduler, now, hosts)
+    elif hosts is not None:
+        await scheduler.drop(STATUS_ROWS, [])
+        await scheduler.drop(IMAGES_ROWS, [])
+    minted = await made.fleet.minted()
+    if minted is not None:
+        for identity in minted:
+            given = {MACHINE: identity}
+            if await scheduler.keep(mint_row(identity), names.MINT_GITHUB, given, due_at=now, period=github_app.PERIOD):
+                put.append(mint_row(identity))
+        await scheduler.drop(MINT_ROW, [mint_row(identity) for identity in minted])
+    return put
+
+
+async def started(made: Parts) -> None:
+    """The parts started, before the sockets are served: the key holder given the devices and kept, the key files sent
+    where they differ from the store, each job and each sign-in's attempt the last run left open settled or watched
+    again, the export's row and the rows put, then again at each change of the fleet, the attention list's gone marks
+    forgotten, and the scheduler's loop begun."""
+    import asyncio
+
+    from claude_vm.control.service import backup, keyfiles
+
+    try:
+        await made.keys.push()
+    except (OSError, api.Refused) as error:
+        _fault("key holder")(error)
+    made.keys.keep()
+    try:
+        await made.keyfiles.start()
+    except (OSError, keyfiles.Unwritten) as error:
+        _fault(keyfiles.REQUEST)(error)
+    await made.jobs.recover()
+    await made.signins.recover()
+    await backup.put(made.scheduler, made.scheduler.clock())
+    await rows(made)
+    task = asyncio.create_task(_rowed(made))
+    made.watching.add(task)
+    task.add_done_callback(made.watching.discard)
+    await _start_forgot(made)
+    made.scheduler.start(made.api)
+
+
+async def _start_forgot(made: Parts) -> None:
+    """The gone marks forgotten as after a read: where no read succeeded, or the newest that did landed each host."""
+    from claude_vm.control.service import attention
+
+    newest = await made.store.read(attention.newest_read)
+    if newest is None:
+        await made.attention.forget()
+    else:
+        await _forgot(made.jobs, made.attention, newest[0])
+
+
+async def _rowed(made: Parts) -> None:
+    """The rows put again each time the fleet may have changed, outside any tick's operation; each round PAUSE long at
+    least, so that a change said at once or a fault neither ends the watch nor holds the loop."""
+    import asyncio
+
+    loop = asyncio.get_running_loop()
+    while True:
+        began = loop.time()
+        try:
+            await made.fleet.changed()
+            await rows(made)
+        except Exception as error:
+            _fault("rows")(error)
+        await asyncio.sleep(max(0.0, began + PAUSE - loop.time()))
+
+
+async def stopped(made: Parts) -> None:
+    """The parts ended: the scheduler, the watches a status read made, the sign-ins' watches, the jobs', the pushes
+    being sent, the key holder's connection and the trail."""
+    import asyncio
+
+    await made.scheduler.aclose()
+    for task in list(made.watching):
+        task.cancel()
+    await asyncio.gather(*made.watching, return_exceptions=True)
+    await made.signins.aclose()
+    await made.jobs.aclose()
+    await made.notices.aclose()
+    await made.keys.aclose()
+    await made.trail.aclose()
+
+
+async def run(name: str, release: str, sockets: Mapping[str, socket.socket], environ: Mapping[str, str]) -> None:
+    """The service's parts made on the running loop and served until SIGTERM or SIGINT; READY=1 sent to systemd once
+    both sockets listen, STOPPING=1 as the stop begins."""
+    import asyncio
+    import signal
+
+    from claude_vm.control.job.main import notify
+
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for number in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(number, stop.set)
+    async with await _store() as opened:
+        made = parts(opened, await _trail(opened), name, release, key=signing(environ))
+        try:
+            await started(made)
+            ready = functools.partial(notify, "READY=1", environ)
+            stopping = functools.partial(notify, "STOPPING=1", environ)
+            await serve(made.api, made.admission.admit, made.page, sockets, stop, ready, stopping, made.saves.send)
+        finally:
+            await stopped(made)
+
+
+def signing(environ: Mapping[str, str]) -> ec.EllipticCurvePrivateKey | None:
+    """The push's signing key, the unit's credential of names.PUSH_CREDENTIAL_NAME in the folder systemd names in
+    environ; None, said on standard error where it is there but unread, where there is none."""
+    from pathlib import Path
+
+    from claude_vm.control.service import push
+
+    folder = environ.get("CREDENTIALS_DIRECTORY")
+    if not folder or not (Path(folder) / names.PUSH_CREDENTIAL_NAME).exists():
+        return None
+    try:
+        return push.loaded((Path(folder) / names.PUSH_CREDENTIAL_NAME).read_bytes())
+    except (OSError, push.Unfit) as error:
+        print(f"{names.SERVICE}: no push is made: the push's signing key cannot be read: {error}", file=sys.stderr)
+        return None
+
+
+async def _store() -> Store:
+    import sqlite3
+
+    from claude_vm.control.service import store
+
+    try:
+        return await store.Store.open()
+    except (store.Unusable, sqlite3.DatabaseError, OSError) as error:
+        raise Refused(f"The service's store cannot be used: {error}") from None
+
+
+async def _trail(opened: Store) -> Trail:
+    import sqlite3
+
+    from claude_vm.control.service import audit
+
+    try:
+        return await audit.Trail.open(opened, fault=_fault("audit"))
+    except sqlite3.DatabaseError as error:
+        raise Refused(f"The service's audit trail cannot be read: {error}") from None
+
+
+def main(argv: Sequence[str] | None = None, environ: Mapping[str, str] = os.environ) -> int:
+    """The unit's main process: `--name <the control VM's full name> --release <its release>`, its sockets taken from
+    systemd; 1, said on standard error, where it cannot start."""
+    import asyncio
+
+    words = list(sys.argv[1:] if argv is None else argv)
+    try:
+        if len(words) != 4 or words[0] != "--name" or words[2] != "--release":
+            raise Refused("The service is started as `--name <the control VM's full name> --release <its release>`.")
+        if not NAME.fullmatch(words[1]) or not RELEASE.fullmatch(words[3]):
+            raise Refused("The control VM's name or the release is not of its form.")
+        asyncio.run(run(words[1], words[3], take(environ, os.getpid()), environ))
+    except Refused as refused:
+        print(f"{names.SERVICE}: {one_line(str(refused), None)}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

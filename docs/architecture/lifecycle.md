@@ -197,12 +197,13 @@ goes through `sudo -n` first, and the vault's `vm_password` on standard input on
 
 ## 4.6 `aw status`: read-only, drawn live
 
-What every VM of the fleet is doing, and what needs doing next. **Status changes nothing**: it reads Proxmox through
-GETs and each VM over SSH, signs nothing in, starts and stops nothing, takes no lock and writes no record, and adds
-nothing on this computer, no host key and no alias. It keeps one thing, its cache of apt's answers for each VM, in the
-state folder. It runs no `ansible-playbook` and imports no workflow: its engine is `lib/claude_vm/status/engine.py`,
-which reads everything directly, and `lib/claude_vm/cli/status.py` hands it the fleet's settings and its reader of the
-pool.
+What every VM of the fleet is doing, and what needs doing next. **Status changes nothing** but where the VM user's
+password is wrong, sudo counts one failure, and status ends that sudo, its own process by the number its shell said,
+from a second connection, as the VM user, so that it counts no second. It reads Proxmox through GETs and each VM over
+SSH, signs nothing in, starts and stops nothing, takes no lock and writes no record, and adds nothing on this computer,
+no host key and no alias. It keeps one thing, its cache of apt's answers for each VM, in the state folder. It runs no
+`ansible-playbook` and imports no workflow: its engine is `lib/claude_vm/status/engine.py`, which reads everything
+directly, and `lib/claude_vm/cli/status.py` hands it the fleet's settings and its reader of the pool.
 
 1. **The outline** is drawn at once, each section with a spinner, before anything has been read.
 2. **The settings and the host**: the registry's defaults under the fleet's files and the run's `--set`, the host
@@ -212,9 +213,11 @@ pool.
    the rule refuses, is said in one line and is never a VM of the report; the node's totals; the base template
    against its settings (§4.1); and each running VM's address from its guest agent. Under `proxmox_audit_scope:
    node` the node's other VMs are read too, for its capacity.
-4. **Each VM over SSH**, where a section asked for needs it and the VM runs and has an address: one connection, as
-   the route says (§4.15), strict against the product's known-hosts file and taking no key, and one program on the VM,
-   the probe, doing every read at once, bounded in size and time.
+4. **Each VM over SSH**, where a section asked for needs it and the VM runs and has an address, as the route says
+   (§4.15), strict against the product's known-hosts file and taking no key: the probe on the VM, doing
+   every read at once, bounded in size and time. The probe, by `sudo -n`; where sudo wants the VM user's password, a
+   second connection with its line alone, and where sudo refuses it, a third that ends that sudo; where sudo cannot be
+   had, the probe as the VM user.
 5. **Each piece drawn as it lands**; what was found is ranked into what needs doing, each with the command that deals
    with it.
 
@@ -584,10 +587,10 @@ refused per call, naming `aw mcp`.
   `job` follows it and `cancel` stops it (§4.16). A `deploy` that would create a VM is refused past `agents_vm_cap`
   VMs that an agent's run made. A GitHub device flow's code reaches the agent through a pipe the server holds, never
   the job's record.
-- **Its gated tools**, `install`, `init`, `destroy` and `settings_set`, are marked for Claude Code's own prompt
-  (`requiresUserInteraction`), and any client but a verified Claude Code is refused them. `destroy` and
-  `settings_set`, the two gates, run besides only after a dialog that shows what is at stake and wants a code with the
-  names; a decline changes nothing.
+- **Its gated tools**, `install`, `init`, `destroy`, `release` and `settings_set`, are marked for Claude Code's own
+  prompt (`requiresUserInteraction`), and any client but a verified Claude Code is refused them. `destroy`, `release`
+  and `settings_set`, the two gates, run besides only after a dialog that shows what is at stake and wants a code with
+  the names; a decline changes nothing.
 
 Detail: [§16.3](engine/3-cli.md) ("The agents' server over the program", "The run tools", "The two gates") and
 [§16.4](engine/4-engine.md) ("The agents' server registered").

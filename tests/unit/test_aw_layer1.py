@@ -42,7 +42,7 @@ from pathlib import Path
 import pytest
 import yaml
 from aw_machine import Machine, layer1_host, machine, ssh_stand_in, target
-from harness import REPO, repo_files
+from harness import ANSIBLE_PLAYBOOK, REPO, execed, repo_files
 from test_processes import macos_ps
 
 from claude_vm import checks, proc
@@ -507,8 +507,8 @@ def test_a_play_of_one_ping_runs_through_layer1_on_a_stand_in_its_child_in_the_r
 
 
 def _environ(pid: int) -> dict[str, str]:
-    """A process's environment as Linux shows it."""
-    raw = Path(f"/proc/{pid}/environ").read_bytes()
+    """A just-started layer-1 child's environment as Linux shows it, once its exec has set it."""
+    _, raw = execed(pid, lambda words: str(ANSIBLE_PLAYBOOK) in words)
     return dict(item.split("=", 1) for item in raw.decode().split("\0") if "=" in item)
 
 
@@ -539,6 +539,7 @@ def test_the_child_s_environment_is_the_allow_list_and_the_engine_s_own(made, ro
     assert directory is not None
     assert found[layer1.CONFIG_VARIABLE] == str(directory / layer1.CONFIG)
     assert found[layer1.UNTRUSTED_VARIABLE] == "ignore"
+    assert "DSA is deprecated" not in ended.said, ended.said
     assert found[layer1.EVENTS_VARIABLE].isdigit()
     assert found[children.MARKER] == made.id
     assert found["SSH_AUTH_SOCK"] == agent

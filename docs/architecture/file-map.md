@@ -108,6 +108,9 @@ roles/                            one role per concern, each with defaults/, met
                                   units, which lib/claude_vm/guest/layer2/remote_control.py renders (§16.10)
   tailscale/                      system.yml, layer 1's: the package alone, with install.yml and ownership.yml it
                                   includes (§16.10); files/tailscale.asc, the vendored signing key
+  controller/                     the add-on's (§16.11): tasks/main.yml applies the plan its one lookup,
+                                  lookup_plugins/controller_install.py, reads from lib/claude_vm/control/install.py;
+                                  files/*.asc, copies of the tailscale and dev_tools roles' vendored keys
 
 lib/claude_vm/                    the package (§7.10), and at its top the modules its parts reuse: records.py, every
                                   record's base, and wire.py, its one way out; refs.py, a VM and a command as data;
@@ -116,13 +119,16 @@ lib/claude_vm/                    the package (§7.10), and at its top the modul
                                   a filter adapter shares, and the check tools/aw, tools/mcp and tools/docs.py make
                                   of their package; init.py, the
                                   rules an answer to a fleet's first settings follows; text.py and desktop.py, what a
-                                  machine printed made plain, and the page opener (§7.4); proxmox.py and checks.py,
+                                  machine printed made plain, the page opener and the run a sign-in waits for (§7.4);
+                                  proxmox.py and checks.py,
                                   what Proxmox answers and what a VM or a person supplies (§7.1); sessions.py and
                                   claude_config.py, the session handoff's decisions (§7.6); catalogue.py, what the
                                   choices share (§7.11); golden.py, a golden template's key (§7.13); openpgp.py, a
                                   vendor's signature (§7.15); trust.py, the API's certificate (§7.16); route.py, how
                                   this machine reaches a host's VMs (§7.17); repo_sync.py, the repository sync's
-                                  decisions (§7.18); secret.py (below)
+                                  decisions (§7.18); account.py, the account's login shell as the account database
+                                  names it, for the MCP server's runs and the install's PATH line (§16.3); secret.py
+                                  (below)
 lib/claude_vm/tui/                every live output (§7.8): live_region.py, the region drawn in place at the bottom of a
                                   terminal, all else above, and screen.py, its lines: styled segments, cut, aligned,
                                   coloured in one palette; choose.py, a question with a few answers asked as a menu
@@ -132,7 +138,8 @@ lib/claude_vm/tui/                every live output (§7.8): live_region.py, the
 lib/claude_vm/status/             aw status's model and its run (§7.7): engine.py the run, reach.py and found.py what
                                   it reads, lines.py what a VM's sign-ins leave to do, model.py its model, hosts.py
                                   every host's run at once, a child each; inputs.py, the run's words and each VM's view
-                                  of the settings aw status works out
+                                  of the settings aw status works out; reach.py reads a machine as the read job's
+                                  key too, sending what its line takes alone (guest/reader.py)
 lib/claude_vm/run/                next_steps.py, NEXT STEPS from the reports' records, by VM and matter, as a run says
                                   them (§7.25); tools/live's run (§7.8): parts.py, a run in parts, the driver the
                                   repository's drawn tasks share, a command drawn as a part, the state between parts,
@@ -166,6 +173,9 @@ lib/claude_vm/cli/                aw, the program: the command line read against
                                   levels from the table; reference.py, the command reference's tables from it;
                                   mcp_backend.py, the agents' tools' schemas and command lines, from the table;
                                   mcp_serve.py, the agents' server over the program, which tools/mcp starts;
+                                  status_given.py, the add-on's: the status read job's child, one host's settings and
+                                  token read from its standard input, the engine run with --emit as the read job's
+                                  key (§16.11);
                                   mcp_runs.py, its tools that change something, each aw <verb> --detach followed
 lib/claude_vm/engine/             the workflows, one module a verb, in place of the playbooks; record.py, a VM's record,
                                   typed, read from its notes and written there under Proxmox's digest; certificate.py,
@@ -202,7 +212,8 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   controller_writes.py, the one list of what the engine writes on this computer outside
                                   the checkout; mcp.py, aw mcp's handler: the agents' server registered with
                                   Claude Code, every value an argument; claims.py, a run's line on each VM it
-                                  changes, written, met by machine_claims and cleared
+                                  changes, written, met by machine_claims and cleared; adoption.py, a listed
+                                  machine's one decision before any change: its marker by how the run was asked
 lib/claude_vm/pve/                the typed Proxmox VE client, and the one table of each call's privilege; client.py,
                                   Proxmox, the one class that sends the token, and its reads and writes; answers.py,
                                   each answer's frozen record and its parsing function; pin.py, the connection the token
@@ -215,7 +226,11 @@ lib/claude_vm/pve/                the typed Proxmox VE client, and the one table
                                   judges by too, and the Owned every write of a VM takes, which it alone makes;
                                   script.py, the access script's fixed text, its shell and its Perl around the calls
                                   engine/access.py renders; commands.py, the base template's build as argument lists
-                                  run over root SSH, each value held to its form, which runs nothing
+                                  run over root SSH, each value held to its form, which runs nothing; access.py, the
+                                  add-on's: an administrator's login and the calls init makes with that authority;
+                                  storage.py, the add-on's: the seed route's files, put and held to their SHA-256 on
+                                  the host, and a VM created with its disk imported from one; outside.py, the add-on's:
+                                  the administrator's calls on the control VM, outside the pool
 lib/claude_vm/ssh/                the runner over OpenSSH: ssh as a child, host keys taken at first use, the control
                                   directory, the children a run holds; resolved.py, ssh -G of a configuration file, for
                                   the aliases
@@ -227,7 +242,8 @@ lib/claude_vm/vendors/            one HTTPS transport, Tailscale's calls, downlo
                                   keys.py, the vendored signing keys by their fingerprints; downloads.py, Claude Code's
                                   release and an Ubuntu image's digest, each held to its vendor's signature;
                                   tailscale.py, Tailscale's API: an OAuth client exchanged for an access token, and a
-                                  device read and deleted by its node's ID
+                                  device read and deleted by its node's ID; github.py, GitHub's REST API: the account a
+                                  token belongs to, an account's repositories with their pages, the rate limit
 lib/claude_vm/runs/               a run's record and text log, the kernel's file locks, a detached run
 lib/claude_vm/fleet/              a fleet's files: where they are, the hosts, the settings table, the secrets, its mark;
                                   paths.py, the one resolver of a fleet's home, its state folder and its key file;
@@ -236,9 +252,13 @@ lib/claude_vm/fleet/              a fleet's files: where they are, the hosts, th
                                   passthrough.py, every typed role option no row names, passed through or refused;
                                   hosts.py, the hosts as a folder each, the current host, which one a run reaches,
                                   and host.yml's one writer, the anchor with it;
+                                  machines.py, machines.yml, the machines the owner lists by hand, held
+                                  to their shape and never written;
                                   files.py, the one maker of the fleet's folders, a link refused where one goes;
                                   record.py, fleet.json: the fleet's ID and every store's format number;
                                   mark.py, the pool's mark and the one rule a changing run reads it by;
+                                  mode.py, the mark's copy into fleet.json, and the line a read says where
+                                  the record is behind it;
                                   secrets.py, the vault's closed list of named secrets, each with its scope and kind;
                                   sealed.py, vault.age: the named secrets and the machines' SSH host keys in one
                                   age file, encrypted whole;
@@ -259,14 +279,24 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   wiring.py, the play's variables for one machine, a pure function of the settings;
                                   desired.py, what a machine should be as a digest, the table of what the helper's
                                   present (helper/present.py) reads of it, and whether layer 1 runs;
-                                  keys.py, one key taken off a machine's account by its fingerprint, through a
-                                  one-task play of its own, plays/remove_key.yml; export.py, a save of what of a
+                                  keys.py, a person's keys read as sshd reads them, and what bars one from being
+                                  taken off (deploy --remove-key, through keylines.py); export.py, a save of what of a
                                   machine's Claude Code sessions exists only there, its tar received under bounds;
                                   image.py, what a golden image carries: its build's steps, the generalise play and its
                                   key; signin/tailscale.py, Tailscale's web login, one up an attempt, its page read once;
                                   signin/claude.py, Claude Code's, claude auth login held as the run's ssh child,
                                   and the person's part at this computer; signin/forward.py, its callback forwarded
-                                  from this computer;
+                                  from this computer; signin/keeper.py, the add-on's: Claude's sign-in kept waiting
+                                  on the machine past the run, in a transient unit of systemd's or on a pipe, by the
+                                  helper's signin-* (helper/signin.py);
+                                  reader.py, the add-on's: the read job's key on a machine, an adopted machine's gate
+                                  and a VM's held probe through sudo -n, their lines and sudoers rule, and what a read
+                                  sends to either (L14);
+                                  marker.py, a machine's adoption marker: its lines, and its read, write and
+                                  remove by the helper's verbs in helper/marker.py and helper/marker_read.py, its
+                                  read; keylines.py, an account's key
+                                  lines on a machine, listed by fingerprint and removed by key, by the helper's
+                                  verbs in helper/keylines.py and helper/keylines_read.py, its reading half;
                                   bundle.py, the helper of helper/ (below) as one script for a machine's standard
                                   input;
                                   ansible/filter_plugins/aw_filters.py, the system play's
@@ -274,7 +304,11 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   claude_install.py, claude_settings.py, github.py, clones.py, remote_control.py and
                                   tailscale.py (§7.27)
 lib/claude_vm/guest/helper/       the helper's files, programs for a machine that the engine never imports (§16.10):
-                                  main.py, its dispatcher, and its verbs present.py, clones.py and export.py;
+                                  main.py, its dispatcher, and its verbs present.py, held.py (the probe as the
+                                  reader's key runs it, its input held), clones.py, export.py,
+                                  signin.py, marker.py and keylines.py; keylines_read.py, the key lines' reading
+                                  half, which the keylines verbs and status's probe carry; marker_read.py, the
+                                  marker's read, which the marker verbs and status's probe carry;
                                   basic.py, its stand-in of Ansible's AnsibleModule, by which aw code's modules
                                   beside it run by their own main (§7.6): claude_sessions_info, git_checkouts_info
                                   (reads, here and on the VM), claude_sessions_copy (the VM's copies, their four
@@ -291,21 +325,58 @@ lib/claude_vm/guest/helper/       the helper's files, programs for a machine tha
                                   status_probe.py, what aw status reads inside a VM (§7.7); vm_session.md.j2, the
                                   session notes, a page about one VM opened beside VS Code's Claude terminal
                                   (engine/code.py)
-lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here (§7.28)
+lib/claude_vm/control/            the add-on's, with a control VM only: nothing of the base writes here (§7.28);
+                                  names.py, every name it gives a controller (its accounts, units, sockets, directories,
+                                  a peer's roles), spelled there once; bootstrap.py, aw control at a computer: the
+                                  control VM cloned outside the pool and its host key pinned; service/api.py, the service's API, one JSON-RPC
+                                  request a line, its one dispatch, which the page calls too, and its table of errors;
+                                  service/main.py, the service's one process on the two sockets systemd hands it;
+                                  service/saves.py and client/saves.py, the sessions a destroy sealed, waiting on the
+                                  controller and collected at a computer (L23);
+                                  service/backup.py and job/backup.py, the scheduled export of the controller's
+                                  store, sealed to the saves' keys and collected by control sync (L24);
+                                  service/page/, the page: its guard, session, stream, templates and screens, a new VM's and the runs';
+                                  service/setup.py, the first run's task list the page draws at /setup (L40);
+                                  service/credentials.py, a fleet secret replaced at the page behind its approval (L39);
+                                  updater/updater.py, root's one program the service may ask, on the distribution's
+                                  python3 with the standard library alone: a signed release installed beside the last,
+                                  and the weekly patch of its Python; upkeep.py, the firewall's table and the upkeep's
+                                  units and files;
+                                  keys/, the key holder: its verbs by peer, a job's grant, the input shelf, the release
+                                  log, its store of secrets each sealed alone, the relay in front of OpenSSH's agent,
+                                  which holds the fleet key, and the machine slot that opens it at its start; job/, a
+                                  job's unit: its two unit files, the one process that redeems its grant, the program
+                                  after its stop that writes its exit record, and the kinds of work, github.py the
+                                  renewal of the owner's GitHub login and its delivery; github_app.py, the GitHub App's
+                                  token minted for one machine's repositories (L29); github_manifest.py, the App made by
+                                  GitHub's manifest flow, its ID and key kept (L29b); status_read.py, the status read
+                                  job: its work, row, lock, grant and documents (L14), and the operation status, which
+                                  answers a client from them (L21b); images.py, the golden image built and collected by
+                                  jobs of their own on the scheduler's rows; verbs.py, the base's deploy and destroy run
+                                  as jobs by the engine's own code (L21a, L21c); and drawn.py, a run's drawing carried
+                                  to the client as events; install.py, the whole install the controller's role applies,
+                                  as data; keys/main.py, the key holder's process on its two sockets; service/kick.py,
+                                  the kick unit's one call; client/, the command line as the controller's client (L21):
+                                  remote.py, a verb asked and followed; transport.py, the one ssh connection a call;
+                                  follow.py, a job followed; state.py, the controller's folder; status.py, status drawn
+                                  from the controller's documents (L21b)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 
 tests/
   check_no_local_files.sh         tracked-file guard (also runs in CI)
-  unit/                           pytest (§11.1): the package's tests, test_aw_*.py, marked engine, with their kit,
-                                  aw_kit.py, and their guards, test_aw_guards.py; the reused modules' tests; the
-                                  repository's own - the justfile, the guard, tools/live's runs in parts (live_kit.py
-                                  runs each at a terminal of its own; vt.py, a small terminal they read back through;
-                                  interrupts.py, SIGTERM and SIGHUP taken as a Ctrl-C in every pytest process) - and
-                                  the wiki (test_docs.py); the 2.x playbooks' and roles' tests, which go with their
-                                  files; pve_schema.py, which holds the client's requests to Proxmox VE 9.2's schema
-                                  (§11.4); comments.json, the count of prose tools/comments holds each file of the
-                                  package's to
+  unit/                           pytest (§11.1): the package's tests, test_aw_*.py and the add-on's test_control_*.py,
+                                  marked engine, with their kit, aw_kit.py, and their guards, test_aw_guards.py; the
+                                  reused modules' tests; the repository's own - the justfile, the guard, tools/live's
+                                  runs in parts (live_kit.py runs each at a terminal of its own; vt.py, a small terminal
+                                  they read back through; interrupts.py, SIGTERM and SIGHUP taken as a Ctrl-C in every
+                                  pytest process) - and the wiki (test_docs.py); the 2.x playbooks' and roles' tests,
+                                  which go with their files; pve_schema.py, which holds the client's requests to Proxmox
+                                  VE 9.2's schema (§11.4); comments.json, the count of prose tools/comments holds each
+                                  file of the package's to
+  browser/                        the browser job (docs/development/testing.md): the controller's page in a real Chromium
+                                  at a phone's widths, served in-process by served.py; axe.min.js, axe-core vendored
+                                  whole, its SHA-256 held by tests/unit/test_control_phone.py
   molecule/                       shared fakes (§11.4): fake_pve_api.py, the PVE API and its guest agent;
                                   fake_qm.sh, fake_virt_customize.sh and fake_virt_cat.sh, the template's tools; fake_pve_cli.py,
                                   the host's commands the access script runs; fake_github_api.py and
@@ -317,9 +388,20 @@ tests/
 molecule/
   system/                         the system play in a container, converged by its layer-1 child from
                                   converge.py, the scenario's driver, over the child's test-only connection; its
-                                  side effect whether a configure leaves layer 1 out, by skip.py, then a key kept
-                                  and one taken off by remove_key.py, through guest/keys.py;
+                                  side effect whether a configure leaves layer 1 out, by skip.py, then the keys the
+                                  list does not name kept by a converge;
                                   last, an image's system layer and the generalise play by image_build.py
+  marker/                         the new engine's adoption marker as root in a container: driver.py, the helper's
+                                  marker verbs run there through docker exec, and race.py, readers racing two writers
+  keeper/                         the add-on's keeper of Claude's sign-in in a transient unit, as root in a container
+                                  that boots systemd: driver.py, the helper's signin verbs and keeper.py's writer run
+                                  there through docker exec against the engine's stand-in claude
+  job/                            the add-on's job unit in a container that boots systemd: driver.py, the card's units,
+                                  two jobs started by service.py through the service's starter, work.py, each job's
+                                  work there, one of them trying the other's folder
+  controller/                     the add-on's controller role converged in a container that boots systemd: driver.py
+                                  lays a release there and checks the accounts, folders, tree, units, sockets, sshd,
+                                  the updater's key files and the kick live
 .config/molecule/config.yml       driver, shared provisioner settings, the dependency step off
 .github/                          CI, releases and the sections of their notes (release.yml), the labels
                                   pull requests get from their titles, the docs site, the composite setup

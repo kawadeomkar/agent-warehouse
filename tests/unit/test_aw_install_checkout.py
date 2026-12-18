@@ -261,10 +261,10 @@ def test_install_runs_the_launcher_s_step_once_as_a_job_that_succeeds(home, tmp_
     [ran] = _uv_runs(tmp_path)
     [made] = _jobs(home)
     if kind == "your virtualenv":
-        assert ran[:5] == ["sync", "--locked", "--inexact", "--python", sys.executable]
+        assert ran[:7] == ["sync", "--locked", "--inexact", "--python", sys.executable, "--group", "control"]
         given = [f"UV_PROJECT_ENVIRONMENT={sys.prefix}", "UV_PYTHON_DOWNLOADS=never"]
     else:
-        assert ran == ["sync", "--locked", "--managed-python", "--python", MANAGED]
+        assert ran == ["sync", "--locked", "--managed-python", "--python", MANAGED, "--group", "control"]
         given = [f"UV_PROJECT_ENVIRONMENT={venv}", "UV_PYTHON_DOWNLOADS=automatic"]
     # The child carries the job's marker (runs/children.py), as the launcher's --install-env asks; uv writes the
     # environment's bytecode, and the checkout's own code is compiled by the environment's Python.
@@ -969,6 +969,58 @@ def test_stale_scripts_looks_at_what_uv_lock_pins_by_uv_s_spelling() -> None:
     ]
 
 
+LOCK_GROUPS = """
+[[package]]
+name = "project"
+version = "0"
+source = {{ virtual = "." }}
+{default}
+dependencies = [{{ name = "a" }}]
+
+[package.dev-dependencies]
+dev = [{{ name = "b", extra = ["x"] }}]
+other = [{{ name = "c" }}]
+
+[[package]]
+name = "a"
+dependencies = [{{ name = "d" }}]
+
+[[package]]
+name = "b"
+
+[package.optional-dependencies]
+x = [{{ name = "e" }}]
+
+[[package]]
+name = "c"
+
+[[package]]
+name = "d"
+
+[[package]]
+name = "e"
+"""
+
+
+def test_stale_scripts_looks_only_at_the_default_groups(tmp_path: Path) -> None:
+    # A package only the add-on's group control brings (segno, with a command), which just install names apart from
+    # the default groups, is not read: a stale command of it in a virtualenv of yours stays, and nothing runs it.
+    module = _stale_scripts()
+    names = module.locked(REPO / "uv.lock")
+    assert {"fido2", "segno"}.isdisjoint(names)
+    assert {"ansible-core", "pytest", "zensical", "mcp", "starlette", "uvicorn", "cryptography"} <= names
+    lock = tmp_path / "uv.lock"
+    expected = {
+        'default-groups = ["dev"]': {"a", "b", "d", "e"},
+        "": {"a", "b", "d", "e"},
+        'default-groups = ["other"]': {"a", "c", "d"},
+        'default-groups = "all"': {"a", "b", "c", "d", "e"},
+    }
+    for default, reached in expected.items():
+        lock.write_text(LOCK_GROUPS.format(default=default))
+        assert module.locked(lock) == reached, default
+
+
 def _environment_naming_its_link(tmp_path: Path) -> tuple[Path, Path, Path]:
     """A real virtualenv whose pytest - a package uv.lock pins - starts its Python by a link to the environment, as
     make venv left them; returns its python, that command, and the link."""
@@ -1018,7 +1070,7 @@ def test_install_reinstalls_a_package_whose_commands_start_another_python(home, 
     assert f"  {link}/bin/python: pytest" in result.stderr
     first_run = record.read_text().splitlines()
     assert len(first_run) == 1, first_run
-    assert first_run[0].endswith(f"--python {python} --reinstall-package pytest"), first_run
+    assert first_run[0].endswith(f"--python {python} --group control --reinstall-package pytest"), first_run
     assert command.read_text().startswith(f"#!{python.parent}/python\n")
     # Fixed, so the next install reinstalls nothing.
     again = _install_env(home, checkout, python, uv)

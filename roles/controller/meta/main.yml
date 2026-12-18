@@ -1,0 +1,14 @@
+---
+galaxy_info:
+  author: agent-warehouse contributors
+  namespace: warehouse
+  role_name: controller
+  description: Install the add-on's control VM - its accounts, units, sshd's drop-in, firewall and upkeep - from a release
+  license: MIT
+  min_ansible_version: "2.19"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - noble
+  galaxy_tags: [systemd, sshd, controller]
+dependencies: []

@@ -1,0 +1,1071 @@
+"""The controller scenario's driver: the controller's role on a container that boots systemd, through `docker exec`
+(docs/architecture/testing.md §11.3, docs/architecture/engine/11-control.md §16.11).
+
+prepare.yml runs `driver.py release <container>`: a release of this checkout among the control VM's releases, root's
+alone (its lib/, its signers file, and an environment of this checkout's interpreter with the packages the add-on's
+programs import), and the agents' bridge. side_effect.yml runs `driver.py stop` and `driver.py resume` around a run
+that stops. verify.yml runs `driver.py verify <container>`: one line of JSON, the cases that failed among it, and exit 0
+only where none did. Its job case asks the service for a deploy through the bridge under its unit as installed. Its
+last case updates twice, each time to a release it signs in a repository there, which the
+updater fetches and builds itself (uv's own from PyPI, the interpreter this checkout's), a job started at the first
+switch refused as a busy controller, then once to one whose install adds a file, which the updater refuses; that
+release is then installed as control's step 4 installs one, over the bootstrap account's SSH, and its install's file
+written, which this checkout's install does not write, and run again it changes nothing.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import platform
+import shlex
+import subprocess
+import sys
+import sysconfig
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(REPO / "lib"))
+
+from claude_vm.control import bootstrap, install, names
+from claude_vm.control.client import jump as client_jump
+from claude_vm.control.client import state as client_state
+from claude_vm.control.job import units as job_units
+from claude_vm.control.keys.service import STATUS
+from claude_vm.control.service import api, jobs, keyfiles
+from claude_vm.control.service import store as service_store
+from claude_vm.control.updater import updater
+from claude_vm.runs import job as runs
+
+RELEASE = "0.0.0-scenario"
+NAME = "control.scenario.invalid"
+BRIDGE = "agents0"
+# the owner's interface side_effect.yml's runs name, which the loaded table must then hold
+OWNER = "owner0"
+# a drop-in sorting before the role's that sets a look-up program, which stops the role at its sshd assert
+LOOK_UP = "/etc/ssh/sshd_config.d/00-scenario-look-up.conf"
+# X10's F lists: what sshd -T -C says it applies to each account's connection, the drop-in's head to both
+HEAD = (
+    "passwordauthentication no",
+    "kbdinteractiveauthentication no",
+    f"clientaliveinterval {install.ALIVE[0]}",
+    f"clientalivecountmax {install.ALIVE[1]}",
+    "strictmodes yes",
+)
+APPLIED = {
+    names.BRIDGE: (
+        *HEAD,
+        "authenticationmethods publickey",
+        "disableforwarding yes",
+        "permittty no",
+        "permituserrc no",
+        "exposeauthinfo yes",
+        f"maxsessions {install.MAX_SESSIONS}",
+    ),
+    names.JUMP: (
+        *HEAD,
+        "authenticationmethods publickey",
+        "allowtcpforwarding local",
+        "allowstreamlocalforwarding no",
+        "allowagentforwarding no",
+        "x11forwarding no",
+        "permittty no",
+        "permituserrc no",
+        "maxsessions 0",
+    ),
+}
+# review 470's M4 and 517's M2: the one stop the polkit rule allows, and four it refuses
+PROBE = names.JOB_UNIT.replace("@", "@scenarioprobe")
+STOPS = (
+    (names.SERVICE, "stop", PROBE, "allowed"),
+    (names.SERVICE, "restart", PROBE, "refused"),
+    (names.SERVICE, "stop", names.KEYS_UNIT, "refused"),
+    (names.SERVICE, "stop", names.JOB_UNIT.replace("@", "@a.b"), "refused"),
+    (names.JOB, "stop", PROBE, "refused"),
+)
+DEVICE = "scenario_phone"
+KEY = "/root/scenario-key"
+IMPORTED = (
+    "claude_vm.cli.status_given",
+    "claude_vm.control.handover",
+    "claude_vm.control.install",
+    "claude_vm.control.service.main",
+    "claude_vm.control.service.page.app",
+    "claude_vm.control.service.page.guard",
+    "claude_vm.control.service.admission",
+    "claude_vm.control.service.audit",
+    "claude_vm.control.service.health",
+    "claude_vm.control.service.holder",
+    "claude_vm.control.service.jobs",
+    "claude_vm.control.service.schedule",
+    "claude_vm.control.service.starter",
+    "claude_vm.control.service.store",
+    "claude_vm.control.service.kick",
+    "claude_vm.control.keys.main",
+    "claude_vm.control.keys.service",
+    "claude_vm.control.keys.relay",
+    "claude_vm.control.job.main",
+    "claude_vm.control.job.exit",
+    "jinja2",
+    "starlette.applications",
+    "starlette.responses",
+    "starlette.routing",
+    "starlette.templating",
+    "uvicorn.lifespan.on",
+    "uvicorn.loops.asyncio",
+    "uvicorn",
+    "uvicorn.protocols.http.h11_impl",
+    "uvicorn.lifespan.off",
+    "certifi",
+    "fido2.server",
+    "fido2.webauthn",
+    "pycdlib",
+    "pyrage",
+    "segno",
+    "yaml",
+)
+# the same files tar the same bytes, so that a second run sees no change
+SAME = ("--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner")
+LEFT_OUT = ("--exclude=__pycache__", "--exclude=test", "--exclude=idle_test", "--exclude=tkinter")
+SOCKETS = {
+    names.API_SOCKET: f"{names.ROOT} {names.API_CLIENTS} 660",
+    names.PAGE_SOCKET: f"{names.ROOT} {names.ROOT} 600",
+    names.JOB_SOCKET: f"{names.SERVICE} {names.SERVICE} 600",
+    names.KEYS_SOCKET: f"{names.ROOT} {names.KEY_CLIENTS} 660",
+    names.AGENT_SOCKET: f"{names.ROOT} {names.JOB} 660",
+    names.UPDATER_SOCKET: f"{names.ROOT} {names.SERVICE} 660",
+}
+ASK = (
+    "import json, socket, sys\n"
+    "path, line = sys.argv[1], sys.argv[2]\n"
+    "s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
+    "s.settimeout(1200)\n"
+    "s.connect(path)\n"
+    "s.sendall(line.encode() + b'\\n')\n"
+    "print(s.makefile('rb').readline(1 << 20).decode().strip())\n"
+)
+# L17a, L15a: two releases after the first, signed here by SIGNING under PRINCIPAL in ORIGIN, for the updater to fetch
+LATER = ("0.0.1-scenario", "0.0.2-scenario")
+REFUSED = "0.0.3-scenario"
+ADDING = "/root/scenario-install-added.py"
+ADDED_FILE = "/etc/agent-warehouse-scenario-added"
+ADDED = (
+    "\n\n_files = files\n\n\n"
+    "def files(*given, **named):\n"
+    f"    return (*_files(*given, **named), _file({ADDED_FILE!r}, 'added\\n'))\n"
+)
+# the computer's state folder step 4's ssh reads, standing on the container for the control VM's own
+BOOTSTRAP = "/root/scenario-bootstrap"
+SUDOERS = f"/etc/sudoers.d/90-{names.BOOTSTRAP}"
+SIGNING = "/root/scenario-release"
+ORIGIN = "/root/scenario-origin.git"
+WORK = "/root/scenario-work"
+WATCH = (
+    "import asyncio, json, os, sys, time\n"
+    "from pathlib import Path\n"
+    "from claude_vm.control import names\n"
+    "from claude_vm.control.service import api, jobs, starter\n"
+    "job, stop = sys.argv[1], sys.argv[2]\n"
+    "folder = Path(names.JOBS_STATE) / job\n"
+    "jobs._made(folder, json.dumps({'method': 'scenario.switch', 'arguments': {}}).encode())\n"
+    "before = os.readlink(names.CURRENT)\n"
+    "while os.readlink(names.CURRENT) == before:\n"
+    "    if os.path.exists(stop):\n"
+    "        sys.exit(print('never switched'))\n"
+    "    time.sleep(0.002)\n"
+    "try:\n"
+    "    asyncio.run(starter.Units().start(job, folder, 'scenario.switch', {}))\n"
+    "    print('started')\n"
+    "except (api.Refused, starter.NotStarted) as refused:\n"
+    "    print(refused)\n"
+)
+SWITCH_JOB = "5c3a7e00d1f00d5c3a7e00d1f00d5c3a"
+WATCHED = "/run/scenario-watched"
+PRINCIPAL = "releases@scenario.invalid"
+IDENTITY = "-c user.name=scenario -c user.email=scenario@scenario.invalid"
+SSH = (
+    "timeout 60 ssh -i {key} -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=no "
+    '-o UserKnownHostsFile=/dev/null -o LogLevel=ERROR {account}@127.0.0.1 api </dev/null; echo "exit=$?"'
+)
+
+
+def docker(
+    container: str, *argv: str, user: str = "root", given: bytes | None = None, check: bool = True, seconds: int = 600
+) -> str:
+    """argv run on container as user, given on its standard input: what it printed, stripped."""
+    asked = ["docker", "exec", *(["-i"] if given is not None else []), "-u", user, container, *argv]
+    done = subprocess.run(asked, input=given, capture_output=True, timeout=seconds, check=False)
+    if check and done.returncode != 0:
+        raise SystemExit(f"{' '.join(argv)} ended with {done.returncode}: {done.stderr.decode(errors='replace')}")
+    return done.stdout.decode(errors="replace").strip()
+
+
+def sh(container: str, line: str, user: str = "root") -> str:
+    return docker(container, "sh", "-c", line, user=user, check=False)
+
+
+def copied(container: str, source: Path, target: str, entries: list[str]) -> bool:
+    """entries of source copied into target on container, root's, where the copy there is not of the same bytes."""
+    packed = subprocess.run(["tar", "-C", str(source), *LEFT_OUT, *SAME, "-cf", "-", *entries], capture_output=True)
+    if packed.returncode != 0:
+        raise SystemExit(f"tar of {source} ended with {packed.returncode}: {packed.stderr.decode(errors='replace')}")
+    digest = hashlib.sha256(packed.stdout).hexdigest()
+    mark = f"{target}/.scenario-{hashlib.sha256(' '.join(entries).encode()).hexdigest()[:16]}"
+    if docker(container, "cat", mark, check=False) == digest:
+        return False
+    docker(container, "mkdir", "-p", target)
+    docker(container, "tar", "-C", target, "--no-same-owner", "-xf", "-", given=packed.stdout)
+    docker(container, "sh", "-c", f"cat > {mark}", given=digest.encode())
+    return True
+
+
+def _site_entries() -> list[str]:
+    """The entries of this environment's site-packages that the add-on's programs load, at their start or where a
+    function imports one (tests/unit/test_control_updater.py's guard)."""
+    site = Path(sysconfig.get_path("purelib"))
+    script = (
+        "import importlib, json, sys\n"
+        f"sys.path.insert(0, {str(REPO / 'lib')!r})\n"
+        f"for name in {list(IMPORTED)!r}: importlib.import_module(name)\n"
+        "print(json.dumps(sorted({getattr(m, '__file__', None) or '' for m in list(sys.modules.values())})))\n"
+    )
+    done = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=120)
+    if done.returncode != 0:
+        raise SystemExit(f"the add-on's modules did not import here: {done.stderr}")
+    found = set()
+    for file in json.loads(done.stdout):
+        path = Path(file)
+        if file and site in path.parents:
+            found.add(path.relative_to(site).parts[0])
+    return sorted(found)
+
+
+def release(container: str) -> dict[str, object]:
+    folder = install.release_folder(RELEASE)
+    environment = f"{folder}/{updater.ENVIRONMENT}"
+    changed = [copied(container, Path(sys.base_prefix), environment, ["."])]
+    python = install.python(RELEASE)
+    docker(container, "sh", "-c", f"[ -e {python} ] || ln -s python3 {python}")
+    there = docker(container, python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")
+    site = Path(sysconfig.get_path("purelib"))
+    changed.append(copied(container, site, there, _site_entries()))
+    changed.append(copied(container, REPO / "lib", f"{folder}/lib", ["claude_vm"]))
+    changed.append(copied(container, REPO, folder, [names.SIGNERS_NAME]))
+    docker(container, "chmod", "-R", "go-w", folder)
+    if sh(container, f"ip link show {BRIDGE} >/dev/null 2>&1 && echo there") != "there":
+        docker(container, "ip", "link", "add", BRIDGE, "type", "bridge")
+        changed.append(True)
+    return {"changed": any(changed)}
+
+
+def _stat(container: str, path: str) -> str:
+    return sh(container, f"stat -c '%U %G %a' {shlex.quote(path)} 2>&1")
+
+
+def _ask(container: str, path: str, request: dict[str, object], user: str) -> dict[str, object]:
+    asked = ("python3", "-I", "-c", ASK, path, json.dumps(request))
+    said = docker(container, *asked, user=user, check=False, seconds=1300)
+    try:
+        answer = json.loads(said.splitlines()[-1]) if said else {}
+    except ValueError:
+        return {"unread": said}
+    return answer if isinstance(answer, dict) else {"unread": said}
+
+
+def _wait(container: str, line: str, wanted: str, tries: int = 60) -> str:
+    said = ""
+    for _ in range(tries):
+        said = sh(container, line)
+        if said == wanted:
+            break
+        time.sleep(0.5)
+    return said
+
+
+def accounts(container: str, failed: list[str]) -> None:
+    for account in install.accounts():
+        entry = sh(container, f"getent passwd {account['name']}").split(":")
+        if len(entry) != 7 or entry[5] != account["home"] or entry[6] != account["shell"]:
+            failed.append(f"the account {account['name']}: {entry}")
+        member = set(sh(container, f"id -nG {account['name']}").split())
+        if member != {account["group"], *account["groups"]}:
+            failed.append(f"{account['name']}'s groups: {sorted(member)}")
+
+
+def _given(container: str) -> dict[str, object]:
+    """The inputs of install.plan the last run of the role gave, as names.INPUTS keeps them for the updater (L17b)."""
+    codename = sh(container, ". /etc/os-release && echo $VERSION_CODENAME")
+    given = {"name": NAME, "agents": BRIDGE, "owner": OWNER, "listen": []}
+    return {**given, "distribution": "Ubuntu", "codename": codename, "machine": sh(container, "uname -m")}
+
+
+def owned(container: str, failed: list[str]) -> None:
+    for folder in install.folders():
+        found = _stat(container, folder["path"])
+        if found != f"{folder['owner']} {folder['group']} {int(folder['mode'], 8):o}":
+            failed.append(f"the folder {folder['path']}: {found}")
+    for each in (*install.tree(RELEASE), *install.files(BRIDGE, OWNER), install.inputs(**_given(container))):
+        found = _stat(container, each["path"])
+        if found != f"{names.ROOT} {names.ROOT} {int(each['mode'], 8):o}":
+            failed.append(f"the file {each['path']}: {found}")
+    if (kept := json.loads(docker(container, "cat", names.INPUTS))) != _given(container):
+        failed.append(f"{names.INPUTS} holds {kept}, not the inputs the role was given")
+    writable = sh(container, f"find {names.TREE} -perm /022 -o ! -user {names.ROOT}")
+    if writable:
+        failed.append(f"the tree's entries another account could write: {writable}")
+    for unit, text in install.units(RELEASE, NAME, int(sh(container, "systemctl --version").split()[1])).items():
+        if docker(container, "cat", f"{install.SYSTEM_UNITS}/{unit}", check=False) != text.strip():
+            failed.append(f"the unit {unit} is not install.py's")
+    if sh(container, f"sysctl -n net.ipv4.conf.{BRIDGE}.arp_ignore") != "1":
+        failed.append("the agents' bridge answers ARP for another interface's address")
+
+
+def running(container: str, failed: list[str]) -> None:
+    for unit in (*install.STARTED, names.SSH_AGENT_UNIT):
+        if (state := sh(container, f"systemctl is-active {unit}")) != "active":
+            failed.append(f"{unit} is {state}")
+    for path, wanted in SOCKETS.items():
+        if (found := _stat(container, path)) != wanted:
+            failed.append(f"the socket {path}: {found}")
+    loaded = docker(container, "nft", "list", "table", "inet", names.TABLE, check=False)
+    if loaded == "":
+        failed.append("the firewall's table is not loaded")
+    elif f'"{OWNER}"' not in loaded:
+        failed.append(f"the loaded table is the converge's: {OWNER}, named by the side effect's runs, is not in it")
+    if sh(container, "systemctl is-enabled nftables.service") == "enabled":
+        failed.append("nftables.service is enabled")
+    bound = sh(container, f"systemctl show {names.JOBS_SLICE} -p MemoryMax --value")
+    if bound != str(job_units.SLICE_MEMORY_MIB << 20):
+        failed.append(f"{names.JOBS_SLICE} is bounded at {bound!r}, not {job_units.SLICE_MEMORY_MIB} MiB")
+    if (policy := sh(container, f"systemctl show {PROBE} -p OOMPolicy --value")) != "kill":
+        failed.append(f"a job's unit takes OOMPolicy={policy}, not kill")
+
+
+def current(container: str, failed: list[str]) -> None:
+    """Review 523's M1: systemd holding each unit's text as written, each release service started after its unit's
+    write, though the side effect's last run wrote none of them."""
+    loaded = [unit for unit in names.UNITS if "@." not in unit]
+    said = sh(container, f"systemctl show --property=NeedDaemonReload --value {' '.join(loaded)}")
+    held = [line for line in said.splitlines() if line]
+    if (older := [unit for unit, said in zip(loaded, held, strict=False) if said != "no"]) or len(held) != len(loaded):
+        failed.append(f"systemd holds an older text of {older or held}")
+    for unit in install.RESTARTED:
+        read = f"systemctl show {unit} --timestamp=unix --property=ExecMainStartTimestamp --value"
+        started = sh(container, read).removeprefix("@")
+        written = sh(container, f"stat -c %Y {install.SYSTEM_UNITS}/{unit}")
+        if not (started.isdigit() and written.isdigit() and int(started) >= int(written)):
+            failed.append(f"{unit} runs a process started at {started!r}, before its unit's write at {written}")
+
+
+def stop(container: str) -> dict[str, object]:
+    """Review 523's M1, before the run that stops: the release services each running; sshd holding a drop-in of the
+    release before, without the bridge's block; a drop-in sorting first that sets a look-up program, so that the role's
+    run naming the owner's interface stops at its sshd assert after writing its files."""
+    sh(container, f"systemctl start {' '.join(install.RESTARTED)}")
+    text = install.drop_in()
+    before = text[: text.index(f"Match User {names.BRIDGE}\n")] + text[text.index(f"Match User {names.JUMP}\n") :]
+    docker(container, "sh", "-c", f"cat > {names.SSHD_DROP_IN}", given=before.encode())
+    docker(container, "systemctl", "restart", "ssh.service")
+    look_up = b"AuthorizedKeysCommand /bin/true\nAuthorizedKeysCommandUser nobody\n"
+    docker(container, "sh", "-c", f"cat > {LOOK_UP}", given=look_up)
+    return {"changed": True}
+
+
+def resume(container: str) -> dict[str, object]:
+    """Review 523's M1, after the stop: the look-up program's drop-in removed, as the assert's message says; each unit
+    file and the ARP setting as a stop after their writes leaves them, the files newer than what systemd and the
+    services hold, the bridge's setting not applied. The stop must have left the table it wrote unloaded."""
+    loaded = docker(container, "nft", "list", "table", "inet", names.TABLE, check=False)
+    if f'"{OWNER}"' in loaded or f'"{OWNER}"' not in docker(container, "cat", names.FIREWALL):
+        raise SystemExit(f"the stopped run did not leave {OWNER}'s table written and unloaded")
+    docker(container, "rm", LOOK_UP)
+    docker(container, "touch", *(f"{install.SYSTEM_UNITS}/{unit}" for unit in names.UNITS))
+    docker(container, "sysctl", "-q", "-w", f"net.ipv4.conf.{BRIDGE}.arp_ignore=0")
+    return {"changed": True}
+
+
+def bridge(container: str, failed: list[str]) -> dict[str, object]:
+    """The service's key-files request answered from the tree, sshd admitting the key from the file written, and
+    refusing it once the file is rewritten without it."""
+    sh(container, f"[ -e {KEY} ] || ssh-keygen -q -t ed25519 -N '' -f {KEY}")
+    public = " ".join(docker(container, "cat", f"{KEY}.pub").split()[:2])
+    lines = {names.JUMP_AUTHORIZED_KEYS: [], names.AUTHORIZED_KEYS: [keyfiles.bridge_line(DEVICE, public)]}
+    written = _ask(container, names.UPDATER_SOCKET, {"request": updater.KEYS, "files": lines}, names.SERVICE)
+    if written.get("ok") is not True:
+        failed.append(f"the updater's key-files answer: {written}")
+    for path, account in updater.KEY_FILES.items():
+        if (found := _stat(container, path)) != f"{names.ROOT} {account} 640":
+            failed.append(f"the key file {path}: {found}")
+    admitted = sh(container, SSH.format(key=KEY, account=names.BRIDGE) + " 2>&1")
+    if "exit=0" not in admitted.splitlines() or not any(_rpc(line) for line in admitted.splitlines()):
+        failed.append(f"the bridge's forced program did not answer the service's JSON-RPC line: {admitted}")
+    refused = _ask(
+        container,
+        names.UPDATER_SOCKET,
+        {"request": updater.KEYS, "files": {**lines, **{names.AUTHORIZED_KEYS: []}}},
+        names.ROOT,
+    )
+    if refused.get("ok") is not False:
+        failed.append(f"the updater answered root, which is not the service's account: {refused}")
+    emptied = {path: [] for path in lines}
+    revoked = _ask(container, names.UPDATER_SOCKET, {"request": updater.KEYS, "files": emptied}, names.SERVICE)
+    after = sh(container, SSH.format(key=KEY, account=names.BRIDGE) + " 2>&1")
+    if revoked.get("ok") is not True or "exit=255" not in after:
+        failed.append(f"sshd still admitted a revoked key: {revoked} {after}")
+    return {"admitted": admitted, "revoked": after}
+
+
+# L31: a machine in a network namespace of its own behind a veth, reached through the jump by the editors' own ssh
+CONTROLLER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+MACHINE_IDENTITY = "agent-warehouse-4f1c0000-0000-4000-8000-0000000000aa"
+MACHINE = client_jump.Machine("scenario-vm", "192.0.2.20", "scenario", MACHINE_IDENTITY, "")
+HOP = f"{client_jump.PREFIX}{CONTROLLER}"
+NAMESPACE = "scenario-machine"
+CLIENT = "scenario-client"
+CLIENT_HOME = f"/home/{CLIENT}"
+# L35b: a second address of the machine's, so that an editor's line can lose one and keep the other
+SECOND = "192.0.2.21"
+MACHINE_SSHD = (
+    f"ListenAddress {MACHINE.address}:22\nListenAddress {SECOND}:22\nHostKey /etc/ssh/scenario-machine-host\n"
+    "PidFile /run/scenario-machine.pid\n"
+    "AuthorizedKeysFile /etc/ssh/scenario-machine-keys\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+)
+# the client's own connections to the machine refused, so only the jump's sshd, as aw-jump, reaches it
+UNDIALLED = (
+    "table inet scenario_machine {\n  chain output {\n    type filter hook output priority filter; policy accept;\n"
+    f'    meta skuid "{CLIENT}" ip daddr {MACHINE.address} tcp dport 22 reject with tcp reset\n  }}\n}}\n'
+)
+CLIENT_STATE = f"{CLIENT_HOME}/state"
+WRITE = """
+import asyncio, json, sys
+from pathlib import Path
+from claude_vm.control.client import jump, state
+from claude_vm.engine import aliases
+from claude_vm.runs import job as jobs
+from claude_vm.runs import rundir
+
+given = json.loads(sys.argv[1])
+home, folder = Path(given["home"]), Path(given["state"])
+held = state.Controller(*given["controller"], folder / state.FOLDER)
+files = aliases.Files.of({"HOME": str(home)}, folder)
+(folder / "jobs").mkdir(mode=0o700, exist_ok=True)
+made = jobs.create(folder / "jobs", "deploy", "deploy", "scenario", [], {"kind": "terminal"}, True)
+rundir.make(made)
+try:
+    rules = aliases.Rules(origin="scenario", environ={"HOME": str(home), "PATH": "/usr/bin:/bin"})
+    done = asyncio.run(jump.write(made, files, held, [jump.Machine(*given["machine"])], rules))
+finally:
+    rundir.remove(made)
+    jobs.drop(made)
+read = {"config": files.config, "user": files.user, "known_hosts": files.known_hosts}
+print(json.dumps({"written": done.written, "include": done.include, **{k: v.read_text() for k, v in read.items()}}))
+"""
+REACHED = "echo reached $(id -un) $SSH_CONNECTION"
+SOCKET = "/tmp/scenario-zed-socket"
+EDITORS = {
+    "vscode": f"printf '%s\\n' '{REACHED}' | timeout 60 ssh -T -D 41001 {MACHINE.name} bash",
+    "vscode-local-server": (
+        f"printf '%s\\n' '{REACHED}' | timeout 60 ssh -v -T -D 41002 -o ConnectTimeout=15 {MACHINE.name}"
+    ),
+    "zed": (
+        f"timeout 30 ssh -G {MACHINE.name} >/dev/null && {{ timeout 60 ssh -N -o ControlPersist=no -o ControlMaster=yes"
+        f" -o ControlPath={SOCKET} -o ConnectTimeout=10 {MACHINE.name} & master=$!;"
+        f" for i in $(seq 100); do [ -S {SOCKET} ] && break; sleep 0.2; done;"
+        f" timeout 60 ssh -o ControlMaster=no -o ControlPath={SOCKET} -T -o LogLevel=ERROR {MACHINE.name} '{REACHED}';"
+        f" timeout 30 ssh -o ControlPath={SOCKET} -O check {MACHINE.name} 2>&1; kill $master; }}"
+    ),
+}
+
+
+def _machine(container: str, public: str) -> None:
+    """The machine: its own network namespace behind a veth, its sshd at MACHINE's address taking the editor's key for
+    its account, the client's account beside it."""
+    for account in (MACHINE.user, CLIENT):
+        sh(container, f"id {account} >/dev/null 2>&1 || useradd -m -p '*' -s /bin/bash {account}")
+    if sh(container, f"ip netns list | grep -qw {NAMESPACE} && echo there") != "there":
+        for line in (
+            f"ip netns add {NAMESPACE}",
+            f"ip link add mach0 type veth peer name mach1 && ip link set mach1 netns {NAMESPACE}",
+            "ip addr add 192.0.2.1/24 dev mach0 && ip link set mach0 up",
+            f"ip netns exec {NAMESPACE} sh -c 'ip addr add {MACHINE.address}/24 dev mach1 && ip link set mach1 up'",
+        ):
+            docker(container, "sh", "-c", line)
+    docker(container, "ip", "netns", "exec", NAMESPACE, "ip", "addr", "replace", f"{SECOND}/24", "dev", "mach1")
+    docker(container, "nft", "-f", "-", given=UNDIALLED.encode())
+    docker(container, "sh", "-c", "cat > /etc/ssh/scenario-machine.conf", given=MACHINE_SSHD.encode())
+    docker(container, "sh", "-c", "cat > /etc/ssh/scenario-machine-keys", given=f"{public}\n".encode())
+    host = "/etc/ssh/scenario-machine-host"
+    sh(container, f"[ -e {host} ] || ssh-keygen -q -t ed25519 -N '' -f {host}")
+    sh(container, "mkdir -p /run/sshd; [ -e /run/scenario-machine.pid ] && kill $(cat /run/scenario-machine.pid)")
+    docker(container, "ip", "netns", "exec", NAMESPACE, "/usr/sbin/sshd", "-f", "/etc/ssh/scenario-machine.conf")
+
+
+def _client(container: str, key: str) -> dict[str, object]:
+    """The client's state folder, then jump.write run in it as the client by the release's own python, with the machine
+    as the controller tells of it: what it wrote."""
+    held = client_state.Controller(CONTROLLER, "127.0.0.1", "scenario_laptop", Path(CLIENT_STATE) / client_state.FOLDER)
+    controller_key = " ".join(docker(container, "cat", "/etc/ssh/ssh_host_ed25519_key.pub").split()[:2])
+    machine_key = " ".join(docker(container, "cat", "/etc/ssh/scenario-machine-host.pub").split()[:2])
+    sh(container, f"rm -rf {CLIENT_HOME}/.ssh {CLIENT_STATE}", CLIENT)
+    for path, body in ((held.editor_key, docker(container, "cat", key) + "\n"),
+                       (held.known_hosts, f"{CONTROLLER} {controller_key}\n")):  # fmt: skip
+        sh(container, f"mkdir -p -m 700 {path.parent}", CLIENT)
+        docker(container, "sh", "-c", f"cat > {path} && chmod 600 {path}", given=body.encode(), user=CLIENT)
+    given = {
+        "home": CLIENT_HOME,
+        "state": CLIENT_STATE,
+        "controller": [held.controller, held.address, held.device],
+        "machine": list(MACHINE._replace(host_key=machine_key)),
+    }
+    said = docker(container, install.python(RELEASE), "-I", "-c", WRITE, json.dumps(given), user=CLIENT)
+    return {**json.loads(said), "machine_key": machine_key}
+
+
+def jump(container: str, failed: list[str]) -> dict[str, object]:
+    """L31: the jump's key line written by the updater; VS Code's and Zed's own ssh reaching the machine through the
+    alias the client writes; the jump refusing a session and every other destination."""
+    key = "/root/scenario-editor"
+    sh(container, f"[ -e {key} ] || ssh-keygen -q -t ed25519 -N '' -f {key}")
+    public = " ".join(docker(container, "cat", f"{key}.pub").split()[:2])
+    _machine(container, public)
+    wrote = _client(container, key)
+    filed = f"{MACHINE.identity} {wrote['machine_key']}\n"
+    if wrote["written"] != [MACHINE.name] or wrote["include"] != "added" or wrote["known_hosts"] != filed:
+        failed.append(f"jump.write at the client: {wrote}")
+    lines = {names.JUMP_AUTHORIZED_KEYS: [keyfiles.jump_line(public, [MACHINE.address])], names.AUTHORIZED_KEYS: []}
+    written = _ask(container, names.UPDATER_SOCKET, {"request": updater.KEYS, "files": lines}, names.SERVICE)
+    if written.get("ok") is not True:
+        failed.append(f"the updater's key-files answer for the jump: {written}")
+    said: dict[str, object] = {"config": str(wrote["config"]).splitlines(), "user": wrote["user"]}
+    home = f"export HOME={CLIENT_HOME}; cd; "
+    for editor, line in EDITORS.items():
+        found = sh(container, f"{home}{line} 2>/tmp/scenario-{editor}.err; echo exit=$?", CLIENT)
+        said[editor] = found.splitlines()
+        reached = f"reached {MACHINE.user} 192.0.2.1 " in found and f" {MACHINE.address} 22" in found
+        if not reached or (editor == "zed" and "Master running" not in found):
+            failed.append(f"{editor}'s own ssh did not reach the machine through the jump: {found}")
+    refused = {
+        "the machine dialled": f"timeout 30 ssh -o ProxyJump=none {MACHINE.name} 'echo session' </dev/null",
+        "a session": f"timeout 30 ssh {HOP} 'echo session' </dev/null",
+        "another port": f"timeout 30 ssh -W {MACHINE.address}:80 {HOP} </dev/null",
+        "another host": f"timeout 30 ssh -W 127.0.0.1:22 {HOP} </dev/null",
+    }
+    for what, line in refused.items():
+        found = sh(container, f"{home}{line} 2>&1; echo exit=$?", CLIENT)
+        said[what] = found.splitlines()
+        if "exit=0" in found.splitlines() or "session" in found.splitlines() or "SSH-2.0" in found:
+            failed.append(f"the jump let {what} through: {found}")
+        elif what == "the machine dialled" and "Connection refused" not in found:
+            failed.append(f"the client's own connection to the machine was not refused by its rule: {found}")
+        elif what != "the machine dialled" and "open failed" not in found and "prohibited" not in found:
+            failed.append(f"the jump's refusal of {what} was not the server's: {found}")
+    forward = f"timeout 30 ssh -W {MACHINE.address}:22 {HOP} </dev/null 2>/dev/null | head -c 8"
+    opened = sh(container, f"{home}{forward}", CLIENT)
+    if opened != "SSH-2.0-":
+        failed.append(f"the jump did not forward to the machine's port 22: {opened}")
+    emptied = {path: [] for path in lines}
+    _ask(container, names.UPDATER_SOCKET, {"request": updater.KEYS, "files": emptied}, names.SERVICE)
+    return said
+
+
+# L35b: one forward through the jump held open, the ssh's own pid and its session's group each in a file, its output
+# the machine's banner once the forward is open
+HELD = "/run/scenario-forward-{name}"
+FORWARD = (
+    "echo $$ >{held}.group; sleep 300 | sh -c 'echo $$ >{held}.pid; exec ssh -i {key} -o BatchMode=yes "
+    "-o IdentitiesOnly=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "
+    f"-W {{address}}:22 {names.JUMP}@127.0.0.1' >{{held}}.out 2>&1"
+)
+EDITOR_ONE, EDITOR_TWO = "/root/scenario-editor", "/root/scenario-editor-two"
+# what ssh -W says where the jump's sshd refuses the forward's channel
+SERVER_REFUSALS = ("open failed", "prohibited", "stdio forwarding failed")
+
+
+def _forward(container: str, name: str, key: str, address: str) -> str:
+    """A forward through the jump to address's port 22, logged in with key and held open: the machine's banner once
+    it is in its output, "ended" once its ssh has ended, or its output after 30 s."""
+    held = HELD.format(name=name)
+    sh(container, f"rm -f {held}.out {held}.pid {held}.group")
+    line = FORWARD.format(held=held, key=key, address=address)
+    subprocess.run(["docker", "exec", "-d", container, "setsid", "sh", "-c", line], check=True, timeout=60)
+    ended = f"[ -s {held}.pid ] && ! kill -0 $(cat {held}.pid) 2>/dev/null && echo ended"
+    found = ""
+    for _ in range(60):
+        found = sh(container, f"head -c 8 {held}.out 2>/dev/null; {ended}")
+        if found.startswith("SSH-2.0-") or found.endswith("ended"):
+            break
+        time.sleep(0.5)
+    return found[:8] if found.startswith("SSH-2.0-") else "ended" if found.endswith("ended") else found
+
+
+def _open(container: str, name: str, tries: int = 60) -> str:
+    """Whether a held forward's ssh still runs: open or gone, looked at until gone, tries times at most."""
+    held = HELD.format(name=name)
+    return _wait(container, f"kill -0 $(cat {held}.pid) 2>/dev/null && echo open || echo gone", "gone", tries)
+
+
+def _keyed(container: str, lines: list[str]) -> dict[str, object]:
+    files = {names.JUMP_AUTHORIZED_KEYS: lines, names.AUTHORIZED_KEYS: []}
+    return _ask(container, names.UPDATER_SOCKET, {"request": updater.KEYS, "files": files}, names.SERVICE)
+
+
+def ends(container: str, failed: list[str]) -> dict[str, object]:
+    """L35b: a rewrite that takes a machine from an editor's line ends each of its forwards through the jump, by their
+    own pids, and its forward to the machine it keeps opens again while the one dropped is refused; a revoke ends the
+    one left, and its next login fails; another editor's forward to the same machine is kept until its own revoke."""
+    sh(container, f"[ -e {EDITOR_TWO} ] || ssh-keygen -q -t ed25519 -N '' -f {EDITOR_TWO}")
+    public = {key: " ".join(docker(container, "cat", f"{key}.pub").split()[:2]) for key in (EDITOR_ONE, EDITOR_TWO)}
+    one, two = (keyfiles.fingerprint(public[key]) for key in (EDITOR_ONE, EDITOR_TWO))
+    kept = keyfiles.jump_line(public[EDITOR_TWO], [MACHINE.address])
+    both = keyfiles.jump_line(public[EDITOR_ONE], [MACHINE.address, SECOND])
+    said: dict[str, object] = {"written": _keyed(container, [both, kept])}
+    opened = {
+        "one-first": _forward(container, "one-first", EDITOR_ONE, MACHINE.address),
+        "one-second": _forward(container, "one-second", EDITOR_ONE, SECOND),
+        "two-first": _forward(container, "two-first", EDITOR_TWO, MACHINE.address),
+    }
+    if set(opened.values()) != {"SSH-2.0-"}:
+        failed.append(f"a forward through the jump did not open: {opened}")
+    said["narrowed"] = _keyed(container, [keyfiles.jump_line(public[EDITOR_ONE], [SECOND]), kept])
+    narrowed = {name: _open(container, name) for name in ("one-first", "one-second")}
+    narrowed["two-first"] = _open(container, "two-first", 1)
+    counted = (said["narrowed"].get("unread"), said["narrowed"].get("missed"))
+    if said["narrowed"].get("ended") != {one: 2} or counted != (0, 0):
+        failed.append(f"the narrowing's answer did not say the editor's two sessions ended: {said['narrowed']}")
+    if narrowed != {"one-first": "gone", "one-second": "gone", "two-first": "open"}:
+        failed.append(f"a narrowing did not end the editor's forwards alone: {narrowed}")
+    again = _forward(container, "one-again", EDITOR_ONE, SECOND)
+    dropped = _forward(container, "one-dropped", EDITOR_ONE, MACHINE.address)
+    refused = sh(container, f"cat {HELD.format(name='one-dropped')}.out")
+    if again != "SSH-2.0-" or dropped != "ended" or not any(said in refused for said in SERVER_REFUSALS):
+        failed.append(f"after the narrowing the machine kept did not open or the one dropped did: {again} {refused}")
+    said["revoked"] = _keyed(container, [kept])
+    revoked = {"one-again": _open(container, "one-again"), "two-first": _open(container, "two-first", 1)}
+    login = _forward(container, "one-revoked", EDITOR_ONE, SECOND)
+    denied = sh(container, f"cat {HELD.format(name='one-revoked')}.out")
+    if said["revoked"].get("ended") != {one: 1} or revoked != {"one-again": "gone", "two-first": "open"}:
+        failed.append(f"a revoke did not end the editor's forward alone: {said['revoked']} {revoked}")
+    if login != "ended" or "Permission denied" not in denied:
+        failed.append(f"a revoked editor logged in at the jump: {login} {denied}")
+    said["emptied"] = _keyed(container, [])
+    if said["emptied"].get("ended") != {two: 1} or _open(container, "two-first") != "gone":
+        failed.append(f"the last editor's revoke did not end its forward: {said['emptied']}")
+    for name in (*opened, "one-again", "one-dropped", "one-revoked"):
+        sh(container, f"kill -- -$(cat {HELD.format(name=name)}.group) 2>/dev/null")
+    return said
+
+
+def _rpc(line: str) -> bool:
+    try:
+        said = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(said, dict) and said.get("jsonrpc") == "2.0"
+
+
+def sshd(container: str, failed: list[str]) -> None:
+    """What sshd applies to the bridge's and the jump's connections, as X10's F lists have it."""
+    for account, wanted in APPLIED.items():
+        read = f"/usr/sbin/sshd -T -C user={account},host=controller,addr=127.0.0.1"
+        applied = set(sh(container, read).splitlines())
+        if missing := sorted(set(wanted) - applied):
+            failed.append(f"sshd applies to {account} without {missing}")
+
+
+def refusals(container: str, failed: list[str]) -> None:
+    """The polkit rule's one stop and its four refusals; a job's account writing neither the key holder's state nor the
+    jobs' folder; the updater refusing a check from a tree another account can write."""
+    for user, verb, unit, wanted in STOPS:
+        said = sh(container, f"systemctl --no-ask-password {verb} {unit} 2>&1; echo exit=$?", user)
+        if "authentication required" in said or "Access denied" in said:
+            found = "refused"
+        else:
+            found = "allowed" if said.endswith("exit=0") else said
+        if found != wanted:
+            failed.append(f"polkit: {verb} {unit} as {user}: {found}")
+    for folder in (names.KEYS_STATE, names.JOBS_STATE):
+        said = sh(container, f"touch {folder}/scenario 2>/dev/null && echo wrote || echo refused", names.JOB)
+        if said != "refused":
+            failed.append(f"{names.JOB} wrote into {folder}")
+    loose = f"{names.TREE}/claude_vm/control/service"
+    sh(container, f"chmod g+w {loose}")
+    try:
+        emptied = {path: [] for path in updater.KEY_FILES}
+        answer = _ask(container, names.UPDATER_SOCKET, {"request": updater.KEYS, "files": emptied}, names.SERVICE)
+    finally:
+        sh(container, f"chmod g-w {loose}")
+    if answer.get("ok") is not False:
+        failed.append(f"the updater read its check from a tree its group could write: {answer}")
+
+
+def services(container: str, failed: list[str]) -> dict[str, object]:
+    """The key holder answering the service's account, the kick answered by the service, and a service killed past its
+    start limit, its sockets failed, brought back by the kick."""
+    status = _ask(container, names.KEYS_SOCKET, {"jsonrpc": "2.0", "id": 1, "method": STATUS}, names.SERVICE)
+    if "result" not in status:
+        failed.append(f"the key holder's status: {status}")
+    if sh(container, f"systemctl start {names.KICK_UNIT} && echo kicked") != "kicked":
+        failed.append(f"the kick: {sh(container, f'journalctl -u {names.KICK_UNIT} -o cat --no-pager | tail -5')}")
+    killed = 0
+    for _ in range(12):
+        if sh(container, f"systemctl show {names.API_SOCKET_UNIT} -p Result --value") == "service-start-limit-hit":
+            break
+        _wait(container, f"systemctl is-active {names.SERVICE_UNIT}", "active", 20)
+        sh(container, f"systemctl kill -s KILL {names.SERVICE_UNIT}")
+        killed += 1
+        time.sleep(0.3)
+    limited = sh(container, f"systemctl is-active {names.API_SOCKET_UNIT}")
+    if limited == "active":
+        failed.append(f"the service's sockets outlived its start limit, killed {killed} times")
+    sh(container, f"systemctl start {names.KICK_UNIT}")
+    back = _wait(container, f"systemctl is-active {names.API_SOCKET_UNIT} {names.SERVICE_UNIT} | sort -u", "active")
+    if back != "active":
+        failed.append(f"the kick did not bring the service back: {back}")
+    return {"killed": killed, "limited": limited}
+
+
+# L17c (X30's B0): a job asked of the service through the bridge, under its unit as the role installs it
+LAPTOP = "scenario_laptop"
+HOST = "scenario-host"
+FLEET_HOOK = ("scenario_fleet.py", "scenario-fleet.pth")
+FLEET = (
+    "import runpy, sys\n"
+    "SERVICE = 'claude_vm.control.service.main'\n"
+    "_run = runpy._run_module_as_main\n\n\n"
+    "def _fleet(name, alter_argv=True):\n"
+    "    if name != SERVICE:\n"
+    "        return _run(name, alter_argv)\n"
+    "    from claude_vm.control.service import approvals, main\n\n"
+    "    class Fleet(main.Unopened):\n"
+    "        async def hosts(self):\n"
+    f"            return ({HOST!r},)\n\n"
+    "        async def approving(self):\n"
+    "            return approvals.Fleet(False, frozenset())\n\n"
+    "    main.Unopened = Fleet\n"
+    "    sys.exit(main.main())\n\n\n"
+    "runpy._run_module_as_main = _fleet\n"
+)
+DEVICE_ROW = (
+    "import base64, hashlib, sqlite3, sys, time\n"
+    "from claude_vm.control.service import store\n"
+    "name, key, put = sys.argv[1], sys.argv[2], sys.argv[3] == 'put'\n"
+    "blob = base64.b64decode(key.split()[1])\n"
+    "found = 'SHA256:' + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip('=')\n"
+    "with sqlite3.connect(store.PATH, timeout=30) as connection:\n"
+    "    if put:\n"
+    "        connection.execute(\n"
+    "            'INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, ?)',\n"
+    "            (name, 'computer', key, found, int(time.time())),\n"
+    "        )\n"
+    "    else:\n"
+    "        connection.execute('UPDATE devices SET revoked_at = ? WHERE name = ?', (int(time.time()), name))\n"
+    "        connection.execute('DELETE FROM schedules WHERE job IS NULL')\n"
+)
+SESSION = (
+    "import json, subprocess, sys\n"
+    "key, account, asked = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])\n"
+    "argv = ['timeout', '240', 'ssh', '-T', '-i', key, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',\n"
+    "        '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR',\n"
+    "        f'{account}@127.0.0.1', 'api']\n"
+    "child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)\n"
+    "said = {}\n\n\n"
+    "def asking(ident, method, params, until):\n"
+    "    child.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': ident, 'method': method, 'params': params}) + '\\n')\n"
+    "    child.stdin.flush()\n"
+    "    for line in child.stdout:\n"
+    "        found = json.loads(line)\n"
+    "        if until(found):\n"
+    "            return found\n"
+    "    return {}\n\n\n"
+    "said['hello'] = asking(1, 'hello', {}, lambda found: found.get('id') == 1)\n"
+    "said['deploy'] = asking(2, 'deploy', asked, lambda found: found.get('id') == 2)\n"
+    "job = (said['deploy'].get('result') or {}).get('id')\n"
+    "if job:\n"
+    "    said['ended'] = asking(3, 'job.follow', {'id': job}, lambda found: found.get('method') == 'job.ended')\n"
+    "child.stdin.close()\n"
+    "child.wait(timeout=30)\n"
+    "print(json.dumps(said))\n"
+)
+
+
+def _json(text: str) -> dict[str, object]:
+    try:
+        found = json.loads(text) if text else {}
+    except ValueError:
+        return {"unread": text}
+    return found if isinstance(found, dict) else {"unread": text}
+
+
+def _restarted(container: str) -> str:
+    sockets = f"{names.API_SOCKET_UNIT} {names.PAGE_SOCKET_UNIT}"
+    sh(container, f"systemctl reset-failed {names.SERVICE_UNIT} {sockets}; systemctl restart {names.SERVICE_UNIT}")
+    return _wait(container, f"systemctl is-active {names.SERVICE_UNIT}", "active")
+
+
+def job(container: str, failed: list[str]) -> dict[str, object]:
+    """L17c, X30's B0: a computer's device asks the service for a deploy through the bridge, the service under its
+    unit as the role installs it (no drop-in, RestrictSUIDSGID= whole), its fleet alone stood in by a hook of the
+    release's site-packages, as no card opens it yet (L18c, L19); the job is admitted, its folder made, its unit started
+    and its grant redeemed, and it ends failed with its exit record, no host being opened for a run from a job."""
+    python = install.python(RELEASE)
+    public = " ".join(docker(container, "cat", f"{KEY}.pub").split()[:2])
+    site = docker(container, python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")
+    hooks = [f"{site}/{name}" for name in FLEET_HOOK]
+    docker(container, python, "-I", "-c", DEVICE_ROW, LAPTOP, public, "put", user=names.SERVICE)
+    docker(container, "sh", "-c", f"cat > {hooks[0]}", given=FLEET.encode())
+    docker(container, "sh", "-c", f"cat > {hooks[1]}", given=b"import scenario_fleet\n")
+    said: dict[str, object] = {}
+    try:
+        if (active := _restarted(container)) != "active":
+            failed.append(f"the service with the fleet stood in: {active}")
+        shown = sh(container, f"systemctl show {names.SERVICE_UNIT} -p DropInPaths -p RestrictSUIDSGID")
+        if set(shown.splitlines()) != {"RestrictSUIDSGID=yes", "DropInPaths="}:
+            failed.append(f"the service's unit is not as the role installs it: {shown}")
+        asked = json.dumps({"names": ["scenario-vm"], "request_id": "l17c-scenario"})
+        session = ("python3", "-I", "-c", SESSION, KEY, names.BRIDGE, asked)
+        said = _json(docker(container, *session, check=False, seconds=300))
+        started = (said.get("deploy") or {}).get("result") or {}
+        ended = (said.get("ended") or {}).get("params") or {}
+        if started.get("state") != "running" or ended.get("state") != "failed":
+            failed.append(f"the job asked of the service did not run to its end: {said}")
+        folder = f"{names.JOBS_STATE}/{started.get('id')}"
+        held = {"folder": _stat(container, folder), "inputs": _stat(container, f"{folder}/{jobs.INPUTS}")}
+        if held != {"folder": f"{names.SERVICE} {names.JOB} 1770", "inputs": f"{names.SERVICE} {names.JOB} 640"}:
+            failed.append(f"the job's folder and inputs: {held}")
+        record = _json(docker(container, "cat", f"{folder}/{runs.RECORD}", check=False))
+        if record.get("outcome") != "failed" or "no host is opened" not in str(record.get("why")):
+            failed.append(f"the job's exit record: {record}")
+        said |= held | {"record": record}
+    finally:
+        sh(container, f"rm -f {' '.join(hooks)} {site}/__pycache__/scenario_fleet.*")
+        docker(container, python, "-I", "-c", DEVICE_ROW, LAPTOP, public, "gone", user=names.SERVICE, check=False)
+        if (active := _restarted(container)) != "active":
+            failed.append(f"the service as shipped, after the job: {active}")
+    return said
+
+
+def _recorded(container: str, tag: str) -> None:
+    """tag's release record, as the updater writes one last: ORIGIN its repository, its store's path and format this
+    checkout's."""
+    record = {"version": tag, "repository": ORIGIN, "store": str(service_store.PATH)}
+    given = json.dumps({**record, "format": len(service_store.MIGRATIONS)}).encode()
+    docker(container, "sh", "-c", f"cat > {install.release_folder(tag)}/{updater.RECORD}", given=given)
+
+
+def _origin(container: str) -> None:
+    """ORIGIN, a bare repository of root's, and WORK, its work tree: this checkout's pyproject.toml and uv.lock, which
+    the updater's uv syncs from, and the first release's lib/; and names.PYTHONS holding this checkout's interpreter
+    under uv's key for it (_managed), so that uv's sync finds its Python there and downloads none."""
+    docker(container, "sh", "-c", f"rm -rf {ORIGIN} {WORK}; git init -q --bare {ORIGIN}; git init -q -b main {WORK}")
+    copied(container, REPO, WORK, ["pyproject.toml", "uv.lock", "roles/controller"])
+    first = install.release_folder(RELEASE)
+    cached = f"find {WORK}/lib -name __pycache__ -prune -exec rm -rf {{}} +"
+    docker(container, "sh", "-c", f"cp -a {first}/lib {WORK}/; {cached}")
+    copied(container, Path(sys.base_prefix).resolve(), f"{names.PYTHONS}/{_managed()}", ["."])
+    docker(container, "chmod", "-R", "go-w", names.PYTHONS)
+
+
+def _managed() -> str:
+    """This checkout's interpreter by uv's key for a Python it manages, the one name it finds one under: implementation,
+    version, system, machine and libc."""
+    libc = "gnu" if platform.libc_ver()[0] == "glibc" else "musl"
+    return f"{sys.implementation.name}-{platform.python_version()}-{sys.platform}-{platform.machine()}-{libc}"
+
+
+def _tagged(container: str, tag: str, public: str, added: str = "") -> None:
+    """tag committed in WORK, its tree's control/__init__.py and its signers file each naming it, added put at the end
+    of its install.py, the tag signed by SIGNING and pushed to ORIGIN."""
+    signing = f"-c gpg.format=ssh -c user.signingkey={SIGNING}"
+    docker(container, "sh", "-c", f"cat > {ADDING}", given=added.encode())
+    script = (
+        f"set -e; cd {WORK}; "
+        f"echo '# {tag}' >> lib/claude_vm/control/__init__.py; "
+        f"cat {ADDING} >> lib/claude_vm/control/install.py; "
+        f"printf '%s\\n' '{PRINCIPAL} namespaces=\"git\" {public}' '# {tag}' > {names.SIGNERS_NAME}; "
+        f"git add lib roles pyproject.toml uv.lock {names.SIGNERS_NAME}; git {IDENTITY} commit -q -m {tag}; "
+        f"git {IDENTITY} {signing} tag -s -m 'release {tag}' {tag}; "
+        f"git push -q {ORIGIN} HEAD:refs/heads/main refs/tags/{tag}"
+    )
+    docker(container, "sh", "-c", script)
+
+
+def _same(container: str, one: str, other: str) -> bool:
+    return sh(container, f"cmp -s {one} {other} && echo same") == "same"
+
+
+def _runs_from(container: str, tag: str, failed: list[str]) -> None:
+    """Every unit tag's plan writes, its tree's files, its environment's .pth and its signers file installed, and the
+    service and the key holder each running from tag's folder."""
+    folder = install.release_folder(tag)
+    if sh(container, f"readlink {names.CURRENT}") != folder:
+        failed.append(f"after the update to {tag}, {names.CURRENT} is not {folder}")
+    systemd = int(sh(container, "systemctl --version").split()[1])
+    for unit, text in install.units(tag, NAME, systemd).items():
+        if docker(container, "cat", f"{install.SYSTEM_UNITS}/{unit}", check=False) != text.strip():
+            failed.append(f"after the update to {tag}, the unit {unit} is not its plan's")
+    for each in install.tree(tag):
+        if not _same(container, each["src"], each["path"]):
+            failed.append(f"after the update to {tag}, the tree's {each['path']} is not its")
+    if not _same(container, f"{folder}/{names.SIGNERS_NAME}", names.SIGNERS):
+        failed.append(f"after the update to {tag}, {names.SIGNERS} is not its")
+    purelib = sh(container, f"{install.python(tag)} -I -c 'import sysconfig; print(sysconfig.get_path(\"purelib\"))'")
+    if docker(container, "cat", f"{purelib}/{install.LIB_PATH}", check=False) != f"{folder}/lib":
+        failed.append(f"after the update to {tag}, its environment's {install.LIB_PATH} does not name its lib/")
+    for unit in (names.SERVICE_UNIT, names.KEYS_UNIT):
+        state = _wait(container, f"systemctl is-active {unit}", "active")
+        pid = sh(container, f"systemctl show -p MainPID --value {unit}")
+        command = sh(container, f"tr '\\0' ' ' < /proc/{pid}/cmdline")
+        if state != "active" or not command.startswith(f"{folder}/"):
+            failed.append(f"after the update to {tag}, {unit} is {state} and runs {command}")
+
+
+def _watched(container: str) -> subprocess.Popen[bytes]:
+    """WATCH started on container as the service's account by the running release's Python: X21's T3c, a job the
+    service's starter asks for the moment the link moves."""
+    sh(container, f"rm -rf {WATCHED} {names.JOBS_STATE}/{SWITCH_JOB}")
+    asked = [*("docker", "exec", "-u", names.SERVICE, container, install.python(RELEASE), "-I", "-c", WATCH)]
+    return subprocess.Popen([*asked, SWITCH_JOB, WATCHED], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+
+def updates(container: str, failed: list[str]) -> dict[str, object]:
+    """L17a, L15a: two updates in a row, each to a release the updater fetches from ORIGIN and builds itself, the first
+    by the updater's switch, a job the service starts the moment the link moves refused as a busy controller, the
+    second by its stopped road (a mark an update cut short left), from the release the first fetched: after each, every
+    unit that runs from a release runs from the newest, the job socket listens again, and the second prune takes the
+    first alone. L17b: a third, whose install adds a file, refused, the running release named, nothing marked,
+    switched or written, and the release it fetched removed."""
+    sh(container, f"[ -e {SIGNING} ] || ssh-keygen -q -t ed25519 -N '' -C scenario -f {SIGNING}")
+    public = " ".join(docker(container, "cat", f"{SIGNING}.pub").split()[:2])
+    allowed = f'{PRINCIPAL} namespaces="git" {public}\n'.encode()
+    docker(container, "sh", "-c", f"cat > {names.SIGNERS}", given=allowed)
+    _recorded(container, RELEASE)
+    _origin(container)
+    said: dict[str, object] = {}
+    before = RELEASE
+    for tag in LATER:
+        _tagged(container, tag, public)
+        watching = None
+        if before == RELEASE:
+            watching = _watched(container)
+        else:
+            mark = json.dumps({"from": before, "to": tag}).encode()
+            docker(container, "sh", "-c", f"cat > {names.RELEASES}/{updater.PENDING}", given=mark)
+        said[tag] = _ask(container, names.UPDATER_SOCKET, {"request": "update", "version": tag}, names.SERVICE)
+        if said[tag] != {"ok": True, "said": f"{tag} runs; {before} is kept to go back to."}:
+            failed.append(f"the update to {tag}: {said[tag]}")
+        if watching is not None:
+            sh(container, f"touch {WATCHED}")
+            said["switch"] = watching.communicate(timeout=120)[0].decode(errors="replace").strip()
+            if said["switch"] != api.BUSY:
+                failed.append(f"a job started at the switch to {tag}: {said['switch']}")
+            sh(container, f"rm -rf {WATCHED} {names.JOBS_STATE}/{SWITCH_JOB}")
+        if (listening := sh(container, f"systemctl is-active {names.JOB_SOCKET_UNIT}")) != "active":
+            failed.append(f"after the update to {tag}, {names.JOB_SOCKET_UNIT} is {listening}")
+        _runs_from(container, tag, failed)
+        before = tag
+    if (left := sh(container, f"ls {names.RELEASES}").split()) != sorted(LATER):
+        failed.append(f"the releases the prune left: {left}")
+    pythons = sh(container, f"find {names.PYTHONS} -mindepth 1 -maxdepth 1 -type d -name 'cpython-*' -printf '%f\\n'")
+    if pythons.split() != [_managed()]:
+        failed.append(f"uv's sync downloaded a Python: {names.PYTHONS} holds {pythons.split()}")
+    _tagged(container, REFUSED, public, ADDED)
+    said[REFUSED] = _ask(container, names.UPDATER_SOCKET, {"request": "update", "version": REFUSED}, names.SERVICE)
+    told = (
+        f"{REFUSED}'s install differs from {before}'s in files, which an update does not apply: nothing is changed, "
+        f"and {before} runs on."
+    )
+    if said[REFUSED] != {"ok": False, "said": told}:
+        failed.append(f"the update to {REFUSED}, whose install adds a file: {said[REFUSED]}")
+    if (left := sorted(sh(container, f"ls -A {names.RELEASES}").split())) != sorted([updater.LOCK, *LATER]):
+        failed.append(f"after the refused update to {REFUSED}, the releases' folder holds {left}")
+    if sh(container, f"test -e {ADDED_FILE} && echo there") == "there":
+        failed.append(f"the refused update to {REFUSED} wrote {ADDED_FILE}")
+    _runs_from(container, before, failed)
+    return said
+
+
+def installs(container: str, failed: list[str]) -> dict[str, object]:
+    """L18b: REFUSED, which an update refused, installed as control's step 4 installs a release, by its argv and STUB
+    over the bootstrap account's SSH with this checkout's updater: taken by its tag, checked and synced, its own role
+    run, which writes ADDED_FILE from its own install.py, and current switched to it; run again, nothing changed."""
+    account = names.BOOTSTRAP
+    sh(
+        container,
+        f"id {account} >/dev/null 2>&1 || useradd -m -s /bin/bash {account}; "
+        f"echo '{account} ALL=(ALL) NOPASSWD:ALL' > {SUDOERS}; chmod 0440 {SUDOERS}; "
+        f"mkdir -p -m 0700 {BOOTSTRAP}; [ -e {BOOTSTRAP}/{bootstrap.KEY} ] || "
+        f"ssh-keygen -q -t ed25519 -N '' -C {account} -f {BOOTSTRAP}/{bootstrap.KEY}; "
+        f"install -d -m 0700 -o {account} -g {account} /home/{account}/.ssh; "
+        f"install -m 0600 -o {account} -g {account} {BOOTSTRAP}/{bootstrap.KEY}.pub "
+        f"/home/{account}/.ssh/authorized_keys",
+    )
+    address = sh(container, "ip -o -4 address show dev eth0 | awk '{print $4}' | cut -d/ -f1")
+    host_key = " ".join(docker(container, "cat", bootstrap.HOST_KEY).split()[:2])
+    pinned = f"{address} {host_key}\n".encode()
+    docker(container, "sh", "-c", f"cat > {BOOTSTRAP}/{client_state.KNOWN_HOSTS}", given=pinned)
+    request = {
+        "version": REFUSED,
+        "repository": ORIGIN,
+        "signers": docker(container, "cat", names.SIGNERS) + "\n",
+        "name": NAME,
+        "agents": BRIDGE,
+        "address": address,
+    }
+    files = {name: (REPO / "lib" / "claude_vm" / name).read_text(encoding="utf-8") for name in bootstrap.SENT}
+    given = json.dumps({"files": files, "request": request}).encode()
+    asked = ["docker", "exec", "-i", "-u", "root", container, *bootstrap.argv(Path(BOOTSTRAP), address)]
+    said: dict[str, object] = {}
+    for run in ("install", "again"):
+        done = subprocess.run(asked, input=given, capture_output=True, timeout=1800, check=False)
+        said[run] = bootstrap.answered(done.stdout) or {"unread": done.stdout.decode(errors="replace")[-600:]}
+        said[f"{run} error"] = done.stderr.decode(errors="replace")[-600:]
+    installed = said["install"]
+    if not (isinstance(installed, dict) and installed.get("ok") and installed.get("release") == REFUSED):
+        failed.append(f"step 4's install of {REFUSED}: {said['install']} {said['install error']}")
+    if sh(container, f"test -e {ADDED_FILE} && echo there") != "there":
+        failed.append(f"step 4's install of {REFUSED} did not write {ADDED_FILE}, which its own install.py adds")
+    _runs_from(container, REFUSED, failed)
+    nothing = {"ok": True, "said": f"{REFUSED} runs, installed as its role has it: nothing changed."}
+    if said["again"] != {**nothing, "release": REFUSED, "changed": 0}:
+        failed.append(f"step 4 run again: {said['again']} {said['again error']}")
+    return said
+
+
+def verify(container: str) -> dict[str, object]:
+    failed: list[str] = []
+    accounts(container, failed)
+    owned(container, failed)
+    running(container, failed)
+    current(container, failed)
+    sshd(container, failed)
+    said = bridge(container, failed)
+    said |= {"jump": jump(container, failed)}
+    said |= {"ends": ends(container, failed)}
+    refusals(container, failed)
+    said |= services(container, failed)
+    said |= {"job": job(container, failed)}
+    said |= updates(container, failed)
+    said |= {"installs": installs(container, failed)}
+    journal = ""
+    if failed:
+        journal = sh(container, "journalctl --no-pager -o cat -u 'aw-*' | tail -40")
+    return {"failed": failed, "said": said, "journal": journal.splitlines()}
+
+
+def main(argv: list[str]) -> int:
+    steps = {"release": release, "stop": stop, "resume": resume}
+    if len(argv) != 2 or argv[0] not in (*steps, "verify"):
+        print("usage: driver.py release|stop|resume|verify <container>", file=sys.stderr)
+        return 2
+    if argv[0] in steps:
+        print(json.dumps(steps[argv[0]](argv[1])))
+        return 0
+    found = verify(argv[1])
+    print(json.dumps(found))
+    return 1 if found["failed"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

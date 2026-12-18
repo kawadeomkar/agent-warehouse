@@ -60,12 +60,13 @@ import socket
 import unicodedata
 from collections.abc import Mapping, Sequence
 
+from ..schema.patterns import AUTOMATION as AUTOMATION_ACCOUNT
 from ..schema.patterns import PATTERNS, full
 from ..text import one_line
 
-# The format this engine writes, and every format it reads. Before the engine's first release a field added to FIELDS
-# is format 1's; after it, a change to what a block holds is a new number, which a program that does not read it
-# refuses and never rewrites.
+# The format this engine writes, and every format it reads. Format 1 grows on base-next, and is raised once at
+# base-next's release for the fields added since 3.0.0 (automation, push); after that, a change to what a block holds
+# is a new number, which a program that does not read it refuses and never rewrites.
 FORMAT = 1
 FORMATS = frozenset({FORMAT})
 _NUMBERS = frozenset(str(each) for each in FORMATS)
@@ -76,11 +77,11 @@ _BEGIN = re.compile(r"agent-warehouse record \(format ([^()]*)\)")
 END = "end of agent-warehouse record"
 # The fields of format 1, in the order render writes them: what the record is of; the SMBIOS UUID of the VM it was
 # written for (none in the first form a clone carries); the name the run asked for; the stage; whether the first start
-# went well; that its host key was filed (keyed); its own repositories; the
-# size it was created with, each part where the run gave one; the version of the build steps a template was built by;
-# the digest of the image it was made from, the URL that image was fetched from and the packages put into it, which a
-# template's configuration cannot show (pve/template.py judges them); the VPNs a login of which was seen on it; the
-# digests it last converged to and of what was read then (present); an agent's run's mark; and the run on it, as info.
+# went well; that its host key was filed (keyed); its automation account; its own repositories; that its GitHub App
+# token may push (push); its size as created, each part where the run gave one; the build steps' version a template
+# was built by; its image's digest, the URL that image was fetched from and the packages put into it, which a template's
+# configuration cannot show (pve/template.py judges them); the VPNs a login of which was seen on it; the digests it
+# last converged to and of what was read then (present); an agent's run's mark; and the run on it, as info.
 FIELDS = (
     "kind",
     "uuid",
@@ -88,7 +89,9 @@ FIELDS = (
     "stage",
     "provisioned",
     "keyed",
+    "automation",
     "repositories",
+    "push",
     "cores",
     "memory",
     "disk",
@@ -107,7 +110,7 @@ FIELDS = (
 # The fields whose value is a list, comma-joined on its line.
 LISTS = frozenset({"repositories", "packages", "joined"})
 # The fields that are a mark: written as YES where set, and left out where not.
-FLAGS = frozenset({"provisioned", "keyed", "made_by_agent"})
+FLAGS = frozenset({"provisioned", "keyed", "push", "made_by_agent"})
 YES = "yes"
 # What a record is of: a VM of the fleet, a VM a golden image is built in, a golden image, the base template.
 KINDS = ("vm", "build", "golden", "template")
@@ -118,6 +121,8 @@ WORDS = {"kind": KINDS, "stage": STAGES}
 # A repository's name on a VM's own list: as lib/claude_vm/proxmox.py's _REPO_NAME_RE holds one, and
 # each name of the command line's repos pattern (schema/patterns.py), which a test holds both equal to.
 REPOSITORY = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,99}")
+# §16.10
+AUTOMATION = re.compile(rf"{AUTOMATION_ACCOUNT}\Z")
 # A VM's identity as Proxmox gives it in smbios1 (proxmox.smbios_uuid): lower case, 8-4-4-4-12.
 UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 # A SHA-256 digest in lower-case hex: an image's, what a VM last converged to and what was read of it then.
@@ -304,6 +309,8 @@ def _form(field: str, text: str) -> str:
         return "the record's uuid is a VM's SMBIOS UUID, in lower case"
     if field == "name" and text and not (full("vm_name", text) and "," not in text):
         return "the record's name is one VM's name"
+    if field == "automation" and text and not AUTOMATION.match(text):
+        return "the record's automation is an account's name, lower case, never root nor one the image has for itself"
     if field == "cores" and not (text and full("cores", text)):
         return "the record's cores are a whole number from 1 to 999"
     if field == "memory" and text and not full("memory", text):

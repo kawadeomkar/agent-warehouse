@@ -137,7 +137,6 @@ from claude_vm.runs import job as jobs
 from claude_vm.runs import locks
 from claude_vm.runs.ask import Question
 from claude_vm.schema import rules
-from claude_vm.schema.check import no_option
 from claude_vm.schema.words import EXITS
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -937,18 +936,6 @@ def test_a_host_whose_anchor_a_hand_took_out_is_mended_by_init(fake, secret_file
     assert trust.pem_fingerprint(_reached().anchor) == trust.pem_fingerprint(fake.pki["node"])
 
 
-# ---------------------------------------------------------------- what init refuses before it runs ----
-
-
-def test_a_fleet_of_machines_alone_is_no_option_of_init_and_nothing_is_made(fake) -> None:
-    """H35: a fleet with no Proxmox host is 3.1's (J14, O22), so init has no --machines: refused as any option init
-    has not got, and nothing is made."""
-    ran = _init(fake, "--no-prompt", "--machines")
-    assert (ran.returncode, ran.stdout, ran.stderr) == (1, "", no_option("init", "--machines") + "\n")
-    assert _untouched()
-    assert not hasattr(engine_init, "NOT_YET") and "machines" not in engine_init.CHECK_REFUSES
-
-
 # ---------------------------------------------------------------- a further host (card E10) ----
 
 # The further host of these tests, and its two files, as a sentence names them.
@@ -1453,6 +1440,7 @@ def test_a_copy_names_nothing_of_the_worker_s_fleet_but_what_every_fleet_names(f
 # What the person sees of each question as runs/ask.py asks it: a line's prompt, a menu's last line of words above it
 # (raw marks a menu: its keys are typed once the terminal is in its raw mode), and a choice typed where no menu can be
 # drawn.
+KIND_ASKED = b"What the fleet runs on"
 HOST_ASKED = b"Proxmox host address: "
 SECRET_ASKED = b"API token secret: "
 GITHUB_ASKED = b"GitHub username: "
@@ -1473,15 +1461,26 @@ DRAWN = b"agent-warehouse"
 Plan = list[tuple[bytes, list[bytes], bool]]
 
 
-def _asked(fake: Fake, plan: Plan, *words: str, term: str = "xterm-256color") -> tuple[int, bytes]:
+def _asked(fake: Fake, plan: Plan, *words: str, term: str = "xterm-256color", kind: bool = True) -> tuple[int, bytes]:
     """aw init at a pseudo-terminal of its own (harness._at_a_pseudo_terminal, through the kit), as a person runs it
     from the short home against the fake, the refusing ssh first on PATH: each step of plan typed in turn - the bytes
     awaited after the last step's, the keys typed then, one by one, and whether the terminal is first in its raw mode,
-    as a menu puts it. Its status and every byte it wrote, once every step of plan was taken."""
+    as a menu puts it. Init's first question (card J14), where it is asked, answered with Enter, a Proxmox host, before
+    plan's first step, unless kind is false. Its status and every byte it wrote, once every step of plan was taken."""
     left = list(plan)
     at = [0]
+    first = [kind]
 
     def act(chunk: bytes, output: bytes, master: int, process) -> None:
+        if first[0] and (asked := output.find(KIND_ASKED)) >= 0:
+            typed = output.find(TYPED_ASKED, asked)
+            if typed < 0 and not _in_raw_mode(master):
+                return
+            first[0] = False
+            at[0] = max(at[0], typed + len(TYPED_ASKED) if typed >= 0 else asked + len(KIND_ASKED))
+            os.write(master, ENTER if typed < 0 else b"\n")
+            time.sleep(0.15)
+            return
         if not left:
             return
         wanted, keys, raw = left[0]
@@ -2071,9 +2070,11 @@ def test_a_token_id_typed_wrong_twice_keeps_the_engine_s_own_says_so_and_host_ym
     ]
     fingerprint = trust.pem_fingerprint(fake.pki["node"])
     with _api_at_8006(fake) as address:
-        rc, raw = _asked(fake, plan, "--address", address, "--certificate", fingerprint)
+        rc, raw = _asked(fake, plan, "--address", address, "--certificate", fingerprint, kind=False)
     said = _read(raw)
     assert rc == _due(said), said
+    # A Proxmox value given: what the fleet runs on is not asked (card J14).
+    assert KIND_ASKED not in raw, said
     kept = engine_init.OWN_TOKEN
     first = raw.index(asked) + len(asked)
     again = raw[first : raw.index(asked, first)].decode(errors="replace")
@@ -2377,6 +2378,51 @@ def test_the_plan_says_what_the_audit_scope_lets_the_token_read(fake, pve_host, 
     other = "pool" if scope == access.NODE_SCOPE else access.NODE_SCOPE
     assert engine_init.SCOPE_SAID[scope] in question and engine_init.SCOPE_SAID[other] not in question, question
     assert ("VM.Audit on /vms" in question) == (scope == access.NODE_SCOPE)
+
+
+@pytest.mark.parametrize(
+    ("answer", "content"),
+    [(engine_init.YES, "iso,import"), (engine_init.NO, "iso,import"), (engine_init.YES, "iso")],
+    ids=["y", "n", "a storage the host refuses"],
+)
+def test_the_seed_route_s_grant_is_a_line_of_the_plan_with_its_own_yes_or_no(
+    fake, pve_host, job, answer, content
+) -> None:
+    # Card E17: under proxmox_template_route: api, the grant on the storage the setting names is asked apart, before the
+    # plan, with what it holds and what it never does; declined, everything else is made and the line says so. A
+    # storage the host refuses leaves the line out, the rest of the plan asked, the setting named (review 485, 6).
+    from claude_vm.pve import privileges
+
+    with_port(fake.port)
+    for name, value in (("proxmox_template_route", "api"), ("proxmox_template_file_storage", "local")):
+        layers = overrides.read(_home(), "pve")
+        overrides.set(_home(), name, value, "pve", layers.host.digest if layers.host else overrides.MISSING)
+    local = {"storage": "local", "type": "dir", "content": f"vztmpl,backup,{content}"}
+    _state_of(pve_host, storages=[{"storage": "local-lvm", "type": "lvmthin", "content": "images,rootdir"}, local])
+    person = _Person({engine_init.SEED_GRANT: answer, SET_UP: engine_init.YES})
+    _offered(fake, person, job, pve_host)
+    refused = "import" not in content
+    [question] = person.question(SET_UP)
+    if refused:
+        assert person.question(engine_init.SEED_GRANT) == [], question
+        why = "proxmox_template_file_storage names (storage local does not take import on node pve"
+        assert f"the seed route's grant on local: left out, since the host refuses the storage {why}" in question
+        assert "aw init offers it" in question and "(--files)" not in question, question
+    else:
+        [line] = person.question(engine_init.SEED_GRANT)
+        for kind, held in privileges.SEED_ROUTE:
+            assert f"  {', '.join(held)} on " in line and engine_init.SEED_WHY[kind] in line, line
+        assert "/storage/local," in line and "/var/tmp" in line and "never granted" in line, line
+    fleet = record.read(_home()).fleet
+    seeded, rest = _engine_s(fleet, files="local"), _engine_s(fleet)
+    state = _state_of(pve_host)
+    assert access.plan(access.objects(rest), _found(state), host_flag="").steps == ()
+    made = access.plan(access.objects(seeded), _found(state), host_flag="").steps == ()
+    assert made == (answer == engine_init.YES and not refused)
+    assert ("/storage/local" in {acl["path"] for acl in state["acls"]}) == made, state["acls"]
+    privs = {word for call in _pve_cli_calls(pve_host.bin) for each in call for word in each.split(",")}
+    assert "Datastore.Allocate" not in privs and ("Datastore.AllocateTemplate" in privs) == made
+    assert ("the seed route's grant on local: declined" in question) == (answer == engine_init.NO), question
 
 
 # Card E21: what the stand-in node lists of a storage or a bridge - the default in effect, one of the person's own,
@@ -3281,6 +3327,8 @@ def test_a_first_run_root_ssh_did_not_answer_leaves_the_take_over_to_the_next(fa
     assert "did not answer as asked" in person.said() and len(person.question(SECRET_LABEL)) == 1
     # Its way on is followed below: a command that writes a new fleet's ID is never named (review 299).
     assert re.search(r"run \S*aw init again once root SSH to it works", person.said()), person.said()
+    api = r"; or, where the host holds no other fleet's pool, \S*aw init --api-login sets it up through Proxmox's API"
+    assert re.search(api, person.said()), person.said()
     assert "--print-commands" not in person.said()
     # A key kept would need the vault, and so an ID: it is left for the next run too.
     assert len(person.question(engine_init.VPN.label)) == 1 and not person.question(KEY_LABEL)

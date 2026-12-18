@@ -11,7 +11,7 @@ import os
 import re
 import signal
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -97,7 +97,7 @@ class Held:
             raise Stopped(number)
 
     @contextlib.contextmanager
-    def at_once(self) -> Iterator[None]:
+    def at_once(self) -> Generator[None]:
         """Stopped raised in the block for a stop noted already, or as one comes: around a question to the person."""
         self.raising = True
         try:
@@ -109,7 +109,7 @@ class Held:
 
 
 @contextlib.contextmanager
-def held() -> Iterator[Held]:
+def held() -> Generator[Held]:
     """PASSED_ON noted for the block and sent on to the editor edited runs in it, the handlers found put back at its
     end; Stopped raised there where one came. In the main thread alone."""
     hold = Held()
@@ -133,7 +133,7 @@ def _quitting(_number: int, _frame: object) -> None:
 
 
 @contextlib.contextmanager
-def quit_as_ctrl_c() -> Iterator[None]:
+def quit_as_ctrl_c() -> Generator[None]:
     """SIGQUIT, a Ctrl-\\, raised as a KeyboardInterrupt for the block, as a Ctrl-C is, the handler found put back at
     its end; in the main thread alone."""
     if threading.current_thread() is not threading.main_thread():
@@ -147,7 +147,7 @@ def quit_as_ctrl_c() -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def _left_to_it() -> Iterator[None]:
+def _left_to_it() -> Generator[None]:
     """LEFT_TO_IT ignored for the block, the handlers found put back at its end; in the main thread."""
     if threading.current_thread() is not threading.main_thread():
         yield

@@ -1,0 +1,15 @@
+---
+# The adoption marker's verbs (lib/claude_vm/guest/helper/marker.py) run as root in a container standing in for a
+# machine, through the helper's script as the engine sends it, by driver.py over `docker exec`: root's half of
+# tests/unit/test_aw_marker.py (docs/architecture/testing.md §11.3). Its converge writes the marker, and the
+# idempotence stage holds the second write to no change; MOLECULE_IMAGE runs it on another system.
+platforms:
+  - name: agent-warehouse-marker
+    groups: [claude_vms]
+    image: "${MOLECULE_IMAGE:-geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14}"
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw

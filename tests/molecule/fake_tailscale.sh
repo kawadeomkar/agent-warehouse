@@ -48,6 +48,11 @@
 #   authurl-base    where a web login's page is, in place of Tailscale's (a page
 #                   that is not Tailscale's, which the role must not open)
 #   node-id         the node's stable ID, Self.ID (nFAKE otherwise)
+#   whois/<address> a peer `whois --json <address>` names (<address>:<port>
+#                   too): its stable ID on the first line, its owner's login on
+#                   the second, or a tag (tag:...) for a tagged node, which
+#                   reads as tagged-devices, as Tailscale 1.104.5 and 1.106.5
+#                   answered (X11's capture); no file: "peer not found", exit 1
 set -eu
 
 dir="${TS_FAKE_DIR:-${HOME:?}/.tailscale-fake}"
@@ -384,6 +389,25 @@ case "${1:-}" in
     ;;
   version)
     printf '1.104.1\n  tailscale commit: stand-in\n  go version: stand-in\n'
+    ;;
+  whois)
+    [ "${2:-}" = --json ] && [ "$#" -eq 3 ] || { echo "stand-in tailscale: only whois --json <address>" >&2; exit 2; }
+    peer=$3
+    [ -f "whois/$peer" ] || peer=${peer%:*}
+    case $peer in */* | .*) peer= ;; esac
+    [ -n "$peer" ] && [ -f "whois/$peer" ] || { echo "peer not found" >&2; exit 1; }
+    stable=$(sed -n 1p "whois/$peer")
+    owner=$(sed -n 2p "whois/$peer")
+    case $owner in
+      tag:*) tags="\"Tags\": [\"$owner\"], " login=tagged-devices display="Tagged Devices" ;;
+      *) tags= login=$owner display=$owner ;;
+    esac
+    printf '{"CapMap": null, "Node": {"Addresses": ["%s/32"], "AllowedIPs": ["%s/32"], "Cap": 152, ' "$peer" "$peer"
+    printf '"ComputedName": "peer", "ComputedNameWithHost": "peer", "Created": "2026-12-14T00:00:00Z", '
+    printf '"DiscoKey": "discokey:stand-in", "Endpoints": [], "HomeDERP": 0, "Hostinfo": {"Hostname": "peer", '
+    printf '"OS": "linux"}, "ID": 0, "Key": "nodekey:stand-in", "Name": "peer.stand-in.ts.net.", "Online": true, '
+    printf '"StableID": "%s", %s"User": 0}, ' "$stable" "$tags"
+    printf '"UserProfile": {"DisplayName": "%s", "ID": 0, "LoginName": "%s"}}\n' "$display" "$login"
     ;;
   *)
     echo "stand-in tailscale: unexpected arguments: $*" >&2

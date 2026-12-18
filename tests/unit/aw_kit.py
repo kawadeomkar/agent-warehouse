@@ -1,37 +1,43 @@
 """What the new engine's tests share: each test kept off this machine in its own process, and tools/aw run as a person
 runs it.
 
-A test of the new engine is a file tests/unit/test_aw_*.py. tests/unit/conftest.py marks every test there `engine`,
-which `just test engine` runs alone, and registers this kit, so that its fixtures are every test's:
+A test of the new engine is a file tests/unit/test_aw_*.py, or the add-on's test_control_*.py. tests/unit/conftest.py
+marks every test there `engine`, which `just test engine` runs alone, and registers this kit, so that its fixtures are
+every test's:
 
-- `engine_guard`, which no test asks for: for every test the marker selects, and no other, its own process gets HOME
-  and the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), XDG_RUNTIME_DIR a folder
-  at 0700 beside it (`runtime`), where aw vault's document goes, vault_verb.SHM a folder of its own (`shm`), and
-  vaultkey.undumpable a stand-in that records each call (`Guard.undumpable`), failing stand-ins first
-  on PATH and BROWSER one of them, every variable gone but harness.PASSED_ON's and the kit's own, and no connection
-  over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused fails it,
-  and every process still in a session the stand-in ssh started a machine's command in is ended (`end_sessions`);
+- `engine_guard`, which no test asks for: for every test the marker selects, and no other, its own process gets HOME and
+  the XDG folders in the test's own home (conftest.py's `aw_home`, AGENT_WAREHOUSE_HOME), XDG_RUNTIME_DIR a folder at
+  0700 beside it (`runtime`), where aw vault's document goes, vault_verb.SHM a folder of its own (`shm`), and
+  vaultkey.undumpable a stand-in that records each call (`Guard.undumpable`), failing stand-ins first on PATH and
+  BROWSER one of them, GIT_CONFIG_NOSYSTEM, every variable gone but harness.PASSED_ON's and the kit's own, and no
+  connection over IP but to loopback; once the test ends, a stand-in that was reached or a connection that was refused
+  fails it, and every process still in a session the stand-in ssh started a machine's command in is ended
+  (`end_sessions`);
 - `home`: that home, made.
 
 A test reaches the program through this kit and no other way (tests/unit/test_aw_guards.py reads every test file's
 syntax tree for one):
 
 - `run_aw(*words, home=...)`: tools/aw under `python -I`, in an environment built from a list of names
-  (`harness.PASSED_ON`) and the home's own, never this process's whole one; with failing stand-ins first on PATH, for
-  a browser opener, a clipboard and this machine's tailscale, gh and claude (`harness._desktop`), and for its ssh,
+  (`harness.PASSED_ON`) and the home's own, never this process's whole one; with failing stand-ins first on PATH, for a
+  browser opener, a clipboard and this machine's tailscale, gh and claude (`harness._desktop`), and for its ssh,
   ansible-playbook and login keychain (`harness._refused`), and a test's own programs ahead of them only by
-  `first_on_path`; stdin /dev/null unless a test gives one, a process group of its own, ended whole on a timeout; a
-  run of `aw vault` with its sweep's places the test's own (`OWN_SHM`: SHM `shm`, and TMPDIR `temporary` where the
-  test gives none); and a test that fails if the run reached a stand-in;
+  `first_on_path`; GIT_CONFIG_NOSYSTEM, so that no git there runs the system config's credential helper (macOS's login
+  keychain); stdin /dev/null unless a test gives one, a process group of its own, ended whole on a timeout; a run of
+  `aw vault` with its sweep's places the test's own (`OWN_SHM`: SHM `shm`, and TMPDIR `temporary` where the test gives
+  none); and a test that fails if the run reached a stand-in;
 - `aw_at_a_terminal(*words, home=...)`: the same at a pseudo-terminal of its own (`harness._at_a_pseudo_terminal`);
   with `background=True`, in a process group of its own that is never the terminal's foreground, as a shell's `aw init
   &` starts it, under a session leader of the kit's own that ends it, and fails the test, where the terminal stops it;
   with `layer1=Layer1(play, connections)`, the run's system play swapped for a play of the test's own and each machine
   reached over F3's test-only local connection, as test_aw_configure.py's Swapped does in the test's own process, so
-  that a stop of layer 1's child goes through the run's own ladder (`SWAPPED`, the kit's alone to start);
-- `nested_aw(*words, home=...)`: tools/aw's argv as run_aw starts it, `OWN_SHM` and all, for a program of the test's
-  own (a stand-in editor, say) to start inside a run of the kit's, whose environment it inherits; a test never writes
-  that argv itself;
+  that a stop of layer 1's child goes through the run's own ladder (`SWAPPED`, the kit's alone to start), and with its
+  `markers` each listed machine's marker read, written and removed, and its base read (J8), by J5's helper in a folder
+  of the test's own that stands for / on it, and with its `patched` each module's values set (a release's sudo and
+  folders, card J13); `run_aw` takes `layer1=` too, for such a run with no terminal;
+- `nested_aw(*words, home=...)`: tools/aw's argv as run_aw starts it, `OWN_SHM` and all (and with `layer1=`, its play
+  swapped), for a program of the test's own (a stand-in editor, or a shell) to start inside a run of the kit's, whose
+  environment it inherits; a test never writes that argv itself;
 - `run_launcher(*words, home=...)`: the launcher at the checkout's top, aw, which runs tools/aw, run by its path as a
   person runs it, in run_aw's environment and with the suite's own Python as PYTHON unless a test names another: this
   checkout's, a link to it, or a copy of it in a checkout a test made, and never this checkout's asked to install;
@@ -69,7 +75,7 @@ import tempfile
 import threading
 import time
 import types
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import IO
 
@@ -77,6 +83,7 @@ import harness
 import pytest
 
 from claude_vm.fleet import paths
+from claude_vm.schema import words
 from claude_vm.secret import Secret
 
 AW = harness.REPO / "tools" / "aw"
@@ -86,9 +93,12 @@ LAUNCHER = harness.REPO / "aw"
 ENTRY = "claude_vm.cli.main"
 # A module imports_of is asked about: a dotted name, each part an identifier, held whole before it goes into -c.
 MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*")
-# What a test's env= never sets, beside every XDG_ variable: what points a run at its home or finds the stand-ins. The
-# home is home=, and a program of the test's own goes first on PATH by first_on_path.
-HELD = frozenset({"PATH", "HOME", "BROWSER", paths.VARIABLE})
+# What a test's env= never sets, beside every XDG_ variable: what points a run at its home or finds the stand-ins, and
+# GIT_CONFIG_NOSYSTEM, which keeps git off this computer's system config and its credential helper. The home is home=,
+# a program of the test's own goes first on PATH by first_on_path, and GIT_CONFIG_NOSYSTEM may be said again as itself.
+HELD = frozenset({"PATH", "HOME", "BROWSER", paths.VARIABLE, "GIT_CONFIG_NOSYSTEM"})
+# What a held name may be set to all the same: the value the kit gives it already.
+HELD_AS = {"GIT_CONFIG_NOSYSTEM": "1"}
 # pytest's own, which it sets again for each phase of a test: kept in an engine test's process, never passed to a run.
 PYTEST_OWN = "PYTEST_CURRENT_TEST"
 
@@ -314,7 +324,14 @@ class Guard:
 
     def held(self, when: str) -> None:
         """Fail the test where its own process's PATH no longer finds every tool a stand-in stands in for at the
-        stand-in, or at a folder the test put first: a PATH of the test's own took the stand-ins away."""
+        stand-in, or at a folder the test put first: a PATH of the test's own took the stand-ins away. Or where its
+        process no longer has GIT_CONFIG_NOSYSTEM=1: its git would read this computer's system config again, and
+        macOS's names the login keychain's credential helper."""
+        if os.environ.get("GIT_CONFIG_NOSYSTEM") != "1":
+            pytest.fail(
+                f"{when}, this test's own process had no GIT_CONFIG_NOSYSTEM=1, which the guard gave it: never lift"
+                " it - a git of the test's would read this computer's system config and run its credential helper"
+            )
         found = off_path(os.environ.get("PATH", ""), self.stand_ins, self.first)
         if found:
             pytest.fail(
@@ -390,13 +407,14 @@ def _kept_dumpable(monkeypatch: pytest.MonkeyPatch, guard: Guard, home: Path) ->
 def engine_guard(request, aw_home: Path) -> Iterator[Guard | None]:
     """An engine test's own process kept off this machine, as a run of tools/aw is: for every test the `engine` marker
     selects, and no other, so that no test asks for it. HOME and the XDG folders in aw_home; the stand-ins first on PATH
-    and BROWSER one of them; every variable removed but harness.PASSED_ON's, the locale's, the kit's own and pytest's
-    PYTEST_CURRENT_TEST; no lookup or connection over IP but to loopback. All of it is a MonkeyPatch of the guard's own,
-    undone at its own teardown, so a test's monkeypatch.undo() leaves it in place. Once the test's call ends, and again
-    at teardown, a PATH that finds this machine's own programs ahead of the stand-ins fails it; once the test ends, a
-    stand-in that was reached, or a connection that was refused, fails it. PATH is what holds a program here: one
-    started by its absolute path, /usr/bin/security say, is not caught. pytest makes a fixture of a wider scope before
-    this and ends it after: tests/unit/test_aw_guards.py holds every such fixture of an engine file to a list."""
+    and BROWSER one of them; GIT_CONFIG_NOSYSTEM; every variable removed but harness.PASSED_ON's, the locale's, the
+    kit's own and pytest's PYTEST_CURRENT_TEST; no lookup or connection over IP but to loopback. All of it is a
+    MonkeyPatch of the guard's own, undone at its own teardown, so a test's monkeypatch.undo() leaves it in place. Once
+    the test's call ends, and again at teardown, a PATH that finds this machine's own programs ahead of the stand-ins
+    fails it; once the test ends, a stand-in that was reached, or a connection that was refused, fails it. PATH is what
+    holds a program here: one started by its absolute path, /usr/bin/security say, is not caught. pytest makes a fixture
+    of a wider scope before this and ends it after: tests/unit/test_aw_guards.py holds every such fixture of an engine
+    file to a list."""
     if request.node.get_closest_marker("engine") is None:
         yield None
         return
@@ -410,6 +428,7 @@ def engine_guard(request, aw_home: Path) -> Iterator[Guard | None]:
             patch.setenv(name, value)
         patch.setenv("PATH", _path(root, (), os.environ.get("PATH", os.defpath)))
         patch.setenv("BROWSER", str(root / ".desktop" / "open"))
+        patch.setenv("GIT_CONFIG_NOSYSTEM", "1")
         guard = Guard(root, [], aw_home.parent, patch)
         _offline(patch, guard)
         _kept_dumpable(patch, guard, aw_home)
@@ -436,6 +455,35 @@ def pytest_runtest_call(item: pytest.Item):
     return result
 
 
+# The one table of verbs as this process imported it, which every test leaves as it found it (table_left).
+TABLE = tuple(words.VERBS.items())
+
+
+def table_left() -> str | None:
+    """None where words.VERBS holds TABLE's rows in TABLE's order; else the table put back as TABLE, and what was left
+    said: a row gone, added, other or moved, as monkeypatch.delitem's undo moves the row it puts back to the end."""
+    left = tuple(words.VERBS.items())
+    if left == TABLE:
+        return None
+    words.VERBS.clear()
+    words.VERBS.update(TABLE)
+    return (
+        "this test left the table of verbs (words.VERBS) changed, which help's listing and every later test in this"
+        f" process read in its order: its rows were {', '.join(name for name, _ in left)}; put back as imported"
+    )
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None):
+    """Every test, once its fixtures and its own monkeypatch have ended: one that left the table of verbs changed fails
+    at its teardown, the table put back first, so that it alone fails and never a later test (table_left)."""
+    result = yield
+    said = table_left()
+    if said is not None:
+        pytest.fail(said)
+    return result
+
+
 @pytest.fixture
 def home(aw_home: Path) -> Path:
     """This test's own home, made: the directory conftest.py's aw_home names AGENT_WAREHOUSE_HOME, which engine_guard
@@ -452,22 +500,26 @@ def environment(
 ) -> dict[str, str]:
     """The environment of a run of tools/aw from home: the names harness.PASSED_ON lists (and LC_*) from this process,
     home's variables over them, first_on_path's folders first on PATH - each a folder of the test's own directory,
-    home's parent - the stand-ins next and BROWSER one of them; then env, a test's own, which never sets what HELD
-    names or an XDG_ variable: that would lift a guard unsaid."""
+    home's parent - the stand-ins next and BROWSER one of them; GIT_CONFIG_NOSYSTEM; then env, a test's own, which
+    never sets what HELD names, but to the value HELD_AS gives it, or an XDG_ variable: that would lift a guard
+    unsaid."""
     first_on_path = [_own_folder(folder, home.parent) for folder in first_on_path]
     given = dict(env or {})
-    held = sorted(name for name in given if name in HELD or name.startswith("XDG_"))
+    held = sorted(
+        name for name in given if (name in HELD and given[name] != HELD_AS.get(name)) or name.startswith("XDG_")
+    )
     if held:
         pytest.fail(
-            f"env= never sets {', '.join(held)}, which would take the kit's home or stand-ins away: a program of the"
-            " test's own goes first on PATH by first_on_path=(dir, ...), ahead of the stand-ins, which it keeps,"
-            " and the home is home="
+            f"env= never sets {', '.join(held)}, which would take the kit's home, its stand-ins or git's want of a"
+            " system config away: a program of the test's own goes first on PATH by first_on_path=(dir, ...), ahead"
+            " of the stand-ins, which it keeps, and the home is home="
         )
     root = stand_ins(home)
     built = {name: value for name, value in os.environ.items() if _passed_on(name)}
     built.update(home_variables(home))
     built["PATH"] = _path(root, first_on_path, os.environ.get("PATH", os.defpath))
     built["BROWSER"] = str(root / ".desktop" / "open")
+    built["GIT_CONFIG_NOSYSTEM"] = "1"
     built.update(given)
     return built
 
@@ -538,6 +590,7 @@ def run_aw(
     program: str | Path = AW,
     timeout: float = 60,
     first_on_path: Iterable[str | Path] = (),
+    layer1: Layer1 | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run tools/aw with words from cwd (home unless given) and return its status, stdout and stderr, as text.
 
@@ -545,8 +598,12 @@ def run_aw(
     (environment), never PATH, HOME, BROWSER, AGENT_WAREHOUSE_HOME or an XDG_ one; first_on_path puts a test's own
     folders of programs ahead of the stand-ins, which stay. program is tools/aw by its absolute path, unless a test
     names it as typed from cwd ("tools/aw" from the checkout); it is never another program. A run that outlives timeout
-    seconds fails the test, ended whole, and one that reached a stand-in fails it once it ends.
+    seconds fails the test, ended whole, and one that reached a stand-in fails it once it ends. With layer1, its system
+    play and layer 1's connection are the test's, as aw_at_a_terminal's (Layer1, SWAPPED).
     """
+    argv = None
+    if layer1 is not None:
+        argv = _swapped(layer1, _argv(words, program, own_start(Path(cwd) if cwd is not None else home, home, words)))
     return _run(
         words,
         home=home,
@@ -556,6 +613,7 @@ def run_aw(
         program=program,
         timeout=timeout,
         first_on_path=first_on_path,
+        argv=argv,
     )
 
 
@@ -670,6 +728,35 @@ def swapped(real):
 
 
 layer1.run, layer1.check = swapped(layer1.run), swapped(layer1.check)
+if given["markers"]:
+    from claude_vm.guest import marker
+
+    def stood(real, changes):
+        async def verb(job, target, *args, **more):
+            more.update(stand_in=tuple(given["markers"][target.identity]), python="python3")
+            if changes:
+                more["become_exe"] = "sudo"
+            return await real(job, target, *args, **more)
+
+        return verb
+
+    marker.read, marker.write = stood(marker.read, False), stood(marker.write, True)
+    marker.remove = stood(marker.remove, True)
+    based = stood(marker.base, False)
+
+    async def base(job, target, *args, **more):
+        found = await based(job, target, *args, **more)
+        if isinstance(found, marker.Base) and found.machine == "arm64":
+            return marker.Base(found.family, "aarch64", found.bits)
+        return found
+
+    marker.base = base
+for module, values in given.get("patched", {}).items():
+    import importlib
+
+    held = importlib.import_module(module)
+    for name, value in values.items():
+        setattr(held, name, value)
 sys.argv = sys.argv[2:]
 runpy.run_path(program, run_name="__main__")
 """
@@ -731,6 +818,81 @@ def run_aw_knowing(
     return _run(words, home=home, stdin=subprocess.DEVNULL, env=env, cwd=None, program=AW, timeout=timeout, argv=argv)
 
 
+# tools/aw with one function of the program wrapped to send its own process a signal (run_aw_signalled): as it is
+# called; as it returns (module:name:after); at its nth call alone (module:name:call=n); or as it is called, a folder
+# made first (module:name:mkdir=folder). A class's function is named Class.name. argv's first two are the function and
+# the signal's name, then tools/aw and its words.
+SIGNALLED = r"""
+import importlib, inspect, os, runpy, signal, sys
+from pathlib import Path
+
+target, name, program = sys.argv[1], sys.argv[2], sys.argv[3]
+lib = str(Path(program).resolve().parents[1] / "lib")
+sys.path.insert(0, lib)
+import claude_vm
+
+claude_vm.own(lib)
+module, dotted, *rest = target.split(":", 2)
+when = rest[0] if rest else ""
+held = importlib.import_module(module)
+*owners, function = dotted.split(".")
+for owner in owners:
+    held = getattr(held, owner)
+original, calls = getattr(held, function), []
+
+
+def sent():
+    if when.startswith("mkdir="):
+        os.mkdir(when.removeprefix("mkdir="))
+    os.kill(os.getpid(), getattr(signal, name))
+
+
+if inspect.iscoroutinefunction(original):
+    async def wrapped(*args, **kwargs):
+        sent()
+        return await original(*args, **kwargs)
+elif when == "after":
+    def wrapped(*args, **kwargs):
+        try:
+            return original(*args, **kwargs)
+        finally:
+            sent()
+elif when.startswith("call="):
+    def wrapped(*args, **kwargs):
+        calls.append(None)
+        if len(calls) == int(when.removeprefix("call=")):
+            sent()
+        return original(*args, **kwargs)
+else:
+    def wrapped(*args, **kwargs):
+        sent()
+        return original(*args, **kwargs)
+setattr(held, function, wrapped)
+sys.argv = sys.argv[3:]
+runpy.run_path(program, run_name="__main__")
+"""
+
+
+def run_aw_signalled(
+    at: str, stop: str, *words: str, home: Path, timeout: float = 60, first_on_path: Iterable[str | Path] = ()
+) -> subprocess.CompletedProcess[str]:
+    """Run tools/aw with words from home as run_aw does, with the program's function at wrapped to send its own
+    process the signal stop at the point SIGNALLED names: a signal at an exact point of a run, for init --import's
+    tests (tests/unit/test_aw_fleet_import.py)."""
+    argv = [sys.executable, "-I", "-c", SIGNALLED, at, stop, *_argv(words, AW, home)[2:]]
+    return _run(
+        words,
+        home=home,
+        stdin=subprocess.DEVNULL,
+        env=None,
+        cwd=None,
+        program=AW,
+        timeout=timeout,
+        argv=argv,
+        first_on_path=first_on_path,
+    )
+
+
 def _vault_s_own(
     words: Iterable[str],
     argv: list[str],
@@ -750,10 +912,12 @@ def _vault_s_own(
     return [sys.executable, "-I", *interpreter, "-c", OWN_SHM, str(shm(home)), *argv[2 + len(interpreter) :]]
 
 
-def nested_aw(*words: str, home: Path) -> list[str]:
+def nested_aw(*words: str, home: Path, layer1: Layer1 | None = None) -> list[str]:
     """tools/aw's argv with words, for a program of the test's own (a stand-in editor, say) to start inside a run the
     kit started from home, whose environment it inherits, TMPDIR among it: a run of aw vault's with its SHM the kit's
-    shm (OWN_SHM), as run_aw starts one."""
+    shm (OWN_SHM), as run_aw starts one; with layer1, its play swapped, as run_aw(layer1=) starts one."""
+    if layer1 is not None:
+        return _swapped(layer1, _argv(words, AW, home))
     return _vault_s_own(words, _argv(words, AW, home), (), home, None, {})
 
 
@@ -761,10 +925,24 @@ def nested_aw(*words: str, home: Path) -> list[str]:
 class Layer1:
     """Layer 1 as a run of aw_at_a_terminal takes it: play, a play of the test's own in its own folder, in the system
     play's place, and by each machine's identity the host variables of F3's test-only local connection on it
-    (aw_machine.layer1_host). The real roles converge only in molecule/system/, never here."""
+    (aw_machine.layer1_host); markers, each machine's folder that stands for /, and patched, each module's values set.
+    The real roles converge only in molecule/system/, never here."""
 
     play: Path
     connections: Mapping[str, Mapping[str, object]]
+    markers: Mapping[str, Sequence[object]] = dataclasses.field(default_factory=dict)
+    patched: Mapping[str, Mapping[str, object]] = dataclasses.field(default_factory=dict)
+
+
+def _swapped(layer1: Layer1, argv: list[str]) -> list[str]:
+    """argv, tools/aw's (_argv), run under SWAPPED with layer1's play, connections and markers."""
+    given = {
+        "play": str(layer1.play),
+        "connections": {key: dict(value) for key, value in layer1.connections.items()},
+        "markers": {key: list(value) for key, value in layer1.markers.items()},
+        "patched": {key: dict(value) for key, value in layer1.patched.items()},
+    }
+    return [sys.executable, "-I", "-c", SWAPPED, json.dumps(given), *argv[2:]]
 
 
 def aw_at_a_terminal(
@@ -788,11 +966,7 @@ def aw_at_a_terminal(
     built = environment(home, env, first_on_path)
     argv = _argv(words, AW, where)
     if layer1 is not None:
-        given = {
-            "play": str(layer1.play),
-            "connections": {key: dict(value) for key, value in layer1.connections.items()},
-        }
-        argv = [sys.executable, "-I", "-c", SWAPPED, json.dumps(given), *argv[2:]]
+        argv = _swapped(layer1, argv)
     else:
         argv = _vault_s_own(words, argv, (), home, env, built)
     if background:

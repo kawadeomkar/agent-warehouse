@@ -9,11 +9,13 @@ computer's own `client.yml` (at scope `host` in its map `hosts`, by the host's n
 `machines`, by `<host>/<machine>`), or `run`, no file at all: a value given with `--set` for one run alone; its group,
 the role whose variables `settings <role>` lists it with (`common` for a setting that reaches no role's variable, as
 `aw settings` places one); its description, what a person reads of it; whether its value may hold a secret
-(`secret`), so that it is never shown, never said back and never taken for one run; whether an agent may ask to change
-it (`agent`), which the agents' server reads; for such a setting whose type lets more through than an agent may
-give, the values an agent may give it (`values`); and, where its readers need more than its type, the form every value
-of a string must have (`form`) or the least an integer may be (`least`), which fleet/overrides.py holds a value to. A
-row that names a secret and that an agent may change cannot be built.
+(`secret`), so that it is never shown, never said back and never taken for one run; whether its value is never a
+secret (`public`: a public key, a node's name), so that a line printed from values a service holds says it whole;
+whether an agent may ask to change it (`agent`), which the agents' server reads; for such a setting whose type lets
+more through than an agent may give, the values an agent may give it (`values`); and, where its readers need more
+than its type, the form every value of a string must have (`form`) or the least and most an integer may be
+(`least`, `most`), which fleet/overrides.py holds a value to. A row that names a secret and that an agent may
+change, or that is public, cannot be built.
 
 `ROWS` holds the settings the inventory's example file documented, each under its name, with its type and choices
 from the argument spec of the role variable it feeds, its default from the project's defaults or the role's, and its
@@ -22,7 +24,7 @@ computer's own SSH, counted apart too. Nothing generates this table, and nothing
 file: a change to a row is a change to this file. tests/unit/test_aw_fleet_registry.py holds the table.
 
 The overrides, the settings verb, the agents' server and what a play is handed are other modules', which read this
-one. Standard library only.
+one. Standard library and schema/patterns.py only.
 """
 
 from __future__ import annotations
@@ -32,6 +34,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+
+from claude_vm.schema import patterns
 
 # The types a row's value takes: a boolean, an integer, a string, a path on this computer, a list of strings, a
 # mapping of strings to the literals YAML reads, and a size with its unit. A path is read on this computer: `~` at its
@@ -86,8 +90,12 @@ class Row:
     values: ValueRule | None = None
     form: ValueRule | None = None
     least: int | None = None
+    most: int | None = None
+    public: bool = False
 
     def __post_init__(self) -> None:
+        if self.secret and self.public:
+            raise ValueError(f"{self.name} names a secret, so it is never public")
         if self.secret and self.agent:
             raise ValueError(f"{self.name} names a secret, so no agent may change it")
         if self.values is not None and not self.agent:
@@ -96,6 +104,10 @@ class Row:
             raise ValueError(f"{self.name} has a form, which only a string's value is held to")
         if self.least is not None and self.type != "int":
             raise ValueError(f"{self.name} has a least value, which only an integer's is held to")
+        if self.most is not None and (self.type != "int" or self.least is not None and self.most < self.least):
+            raise ValueError(f"{self.name} has a most value, which only an integer's is held to, at its least or above")
+        if self.most is not None and isinstance(self.default, int) and self.default > self.most:
+            raise ValueError(f"{self.name}'s default is past its most")
 
 
 # ---------------------------------------------------------------- the defaults that are worked out ----
@@ -187,6 +199,20 @@ POOL_NAME = ValueRule(
 )
 # proxmox_pool: a pool's name, or none (the fleet's own, which init makes).
 PROXMOX_POOL = ValueRule(f"(?:{POOL_NAME.pattern})?", f"a pool's name: {POOL_NAME.said}")
+# test: tests/unit/test_aw_fleet_registry.py::test_the_automation_account_is_an_account_s_name_never_root_or_none
+AUTOMATION_ACCOUNT = ValueRule(
+    rf"(?:{patterns.AUTOMATION})?\Z",
+    "an account's name: lower-case letters, digits, hyphens and underscores, starting with a letter, at most 32"
+    " characters, never root, an account the Ubuntu or Debian image has for itself (daemon, nobody, www-data and the"
+    " like) nor one starting with systemd-; or none",
+)
+
+
+# test: tests/unit/test_control_approvals.py::test_approvals_cli_is_page_or_one_computer_s_typed_names
+APPROVALS_CLI = ValueRule(
+    r"page|typed:[a-z0-9_]{1,40}",
+    "page; or typed: and the device's name of the one computer whose typed names approve alone (key is not built yet)",
+)
 
 
 # ---------------------------------------------------------------- how a row is written ----
@@ -206,10 +232,28 @@ def _fleet(
     values: ValueRule | None = None,
     form: ValueRule | None = None,
     least: int | None = None,
+    most: int | None = None,
+    public: bool = False,
 ) -> Row:
     """A setting kept in the fleet's settings.yml: one value for the whole fleet, or at scope machine one for each
     machine, in the file's map machines."""
-    return Row(name, type_, choices, default, scope, "fleet", group, description, secret, agent, values, form, least)
+    return Row(
+        name,
+        type_,
+        choices,
+        default,
+        scope,
+        "fleet",
+        group,
+        description,
+        secret,
+        agent,
+        values,
+        form,
+        least,
+        most,
+        public,
+    )
 
 
 def _host(
@@ -221,9 +265,10 @@ def _host(
     choices: tuple[str, ...] = (),
     *,
     form: ValueRule | None = None,
+    public: bool = False,
 ) -> Row:
     """A setting kept in each host's settings.yml: each host's own value, which no other host inherits."""
-    return Row(name, type_, choices, default, "host", "host", group, description, form=form)
+    return Row(name, type_, choices, default, "host", "host", group, description, form=form, public=public)
 
 
 def _client(
@@ -259,6 +304,7 @@ ROWS: tuple[Row, ...] = (
         "proxmox_vm",
         "Proxmox node name as shown in the PVE UI: the node that holds the template, where new VMs are cloned. init "
         "writes it in place of the default when the default does not fit the host.",
+        public=True,
     ),
     _host(
         "proxmox_storage",
@@ -351,8 +397,11 @@ ROWS: tuple[Row, ...] = (
         "list[str]",
         this_computers_key,  # computed: this computer's ~/.ssh/id_ed25519.pub, as the lookup reads it
         "proxmox_vm",
-        "Public keys cloud-init installs for the login user. Default: this machine's ~/.ssh/id_ed25519.pub; list your "
+        "Public keys that may log in to the account SSH reaches, on a VM and on an adopted machine alike: cloud-init "
+        "puts them on a VM it creates, and every configure adds any that is missing and takes none off: a key comes "
+        "off by its fingerprint alone, given to --remove-key. Default: this machine's ~/.ssh/id_ed25519.pub; list your "
         "own here if yours is another key.",
+        public=True,
     ),
     _fleet(
         "vm_default_name",
@@ -1018,6 +1067,16 @@ ROWS: tuple[Row, ...] = (
         "The transcripts hold whatever their tools printed, and stay until you delete them. ~ at its start is your "
         "home; a relative path is refused by name.",
     ),
+    _client(
+        "control_export_dir",
+        "path",
+        "",
+        "common",
+        "With a control VM: the folder control's sync collects its scheduled export into, a file a day named "
+        "export-<YYYYMMDDTHHMMSSZ>-<save>.age, sealed to this computer's key to the saves and the recovery key. Empty: "
+        "the exports wait on the control VM, the newest seven kept. Neither in the fleet's folder nor in a git work "
+        "tree. ~ at its start is your home; a relative path is refused by name.",
+    ),
     _fleet(
         "destroy_sessions_max_size",
         "str",
@@ -1248,9 +1307,35 @@ ADDED: tuple[Row, ...] = (
         "int",
         5,
         "common",
-        "How many VMs on a host agents' runs may have made and still have there: a deploy an agent asks for that "
-        "would make one more is refused, naming this setting. 0: no cap.",
+        "How many VMs on a host agents' runs may have made and still have there (with a control VM, across the "
+        "fleet): a deploy an agent asks for that would make one more is refused, naming this setting. 0: no cap.",
         least=0,
+    ),
+    _fleet(
+        "claude_signin_code_seconds",
+        "int",
+        120,
+        "common",
+        "How soon to paste the code claude.ai shows when a machine signs in to Claude from a control VM's page, in "
+        "seconds: the sign-in card says to paste it within this long of Claude showing it, a fixed number, since "
+        "nothing sees the code being shown. Claude's code has a clock of its own, which took a code at 119 s and "
+        "refused one at 308 s: at most 300 until a narrower bracket is measured. How long the card's link works is "
+        "the sign-in attempt's own.",
+        least=1,
+        most=300,
+    ),
+    _fleet(
+        "approvals_cli",
+        "str",
+        "page",
+        "common",
+        "With a control VM, how a terminal approves what waits for a person's approval: page, the approval's page "
+        "opened in this computer's browser, where a passkey registered at this computer approves it with one touch; "
+        "typed:<device>, the names typed at that one computer (or --confirm) alone, with no passkey, so that whoever "
+        "holds its key, an agent with a shell there included, can destroy VMs and change listed settings with no "
+        "person's gesture. A device added or revoked, and a change to this setting, take a passkey under both. key, "
+        "a FIDO key touched at the terminal, is not built yet. Standalone nothing reads it.",
+        form=APPROVALS_CLI,
     ),
     # Proxmox and the VMs.
     _host(
@@ -1265,6 +1350,26 @@ ADDED: tuple[Row, ...] = (
         "configuration. Set to pool after node, the grants on every VM stay, since init never takes one away: init "
         "says each, with the line that removes it.",
         choices=("node", "pool"),
+    ),
+    _host(
+        "proxmox_template_route",
+        "str",
+        "ssh",
+        "proxmox_template",
+        "How the base template is built: ssh, over root SSH to the host, with the image tool there; api, through the "
+        "API with a small seed ISO and nothing of root's, its files on proxmox_template_file_storage, so that a deploy "
+        "with nobody there rebuilds it where init's plan granted the token that storage (the add-on's route).",
+        ("ssh", "api"),
+    ),
+    _host(
+        "proxmox_template_file_storage",
+        "str",
+        "",
+        "proxmox_template",
+        "With proxmox_template_route: api, the storage the image and the seed go on, one that takes iso and import, "
+        "never the one for VM disks; init offers the token Datastore.AllocateTemplate and Datastore.Audit on it, as a "
+        "line of its plan of its own. Empty: the one storage the token may see that takes both, never the one for VM "
+        "disks, and nothing granted; a deploy refuses where the token lacks the grant there, saying to set this.",
     ),
     _fleet(
         "vm_label",
@@ -1463,6 +1568,43 @@ ADDED: tuple[Row, ...] = (
         "common",
         "Before configuring a VM, wait for cloud-init's first boot to end, and stop where it ended in an error. false, "
         "for one run, configures a VM repaired by hand after such an error. Kept in no file.",
+    ),
+    _fleet(
+        "vm_automation_user",
+        "str",
+        "",
+        "proxmox_vm",
+        "An account of the product's own beside vm_user on each VM, which the configure's system layer logs in as. It "
+        "is root without a password and holds the person's keys (vm_ssh_public_keys): whoever holds one of them is root"
+        " on the VM through it, whatever common_user_passwordless_sudo says, so it is refused while that is false. "
+        "Cloud-init makes it, and the VM's console password, where the vault holds one, is its own, not vm_user's; the "
+        "system layer makes vm_user beside it. The alias, the editor and the sign-ins stay vm_user's. A VM keeps the "
+        "account it was made with, in its record: a run under another is refused, naming both. A lower-case name of at "
+        "most 32 characters, never root, vm_user, an account the Ubuntu or Debian image has for itself nor one starting"
+        " with systemd-. Empty (the default): one account, vm_user.",
+        form=AUTOMATION_ACCOUNT,
+    ),
+    _fleet(
+        "github_app_api_url",
+        "str",
+        "https://api.github.com",
+        "github_projects",
+        "Base URL of the GitHub REST API where the GitHub App's tokens are minted, under the App opt-in. Never "
+        "github_projects_api_url's, so a server that lists the repositories is never sent the App's JWT.",
+    ),
+    _fleet(
+        "github_app",
+        "bool",
+        False,
+        "github_projects",
+        "The GitHub App opt-in, on the controller: each machine's GitHub token is the App's, minted for an hour, "
+        "narrowed to the machine's repositories and reading them alone unless deploy --push on gave that machine "
+        "push, and the controller's own GitHub login is delivered to no machine. While it is on, a later change to a "
+        "machine's list (deploy --repos naming a machine that exists; one naming none is refused), deploy --push on "
+        "for any machine, a change to github_projects, github_projects_exclude or github_username, one to "
+        "github_app_api_url or tls_ca_file, which decide where the App's JWT is sent, turning it off, and settings "
+        "edit each wait for a person's approval. Off (the default): the controller's GitHub login is delivered to "
+        "every machine, and nothing is minted.",
     ),
 )
 

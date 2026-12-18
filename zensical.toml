@@ -53,9 +53,11 @@ nav = [
     { "Agents in other projects" = "guides/agents.md" },
     { "Tearing down" = "guides/destroy.md" },
     { "More than one Proxmox host" = "guides/hosts.md" },
+    { "Machines of your own" = "guides/machines.md" },
     { "What the VM trusts" = "guides/what-the-vm-trusts.md" },
     { "A second computer, and the backup" = "guides/second-computer.md" },
     { "A lost computer" = "guides/lost-computer.md" },
+    { "A control VM" = "guides/control-vm.md" },
   ] },
   { "Reference" = [
     { "Commands" = "reference/commands.md" },
@@ -67,6 +69,7 @@ nav = [
       { "dev_tools" = "reference/roles/dev_tools.md" },
       { "claude_code" = "reference/roles/claude_code.md" },
       { "tailscale" = "reference/roles/tailscale.md" },
+      { "controller" = "reference/roles/controller.md" },
     ] },
   ] },
   { "Architecture" = [

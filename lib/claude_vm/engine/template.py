@@ -18,9 +18,15 @@ which the judgement refuses: never rebuilt or cloned. Where `proxmox_template_cu
 own, the listing, the configuration of the one template of that name on the node, and where none of that name is
 listed, what the token may read of every guest.
 
-The token is the client's alone, and nothing here sends any request but a GET (tests/unit/test_aw_engine_template.py).
+The token is the client's alone, and `compare` sends no request but a GET (tests/unit/test_aw_engine_template.py).
 Proxmox's API paths are the client's: the one path written here is an ACL path, the template's ID under `/vms`, which
 GET /access/permissions takes as its query.
+
+`build_by_api(ctx, host, settings, storage=, image_file=)` builds the same template through the API alone, with no root
+on the host (card E16, §16.4), its writes pve/storage.py's `Files`': the image and the seed put on a file storage
+(download-url, upload), the build VM created from them, given the build's record, started, waited on until its seed's
+seal powers it off, its seed swapped for a cloud-init drive, given the template's record and converted. The build VM is
+removed where a step fails or the run is cut, and what is at its ID said where it cannot be.
 
 `build(ctx, host, settings)` builds the base template on host over root SSH with the template's steps (card E12),
 holding the host's template section exclusively (runs/locks.py), so that it waits for clones in flight and they for it.
@@ -29,43 +35,51 @@ default's, and a signature with no list to sign are refused before anything is r
 whole cluster holds at the template's ID and the configuration of a guest there, and judges them by the functions
 `compare` judges by, root seeing what the token may not: a guest there that is no template of this engine's, or outside
 the pool, or on another node, is refused as `compare` refuses it and never touched; the same template is left as it is,
-and so is one whose differences `proxmox_template_rebuild: false` keeps; a template of the person's own
-(`proxmox_template_custom`) is never built. Then, on this computer, the image's SHA-256 from its checksum list, verified
-by vendors/downloads.py (Ubuntu's signed list, or an unsigned list, or the digest itself). On the host, each step one
-command of pve/commands.py's through the SSH runner, nothing on its standard input: the image fetched by the host's curl
-into the engine's own image directory (`IMAGE_DIR`, or `proxmox_template_image_dir`), made 0755 and refused unless it is
-a directory itself, never a link, of the account that builds and writable by no other, under a name of its own that
-anything there is cleared from first, held by the host's sha256sum to the digest verified here, removed and the build
-stopped, naming both, where it differs, and renamed into place over whatever has the image's name, never into where a
-link there leads; where the guest agent goes in, the image tool installed by apt where
-`proxmox_template_manage_libguestfs` is on and dpkg's own state of it is not installed (one held is there, and one
-neither installed nor absent, or whose state could not be read, stops the build), the image's system read and one
-outside the Debian family refused by name, a copy customised, its name cleared first; the template that differs removed
-only once judged again just before, still this engine's template that differs, with its record, its name and the pool,
-under the UUID first judged (`Compared.identity`), and anything that changed in between left as it is, a refusal of
-Proxmox's - a linked clone's - said; `qm create` with the record as its description, its SMBIOS UUID made here so that
-the record names it from its first write, and the pool; the disk imported; the cloud-init drive, the boot order and
-DHCP, with no `ciupgrade`; `qm template`; and the template read back and judged again, which must find it as its
-settings would build it. The customised copy is removed whatever happens. What the build leaves on the host is recorded
-in host.yml's `made` through fleet/hosts.py's one writer as it is made: each image file it downloaded, the template by
-its ID, and each package of the image tool this run installed (none that was there before), so that a cleanup removes
-exactly that.
+and so is one whose differences `proxmox_template_rebuild: false` keeps; a cut build's VM (pve/template.py's `cut`) is
+removed as a template that differs is, only where the run its record names is one of this computer's jobs that no longer
+runs; a template of the person's own (`proxmox_template_custom`) is never built. Then, on this computer, the image's
+SHA-256 from its checksum list, verified by vendors/downloads.py (Ubuntu's signed list, or an unsigned list, or the
+digest itself). On the host, each step one command of pve/commands.py's through the SSH runner, nothing on its standard
+input: the image fetched by the host's curl into the engine's own image directory (`IMAGE_DIR`, or
+`proxmox_template_image_dir`), made 0755 and refused unless it is a directory itself, never a link, of the account that
+builds and writable by no other, under a name of its own that anything there is cleared from first, held by the host's
+sha256sum to the digest verified here, removed and the build stopped, naming both, where it differs, and renamed into
+place over whatever has the image's name, never into where a link there leads; where the guest agent goes in, the image
+tool installed by apt where `proxmox_template_manage_libguestfs` is on and dpkg's own state of it is not installed (one
+held is there, and one neither installed nor absent, or whose state could not be read, stops the build), the image's
+system read and one outside the Debian family refused by name, a copy customised, its name cleared first; the template
+that differs removed only once judged again just before, still this engine's template that differs, with its record, its
+name and the pool, under the UUID first judged (`Compared.identity`), and anything that changed in between left as it
+is, a refusal of Proxmox's - a linked clone's - said; `qm create` with the build's record as its description, kind build
+naming the run's job, its SMBIOS UUID made here so that the record names it from its first write, and the pool; the disk
+imported; the cloud-init drive, the boot order and DHCP, with no `ciupgrade`; the template's record written over the
+build's; `qm template`; and the template read back and judged again, which must find it as its settings would build it.
+The run's stop is asked before each step from `qm create` on; where one of them fails or the run is cut, the VM at the
+ID is removed where it is still no template under the UUID made here, and what is at the ID said (§16.4). The customised
+copy is removed whatever happens. What the build leaves on the host is recorded in host.yml's `made` through
+fleet/hosts.py's one writer as it is made: each image file it downloaded, the template by its ID, and each package of
+the image tool this run installed (none that was there before), so that a cleanup removes exactly that.
 
 `ensure(ctx, host, settings, terminal=)` is the first link of `deploy`, and the whole of `deploy --only template` (card
 E13), as the run's `template` stage: `compare` first. A template a VM may be cloned from as it is (`usable`: the same,
 a difference `proxmox_template_rebuild: false` keeps, a person's own lacking nothing) is said and left, never built;
 this engine's, where its configuration has no cloud-init drive, which the judgement does not read (`cloud_init`), is
-refused rather than called the same. A refused template, a cut build's VM at the ID among them, and a person's own that
-cannot be cloned or read, are refused with the judgement's sentence, never built over or retried. Otherwise (missing,
+refused rather than called the same. A refused template, a VM at the ID no build marked among them, and a person's own
+that cannot be cloned or read, are refused with the judgement's sentence, never built over or retried; a cut build's VM
+is refused so where its run still runs or is no job of this computer's, and on the seed route. Otherwise (missing,
 unseen, or a difference to rebuild) a standing way to build is asked for: root SSH that answers in batch mode, one
 connection that runs nothing but `true` (every ssh the runner starts carries BatchMode=yes). Where it answers, `build`
 runs, at a terminal or with nobody there; where it does not, nothing is created: at a terminal, the sentence says what
 would give one; with no terminal, `Compared.unbuilt`'s, with what the template has and what is wanted, why this run
 cannot build it, and the `deploy --only template` line to run at a terminal. Every refusal of ensure's own is said as
 the stage's failure, and a report after it records `aw deploy --only template` as the run's NEXT STEPS line (matter
-`template`, engine/report.py's say), and no run clones from a template that is to be built and was not: ensure
+`template`, engine/report.py's say), or `aw init` where init's line answers it (the seed route's grant, or its storage
+unnamed), and no run clones from a template that is to be built and was not: ensure
 returns only a usable template, or raises. Refused before anything is built; Failed where the build began and did not
-end well.
+end well. On the seed route (`proxmox_template_route: api`, card E17) the standing way is the token's grant on
+`proxmox_template_file_storage`, the node and the pool, asked of Proxmox itself, and `build_by_api` builds, a template
+that differs removed first through `ownership.replaced` once what refuses with no put has passed: Failed from that
+removal on.
 """
 
 from __future__ import annotations
@@ -74,18 +88,21 @@ import dataclasses
 import json
 import posixpath
 import re
+import time
 import urllib.parse
 import uuid
-from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, TypeGuard
+from collections.abc import Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, TypeGuard, cast
 
 from .. import proxmox
 from ..fleet import hosts, paths
-from ..pve import answers, commands
+from ..fleet.opened import sentence
+from ..pve import answers, commands, ownership, privileges
 from ..pve import record as block
 from ..pve import template as judging
-from ..pve.answers import Resource, VmConfig
-from ..pve.client import Proxmox, ProxmoxError
+from ..pve.answers import Resource, Task, VmConfig
+from ..pve.client import NotRunning, Proxmox, ProxmoxError
+from ..pve.client import Refused as Answered
 from ..pve.template import (
     BUILD,
     CUSTOM,
@@ -104,15 +121,17 @@ from ..pve.template import (
 from ..runs import lock_sets, locks
 from ..runs.stages import DEPLOY, Declared
 from ..schema import printer
+from ..schema.words import PLACEHOLDER, Line
 from ..ssh import runner
 from ..text import one_line
 from ..vendors import downloads, proxy, trust
-from ..vendors.transport import TransportError
+from ..vendors.transport import TimedOut, TransportError, Unknown, Unreachable, Untrusted
 from . import record, report, routes
 
 if TYPE_CHECKING:
+    from ..pve.storage import Files
     from ..runs.attached import Context
-    from .fleet import Host
+    from .fleet import Host, Target
 
 __all__ = [
     "BUILD",
@@ -129,10 +148,13 @@ __all__ = [
     "Compared",
     "Failed",
     "Refused",
+    "Ungranted",
     "build",
+    "build_by_api",
     "cloud_init",
     "compare",
     "ensure",
+    "judged",
     "wanted",
 ]
 
@@ -603,24 +625,103 @@ async def _installed(at: _Host, package: str) -> bool:
 
 
 async def _destroyed(at: _Host, base: judging.Base, found: Compared, settings: Mapping[str, object]) -> None:
-    """The template found to differ removed, once judged again just before: only while the judgement still finds this
-    engine's template that differs, its record, its name, its node and the pool as the first did, and under the SMBIOS
-    UUID first judged (Compared.identity). One that changed in the minutes the image took - taken out of the pool,
-    stripped of its record, renamed, or another guest - is left as it is, said with the judgement's sentence. Proxmox's
-    refusal, a linked clone's, is said."""
+    """The template found to differ, or a cut build's VM, removed once judged again just before: only while the
+    judgement still finds what it found first, its record, its name, its node, the pool and the run that left it, under
+    the SMBIOS UUID first judged (Compared.identity). One that changed in the minutes the image took is left as it is,
+    said with the judgement's sentence. Proxmox's refusal is said, a linked clone's with the way on."""
     now = await _judged(at, base, settings)
-    if now.outcome != DIFFERENT or not found.identity or now.identity != found.identity:
+    if now.outcome != found.outcome or not found.identity or (now.identity, now.job) != (found.identity, found.job):
+        judged = "to differ from its settings" if found.outcome == DIFFERENT else "a cut build's VM"
         raise Refused(
-            f"The guest at ID {base.template_id} changed after it was judged to differ from its settings, so it is "
+            f"The guest at ID {base.template_id} changed after it was judged {judged}, so it is "
             f"left as it is and the base template was not built: {now.said()}"
         )
     removed = await at(commands.destroy(base.template_id))
+    if not _ok(removed) and found.outcome == judging.CUT:
+        raise Refused(
+            f"The VM a cut build left at ID {base.template_id} could not be removed: {_why(removed)}. Remove it (qm "
+            f"destroy {base.template_id}). The base template was not built."
+        )
     if not _ok(removed):
         raise Refused(
             f'The base template "{base.name}" ({base.template_id}) differs from its settings, but Proxmox would not '
             f"remove it to rebuild it: {_why(removed)}. Proxmox keeps a template a linked clone still uses: set "
             "proxmox_template_rebuild to false to keep this one as it is until none does."
         )
+
+
+def _ended(host: Host, found: Compared) -> None:
+    """Refused unless the run whose cut build found is, found.job, is one of this computer's that no longer runs: a cut
+    build's VM is removed for such a run alone (§16.4)."""
+    from ..runs import job as jobs
+
+    try:
+        held = jobs.find(paths.jobs_dir(host.home), found.job)
+        state = None if held is None else jobs.state(held)
+    except (OSError, ValueError) as error:
+        why = f"this computer's jobs could not be read ({one_line(str(error), SAID_MOST).rstrip('.')})"
+    else:
+        if state is not None and state not in ("running", "cancelling"):
+            return
+        why = "that run is no run of this computer's" if state is None else "that run still runs"
+    raise Refused(
+        f"{found.said()} It is left as it is, since {why}: where no build runs, remove it (qm destroy "
+        f"{found.template_id})."
+    )
+
+
+def _stopping(ctx: Context) -> None:
+    """The run's stop, asked between the build's steps: asyncio.CancelledError once it is stopping."""
+    import asyncio
+
+    if ctx.stopping.is_set():
+        raise asyncio.CancelledError("the run is stopping: the base template's next step is not begun")
+
+
+async def _removed(at: _Host, base: judging.Base, made: str, nic: str) -> str:
+    """The VM the build made at base's ID removed, where it is still that build's: no template, under the SMBIOS UUID
+    made. What is said of what is at the ID, the template made, where qm template converted it, left for a run again."""
+    vmid = base.template_id
+    try:
+        entry = judging.at(answers.resources(await _json(at, commands.LISTING, "The cluster's listing")), vmid)
+        config = None if entry is None else await _config(at, base, nic)
+    except (Refused, answers.Malformed) as unread:
+        why = one_line(str(unread), SAID_MOST).rstrip(".")
+        return f"the VM it made at VMID {vmid} may be left ({why}): a build over root SSH removes it once this run ends"
+    if config is None:
+        return f"nothing was left at VMID {vmid}"
+    if config.identity == made and config.template:
+        return f"the template this build made is left at VMID {vmid}: a run again judges it"
+    if config.template or config.identity != made:
+        return f"VMID {vmid} holds a guest this build did not make, which is left as it is"
+    removed = await at(commands.destroy(vmid))
+    if _ok(removed):
+        return f"the VM it made at VMID {vmid} was removed"
+    again = "a build over root SSH removes it once this run ends"
+    return f"the VM it made at VMID {vmid} is left ({_why(removed)}): {again}"
+
+
+async def _unmade(
+    ctx: Context, at: _Host, base: judging.Base, made: str, nic: str, error: BaseException
+) -> BaseException:
+    """What a build that error ended once its qm create was sent raises, the VM it made removed first (_removed): a cut,
+    said, raised again; a Refused, with what is at the ID; anything else as it is (§16.4)."""
+    import asyncio
+
+    vmid = base.template_id
+    cut = not isinstance(error, Exception) or ctx.stopping.is_set()
+    if cut:
+        report.say(ctx, None, STAGE, CUT.format(vmid=vmid), "")
+    try:
+        left = await _removed(at, base, made, nic)
+    except asyncio.CancelledError:
+        report.say(ctx, None, STAGE, f"The build VM (VMID {vmid}) may be left.", "")
+        raise
+    if cut:
+        report.say(ctx, None, STAGE, f"{left[:1].upper()}{left[1:]}.", "")
+    if cut or not isinstance(error, Refused):
+        return error
+    return Refused(f"{one_line(str(error), 2 * SAID_MOST).rstrip('.')}; {left}.")
 
 
 def _target(host: Host) -> runner.Target:
@@ -655,6 +756,9 @@ async def build(
             raise Refused(found.said())
         if found.outcome == SAME or (found.outcome == DIFFERENT and not found.rebuild):
             return found
+        if found.outcome == judging.CUT:
+            _ended(host, found)
+            report.say(ctx, None, "template", f"{found.said()} It is removed, and the template built at its ID.", "")
         if found.outcome == DIFFERENT:
             report.say(ctx, None, "template", f"{found.said()} It is rebuilt, at the same ID.", "")
         digest = await _digest(settings, image, host.environ)
@@ -672,6 +776,7 @@ async def build(
                 image_url=image.url,
                 packages=image.packages,
             )
+            building = record.Record(kind=ownership.BUILD, uuid=made_uuid, job=ctx.job.id)
             create = commands.create(
                 base.template_id,
                 name=base.name,
@@ -681,12 +786,13 @@ async def build(
                 memory=memory,
                 bridge=want["bridge"],
                 uuid=made_uuid,
-                notes=block.render("", made_record.fields()),
+                notes=block.render("", building.fields()),
                 pool=base.pool,
             )
             steps = (
                 commands.import_disk(base.template_id, want["storage"], image.imported),
                 commands.cloud_init(base.template_id, want["storage"]),
+                commands.described(base.template_id, block.render("", made_record.fields())),
                 commands.template(base.template_id),
             )
         except (TypeError, ValueError) as error:
@@ -695,12 +801,18 @@ async def build(
             await _fetched(at, image, digest, made)
             if image.copy:
                 await _customised(at, image, made)
-            if found.outcome == DIFFERENT:
+            _stopping(ctx)
+            if found.outcome in (DIFFERENT, judging.CUT):
                 await _destroyed(at, base, found, settings)
-            await _must(at, create, SHORT, f'The template "{base.name}" ({base.template_id}) could not be created')
-            made.add("template", str(base.template_id))
-            for step in steps:
-                await _must(at, step, LONG, f'The template "{base.name}" ({base.template_id}) could not be made')
+            _stopping(ctx)
+            try:
+                await _must(at, create, SHORT, f'The template "{base.name}" ({base.template_id}) could not be created')
+                made.add("template", str(base.template_id))
+                for step in steps:
+                    _stopping(ctx)
+                    await _must(at, step, LONG, f'The template "{base.name}" ({base.template_id}) could not be made')
+            except BaseException as error:
+                raise await _unmade(ctx, at, base, made_uuid, str(settings["proxmox_nic"]), error) from None
         finally:
             if image.copy:
                 await at(commands.removed(image.copy))
@@ -714,7 +826,466 @@ async def build(
         return built
 
 
+# §16.4
+DEADLINE = 1200.0
+POLL = 5.0
+ASK = 1.0
+CUT = (
+    "The base template's build was stopped: its build VM (VMID {vmid}) is being removed, and may be left where this "
+    "run ends before that is said."
+)
+NO_AGENT = (
+    "The base template is built through the API from a seed that installs the guest agent, and made a template only "
+    "once the agent answered: set proxmox_template_install_guest_agent to true and keep qemu-guest-agent in "
+    "proxmox_template_customize_packages. Nothing was built."
+)
+
+
+class _Unsealed(Exception):
+    """The build VM did not end as its seed ends it: why, with what a person looks at."""
+
+
+def _no_import(storage: str, node: str, content: tuple[str, ...]) -> str:
+    takes = ",".join((*content, "import"))
+    return (
+        f"The storage {storage} on {node} takes ISO images but no disk images to import, which the base template's "
+        f"image is put there as. An administrator allows it once, with: pvesm set {storage} --content {takes} - "
+        "this product never changes a storage. Nothing was built."
+    )
+
+
+def _file_storage(client: Files, node: str, named: str | None) -> str:
+    """The storage the image and the seed go on: named, where given, else the one that takes both iso and import."""
+    isos = {each.storage: each for each in client.storages(node, "iso")}
+    imports = {each.storage for each in client.storages(node, "import")}
+    if named is not None:
+        if named not in isos:
+            raise Refused(
+                f"The storage {one_line(named, SAID_MOST)} on {node} takes no ISO images, or the token may not see it: "
+                "the base template's seed cannot go there. Nothing was built."
+            )
+        if named not in imports:
+            raise Refused(_no_import(named, node, isos[named].content))
+        return named
+    both = sorted(set(isos) & imports)
+    if len(both) == 1:
+        return both[0]
+    if not both and len(isos) == 1:
+        (only,) = isos.values()
+        raise Refused(_no_import(only.storage, node, only.content))
+    if not both:
+        raise Refused(
+            f"No storage on {node} that the token may see takes both ISO images and disk images to import, which the "
+            "base template's seed and image go on. Nothing was built."
+        )
+    raise Refused(
+        f"{', '.join(both)} on {node} each take ISO images and disk images to import: name the one the base "
+        "template's seed and image go on. Nothing was built."
+    )
+
+
+def _put(
+    client: Files, node: str, named: str | None, image: _Image, image_file: str | None, digest: str, made: _Made
+) -> tuple[str, str]:
+    """The image and the seed on their storage, each looked for there first, recorded in made once put: their
+    volumes, the image's first."""
+    from ..pve.storage import Mismatch
+    from . import seed
+
+    user = seed.user_data(image.packages)
+    seeded = seed.build(user, seed.meta_data(user))
+    at = _file_storage(client, node, named)
+    listed = client.read(f"nodes/{node}/storage/{at}/content").data
+    held = {str(entry.get("volid")) for entry in listed if isinstance(entry, Mapping)}
+    name = seed.image_name(digest)
+    volumes = (f"{at}:import/{name}", f"{at}:iso/{seeded.name}")
+    what, held_to = f"The image {one_line(image.url, SAID_MOST)}", digest
+    try:
+        if volumes[0] not in held:
+            if image_file is None:
+                client.follow(client.download_url(node, at, image.url, name, digest))
+            else:
+                client.follow(client.upload(node, at, "import", image_file, digest, name))
+            made.add("volume", volumes[0])
+        what, held_to = "The base template's seed", seeded.digest
+        if volumes[1] not in held:
+            client.follow(client.upload(node, at, "iso", seeded.data, seeded.digest, seeded.name))
+            made.add("volume", volumes[1])
+    except Mismatch:
+        raise Refused(
+            f"{what} is not the file its SHA-256 names ({held_to}) once Proxmox had it whole, so Proxmox kept none of "
+            "it. Nothing was built."
+        ) from None
+    except (ProxmoxError, TransportError) as error:
+        raise Refused(
+            f"{what} could not be put on {at}: {one_line(sentence(error), SAID_MOST)}. Nothing was built."
+        ) from None
+    return volumes
+
+
+def _answered(client: Files, node: str, vmid: int) -> bool:
+    """Whether the VM's guest agent answers now: not yet where Proxmox says it does not, or the read was dropped or ran
+    out of time."""
+    try:
+        client.agent_interfaces(node, vmid)
+    except Untrusted:
+        raise
+    except (Answered, NotRunning, TimedOut, Unreachable):
+        return False
+    return True
+
+
+def _stopped(client: Files, node: str, vmid: int) -> bool:
+    """Whether the VM is stopped, by its own status now: not yet where the read was dropped or ran out of time."""
+    try:
+        return client.current(node, vmid).status == "stopped"
+    except Untrusted:
+        raise
+    except (TimedOut, Unreachable):
+        return False
+
+
+async def _waited(ctx: Context, client: Files, node: str, vmid: int) -> None:
+    """vmid waited on until it powers itself off, its agent asked until it answers once: each turn lasts ASK seconds
+    until then, a failed ask's own time counted in it (X8: on a host a failed ask takes about 3 s, and the agent may
+    answer for only a few before the seal's stop), and POLL after. _Unsealed past DEADLINE, or stopped with no answer;
+    asyncio.CancelledError as soon as the run is stopping."""
+    import asyncio
+    import contextlib
+
+    run, answered, ends = asyncio.to_thread, False, time.monotonic() + DEADLINE
+    while True:
+        if ctx.cancelled.is_set():
+            raise asyncio.CancelledError(f"the run is stopping: the build VM {vmid} is no longer waited for")
+        began = time.monotonic()
+        if await run(_stopped, client, node, vmid):
+            break
+        answered = answered or await run(_answered, client, node, vmid)
+        if time.monotonic() >= ends:
+            raise _Unsealed(
+                f"it did not power itself off within {DEADLINE / 60:g} minutes, as its seed does once cloud-init "
+                "has ended: look at its console in Proxmox on the next build, for cloud-init's errors and whether "
+                "the guest reached the package mirror through the bridge's network"
+            )
+        pause = POLL if answered else ASK - (time.monotonic() - began)
+        if pause > 0:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(ctx.cancelled.wait(), pause)
+    if not answered:
+        raise _Unsealed(
+            "it powered itself off, but its guest agent never answered: qemu-guest-agent did not install, which "
+            "needs the guest to reach the package mirror through the bridge's network (DHCP and DNS there)"
+        )
+
+
+def _cleared(host: Host, create: Task, job: str, settings: Mapping[str, object]) -> str:
+    """The build VM create made removed where it is still this run's own and no template, stopped first where it runs:
+    what is said of what is at its ID."""
+    from . import fleet
+    from .golden import Failed as Unread
+    from .golden import _delete, _member
+
+    vmid = create.vmid
+
+    def own() -> fleet.Owned:
+        return fleet.built(_member(host, create), job=job, clone=create)
+
+    try:
+        target = _member(host, create)
+        if not target.template:
+            _delete(host, fleet.built(target, job=job, clone=create), target.running, own)
+            return f"the build VM (VMID {vmid}) was removed"
+    except (Unread, fleet.NotOwned, fleet.Refused, ProxmoxError, TransportError) as left:
+        return (
+            f"the build VM (VMID {vmid}) may be left ({one_line(sentence(left), SAID_MOST).rstrip('.')}): look in "
+            "Proxmox, and remove it where it is this run's, once its create has ended"
+        )
+    try:
+        found = compare(host.client, settings, pool=host.pool, host_flag=host.host_flag)
+    except (ProxmoxError, TransportError) as unread:
+        return f"VMID {vmid} holds a template now, which could not be read ({one_line(sentence(unread), SAID_MOST)})"
+    return f"VMID {vmid} holds a template now: {one_line(found.said(), SAID_MOST).rstrip('.')}"
+
+
+async def _undone(
+    ctx: Context, host: Host, base: judging.Base, create: Task, settings: Mapping[str, object], error: BaseException
+) -> Failed:
+    """The Failed of a build that error ended once create's POST was answered, the build VM removed first where it is
+    still this run's own (_cleared); a cut is said, and raised again once that is done."""
+    import asyncio
+
+    vmid = base.template_id
+    cut = not isinstance(error, Exception) or ctx.stopping.is_set()
+    if cut:
+        report.say(ctx, None, "template", CUT.format(vmid=vmid), "")
+    try:
+        left = await asyncio.to_thread(_cleared, host, create, ctx.job.id, settings)
+    except asyncio.CancelledError:
+        report.say(ctx, None, "template", f"The build VM (VMID {vmid}) may be left.", "")
+        raise
+    if cut:
+        report.say(ctx, None, "template", f"{left[:1].upper()}{left[1:]}.", "")
+        if not isinstance(error, Exception):
+            raise error
+    why = "the run was stopped" if cut else str(error) if isinstance(error, _Unsealed) else sentence(error)
+    return Failed(
+        f'The base template "{base.name}" ({vmid}) was not made through the API: '
+        f"{one_line(why, 2 * SAID_MOST).rstrip('.')}; {left}."
+    )
+
+
+async def _sealed(
+    ctx: Context,
+    host: Host,
+    client: Files,
+    base: judging.Base,
+    create: Task,
+    storage: str,
+    made: Callable[[str, str], record.Record],
+    settings: Mapping[str, object],
+) -> str:
+    """The build VM create made, its notes the run's line, given the build's record, started, and waited on until it
+    powers itself off, its agent having answered, its seed then swapped for a cloud-init drive, given the record made
+    makes of its UUID and the job, and converted: its UUID. The run's stop is asked at each step. Where any step fails,
+    or the run is cut, the VM is removed (_undone), then Failed, or the cut raised again (§16.4)."""
+    import asyncio
+
+    from . import fleet
+    from .golden import _member
+
+    run, job, stop = asyncio.to_thread, ctx.job.id, ctx.stopping
+
+    def own() -> fleet.Owned:
+        return fleet.built(_member(host, create), job=job, clone=create)
+
+    try:
+        owned = await run(own)
+        await run(record.image, client, owned, record.Record(kind=ownership.BUILD, uuid=owned.uuid, job=job))
+        await run(client.follow, await run(client.start, await run(own), stop), None, stop)
+        await _waited(ctx, client, base.node, base.template_id)
+        await run(client.cloud_init_drive, await run(own), storage)
+        owned = await run(own)
+        await run(record.image, client, owned, made(owned.uuid, job))
+        building = fleet.building(await run(_member, host, create), job=job, clone=create)
+        await run(client.follow, await run(client.to_template, building), None, stop)
+        return owned.uuid
+    except BaseException as error:
+        raise await _undone(ctx, host, base, create, settings, error) from None
+
+
+async def build_by_api(
+    ctx: Context,
+    host: Host,
+    settings: Mapping[str, object],
+    *,
+    storage: str | None = None,
+    image_file: str | None = None,
+) -> Compared:
+    """The base template built as build builds it, through host.client, a Files, with no root on the host (§16.4): its
+    image and seed put on storage, else on the one storage that takes both, the image fetched there by the host unless
+    image_file names it here. Returns what compare judges after. Refused before the build VM is made, Failed after."""
+    import asyncio
+
+    from ..pve.storage import Files
+    from .seed import AGENT
+
+    client = host.client
+    if not isinstance(client, Files):
+        raise TypeError("the API's build is sent through pve/storage.py's Files")
+    base = judging.Base.of(settings, pool=host.pool, host_flag=host.host_flag)
+    if settings["proxmox_template_custom"]:
+        raise Refused("proxmox_template_custom names a template of your own, which is only read and cloned.")
+    image = _Image.of(settings, base.template_id)
+    if AGENT not in image.packages:
+        raise Refused(NO_AGENT)
+    run = asyncio.to_thread
+    async with locks.section(ctx, lock_sets.section_name("template", host.name)):
+        found = await run(compare, client, settings, pool=host.pool, host_flag=host.host_flag)
+        if found.refused:
+            raise Refused(found.said())
+        if found.outcome == SAME or (found.outcome == DIFFERENT and not found.rebuild):
+            return found
+        if found.outcome == DIFFERENT:
+            raise Refused(
+                f"{found.said()} Through the API it is not removed to be built again: remove it in Proxmox, or build "
+                "it over root SSH. Nothing was built."
+            )
+        if found.outcome == judging.CUT:
+            raise Refused(_seed_cut(found))
+        digest = await _digest(settings, image, host.environ)
+        made = _Made(host.layout, host.name)
+        volumes = await run(_put, client, base.node, storage, image, image_file, digest, made)
+        want = wanted(settings)
+        kept = ("ostype", "cpu", "scsihw", "agent", "serial0", "vga")
+        config: dict[str, str | int] = {key: want[key] for key in kept}
+        config["cores"] = cast("int", option(settings, "proxmox_template_cores"))
+        config["memory"] = cast("int", option(settings, "proxmox_template_memory_mb"))
+        config.update(net0=f"virtio,bridge={want['bridge']}", boot="order=scsi0")
+        notes, failed = ownership.build_notes(ctx.job.id), None
+        async with ctx.shield(f"the create of the base template's build VM ({base.template_id})"):
+            try:
+                create = await run(
+                    client.create_from_import,
+                    base.node,
+                    base.template_id,
+                    host.pool,
+                    base.name,
+                    want["storage"],
+                    volumes[0],
+                    cdrom=volumes[1],
+                    description=notes,
+                    config=config,
+                )
+            except Unknown as lost:
+                made.add("template", str(base.template_id))
+                raise Failed(
+                    f'The base template "{base.name}" ({base.template_id}) may have been created, its answer lost '
+                    f"({one_line(sentence(lost), SAID_MOST).rstrip('.')}): look in Proxmox at VMID "
+                    f"{base.template_id}, and remove the VM there where it is this run's, once its create has ended."
+                ) from None
+            except (ProxmoxError, TransportError, ValueError) as error:
+                raise Refused(
+                    f'The base template "{base.name}" ({base.template_id}) could not be created: '
+                    f"{one_line(sentence(error), SAID_MOST)}. Nothing was built."
+                ) from None
+            made.add("template", str(base.template_id))
+            try:
+                await run(client.follow, create)
+            except (ProxmoxError, TransportError) as error:
+                failed = error
+        if failed is not None:
+            raise await _undone(ctx, host, base, create, settings, failed) from None
+
+        def record_of(made_uuid: str, job: str) -> record.Record:
+            return record.Record(
+                kind="template",
+                uuid=made_uuid,
+                job=job,
+                build=BUILD,
+                image=digest,
+                image_url=image.url,
+                packages=image.packages,
+            )
+
+        made_uuid = await _sealed(ctx, host, client, base, create, want["storage"], record_of, settings)
+        built = await run(compare, client, settings, pool=host.pool, host_flag=host.host_flag)
+        if built.outcome != SAME or built.identity != made_uuid:
+            raise Refused(
+                f'The template "{base.name}" ({base.template_id}) was built but reads back as other than its settings '
+                f"would build it - {built.said()} - so every run would rebuild it."
+            )
+        report.say(ctx, None, "template", f'The base template "{base.name}" ({base.template_id}) was built.', "")
+        return built
+
+
 # ------------------------------------------------------------------------------------------- ensure ----
+
+# §16.4
+OURS = re.compile(r"[a-z][a-z0-9._-]*:(?:import/aw-image-[0-9a-f]{64}[.]qcow2|iso/aw-seed-[0-9a-f]{64}[.]iso)")
+LEFT = (
+    "The files of earlier builds stay where they are, since the token may not delete what it put there: {files}. "
+    "An administrator removes each that no build still needs, as root on the host: pvesm free <volume>."
+)
+
+
+async def _by_api(ctx: Context, host: Host, settings: Mapping[str, object], found: Compared, storage: str) -> Compared:
+    """build_by_api on the seed route (card E17), through the run's own connection, once what refuses with no put has
+    passed: a template that differs removed first, judged again inside the host's template section held exclusively
+    and let go before the build takes it; then each earlier image or seed left on storage said by its volume. Refused
+    before anything changed; Failed for build_by_api's every refusal, since the removal or its own work came first."""
+    import asyncio
+
+    from ..pve.storage import Files
+    from .seed import AGENT
+
+    files = Files.over(host.client)
+    on = host if files is host.client else dataclasses.replace(host, client=files)
+    base = judging.Base.of(settings, pool=host.pool, host_flag=host.host_flag)
+    held = await asyncio.to_thread(_volumes, files, base.node, storage)
+    image = _Image.of(settings, base.template_id)
+    if AGENT not in image.packages:
+        raise Refused(NO_AGENT)
+    await asyncio.to_thread(_file_storage, files, base.node, storage)
+    await _digest(settings, image, host.environ)
+    if found.outcome == DIFFERENT:
+        async with locks.section(ctx, lock_sets.section_name("template", host.name)):
+            try:
+                now = await asyncio.to_thread(compare, files, settings, pool=host.pool, host_flag=host.host_flag)
+            except (ProxmoxError, TransportError) as error:
+                raise Refused(f"The base template could not be read again: {one_line(str(error), None)}") from None
+            if now.refused:
+                raise Refused(now.said())
+            if now.outcome == DIFFERENT and now.rebuild:
+                await asyncio.to_thread(_replace, on, base, now)
+                report.say(ctx, None, STAGE, f"{now.said()} It was removed, to be built again at the same ID.", "")
+    try:
+        built = await build_by_api(ctx, on, settings, storage=storage)
+    except Failed:
+        raise
+    except Refused as error:
+        raise Failed(str(error)) from None
+    used = await asyncio.to_thread(_used, on, base, settings, storage)
+    left = sorted(each for each in held - used if OURS.fullmatch(each))
+    if left:
+        report.say(ctx, None, STAGE, LEFT.format(files=", ".join(left)), "")
+    return built
+
+
+def _volumes(client: Files, node: str, storage: str) -> set[str]:
+    """Every volume storage holds now; none where it cannot be read, which build_by_api then says."""
+    try:
+        listed = client.read(f"nodes/{node}/storage/{storage}/content").data
+    except (ProxmoxError, TransportError):
+        return set()
+    return {str(entry.get("volid")) for entry in listed if isinstance(entry, Mapping)}
+
+
+def _used(host: Host, base: judging.Base, settings: Mapping[str, object], storage: str) -> set[str]:
+    """The image and the seed the template now at the ID was built from, by the image its record names."""
+    from . import seed
+
+    try:
+        made = record.read(host.client.config(base.node, base.template_id, host.nic))
+        named = made.image if made is not None else ""
+    except (record.Unreadable, ProxmoxError, TransportError):
+        named = ""
+    image = _Image.of(settings, base.template_id)
+    user = seed.user_data(image.packages)
+    seeded = seed.build(user, seed.meta_data(user)).name
+    return {f"{storage}:import/{seed.image_name(named)}", f"{storage}:iso/{seeded}"} if named else set()
+
+
+def _at_the_id(host: Host, base: judging.Base) -> Target | None:
+    from . import fleet
+
+    at = [each for each in fleet.members(host) if each.vmid == base.template_id and each.node == base.node]
+    return at[0] if at else None
+
+
+def _replace(host: Host, base: judging.Base, found: Compared) -> None:
+    """The template at the base template's ID deleted through ownership.replaced, held to the UUID found judged:
+    Refused, nothing deleted, where it changed since or Proxmox refused."""
+    from . import fleet
+    from .golden import Failed as Unread
+    from .golden import _delete
+
+    def now() -> fleet.Owned:
+        target = _at_the_id(host, base)
+        if target is None:
+            raise fleet.NotOwned(f"no member of the pool {base.pool} is at ID {base.template_id} any more")
+        return fleet.replaced(target, base.template_id)
+
+    try:
+        owned = now()
+        if owned.uuid != found.identity:
+            raise fleet.NotOwned(f"the guest at ID {base.template_id} is another than the one judged")
+        _delete(host, owned)
+    except (Unread, fleet.NotOwned, fleet.Refused, ProxmoxError, TransportError) as error:
+        raise Refused(
+            f"The base template ({base.template_id}) was not removed to build it again: "
+            f"{one_line(sentence(error), SAID_MOST).rstrip('.')}. Nothing was built."
+        ) from None
+
 
 # The template's stage of deploy, as runs/stages.py's DEPLOY declares it: the host's work, no machine's.
 STAGE = "template"
@@ -723,6 +1294,14 @@ NOT_MADE = "The base template on {host} was not made, for the reason said above.
 DECLARED = Declared("deploy", tuple(stage for stage in DEPLOY.stages if stage.key == STAGE))
 # Root SSH asked whether it answers in batch mode: one connection that runs nothing but `true`, which says nothing.
 STANDING = runner.Limits(seconds=30.0, silent=None)
+
+
+def _seed_cut(found: Compared) -> str:
+    """What the seed route says of a cut build's VM at the template's ID, which it does not remove."""
+    return (
+        f"{found.said()} On the seed route it is not removed through the API: remove it (qm destroy "
+        f"{found.template_id}), or set proxmox_template_route to ssh. Nothing was built."
+    )
 
 
 def _no_way(found: Compared, host: Host, why: str) -> str:
@@ -737,10 +1316,92 @@ def _no_way(found: Compared, host: Host, why: str) -> str:
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class ByApi:
+    """foreseen's way to build on the seed route: through the API, the files on storage (card E17)."""
+
+    storage: str
+
+
+class Ungranted(Refused):
+    """A refusal of the seed route that init's line answers, its NEXT STEPS line (card E17)."""
+
+    def __init__(self, sentence: str, line: str) -> None:
+        super().__init__(sentence)
+        self.line = line
+
+
+def _seed_grant(host: Host, settings: Mapping[str, object], base: judging.Base) -> tuple[str, str, str]:
+    """The seed route's storage, named or the one the token sees ("" for none, or proxmox_storage unnamed); what the
+    token lacks of the grant there, on the node and on the pool (privileges.SEED_ROUTE), each privilege with its path;
+    and why _file_storage refuses the storage, or why there is none, "" where it takes it."""
+    from ..pve.storage import Files
+
+    client = Files.over(host.client)
+    named = str(settings["proxmox_template_file_storage"] or "")
+    try:
+        files, unusable = _file_storage(client, base.node, named or None), ""
+    except Refused as refused:
+        files, unusable = named, str(refused)
+    if files and not named and files == settings["proxmox_storage"]:
+        disks = f"The one storage the token sees that takes iso and import is {files}, the one for VM disks"
+        return "", "", f"{disks} (proxmox_storage), which the seed route never puts its files on."
+    if not files:
+        return "", "", unusable
+    on = {"storage": f"/storage/{files}", "node": f"/nodes/{base.node}", "pool": f"/pool/{base.pool}"}
+    lacking: list[str] = []
+    for kind, wanted_there in privileges.SEED_ROUTE:
+        held = client.permissions(on[kind]).privileges
+        lacking += [f"{name} on {on[kind]}" for name in wanted_there if name not in held]
+    return files, ", ".join(lacking), unusable
+
+
+def _ungranted(found: Compared, host: Host, why: str, terminal: bool) -> Ungranted:
+    """The seed route's refusal where the token lacks its grant (why): at a terminal, init offers it, then the deploy
+    again; with nobody there, init at a terminal, after which a deploy builds with nobody there."""
+    init = Line("init", host_flag=host.host_flag)
+    said = printer.said("{line}", {"line": init})
+    if terminal:
+        line = printer.said("{line}", {"line": found.line})
+        text = f"{said} offers it as a line of its plan; then run {line} again."
+    else:
+        text = f"Run {said} at a terminal, which offers it as a line of its plan; a deploy then builds it unattended."
+    sentence = f"{found.said()} It is not built: the engine's token lacks the seed route's grant ({why}). {text}"
+    return Ungranted(sentence, printer.line("init", {}, refused=False, host_flag=host.host_flag))
+
+
+def _no_files(found: Compared, host: Host, why: str) -> Ungranted:
+    """The seed route's refusal where no storage is named and the token may use none (why): the setting, then init."""
+    named = {"name": "proxmox_template_file_storage", "value": PLACEHOLDER}
+    values = {"set": Line("settings", named, host_flag=host.host_flag), "init": Line("init", host_flag=host.host_flag)}
+    then = printer.said(
+        "Set it to the one that takes iso and import, {set}, then run {init}, which offers the token's grant there as "
+        "a line of its plan.",
+        values,
+    )
+    sentence = (
+        f"{found.said()} proxmox_template_route is api, and proxmox_template_file_storage names no storage for its "
+        f"image and seed. {why} {then}"
+    )
+    return Ungranted(sentence, printer.line("init", {}, refused=False, host_flag=host.host_flag))
+
+
 def _drive(host: Host, found: Compared) -> bool:
     """Whether the template found has a cloud-init drive, its configuration read once through the API."""
     assert found.template_id is not None
     return cloud_init(host.client.config(found.node, found.template_id, host.nic))
+
+
+def judged(host: Host, settings: Mapping[str, object]) -> Compared:
+    """The base template on host as compare's GETs judge it, nothing built: usable, or one a build is for. Refused,
+    with the sentence, for one refused, a custom one that lacks something or one usable with no cloud-init drive; a
+    read that fails raises its own error."""
+    found = compare(host.client, settings, pool=host.pool, host_flag=host.host_flag)
+    if found.usable and not found.custom and not _drive(host, found):
+        raise Refused(found.without_drive(str(option(settings, "proxmox_template_storage"))))
+    if not found.usable and (found.refused or found.custom):
+        raise Refused(found.said())
+    return found
 
 
 async def _standing(ctx: Context, host: Host, target: runner.Target | None) -> tuple[runner.Target | None, str]:
@@ -761,37 +1422,66 @@ async def foreseen(
     *,
     terminal: bool,
     target: runner.Target | None = None,
-) -> tuple[Compared, runner.Target | None]:
+    again: Line | None = None,
+) -> tuple[Compared, runner.Target | ByApi | None]:
     """The base template on host as ensure finds it, nothing built: usable, with None; or to be built, with the host's
-    root SSH it is built over. Refused where ensure would refuse it before its build."""
+    root SSH it is built over, or on the seed route ByApi. Refused where ensure would refuse it before its build; the
+    way on names again, where given (control's own line), as the line to run again, else the template's deploy line."""
     import asyncio
 
+    from .access import API_ROUTE
+
     try:
-        found = await asyncio.to_thread(compare, host.client, settings, pool=host.pool, host_flag=host.host_flag)
-        drive = found.custom or not found.usable or await asyncio.to_thread(_drive, host, found)
+        found = await asyncio.to_thread(judged, host, settings)
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"The base template on {host.name} could not be read: {one_line(str(error), None)}") from None
-    if not drive:
-        raise Refused(found.without_drive(str(option(settings, "proxmox_template_storage"))))
     if found.usable:
         return found, None
-    if found.refused or found.custom:
-        raise Refused(found.said())
+    if settings.get("proxmox_template_route") == API_ROUTE and found.outcome == judging.CUT:
+        raise Refused(_seed_cut(found))
+    if settings.get("proxmox_template_route") == API_ROUTE:
+        base = judging.Base.of(settings, pool=host.pool, host_flag=host.host_flag)
+        try:
+            files, lacking, unusable = await asyncio.to_thread(_seed_grant, host, settings, base)
+        except (ProxmoxError, TransportError) as error:
+            held = f"What the token holds on {host.name} could not be read"
+            raise Refused(f"{held}: {one_line(str(error), None)}") from None
+        if not files:
+            raise _no_files(found, host, unusable)
+        if lacking and not settings["proxmox_template_file_storage"]:
+            ungranted = f"The token would put them on {files}, where it lacks the seed route's grant ({lacking})"
+            raise _no_files(found, host, f"{ungranted}, which init offers only on the storage the setting names.")
+        if lacking:
+            raise _ungranted(
+                found if again is None else dataclasses.replace(found, line=again), host, lacking, terminal
+            )
+        if unusable:
+            raise Refused(f"{found.said()} {unusable}")
+        return found, ByApi(files)
+    if found.outcome == judging.CUT:
+        _ended(host, found)
     at, why = await _standing(ctx, host, target)
     if why and not terminal:
         raise Refused(found.unbuilt(host.name, why))
     if why or at is None:
-        raise Refused(_no_way(found, host, why))
+        raise Refused(_no_way(found if again is None else dataclasses.replace(found, line=again), host, why))
     return found, at
 
 
 async def _ensured(
-    ctx: Context, host: Host, settings: Mapping[str, object], terminal: bool, target: runner.Target | None
+    ctx: Context,
+    host: Host,
+    settings: Mapping[str, object],
+    terminal: bool,
+    target: runner.Target | None,
+    again: Line | None = None,
 ) -> Compared:
-    found, at = await foreseen(ctx, host, settings, terminal=terminal, target=target)
+    found, at = await foreseen(ctx, host, settings, terminal=terminal, target=target, again=again)
     if at is None:
         report.say(ctx, None, STAGE, found.said(), "")
         return found
+    if isinstance(at, ByApi):
+        return await _by_api(ctx, host, settings, found, at.storage)
     try:
         return await build(ctx, host, settings, target=at)
     except Refused as error:
@@ -799,23 +1489,32 @@ async def _ensured(
 
 
 async def ensure(
-    ctx: Context, host: Host, settings: Mapping[str, object], *, terminal: bool, target: runner.Target | None = None
+    ctx: Context,
+    host: Host,
+    settings: Mapping[str, object],
+    *,
+    terminal: bool,
+    target: runner.Target | None = None,
+    again: Line | None = None,
 ) -> Compared:
     """The base template on host made what a VM may be cloned from, as the run's template stage (see the module's
     docstring): the run's settings against host, every row's value, as compare takes them; terminal, whether a person
     is there to read what would give a standing way to build (runs/ask.py's terminal, decided before the run draws);
-    target the host's root SSH, routes.py's unless given. Returns the template as it is now: usable. Refused, with the
-    sentence, before anything is built, said as the stage's failure, and after it a report that points to it with the
-    run's NEXT STEPS line, the printer's `aw deploy --only template` with the host's flag; Failed where the build
-    began."""
+    target the host's root SSH, routes.py's unless given; again, foreseen's. Returns the template as it is now: usable.
+    Refused, with the sentence, before anything is built, said as the stage's failure, and after it a report that
+    points to it with the run's NEXT STEPS line, the printer's `aw deploy --only template` with the host's flag, or
+    `aw init` where init's line answers it (the seed route's grant or storage); Failed where the build, or the seed
+    route's removal, began."""
     ctx.emit("stage", None, STAGE)
     try:
-        found = await _ensured(ctx, host, settings, terminal, target)
+        found = await _ensured(ctx, host, settings, terminal, target, again)
     except Refused as error:
         ctx.emit("stage", None, STAGE, outcome="failed", why=str(error))
-        if not isinstance(error, Failed):
-            again = printer.line("deploy", {"only": STAGE}, refused=False, host_flag=host.host_flag)
-            report.say(ctx, None, STAGE, NOT_MADE.format(host=host.name), again)
+        if isinstance(error, Ungranted):
+            report.say(ctx, None, STAGE, NOT_MADE.format(host=host.name), error.line)
+        elif not isinstance(error, Failed):
+            deploy = printer.line("deploy", {"only": STAGE}, refused=False, host_flag=host.host_flag)
+            report.say(ctx, None, STAGE, NOT_MADE.format(host=host.name), deploy)
         raise
     ctx.emit("stage", None, STAGE, outcome="done")
     return found

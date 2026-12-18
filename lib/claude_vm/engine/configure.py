@@ -29,17 +29,22 @@ one it passes over by what the run reads ended skipped before it is reached, `Co
    it. Its Target is the route's (Route.targets, one VM a call, so that one refused fails that VM alone), its master
    made sure of (Route.ensure) and `true` run through the runner until it answers, for SSHD seconds at most; an sshd
    that answered and let no login in fails the VM at once (runner.ended_at_once), saying what to do.
-4. Where `--remove-key` names a key (`Plan.remove_key`), the lines that hold it read first (guest/keys.py's `holding`):
-   a key `vm_ssh_public_keys` lists or one this computer's ssh offers fails the VM with why, nothing changed. Then,
-   after layer 1's decision, it is taken off the account by `remove`, a one-task play of layer 1's, before anything
-   else runs; said, with the lines it took, or that no line held it, the VM going on.
+4. Where `--remove-key` names a key (`Plan.remove_key`), the lines that hold it read first in every file sshd reads
+   for each of the VM's accounts (guest/keylines.py's `holding`), the person's first where layer 1 logs in as the
+   automation account (card F23): a key `vm_ssh_public_keys` lists or one this computer's ssh offers fails the VM with
+   why, nothing changed. Then, after layer 1's decision, they are taken out of each file that holds one
+   (keylines.remove) before anything else runs; said, with the lines taken out of each file, or that no line held it,
+   the VM going on; a file whose lines stay fails it, said.
 5. Layer 1, left out where `desired.decide` finds nothing for it to do: no --tags, no line holding a --remove-key's key
    (a VM that never held it is configured as without the flag), the record's digest the settings' and code's now, and
    every state the helper's present reads as the last converge left it, with nothing due (apt's upgrades, its lists'
    age); else the record's digests cleared first, and then: the play's
    variables made from the settings for the parts run (wiring.role_variables, the same parts as
    the child's `--tags`) and written in the run's directory through `system.variables`, held to every secret the run
-   holds; then the child, every one of those secrets struck from what it says. A failed task fails the VM, said in
+   holds; then the child, every one of those secrets struck from what it says, handed the vault's vm_password to
+   become root with only once the VM's own remote.Password has not been refused in the run, proved first by sudo
+   (remote.run_as_root of `true`) where nothing of the run has yet, so that a wrong one costs one failure where PAM
+   counts them and layer 1 is not started. A failed task fails the VM, said in
    this engine's words with the task named (cloud-init's own failure with this engine's lines), a VM layer 1 could not
    reach fails saying so, a child that ended otherwise fails with its last words (a play that did not load among
    them), and a run that ended well with no recap heard from the product's callback fails too: a callback of the same
@@ -76,7 +81,8 @@ from typing import TYPE_CHECKING
 
 from .. import sessions
 from ..fleet import overrides, registry
-from ..guest import keys, layer1, remote, system, wiring
+from ..guest import keylines, keys, layer1, marker, remote, system, wiring
+from ..guest.layer2 import tailscale as vpn_join
 from ..pve.client import DigestMismatch, ProxmoxError
 from ..runs.stages import Declared, Stage, Step
 from ..schema import printer
@@ -85,9 +91,10 @@ from ..schema.rules import CONFIGURE_ROLES
 from ..schema.words import Line
 from ..secret import Secret
 from ..ssh import runner
+from ..status.lines import github_app_on
 from ..text import one_line
 from ..vendors.transport import TransportError
-from . import aliases, claims, fleet, record, report, routes
+from . import adoption, aliases, claims, fleet, record, report, routes
 
 if TYPE_CHECKING:
     import asyncio
@@ -185,19 +192,73 @@ LEFT = "left stopped"
 TASK_FAILED = '{name}: the task "{task}" failed: {message}'
 UNREACHABLE = "{name} could not be reached by layer 1: {message}"
 ENDED = "{name}: layer 1 ended with exit status {status} before any task failed: {said}"
+BECOME_REFUSED = (
+    "{name}: sudo on it did not take {account}'s password, the vault's vm_password, in this run, so layer 1 was not"
+    " started"
+)
+TRUE = ("true",)
 NO_RECAP = (
     "{name}: layer 1 ended well but no event of the product's own callback was heard, so what it did is not known: a"
     " callback plugin named aw_events beside the play or in a role was loaded in its place. Remove it, then run {line}"
     " again."
 )
 NO_HOME = "{name}: the home of its user {user} could not be read: {why}"
-KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account ({lines} {noun} of ~/.ssh/authorized_keys)."
-KEY_NOT_HELD = "{name}: no line of ~/.ssh/authorized_keys holds the key {fingerprint}: there was nothing to take off."
+UNMARKED = (
+    "{name}: its configure ran whole, but its marker could not be written to say so, so --tags is refused on it until"
+    " {line} runs whole again: {why}"
+)
+UNREAD = (
+    "{name}: its configure ran whole, but its marker could not be read again to say so, so --tags is refused on it"
+    " until {line} runs whole again: {why}"
+)
+KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account{s} ({taken})."
+KEY_NOT_HELD = "{name}: no line of {files} holds the key {fingerprint}: there was nothing to take off."
+KEY_STAYED = "{name}: the key {fingerprint} was not taken out of every file sshd reads: {left}; {line} tries it again."
+KEY_UNREAD = "{name}: {why}; {line} tries it again."
 LEFT_AS_IT_IS = (
     "{name}: layer 1 did not run: its settings and code are those it last converged to, and every state it keeps reads"
     " as that converge left it; {again} runs it"
 )
 RUNS_BECAUSE = "{name}: layer 1 runs: {why}"
+CHANGES = (
+    "the packages the roles install, and apt's sources for them",
+    "two sshd drop-ins that are not hardening: 15- the PATH of SSH sessions, 20- forwarding and keepalives",
+    "one sysctl, files in /etc/profile.d and a block in /etc/tmux.conf",
+    "Claude's sign-in page writer, a script in /usr/local/bin",
+    "Claude Code and its settings in {user}'s home",
+    "{user}'s global git identity, where it is unset",
+    "the keys vm_ssh_public_keys lists, added to {user}'s ~/.ssh/authorized_keys",
+    "the projects folder in {user}'s home",
+)
+CHANGES_IF = {
+    "dev_tools_install_docker": "Docker's apt repository, and Docker where none is installed: its daemon running,"
+    " with its bridge, docker0, and its firewall rules",
+    "dev_tools_install_node": "NodeSource's apt repository, and Node.js where none is installed",
+    "dev_tools_install_gh": "GitHub CLI's apt repository and gh",
+    "dev_tools_install_uv": "uv and uvx in /usr/local/bin",
+    "claude_code_remote_control": "Remote Control's two system units for {user}, in /etc/systemd/system, its path unit"
+    " enabled and running",
+    "github_auth": "gh's login as {user}",
+}
+SWITCHED = {
+    "configure_wait_for_cloud_init": "a wait for cloud-init to finish before the play (configure_wait_for_cloud_init)",
+    "system_cloud_init_drop_in": "the product's drop-in in cloud-init's configuration (system_cloud_init_drop_in)",
+    "system_install_helper": "this release's helper, put on it (system_install_helper)",
+    "common_manage_hostname": "its hostname, set to {name} (common_manage_hostname)",
+    "common_manage_user": "{user}'s account, its shell and groups as the settings give them (common_manage_user)",
+    "common_manage_sudo": "passwordless sudo for {user}, granted or taken away (common_manage_sudo)",
+    "common_manage_timezone": "its timezone (common_manage_timezone)",
+    "common_guest_agent": "the QEMU guest agent (common_guest_agent)",
+    "common_harden_ssh": "sshd's hardening drop-in (common_harden_ssh)",
+    "common_apt_upgrade": "every installed package upgraded (common_apt_upgrade)",
+    "common_apt_keep_downloads": "each package apt downloads deleted once it is installed (common_apt_keep_downloads"
+    " off)",
+    "common_masked_units": "these units stopped and masked: {value} (common_masked_units)",
+    "dev_tools_keep_existing": "Docker and Node.js already there replaced by the role's own (dev_tools_keep_existing"
+    " off)",
+    "dev_tools_docker_group": "{user} added to the docker group (dev_tools_docker_group)",
+}
+SWITCHED_ANY = "{setting} set to {value}, where its profile gives {default}"
 
 
 class Failed(Exception):
@@ -211,16 +272,24 @@ class Failed(Exception):
         self.own = own
 
 
+def _keys_file(word: str, account: str, many: bool) -> str:
+    """A file sshd reads keys from, by its word of AuthorizedKeysFile, as a sentence names it: from the account's home
+    where it is relative, ~/ before it, or ~<account>/ where many accounts are named."""
+    if word.startswith("/") or "%" in word:
+        return word
+    return f"~{account}/{word}" if many else f"~/{word}"
+
+
 # ---------------------------------------------------------------- what a run asks ----
 
 
 @dataclasses.dataclass(frozen=True)
 class Plan:
     """What a configure asks: its parts, in CONFIGURE_ROLES' order (every one where --tags named none), whether a
-    stopped VM is started first (the whole chain's --start; deploy --only configure never gives it), the
-    fingerprint of the key --remove-key takes off each VM's account, "" for none, --take-over (claims.take), and the
-    run's options as asked, which its take-over line repeats (claims.again); follows, the chain's sign-ins come next;
-    named, --tags named the parts, which runs layer 1 whatever its digest (§16.4)."""
+    stopped VM is started first (the whole chain's --start; deploy --only configure never gives it), the fingerprint of
+    the key --remove-key takes off each machine's account, "" for none, --take-over (claims.take), and the run's options
+    as asked, which its take-over line repeats (claims.again); follows, the chain's sign-ins come next; named, --tags
+    named the parts, which runs layer 1 whatever its digest (§16.4)."""
 
     parts: tuple[str, ...] = CONFIGURE_ROLES
     start: bool = False
@@ -229,6 +298,7 @@ class Plan:
     take_over: bool = False
     asked: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)
     named: bool = False
+    decided: adoption.Decided | None = dataclasses.field(default=None, compare=False)
 
     @classmethod
     def read(
@@ -411,26 +481,97 @@ class Failures:
 # ---------------------------------------------------------------- one VM ----
 
 
-def settings_of(host: fleet.Host, target: fleet.Target) -> dict[str, object]:
-    """What layer 2's steps and the sign-ins read of target, a VM of host: the host's settings, a row's default made
-    for the machine, the vault's secrets, and the VM's own name, host flag and record's fields (the module's step 6)."""
+def rekey_way(name: str) -> str:
+    """status/lines.py's REKEY_WAY for the listed machine name: the one road by which its changed host key is put in
+    place of the old, here and in the fleet's vault (deploy.py's _rekeyed; §16.4)."""
+    from ..status import lines
+
+    return said(lines.REKEY_WAY, {"deploy": Line("deploy", {"names": [name]}, host_flag="")})
+
+
+def listed_settings(host: fleet.Host, target: fleet.Target) -> Mapping[str, overrides.Value]:
+    """A listed machine's settings, resolved for it: the run's values and its own under machines/<its name> among
+    them (§16.10)."""
+    given = {name: value.value for name, value in host.values.items() if value.layer == overrides.RUN}
+    return overrides.resolve(host.home, overrides.ADOPTED, given, machine=target.name, environ=host.environ)
+
+
+def listed_profile(host: fleet.Host, target: fleet.Target) -> dict[str, object]:
+    """What a listed machine's profile lays over its settings (wiring.profile): its account its own, and the options
+    set for it alone left to the person (§16.10)."""
+    own = overrides.listed_own(host.home, target.name, environ=host.environ)
+    return wiring.profile(wiring.KIND_MACHINE, target.user, own)
+
+
+def _plain(value: object) -> object:
+    return list(value) if isinstance(value, (list, tuple)) else value
+
+
+def changes(host: fleet.Host, target: fleet.Target, parts: Sequence[str]) -> tuple[str, ...]:
+    """What a configure of parts changes on target, a listed machine, by the variables its play is made from (its
+    settings under its profile): CHANGES, CHANGES_IF's whose setting is on, and each of the profile's switches that
+    the settings kept for it, or the run's, turn another way (SWITCHED). Refused as wiring.role_variables."""
+    values = listed_settings(host, target)
+    made = wiring.role_variables(values, target.name, parts, listed_profile(host, target))
+    some = [text for name, text in CHANGES_IF.items() if name in values and values[name].value is True]
+    turned = []
+    for name, default in wiring.PROFILES[wiring.KIND_MACHINE].items():
+        found = made.get(name)
+        if name in made and name not in wiring.FIXED and _plain(found) != _plain(default):
+            value = ", ".join(map(str, found)) if isinstance(found, (list, tuple)) else found
+            text = SWITCHED.get(name, SWITCHED_ANY)
+            turned.append(text.format(setting=name, value=value, default=default, user=target.user, name=target.name))
+    return (*(text.format(user=target.user) for text in (*CHANGES, *some)), *turned)
+
+
+def flag_of(host: fleet.Host, target: fleet.Target) -> str:
+    """The host's flag a line names target with: none for a listed machine, which no host reaches and whose lines
+    listed_refusal refuses with --host."""
+    return "" if target.kind == fleet.MACHINE else host.host_flag
+
+
+def own_secrets(host: fleet.Host, target: fleet.Target) -> Mapping[str, Secret]:
+    """The vault's secrets target is handed: the host's, less the store's Tailscale key for a listed machine, which no
+    road reads for one (§16.10)."""
+    if target.kind != fleet.MACHINE:
+        return host.secrets
+    return {name: value for name, value in host.secrets.items() if name != vpn_join.SECRET}
+
+
+GITHUB_APP = "github_app"
+
+
+def settings_of(
+    host: fleet.Host, target: fleet.Target, values: Mapping[str, overrides.Value] | None = None
+) -> dict[str, object]:
+    """What layer 2's steps and the sign-ins read of target, a VM of host: the host's settings (values, a listed
+    machine's own, where given), a row's default made for the machine, the vault's secrets, and the VM's own name, host
+    flag and record's fields (the module's step 6); the store's Tailscale key handed and allowed only to a VM, whose
+    record in Proxmox keeps whether it joined, an API key removed on a listed machine only where this product's marker
+    records it, and the GitHub App's opt-in on only where the fleet's record names a controller (§16.10)."""
     import inspect
 
-    found = {name: value.value for name, value in host.values.items()}
+    values = host.values if values is None else values
+    found = {name: value.value for name, value in values.items()}
     for row in registry.rows():
-        value = host.values.get(row.name)
+        value = values.get(row.name)
         default = row.default
         if not callable(default) or list(inspect.signature(default).parameters) != ["machine"]:
             continue
         if value is not None and value.layer == overrides.DEFAULT and value.value is None:
             found[row.name] = default(machine=target.name)
-    found.update(host.secrets)
+    found.update(own_secrets(host, target))
+    if found.get(GITHUB_APP) is True:
+        found[GITHUB_APP] = github_app_on(True, host.fleet.controller)
     held = target.record
     found.update(
         vm_name=target.name,
-        host_flag=host.host_flag,
+        host_flag=flag_of(host, target),
         tailscale_joined_before=held is not None and TAILSCALE in held.joined,
+        tailscale_key_allowed=target.kind != fleet.MACHINE,
+        claude_code_key_marked=target.kind == fleet.MACHINE,
         vm_repos=None if held is None else held.repositories,
+        vm_push=held is not None and held.push,
     )
     return found
 
@@ -457,6 +598,7 @@ class Configuring:
     late: str = ""
     key_removed: bool = False
     sudo_password: remote.Password | None = None
+    become_proved: bool = False
     kept: tuple[str, str] = ("", "")
     after: tuple[str, str] | None = None
     cloud_init_failed: tuple[str, ...] = ()
@@ -464,6 +606,11 @@ class Configuring:
     @property
     def name(self) -> str:
         return self.target.name
+
+    @property
+    def host_flag(self) -> str:
+        """The host's flag this machine's lines name: none for a listed machine (flag_of)."""
+        return flag_of(self.host, self.target)
 
     @property
     def key(self) -> str:
@@ -482,7 +629,7 @@ class Configuring:
 
     @property
     def values(self) -> Mapping[str, object]:
-        return {name: value.value for name, value in self.host.values.items()}
+        return {name: value.value for name, value in self._settings().items()}
 
     @property
     def secrets(self) -> tuple[Secret, ...]:
@@ -494,7 +641,7 @@ class Configuring:
     @property
     def settings(self) -> dict[str, object]:
         """What layer 2's steps read of this VM: see the module's docstring, step 6."""
-        return {**settings_of(self.host, self.target), **dict.fromkeys(FOLLOWS, self.plan.follows)}
+        return {**settings_of(self.host, self.target, self._settings()), **dict.fromkeys(FOLLOWS, self.plan.follows)}
 
     def line(self) -> Line:
         """The run's own line on this VM (claims.rerun), --only configure's where the run's options are not known, and
@@ -502,7 +649,7 @@ class Configuring:
         asked = {**(self.plan.asked or {"only": STAGE})}
         if self.key_removed:
             asked.pop("remove_key", None)
-        return claims.rerun("deploy", asked, self.host.host_flag, names=[self.name])
+        return claims.rerun("deploy", asked, self.host_flag, names=[self.name])
 
     def again(self, sentence: str, fields: Mapping[str, object]) -> str:
         """sentence filled, which names line(), with the --set values that line leaves out (claims.given_again)."""
@@ -521,10 +668,10 @@ class Configuring:
         return bool(asked) and not asked.get("only") and not asked.get("tags")
 
     def takes_over(self) -> Line:
-        return claims.again("deploy", self.plan.asked, self.host.host_flag, names=[self.name])
+        return claims.again("deploy", self.plan.asked, self.host_flag, names=[self.name])
 
     def provision_line(self, **more: object) -> Line:
-        return Line("deploy", {"names": [self.name], "only": "provision", **more}, host_flag=self.host.host_flag)
+        return Line("deploy", {"names": [self.name], "only": "provision", **more}, host_flag=self.host_flag)
 
     async def call[**P, T](self, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
         import asyncio
@@ -568,10 +715,11 @@ class Configuring:
             await self._configure()
         except routes.Refused as refused:
             raise Failed(f"{self.name}: {refused.sentence}") from None
-        except (layer1.Refused, keys.Refused) as refused:
+        except (layer1.Refused, keys.Refused, keylines.Refused) as refused:
             raise Failed(f"{self.name}: {one_line(str(refused), None)}") from None
-        except keys.Failed as failed:
-            raise Failed(f"{self.name}: {one_line(str(failed), None)}", own=True) from None
+        except keylines.Failed as failed:
+            filled = {"name": self.name, "why": one_line(str(failed), None), "line": self.line()}
+            raise Failed(self.again(KEY_UNREAD, filled), own=True) from None
         except DigestMismatch as error:
             filled = {"name": self.name, "why": fleet.sentence(error), "line": self.line()}
             raise Failed(self.again(claims.CONTESTED, filled)) from None
@@ -585,6 +733,9 @@ class Configuring:
 
         self.ctx.job.redact(*self.secrets)
         target = self.target
+        if target.kind == fleet.MACHINE:
+            await self._machine()
+            return
         found = target.record
         self.stage = found.stage if found is not None else ""
         if found is None or not found.provisioned or found.stage == "cloning":
@@ -593,7 +744,7 @@ class Configuring:
         if target.runs_unread:
             raise Failed(self.again(RUNS_UNREAD, {"name": self.name, "why": target.runs_unread, "line": self.line()}))
         if not target.running and not self.plan.start:
-            start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host.host_flag)
+            start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host_flag)
             filled = {"name": self.name, "vmid": target.vmid, "start": start, "line": self.line()}
             then = self.line() if self.plan.remove_key else start
             left = printer.line(then.verb, then.values, refused=False, host_flag=then.host_flag)
@@ -603,7 +754,7 @@ class Configuring:
             return
         # Before anything connects to it: its key filed under its identity, which the route's Target is checked
         # against (runner.KNOWN_HOSTS), or the line that files it.
-        layer1.key_filed(runner.KNOWN_HOSTS, target.identity, self.name, self.host.host_flag, keyed=found.keyed)
+        layer1.key_filed(runner.KNOWN_HOSTS, target.identity, self.name, self.host_flag, keyed=found.keyed)
         await self._claim()
         ended, cut = asyncio.Event(), False
         later = asyncio.create_task(self._claim_later(ended))
@@ -635,27 +786,32 @@ class Configuring:
     async def _change(self, found: record.Record) -> None:
         self._passed()
         target = self.target
+        automation = self._automation(found)
         if not target.running:
-            await self._start()
+            self.target = await self._start()
         keyed = found.keyed
-        reached = await self._reach()
-        holds = await self._holding(reached)
-        left = await self._left(reached, found, bool(holds and holds.found))
-        await self._remove_key(reached, holds)
+        reached = await self._reach(automation)
+        person = reached if not automation else None
+        if self.plan.remove_key and person is None:
+            person = await self._reach()
+        holds = await self._holding(reached, person)
+        left = await self._left(reached, found, any(held.lines for held in holds))
+        await self._remove_key(reached, *holds, person=person)
         ran = [*await self._system(reached, self.plan.system_parts, left=left)]
         whole = not left and stage_after(self.plan.parts) == FINISHED
         if whole and not (TAILSCALE in self.plan.parts and self.values.get("vpn") == TAILSCALE):
             self.after = await self._converged(reached)
+        person = person or await self._reach()
         for part in LAYER_2[:-1]:
             if part in self.plan.parts:
-                await self._layer_2(reached, part)
+                await self._layer_2(person, part)
                 ran.append(part)
         vpns = found.joined
         if TAILSCALE in self.plan.parts:
-            vpns = await self._tailscale(reached, left, read=whole)
+            vpns = await self._tailscale(reached, left, read=whole, person=person)
             ran.append(TAILSCALE)
         try:
-            await self._home(reached)
+            await self._home(person)
             stage = stage_after(ran)
             converged = None
             if stage == FINISHED and not self.late:
@@ -663,10 +819,62 @@ class Configuring:
             changed = converged is not None and converged != self.kept
             if (stage is not None and stage != self.stage) or not keyed or vpns != found.joined or changed:
                 await self._record(stage or self.stage, vpns, converged)
-            await self._alias(reached)
+            await self._alias(person)
         finally:
             self._say_late()
         self.ended_as = f"configured, {self.stage}" if self.stage else "configured"
+
+    async def _machine(self) -> None:
+        """A listed machine's configure, its marker this fleet's or written by the run's start (deploy.py), over the key
+        that start read the marker by: reached as its own account, its system layer under its profile, layer 2's parts
+        Tailscale last, never sent the store's key, its home, its marker's configured line (_finished), and its alias
+        (card J12). No record, no claim, no Proxmox (§16.4)."""
+        if self.rules is None:
+            self.step("alias", "skipped")
+        reached = await self._reach()
+        await self._remove_key(reached, *await self._holding(reached))
+        await self._system(reached, self.plan.system_parts)
+        for part in LAYER_2[:-1]:
+            if part in self.plan.parts:
+                await self._layer_2(reached, part)
+        if TAILSCALE in self.plan.parts:
+            await self._tailscale(reached)
+        try:
+            await self._home(reached)
+            await self._finished(reached)
+            await self._alias(reached)
+        finally:
+            self._say_late()
+        self.ended_as = "configured"
+
+    async def _finished(self, reached: runner.Target) -> None:
+        """The marker's configured line written once a configure ran every part, unless the run's start read this
+        fleet's finished marker, where the marker read again is this fleet's and unfinished (marker.unfinished) and
+        decide still changes it; Failed, the machine's own, where that read (UNREAD) or the write (UNMARKED) failed
+        (§16.4)."""
+        import datetime
+
+        decided, name = self.plan.decided, self.target.name
+        if decided is None or stage_after(self.plan.parts) != FINISHED:
+            return
+        start = decided.reads.get(name)
+        if isinstance(start, marker.Fields) and start.fleet == decided.fleet and start.configured is not None:
+            return
+        env, again = dict(self.host.environ), Line("deploy", {"names": [name]}, host_flag="")
+        now = await marker.read(self.ctx.job, reached, env=env)
+        if isinstance(now, marker.NotReached):
+            raise Failed(self.again(UNREAD, {"name": name, "line": again, "why": now.why}), own=True)
+        decision = adoption.decide(decided.fleet, now, adoption.Asked.PLAIN, machine=name)
+        if decision.outcome is not adoption.Outcome.CHANGE or not isinstance(now, marker.Fields):
+            return
+        if not marker.unfinished(decided.fleet, now):
+            return
+        day = datetime.datetime.now().date()
+        data = marker.render(name, now.adopted or day, decided.fleet, configured=day)
+        written = await marker.write(self.ctx.job, reached, data, env=env, password=self.password())
+        if not isinstance(written, marker.Done):
+            why = getattr(written, "reason", "") or getattr(written, "said", "") or getattr(written, "why", "")
+            raise Failed(self.again(UNMARKED, {"name": name, "line": again, "why": why}), own=True)
 
     async def _claim(self) -> None:
         """The run's line written on the VM by machine_claims' rule (claims.take), and another computer's line met said;
@@ -713,15 +921,19 @@ class Configuring:
             report.say(self.ctx, self.key, "vm", text, "")
 
     def _say_late(self) -> None:
-        """Tailscale's failure said, with the line that retries it, once the steps after it ended, well or not."""
+        """Tailscale's failure said, with the line that retries it, once the steps after it ended, well or not: on a
+        listed machine, which no key joins, the web login's."""
         if self.late:
-            again = Line("deploy", {"names": [self.name], "tags": TAILSCALE}, host_flag=self.host.host_flag)
+            again = Line("deploy", {"names": [self.name], "tags": TAILSCALE}, host_flag=self.host_flag)
+            if self.target.kind == fleet.MACHINE:
+                again = Line("login", {"names": [self.name], "only": TAILSCALE}, host_flag="")
             left = printer.line(again.verb, again.values, refused=False, host_flag=again.host_flag)
             report.say(self.ctx, self.key, TAILSCALE, self.late, left)
 
     # ------------------------------------------------------------ step 2: a stopped VM started ----
 
-    async def _start(self) -> None:
+    async def _start(self) -> fleet.Target:
+        """The stopped VM started and its agent waited for: the VM read again, with its address."""
         from ..pve import agent
 
         target = self.target
@@ -735,21 +947,33 @@ class Configuring:
             cancelled = self.ctx.cancelled
             await agent.wait_for_address(client, target.node, target.vmid, target.mac, agent.DEADLINE, cancelled)
         requested = await self.call(fleet.requested, self.host, (self.name,), change=True)
-        [read] = requested.targets
+        [read] = adoption.kept(self.plan.decided, requested.targets)
         if not read.address:
             raise Failed(" ".join(requested.said) or f"{self.name} reported no address")
-        self.target = read
         self.step("start", "done")
+        return read
 
     # ------------------------------------------------------------ step 3: reached ----
 
-    async def _reach(self) -> runner.Target:
-        """The VM's Target, from the route, the hop's master and its own made sure of and `true` answered over it."""
+    def _automation(self, found: record.Record) -> str:
+        """The account layer 1 logs in as where it is not the machine's own: the one the VM's record says it was made
+        with, "" for none; wiring.Refused where the play's variables (vm_automation_user, which a machine's profile
+        lays empty) name another."""
+        named = str(self._variables(("common",))["common_automation_user"])
+        moved = wiring.moved(self.name, found.automation, named)
+        if moved:
+            raise wiring.Refused(moved)
+        return found.automation
+
+    async def _reach(self, account: str = "") -> runner.Target:
+        """The VM's Target as account (the machine's own where ""), from the route, the hop's master and its own made
+        sure of and `true` answered over it."""
         import asyncio
         import time
 
         self.step("reach")
-        [reached] = await self.route.targets([self.target])
+        logs_in = dataclasses.replace(self.target, user=account) if account else self.target
+        [reached] = await self.route.targets([logs_in])
         if reached.hop is not None:
             await self.route.ready()
         end = time.monotonic() + SSHD
@@ -766,7 +990,8 @@ class Configuring:
                     break
                 why = getattr(result, "said", "") or "it did not answer"
             held = (reached.known_hosts or runner.KNOWN_HOSTS, self.key)
-            if told := runner.ended_at_once(self.name, self.target.address, why, held):
+            way = rekey_way(self.name) if runner.LISTED_IDENTITY.fullmatch(str(self.key)) else ""
+            if told := runner.ended_at_once(self.name, self.target.address, why, held, way):
                 raise Failed(told + ".")
             if time.monotonic() > end:
                 raise Failed(f"{self.name} at {self.target.address} could not be reached: {one_line(why, 300)}")
@@ -801,20 +1026,43 @@ class Configuring:
         return False
 
     def _left_said(self) -> str:
-        again = Line("deploy", {"names": [self.name], "tags": ",".join(CONFIGURE_ROLES)}, host_flag=self.host.host_flag)
+        again = Line("deploy", {"names": [self.name], "tags": ",".join(CONFIGURE_ROLES)}, host_flag=self.host_flag)
         return said(LEFT_AS_IT_IS, {"name": self.name, "again": again})
+
+    def _profile(self) -> dict[str, object]:
+        """What the machine's kind lays over the settings (wiring.profile): nothing for a VM; a listed machine's, its
+        account its own and the options set for it alone left to the person (§16.10)."""
+        if self.target.kind != fleet.MACHINE:
+            return wiring.profile(wiring.KIND_VM)
+        return listed_profile(self.host, self.target)
+
+    def _settings(self) -> Mapping[str, overrides.Value]:
+        """The settings the machine's variables are made from, its profile laid over them: the host's for a VM; a
+        listed machine's resolved for it, the run's values and its own under machines/<its name> among them (§16.10)."""
+        if self.target.kind != fleet.MACHINE:
+            return self.host.values
+        return listed_settings(self.host, self.target)
+
+    def _variables(self, parts: Sequence[str], *, wait: bool = True) -> dict[str, object]:
+        """The play's variables for parts on the machine (wiring.role_variables of _settings under _profile); with
+        wait false, the play's wait for cloud-init left out."""
+        values = self._settings()
+        if not wait:
+            values = {**values, CLOUD_INIT_WAIT: overrides.Value(CLOUD_INIT_WAIT, False, overrides.RUN)}
+        return wiring.role_variables(values, self.name, parts, self._profile())
 
     def _wanted(self) -> str:
         from ..guest import desired
 
         key = self.host.tokens.get(self.host.name)
-        chosen = desired.choices(self.name, self.host.values, password=self.host.password, key=key)
-        return desired.digest(self.host.values, chosen, desired.version())
+        values = self._settings()
+        chosen = desired.choices(self.name, values, password=self.host.password, key=key)
+        return desired.digest(values, chosen, desired.version(), self._profile())
 
     def _ask(self) -> desired.Ask:
         from ..guest import desired
 
-        document = wiring.role_variables(self.host.values, self.name, system.PARTS)
+        document = self._variables(system.PARTS)
         return desired.ask(document, wait=document.get(CLOUD_INIT_WAIT) is not False)
 
     async def _read(self, reached: runner.Target, ask: desired.Ask, *, due: bool) -> desired.Found | None:
@@ -847,37 +1095,93 @@ class Configuring:
 
     # ------------------------------------------------------------ step 4: a key taken off ----
 
-    async def _holding(self, reached: runner.Target) -> keys.Holding | None:
-        """--remove-key's key's lines on the VM's account, read before layer 1 is decided on (keys.holding): None
-        without the flag."""
+    async def _holding(self, reached: runner.Target, person: runner.Target | None = None) -> list[keylines.Holding]:
+        """--remove-key's key's lines on each of the VM's accounts, read before layer 1 is decided on
+        (keylines.holding): the person's first where layer 1's account, reached, is another (person, card F23), then
+        reached's; none without the flag."""
         if not self.plan.remove_key:
-            return None
+            return []
         self.step("key")
         listed = self.values.get("vm_ssh_public_keys") or ()
         assert isinstance(listed, (list, tuple))
         env = dict(self.host.environ)
-        return await keys.holding(self.ctx.job, reached, self.plan.remove_key, name=self.name, env=env, listed=listed)
+        accounts = [reached] if person is None or person is reached else [person, reached]
+        return [
+            await keylines.holding(
+                self.ctx.job,
+                account,
+                self.plan.remove_key,
+                name=self.name,
+                env=env,
+                listed=listed,
+                password=self.password(),
+                become_exe=SUDO,
+            )
+            for account in accounts
+        ]
 
-    async def _remove_key(self, reached: runner.Target, holds: keys.Holding | None) -> None:
-        """--remove-key's key taken off the VM's account (guest/keys.py), before its system layer: a key of a computer
-        that is lost is the first thing a configure takes away."""
-        if holds is None:
+    async def _remove_key(
+        self, reached: runner.Target, *holds: keylines.Holding, person: runner.Target | None = None
+    ) -> None:
+        """--remove-key's key taken out of the files _holding read for each of the VM's accounts (keylines.remove with
+        that listing, never a second sshd -T), before its system layer: holds are each account's lines, the person's
+        first where person is another account than reached (card F23). An account none of whose files holds the key is
+        passed over, and a VM none of whose accounts holds it goes on, said (K14c); Failed (KEY_STAYED) where a file's
+        lines stay or an account's removal was refused."""
+        if not holds:
             return
-        removed = await keys.remove(
-            self.ctx.job,
-            reached,
-            holds.fingerprint,
-            name=self.name,
-            host_flag=self.host.host_flag,
-            env=dict(self.host.environ),
-            redacted=self.secrets,
-            read=holds,
-        )
-        noun = "line" if removed.lines == 1 else "lines"
-        filled = {"name": self.name, "fingerprint": removed.fingerprint, "lines": removed.lines, "noun": noun}
+        accounts = [reached] if person is None or person is reached else [person, reached]
+        fingerprint, many = holds[0].fingerprint, len(accounts) > 1
+        taken: list[str] = []
+        said: list[str] = []
+        left: list[str] = []
+        for account, held in zip(accounts, holds, strict=True):
+            said += held.listed.said(self.name)
+            if not held.lines:
+                continue
+            try:
+                removed = await keylines.remove(
+                    self.ctx.job,
+                    account,
+                    given=keylines.Given((self.plan.remove_key,)),
+                    listed=held.listed,
+                    name=self.name,
+                    env=dict(self.host.environ),
+                    password=self.password(),
+                    become_exe=SUDO,
+                )
+            except keylines.Refused as refused:
+                left.append(f"the key lines of {account.account} were not changed ({one_line(str(refused), None)})")
+                continue
+            if isinstance(removed, keylines.NotReached):
+                left.append(f"the key lines of {account.account} were not changed as asked ({removed.why})")
+                continue
+            stayed: list[str] = []
+            for each in removed.files:
+                if each.state == "removed":
+                    where = _keys_file(each.file, account.account, many)
+                    taken.append(f"{each.count} {'line' if each.count == 1 else 'lines'} of {where}")
+                elif each.state in ("refused", "failed"):
+                    stayed.append(each.said(self.name))
+            left += stayed
+            said += [line for line in removed.said(self.name) if line not in stayed]
+        filled = {"name": self.name, "fingerprint": fingerprint}
+        if taken:
+            text = KEY_TAKEN_OFF.format(**filled, s="s" if many else "", taken=", ".join(taken))
+            report.say(self.ctx, self.key, "configure", text, "")
+        elif not any(held.lines for held in holds):
+            places = [
+                _keys_file(each.file, account.account, many)
+                for account, held in zip(accounts, holds, strict=True)
+                for each in held.listed.files
+            ]
+            text = KEY_NOT_HELD.format(**filled, files=" or ".join(dict.fromkeys(places)))
+            report.say(self.ctx, self.key, "configure", text, "")
+        for line in dict.fromkeys(said):
+            report.say(self.ctx, self.key, "configure", f"{self.name}: {line}.", "")
+        if left:
+            raise Failed(self.again(KEY_STAYED, {**filled, "left": "; ".join(left), "line": self.line()}), own=True)
         self.key_removed = True
-        said = KEY_TAKEN_OFF if removed.lines else KEY_NOT_HELD
-        report.say(self.ctx, self.key, "configure", said.format(**filled), "")
         self.step("key", "done")
 
     # ------------------------------------------------------------ step 5: layer 1 ----
@@ -894,22 +1198,21 @@ class Configuring:
         sure of first; with wait false, the play's wait for cloud-init left out."""
         from ..runs import rundir
 
-        values = self.host.values
-        if not wait:
-            values = {**values, CLOUD_INIT_WAIT: overrides.Value(CLOUD_INIT_WAIT, False, overrides.RUN)}
-        document = wiring.role_variables(values, self.name, parts)
+        document = self._variables(parts, wait=wait)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
         become = self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)
         if reached.hop is not None:
             await self.route.ready()
+        if become is not None:
+            await self._proved(reached, key)
         return await child(
             self.ctx.job,
             reached,
             system.PLAY,
             written,
             name=self.name,
-            host_flag=self.host.host_flag,
+            host_flag=self.host_flag,
             env=dict(self.host.environ),
             tags=parts,
             become=become,
@@ -960,6 +1263,19 @@ class Configuring:
         report.say(self.ctx, self.key, "configure", sentence.format(name=self.name) + upgraded, "")
         return True
 
+    async def _proved(self, reached: runner.Target, key: str) -> None:
+        """The VM's own remote.Password proved by sudo (remote.run_as_root of TRUE) once in the run, where nothing of
+        the run has seen it taken or refused; Failed, the VM's own, the step of key failed, where it was refused."""
+        password = self.password()
+        if not (password.taken or password.refused or self.become_proved):
+            env = dict(self.host.environ)
+            await remote.run_as_root(self.ctx.job, reached, TRUE, None, QUICK, env, password=password, become_exe=SUDO)
+            self.become_proved = True
+        if password.refused:
+            sentence = BECOME_REFUSED.format(name=self.name, account=reached.account)
+            self.step(key.removesuffix("-again"), "failed", sentence)
+            raise Failed(sentence, own=True)
+
     def _task_failed(self, ended: layer1.Ended) -> bool:
         """Whether layer 1 said a task of this VM failed or could not reach it: a failure of its own, never its exit
         status alone."""
@@ -984,7 +1300,7 @@ class Configuring:
                 CLOUD_INIT_AGAIN if self.provisions else CLOUD_INIT,
                 {
                     "name": self.name,
-                    "destroy": Line("destroy", {"names": [self.name]}, host_flag=self.host.host_flag),
+                    "destroy": Line("destroy", {"names": [self.name]}, host_flag=self.host_flag),
                     "provision": self.provision_line(),
                     "line": self.line(),
                     "wait": CLOUD_INIT_WAIT,
@@ -1029,10 +1345,12 @@ class Configuring:
     async def _layer_2(self, reached: runner.Target, part: str) -> None:
         await self._steps(reached, layer_2(part))
 
-    async def _tailscale(self, reached: runner.Target, left: bool = False, *, read: bool = False) -> tuple[str, ...]:
+    async def _tailscale(
+        self, reached: runner.Target, left: bool = False, *, read: bool = False, person: runner.Target | None = None
+    ) -> tuple[str, ...]:
         """Tailscale, last: the system play's part where vpn is tailscale, the VM read after it where read, then its
-        join. Its failure is the run's to raise at its end (late), never the VM's; a stop is the VM's. The VPNs its
-        record names after (joined)."""
+        join, as the person (reached where None). Its failure is the run's to raise at its end (late), never the VM's;
+        a stop is the VM's. The VPNs its record names after (joined)."""
         join = layer_2(TAILSCALE)
         where = "its package"
         try:
@@ -1041,14 +1359,14 @@ class Configuring:
                 if read:
                     self.after = await self._converged(reached)
             where = ", ".join(each.name for each in join)
-            await self._steps(reached, join)
+            await self._steps(person or reached, join)
         except Failed as failed:
             if self.ctx.cancelled.is_set() and not failed.own:
                 raise
             why = one_line(failed.sentence.removeprefix(f"{self.name}: "), None)
             self.late = TAILSCALE_FAILED.format(name=self.name, step=where, why=why)
         seen = any(getattr(each, "seen", {}).get(self.key) for each in join)
-        return joined(self.target, seen)
+        return joined(self.target, seen) if self.target.kind != fleet.MACHINE else ()
 
     # ------------------------------------------------------------ step 7: the home ----
 
@@ -1112,16 +1430,18 @@ async def configure(
     from ..runs import fleet_run
 
     requested = await asyncio.to_thread(fleet.requested, host, tuple(names), change=True)
+    targets = adoption.kept(plan.decided, requested.targets)
     for line in requested.said:
         report.say(ctx, None, "fleet", line, "")
-    route = route if route is not None else await routes.settle(ctx, host)
+    vms = not targets or any(target.kind != fleet.MACHINE for target in targets)
+    route = route if route is not None else await routes.settle(ctx, host, vms=vms)
     failures = Failures()
     ctx.job.listen(failures)
     rules = aliases.Rules.of(host, names, through=route.through) if host.aliases else None
-    if not requested.targets:
+    if not targets:
         return ()
     mine = await asyncio.to_thread(claims.this, ctx.job)
-    configurings = [Configuring(ctx, host, route, plan, target, failures, rules, mine) for target in requested.targets]
+    configurings = [Configuring(ctx, host, route, plan, target, failures, rules, mine) for target in targets]
     await route.ready()
     keyed = {each.key: each for each in configurings}
     ended = await fleet_run.each(ctx, list(keyed), lambda key: keyed[key].run(), fleet.forks(host))

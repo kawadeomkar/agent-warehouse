@@ -22,6 +22,10 @@ set. What the run writes is 2.x's, decided as its settings.yml decided it:
 - `~/.claude/CLAUDE.md` is `claude_code_global_instructions`, as it is (it may hold `{{` and tabs: no template ever
   reads it), mode 0644, written only where the instructions are set and the file is other than they are; empty writes
   nothing and leaves a file already there.
+- On a listed machine (`claude_code_key_marked`, which the run sets) a key in settings.json is this product's only
+  where its marker, `~/.config/agent-warehouse/claude-api-key`, holds that key's SHA-256 (or it is the vault's): one it
+  did not write is the owner's, left as it is, neither removed nor written over, and said, Remote Control with it. The
+  marker is written with the vault's key and removed with the product's own.
 
 No value of the settings is ever an argument, an event, a difference or a file on this computer: the difference names
 the settings that change by their names alone, and the key is added to the run's redaction list before the machine is
@@ -33,10 +37,12 @@ from __future__ import annotations
 import base64
 import binascii
 import dataclasses
+import hashlib
 import json
 from collections.abc import Container, Mapping
 
 from claude_vm import text
+from claude_vm.guest import states
 from claude_vm.guest.layer2.step import Context, Difference, Failed
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
@@ -58,6 +64,17 @@ INSTRUCTIONS = ".claude/CLAUDE.md"
 SETTINGS_MODE = "0600"
 INSTRUCTIONS_MODE = "0644"
 QUICK = runner.Limits(seconds=30.0, silent=None)
+# §16.10
+MARKED = "claude_code_key_marked"
+RUN_SET: dict[str, object] = {"vm_name": None, "claude_code_key_marked": None}
+KEY_MARKER = states.CLAUDE_KEY_MARKER.removeprefix("~/")
+KEY_MARKER_MODE = "0600"
+FORGET = 'rm -f -- "$HOME/$1"'
+OWNERS = (
+    "{name}: ~/.claude/settings.json holds an ANTHROPIC_API_KEY this product did not write, so it is left as it is and"
+    " anthropic_api_key is not written over it; an API key outranks the claude.ai login, so Remote Control is held back"
+    " by it."
+)
 
 # A file of the account's read: $1 its path under the home, $2 the mode it should have. "absent", "other" (no regular
 # file), or whether its mode is that one and then its bytes in base64 on one line.
@@ -170,6 +187,35 @@ def api_key(settings: Mapping[str, object]) -> Secret | None:
     return key if key.reveal() else None
 
 
+def digest(value: str) -> str:
+    """A key's SHA-256 as the marker keeps it: never the key."""
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _marked(ctx: Context) -> bool:
+    """Whether the run's machine is a listed one, whose key is removed only where the product's marker records it: a
+    setting the run must hand, so that a road that hands none never removes an owner's key (§16.10)."""
+    if MARKED not in ctx.settings:
+        raise Failed(f"the run's settings hold no {MARKED}, which the Claude Code settings read")
+    value = ctx.settings[MARKED]
+    if not isinstance(value, bool):
+        raise Failed(f"{MARKED} is true or false")
+    return value
+
+
+def key_in(file: File) -> str | None:
+    """The ANTHROPIC_API_KEY settings.json's env block holds, as text, or None where it holds none or is no JSON."""
+    if not file.there or KEY not in file.content:
+        return None
+    try:
+        found = json.loads(file.content)
+    except ValueError:
+        return None
+    env = found.get("env") if isinstance(found, dict) else None
+    value = env.get(KEY) if isinstance(env, Mapping) else None
+    return value if isinstance(value, str) else None
+
+
 def _setting(ctx: Context, name: str) -> object:
     if name in OPTIONS:
         return ctx.settings.get(name, OPTIONS[name])
@@ -235,6 +281,8 @@ class Found:
     changes: tuple[str, ...]
     instructions: File
     instructions_wanted: str | None = dataclasses.field(repr=False)
+    marker: str | None = None
+    owners: bool = False
 
     @property
     def settings_due(self) -> bool:
@@ -250,10 +298,13 @@ def _due(now: File, wanted: str | None) -> bool:
     return wanted is not None and not (now.there and now.content == wanted and now.mode_held)
 
 
-def planned(file: File, wanted: Mapping[str, object], unmanaged: tuple[str, ...]) -> tuple[str | None, tuple[str, ...]]:
+def planned(
+    file: File, wanted: Mapping[str, object], unmanaged: tuple[str, ...], *, keep: bool = False
+) -> tuple[str | None, tuple[str, ...]]:
     """settings.json's text as the run writes it (None where it writes nothing) and the settings that change; each of
-    unmanaged that wanted does not give is removed."""
-    named = file.there and any(name in file.content for name in (KEY, UPDATER))
+    unmanaged that wanted does not give is removed; keep, the key in it the owner's, never removed."""
+    names = (UPDATER,) if keep else (KEY, UPDATER)
+    named = file.there and any(name in file.content for name in names)
     if "env" in wanted and wanted["env"] is None:
         # An env of null is no env: what the file's env holds is kept, and the key no setting manages still goes.
         wanted = {name: value for name, value in wanted.items() if name != "env"}
@@ -274,7 +325,7 @@ def planned(file: File, wanted: Mapping[str, object], unmanaged: tuple[str, ...]
     given = wanted.get("env") or ()
     stale = [
         name
-        for name in (KEY, UPDATER)
+        for name in names
         if (not isinstance(given, Container) or name not in given)
         and name in file.content
         and isinstance(env, Mapping)
@@ -305,21 +356,59 @@ class ClaudeSettings:
         key = api_key(ctx.settings)
         if key is not None:
             ctx.job.redact(key)
+        marked = _marked(ctx)
         instructions = _setting(ctx, "claude_code_global_instructions")
         instructions = "" if instructions is None else instructions
         if not isinstance(instructions, str):
             raise Failed("claude_code_global_instructions is the text of a CLAUDE.md")
         settings = await read_file(ctx, SETTINGS, SETTINGS_MODE)
-        settings_wanted, changes = planned(settings, wanted, dropped(ctx))
+        marker, owners = None, False
+        if marked:
+            marker, owners, wanted = await self._owner(ctx, settings, wanted, key)
+        settings_wanted, changes = planned(settings, wanted, dropped(ctx), keep=owners)
         on_disk = await read_file(ctx, INSTRUCTIONS, INSTRUCTIONS_MODE) if instructions else File(False)
-        return Found(settings, settings_wanted, changes, on_disk, instructions or None)
+        return Found(settings, settings_wanted, changes, on_disk, instructions or None, marker, owners)
+
+    @staticmethod
+    async def _owner(
+        ctx: Context, settings: File, wanted: dict[str, object], key: Secret | None
+    ) -> tuple[str | None, bool, dict[str, object]]:
+        """On a listed machine: the marker as it should be (its text, "" for none, None where it stays), whether the
+        key settings.json holds is the owner's, and wanted with the vault's key left out over the owner's."""
+        found = key_in(settings)
+        if found:
+            ctx.job.redact(Secret(found))
+        vault = None if key is None else key.reveal()
+        marker = await read_file(ctx, KEY_MARKER, KEY_MARKER_MODE)
+        mine = marker.there and marker.content.strip() == digest(found or "")
+        owners = bool(found) and not mine and found != vault
+        if owners:
+            env = wanted.get("env")
+            left = {name: value for name, value in env.items() if name != KEY} if isinstance(env, Mapping) else None
+            wanted = {name: value for name, value in wanted.items() if name != "env"} | ({"env": left} if left else {})
+            return None, True, wanted
+        should = "" if vault is None else f"{digest(vault)}\n"
+        now = marker.content if marker.there else ""
+        return (None if now == should and (not marker.there or marker.mode_held) else should), False, wanted
 
     async def apply(self, ctx: Context, state: Found) -> bool:
         if state.settings_due:
             await write_file(ctx, SETTINGS, SETTINGS_MODE, state.settings_wanted or "")
+        if state.marker:
+            await write_file(ctx, KEY_MARKER, KEY_MARKER_MODE, state.marker)
+        elif state.marker == "":
+            result = await ctx.run(_sh(FORGET, KEY_MARKER), limits=QUICK)
+            if not (isinstance(result, runner.Done) and result.status == 0):
+                raise Failed(f"~/{KEY_MARKER} could not be removed on the machine: {_failure(result)}")
         if state.instructions_due:
             await write_file(ctx, INSTRUCTIONS, INSTRUCTIONS_MODE, state.instructions_wanted or "")
-        return state.settings_due or state.instructions_due
+        if state.owners:
+            # §16.10
+            from claude_vm.engine import report
+
+            name = text.one_line(str(ctx.settings.get("vm_name") or ctx.machine), 80)
+            report.say(ctx.job, ctx.machine, "claude", OWNERS.format(name=name), "")
+        return state.settings_due or state.instructions_due or state.marker is not None
 
     def difference(self, state: Found) -> Difference | None:
         """Each file that would be written, as it is and as it would be, its settings by name alone."""

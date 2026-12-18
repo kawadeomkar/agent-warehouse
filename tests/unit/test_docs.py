@@ -18,7 +18,9 @@ and links from docs/ that work on GitHub and break on the site.
 
 from __future__ import annotations
 
+import ast
 import base64
+import functools
 import hashlib
 import html
 import ipaddress
@@ -296,6 +298,7 @@ GUIDES_OF_3_0 = (
     "github.md",
     "hosts.md",
     "lost-computer.md",
+    "machines.md",
     "remote-access.md",
     "remote-control.md",
     "runs.md",
@@ -434,6 +437,85 @@ def test_every_secret_a_page_names_to_aw_vault_is_one():
         if name not in secrets.names()
     )
     assert unknown == []
+
+
+YAML_FENCE = re.compile(r"^```ya?ml\n(.*?)^```", re.M | re.S)
+GUIDE_FOLDERS = ("getting-started", "guides")
+
+
+def _yaml_named(example: object) -> tuple[str, list[str]]:
+    """What a guide's YAML example is and the names it gives: a machines.yml listing (every top value a mapping with
+    an address) and its fields, else settings, each top key and each key of a machine's mapping under machines."""
+    if not isinstance(example, dict):
+        return "settings", []
+    entries = list(example.values())
+    if entries and all(isinstance(each, dict) and "address" in each for each in entries):
+        return "listing", [field for each in entries for field in each]
+    named = []
+    for key, value in example.items():
+        if key == "machines" and isinstance(value, dict):
+            named += [name for each in value.values() if isinstance(each, dict) for name in each]
+        else:
+            named.append(key)
+    return "settings", named
+
+
+def _refusals(block: str) -> list[str]:
+    """Why each settings file aw reads (the fleet's settings.yml, a host's, client.yml) refuses block, as
+    fleet/overrides.py reads one; none where one of them takes it whole."""
+    from claude_vm.fleet import overrides
+
+    said = []
+    for kind in (overrides.FLEET, overrides.HOST, overrides.CLIENT):
+        try:
+            overrides._file(Path("example.yml"), block.encode(), kind, {})
+        except overrides.Refused as error:
+            said.append(f"{kind}: {error}")
+        else:
+            return []
+    return said
+
+
+def test_every_yaml_example_of_a_guide_is_a_file_aw_takes():
+    """A YAML example the person copies into a file aw reads: one of machines.yml writes its fields alone, and any
+    other is taken whole by the reader of the fleet's settings.yml, a host's or client.yml, which refuses a name that
+    is no setting and one where it does not go (a fleet setting under machines/<name>, a name straight under
+    machines:). Caught here, not by the person who copies it."""
+    from claude_vm.fleet import machines
+
+    fields = {*machines.REQUIRED, *machines.OPTIONAL}
+    examples = [
+        (path, block, *_yaml_named(yaml.safe_load(block)))
+        for path, text in _texts(*(f"docs/{folder}" for folder in GUIDE_FOLDERS))
+        if path.suffix == ".md"
+        for block in YAML_FENCE.findall(text)
+    ]
+    assert {"common_harden_ssh", "vm_ssh_options", "address", "repos"} <= {
+        name for *_, names in examples for name in names
+    }
+    refused = [
+        f"{path.relative_to(REPO)}: {said}"
+        for path, block, kind, names in examples
+        for said in ([name for name in names if name not in fields] if kind == "listing" else _refusals(block))
+    ]
+    assert refused == []
+
+
+def test_every_guide_in_the_nav_has_a_row_in_the_wiki_s_map():
+    """docs/README.md maps the wiki: a guide or a getting-started page in the nav with no row there is a page a
+    reader of the map never finds."""
+    nav = tomllib.loads((REPO / "zensical.toml").read_text())["project"]["nav"]
+
+    def entries(items):
+        for item in items:
+            values = [item] if isinstance(item, str) else item.values()
+            for value in values:
+                yield from entries(value) if isinstance(value, list) else [value]
+
+    readme = (DOCS / "README.md").read_text()
+    guides = [entry for entry in entries(nav) if entry.split("/")[0] in GUIDE_FOLDERS]
+    assert "guides/machines.md" in guides
+    assert [entry for entry in guides if f"]({entry})" not in readme] == []
 
 
 def test_the_agents_guide_shows_the_permission_rules_aw_mcp_prints():
@@ -678,9 +760,9 @@ NAMED_CASE = re.compile(r"test_\w+|Test[A-Z]\w*")
 # What holds a rule: a test file, or a Molecule scenario (a role's, or one of molecule/).
 HOLDER = re.compile(rf"{NAMED_TEST.pattern}|(?:roles/\w+/)?molecule/\w+(?:/\w+)?")
 # The memory page: a file past 200 lines "consume[s] more context and may reduce adherence"; the root, which holds
-# every security line, about 430.
+# every security line, about 450.
 RULES_LINES = 200
-ROOT_LINES = 437
+ROOT_LINES = 451
 
 
 # The owner's rule (2026-12-09): every security line is a group of CLAUDE.md, never of a rules file.
@@ -722,6 +804,12 @@ SECURITY_GROUPS = (
     "`gitleaks --staged` scans the index",
     "Every become, layer 1's, layer 2's and status's probe's, is root",
     "ansible-core 2.22 masks every secret it registered",
+    "On a controller, the service keeps no secret",
+    "A job gets only what its kind allows, on a grant it redeems itself",
+    "An approval is verified by one check",
+    "A job changes only the machines it names",
+    "No job waits on a person",
+    "The status read job changes nothing",
 )
 
 
@@ -937,17 +1025,32 @@ def test_every_security_line_is_in_claude_md_and_in_no_rules_file():
     assert {opening: names for opening, names in placed.items() if names != ["CLAUDE.md"]} == {}
 
 
+@functools.cache
+def _cases(source: str) -> frozenset[tuple[str, ...]]:
+    """The tests and test classes a test file defines, by their path (test_x, TestA, TestA::test_b): a function or a
+    class at the top, or a method of a test class; a helper, a nested function or a fixture is none (review 612, L4)."""
+    found: set[tuple[str, ...]] = set()
+    for node in ast.parse(source).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and NAMED_CASE.fullmatch(node.name):
+            found.add((node.name,))
+            if isinstance(node, ast.ClassDef):
+                found |= {
+                    (node.name, each.name)
+                    for each in node.body
+                    if isinstance(each, (ast.FunctionDef, ast.AsyncFunctionDef)) and NAMED_CASE.fullmatch(each.name)
+                }
+    return frozenset(found)
+
+
 def _tests_missing(text: str, defined: dict[str, str]) -> list[str]:
-    cases = {name for source in defined.values() for name in re.findall(r"^\s*(?:def|class) (\w+)", source, re.M)}
+    cases = {name for source in defined.values() for path in _cases(source) for name in path}
     missing = []
     for match in CODE_SPAN.finditer(text):
         span = match.group(2).strip()
         if named := NAMED_TEST.fullmatch(span):
             file, parts = named.groups()
             source = defined.get(file)
-            if source is None or any(
-                not re.search(rf"^\s*(?:def|class) {part}\b", source, re.M) for part in parts.split("::")[1:]
-            ):
+            if source is None or (parts and tuple(parts.split("::")[1:]) not in _cases(source)):
                 missing.append(span)
         elif NAMED_CASE.fullmatch(span) and span not in cases:
             missing.append(span)
@@ -957,13 +1060,28 @@ def _tests_missing(text: str, defined: dict[str, str]) -> list[str]:
 def test_every_test_claude_md_names_exists():
     """A rule whose test was deleted or renamed is held by nothing: each test file CLAUDE.md or a rules file names in a
     code span is one of tests/unit/, and each class or test it names (file::test, file::Class::test, or alone) is
-    defined there, or in one of them."""
+    defined there, or in one of them: a test or test class at the top, by def, async def or class (the control's
+    tests are async), or a test class's test; never a helper, a nested function or a fixture (review 612's L4)."""
     defined = {path.name: path.read_text() for path in (REPO / "tests" / "unit").glob("*.py")}
     missing = {name: _tests_missing(text, defined) for name, text in _rule_texts().items()}
     assert {name: spans for name, spans in missing.items() if spans} == {}
-    made_up = {"test_a.py": "class TestA:\n    def test_b(self):\n        pass\n"}
-    gone = ["test_a.py::TestA::test_c", "test_a.py::test_c[y]", "test_z.py"]
-    spans = "`test_a.py::TestA::test_b[x]` `TestA` `test_b` " + " ".join(f"`{span}`" for span in gone)
+    made_up = {
+        "test_a.py": "class TestA:\n    def test_b(self):\n        pass\n\n    def _c(self):\n        pass\n\n\n"
+        "async def test_d():\n    async def test_e():\n        pass\n\n\ndef _helper():\n    pass\n"
+    }
+    gone = [
+        "test_a.py::TestA::test_c",
+        "test_a.py::test_c[y]",
+        "test_z.py",
+        "test_a.py::_helper",
+        "test_a.py::TestA::_c",
+        "test_a.py::test_e",
+        "test_a.py::test_d::test_e",
+        "test_e",
+    ]
+    spans = "`test_a.py::TestA::test_b[x]` `TestA` `test_b` `test_a.py::test_d` `test_d` " + " ".join(
+        f"`{span}`" for span in gone
+    )
     assert _tests_missing(spans, made_up) == gone
 
 
@@ -1360,8 +1478,8 @@ def test_the_security_models_permission_rules_are_the_ones_aw_mcp_prints():
     page = (DOCS / "architecture" / "security-model.md").read_text()
     section = page.split("\n## Agents through MCP\n", 1)[1].split("\n## ", 1)[0]
     bullet = " ".join(section.split("- **What an agent may start", 1)[1].split("\n- **", 1)[0].split())
-    allow_said = bullet.split("the seven tools the rules allow (", 1)[1].split(")", 1)[0]
+    allow_said = bullet.split("the eight tools the rules allow (", 1)[1].split(")", 1)[0]
     ask_said = bullet.split("`ask` before ", 1)[1].split(" (`lib/claude_vm/engine/mcp.py`)", 1)[0]
     assert re.findall(r"`([^`]+)`", allow_said) == allowed
     assert re.findall(r"`([^`]+)`", ask_said) == asked
-    assert len(allowed) == 7
+    assert len(allowed) == 8

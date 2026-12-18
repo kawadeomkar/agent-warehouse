@@ -23,6 +23,7 @@ text, so a value with a newline after it is refused. The three modules import th
 from __future__ import annotations
 
 import ast
+import dataclasses
 import os
 import stat
 import subprocess
@@ -98,14 +99,14 @@ def test_a_record_reads_back_as_written_and_its_file_is_the_owner_s_alone() -> N
     where = _home()
     assert record.read(where) is None and not where.root.exists(), "a read makes nothing"
     written = record.first(FLEET)
-    assert written == FleetRecord(1, FLEET, {"vault": 2, "settings": 1, "hosts": 1, "jobs": 1})
+    assert written == FleetRecord(2, FLEET, {"vault": 3, "settings": 1, "hosts": 1, "jobs": 1})
     record.write(where, written)
     found = record.path(where)
     assert found == paths.fleet_dir(where) / "fleet.json"
     assert record.read(where) == written
     assert found.read_text() == (
-        '{\n  "format": 1,\n  "fleet": "' + FLEET + '",\n  "stores": {\n    "vault": 2,\n    "settings": 1,\n'
-        '    "hosts": 1,\n    "jobs": 1\n  }\n}\n'
+        '{\n  "format": 2,\n  "fleet": "' + FLEET + '",\n  "stores": {\n    "vault": 3,\n    "settings": 1,\n'
+        '    "hosts": 1,\n    "jobs": 1\n  },\n  "controller": "none"\n}\n'
     )
     assert [_mode(each) for each in (where.root, found.parent, found)] == [0o700, 0o700, 0o600]
     assert sorted(path.name for path in found.parent.iterdir()) == ["fleet.json"], "no scratch file is left"
@@ -115,7 +116,7 @@ def test_a_record_s_numbers_cannot_be_changed_by_a_reader() -> None:
     made = record.first(FLEET)
     with pytest.raises(TypeError):
         made.stores["jobs"] = 2  # type: ignore[index]
-    assert record.KNOWN == {"vault": 2, "settings": 1, "hosts": 1, "jobs": 1} and record.STORES == tuple(record.KNOWN)
+    assert record.KNOWN == {"vault": 3, "settings": 1, "hosts": 1, "jobs": 1} and record.STORES == tuple(record.KNOWN)
 
 
 @pytest.mark.parametrize(
@@ -211,11 +212,11 @@ def test_a_record_in_a_newer_format_is_refused_by_name_and_never_read(home, monk
     found = record.path(where)
     found.parent.mkdir(parents=True)
     # A field a later release adds comes with a raise of the format: this program reads nothing of it.
-    found.write_text('{"format": 2, "fleet": "' + FLEET + '", "stores": {}, "controllers": ["' + NOTE + '"]}')
+    found.write_text('{"format": 3, "fleet": "' + FLEET + '", "stores": {}, "controllers": ["' + NOTE + '"]}')
     with pytest.raises(record.Newer) as refused:
         record.read(where)
     assert str(refused.value) == (
-        "error: this fleet keeps its record (fleet.json) in format 2, where this program reads 1 at most: run the"
+        "error: this fleet keeps its record (fleet.json) in format 3, where this program reads 2 at most: run the"
         " release of agent-warehouse that wrote it, or a newer one"
     )
     assert isinstance(refused.value, record.Unreadable)
@@ -231,11 +232,11 @@ def test_a_store_in_a_newer_format_is_refused_by_its_name_to_a_caller_that_reads
     )
     assert record.refuse_newer(jobs_newer, {"jobs": 1}) == record.refuse_newer(jobs_newer, record.KNOWN)
     # A caller that reads the vault alone is not refused for the jobs, nor one that reads the jobs' newer format.
-    assert record.refuse_newer(jobs_newer, {"vault": 2}) is None
+    assert record.refuse_newer(jobs_newer, {"vault": 3}) is None
     assert record.refuse_newer(jobs_newer, {"jobs": 2}) is None
-    both = FleetRecord(1, FLEET, {"vault": 3, "settings": 1, "hosts": 1, "jobs": 2})
+    both = FleetRecord(1, FLEET, {"vault": 4, "settings": 1, "hosts": 1, "jobs": 2})
     assert record.refuse_newer(both, record.KNOWN) == (
-        "error: this fleet keeps its vault in format 3, where this program reads 2 at most and its jobs in format 2,"
+        "error: this fleet keeps its vault in format 4, where this program reads 3 at most and its jobs in format 2,"
         " where this program reads 1 at most: run the release of agent-warehouse that wrote them, or a newer one"
     )
     for known in ({"machines": 1}, {"jobs": 0}, {"jobs": True}):
@@ -269,8 +270,8 @@ def test_a_write_never_changes_the_fleet_s_id(home) -> None:
     [
         ({**record.KNOWN, "jobs": 2}, "keeps its jobs in format 2, which the record to be written would lower or drop"),
         (
-            {**record.KNOWN, "vault": 3, "control": 1},
-            "keeps its vault in format 3 and its control in format 1, which the record to be written would lower",
+            {**record.KNOWN, "vault": 4, "control": 1},
+            "keeps its vault in format 4 and its control in format 1, which the record to be written would lower",
         ),
     ],
 )
@@ -340,7 +341,7 @@ def test_two_writers_of_fleet_json_under_the_lock_lose_neither_change(home) -> N
             if each.poll() is None:
                 each.kill()
                 each.wait()
-    assert record.read(where) == FleetRecord(1, FLEET, {"vault": 62, "settings": 1, "hosts": 1, "jobs": 61})
+    assert record.read(where) == FleetRecord(2, FLEET, {"vault": 63, "settings": 1, "hosts": 1, "jobs": 61})
     assert sorted(path.name for path in record.path(where).parent.iterdir()) == ["fleet.json"]
 
 
@@ -456,6 +457,28 @@ def test_render_never_writes_a_control_vm_or_over_another_mark() -> None:
         mark.render(Mark(FLEET, "none"), LINE.replace(FLEET, FLEET.upper()))
 
 
+def test_named_names_the_control_vm_in_this_fleet_s_mark_of_none_alone_and_keeps_the_rest() -> None:
+    # Card L18j's last step (review 605's H1): the mark of none named in place, a mark naming it already kept.
+    ours, named = Mark(FLEET, CONTROLLER), f"agent-warehouse fleet={FLEET} controller={CONTROLLER}"
+    for before, after in ((f"the lab's {LINE} pool", f"the lab's {named} pool"), (f"a\n{named}", f"a\n{named}")):
+        assert mark.named(ours, before) == after
+    with pytest.raises(ValueError, match="never none"):
+        mark.named(Mark(FLEET, "none"), LINE)
+    second = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
+    controlled = f"error: this fleet has a control VM ({second}): change it there, or retire it"
+    refusals = (
+        ("a note", mark.may_change(None, record.first(FLEET))),
+        (LINE.replace(FLEET, OTHER), mark.may_change(Mark(OTHER, "none"), record.first(FLEET))),
+        (named.replace(CONTROLLER, second), controlled),
+    )
+    for comment, said in refusals:
+        with pytest.raises(mark.Refused) as refused:
+            mark.named(ours, comment)
+        assert str(refused.value) == said
+    with pytest.raises(mark.Unreadable):
+        mark.named(ours, LINE.replace(FLEET, FLEET.upper()))
+
+
 def test_a_run_may_change_its_own_fleet_with_no_control_vm_alone() -> None:
     ours = record.first(FLEET)
     assert mark.may_change(Mark(FLEET, "none"), ours) is None
@@ -479,6 +502,20 @@ def test_a_mark_that_names_any_control_vm_is_refused(controller: str) -> None:
     assert mark.may_change(Mark(FLEET, controller), record.first(FLEET)) == (
         f"error: this fleet has a control VM ({controller}): change it there, or retire it"
     )
+
+
+def test_a_mark_naming_the_control_vm_the_record_hands_over_to_says_control_run_again_finishes() -> None:
+    # Review 606's M1: §16.11's stop between the pool's mark and the record.
+    over = record.HandingOver(CONTROLLER, ())
+    handing = dataclasses.replace(record.first(FLEET), format=record.CONTROLLED, handing_over=over)
+    assert mark.may_change(Mark(FLEET, CONTROLLER), handing) == (
+        f"error: this fleet is being handed over to the control VM {CONTROLLER}, which the pool's mark names and this"
+        " computer's record does not yet: control run again at this computer finishes the hand-over"
+    )
+    controlled = "error: this fleet has a control VM ({}): change it there, or retire it"
+    assert mark.may_change(Mark(FLEET, OTHER), handing) == controlled.format(OTHER)
+    named = dataclasses.replace(handing, controller=CONTROLLER, handing_over=None)
+    assert mark.may_change(Mark(FLEET, CONTROLLER), named) == controlled.format(CONTROLLER)
 
 
 def test_a_pool_with_no_mark_is_refused() -> None:
@@ -630,6 +667,9 @@ MAKES_A_FOLDER = {
     ("lib/claude_vm/runs/rundir.py", "make"): "a run's short-lived directory, by mkdtemp in the temporary directory",
     ("lib/claude_vm/fleet/vault_verb.py", "_edited_once"): "the editor's document's folder, by mkdtemp in the temporary"
     " directory, deleted once the editor ends",
+    ("lib/claude_vm/fleet/importing.py", "_held_folder"): "init --import's staging folder, by mkdtemp in the home's"
+    " root beside the fleet's folder, a name of its own at 0700, locked by its import, taken out at the staging's end"
+    " (D15)",
 }
 FOLDER_MAKERS = {"mkdir", "makedirs", "mkdtemp"}
 

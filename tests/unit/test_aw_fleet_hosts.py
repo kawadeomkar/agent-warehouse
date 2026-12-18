@@ -428,6 +428,9 @@ def test_host_yml_holds_no_field_of_one_computer_s(home) -> None:
         ("made", [{"what": "file", "id": f"/var/lib/-{ODD}", "by": "engine"}], "a file's an absolute path"),
         ("made", [{"what": "package", "id": f"-{ODD}", "by": "engine"}], "a package's a Debian package's name"),
         ("made", [{"what": "package", "id": f"{ODD} vim", "by": "engine"}], "a package's a Debian package's name"),
+        # Each file the API route put on a storage, by its volume ID (card E16).
+        ("made", [{"what": "volume", "id": f"local:images/{ODD}", "by": "engine"}], "a volume's <storage>:iso/"),
+        ("made", [{"what": "volume", "id": f"local:iso/../{ODD}", "by": "engine"}], "a volume's <storage>:iso/"),
         ("ssh_user", None, "ssh_user is empty there: give it a value, or take its line out"),
     ],
 )
@@ -527,6 +530,7 @@ def test_what_was_made_on_a_host_is_read_by_its_id_and_who_made_it(home) -> None
         {"what": "grant", "id": "/pool/aw-lab AWRole aw@pve!aw", "by": "engine"},
         {"what": "template", "id": 9100, "by": "engine"},
         {"what": "file", "id": "/var/lib/vz/aw-images/noble-minimal-cloudimg-amd64.img", "by": "engine"},
+        {"what": "volume", "id": f"local:import/aw-image-{'0' * 64}.qcow2", "by": "engine"},
         {"what": "package", "id": "libguestfs-tools", "by": "engine"},
     ]
     _host("lab", fields={**_fields(), "made": made})
@@ -537,6 +541,7 @@ def test_what_was_made_on_a_host_is_read_by_its_id_and_who_made_it(home) -> None
         ("grant", "/pool/aw-lab AWRole aw@pve!aw", "engine"),
         ("template", "9100", "engine"),
         ("file", "/var/lib/vz/aw-images/noble-minimal-cloudimg-amd64.img", "engine"),
+        ("volume", f"local:import/aw-image-{'0' * 64}.qcow2", "engine"),
         ("package", "libguestfs-tools", "engine"),
     ]
 

@@ -38,8 +38,14 @@ AT_IMPORT = {
 MCP_AT_IMPORT = {"asyncio", "subprocess"}
 # The new engine's helper: files a machine runs from the script guest/bundle.py sends it, never the engine.
 GUEST_HELPER = "lib/claude_vm/guest/helper"
-# The helper's files the bundle packs under Ansible's names, which import ansible.module_utils as a machine defines it.
-PACKED = {*bundle.PROBE, *(name for names in bundle.MODULES.values() for name in names), *bundle.MODULES}
+# The helper's files the bundle packs under Ansible's names, and those that import one of them (bundle.NEEDS), which
+# import ansible.module_utils as a machine defines it.
+PACKED = {
+    *bundle.PROBE,
+    *(name for names in bundle.MODULES.values() for name in names),
+    *bundle.MODULES,
+    *bundle.NEEDS,
+}
 
 
 def _python(script: str) -> str:

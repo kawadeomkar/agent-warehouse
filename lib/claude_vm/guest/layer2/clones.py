@@ -16,7 +16,10 @@ gh's token never leaves the machine and this computer makes no call to GitHub wi
 github_repos.py did: the token's own account first, and the account's every repository, private included, where the
 token is that account's, else its public ones; each page's next link followed only to the API's own scheme and host;
 a redirect never followed; a repository GitHub sizes at 0 asked for its branches, only where the selection would keep
-it by kind; and the account a git identity is derived from, asked without a token only where one is to be derived. It
+it by kind; and the account a git identity is derived from, asked without a token only where one is to be derived.
+Where gh's login is a GitHub App installation's and the store holds no token or the opt-in is on, gh's token alone
+lists, and nothing asks the token's own account (`/user`, which GitHub refuses such a token): the installation's
+repositories, every page, and the identity's account by its name, with that token, only where one is to be derived. It
 prints a line for each repository, then the count, the account and whether a token listed. A token goes over plain
 http to loopback alone.
 
@@ -33,7 +36,7 @@ with it off, a token still lists.
 manages gh (github_auth): a value of git_user_name or git_user_email is written always; otherwise the account's,
 name and GitHub's noreply address, and only where the account's ~/.gitconfig has none, so that an identity set by hand
 is never replaced. An organisation gives none, which is said, with the line that signs gh in to the person's own
-account, and left to do.
+account (under the GitHub App's opt-in, the identity's settings alone), and left to do.
 
 **The checkouts** are the helper's verb `clones` (guest/helper/clones.py), sent by the bundler on standard input and
 run as the machine's account: asked first to change nothing, which is the probe's and the check's read of what is
@@ -213,10 +216,14 @@ def get_json(url, headers):
         raise Refused(f"GitHub API request to {url} returned a non-JSON body: {body[:200]!r}") from None
 
 
-def resolve_listing(api_url, username, token, headers, per_page, account):
-    """The listing's URL and the account a git identity is derived from, or {} where none was read."""
+def resolve_listing(api_url, username, token, headers, per_page, account, installation=False):
+    """The listing's URL and the account a git identity is derived from, or {} where none was read: an installation's
+    token, which GitHub answers 403 at /user, lists its own repositories and asks the account by name alone."""
     login = quote(username, safe="")
     public = f"{api_url}/users/{login}/repos?type=owner&per_page={per_page}"
+    if installation:
+        user = get_json(f"{api_url}/users/{login}", headers)[0] if account else {}
+        return f"{api_url}/installation/repositories?per_page={per_page}", user if isinstance(user, dict) else {}
     if token:
         me, _link = get_json(f"{api_url}/user", headers)
         me = me if isinstance(me, dict) else {}
@@ -229,12 +236,15 @@ def resolve_listing(api_url, username, token, headers, per_page, account):
     return public, {}
 
 
-def fetch_all_pages(url, headers, api_url):
-    """Every page of a listing, following each answer's next link - only to api_url's own scheme and host."""
+def fetch_all_pages(url, headers, api_url, installation=False):
+    """Every page of a listing, following each answer's next link - only to api_url's own scheme and host; an
+    installation's pages each hold their repositories under "repositories"."""
     api = urlparse(api_url)
     repos = []
     while url:
         page, link = get_json(url, headers)
+        if installation and isinstance(page, dict):
+            page = page.get("repositories")
         if not isinstance(page, list) or not all(isinstance(repo, dict) for repo in page):
             raise Refused(f"Unexpected response from {url}: expected a list")
         repos.extend(page)
@@ -286,8 +296,11 @@ def main():
     try:
         check_api_url(api_url, token)
         headers = build_headers(token)
-        url, account = resolve_listing(api_url, asked["username"], token, headers, PER_PAGE, asked["account"])
-        repos = fetch_all_pages(url, headers, api_url)
+        installation = asked.get("installation") is True
+        url, account = resolve_listing(
+            api_url, asked["username"], token, headers, PER_PAGE, asked["account"], installation
+        )
+        repos = fetch_all_pages(url, headers, api_url, installation)
         forks, archived = asked["include_forks"], asked["include_archived"]
         marked = [mark(repo, forks, archived, lambda one: branchless(api_url, one, headers)) for repo in repos]
     except Refused as refused:
@@ -463,12 +476,13 @@ class _Done(TypedDict):
 class Listing:
     """What the machine's listing said: each repository with the fields the selection reads and whether it has no
     branch, the count GitHub gave before any filter, the account a git identity is derived from ({} for none), and
-    whether a token listed (the store's, or gh's)."""
+    whether a token listed (the store's, or gh's), and whether the listing was a GitHub App installation's."""
 
     repos: tuple[Mapping[str, object], ...]
     total: int
     user: Mapping[str, object]
     token: bool
+    installation: bool = False
 
 
 def _failure(result: object) -> str:
@@ -494,8 +508,9 @@ def _said(want: Wanted, words: str) -> str:
     return want.gh.token.struck(words) if want.gh.token is not None else words
 
 
-async def listing(ctx: Context, want: Wanted, python: str, account: bool) -> Listing:
-    """The account's repositories, listed on the machine with whatever token it holds: see the module's docstring."""
+async def listing(ctx: Context, want: Wanted, python: str, account: bool, installation: bool = False) -> Listing:
+    """The account's repositories, listed on the machine with whatever token it holds, or with gh's alone where gh's
+    login is a GitHub App installation's (installation): see the module's docstring."""
     asked = json.dumps(
         {
             "username": want.username,
@@ -504,9 +519,10 @@ async def listing(ctx: Context, want: Wanted, python: str, account: bool) -> Lis
             "include_forks": want.forks or want.own is not None,
             "include_archived": want.archived or want.own is not None,
             "account": account,
+            "installation": installation,
         }
     )
-    if want.gh.token is not None:
+    if want.gh.token is not None and not installation:
         result = await ctx.run([python, "-I", "-c", LISTING, asked], limits=LISTED, stdin=[want.gh.token, "\n"])
     else:
         result = await ctx.run(["sh", "-c", WITH_GH, "sh", python, LISTING, asked], limits=LISTED)
@@ -530,6 +546,7 @@ async def listing(ctx: Context, want: Wanted, python: str, account: bool) -> Lis
         end["total"],
         {field: user.get(field) for field in USER_FIELDS} if user else {},
         end["token"],
+        installation,
     )
 
 
@@ -566,6 +583,12 @@ class Selection:
     private_reason: str
     dotted: tuple[str, ...]
     own_missing: tuple[str, ...]
+
+
+def installation(found: github.Found, want: github.Wanted) -> bool:
+    """Whether the listing is a GitHub App installation's, with gh's token: gh holds the App's login, and the store
+    holds no token of its own or the opt-in is on (§16.10)."""
+    return found.app and (want.token is None or want.app)
 
 
 def cloneable(protocol: str, found: github.Found, want: github.Wanted) -> bool:
@@ -706,7 +729,7 @@ class Clones:
         folder, under = await self._where(ctx, want)
         identity = await self._identity(ctx) if want.gh.auth else {}
         needed = identity_needed(want.gh.auth, frozenset(identity), want.name, want.email)
-        listed = await listing(ctx, want, self.python, needed)
+        listed = await listing(ctx, want, self.python, needed, installation(found, want.gh))
         own = want.own is not None
         selection = select(
             filter_repos(listed.repos, want.forks or own, want.archived or own, no_branch),
@@ -986,6 +1009,18 @@ def _shown(names: object) -> list[str]:
     return [text.one_line(str(name), 100) for name in names] if isinstance(names, list) else []
 
 
+def organisation_left(name: str, login: str, gh: github.Wanted) -> str:
+    """The line left where the identity's account is an organisation: the identity set here, or, the GitHub App's opt-in
+    off, gh signed in to the person's own account by the device flow (§16.10)."""
+    said = (
+        f"{name}: {login} is an organisation, so no git identity is derived from it, and a commit on the machine fails"
+        " until one is set. Set git_user_name and git_user_email"
+    )
+    if gh.app:
+        return f"{said}, then run {gh.configure_command}"
+    return f"{said}, or sign gh in to your own account, whose identity that run derives: {gh.login_command}"
+
+
 def reported(state: State, done: _Done) -> tuple[str, str]:
     """The step's report and its NEXT STEPS line under github_identity, as clone.yml's three messages say them, and
     the checkouts the pull left as they are (done, the verb's document), each with why."""
@@ -1003,7 +1038,13 @@ def reported(state: State, done: _Done) -> tuple[str, str]:
         f"{name}: {len(selection.selected)} of {len(selection.listed)} repositories selected for {state.folder}"
         f" (skipped as empty: {skipped}).{unlisted}"
     ]
-    if selection.own_missing:
+    if selection.own_missing and state.listing.installation:
+        said.append(
+            f"{name}: not cloned from its own list of repositories, as the GitHub App's token reaches none by that"
+            f" name: {', '.join(_shown(list(selection.own_missing)))}. A name added to the list since the last mint"
+            f" is reached at the next ({github.MINT}); one the App's installation lacks fails that mint, saying so."
+        )
+    elif selection.own_missing:
         said.append(
             f"{name}: not cloned from its own list of repositories, as {want.username} has none listed by that name:"
             f" {', '.join(_shown(list(selection.own_missing)))}.{unlisted}"
@@ -1015,10 +1056,6 @@ def reported(state: State, done: _Done) -> tuple[str, str]:
     left = ""
     if state.organisation:
         login = text.one_line(str(state.listing.user.get("login") or want.username), 100)
-        left = (
-            f"{name}: {login} is an organisation, so no git identity is derived from it, and a commit on the machine"
-            " fails until one is set. Set git_user_name and git_user_email, or sign gh in to your own account, whose"
-            f" identity that run derives: {want.gh.login_command}"
-        )
+        left = organisation_left(name, login, want.gh)
         said.append(left)
     return " ".join(said), left

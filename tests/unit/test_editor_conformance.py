@@ -363,6 +363,8 @@ VSCODE_ELSEWHERE = {
     "playbooks/files/session-notes.sh": 3,
     "lib/claude_vm/guest/helper/status_probe.py": 1,
     "lib/claude_vm/guest/helper/vm_session.md.j2": 6,
+    # The held probe fixes the editors' rows the read job's key reads by, never taken from its input (card L14, X23b).
+    "lib/claude_vm/guest/helper/held.py": 2,
 }
 
 
@@ -385,6 +387,8 @@ ZED_ELSEWHERE = {
     "lib/claude_vm/cli/status_inputs.py": 6,
     "lib/claude_vm/editors/model.py": 1,
     "lib/claude_vm/editors/registry.py": 4,
+    # The held probe's fixed rows, as VS Code's table says (card L14).
+    "lib/claude_vm/guest/helper/held.py": 1,
     # aw code, the engine's code.yml (card G17): Zed's task file's place, imported from its module.
     "lib/claude_vm/engine/code.py": 1,
     # The new engine's settings table names the editors as data, by design: editor's choices and its sentences.

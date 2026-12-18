@@ -1,0 +1,11 @@
+---
+# The role as control and the updater run it, for the release prepare.yml made; the values are driver.py's.
+- name: Install the control VM
+  hosts: controllers
+  gather_facts: true
+  roles:
+    - role: controller
+      vars:
+        controller_release: 0.0.0-scenario
+        controller_name: control.scenario.invalid
+        controller_bridge: agents0

@@ -16,8 +16,9 @@ system play's roles call is ansible.builtin's, so the play needs no Galaxy colle
 public keys and no other way to log in, as the runner offers (Ansible's own `PreferredAuthentications` puts GSSAPI and
 host-based first), never Ansible's default, which would put `ControlMaster=auto` ahead of the host's options and make
 the child a connection's master. The inventory's one host is named by the machine's identity, `agent-warehouse-<its
-SMBIOS UUID>`, never by a name a person chose, which is a variable (`NAME_VARIABLE`): a VM named after an inventory host
-once had 2.x's status send the API token to the address its own agent reported. Its variables are the address, the
+SMBIOS UUID>` (a listed machine's `agent-warehouse-machine-<its name>`, card J7), never by a name a person chose,
+which is a variable (`NAME_VARIABLE`): a VM named after an inventory host once had 2.x's status send the API token to
+the address its own agent reported. Its variables are the address, the
 account, `/usr/bin/python3` and `/usr/bin/sudo` by their paths, and the connection exactly as the SSH runner makes it
 (`runner.ansible_vars`): its options first, `StrictHostKeyChecking=yes` against the product's own known-hosts file under
 the identity, the shared control socket (the master `connections.ensure` opened before) with `ControlMaster=no`, and the
@@ -88,8 +89,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Protocol
 
-from claude_vm import checks, route
-from claude_vm.guest import events, image, keys, system
+from claude_vm import route
+from claude_vm.guest import events, image, system
 from claude_vm.guest import variables as play_variables
 from claude_vm.runs import children, rundir
 from claude_vm.schema import patterns, printer
@@ -116,11 +117,11 @@ PREFIX = "agent-warehouse-"
 # The host variable that carries the name a person chose for the machine, which is never the inventory's name.
 NAME_VARIABLE = "aw_name"
 # The names each play's variables may hold, by the play: a variables file is given only beside a play listed here, and
-# holds its names alone. The system play, the one task that takes a key off (guest/keys.py) and the generalise play
+# holds its names alone. The system play and the generalise play
 # (guest/image.py). Each list is its play's module's, never a caller's, since a name the play does not take would
 # outrank its own variables, its checks' and its roles' for every task.
 PLAY_NAMES: Mapping[Path, frozenset[str]] = MappingProxyType(
-    {system.PLAY: system.NAMES, keys.PLAY: keys.NAMES, image.GENERALIZE: image.GENERALIZE_NAMES}
+    {system.PLAY: system.NAMES, image.GENERALIZE: image.GENERALIZE_NAMES}
 )
 # The machine's own interpreter and sudo, by their paths: a python3 or a sudo on the account's PATH (~/.local/bin is
 # first there) would run as root.
@@ -271,16 +272,16 @@ class Ended:
 
 
 def _machine(target: object) -> runner.Target:
-    """target held to a machine's own: a runner.Target with an identity that starts PREFIX, which is the inventory's
-    name, and its key checked strictly, never a first use's."""
+    """target held to a machine's own: a runner.Target with a machine's identity (a VM's or, since card J7, a listed
+    machine's: runner.is_identity), which is the inventory's name, and its key checked strictly, never a first use's."""
     if not isinstance(target, runner.Target):
         raise Refused("layer 1 reaches a machine given as a runner.Target")
     if target.is_host:
         raise Refused("the Proxmox host is no machine of layer 1's: its inventory names one machine by its identity")
     identity = target.identity
-    named = isinstance(identity, str) and identity.startswith(PREFIX)
-    if not named or not checks.HOST_KEY_ALIAS_RE.fullmatch(str(identity)):
-        raise Refused(f"an inventory names a machine by its identity, {PREFIX}<its UUID>, and {identity!r} is not one")
+    if not runner.is_identity(identity):
+        words = runner.IDENTITY_WORDS
+        raise Refused(f"an inventory names a machine by its identity, {words}, and {identity!r} is not one")
     if target.first_use:
         raise Refused(
             f"{identity} is a first use's target: layer 1's child checks the key filed for it and never takes one"

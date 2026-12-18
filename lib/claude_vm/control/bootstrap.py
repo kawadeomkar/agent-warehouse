@@ -1,0 +1,1887 @@
+"""control's bootstrap at a computer (cards L18 to L19, §16.11): the plan, the yes; a fleet with machines exported
+first; as the administrator, the control VM cloned outside the fleet's pool, configured, started, its host key pinned;
+over the bootstrap account's SSH, the release, store and tailnet, this computer enrolled. The last step: the record
+handing the VMs over, each given the fleet's key, the hand ssh, the pool's mark then the record naming the controller,
+the bootstrap key removed. Each step reads what is there first, so a run that stopped is run again."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+import time
+import urllib.parse
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from functools import partial
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final, cast
+
+from ..schema import printer
+from ..schema.printer import line
+from ..schema.words import EXITS, Line
+from ..text import one_line
+from . import names
+from .client import state
+
+if TYPE_CHECKING:
+    import threading
+
+    from ..engine import routes
+    from ..fleet.opened import Host
+    from ..pve.access import Administrator
+    from ..pve.template import Compared
+    from ..runs.attached import Context
+    from ..secret import Secret
+
+NAME: Final = names.CONTROL_VM
+RECORD: Final = "bootstrap.json"
+KEY: Final = state.BOOTSTRAP_KEY
+FORMAT: Final = 1
+DENIED: Final = "Permission denied (publickey"
+HOST_KEY: Final = "/etc/ssh/ssh_host_ed25519_key.pub"
+BOOT_FINISHED: Final = "/var/lib/cloud/instance/boot-finished"
+TPM: Final = "tpmstate0"
+MATTER: Final = "vm"
+EVERY: Final = 2.0
+BOOT_MOST: Final = 300.0
+CLONE_MOST: Final = 600.0
+LISTING_LAG: Final = 15.0
+PROGRAM_ROOT: Final = Path(__file__).resolve().parents[3]
+NO_TERMINAL: Final = (
+    "error: control asks an administrator's credential at a terminal, and standard input is none: nothing was made"
+)
+NO_SCREEN: Final = (
+    "error: control shows the first passkey's link and the recovery key at the terminal alone, and standard output is"
+    " none: nothing was made"
+)
+UNBUILT: Final = "error: control --retire is not built yet (card L25): nothing was asked"
+UNSAID: Final = "error: control makes the control VM at its static address: give {flags}; nothing was made"
+LEFT: Final = "Stopped before anything was made: the administrator's login or the yes was left."
+LACKING: Final = (
+    "error: the administrator {who} lacks {privileges} on /, which control's calls on the control VM ask"
+    " (pve/privileges.py's CONTROL_CALLS): nothing was made"
+)
+DIFFERS: Final = (
+    "error: {record} keeps control's plan for VMID {vmid}, {kept}, and this run gives another: nothing was made. Run"
+    " it as it was planned: {line}"
+)
+TAKEN: Final = (
+    "error: VMID {vmid} was taken by another VM after the plan was said: nothing was made, and control run again plans"
+    " the next free VMID"
+)
+NOT_OURS: Final = (
+    "error: VMID {vmid}, which {record} keeps for the control VM {name}, holds {what}: nothing was changed"
+)
+GIVEN_UP: Final = (
+    "error: VMID {vmid} holds {what}, not the control VM this computer planned: nothing of it was changed, control's"
+    " record of that VMID is given up, and control run again plans the next free VMID"
+)
+UNDER_WAY: Final = (
+    "error: a clone of the control VM is still under way at VMID {vmid}: run control again once it has ended"
+)
+GONE: Final = "error: the run stopped: what was made stays, and control run again goes on"
+HANDED: Final = (
+    "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. {exported} {installed}"
+    " {stored} {joined} {enrolled} {named} {passkey} {approvers} {saves} {handed} {recorded}"
+)
+REHANDED: Final = (
+    "The control VM {name} (VMID {vmid}) was handed over by an earlier run of control: {handed} {exported}{recorded}"
+)
+NOW_HANDED: Final = (
+    "The control VM {name} (VMID {vmid}) is handed over by this run of control, its last step sent again: {handed}"
+    " {exported}{recorded}"
+)
+RECORDED: Final = (
+    "The fleet's record ({file}) names the controller {controller}: from this computer every verb is asked of it, and"
+    " {sync} collects the sessions a destroy saves there."
+)
+UNRECORDED: Final = (
+    "error: {file} is not there, and control hands the fleet that init made over to the control VM: run {init} first;"
+    " nothing was made"
+)
+ELSEWHERE: Final = (
+    "error: the fleet's record ({file}) hands the fleet over to the controller {handing}, where {folder} names"
+    " {kept}: nothing was sent"
+)
+UNHELD: Final = (
+    "error: this computer's bootstrap key ({key}) is missing, is no ed25519 key, or is not the key {key}.pub names, so"
+    " the last step can be neither sent nor confirmed: what was made stays; put that key back and run control again"
+)
+FORGOTTEN: Final = (
+    "This computer's copy of the bootstrap key is removed, so that a key the control VM's cloud-init writes back"
+    " opens nothing."
+)
+UNHANDED: Final = "error: {folder} names no tailnet name of the controller's: what was made stays"
+# §16.11
+HANDING_VMS: Final = (
+    "  then, at the last step, the fleet's key put on each of the fleet's VMs, {names}, beside your key, which stays:"
+    " on the account a run logs in as (its automation account, else vm_user's) over your SSH, and as its cloud-init"
+    " keys in Proxmox (sshkeys) as the administrator. Its next start by Proxmox is a new cloud-init instance, which"
+    " adds the keys Proxmox lists to the account, removing none, and runs cloud-init's user, password and package"
+    " steps again: a VM whose first deploy finished keeps its SSH host keys and its name; one that never finished it"
+    " may come back with new host keys, which this computer then refuses. The password is put back to Proxmox's own,"
+    " where Proxmox holds one"
+)
+UNKEYED_FLEET: Final = (
+    "error: {record} keeps no fleet key, which the store step answers: what was made stays, and control run again"
+    " goes on"
+)
+UNFLEETED: Final = "error: the control VM's store answer named no fleet key: what was made stays"
+KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
+UNMARKED: Final = (
+    "error: the administrator's login was left, and the last step names the controller in the pool's mark as the"
+    " administrator: what was made stays, and control run again goes on"
+)
+LACKING_MARK: Final = (
+    "error: the administrator {who} lacks {privileges} on /, which control's calls ask (pve/privileges.py's"
+    " CONTROL_CALLS): what was made stays, and control run again as an administrator who holds them goes on"
+)
+MARK_LOST: Final = "error: {why}: what was made stays, and control run again goes on"
+LOGIN_LOST: Final = (
+    "error: {why}: the control VM {name} is made and stays, and control run again signs in again and finishes the"
+    " hand-over"
+)
+SEVERAL: Final = (
+    "error: the fleet has more than one host ({hosts}), and control hands over a fleet of one host alone: its last"
+    " step names the current host's pool mark alone and gives the controller that host's tokens alone; {tail}"
+)
+MARK_REFUSED: Final = (
+    "error: the pool {pool}'s mark cannot name the controller {controller} ({why}): what was made stays, and control"
+    " run again goes on"
+)
+WAIT_STEP: Final = 200
+PASSKEY_WAITS: Final = 3
+SECOND_WAITS: Final = 8
+LINKED: Final = (
+    "Open this link in this computer's browser, check that its page shows the code {code}, and enrol your passkey"
+    " there; the link, shown only here, holds for 10 minutes:\n\n    {link}\n"
+)
+LINK_ASKED: Final = "Is your passkey enrolled there? (yes/no)"
+UNSHOWN: Final = (
+    "error: {what} was not shown, as {why}: what was made stays, and control run again with its output at the"
+    " terminal goes on"
+)
+SECOND: Final = (
+    "Now add your phone as the second approver: on the controller's page in this computer's browser, add a phone,"
+    " approve it with this computer's passkey, and open the link it gives (its QR code) on the phone; control waits"
+    " for its passkey."
+)
+UNPASSKEYED: Final = (
+    "error: no passkey of {device} was enrolled while control waited: what was made stays, and control run again"
+    " makes a new link"
+)
+UNLINKED: Final = "error: the passkey was not enrolled: what was made stays, and control run again makes a new link"
+UNAPPROVED: Final = (
+    "error: no second approver was enrolled while control waited: what was made stays, and control run again goes on"
+    " from here"
+)
+RECOVERY_SHOWN: Final = (
+    "Your recovery key, shown this once and kept nowhere: write it down and keep it apart from this computer. With it,"
+    " a save of a VM's Claude Code sessions opens without this computer.\n\n    {key}\n"
+)
+RECOVERY_ASKED: Final = "Is the recovery key written down? (yes/no)"
+UNRECOVERED: Final = (
+    "error: the recovery key was not written down, so it was not kept: what was made stays, and control run again"
+    " shows a new one"
+)
+UNKEPT: Final = (
+    "error: the controller did not keep the recovery key ({said}): what was made stays, and control run again shows"
+    " a new one"
+)
+UNCLIENTED: Final = (
+    "error: {folder} is no whole client's folder ({why}): what was made stays, and control run again goes on"
+)
+SSH: Final = "ssh"
+PORT: Final = 22
+SUDO: Final = ("sudo", "-n", "/usr/bin/python3", "-I", "-S", "-c")
+RELEASE_FILE: Final = "release.json"
+SIGNERS: Final = names.SIGNERS_NAME
+SENT: Final = ("control/names.py", "control/updater/updater.py")
+BRIDGE: Final = "agents0"
+UNJOINED: Final = "{name}.invalid"
+UNNAMED: Final = (
+    "error: the control VM's tailnet answer named no full name for it, which its page and passkeys answer at: turn"
+    " MagicDNS on in the tailnet's DNS settings; what was made stays, and control run again goes on"
+)
+INSTALL_MOST: Final = 3600.0
+CONNECT: Final = 10
+UNRELEASED: Final = (
+    "error: {folder} is no installed release (its record and signers file): control installs on the control VM"
+    " the release this program runs, so install one first with {install}; nothing was made"
+)
+INSTALL_REFUSED: Final = "error: the control VM's updater did not install the release: {said} What was made stays"
+INSTALL_BUSY: Final = (
+    "error: the control VM's updater did not install the release: {said} What was made stays, and control run again"
+    " goes on"
+)
+UNREACHED: Final = "error: {why}: what was made stays"
+UNSETTLED: Final = "error: {why}: nothing was changed"
+TEMPLATE_BUILT: Final = "{found} The template stage builds it first on {host}, as a deploy's builds it: {how}."
+TEMPLATE_REBUILT: Final = (
+    "{found} The template stage first removes it and builds it again at its ID, {template}, on {host}, as a deploy's"
+    " rebuilds it: {how}."
+)
+BUILDING: Final = (
+    "Building the base template {template} on {host} now, which takes minutes, the image fetched and imported among"
+    " them: its steps are written to {log}."
+)
+UNLOGGED: Final = "this run's record"
+STAGE_AGAIN: Final = "error: {why} Then run {line} again."
+BUILT_OVER_SSH: Final = (
+    "over root's SSH to {host}, the image fetched into its image folder, the image tool installed by apt where"
+    " proxmox_template_manage_libguestfs is on and it is not there, then qm create in the fleet's pool, the disk"
+    " imported and qm template"
+)
+BUILT_BY_API: Final = (
+    "through the API with the fleet's token, the image and its seed put on {storage}, the build VM made in the fleet's"
+    " pool from them and made the template"
+)
+UNCLONED: Final = (
+    "error: {folder} is a release of {repository}, which the control VM cannot clone with no key of its own: control"
+    " installs there the release this program runs, so install it from the repository's https:// address with"
+    " {install}; nothing was made"
+)
+INSTALL_LOST: Final = (
+    "error: the control VM's install of the release did not answer ({why}): what was made stays, and control run again"
+    " goes on"
+)
+HANDOVER: Final = ("sudo", "-n", f"{names.CURRENT}/.venv/bin/python", "-I", "-m", "claude_vm.control.handover")
+HANDOVER_MOST: Final = 300.0
+HANDOVER_LOST: Final = (
+    "error: the control VM's hand-over did not answer ({why}): what was made stays, and control run again goes on"
+)
+UNTAILED: Final = (
+    "error: this computer did not reach the control VM over the tailnet at {at} ({why}): it must be on the tailnet as"
+    " you, and the tailnet's policy must let it reach the control VM's port 22; what was made stays, and control run"
+    " again goes on"
+)
+HANDOVER_REFUSED: Final = "error: the control VM's hand-over stopped: {said} What was made stays"
+AUDIT_TAKEN: Final = (
+    "error: the host {host}'s token is {token}, the name control gives the status reads' read-only token, which"
+    " it deletes and makes again: give the fleet's token another ID (init's --token-id), and run control again;"
+    " nothing was made"
+)
+UNTOKENED: Final = (
+    "error: control hands the host {host}'s token to the control VM, and the vault holds none for it: {vault} puts it;"
+    " nothing was made"
+)
+PASSPHRASE: Final = "The store's passphrase on the control VM, asked after a restart where no machine slot opens it:"
+AGAIN: Final = "The passphrase again:"
+UNMATCHED: Final = "error: the two passphrases differ: nothing was sent, and control run again asks them again"
+UNTYPED: Final = (
+    "error: the store's passphrase is one line of text, at most 1024 characters: nothing was sent, and control run"
+    " again asks it again"
+)
+# §16.11
+EXPORTING: Final = (
+    "control first writes the fleet's export to {target}, before anything of the fleet or Proxmox changes, sealed"
+    " with a passphrase asked next: keep it apart from this computer, as it rebuilds the fleet should the hand-over"
+    " stop"
+)
+EXPORT_KEPT: Final = (
+    "The fleet's export an earlier run of control wrote is at {target}: keep it apart from this computer, as it"
+    " rebuilds the fleet should the hand-over stop."
+)
+EXPORTED: Final = (
+    "Wrote the fleet's export {target}, sealed with your passphrase: keep it apart from this computer, as it rebuilds"
+    " the fleet should the hand-over stop."
+)
+EXPORT_ASK: Final = "The passphrase the fleet's export is sealed with:"
+EXPORT_AGAIN: Final = "The export's passphrase again:"
+EXPORT_UNMATCHED: Final = (
+    "error: the export's two passphrases differ: nothing was made, and control run again asks them again"
+)
+EXPORT_UNTYPED: Final = (
+    "error: the export's passphrase is one line of text, at most 1024 characters: nothing was made, and control run"
+    " again asks it again"
+)
+EXPORT_REFUSED: Final = (
+    "error: {why}: the fleet's export is not written, so nothing of the fleet or Proxmox was changed, and control run"
+    " again writes it"
+)
+UNEXPORTED: Final = "error: {why}; control's --export <file> names another place: nothing was made"
+HTTPS_ASKED: Final = (
+    "Tailscale Serve gives the control VM's page an HTTPS address on your tailnet alone: turn HTTPS on in your"
+    " tailnet's admin console first (DNS, HTTPS Certificates). Its certificate puts {name}'s full name and your"
+    " tailnet's in public Certificate Transparency logs. Serve the page? (yes/no)"
+)
+UNSERVED: Final = (
+    "error: the page, and with it every passkey and approver, needs HTTPS: nothing more was done, and control run"
+    " again asks again"
+)
+TAILNET_KEY: Final = (
+    "A Tailscale auth key for the control VM, single-use, tagged and pre-authorised (pasted; never kept or shown):"
+)
+UNKEYED: Final = (
+    "error: that is no Tailscale auth key (tskey-auth-...): nothing was sent, and control run again asks it again"
+)
+STUB: Final = (
+    "import json, os, shutil, subprocess, sys, tempfile\n"
+    "given = json.loads(sys.stdin.buffer.read())\n"
+    "folder = tempfile.mkdtemp(prefix='control-first-')\n"
+    "try:\n"
+    "    for name, text in given['files'].items():\n"
+    "        path = os.path.join(folder, name)\n"
+    "        os.makedirs(os.path.dirname(path), exist_ok=True)\n"
+    "        with open(path, 'w', encoding='utf-8') as file:\n"
+    "            file.write(text)\n"
+    "    asked = [sys.executable, '-I', '-S', os.path.join(folder, 'control', 'updater', 'updater.py'), 'first']\n"
+    "    request = json.dumps(given['request']).encode()\n"
+    "    sys.stdout.buffer.write(subprocess.run(asked, input=request, stdout=subprocess.PIPE, check=False).stdout)\n"
+    "finally:\n"
+    "    shutil.rmtree(folder, ignore_errors=True)\n"
+)
+
+
+@dataclass(frozen=True)
+class Size:
+    """A VM's size: its cores, its memory in MiB, and its boot disk in GiB."""
+
+    cores: int
+    memory: int
+    disk: int
+
+
+# §16.11
+SIZE: Final = Size(2, 4096, 16)
+
+
+class Refused(Exception):
+    """The bootstrap stops, in one sentence; what it made before stays, and a run again goes on from it."""
+
+
+class Unanswered(Refused):
+    """Refused where the ssh ended with no answer line: ssh's own words, never the controller's (review 602's L3)."""
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What control makes: on host's node, from the base template, the VM name outside pool, its boot disk disk, at
+    address (an interface's, with its prefix) behind gateway, asking nameserver, with a TPM's state volume on storage
+    where tpm."""
+
+    host: str
+    node: str
+    template: int
+    pool: str
+    storage: str
+    disk: str
+    name: str
+    address: str
+    gateway: str
+    nameserver: str
+    tpm: bool
+
+    @property
+    def ip(self) -> str:
+        return str(ipaddress.ip_interface(self.address).ip)
+
+    @property
+    def kept(self) -> dict[str, object]:
+        """What the record keeps of the plan, beside its VMID."""
+        fields = ("host", "node", "name", "address", "gateway", "nameserver", "tpm")
+        return {field: getattr(self, field) for field in fields}
+
+
+def given(values: Mapping[str, object]) -> tuple[str, str, str, str, bool]:
+    """control's address, gateway, name server, name and whether a TPM, held to their forms (IPv4, and a name Proxmox
+    takes); Refused, naming what is missing or wrong, otherwise."""
+    from ..pve.client import VM_NAME
+
+    address, gateway = str(values.get("address") or ""), str(values.get("gateway") or "")
+    missing = [f"--{field}" for field, value in (("address", address), ("gateway", gateway)) if not value]
+    if missing:
+        raise Refused(UNSAID.format(flags=" and ".join(missing)))
+    try:
+        interface = ipaddress.IPv4Interface(address)
+        if "/" not in address or interface.network.prefixlen in (0, interface.max_prefixlen):
+            raise ValueError
+    except ValueError:
+        raise Refused(
+            f"error: --address {address} is no IPv4 address with its prefix's length, as 192.0.2.20/24"
+        ) from None
+    nameserver = str(values.get("nameserver") or gateway)
+    for flag, value in (("--gateway", gateway), ("--nameserver", nameserver)):
+        try:
+            if ipaddress.IPv4Address(value) not in interface.network and flag == "--gateway":
+                raise Refused(f"error: --gateway {value} is outside {interface.network}: nothing was made")
+        except ValueError:
+            raise Refused(f"error: {flag} {value} is no IPv4 address: nothing was made") from None
+    name = str(values.get("name") or NAME)
+    if not VM_NAME.fullmatch(name):
+        raise Refused(
+            f"error: --name {name} is no name Proxmox gives a VM: letters, digits, dots and dashes, a letter or a digit"
+            " at each end, 63 at most; nothing was made"
+        )
+    return address, gateway, nameserver, name, values.get("no_tpm") is not True
+
+
+def lines(plan: Plan, vmid: int | None, built: str = "", vms: Sequence[str] = ()) -> list[str]:
+    """The plan as the yes is asked of it: built first, where the base template is built first, vmid None where it is
+    asked once the template is built, and the fleet's VMs vms handed over at the last step (HANDING_VMS)."""
+    tpm = (
+        f"  a virtual TPM's state volume on {plan.storage}, which the store's machine slot is sealed to"
+        if plan.tpm
+        else "  no virtual TPM: the store opens by its passphrase alone, asked after every restart"
+    )
+    at = f"VMID {vmid}" if vmid is not None else "at the VMID Proxmox gives as free once the template is built"
+    return [
+        *([built] if built else []),
+        f"control makes the control VM {plan.name}, {at}, on {plan.node}, as the administrator:",
+        f"  a full clone of the base template {plan.template}, in no pool, never one of {plan.pool}'s machines",
+        f"  {SIZE.cores} cores and {SIZE.memory // 1024} GiB of memory at least, its disk {plan.disk} grown to"
+        f" {SIZE.disk} GiB",
+        f"  its static address {plan.address}, its gateway {plan.gateway} and its name server {plan.nameserver}",
+        "  its disks left out of every backup, started at boot, and protected from removal",
+        tpm,
+        f"  the account {names.BOOTSTRAP} with a key made here, which the hand-over removes",
+        "  started, and once its first boot has finished, its host key read through its guest agent and pinned here",
+        *([HANDING_VMS.format(names=", ".join(vms))] if vms else []),
+    ]
+
+
+def bootstrap_key(folder: Path) -> str:
+    """The bootstrap key's public line, the key made in folder where none is: an ed25519 key, its private half 0600."""
+    private, public = folder / KEY, folder / f"{KEY}.pub"
+    if not (private.is_file() and public.is_file()):
+        private.unlink(missing_ok=True)
+        public.unlink(missing_ok=True)
+        _made(private, public)
+    said = public.read_text(encoding="utf-8").strip()
+    if len(said.split()) < 2 or "\n" in said:
+        raise Refused(f"error: {public} holds no one public key: remove it and its private half, and run control again")
+    return said
+
+
+def held_key(folder: Path) -> None:
+    """Refused, saying UNHELD, unless folder's bootstrap key is an ed25519 private key whose public half is the line
+    its .pub holds: what the last step sent again rests on (review 601's M1)."""
+    from cryptography.exceptions import UnsupportedAlgorithm
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    private, public = folder / KEY, folder / f"{KEY}.pub"
+    try:
+        key = serialization.load_ssh_private_key(private.read_bytes(), None)
+        words = public.read_text(encoding="utf-8").split()
+    except (OSError, ValueError, TypeError, UnsupportedAlgorithm):
+        raise Refused(UNHELD.format(key=private)) from None
+    if not isinstance(key, ed25519.Ed25519PrivateKey):
+        raise Refused(UNHELD.format(key=private))
+    said = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    if words[:2] != said.decode("ascii").split():
+        raise Refused(UNHELD.format(key=private))
+
+
+def forget_key(folder: Path) -> None:
+    """Both halves of folder's bootstrap key removed, once the fleet's record names the controller (review 601's M2)."""
+    (folder / KEY).unlink(missing_ok=True)
+    (folder / f"{KEY}.pub").unlink(missing_ok=True)
+
+
+def _made(private: Path, public: Path) -> None:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    from .. import store as atomic
+
+    key = ed25519.Ed25519PrivateKey.generate()
+    kept = key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()
+    )
+    said = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    atomic.replace(private, kept.decode("ascii"), 0o600)
+    atomic.replace(public, f"{said.decode('ascii')} {names.BOOTSTRAP}\n", 0o600)
+
+
+def recorded(folder: Path) -> dict[str, Any] | None:
+    """The bootstrap's record in folder: the VMID it took, the plan it is for (Plan.kept), the mark its clone's notes
+    carry and, once written, where the fleet's export is, the fleet key's public line and the identities of the VMs
+    handed over (handed); None where there is none."""
+    try:
+        said = json.loads((folder / RECORD).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        said = None
+    if not (
+        isinstance(said, dict)
+        and said.get("format") == FORMAT
+        and isinstance(said.get("vmid"), int)
+        and isinstance(said.get("tpm"), bool)
+        and isinstance(said.get("mark"), str)
+        and said["mark"].isalnum()
+        and isinstance(said.get("export", ""), str)
+        and isinstance(said.get("fleet_key", ""), str)
+        and isinstance(said.get("handed", []), list)
+        and all(isinstance(each, str) for each in said.get("handed", []))
+        and all(
+            isinstance(said.get(field), str) for field in ("host", "node", "name", "address", "gateway", "nameserver")
+        )
+    ):
+        raise Refused(f"error: {folder / RECORD} is no record of control's: remove it only once no VM is at its VMID")
+    return said
+
+
+def _record(folder: Path, plan: Plan, vmid: int, export: Path | None = None) -> dict[str, Any]:
+    """The record of plan at vmid written, with a mark of its own made for its clone's notes and the place of the
+    export this run wrote, where it wrote one: the record."""
+    import secrets
+
+    from .. import store as atomic
+
+    said = {"format": FORMAT, **plan.kept, "vmid": vmid, "mark": secrets.token_hex(8)}
+    if export is not None:
+        said["export"] = os.fspath(export)
+    atomic.replace(folder / RECORD, json.dumps(said, indent=2) + "\n", 0o600)
+    return said
+
+
+def _keyed(folder: Path, public: object) -> str:
+    """The fleet key's public line the store step answered (public's FLEET_KEY), "<type> <base64>", kept in folder's
+    record for a run again: the line. Refused where public names none."""
+    from .. import store as atomic
+    from ..guest import keys
+    from .keys import store as store_names
+
+    given = public.get(store_names.FLEET_KEY) if isinstance(public, Mapping) else None
+    found = keys.parsed(given) if isinstance(given, str) and "\n" not in given.strip() else None
+    if found is None:
+        raise Refused(UNFLEETED)
+    public_line = f"{found.type} {found.data}"
+    said = recorded(folder)
+    if said is not None and said.get("fleet_key") != public_line:
+        atomic.replace(folder / RECORD, json.dumps({**said, "fleet_key": public_line}, indent=2) + "\n", 0o600)
+    return public_line
+
+
+def _marked(where: Any, controller: str, handed: bool, machines: Sequence[str] | None = None, key: str = "") -> None:
+    """The fleet's record at where, read again, written handing the fleet over to controller (card J15's field), its
+    machines those given, else those it lists already, and key kept as that controller's (J13a); or, where handed,
+    naming it (§16.11). Refused, what was made staying, where it cannot."""
+    from ..fleet import record as records
+
+    try:
+        found = records.read(where)
+        if found is None:
+            raise records.Refused(f"error: {records.path(where)} is not there")
+        named = controller if handed else found.controller
+        held = found.handing_over
+        left = tuple(machines) if machines is not None else held.machines if held is not None else ()
+        over = None if handed else records.HandingOver(controller, left)
+        known = {each.controller for each in found.controllers}
+        added = (records.Controller(controller, key),) if key and controller not in known else ()
+        form = max(found.format, records.CONTROLLED)
+        changed = replace(found, format=form, controller=named, handing_over=over)
+        records.write(where, replace(changed, controllers=(*found.controllers, *added)))
+    except (records.Refused, ValueError) as refusal:
+        raise Refused(f"{one_line(str(refusal), None).rstrip('.')}: what was made stays") from None
+
+
+def _handed(folder: Path, where: Any, controller: str, name: str, identity: str) -> None:
+    """name's VM handed over: its identity, where it has one, kept in folder's record (handed), then name taken off
+    the list of the fleet's record's hand-over to controller (_off)."""
+    from .. import store as atomic
+
+    said = recorded(folder)
+    if identity and said is not None and identity not in said.get("handed", []):
+        handed = [*said.get("handed", []), identity]
+        atomic.replace(folder / RECORD, json.dumps({**said, "handed": handed}, indent=2) + "\n", 0o600)
+    _off(where, controller, name)
+
+
+def _off(where: Any, controller: str, name: str) -> None:
+    """name taken off the list of the fleet's record's hand-over to controller, its VM handed over; Refused, what was
+    made staying, where the record hands over to no such controller."""
+    from ..fleet import record as records
+
+    try:
+        found = records.read(where)
+        held = found.handing_over if found is not None else None
+        if found is None or held is None or held.controller != controller:
+            raise records.Refused(f"error: {records.path(where)} hands the fleet over to no controller {controller}")
+        left = tuple(each for each in held.machines if each.casefold() != name.casefold())
+        records.write(where, replace(found, handing_over=records.HandingOver(controller, left)))
+    except (records.Refused, ValueError) as refusal:
+        raise Refused(f"{one_line(str(refusal), None).rstrip('.')}: what was made stays") from None
+
+
+def kept_name(folder: Path) -> str | None:
+    """The controller's tailnet name controller.json keeps (client_name's), None where it keeps none."""
+    try:
+        return client_name(folder)
+    except Refused:
+        return None
+
+
+def client_name(folder: Path) -> str:
+    """The controller's tailnet name controller.json keeps, which the last step dials again; Refused where none."""
+    from .service.main import NAME as FULL_NAME
+
+    try:
+        said = json.loads((folder / state.FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        said = None
+    address = said.get("address") if isinstance(said, dict) else None
+    if not (isinstance(address, str) and FULL_NAME.fullmatch(address)):
+        raise Refused(UNHANDED.format(folder=folder / state.FILE))
+    return address
+
+
+def _line(kept: Mapping[str, Any]) -> Line:
+    """The command that gives the plan kept again."""
+    values: dict[str, object] = {"address": kept["address"], "gateway": kept["gateway"]}
+    if kept["nameserver"] != kept["gateway"]:
+        values["nameserver"] = kept["nameserver"]
+    if kept["name"] != NAME:
+        values["name"] = kept["name"]
+    if not kept["tpm"]:
+        values["no_tpm"] = True
+    if isinstance(kept.get("export"), str):
+        values["export"] = kept["export"]
+    return Line("control", values, host_flag="")
+
+
+def prepared(folder: Path, plan: Plan) -> dict[str, Any] | None:
+    """The record kept for plan, None where there is none yet: the folder made 0700 first. Refused, with nothing
+    written, where the record keeps another plan (another host's among them), naming it and the command that gives it
+    again."""
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    os.chmod(folder, 0o700)
+    said = recorded(folder)
+    if said is None:
+        return None
+    kept = {field: said[field] for field in plan.kept}
+    if kept != plan.kept:
+        tpm = "with a virtual TPM" if kept["tpm"] else "with no virtual TPM"
+        what = (
+            f"{kept['name']} on {kept['node']} of the host {kept['host']} at {kept['address']}, its gateway"
+            f" {kept['gateway']} and its name server {kept['nameserver']}, {tpm}"
+        )
+        filled = {"record": folder / RECORD, "vmid": said["vmid"], "kept": what, "line": _line(kept)}
+        raise Refused(printer.said(DIFFERS, filled))
+    return said
+
+
+def lacking(admin: Administrator) -> list[str]:
+    """What the administrator lacks on / of the privileges the control VM's calls ask (privileges.CONTROL_CALLS): of a
+    row whose alternatives none is held, its first."""
+    from ..pve import privileges
+
+    held = admin.permissions("/").privileges
+    unheld = (call.privileges for call in privileges.CONTROL_CALLS if call.privileges)
+    return sorted({each[0] for each in unheld if not any(privilege in held for privilege in each)})
+
+
+def wanted(plan: Plan, config: Mapping[str, Any], public: str) -> dict[str, str]:
+    """What the control VM's configuration lacks of the plan's: each key with the value to write, none where it holds
+    the plan's already; its cores and memory where fewer than SIZE's, and backup=0 on every disk."""
+    from ..pve.client import DISK
+
+    want = {
+        "ipconfig0": f"ip={plan.address},gw={plan.gateway}",
+        "nameserver": plan.nameserver,
+        "ciuser": names.BOOTSTRAP,
+        "onboot": "1",
+        "protection": "1",
+        "agent": "1",
+    }
+    changes = {key: value for key, value in want.items() if str(config.get(key, "")) != value}
+    if urllib.parse.unquote(str(config.get("sshkeys", ""))).strip() != public:
+        changes["sshkeys"] = urllib.parse.quote(public + "\n", safe="")
+    for key, least in (("cores", SIZE.cores), ("memory", SIZE.memory)):
+        if int(config.get(key) or 0) < least:
+            changes[key] = str(least)
+    if plan.disk not in config:
+        raise Refused(
+            f"error: the control VM {plan.name} has no disk {plan.disk}, which proxmox_vm_disk names: nothing more was"
+            " changed"
+        )
+    for key in sorted(key for key in config if DISK.fullmatch(key)):
+        options = str(config[key]).split(",")
+        if "media=cdrom" not in options and "backup=0" not in options:
+            changes[key] = ",".join([*(option for option in options if not option.startswith("backup=")), "backup=0"])
+    if plan.tpm and TPM not in config:
+        changes[TPM] = f"{plan.storage}:1,version=v2.0"
+    return changes
+
+
+def _filed(folder: Path) -> list[str]:
+    try:
+        return (folder / state.KNOWN_HOSTS).read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def pinned(folder: Path, ip: str, said: str) -> str:
+    """The host key said, an ed25519 key line, filed for ip in folder's known_hosts, whose line for ip alone is read
+    (review 552's L6: the controller's own line beside it); Refused where it is no such line, or another key is filed
+    for ip already."""
+    from .. import store as atomic
+    from ..guest import keys
+
+    words = said.strip().split()
+    key = keys.parsed(" ".join(words[:2])) if len(words) >= 2 and "\n" not in said.strip() else None
+    if key is None or key.type != "ssh-ed25519":
+        raise Refused(f"error: the control VM's agent read no ed25519 host key at {HOST_KEY}: nothing was pinned")
+    entry = f"{ip} {key.type} {key.data}"
+    filed = folder / state.KNOWN_HOSTS
+    held = _filed(folder)
+    own = [row for row in held if row.split(" ", 1)[0] == ip]
+    if own and own != [entry]:
+        raise Refused(
+            f"error: the control VM's host key, {key.fingerprint}, is not the one {filed} pins: nothing was changed."
+            " Remove that file only where the control VM was made again"
+        )
+    if not own:
+        atomic.replace(filed, "".join(f"{row}\n" for row in [*held, entry]), 0o600)
+    return key.fingerprint
+
+
+def named(folder: Path, ip: str, controller: str) -> None:
+    """folder's known_hosts with the control VM's host key, the one pinned for ip, filed under the controller's ID too,
+    as the client's transport checks it (HostKeyAlias); Refused where none is pinned for ip."""
+    from .. import store as atomic
+
+    held = _filed(folder)
+    own = [row.split(" ", 1)[1] for row in held if row.split(" ", 1)[0] == ip and " " in row]
+    if len(own) != 1:
+        raise Refused(f"error: {folder / state.KNOWN_HOSTS} pins no one host key for {ip}: run control again")
+    kept = [row for row in held if row.split(" ", 1)[0] != controller]
+    if kept != held or f"{controller} {own[0]}" not in held:
+        atomic.replace(
+            folder / state.KNOWN_HOSTS, "".join(f"{row}\n" for row in [*kept, f"{controller} {own[0]}"]), 0o600
+        )
+
+
+def device_name(hostname: str | None = None) -> str:
+    """This computer's device name: its host name's first label in lowercase letters and digits, 40 at most, or
+    "computer" where none is left."""
+    import socket
+    import string
+
+    label = (socket.gethostname() if hostname is None else hostname).split(".")[0].lower()
+    return "".join(ch for ch in label if ch in string.ascii_lowercase + string.digits)[:40] or "computer"
+
+
+def client_key(folder: Path) -> str:
+    """This computer's device key's public half, its type and base64: the private half in folder's KEY, an ed25519 key
+    made there at 0600 where none is; Refused where the file there is no such key."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    from .. import store as atomic
+
+    path = folder / state.KEY
+    try:
+        key = serialization.load_ssh_private_key(path.read_bytes(), None)
+    except FileNotFoundError:
+        key = ed25519.Ed25519PrivateKey.generate()
+        kept = key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()
+        )
+        atomic.replace(path, kept.decode("ascii"), 0o600)
+    except (ValueError, TypeError, OSError):
+        key = None
+    if not isinstance(key, ed25519.Ed25519PrivateKey):
+        raise Refused(f"error: {path} holds no ed25519 key of this computer's: remove it, and run control again")
+    said = key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    return said.decode("ascii")
+
+
+def client_kept(folder: Path) -> tuple[str, str] | None:
+    """The controller's ID and this computer's device name its controller.json keeps, where it is one of the client's
+    form (state.py's); None where there is none."""
+    from ..schema import patterns
+    from .client.control import NAME
+
+    try:
+        said = json.loads((folder / state.FILE).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        said = None
+    if not (isinstance(said, dict) and set(said) == state.FIELDS and said["format"] == state.FORMAT):
+        raise Refused(f"error: {folder / state.FILE} is no client's record: remove it, and run control again")
+    controller, device = said["controller"], said["device"]
+    if not (isinstance(controller, str) and patterns.full("fleet_id", controller)):
+        raise Refused(f"error: {folder / state.FILE} names no controller's ID: remove it, and run control again")
+    if not (isinstance(device, str) and NAME.fullmatch(device)):
+        raise Refused(f"error: {folder / state.FILE} names no device: remove it, and run control again")
+    return controller, device
+
+
+def client_written(folder: Path, controller: str, address: str, device: str) -> None:
+    """folder's controller.json, in the form the client reads (state.py's), naming controller at address and this
+    computer's device, 0600."""
+    from .. import store as atomic
+
+    said = {"format": state.FORMAT, "controller": controller, "address": address, "device": device}
+    atomic.replace(folder / state.FILE, json.dumps(said, indent=2) + "\n", 0o600)
+
+
+def reached_at(answer: Mapping[str, Any]) -> tuple[str, str]:
+    """The tailnet's answer's (handover.joined's) first IPv4 address, which the bootstrap's SSH dials from here on, and
+    the name controller.json keeps: its DNS name where it is a host's name, else that address; Refused where it names
+    no IPv4 address."""
+    from ..schema import patterns
+
+    addresses = answer.get("addresses")
+    found = [each for each in addresses if isinstance(each, str) and _ipv4(each)] if isinstance(addresses, list) else []
+    if not found:
+        raise Refused("error: the control VM's tailnet answer named no IPv4 address: what was made stays")
+    name = answer.get("name")
+    return found[0], name if isinstance(name, str) and patterns.full("address", name) else found[0]
+
+
+def _ipv4(text: str) -> bool:
+    try:
+        return ipaddress.ip_address(text).version == 4
+    except ValueError:
+        return False
+
+
+@dataclass(frozen=True)
+class Made:
+    """The control VM made or found: its VMID, the host key's fingerprint, and what this run did, a word a step."""
+
+    vmid: int
+    fingerprint: str
+    did: tuple[str, ...]
+
+
+def _quiet(_text: str) -> None:
+    return None
+
+
+@dataclass(frozen=True)
+class _Waits:
+    """How made waits: the clock it reads, the sleep between reads, the run's stop, and the most a first boot takes."""
+
+    clock: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], None] = time.sleep
+    stop: threading.Event | None = None
+    most: float = BOOT_MOST
+
+    def over(self, until: float) -> bool:
+        """Whether until is past; Refused where the run stops."""
+        if self.stop is not None and self.stop.is_set():
+            raise Refused(GONE)
+        return self.clock() >= until
+
+
+def _found(admin: Administrator, plan: Plan, vmid: int, lag: float, waits: _Waits, say: Callable[[str], None]) -> Any:
+    """The guest at vmid as (its listing's entry, its configuration), a clone's lock waited out; the configuration None
+    for a container, and for a VM on another node that does not answer; None where the listing names nothing there
+    within lag seconds."""
+    from ..engine.fleet import CLONING
+    from ..pve.answers import ProxmoxError
+
+    listed_by, until, told = waits.clock() + lag, waits.clock() + CLONE_MOST, False
+    while True:
+        listed = [entry for entry in admin.resources("vm") if entry.vmid == vmid]
+        if not listed:
+            if waits.over(listed_by):
+                return None
+        elif listed[0].type != "qemu":
+            return listed[0], None
+        else:
+            try:
+                config = admin.config(listed[0].node, vmid)
+            except ProxmoxError:
+                if listed[0].node == plan.node:
+                    raise
+                return listed[0], None
+            if config.lock != CLONING:
+                return listed[0], config
+            if not told:
+                say(f"A clone of the control VM is under way at VMID {vmid}: waiting for it to end.")
+                told = True
+            if waits.over(until):
+                raise Refused(UNDER_WAY.format(vmid=vmid))
+        waits.sleep(EVERY)
+
+
+def _given_up(folder: Path, sentence: str) -> Refused:
+    """The record given up, as a VM that is none of its clone's holds its VMID: the refusal that says so."""
+    (folder / RECORD).unlink(missing_ok=True)
+    return Refused(sentence)
+
+
+def _judged(plan: Plan, folder: Path, vmid: int, found: Any, mark: str, fresh: bool) -> Any:
+    """found's configuration where it is the control VM, its notes carrying the record's mark, on the plan's node, in
+    no pool. Any guest at a VMID this run filed (fresh), a container, and a VM with neither the mark nor the plan's
+    name are another's: the record is given up. One with either but not as the plan says, and one whose configuration
+    cannot be read, is refused, the record kept."""
+    from ..pve import outside
+
+    entry, config = found
+    if fresh:
+        raise _given_up(folder, TAKEN.format(vmid=vmid))
+    name = (config.name if config is not None else entry.name) or "a guest with no name"
+    if entry.type != "qemu":
+        raise _given_up(folder, GIVEN_UP.format(vmid=vmid, what=f"the container {name}"))
+    if config is None:
+        what = f"{name} on {entry.node}, whose configuration that node does not give now"
+        raise Refused(NOT_OURS.format(vmid=vmid, record=folder / RECORD, name=plan.name, what=what))
+    ours = outside.marked(config.description, mark)
+    if not ours and name != plan.name:
+        kind = "the template " if config.template else ""
+        raise _given_up(folder, GIVEN_UP.format(vmid=vmid, what=f"{kind}{name} on {entry.node}"))
+    if entry.node != plan.node:
+        what = f"{name} on {entry.node}, not on {plan.node}"
+    elif config.template:
+        what = f"the template {name}, never the control VM"
+    elif entry.pool:
+        what = f"{name} in the pool {entry.pool}, and the control VM is in none"
+    elif ours:
+        return config
+    else:
+        what = f"{name}, whose notes carry none of that record's mark"
+    raise Refused(NOT_OURS.format(vmid=vmid, record=folder / RECORD, name=plan.name, what=what))
+
+
+def _cloned(
+    admin: Administrator, plan: Plan, folder: Path, vmid: int, mark: str, fresh: bool, waits: _Waits, say: Any
+) -> Any:
+    """The VM at vmid as found, or cloned where none is; None where this run cloned it."""
+    from ..pve import outside
+    from ..pve.client import Exists
+
+    found = _found(admin, plan, vmid, 0.0, waits, say)
+    if found is not None:
+        return _judged(plan, folder, vmid, found, mark, fresh)
+    say(f"Cloning the base template {plan.template} onto VMID {vmid} as {plan.name}, in no pool.")
+    try:
+        admin.follow(outside.clone(admin, plan.node, plan.template, vmid, plan.name, mark), stop=waits.stop)
+    except Exists:
+        if fresh:
+            raise _given_up(folder, TAKEN.format(vmid=vmid)) from None
+        found = _found(admin, plan, vmid, LISTING_LAG, waits, say)
+        if found is None:
+            raise Refused(UNDER_WAY.format(vmid=vmid)) from None
+        return _judged(plan, folder, vmid, found, mark, fresh)
+    return None
+
+
+def _booted(admin: Administrator, plan: Plan, vmid: int, waits: _Waits) -> None:
+    """Waits until cloud-init's BOOT_FINISHED is there, read through the agent as pve/agent.py waits: a refusal of
+    Proxmox's, a read out of time and a connection refused or reset are "not yet"; a VM not running is not waited on.
+    Refused past waits.most."""
+    from ..pve import outside
+    from ..pve.client import REFUSED_STATUS
+    from ..pve.client import Refused as Unread
+    from ..vendors.transport import TimedOut, Unreachable
+
+    until = waits.clock() + waits.most
+    while True:
+        bound = min(max(until - waits.clock(), 1.0), admin.agent_call_most)
+        try:
+            outside.read_file(admin, plan.node, vmid, BOOT_FINISHED, deadline=bound)
+            return
+        except Unread as unread:
+            if unread.status != REFUSED_STATUS:
+                raise
+            last = unread.reason
+        except (TimedOut, Unreachable) as error:
+            last = one_line(str(error), 200)
+        if waits.over(until):
+            raise Refused(
+                f"error: the control VM {plan.name} did not finish its first boot within {waits.most:g} s (its agent"
+                f" said: {last}): what was made stays, and control run again goes on"
+            )
+        waits.sleep(EVERY)
+
+
+def based(admin: Administrator, plan: Plan) -> None:
+    """Refused where the plan's base template is no template."""
+    if not admin.config(plan.node, plan.template).template:
+        raise Refused(f"error: VMID {plan.template} on {plan.node} is no template: control clones the base template")
+
+
+def building(host: Host, found: Compared, at: object) -> str:
+    """The question's first line where the template stage builds the base template on host: what it found, a template
+    of the fleet's that differs removed first, and how: on the seed route (at its ByApi) through the API with the
+    token, else over root's SSH."""
+    from ..engine import template
+    from ..pve.template import DIFFERENT
+
+    if isinstance(at, template.ByApi):
+        how = BUILT_BY_API.format(storage=at.storage)
+    else:
+        how = BUILT_OVER_SSH.format(host=host.name)
+    said = TEMPLATE_REBUILT if found.outcome == DIFFERENT else TEMPLATE_BUILT
+    return said.format(found=found.said(), template=found.template_id, host=host.name, how=how)
+
+
+def _settings(host: Host) -> dict[str, object]:
+    """Every row's value for a run against host, as the template stage takes them (deploy's _template)."""
+    return {name: value.value for name, value in host.values.items()}
+
+
+def engine_host(place: _Place, environ: Mapping[str, str]) -> Host:
+    """The current host opened as a run opens it, with the vault's token (engine/fleet.py's open_for_run), for the
+    template stage; its modules' Refused otherwise. A context manager that closes its client."""
+    import contextlib
+
+    from ..engine import fleet
+
+    return fleet.open_for_run(place.home, place.reached, (), environ, aside=contextlib.nullcontext)
+
+
+def made(
+    admin: Administrator,
+    plan: Plan,
+    folder: Path,
+    vmid: int,
+    *,
+    public: str,
+    mark: str,
+    fresh: bool = False,
+    say: Callable[[str], None] = _quiet,
+    waits: _Waits | None = None,
+) -> Made:
+    """The control VM at vmid as plan says, each step after a read of what is there, and said: cloned where no VM is
+    (a clone under way waited out), its configuration's missing keys written, its disk grown to SIZE's, started where
+    it is not running, its first boot waited out, and its host key read and pinned. A clone carries mark in its notes,
+    which tells it from another's VM there (_judged); fresh: this run filed vmid, so no clone of ours can be there."""
+    from ..proxmox import proxmox_disk_bytes
+    from ..pve import outside
+
+    waits = waits or _Waits()
+    did: list[str] = []
+    based(admin, plan)
+    config = _cloned(admin, plan, folder, vmid, mark, fresh, waits, say)
+    if config is None:
+        did.append("cloned")
+        config = admin.config(plan.node, vmid)
+    changes = wanted(plan, config.values, public)
+    if changes:
+        say(f"Writing the control VM's {', '.join(sorted(changes))}.")
+        outside.configure(admin, plan.node, vmid, changes, config.digest)
+        did.append("configured")
+        config = admin.config(plan.node, vmid)
+    if proxmox_disk_bytes(config.values.get(plan.disk)) < SIZE.disk * 1024**3:
+        say(f"Growing its disk {plan.disk} to {SIZE.disk} GiB.")
+        admin.follow(outside.resize(admin, plan.node, vmid, plan.disk, f"{SIZE.disk}G", config.digest), stop=waits.stop)
+        did.append("resized")
+    if admin.current(plan.node, vmid).status != "running":
+        say(f"Starting the control VM {plan.name}.")
+        admin.follow(outside.start(admin, plan.node, vmid), stop=waits.stop)
+        did.append("started")
+    say("Waiting for its first boot to finish, through its guest agent.")
+    _booted(admin, plan, vmid, waits)
+    fingerprint = pinned(folder, plan.ip, outside.read_file(admin, plan.node, vmid, HOST_KEY))
+    say(f"Its host key {fingerprint} is pinned in {folder / state.KNOWN_HOSTS}.")
+    return Made(vmid, fingerprint, tuple(did))
+
+
+def released(root: Path) -> tuple[str, str, str]:
+    """The release this program runs: its tag and repository from root's RELEASE_FILE, and its SIGNERS' text; Refused,
+    saying UNRELEASED, where root holds no installed release."""
+    try:
+        record = json.loads((root / RELEASE_FILE).read_text(encoding="utf-8"))
+        signers = (root / SIGNERS).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError, ValueError):
+        record, signers = None, ""
+    if not (isinstance(record, dict) and all(isinstance(record.get(key), str) for key in ("version", "repository"))):
+        record = None
+    if record is None or not signers.strip():
+        raise Refused(printer.said(UNRELEASED, {"folder": root, "install": Line("install", {})}))
+    if not record["repository"].startswith("https://"):
+        filled = {"folder": root, "repository": record["repository"], "install": Line("install", {})}
+        raise Refused(printer.said(UNCLONED, filled))
+    return record["version"], record["repository"], signers
+
+
+def payload(plan: Plan, root: Path, tailnet: str | None = None) -> bytes:
+    """What STUB reads on the control VM: SENT's files from root's tree, and the updater's FIRST request for root's
+    release, the controller's name (tailnet, once step 7 kept it, else a placeholder), the placeholder bridge and the
+    address."""
+    version, repository, signers = released(root)
+    files = {name: (root / "lib" / "claude_vm" / name).read_text(encoding="utf-8") for name in SENT}
+    request = {
+        "version": version,
+        "repository": repository,
+        "signers": signers,
+        "name": tailnet or UNJOINED.format(name=plan.name),
+        "agents": BRIDGE,
+        "address": plan.ip,
+    }
+    return json.dumps({"files": files, "request": request}).encode()
+
+
+def argv(
+    folder: Path,
+    ip: str,
+    way: routes.Way | None = None,
+    ssh: str = SSH,
+    remote: Sequence[str] | str | None = None,
+    at: str | None = None,
+) -> list[str]:
+    """ssh to the bootstrap account at ip and PORT, or at the address at, that runs remote as root (its words, or a line
+    as it is), STUB by default: the bootstrap key alone, the host key pinned in folder's known_hosts by ip, nothing
+    forwarded and no master, then way's words (routes.way); no configuration read but where way is a jump of the
+    person's own, which theirs resolves."""
+    import shlex
+
+    from ..checks import vm_ssh_word
+    from ..engine import routes
+
+    pairs = {
+        "BatchMode": "yes",
+        "IdentitiesOnly": "yes",
+        "IdentityFile": vm_ssh_word(folder / KEY),
+        "IdentityAgent": "none",
+        "StrictHostKeyChecking": "yes",
+        "UserKnownHostsFile": vm_ssh_word(folder / state.KNOWN_HOSTS),
+        "GlobalKnownHostsFile": "none",
+        "HostKeyAlias": ip,
+        "UpdateHostKeys": "no",
+        "CheckHostIP": "no",
+        "ForwardAgent": "no",
+        "ForwardX11": "no",
+        "ClearAllForwardings": "yes",
+        "PermitLocalCommand": "no",
+        "RequestTTY": "no",
+        "ConnectTimeout": str(CONNECT),
+        "ServerAliveInterval": "15",
+        "ServerAliveCountMax": "3",
+        "LogLevel": "ERROR",
+        "ControlPath": "none",
+    }
+    options = [word for name, value in pairs.items() for word in ("-o", f"{name}={value}")]
+    taken = way or routes.Way(())
+    unread = [] if taken.own else ["-F", "none"]
+    place = ["-p", str(PORT), f"{names.BOOTSTRAP}@{at or ip}"]
+    words = remote if isinstance(remote, str) else shlex.join(remote or [*SUDO, STUB])
+    return [ssh, *unread, "-T", *options, *taken.words, *place, words]
+
+
+def answered(out: bytes) -> dict[str, Any] | None:
+    """A step's answer on the control VM, the last line of out, where it is one: ok and said."""
+    lines = out.decode(errors="replace").strip().splitlines()
+    try:
+        found = json.loads(lines[-1]) if lines else None
+    except ValueError:
+        return None
+    if not (isinstance(found, dict) and isinstance(found.get("ok"), bool) and isinstance(found.get("said"), str)):
+        return None
+    return found
+
+
+async def _sent(job: Any, words: list[str], given: bytes, most: float, lost: str) -> dict[str, Any]:
+    """The answer of the ssh words, given on its standard input, within most seconds; Refused, saying lost with why,
+    where it did not start, took longer or answered no line of the form."""
+    import asyncio
+
+    from ..runs import children
+    from ..ssh import runner
+
+    pipe = asyncio.subprocess.PIPE
+    try:
+        process = await children.start(job, words, children.GROUP, dict(os.environ), pipe, pipe, pipe, children.PROGRAM)
+    except OSError as error:
+        raise Refused(lost.format(why=f"it did not start: {error.strerror or error}")) from None
+    try:
+        out, err = await asyncio.wait_for(process.communicate(given), most)
+    except TimeoutError:
+        runner._kill(process)
+        await process.wait()
+        raise Refused(lost.format(why=f"it took longer than {most:g} s")) from None
+    except BaseException:
+        runner._kill(process)
+        raise
+    found = answered(out)
+    if found is None:
+        why = one_line(err.decode(errors="replace"), 300) or f"it ended with exit {process.returncode}"
+        raise Unanswered(lost.format(why=why))
+    return found
+
+
+async def installed(
+    job: Any,
+    folder: Path,
+    plan: Plan,
+    way: routes.Way | None = None,
+    root: Path | None = None,
+    most: float = INSTALL_MOST,
+    ssh: str = SSH,
+) -> str:
+    """Step 4 (§16.11): root's release, PROGRAM_ROOT's by default, installed on the control VM by its updater's FIRST,
+    over the bootstrap account's SSH by way, the ssh program ssh: what it said; Refused, saying what was made stays,
+    where it refused or did not answer in most."""
+    given = payload(plan, root or PROGRAM_ROOT, kept_name(folder))
+    found = await _sent(job, argv(folder, plan.ip, way, ssh), given, most, INSTALL_LOST)
+    if not found["ok"]:
+        refused = INSTALL_BUSY if found.get("busy") is True else INSTALL_REFUSED
+        raise Refused(refused.format(said=one_line(found["said"], 600)))
+    return one_line(found["said"], 300)
+
+
+async def handed(
+    job: Any,
+    folder: Path,
+    plan: Plan,
+    step: str,
+    request: Mapping[str, object],
+    way: routes.Way | None = None,
+    ssh: str = SSH,
+    most: float = HANDOVER_MOST,
+    at: str | None = None,
+    lost: str = HANDOVER_LOST,
+) -> dict[str, Any]:
+    """One step of the hand-over (handover.py) run as root on the control VM by the release current names, over the
+    bootstrap account's SSH by way, or at the tailnet's address at, request on its standard input alone: its answer;
+    Refused, saying what was made stays, where it refused or did not answer in most (lost). The computer's step is
+    given the address its connection came from (handover.PEER)."""
+    import shlex
+
+    from . import handover
+
+    remote = shlex.join([*HANDOVER, step]) + (f" {handover.PEER}" if step == handover.COMPUTER else "")
+    given = json.dumps(request).encode()
+    found = await _sent(job, argv(folder, plan.ip, way, ssh, remote, at), given, most, lost)
+    if not found["ok"]:
+        raise Refused(HANDOVER_REFUSED.format(said=one_line(found["said"], 600)))
+    return found
+
+
+def vault_key(place: _Place, environ: Mapping[str, str]) -> Secret:
+    """The fleet's vault key, opened as a run opens it with no terminal; the vault's Refused where it is not."""
+    from ..fleet import overrides, vaultkey
+
+    key_file, key_command = overrides.vault_key(place.values)
+    return vaultkey.open(place.home, key_file=key_file, key_command=key_command, environ=environ, terminal=False)
+
+
+def fleet_token(place: _Place, key: Secret) -> Secret:
+    """The secret of the host's one token, from the vault key opens; Refused, saying UNTOKENED, where it holds none."""
+    from ..fleet import sealed, secrets
+
+    found = (sealed.read(place.home, key) or {}).get(secrets.entry("token", host=place.host))
+    if found is None:
+        line_out = Line("vault", {"name": "token", "host": place.host})
+        raise Refused(printer.said(UNTOKENED, {"host": place.host, "vault": line_out}))
+    return found
+
+
+async def _passphrase(
+    ctx: Context, asked: str = PASSPHRASE, again: str = AGAIN, refusals: tuple[str, str] = (UNTYPED, UNMATCHED)
+) -> Secret | str:
+    """The store's passphrase, or asked's, asked hidden twice at the terminal: the passphrase, or the refusal to say."""
+    from ..fleet.secrets import KINDS
+    from ..runs import ask
+    from ..secret import Secret
+
+    first = await ask.ask(ctx, asked, Secret(""), hidden=True)
+    plain = first if isinstance(first, str) else first.reveal()
+    if not KINDS["password"].allows(plain):
+        return refusals[0]
+    second = await ask.ask(ctx, again, Secret(""), hidden=True)
+    if (second if isinstance(second, str) else second.reveal()) != plain:
+        return refusals[1]
+    return Secret(plain)
+
+
+def export_target(fleet: str, given: object = None) -> Path:
+    """Where control writes the fleet's export: the file --export gives, else one in the person's home folder named by
+    the fleet's ID and the time (UTC)."""
+    if isinstance(given, str) and given:
+        return Path(os.path.abspath(os.path.expanduser(given)))
+    return Path.home() / f"{names.EXPORT}-{fleet[:8]}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.age"
+
+
+def exported(
+    where: Any, key: Secret, target: Path, passphrase: Secret, folder: Path, kept: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """The fleet's export written to target, sealed with passphrase, then its place kept in the bootstrap's record
+    kept where there is one: the record. Refused, saying EXPORT_REFUSED, where the export is not written."""
+    from .. import store as atomic
+    from ..fleet import export, sealed
+
+    try:
+        export.write(where, key, target, passphrase=passphrase)
+    except (export.Refused, sealed.Refused) as error:
+        raise Refused(EXPORT_REFUSED.format(why=one_line(str(error), None).removeprefix("error: "))) from None
+    if kept is None:
+        return None
+    said = {**kept, "export": os.fspath(target)}
+    atomic.replace(folder / RECORD, json.dumps(said, indent=2) + "\n", 0o600)
+    return said
+
+
+def _refused(sentence: str) -> int:
+    import sys
+
+    print(f"error: {one_line(sentence, None).removeprefix('error: ')}", file=sys.stderr)
+    return EXITS["refused"]
+
+
+@dataclass(frozen=True)
+class _Place:
+    """Where control runs: the fleet's home, the current host's name, the address its record gives, how its API is
+    reached (its URL, pin and proxy), its settings' values by name, and what the route to its VMs is settled from: its
+    host.yml and its settings as overrides resolves them."""
+
+    home: Any
+    host: str
+    address: str
+    url: str
+    pinned: Any
+    through: str | None
+    settings: Mapping[str, object]
+    fields: Any
+    values: Mapping[str, Any]
+    reached: Any = None
+
+
+def _place(environ: Mapping[str, str]) -> _Place:
+    """The current host's _Place, read from the fleet's home; its modules' Refused, or ValueError, otherwise."""
+    from ..fleet import hosts, opened, overrides, paths
+    from ..hosts import model
+
+    home = paths.home(PROGRAM_ROOT, environ)
+    reached = hosts.reach(hosts.Layout(home, environ), model.Request(host="", names=()))
+    settings = overrides.resolve(home, reached.host.name, {}, environ=environ)
+    url, pinned_to, through = opened.reaching(reached.fields, reached.anchor, settings, environ)
+    values = {name: setting.value for name, setting in settings.items()}
+    fields = reached.fields
+    return _Place(home, reached.host.name, fields.address, url, pinned_to, through, values, fields, settings, reached)
+
+
+def control(run: Any, **values: object) -> int:
+    """control's handler (words.py's row) where the fleet names no controller and has one host (SEVERAL): under the
+    fleet's lock, the login and privileges, the template judged, the yes, the export of a fleet with machines, the
+    control VM made, the release, store and tailnet, this computer enrolled; then the last step as the administrator:
+    the record handing over, the hand ssh, the pool's mark then the record naming the controller, the key removed
+    (§16.11). A record handing over sends the last step alone (client/control.py's later words). The exit status."""
+    import sys
+
+    from .. import runs
+    from ..fleet import export as exports
+    from ..fleet import hosts, opened, overrides, paths, sealed
+    from ..fleet import record as records
+    from ..fleet.secrets import entry
+    from ..pve import outside
+    from ..runs import ask, textlog
+    from .client import control as later
+    from .keys import store as store_names
+
+    if any(values.get(field) not in (None, False, "") for field in (*later.FIELDS, later.JOIN, later.APPROVE)):
+        return later.computer(run, **values)
+    if values.get("retire") is True:
+        return _refused(UNBUILT)
+    try:
+        address, gateway, nameserver, name, tpm = given(values)
+    except Refused as refusal:
+        return _refused(str(refusal))
+    if ask.terminal() is None:
+        return _refused(NO_TERMINAL)
+    try:
+        released(PROGRAM_ROOT)
+    except Refused as refusal:
+        return _refused(str(refusal))
+    try:
+        place = _place(dict(os.environ))
+    except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
+        return _refused(str(error))
+    if place.fields.token_id == outside.AUDIT:
+        token = f"{place.fields.token_user}!{place.fields.token_id}"
+        return _refused(AUDIT_TAKEN.format(host=place.host, token=token))
+    plan = Plan(
+        host=place.host,
+        node=str(place.settings["proxmox_node"]),
+        template=int(str(place.settings["proxmox_template_vmid"])),
+        pool=str(place.settings["proxmox_pool"]),
+        storage=str(place.settings["proxmox_storage"]),
+        disk=str(place.settings["proxmox_vm_disk"]),
+        name=name,
+        address=address,
+        gateway=gateway,
+        nameserver=nameserver,
+        tpm=tpm,
+    )
+    folder = state.folder(place.home)
+    try:
+        fleet_record = records.read(place.home)
+    except records.Refused as refused:
+        return _refused(str(refused))
+    if fleet_record is None:
+        filled = {"file": records.path(place.home), "init": Line("init", {}, host_flag="")}
+        return _refused(printer.said(UNRECORDED, filled))
+    handing = fleet_record.handing_over
+    others = () if place.reached is None else place.reached.others
+    if others:
+        listed = ", ".join(sorted({place.host, *(other.name for other in others)}))
+        tail = "nothing was made" if handing is None else "what was made stays, and nothing was sent"
+        return _refused(SEVERAL.format(hosts=listed, tail=tail))
+    if not ask.shows() and handing is None:
+        return _refused(NO_SCREEN)
+    said: list[str] = []
+    program = str(place.values["ssh_executable"].value or SSH)
+    machine = (f"the control VM {plan.name}", plan.ip, names.BOOTSTRAP, program, PORT)
+    environ = dict(os.environ)
+    again = Line("control", {key: value for key, value in values.items() if value not in (None, False)}, host_flag="")
+
+    async def body(ctx: Context) -> int:
+        import asyncio
+        import contextlib
+
+        from ..engine import fleet, init_api, report, routes, template
+        from ..engine import init as engine_init
+        from ..fleet import mark as marks
+        from ..fleet.secrets import KINDS
+        from ..pve import outside
+        from ..pve.answers import ProxmoxError
+        from ..secret import Secret as Hidden
+        from ..vendors.transport import TransportError
+        from . import handover, machines
+        from .client import saves as client_saves
+
+        loop = asyncio.get_running_loop()
+
+        def say(text: str) -> None:
+            loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
+
+        async def stored(way: routes.Way, typed: Hidden, secrets: dict[str, str]) -> str:
+            request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets}
+            say("Making the key holder's store on the control VM, and giving it the host's two tokens.")
+            answer = await handed(ctx.job, folder, plan, handover.STORE, request, way, program)
+            await asyncio.to_thread(_keyed, folder, answer.get("public"))
+            return one_line(str(answer["said"]), 300)
+
+        async def joined(way: routes.Way) -> dict[str, Any] | None:
+            if await ask.ask(ctx, HTTPS_ASKED.format(name=plan.name), "no", ("yes", "no")) != "yes":
+                said.append(UNSERVED)
+                return None
+            request: dict[str, object] = {"key": None, "hostname": plan.name, "https": True}
+            answer = await handed(ctx.job, folder, plan, handover.TAILNET, request, way, program)
+            if answer.get("joined") is not True:
+                key = await ask.ask(ctx, TAILNET_KEY, Hidden(""), hidden=True)
+                plain = key if isinstance(key, str) else key.reveal()
+                if not KINDS["auth_key"].allows(plain):
+                    said.append(UNKEYED)
+                    return None
+                say(f"Joining the control VM to the tailnet as {plan.name}, and serving its page there.")
+                answer = await handed(ctx.job, folder, plan, handover.TAILNET, {**request, "key": plain}, way, program)
+            return answer
+
+        async def enrolled(answer: Mapping[str, Any]) -> tuple[Mapping[str, Any], str, str]:
+            from ..fleet.record import new_id
+
+            dialled, address = reached_at(answer)
+            kept = await asyncio.to_thread(client_kept, folder)
+            controller, device = kept if kept is not None else (new_id(), device_name())
+            public = await asyncio.to_thread(client_key, folder)
+            await asyncio.to_thread(client_written, folder, controller, address, device)
+            await asyncio.to_thread(named, folder, plan.ip, controller)
+            try:
+                state.read(folder, controller)
+            except state.Unenrolled as unenrolled:
+                raise Refused(UNCLIENTED.format(folder=folder, why=str(unenrolled))) from None
+            say(f"Enrolling this computer as the controller's device {device}, over the tailnet from its own node.")
+            request = {"device": device, "key": public}
+            lost = UNTAILED.replace("{at}", dialled)
+            found = await handed(
+                ctx.job, folder, plan, handover.COMPUTER, request, None, program, at=dialled, lost=lost
+            )
+            return found, dialled, controller
+
+        async def over(
+            dialled: str, step: str, request: Mapping[str, object], most: float = HANDOVER_MOST
+        ) -> dict[str, Any]:
+            lost = UNTAILED.replace("{at}", dialled)
+            return await handed(ctx.job, folder, plan, step, request, None, program, most, at=dialled, lost=lost)
+
+        async def renamed(dialled: str, tailnet: Mapping[str, Any]) -> tuple[str, str]:
+            from .service.main import NAME as FULL_NAME
+
+            name = tailnet.get("name")
+            if not (isinstance(name, str) and FULL_NAME.fullmatch(name)):
+                raise Refused(UNNAMED)
+            say(f"Naming the controller {name} on the control VM, so that its page and passkeys answer there.")
+            request = {"name": name, "agents": BRIDGE, "address": plan.ip}
+            return name, one_line(str((await over(dialled, handover.NAME, request, INSTALL_MOST))["said"]), 300)
+
+        async def administered() -> Administrator:
+            try:
+                login = await init_api.signed_in(
+                    engine_init._Asking(ctx), place.url, place.pinned, place.through, place.address
+                )
+            except engine_init.Refused as refusal:
+                why = refusal.sentence.removeprefix("error: ").partition(": nothing was made on ")[0]
+                raise Refused(LOGIN_LOST.format(why=why, name=plan.name)) from None
+            if login is None:
+                raise Refused(UNMARKED)
+            try:
+                missing = await asyncio.to_thread(lacking, login.admin)
+            except BaseException:
+                login.admin.close()
+                raise
+            if missing:
+                login.admin.close()
+                raise Refused(LACKING_MARK.format(who=login.who, privileges=", ".join(missing)))
+            return login.admin
+
+        async def pool_marked(admin: Administrator, controller: str, write: bool) -> None:
+            mark = marks.Mark(fleet_record.fleet, controller)
+            try:
+                await asyncio.to_thread(outside.pool_marked, admin, plan.pool, partial(marks.named, mark), write)
+            except marks.Refused as refusal:
+                why = one_line(str(refusal), 300).removeprefix("error: ")
+                raise Refused(MARK_REFUSED.format(pool=plan.pool, controller=controller, why=why)) from None
+
+        async def vms_handed(admin: Administrator, controller: str, before: bool) -> str:
+            from ..guest import keys
+
+            kept = await asyncio.to_thread(recorded, folder)
+            public_line = (kept or {}).get("fleet_key")
+            key = keys.parsed(public_line) if isinstance(public_line, str) else None
+            if key is None:
+                raise Refused(UNKEYED_FLEET.format(record=folder / RECORD))
+            held = await asyncio.to_thread(records.read, place.home)
+            left = held.handing_over.machines if before and held and held.handing_over else ()
+            told: list[str] = []
+            here: set[str] = set()
+            try:
+                with await asyncio.to_thread(engine_host, place, environ) as engine:
+                    while True:
+                        done_ids = set((await asyncio.to_thread(recorded, folder) or {}).get("handed", []))
+                        found = await asyncio.to_thread(machines.owned, engine, machines.STAYS, done_ids)
+                        fresh = machines.missing(found, done_ids, left)
+                        left = (*left, *(each for each in fresh if each.casefold() not in here))
+                        await asyncio.to_thread(_marked, place.home, controller, False, left, f"{key.type} {key.data}")
+                        if not left:
+                            break
+                        say(f"Handing the fleet's VMs over, one at a time: {', '.join(left)}.")
+                        told += await machines.handed(
+                            ctx,
+                            engine,
+                            admin,
+                            left,
+                            key,
+                            fleet_id=fleet_record.fleet,
+                            controller=controller,
+                            done=partial(_handed, folder, place.home, controller),
+                        )
+                        here |= {name.casefold() for name in left}
+                        left = ()
+            except machines.Refused as refusal:
+                raise Refused(str(refusal)) from None
+            except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
+                raise Refused(MARK_LOST.format(why=one_line(str(error), 300).removeprefix("error: "))) from None
+            return " ".join(told)
+
+        async def last(at: str, full: str, controller: str, before: bool) -> str:
+            if before:
+                await asyncio.to_thread(held_key, folder)
+            say("Signing in as the host's administrator again: the last step names the controller in the pool's mark.")
+            try:
+                admin = await administered()
+            except (ProxmoxError, TransportError) as error:
+                raise Refused(MARK_LOST.format(why=one_line(str(error), 300))) from None
+            try:
+                await pool_marked(admin, controller, False)
+                vms_said = await vms_handed(admin, controller, before)
+                say("Handing the controller over in this last ssh: the agents' bridge named, the bootstrap key closed.")
+                try:
+                    answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
+                except Unanswered as refusal:
+                    if not (before and DENIED in str(refusal)):
+                        raise
+                    answer = {"said": KEY_GONE}
+                say(f"Naming the controller {controller} in the pool {plan.pool}'s mark, as the administrator.")
+                await pool_marked(admin, controller, True)
+            except (ProxmoxError, TransportError) as error:
+                raise Refused(MARK_LOST.format(why=one_line(str(error), 300))) from None
+            finally:
+                admin.close()
+            await asyncio.to_thread(_marked, place.home, controller, True)
+            await asyncio.to_thread(forget_key, folder)
+            return " ".join(part for part in (vms_said, one_line(str(answer["said"]), 300), FORGOTTEN) if part)
+
+        def recorded_said(controller: str) -> str:
+            sync = Line("control", {"word": "sync"}, host_flag="")
+            return printer.said(RECORDED, {"file": records.path(place.home), "controller": controller, "sync": sync})
+
+        async def rehanded(handing: str) -> int:
+            try:
+                kept = await asyncio.to_thread(prepared, folder, plan)
+                client = await asyncio.to_thread(client_kept, folder)
+                if client is None or client[0] != handing:
+                    named = {"file": records.path(place.home), "handing": handing, "folder": folder / state.FILE}
+                    raise Refused(ELSEWHERE.format(**named, kept=client[0] if client else "none"))
+                full = await asyncio.to_thread(client_name, folder)
+                handed_said = await last(full, full, handing, before=True)
+            except Refused as refusal:
+                said.append(str(refusal))
+                return EXITS["failed"]
+            except OSError as error:
+                why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
+                said.append(UNREACHED.format(why=why))
+                return EXITS["failed"]
+            vmid, earlier = (kept or {}).get("vmid"), (kept or {}).get("export")
+            there = isinstance(earlier, str) and os.path.lexists(earlier)
+            filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "recorded": recorded_said(handing)}
+            filled["exported"] = f"{EXPORT_KEPT.format(target=earlier)} " if there else ""
+            said.append(printer.said(REHANDED if KEY_GONE in handed_said else NOW_HANDED, filled))
+            return EXITS["done"]
+
+        async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:
+            for _ in range(waits):
+                request = {"device": device, "approvers": approvers, "seconds": WAIT_STEP}
+                answer = await over(dialled, handover.APPROVERS, request)
+                if answer.get("done") is True:
+                    return one_line(str(answer["said"]), 300)
+            raise Refused(refused)
+
+        async def passkeyed(dialled: str, device: str, node: str) -> tuple[str, str]:
+            answer = await over(dialled, handover.PASSKEY, {"device": device, "node": node})
+            if answer.get("signed") is not True:
+                link, code = answer.get("link"), answer.get("code")
+                if not (isinstance(link, str) and isinstance(code, str)):
+                    raise Refused(HANDOVER_LOST.format(why="its passkey answer named no link"))
+                shown = Hidden(LINKED.format(code=one_line(code, 20), link=one_line(link, 300)))
+                if await asked(LINK_ASKED, "the passkey's link", shown, enter="yes") != "yes":
+                    raise Refused(UNLINKED)
+                unpasskeyed = UNPASSKEYED.format(device=device)
+                answer = {"said": await approved(dialled, device, 1, PASSKEY_WAITS, unpasskeyed)}
+            first = one_line(str(answer["said"]), 300)
+            request = {"device": device, "approvers": 2, "seconds": 0}
+            second = await over(dialled, handover.APPROVERS, request)
+            if second.get("done") is True:
+                return first, one_line(str(second["said"]), 300)
+            say(SECOND)
+            return first, await approved(dialled, device, 2, SECOND_WAITS, UNAPPROVED)
+
+        async def recovered(dialled: str) -> str:
+            computer = await asyncio.to_thread(client_saves.ensured, folder)
+            answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": None})
+            if answer.get("kept") is not True:
+                key, recovery = client_saves.minted()
+                shown = Hidden(RECOVERY_SHOWN.format(key=key))
+                if await asked(RECOVERY_ASKED, "the recovery key", shown) != "yes":
+                    raise Refused(UNRECOVERED)
+                answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": recovery})
+                if answer.get("kept") is not True:
+                    raise Refused(UNKEPT.format(said=one_line(str(answer.get("said")), 300)))
+            return one_line(str(answer["said"]), 300)
+
+        async def asked(question: str, what: str, shown: Hidden, enter: str = "") -> object:
+            try:
+                return await ask.ask(ctx, question, "no", ("yes", "no"), shown=shown, enter=enter)
+            except ask.Unshown as unshown:
+                raise Refused(UNSHOWN.format(what=what, why=unshown)) from None
+
+        def stage_refused(refusal: template.Refused) -> str:
+            why = one_line(str(refusal), None).removeprefix("error: ")
+            ours = printer.said("{line}", {"line": again})
+            return f"error: {why}" if ours in why else printer.said(STAGE_AGAIN, {"why": why, "line": again})
+
+        if handing is not None:
+            return await rehanded(handing.controller)
+        stack = contextlib.ExitStack()
+        try:
+            engine = stack.enter_context(await asyncio.to_thread(engine_host, place, environ))
+        except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
+            said.append(f"error: {one_line(str(error), None).removeprefix('error: ')}")
+            return EXITS["refused"]
+        try:
+            login = await init_api.signed_in(
+                engine_init._Asking(ctx), place.url, place.pinned, place.through, place.address
+            )
+        except engine_init.Refused as refusal:
+            stack.close()
+            said.append(f"error: {refusal.sentence.removeprefix('error: ')}")
+            return EXITS["refused"]
+        if login is None:
+            stack.close()
+            said.append(LEFT)
+            return EXITS["refused"]
+        try:
+            missing = await asyncio.to_thread(lacking, login.admin)
+            if missing:
+                said.append(LACKING.format(who=login.who, privileges=", ".join(missing)))
+                return EXITS["refused"]
+            try:
+                kept = await asyncio.to_thread(prepared, folder, plan)
+                found, at = await template.foreseen(ctx, engine, _settings(engine), terminal=True, again=again)
+                vault = await asyncio.to_thread(vault_key, place, environ)
+                token = await asyncio.to_thread(fleet_token, place, vault)
+            except Refused as refusal:
+                said.append(f"error: {one_line(str(refusal), None).removeprefix('error: ')}")
+                return EXITS["refused"]
+            except template.Refused as refusal:
+                said.append(stage_refused(refusal))
+                return EXITS["refused"]
+            except (overrides.Refused, sealed.Refused) as error:
+                said.append(f"error: {one_line(str(error), None).removeprefix('error: ')}")
+                return EXITS["refused"]
+            try:
+                way = await routes.way(ctx, place.host, place.fields, place.values, environ, place.home, machine)
+            except routes.Refused as refusal:
+                said.append(UNSETTLED.format(why=refusal.sentence.removeprefix("error: ").rstrip(".")))
+                return EXITS["refused"]
+            earlier, target = (kept or {}).get("export"), cast("Path | None", None)
+            if isinstance(earlier, str) and os.path.lexists(earlier):
+                export_said = EXPORT_KEPT.format(target=earlier)
+            else:
+                target = export_target(fleet_record.fleet, values.get("export"))
+                try:
+                    await asyncio.to_thread(exports.checked, place.home, target)
+                except exports.Refused as refusal:
+                    said.append(UNEXPORTED.format(why=one_line(str(refusal), None).removeprefix("error: ")))
+                    return EXITS["refused"]
+                export_said = EXPORTING.format(target=target)
+            try:
+                done_ids = (kept or {}).get("handed", [])
+                vms = await asyncio.to_thread(machines.listed, engine, "nothing was made", done_ids)
+            except machines.Refused as refusal:
+                said.append(str(refusal))
+                return EXITS["refused"]
+            fresh = kept is None
+            built = "" if at is None else building(engine, found, at)
+            based_on = replace(plan, template=found.template_id or plan.template)
+            vmid = int(kept["vmid"]) if kept is not None else None
+            if vmid is None and at is None:
+                vmid = await asyncio.to_thread(login.admin.next_id)
+            question = "\n".join([*lines(based_on, vmid, built, vms), export_said, "Make it? (yes/no)"])
+            if await ask.ask(ctx, question, "no", ("yes", "no")) != "yes":
+                said.append(LEFT)
+                return EXITS["refused"]
+            if target is not None:
+                sealing = await _passphrase(ctx, EXPORT_ASK, EXPORT_AGAIN, (EXPORT_UNTYPED, EXPORT_UNMATCHED))
+                if isinstance(sealing, str):
+                    said.append(sealing)
+                    return EXITS["refused"]
+                say(f"Writing the fleet's export to {target}, before anything of the fleet or Proxmox changes.")
+                try:
+                    kept = await asyncio.to_thread(exported, place.home, vault, target, sealing, folder, kept)
+                except Refused as refusal:
+                    said.append(str(refusal))
+                    return EXITS["refused"]
+                export_said = EXPORTED.format(target=target)
+            public = await asyncio.to_thread(bootstrap_key, folder)
+            if at is not None:
+                log = textlog.of(ctx.job)
+                where = {"template": found.template_id, "host": plan.host, "log": UNLOGGED if log is None else log.path}
+                print(BUILDING.format(**where), file=sys.stderr, flush=True)
+                try:
+                    found = await template.ensure(ctx, engine, _settings(engine), terminal=True, again=again)
+                except template.Refused as refusal:
+                    said.append(stage_refused(refusal))
+                    return EXITS["failed" if isinstance(refusal, template.Failed) else "refused"]
+                based_on = replace(plan, template=found.template_id or plan.template)
+            if vmid is None:
+                vmid = await asyncio.to_thread(login.admin.next_id)
+            if kept is None:
+                kept = await asyncio.to_thread(_record, folder, plan, vmid, target)
+            waits = _Waits(stop=ctx.stopping)
+            done = await asyncio.to_thread(
+                made,
+                login.admin,
+                based_on,
+                folder,
+                vmid,
+                public=public,
+                mark=kept["mark"],
+                fresh=fresh,
+                say=say,
+                waits=waits,
+            )
+            typed = await _passphrase(ctx)
+            if isinstance(typed, str):
+                said.append(typed)
+                return EXITS["refused"]
+            said_token = f"{place.fields.token_user}!{outside.AUDIT}"
+            say(f"Making the status reads' read-only token {said_token}, as the administrator.")
+            audited = await asyncio.to_thread(
+                outside.audit_token, login.admin, place.fields.token_user, place.fields.token_id
+            )
+        except outside.Taken as taken:
+            said.append(f"error: {taken}, so control deleted nothing: what was made stays")
+            return EXITS["refused"]
+        except Refused as refusal:
+            said.append(str(refusal))
+            return EXITS["failed"]
+        except (ProxmoxError, TransportError) as error:
+            said.append(f"error: {one_line(str(error), 300)}: what was made stays, and control run again goes on")
+            return EXITS["failed"]
+        except OSError as error:
+            why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
+            said.append(f"error: {why}: what was made stays, and control run again goes on")
+            return EXITS["failed"]
+        finally:
+            stack.close()
+            login.admin.close()
+            del login
+        try:
+            why = await way.ready()
+            if why:
+                said.append(UNREACHED.format(why=f"{one_line(why, 300)}, so the control VM was not reached"))
+                return EXITS["failed"]
+            say("Installing this program's release on the control VM over the bootstrap account's SSH.")
+            put = await installed(ctx.job, folder, plan, way, ssh=program)
+            secrets = {
+                entry("token", host=place.host): token.reveal(),
+                f"{store_names.AUDIT_TOKEN}@{place.host}": audited.reveal(),
+            }
+            kept_said = await stored(way, typed, secrets)
+            tailnet = await joined(way)
+            if tailnet is None:
+                return EXITS["refused"]
+            joined_said = one_line(str(tailnet["said"]), 300)
+            computer, dialled, controller = await enrolled(tailnet)
+            device, node = computer.get("device"), computer.get("node")
+            if not (isinstance(device, str) and isinstance(node, str)):
+                raise Refused(HANDOVER_LOST.format(why="its computer answer named no device"))
+            full, named_said = await renamed(dialled, tailnet)
+            passkey_said, approvers_said = await passkeyed(dialled, device, node)
+            saves_said = await recovered(dialled)
+            handed_said = await last(dialled, full, controller, before=False)
+        except client_saves.Failed as failed:
+            said.append(f"error: {failed}: what was made stays, and control run again goes on")
+            return EXITS["failed"]
+        except Refused as refusal:
+            said.append(str(refusal))
+            return EXITS["failed"]
+        except OSError as error:
+            said.append(UNREACHED.format(why=one_line(f"{error.filename or folder}: {error.strerror or error}", 300)))
+            return EXITS["failed"]
+        filled: dict[str, object] = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder}
+        filled["exported"] = export_said
+        filled |= {
+            "installed": put,
+            "stored": kept_said,
+            "joined": joined_said,
+            "enrolled": one_line(str(computer["said"]), 300),
+            "named": named_said,
+            "passkey": passkey_said,
+            "approvers": approvers_said,
+            "saves": saves_said,
+            "handed": handed_said,
+            "recorded": recorded_said(controller),
+        }
+        said.append(printer.said(HANDED, filled))
+        return EXITS["done"]
+
+    draft = runs.Draft(
+        paths.jobs_dir(place.home),
+        "control",
+        line("control", values, refused=True, host_flag=""),
+        place.host,
+        [],
+        {"kind": "terminal"},
+        True,
+        values=values,
+        logs=textlog.logs(place.home, run),
+    )
+    try:
+        status = runs.run(draft, body)
+    except Refused as refusal:
+        return _refused(str(refusal))
+    for each in said:
+        print(each, file=sys.stderr if status else sys.stdout)
+    return status

@@ -32,6 +32,7 @@ MATTERS = (
     "repository",
     "editor",
     "destroy",
+    "release",
 )
 # Bright, so the blocks stand out from ok's green and changed's yellow.
 COLOR = "bright yellow"

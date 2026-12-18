@@ -269,6 +269,7 @@ def test_a_request_is_its_call_s_rows_each_with_the_acl_path_its_own_path_names(
     for method, path, privilege in [
         ("POST", "/nodes/pve/qemu/9010/status/start", "VM.PowerMgmt"),
         ("POST", "/nodes/pve/qemu/9010/status/shutdown", "VM.PowerMgmt"),
+        ("POST", "/nodes/pve/qemu/9010/status/reboot", "VM.PowerMgmt"),
         ("POST", "/nodes/pve/qemu/9010/status/stop", "VM.PowerMgmt"),
         ("POST", "/nodes/pve/qemu/9010/template", "VM.Allocate"),
         ("DELETE", "/nodes/pve/qemu/9010", "VM.Allocate"),
@@ -286,7 +287,7 @@ def test_a_request_is_its_call_s_rows_each_with_the_acl_path_its_own_path_names(
     [
         ("GET", "/nodes/pve/qemu/9010/agent/get-host-name"),
         ("POST", "/nodes/pve/qemu/9010/agent/ping"),
-        ("POST", "/nodes/pve/qemu/9010/status/reboot"),
+        ("POST", "/nodes/pve/qemu/9010/status/reset"),
         ("DELETE", "/nodes/pve/qemu/9010/config"),
         ("POST", "/nodes/pve/qemu/9010/config"),
         ("PUT", "/pools"),

@@ -227,6 +227,7 @@ CHANGING = {
     "login": ["alpha"],
     "code": ["alpha"],
     "destroy": ["alpha"],
+    "release": ["alpha"],
     "init": [],
     "install": [],
 }
@@ -698,7 +699,7 @@ def test_the_two_lines_the_starter_prints_are_the_printer_s_and_parse_back_to_th
 
 @pytest.mark.parametrize("verb", sorted(CHANGING))
 def test_each_verb_whose_run_is_a_job_runs_detached(standin, verb) -> None:
-    assert set(CHANGING) == {each.name for each in VERBS.values() if each.changes}
+    assert set(CHANGING) == {each.name for each in VERBS.values() if each.changes and each.detach}
     _, job = standin.detached(verb, *CHANGING[verb])
     record = _ended(job)
     assert (record["verb"], record["starter"], record["attached"]) == (verb, {"kind": "detach"}, False)

@@ -1,0 +1,146 @@
+"""The administrator's calls of control (card L18; §16.5): on the control VM, outside the fleet's pool, a clone into no
+pool with notes of its own, its configuration written and its disk grown at the digest read, its start, one file read
+by its guest agent; the status reads' read-only token (L18c); the pool's mark named at the last step (L18j); and a
+fleet VM's cloud-init keys set to the fleet's key (L19). Each is sent once, by the client's own sending, and decides
+nothing; privileges.CONTROL_CALLS holds the rows."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, Final
+
+from . import answers
+from .access import Administrator
+from .answers import Malformed, Task
+from .client import DISK, NO_AGENT, REFUSED_STATUS, SIZE, VM_NAME, NoAgent, NotRunning, Refused, _node, _stopped, _vmid
+
+if TYPE_CHECKING:
+    from ..secret import Secret
+    from .answers import VmConfig
+    from .ownership import Owned
+
+QEMU: Final = "nodes/{node}/qemu/{vmid}"
+FILE_MOST: Final = 16384
+NOTES: Final = (
+    "agent-warehouse's control VM, made by its bootstrap outside the fleet's pool: never one of its machines."
+)
+MARK: Final = "mark="
+AUDIT: Final = "audit"
+AUDITOR: Final = "PVEAuditor"
+AUDIT_NOTE: Final = "agent-warehouse: the control VM's status reads, read-only (control)"
+
+
+def notes(mark: str) -> str:
+    """The control VM's notes, NOTES and the mark that ties it to the record it was cloned by."""
+    return f"{NOTES} {MARK}{mark}"
+
+
+def marked(description: str, mark: str) -> bool:
+    """Whether a VM's notes hold mark as notes() writes it."""
+    return f"{MARK}{mark}" in description.split()
+
+
+def clone(admin: Administrator, node: str, source: int, newid: int, name: str, mark: str) -> Task:
+    """POST a full clone of the template source on node onto newid, named name, its notes notes(mark), in no pool:
+    the Task. Exists where newid is taken, at the call or in its task (follow)."""
+    node, source, newid = _node(node), _vmid(source), _vmid(newid)
+    if not isinstance(name, str) or not VM_NAME.fullmatch(name):
+        raise ValueError("a VM's name is one Proxmox takes: letters, digits, dots and dashes")
+    if not isinstance(mark, str) or not mark.isalnum():
+        raise ValueError("a clone's mark is letters and digits")
+    form = {"newid": newid, "name": name, "full": 1, "description": notes(mark)}
+    upid = admin._send("POST", f"{QEMU.format(node=node, vmid=source)}/clone", source, form=form, newid=newid)
+    return answers.task(upid, node, "clone", newid, source)
+
+
+def configure(admin: Administrator, node: str, vmid: int, changes: Mapping[str, str], digest: str) -> None:
+    """PUT changes into the VM's configuration, sent with the digest it was read at."""
+    node, vmid = _node(node), _vmid(vmid)
+    if not changes or not all(isinstance(value, str) for value in changes.values()):
+        raise ValueError("a configuration's write sends one value or more, each a str")
+    admin._send("PUT", f"{QEMU.format(node=node, vmid=vmid)}/config", vmid, form={**changes, "digest": digest})
+
+
+def resize(admin: Administrator, node: str, vmid: int, disk: str, size: str, digest: str) -> Task:
+    """PUT the VM's disk grown to size (16G), sent with the digest its configuration was read at: the Task."""
+    node, vmid = _node(node), _vmid(vmid)
+    if not (isinstance(disk, str) and DISK.fullmatch(disk) and isinstance(size, str) and SIZE.fullmatch(size)):
+        raise ValueError("a resize names a disk (scsi0, virtio0, sata0, ide0, ...) and a size (16G)")
+    form = {"disk": disk, "size": size, "digest": digest}
+    upid = admin._send("PUT", f"{QEMU.format(node=node, vmid=vmid)}/resize", vmid, form=form)
+    return answers.task(upid, node, "resize", vmid)
+
+
+def start(admin: Administrator, node: str, vmid: int) -> Task:
+    """POST the VM's start: the Task."""
+    node, vmid = _node(node), _vmid(vmid)
+    upid = admin._send("POST", f"{QEMU.format(node=node, vmid=vmid)}/status/start", vmid)
+    return answers.task(upid, node, "start", vmid)
+
+
+def read_file(admin: Administrator, node: str, vmid: int, path: str, deadline: float | None = None) -> str:
+    """GET one file of the guest's through its agent, on the agent's transport, by its absolute path, within deadline
+    seconds where given: its text, at most FILE_MOST characters. NotRunning for a VM that is not running, NoAgent for
+    one with no agent configured, Refused while the agent does not answer or the file is not there, Malformed where
+    the answer holds no such text or the agent cut it."""
+    node, vmid = _node(node), _vmid(vmid)
+    if not isinstance(path, str) or not path.startswith("/") or any(ord(ch) < 32 for ch in path):
+        raise ValueError("a guest's file is read by its absolute path")
+    asked = f"{QEMU.format(node=node, vmid=vmid)}/agent/file-read"
+    try:
+        said = admin._get(asked, {"file": path}, deadline=deadline, agent=True)
+    except Refused as refused:
+        if refused.status == REFUSED_STATUS and NO_AGENT.fullmatch(refused.reason.strip()):
+            raise NoAgent(vmid) from None
+        if refused.status == REFUSED_STATUS and _stopped(refused.reason, vmid):
+            raise NotRunning(vmid) from None
+        raise
+    content = said.get("content") if isinstance(said, dict) else None
+    if not isinstance(content, str) or len(content) > FILE_MOST or (isinstance(said, dict) and said.get("truncated")):
+        raise Malformed(f"Proxmox answered GET {asked} with no whole file")
+    return content
+
+
+class Taken(Exception):
+    """The token the fleet runs on is named AUDIT: never deleted."""
+
+
+def audit_token(admin: Administrator, user: str, fleet: str) -> Secret:
+    """user's token AUDIT made with privilege separation, where user holds it deleted first with every grant naming it,
+    so that no secret a run stopped before keeping is left good and no setting or grant of another's is kept; granted
+    AUDITOR on /, which separation narrows to user's own: the secret. Taken, before any call, where fleet, the name of
+    the token the fleet runs on, is AUDIT."""
+    if fleet == AUDIT:
+        raise Taken(f"{user}!{AUDIT} is the token the fleet runs on")
+    held = {token.id for each in admin.users() if each.userid == user for token in each.tokens}
+    if f"{user}!{AUDIT}" in held:
+        admin.token_delete(user, AUDIT)
+    token = admin.token_make(user, AUDIT, AUDIT_NOTE, True)
+    admin.acl_set("/", AUDITOR, token.id)
+    return token.secret
+
+
+def pool_marked(admin: Administrator, pool: str, named: Callable[[str], str], write: bool = True) -> bool:
+    """pool's comment read and named's of it, which refuses as it says, sent in its place where write and it differs:
+    whether it differs (§16.11's last step, fleet/mark.py's named)."""
+    comment = admin.pool(pool).comment
+    after = named(comment)
+    if write and after != comment:
+        admin.pool_comment(pool, after)
+    return after != comment
+
+
+def machine_keys(admin: Administrator, vm: Owned, key: str) -> bool:
+    """vm's cloud-init keys in Proxmox (sshkeys) set to key alone, a fleet VM's (an Owned): its configuration read and
+    held to its SMBIOS UUID, then written with that read's digest (edit_config), nothing sent where they are key
+    already. Whether they were written."""
+    import urllib.parse
+
+    if not isinstance(key, str) or len(key.split()) != 2:
+        raise ValueError("a VM's cloud-init key is one public key, its type and base64")
+
+    def edit(config: VmConfig) -> dict[str, str] | None:
+        held = urllib.parse.unquote(str(config.values.get("sshkeys") or ""))
+        return None if [each.strip() for each in held.splitlines() if each.strip()] == [key] else {"sshkeys": key}
+
+    return bool(admin.edit_config(vm, edit))

@@ -6,11 +6,14 @@ anchor or alias, no key twice, no line break inside a value but a text's. Each r
 one home, and is read from that file alone:
 
 - the fleet's `fleet/settings.yml`: a row of home `fleet`, at its top level, and one of scope `machine` in its map
-  `machines`, by `<host>/<machine>`, never at its top level, which would give every machine one value;
+  `machines`, by `<host>/<machine>`, never at its top level, which would give every machine one value; and a role's
+  option passed through for one machine `machines.yml` lists, in that map by `machines/<machine>` (`ADOPTED`), which a
+  run against that machine (`resolve(home, ADOPTED, machine=...)`) reads before the top level's (card J3);
 - each host's `fleet/hosts/<name>/settings.yml`: a row of home `host`, that host's own, which no other host reads;
 - this computer's `client.yml`: a row of home `client`, at its top level; one of scope `host` in its map `hosts`, by the
   host's name, and never at its top level, since each host's is its own; and one of scope `machine` (`vm_ssh_options`)
-  at its top level for every machine and in its map `machines` for one, which outranks it. Beside them, its
+  at its top level for every VM and in its map `machines` for one, which outranks it (a machine machines.yml lists
+  takes its own entry, `machines/<machine>`, alone). Beside them, its
   `fleet_home` (fleet/paths.py's) is kept as it is, and its `current_host` (the hosts', fleet/hosts.py) is written by
   `set_current` alone.
 
@@ -82,6 +85,8 @@ MAPS = {FLEET: ("machines",), HOST: (), CLIENT: ("hosts", "machines")}
 # client.yml's keys that are no setting, each another module's, read here and kept as they are by every write but
 # set_current's, which writes current_host.
 CLIENT_OWN = ("fleet_home", "current_host")
+# §16.9
+ADOPTED = "machines"
 # What a file of overrides holds, one and all, as a refusal says it.
 SETTING = ("setting", "settings")
 # A file that is not there reads as an empty one with this digest, which no file's content has.
@@ -251,6 +256,8 @@ def _held(row: Row, value: object, environ: Mapping[str, str]) -> object:
             raise takes
         if row.least is not None and value < row.least:
             raise _Off(f"takes {_takes(row)} of at least {row.least}")
+        if row.most is not None and value > row.most:
+            raise _Off(f"takes {_takes(row)} of at most {row.most}")
         return value
     if kind == "list[str]":
         if not isinstance(value, (list, tuple)) or not all(isinstance(item, str) for item in value):
@@ -505,6 +512,7 @@ def _loader():
     and an alias is how a small file is made to read as a large one; and a scalar it cannot make a value of
     (UNREADABLE), by its line."""
     import yaml
+    import yaml.composer
 
     class Literals(yaml.SafeLoader):
         # YAML 1.2's integers alone (INTEGER), in place of YAML 1.1's, which the safe loader resolves.
@@ -698,6 +706,11 @@ def _belongs(row: Row) -> str:
             return (
                 f"it is each machine's own: keep it in the fleet's {SETTINGS}, in its map machines by <host>/<machine>"
             )
+        if _passed(row):
+            return (
+                f"it is the fleet's: keep it at the top of the fleet's {SETTINGS}, or for one machine machines.yml"
+                f" lists in its map machines by {ADOPTED}/<machine>"
+            )
         return f"it is the fleet's: keep it at the top of the fleet's {SETTINGS}"
     if row.scope == "host":
         return "it is this computer's own for each host: keep it in client.yml, in its map hosts by the host's name"
@@ -706,11 +719,23 @@ def _belongs(row: Row) -> str:
     return "it is this computer's own: keep it at the top of client.yml"
 
 
-def _here(row: Row, kind: str, under: str | None) -> bool:
-    """Whether a file of kind keeps row at its top level (under None) or in its map under."""
+def _passed(row: Row) -> bool:
+    """Whether row is a role's option passed through (fleet/passthrough.py), which is no setting of the table."""
+    try:
+        registry.row(row.name)
+    except KeyError:
+        return True
+    return False
+
+
+def _here(row: Row, kind: str, under: str | None, key: str | None = None) -> bool:
+    """Whether a file of kind keeps row at its top level (under None) or in its map under, at key: the fleet's keeps a
+    role's option for one machine machines.yml lists, by ADOPTED/<machine> (card J3)."""
     if row.home != kind:
         return False
     if kind == FLEET:
+        if under == "machines" and _passed(row):
+            return isinstance(key, str) and key.startswith(f"{ADOPTED}/")
         return (row.scope == "machine") == (under == "machines")
     if kind == HOST:
         return under is None
@@ -753,7 +778,7 @@ def _settings(
         if row is None:
             why = passthrough.refusal(key)
             raise Refused(f"{line}: {key} {why if why is not None else 'is no setting'}")
-        if not _here(row, kind, under[0] if under else None):
+        if not _here(row, kind, under[0] if under else None, under[1] if len(under) > 1 else None):
             raise Refused(f"{line}: {key} is not kept here: {_belongs(row)}")
         if value is None:
             raise Refused(f"{line}: {key} is empty there: give it a value, or take its line out")
@@ -889,6 +914,8 @@ def _from_files(row: Row, layers: Layers, host: str | None, machine: str | None)
         found = layers.fleet.settings
         if row.scope == "machine":
             found = {} if key is None else layers.fleet.machines.get(key, {})
+        elif host == ADOPTED and key is not None and row.name in layers.fleet.machines.get(key, {}):
+            found = layers.fleet.machines[key]
         return (FLEET, found[row.name]) if row.name in found else None
     if row.home == HOST:
         found = {} if layers.host is None else layers.host.settings
@@ -896,6 +923,8 @@ def _from_files(row: Row, layers: Layers, host: str | None, machine: str | None)
     if row.home == CLIENT:
         if row.scope == "host":
             found = {} if host is None else layers.client.hosts.get(host, {})
+        elif row.scope == "machine" and host == ADOPTED:
+            found = {} if key is None else layers.client.machines.get(key, {})
         elif row.scope == "machine" and key is not None and row.name in layers.client.machines.get(key, {}):
             found = layers.client.machines[key]
         else:
@@ -916,6 +945,7 @@ def resolve(
     *,
     machine: str | None = None,
     environ: Mapping[str, str] | None = None,
+    layers: Layers | None = None,
 ) -> dict[str, Value]:
     """Every row's value for a run against host (and, for a row of scope machine, machine), with the layer that set
     it: the value run gives (`run_values`' result), else the one its home's file sets, else the table's default. A
@@ -923,9 +953,9 @@ def resolve(
     computer's user home, or the home's key file. With no machine named, a default made from the machine's name is None:
     it has a value only for a machine. In the table's order; after the rows, each role's option passed through that the
     run or the fleet's file sets, in fleet/passthrough.py's order: one set nowhere has no value here, since its role's
-    own default applies where the role runs."""
+    own default applies where the role runs. layers, given, are read in place of the files."""
     env = os.environ if environ is None else environ
-    layers = read(home, host, environ=env)
+    layers = read(home, host, environ=env) if layers is None else layers
     if host is not None and machine is not None:
         _machine_key(host, machine)
     given: dict[str, object] = {}
@@ -986,6 +1016,13 @@ def resolve(
     return resolved
 
 
+def listed_own(home: paths.Home, machine: str, *, environ: Mapping[str, str] | None = None) -> frozenset[str]:
+    """The roles' options the fleet's settings.yml sets for the one machine machines.yml lists as machine, in its map
+    machines by ADOPTED/<machine>: what a machine's profile leaves to the person (guest/wiring.py's profile)."""
+    layers = read(home, None, environ=os.environ if environ is None else environ)
+    return frozenset(layers.fleet.machines.get(_machine_key(ADOPTED, machine), {}))
+
+
 def vault_key(values: Mapping[str, Value]) -> tuple[str, Sequence[str]]:
     """vault_key_file's and vault_key_command's values, as `resolve` gave them, for vaultkey.open: Refused where either
     is not of its row's type."""
@@ -1010,6 +1047,8 @@ def _place(home: paths.Home, row: Row, host: str | None, machine: str | None) ->
         raise Refused(f"{row.name} is each machine's own: name the machine it is for")
     fleet, _host_file, client = files(home, None)
     path, kind = (fleet, FLEET) if row.home == FLEET else (client, CLIENT)
+    if row.home == FLEET and _passed(row) and host == ADOPTED and machine is not None:
+        return _Place(path, kind, ("machines", _machine_key(host, machine)))
     if row.home == HOST or row.scope == "host" or (row.scope == "machine" and machine is not None):
         if host is None:
             raise Refused(f"{row.name} is kept for each host or each machine: name the host it is for")

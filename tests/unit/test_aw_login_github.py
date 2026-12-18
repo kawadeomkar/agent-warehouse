@@ -112,7 +112,7 @@ def test_how_the_flow_goes_is_decided_from_each_machine_s_own_facts() -> None:
     assert found == rows
     provider = signin_github.GitHub()
     settings = {"github_login_auto_start": False}
-    one = login.Target("a", "id-a", SimpleNamespace(settings=settings), None, "", SimpleNamespace(name="a"))
+    one = login.Target("a", "id-a", SimpleNamespace(settings=settings), None, "", SimpleNamespace(name="a", kind="vm"))
     due = login.State(True, "a: not signed in")
     assert not provider.wanted(one, login.Facts(states={"github": login.State(False, "a: signed in")}))
     assert provider.wanted(one, login.Facts(states={"github": due}, ended={"claude": login.SIGNED_IN}))
@@ -122,15 +122,15 @@ def test_how_the_flow_goes_is_decided_from_each_machine_s_own_facts() -> None:
 
 
 class _Attended:
-    """F18's attend stood in: each call's ctx, fleet, run and show kept, ending as given: a Signin, None, raising, or
-    stopping the run."""
+    """F18's attend stood in: each call's ctx, fleet, run, show and uncounted kept, ending as given: a Signin, None,
+    raising, or stopping the run."""
 
     def __init__(self, ends=None) -> None:
         self.calls: list[dict] = []
         self.ends = ends
 
-    async def __call__(self, ctx, *, fleet, run, show):
-        self.calls.append({"ctx": ctx, "fleet": fleet, "run": run, "show": show})
+    async def __call__(self, ctx, *, fleet, run, show, uncounted):
+        self.calls.append({"ctx": ctx, "fleet": fleet, "run": run, "show": show, "uncounted": uncounted})
         if isinstance(self.ends, BaseException):
             raise self.ends
         if self.ends == "cancel":
@@ -159,7 +159,7 @@ def _attend(job, monkeypatch, how, *, here=True, shows=True, desktop=False, answ
     run = _run(job)
     ctx = SimpleNamespace(job=job, machine="id-a", settings={"login_desktop": desktop}, cancelled=run.cancelled)
     provider = signin_github.GitHub(show=show)
-    one = login.Target("a", "id-a", ctx, run, "nuc", SimpleNamespace(name="a"))
+    one = login.Target("a", "id-a", ctx, run, "nuc", SimpleNamespace(name="a", kind="vm"))
     provider.how["id-a"] = how
     ended = asyncio.run(provider.attend(one))
     return ended, attended.calls, asked, run
@@ -231,7 +231,7 @@ def test_a_failed_sign_in_is_said_with_its_line_and_a_ctrl_c_at_the_question_lea
     monkeypatch.setattr(ask, "terminal", lambda: 0)
     run = _run(job)
     ctx = SimpleNamespace(job=job, machine="id-a", settings={}, cancelled=run.cancelled)
-    one = login.Target("a", "id-a", ctx, run, "", SimpleNamespace(name="a"))
+    one = login.Target("a", "id-a", ctx, run, "", SimpleNamespace(name="a", kind="vm"))
     provider = signin_github.GitHub()
     provider.how["id-a"] = signin_github.ASK
     with pytest.raises(asyncio.CancelledError):
@@ -296,7 +296,9 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
         return (reached,)
 
     monkeypatch.setattr(signin_github.fleet, "requested", requested)
-    provider = signin_github.GitHub(SimpleNamespace(host_flag="nuc"), SimpleNamespace(targets=targets))
+    monkeypatch.setattr(signin_github.fleet, "listed_names", lambda home, names: ())
+    nuc = SimpleNamespace(host_flag="nuc", home=None, proxmox=True)
+    provider = signin_github.GitHub(nuc, SimpleNamespace(targets=targets))
     pool = asyncio.run(provider.counted())
     no_address = (
         "new is running and reported no address, so there is nothing to connect to: aw status --host nuc shows the"
@@ -338,14 +340,14 @@ def test_the_pool_counted_is_every_machine_by_name_read_once_a_run_and_handed_to
     monkeypatch.setattr(device, "at_terminal", lambda job: True)
     run = _run(job)
     ctx = SimpleNamespace(job=job, machine="id-a", settings={})
-    one = login.Target("a", "id-a", ctx, run, "", SimpleNamespace(name="a"))
+    one = login.Target("a", "id-a", ctx, run, "", SimpleNamespace(name="a", kind="vm"))
     assert asyncio.run(provider.attend(one)) == login.Ended(login.SIGNED_IN)
-    assert attended.calls[0]["fleet"] is pool and attended.calls[0]["run"] is run
+    assert attended.calls[0]["fleet"] is pool and attended.calls[0]["run"] is run and not attended.calls[0]["uncounted"]
 
     async def unusable(machines):
         raise routes.Unusable("the host will not forward to its VMs: set vm_route to direct.")
 
-    stopped = signin_github.GitHub(SimpleNamespace(host_flag=""), SimpleNamespace(targets=unusable))
+    stopped = signin_github.GitHub(SimpleNamespace(host_flag="", proxmox=True), SimpleNamespace(targets=unusable))
     with pytest.raises(routes.Unusable):
         asyncio.run(stopped.counted())
 
@@ -370,7 +372,12 @@ def test_the_work_after_runs_on_every_machine_signed_in_at_once(job, monkeypatch
     run = _run(job)
     targets = [
         login.Target(
-            name, f"id-{name}", SimpleNamespace(job=job, machine=f"id-{name}", settings={}), run, "", SimpleNamespace()
+            name,
+            f"id-{name}",
+            SimpleNamespace(job=job, machine=f"id-{name}", settings={}),
+            run,
+            "",
+            SimpleNamespace(kind="vm"),
         )
         for name in ("a", "b")
     ]
@@ -456,7 +463,7 @@ def test_github_held_where_claude_was_skipped_clones_after_the_last_flow_a_failu
     for name, each in machines.items():
         settings = clone_settings(bad if name == "c" else good, vm_name=name, login_desktop=False)
         ctx = step.Context(job, target(each), each.identity, settings, dict(os.environ), run.cancelled)
-        targets.append(login.Target(name, each.identity, ctx, run, "", SimpleNamespace(name=name)))
+        targets.append(login.Target(name, each.identity, ctx, run, "", SimpleNamespace(name=name, kind="vm")))
 
     async def ready():
         return None
@@ -488,7 +495,7 @@ def test_gh_s_state_wants_the_device_flow_only_where_it_signs_gh_in_its_line_the
     def read(made: Machine) -> login.State:
         settings = clone_settings("http://127.0.0.1:9", vm_name=made.name, host_flag="nuc", login_desktop=False)
         ctx = step.Context(job, target(made), made.identity, settings, dict(os.environ), threading.Event())
-        one = login.Target(made.name, made.identity, ctx, _run(job), "nuc", SimpleNamespace(name=made.name))
+        one = login.Target(made.name, made.identity, ctx, _run(job), "nuc", SimpleNamespace(name=made.name, kind="vm"))
         return asyncio.run(provider.state(one))
 
     wanted, held = read(out), read(signed)
@@ -496,6 +503,49 @@ def test_gh_s_state_wants_the_device_flow_only_where_it_signs_gh_in_its_line_the
     assert wanted.said.startswith("out: not signed in to GitHub"), wanted
     assert not held.wanted and held.left == "" and held.said.startswith("in: already signed in to GitHub as molecule")
     assert _flows(out) == [] and _flows(signed) == []
+
+
+def test_under_the_github_app_s_opt_in_deploy_and_login_start_no_device_flow_and_say_the_mint_s_line(
+    job, heard, stood
+) -> None:
+    """Review 525's M2 (card L29e): under the opt-in, on a machine whose gh is signed out and one whose App login is
+    past its hour, deploy's queue and aw login's start no device flow and show no code: each machine is not wanted, and
+    says layer 2's line, a mint next, left to do. The opt-in off, gh signed out wants the flow, as before, and so it
+    does where the fleet's record names no controller, on which the opt-in waits (review 531's L3: settings_of)."""
+    out, old = stood("out"), stood("old", **{"fake-token": "ghs_424242_eyJh.eyJ_old-00.sig\n", "fake-refused": ""})
+    run, shown = _run(job), []
+
+    async def ready():
+        return None
+
+    def targets(app: bool, controller: str = "0b0e3a8c-5d2f-4e61-9a7b-3c4d5e6f7a8b") -> list[login.Target]:
+        made = []
+        for each in (out, old):
+            given = clone_settings("http://127.0.0.1:9", vm_name=each.name, login_desktop=False, github_app=app)
+            values = {name: SimpleNamespace(value=value, layer="fleet") for name, value in given.items()}
+            record = SimpleNamespace(controller=controller)
+            host = SimpleNamespace(values=values, secrets={}, host_flag="", fleet=record)
+            vm = fleet.Target("vm", each.name, "id", "pve", "pve", 4013, "dev")
+            settings = {**configure.settings_of(host, vm), "host_flag": ""}  # type: ignore[arg-type]
+            assert settings["github_app"] is (app and controller != "none"), settings["github_app"]
+            ctx = step.Context(job, target(each), each.identity, settings, dict(os.environ), run.cancelled)
+            vm = SimpleNamespace(name=each.name, kind="vm")
+            made.append(login.Target(each.name, each.identity, ctx, run, "", vm))
+        return made
+
+    for in_deploy in (True, False):
+        provider = signin_github.GitHub(show=shown.append)
+        queue = login.Queue(run, SimpleNamespace(ready=ready), (provider,), True, True, in_deploy=in_deploy)
+        asyncio.run(queue.sign_in(targets(True)))
+        assert [queue.facts[each.identity].ended["github"] for each in (out, old)] == [login.NOT_WANTED] * 2
+    assert _flows(out) == [] and _flows(old) == [] and shown == []
+    for each, why in ((out, "is not signed in"), (old, "Its hour is out")):
+        said = _said(heard, each.identity)
+        assert len(said) == 2 and all(text == left for text, left in said), said
+        assert why in said[0][0] and "a mint now (credentials.mint)" in said[0][0], said
+        assert "aw login" not in said[0][0] and "device flow" not in said[0][0], said
+    assert asyncio.run(signin_github.GitHub().state(targets(False)[0])).wanted
+    assert asyncio.run(signin_github.GitHub().state(targets(True, controller="none")[0])).wanted
 
 
 # ------------------------------------------------------------------ aw login, against the fake ----

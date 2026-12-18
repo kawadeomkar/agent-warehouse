@@ -1,0 +1,96 @@
+"""A fleet's mode in this computer's record: the pool's mark copied into fleet.json by the commands that change the
+mode, and the one line a read says where the record is behind the mark (docs/architecture/engine/9-fleet.md §16.9).
+
+Pure: each caller reads the pool's comment and writes fleet.json through record.py's writer. Standard library only,
+with mark.py and record.py; nothing of claude_vm.engine, so that status may call `behind`."""
+
+from __future__ import annotations
+
+import dataclasses
+
+from claude_vm.fleet import mark as marks
+from claude_vm.fleet import record as records
+
+ANOTHER = (
+    "error: the pool's mark names the fleet {mark}, where this computer's record ({file}) is the fleet {record}'s:"
+    " nothing is copied into it, since a fleet's ID never changes"
+)
+HANDING = (
+    "error: the pool's mark names the control VM {mark}, where this computer's record ({file}) is handing the fleet"
+    " over to the control VM {handing}: nothing is copied into it, since a hand-over goes to one control VM"
+)
+NEWER = (
+    "error: copying the pool's mark (controller={controller}) needs {file} at format {needs}, where this program writes"
+    " format {writes} at most: nothing is copied, and the control VM's add-on records it"
+)
+# §16.9
+HEAD = "this computer's record of the fleet ({file}) names {held}, where the pool's mark names {marked}: the record is"
+# §16.9
+IMPORT = "bring in a current export of the fleet over this record with the add-on's import"
+WAY = f", or {IMPORT}"
+ELSEWHERE = f"where the control VM was retired at another computer, {IMPORT}"
+NAMED = (
+    "error: the pool's mark names no control VM, where this computer's record ({file}) names the control VM {record}:"
+    " nothing is copied over it, since a hand-over names the mark before the record and a retire the record before"
+    f" the mark; {ELSEWHERE}"
+)
+BEHIND = {
+    "added": HEAD + " behind the pool; where adding that control VM stopped half way, add it again" + WAY,
+    "retired": HEAD + f" behind the pool, which no copy brings over a record naming a control VM; {ELSEWHERE}",
+    "changed": HEAD + " behind the pool; where the change of control VM stopped half way, make it again" + WAY,
+}
+
+
+class Refused(ValueError):
+    """The mark cannot be copied into the record: another fleet's, another control VM than its hand-over's (both
+    named), a mark of none over a record naming a control VM (NAMED), or above FORMAT. Nothing is written."""
+
+
+def _checked(record: records.FleetRecord, mark: marks.Mark) -> None:
+    if not isinstance(record, records.FleetRecord):
+        raise TypeError(f"a fleet's record is a FleetRecord, not a {type(record).__name__}")
+    if not isinstance(mark, marks.Mark):
+        raise TypeError(f"a pool's mark is a Mark, not a {type(mark).__name__}")
+
+
+def copy_mark(record: records.FleetRecord, mark: marks.Mark) -> records.FleetRecord:
+    """record with the mark's controller and its hand-over kept (none once it names that control VM with no machine
+    left): record itself where it names it already; at CONTROLLED where the mark names a control VM. Refused, naming
+    both, where the mark is another fleet's, names none over a record naming a control VM (NAMED), or names another
+    control VM than the hand-over's (HANDING), and where the copy's format is above record.FORMAT (NEWER)."""
+    _checked(record, mark)
+    if mark.fleet != record.fleet:
+        raise Refused(ANOTHER.format(mark=mark.fleet, record=record.fleet, file=records.FILE))
+    if mark.controller == record.controller:
+        return record
+    if mark.controller == marks.NONE:
+        raise Refused(NAMED.format(file=records.FILE, record=record.controller))
+    handing = record.handing_over
+    if handing is not None and mark.controller != handing.controller:
+        filled = {"mark": mark.controller, "file": records.FILE, "handing": handing.controller}
+        raise Refused(HANDING.format_map(filled))
+    form = max(record.format, records.CONTROLLED)
+    if form > records.FORMAT:
+        filled = {"controller": mark.controller, "file": records.FILE, "needs": form, "writes": records.FORMAT}
+        raise Refused(NEWER.format_map(filled))
+    finished = handing is not None and mark.controller == handing.controller and not handing.machines
+    kept = None if finished else handing
+    return dataclasses.replace(record, format=form, controller=mark.controller, handing_over=kept)
+
+
+def behind(record: records.FleetRecord, mark: marks.Mark | None) -> str | None:
+    """The one line of BEHIND where the mark is this fleet's and names another controller than record does, naming
+    both and, in words, the add-on's ways to bring the record up; None where they agree, or where there is no mark or
+    it is another fleet's, which mark.may_change says."""
+    if mark is None:
+        return None
+    _checked(record, mark)
+    if mark.fleet != record.fleet or mark.controller == record.controller:
+        return None
+    if record.controller == marks.NONE:
+        case, held, marked = "added", "no control VM", f"the control VM {mark.controller}"
+    elif mark.controller == marks.NONE:
+        case, held, marked = "retired", f"the control VM {record.controller}", "none"
+    else:
+        case, held, marked = "changed", f"the control VM {record.controller}", f"the control VM {mark.controller}"
+    return BEHIND[case].format_map({"file": records.FILE, "held": held, "marked": marked})

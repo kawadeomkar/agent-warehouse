@@ -29,8 +29,22 @@ from ansible.module_utils.agent_warehouse import (  # pyrefly: ignore[missing-im
     version_key,
 )
 from ansible.module_utils.git_checkouts import read as read_checkout  # pyrefly: ignore[missing-import]
+from ansible.module_utils.keylines_read import (  # pyrefly: ignore[missing-import]
+    SSHD,
+    SSHD_SECONDS,
+    said_files,
+    spec_for,
+)
+from ansible.module_utils.keylines_read import listed as key_lines  # pyrefly: ignore[missing-import]
+from ansible.module_utils.marker_read import at as marker_at  # pyrefly: ignore[missing-import]
 
 APT_GET = "/usr/bin/apt-get"
+# §16.10
+KEY_FILES = (".ssh/authorized_keys", ".ssh/authorized_keys2")
+UNLISTED_MOST = 64
+# §16.10
+MARKER_OWNER = 0
+SAID_MOST = 512
 INST = re.compile(r"^Inst (\S+) .*\(([^)]*)\)")
 # §7.7
 SECURE_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
@@ -48,6 +62,7 @@ ALLOWED = (
     ("tailscale", "status", "--json"),
     ("tailscale", "debug", "prefs"),
     ("cloud-init", "status", "--format", "json"),
+    (SSHD, "-T", "-C", None),
 )
 
 
@@ -489,10 +504,37 @@ def _key_of(line: str) -> tuple[str, str] | None:
     return rest[0], rest[1]
 
 
-def authorized(asked: dict[str, Any], home: str) -> dict[str, list[str]]:
+def key_files(account: str, root: bool) -> dict[str, Any]:
+    """The words of AuthorizedKeysFile sshd -T says for the account's sessions from the loopback, asked as whoever
+    the probe is, since sshd tells root alone; where sshd did not answer, KEY_FILES, with defaults true, and, where
+    root asked, sshd_said, why in whole words: sshd's last line, its reason, after any warning."""
+    said = run([SSHD, "-T", "-C", spec_for(account, None)], timeout=SSHD_SECONDS)
+    words = said_files(said["stdout"]).get("files") if said["rc"] == 0 else None
+    if isinstance(words, list):
+        return {"files": list(words)}
+    lines = [line for line in said["stderr"].splitlines() if line.strip()]
+    known = {0: "sshd -T named no file", -1: f"sshd -T took longer than {SSHD_SECONDS:g} s", 127: f"there is no {SSHD}"}
+    why = known.get(said["rc"]) or (f"sshd -T said: {lines[-1][:SAID_MOST]}" if lines else "")
+    why = why or f"sshd -T ended with exit {said['rc']} and said nothing"
+    return {"files": list(KEY_FILES), "defaults": True, **({"sshd_said": why} if root else {})}
+
+
+def _fingerprint(key: object) -> str | None:
+    """The SHA256 fingerprint of a key given as "<type> <base64>", or None where its base64 is none."""
+    words = str(key).split()
+    try:
+        blob = base64.b64decode(words[1], validate=True) if len(words) >= 2 else None
+    except (binascii.Error, ValueError):
+        return None
+    return None if blob is None else "SHA256:" + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+
+
+def authorized(asked: dict[str, Any], home: str) -> dict[str, Any]:
     """The keys of asked's list, "<type> <base64>" each, that no line of the user's authorized_keys lets in as sshd
     reads it (_key_of), by their SHA256 fingerprints, compared by type and base64 alone: a file that is not there holds
-    none. Only aw status asks it."""
+    none; and each key line of the files asked's sshd names (key_files') whose key neither the list nor asked's
+    controllers (card J13a) hold, by file and fingerprint, UNLISTED_MOST at most, with how many more (unlisted_more),
+    and defaults and sshd_said as key_files gives them where sshd did not answer. Only aw status asks it."""
     try:
         with open(os.path.join(home, ".ssh", "authorized_keys"), "rb") as handle:
             text = handle.read(1 << 20).decode("utf-8", "replace")
@@ -501,17 +543,32 @@ def authorized(asked: dict[str, Any], home: str) -> dict[str, list[str]]:
     # §7.7
     held = {key for key in (_key_of(line) for line in text.split("\n")) if key is not None}
     missing: list[str] = []
+    named: set[str] = set()
     for key in asked.get("listed") or ():
-        words = str(key).split()
-        if len(words) < 2 or (words[0], words[1]) in held:
+        printed = _fingerprint(key)
+        if printed is None:
             continue
-        try:
-            blob = base64.b64decode(words[1], validate=True)
-        except (binascii.Error, ValueError):
-            continue
-        digest = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
-        missing.append(f"SHA256:{digest}")
-    return {"missing": missing}
+        named.add(printed)
+        if tuple(str(key).split()[:2]) not in held:
+            missing.append(printed)
+    named.update(printed for printed in map(_fingerprint, asked.get("controllers") or ()) if printed)
+    account = pwd.getpwuid(os.getuid()).pw_name
+    sshd = asked.get("sshd") or {"files": list(KEY_FILES), "defaults": True}
+    unlisted: dict[tuple[str, str], None] = {}
+    for word in sshd["files"]:
+        found = key_lines(word, home, account)
+        for line in found.get("lines", []) if found.get("state") == "read" else []:
+            if line["fingerprint"] not in named:
+                unlisted[(word, line["fingerprint"])] = None
+    entries = [{"file": word, "fingerprint": printed} for word, printed in unlisted]
+    more = len(entries) - UNLISTED_MOST
+    return {
+        "missing": missing,
+        "unlisted": entries[:UNLISTED_MOST],
+        **({"unlisted_more": more} if more > 0 else {}),
+        **({"defaults": True} if sshd.get("defaults") else {}),
+        **({"sshd_said": sshd["sshd_said"]} if "sshd_said" in sshd else {}),
+    }
 
 
 def user_reads(
@@ -537,6 +594,8 @@ def user_reads(
         reads["cloud_init"] = cloud_init
     if "keys" in asked:
         reads["keys"] = lambda: authorized(asked["keys"], home)
+    if "adopted" in asked:
+        reads["adopted"] = lambda: marker_at(str(asked["adopted"]), MARKER_OWNER)
     box: dict[str, Any] = {}
     simulation: threading.Thread | None = None
     key, known = "", False
@@ -632,6 +691,9 @@ def probe(asked: dict[str, Any], say: Callable[[dict[str, Any]], None] | None = 
     the moment only apt's simulation is still running."""
     root = os.geteuid() == 0
     entry = pwd.getpwnam(asked["user"]) if root else None
+    if "keys" in asked:
+        account = entry.pw_name if entry is not None else pwd.getpwuid(os.getuid()).pw_name
+        asked = {**asked, "keys": {**asked["keys"], "sshd": key_files(account, root)}}
     if entry is not None and entry.pw_uid != 0:
         read_end, write_end = os.pipe()
         pid = os.fork()

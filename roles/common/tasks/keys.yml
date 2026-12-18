@@ -31,20 +31,20 @@
 
 - name: keys | Make ~/.ssh, its target where it is a link
   ansible.builtin.file:
-    path: "~{{ common_user }}/.ssh"
+    path: "~{{ common_account }}/.ssh"
     state: directory
     mode: "0700"
   become: true
-  become_user: "{{ common_user }}"
+  become_user: "{{ common_account }}"
   when: common_user_ssh_public_keys | length > 0
 
 - name: keys | Look for the keys file
   ansible.builtin.stat:
-    path: "~{{ common_user }}/.ssh/authorized_keys"
+    path: "~{{ common_account }}/.ssh/authorized_keys"
     follow: true
     get_checksum: false
   become: true
-  become_user: "{{ common_user }}"
+  become_user: "{{ common_account }}"
   register: common_keys_file
   when: common_user_ssh_public_keys | length > 0
 
@@ -59,7 +59,7 @@
 # end.
 - name: keys | Make every line of a listed key its listed form
   ansible.builtin.replace:
-    path: "~{{ common_user }}/.ssh/authorized_keys"
+    path: "~{{ common_account }}/.ssh/authorized_keys"
     regexp: >-
       ^(?!{{ item | regex_escape }}$){{ common_key_line }}
     # Python's replacement string, where a backslash is an escape: each one
@@ -67,7 +67,7 @@
     replace: >-
       {{ item | replace(common_backslash, common_backslash ~ common_backslash) }}
   become: true
-  become_user: "{{ common_user }}"
+  become_user: "{{ common_account }}"
   loop: "{{ common_user_ssh_public_keys }}"
   loop_control:
     label: "{{ item.split(' ')[-1] if item.count(' ') > 1 else item[:32] ~ '...' }}"
@@ -81,14 +81,14 @@
 # Then a key with no line is added at the end, and the file made 0600.
 - name: keys | Authorise each SSH key
   ansible.builtin.lineinfile:
-    path: "~{{ common_user }}/.ssh/authorized_keys"
+    path: "~{{ common_account }}/.ssh/authorized_keys"
     regexp: >-
       ^{{ common_key_line }}
     line: "{{ item }}"
     create: true
     mode: "0600"
   become: true
-  become_user: "{{ common_user }}"
+  become_user: "{{ common_account }}"
   loop: "{{ common_user_ssh_public_keys }}"
   loop_control:
     label: "{{ item.split(' ')[-1] if item.count(' ') > 1 else item[:32] ~ '...' }}"

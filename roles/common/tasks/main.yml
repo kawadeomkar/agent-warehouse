@@ -1,9 +1,46 @@
 ---
+# The automation account, before anything is changed: a name sudoers and useradd read as one account (no ALL, no
+# alias, no dot), never root nor common_user, never beside sudo that asks a password, which its rule would undo, and
+# never an account the system has for itself (a uid below 1000, or nobody's).
+- name: Refuse an automation account the role cannot make
+  when: common_automation_user | length > 0
+  block:
+    - name: Refuse an automation account by its name, or beside sudo that asks a password
+      ansible.builtin.assert:
+        that:
+          - common_automation_user is match('(?!root\\Z)[a-z_][a-z0-9_-]{0,31}\\Z')
+          - common_automation_user != common_user
+          - common_user_passwordless_sudo | bool
+        fail_msg: >-
+          common_automation_user is an account's name other than root and common_user ({{ common_user }}): lower-case
+          letters, digits, hyphens and underscores, starting with a letter or an underscore, at most 32 characters;
+          and it is never set while common_user_passwordless_sudo is false, since the account is root without a
+          password and holds the same keys. Nothing was changed.
+        quiet: true
+
+    - name: Read the automation account, where it is there
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ common_automation_user }}"
+        fail_key: false
+
+    - name: Refuse an automation account the system has for itself
+      ansible.builtin.assert:
+        that: >-
+          ansible_facts['getent_passwd'].get(common_automation_user) is none
+          or (ansible_facts['getent_passwd'][common_automation_user][1] | int >= 1000
+              and ansible_facts['getent_passwd'][common_automation_user][1] | int < 60000)
+        fail_msg: >-
+          common_automation_user names {{ common_automation_user }}, an account the system has for itself: the role
+          would give it a login, the keys and passwordless sudo. Name another. Nothing was changed.
+        quiet: true
+
 - name: Configure apt, and bring the packages up to date
   ansible.builtin.include_tasks: apt.yml
 
 - name: Set the timezone
   ansible.builtin.include_tasks: timezone.yml
+  when: common_manage_timezone | bool
 
 - name: Set hostname
   ansible.builtin.hostname:
@@ -14,12 +51,28 @@
 
 - name: Create the user
   ansible.builtin.include_tasks: user.yml
+  when: common_manage_user | bool
+
+- name: Create the automation account
+  ansible.builtin.include_tasks: user.yml
+  vars:
+    common_account: "{{ common_automation_user }}"
+  when:
+    - common_automation_user | length > 0
+    - common_manage_user | bool
 
 - name: Grant or take away passwordless sudo
   ansible.builtin.include_tasks: sudo.yml
+  when: common_manage_sudo | bool
 
 - name: Authorise SSH keys
   ansible.builtin.include_tasks: keys.yml
+
+- name: Authorise the same SSH keys for the automation account
+  ansible.builtin.include_tasks: keys.yml
+  vars:
+    common_account: "{{ common_automation_user }}"
+  when: common_automation_user | length > 0
 
 - name: Harden sshd, or take the hardening away
   ansible.builtin.include_tasks: sshd.yml

@@ -163,11 +163,12 @@ class Links:
             self.ran.append(aliases.STAGE)
             return True
 
-        async def settle(ctx, host):
+        async def settle(ctx, host, *, vms=True):
             return SimpleNamespace(through=False, stopped="", shares=lambda account: True)
 
         def requested(host, names, **reading):
-            return SimpleNamespace(targets=[SimpleNamespace(name=name, identity=f"id-{name}") for name in names])
+            targets = [SimpleNamespace(name=name, identity=f"id-{name}", kind="vm") for name in names]
+            return SimpleNamespace(targets=targets)
 
         async def queue(run, host, route, found, only, *, answers, attended, in_deploy):
             assert in_deploy and answers and only is None
@@ -222,9 +223,9 @@ def test_with_names_given_the_form_is_read_from_only_and_tags_beside_names_is_co
 
 @pytest.mark.parametrize("follows", [True, False])
 def test_configure_tells_layer_2_whether_the_sign_ins_follow(monkeypatch, follows) -> None:
-    monkeypatch.setattr(configure, "settings_of", lambda host, target: {"vm_name": "delta"})
+    monkeypatch.setattr(configure, "settings_of", lambda host, target, values: {"vm_name": "delta"})
     plan = dataclasses.replace(configure.Plan(), follows=follows)
-    configuring = SimpleNamespace(host=None, target=None, plan=plan)
+    configuring = SimpleNamespace(host=None, target=None, plan=plan, _settings=dict)
     found = configure.Configuring.settings.fget(configuring)  # type: ignore[attr-defined]
     assert found == {"vm_name": "delta", **dict.fromkeys(configure.FOLLOWS, follows)}
 
@@ -373,7 +374,7 @@ def test_a_line_that_says_to_run_again_is_the_run_s_own(asked, provisions, confi
     --take-over: a bare deploy's inside the chain, never one stage's, and an --only provision's with its options."""
     plan = create.Plan(asked=asked)
     making = create.Making(Run(), _host(), None, plan, None, "delta", "delta")  # type: ignore[arg-type]
-    target = SimpleNamespace(name="delta", identity="id-delta")
+    target = SimpleNamespace(name="delta", identity="id-delta", kind="vm")
     of, failures = configure.Plan(asked=asked), configure.Failures()
     configuring = configure.Configuring(Run(), _host(), None, of, target, failures)  # type: ignore[arg-type]
     for found, want in ((making.line(), provisions), (configuring.line(), configures)):
@@ -397,7 +398,9 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
     host = _host()
     host.environ, host.tokens, host.password = {}, {}, None
     record = SimpleNamespace(provisioned=True, stage="finished")
-    target = SimpleNamespace(name="delta", identity="id-delta", record=record, runs_unread="", running=False, vmid=9001)
+    target = SimpleNamespace(
+        name="delta", identity="id-delta", record=record, runs_unread="", running=False, vmid=9001, kind="vm"
+    )
     plan = configure.Plan(remove_key=FINGERPRINT, asked=asked)
     run = Run()
     run.redact = lambda *_: None  # type: ignore[attr-defined]
@@ -410,12 +413,16 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
     assert "its key not taken off" in report and report.endswith("give them again (vm_cores)."), report
     assert run.next_steps() == [printer.line(before.verb, before.values, refused=False, host_flag="")]
 
-    async def remove(*_, **__):
-        return SimpleNamespace(lines=1, fingerprint=FINGERPRINT)
+    word = ".ssh/authorized_keys"
 
-    monkeypatch.setattr(configure.keys, "remove", remove)
-    holds = configure.keys.Holding(FINGERPRINT, ("a key's line",), frozenset({0}))
-    asyncio.run(configuring._remove_key(None, holds))  # type: ignore[arg-type]
+    async def remove(*_, **__):
+        return configure.keylines.Removed((configure.keylines.File(word, "removed", count=1),), "sshd")
+
+    monkeypatch.setattr(configure.keylines, "remove", remove)
+    line = configure.keylines.KeyLine(word, 1, FINGERPRINT, False, None, None, False)
+    listed = configure.keylines.Listed((configure.keylines.File(word, "read"),), (line,), "sshd", ())
+    holds = configure.keylines.Holding(FINGERPRINT, listed)
+    asyncio.run(configuring._remove_key(SimpleNamespace(account="dev"), holds))  # type: ignore[arg-type]
     counts = SimpleNamespace(unreachable=0, failed=0, recap=0)
     ended = SimpleNamespace(counts=counts, status=0, said="", quiet=False)
     said = configuring._failed(ended)  # type: ignore[arg-type]
@@ -426,7 +433,7 @@ def test_once_a_configure_took_its_key_off_its_line_to_run_again_names_no_remove
 def test_a_write_refused_at_every_try_says_the_run_s_own_line_to_run_again() -> None:
     """X50's fault 4: the refusal was Proxmox's alone, with no line."""
     asked = {"names": ["delta"], "only": "provision", "set": ["vm_cores=4"]}
-    target = SimpleNamespace(name="delta", identity="id-delta", record=None)
+    target = SimpleNamespace(name="delta", identity="id-delta", record=None, kind="vm")
     open_route = SimpleNamespace(stopped="")
     making = create.Making(Run(), _host(), open_route, create.Plan(asked=asked), None, "delta", "delta")  # type: ignore[arg-type]
     making.target = target  # type: ignore[assignment]
@@ -451,7 +458,9 @@ def test_a_configure_beside_another_computer_s_line_writes_its_own_once_that_one
     host = _host(machine_claims=claims.INFORM)
     host.environ, host.tokens, host.password, host.client = {}, {}, None, None
     record = SimpleNamespace(provisioned=True, stage="finished", keyed=True)
-    target = SimpleNamespace(name="delta", identity="id-delta", record=record, runs_unread="", running=True, owned=1)
+    target = SimpleNamespace(
+        name="delta", identity="id-delta", record=record, runs_unread="", running=True, owned=1, kind="vm"
+    )
     to_the_end = ["take", "take", "take", "give back"]
     for second, goes, stops, want in (
         (theirs, True, False, to_the_end),
@@ -493,7 +502,7 @@ def test_a_configure_beside_another_computer_s_line_writes_its_own_once_that_one
 
 def test_inside_the_chain_a_cloud_init_failure_says_to_destroy_then_deploy_again() -> None:
     # No record: a VM with no converge recorded, whose failure is a first boot's (card G49).
-    target = SimpleNamespace(name="delta", identity="id-delta", record=None)
+    target = SimpleNamespace(name="delta", identity="id-delta", record=None, kind="vm")
     failures = configure.Failures()
     failures.found["id-delta"] = (configure.CLOUD_INIT_TASK, "")
     plan = configure.Plan(asked={"names": ["delta"]})
@@ -700,7 +709,7 @@ def test_a_stopped_vm_is_said_stopped_before_any_line_on_it_is_stood_back_from(m
         raise code.Failed("delta: a run from another computer is recorded on it, so this run stands back.")
 
     stopped = SimpleNamespace(
-        identity="id-delta", name="delta", running=False, address="", record=None, runs_unread=None
+        kind="vm", identity="id-delta", name="delta", running=False, address="", record=None, runs_unread=None
     )
     found = SimpleNamespace(said=(), targets=[stopped])
     monkeypatch.setattr(fleet, "requested", lambda host, names, **reading: found)
@@ -812,8 +821,11 @@ def test_a_project_where_deploy_code_is_off_is_refused_before_the_run_and_kept_w
             raise LookupError("kept")
 
     many = {"lab": False}
-    monkeypatch.setattr(paths, "home", lambda root, environ: tmp_path)
-    monkeypatch.setattr(hosts, "Layout", lambda home, environ: SimpleNamespace(many=lambda: many["lab"]))
+    # A home of the test's own whose machines.yml is not there (fleet.listed: no machine is listed), and the one host.
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    monkeypatch.setattr(paths, "home", lambda root, environ: home)
+    layout = SimpleNamespace(many=lambda: many["lab"], folders=lambda: ["lab"])
+    monkeypatch.setattr(hosts, "Layout", lambda home, environ: layout)
     reached = SimpleNamespace(host=SimpleNamespace(name="lab"), notes=())
     monkeypatch.setattr(hosts, "reach", lambda layout, request: reached)
     monkeypatch.setattr(deploy.overrides, "run_values", lambda words, **given: {})
@@ -846,8 +858,11 @@ def test_a_list_to_clone_with_no_github_user_is_refused_before_the_run_and_kept_
             kept.append(self)
             raise LookupError("kept")
 
-    monkeypatch.setattr(paths, "home", lambda root, environ: tmp_path)
-    monkeypatch.setattr(hosts, "Layout", lambda home, environ: SimpleNamespace(many=lambda: False))
+    # A home of the test's own whose machines.yml is not there (fleet.listed: no machine is listed), and the one host.
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    monkeypatch.setattr(paths, "home", lambda root, environ: home)
+    layout = SimpleNamespace(many=lambda: False, folders=lambda: ["lab"])
+    monkeypatch.setattr(hosts, "Layout", lambda home, environ: layout)
     reached = SimpleNamespace(host=SimpleNamespace(name="lab"), notes=())
     monkeypatch.setattr(hosts, "reach", lambda layout, request: reached)
     monkeypatch.setattr(deploy.overrides, "run_values", lambda words, **given: {})
@@ -902,8 +917,11 @@ def test_a_run_resolves_its_host_once_hands_it_on_and_says_it_beside_the_title_o
 
     reached = SimpleNamespace(host=SimpleNamespace(name="lab"), notes=())
     asked, opened, views = [], [], []
-    monkeypatch.setattr(paths, "home", lambda root, environ: SimpleNamespace(root=tmp_path, state=tmp_path))
-    monkeypatch.setattr(hosts, "Layout", lambda home, environ: SimpleNamespace(many=lambda: many))
+    # A home of the test's own whose machines.yml is not there (fleet.listed: no machine is listed), and its hosts.
+    home = paths.Home(tmp_path, tmp_path, tmp_path / "key", "variable")
+    monkeypatch.setattr(paths, "home", lambda root, environ: home)
+    layout = SimpleNamespace(many=lambda: many, folders=lambda: ["lab", "other"] if many else ["lab"])
+    monkeypatch.setattr(hosts, "Layout", lambda home, environ: layout)
     monkeypatch.setattr(hosts, "reach", lambda layout, request: asked.append(request) or reached)
     monkeypatch.setattr(deploy.overrides, "run_values", lambda words, **given: {})
     settings = {"vm_default_name": SimpleNamespace(value="alpha")}

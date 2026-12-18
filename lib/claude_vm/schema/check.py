@@ -96,7 +96,7 @@ def no_such_command() -> str:
 
 def options_of(verb: Verb) -> tuple[Option, ...]:
     """A verb's options as the parser takes them: the row's, and --detach where its run is a job."""
-    return (*verb.options, DETACH_FLAG) if verb.changes else verb.options
+    return (*verb.options, DETACH_FLAG) if verb.changes and verb.detach else verb.options
 
 
 def only_options(verb: str) -> str:

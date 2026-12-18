@@ -1,5 +1,6 @@
 """aw mcp's handler: the agents' server, tools/mcp, registered with Claude Code through its own command line, every
-value an argument of the registered command and none an environment variable (§16.4)."""
+value an argument of the registered command and none an environment variable (§16.4). With a controller, the client's
+agents.py enrols the server's agent device first and names it here (--device), and no vault is opened here."""
 
 from __future__ import annotations
 
@@ -20,9 +21,18 @@ PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 NAME = "agent-warehouse"
 OLDEST = (2, 1, 309)
 SDK = "import mcp.server.mcpserver"
-READS = ("status", "settings", "logs", "log", "jobs", "job", "hosts")
+READS = ("status", "settings", "logs", "log", "jobs", "job", "hosts", "approval_read")
 ASKED = ("deploy", "login", "code", "cancel")
-BY_HAND = ("destroy", "settings")
+BY_HAND = ("destroy", "release", "settings")
+FIELDS = ("any_branch", "approve", "attended", "browser", "project_dir", "remove", "show", "vault_key_file", "extra")
+UNENROLLING = (
+    "error: --approve is given to an agent device this command enrols, and --remove and --show enrol none: nothing was"
+    " registered or removed"
+)
+UNCONTROLLED = (
+    "error: --approve says what an agent device at a controller's client waits for a person on, and this computer's"
+    " fleet names no controller: nothing was registered"
+)
 
 
 class Refused(Exception):
@@ -40,12 +50,14 @@ class Asked:
     remove: bool = False
     show: bool = False
     vault_key_file: str = ""
+    device: str = ""
 
 
 def mcp(
     run: Any,
     *,
     any_branch: bool | None = None,
+    approve: str | None = None,
     attended: str | None = None,
     browser: str | None = None,
     project_dir: str | None = None,
@@ -53,8 +65,16 @@ def mcp(
     show: bool | None = None,
     vault_key_file: str | None = None,
     extra: object = None,
+    device: str = "",
 ) -> int:
-    """aw mcp: the exit status."""
+    """aw mcp: the exit status; device, the agent device at a controller the server's runs ask as (client/agents.py),
+    which approve is client/agents.py's alone, never beside remove or show."""
+    if approve and (remove or show):
+        print(UNENROLLING, file=sys.stderr)
+        return EXITS["refused"]
+    if approve and not device:
+        print(UNCONTROLLED, file=sys.stderr)
+        return EXITS["refused"]
     env = dict(os.environ)
     asked = Asked(
         bool(any_branch),
@@ -64,6 +84,7 @@ def mcp(
         bool(remove),
         bool(show),
         _from_home(vault_key_file or "", env),
+        device,
     )
     try:
         return register(asked, root=PROGRAM_ROOT, python=sys.executable, environ=env)
@@ -148,10 +169,14 @@ def _said(done: Any, out: TextIO, err: TextIO) -> int:
 
 def _checks(asked: Asked, root: Path, python: str, claude: str | None, environ: Mapping[str, str]) -> None:
     if _run([python, "-I", "-c", SDK], root, environ).returncode != 0:
+        from claude_vm.fleet import paths
+
+        installed = paths.kind(root, environ) == "installed"
+        again = Line("install", {"version": root.name}) if installed else Line("install")
         raise Refused(
             said(
                 "error: the environment in {bin} has no MCP SDK. Run: {install}",
-                {"bin": str(Path(python).parent), "install": Line("install")},
+                {"bin": str(Path(python).parent), "install": again},
             )
         )
     if claude is not None:
@@ -162,7 +187,7 @@ def _checks(asked: Asked, root: Path, python: str, claude: str | None, environ: 
                 f" {'.'.join(map(str, OLDEST))}, the oldest this server was tried with. Run: claude update"
             )
     _branch(asked, root, environ)
-    if not asked.show:
+    if not asked.show and not asked.device:
         _vault(asked, root, environ)
 
 
@@ -259,6 +284,7 @@ def _arguments(asked: Asked, root: Path, base: Path, python: str, environ: Mappi
     words += [f"--{name}={value}" for name, value in given if value]
     words += ["--any-branch"] if asked.any_branch else []
     words += [f"--browser={asked.browser}"] if asked.browser else []
+    words += [f"--device={asked.device}"] if asked.device else []
     words += [f"--program={program}", f"--fleet-home={home.root}", f"--state={home.state}"]
     own = (("vault-key-file", asked.vault_key_file), *_folders(environ))
     return words + [f"--{name}={value}" for name, value in own if value]
@@ -320,12 +346,12 @@ def _add(
 def _rules() -> str:
     reads = [f'"mcp__{NAME}__{name}"' for name in READS]
     asked = [f'"mcp__{NAME}__{name}"' for name in ASKED]
-    by_hand = {"destroy": printer.as_aw(Line("destroy", host_flag="")), "settings": printer.as_aw(Line("settings"))}
+    by_hand = {verb: printer.as_aw(Line(verb, host_flag="")) for verb in BY_HAND}
     bash = [f'"Bash({by_hand[verb]}:*)"' for verb in BY_HAND]
     intro = said(
         "\nClaude Code's permission rules decide what runs unasked: without an ask rule, auto mode alone decides\n"
         "whether an agent deploys, signs in or opens a VM. These let the tools that only read run, ask before the\n"
-        "rest, and ask before an agent runs {destroy} or {settings} itself through Bash; add them to"
+        "rest, and ask before an agent runs {destroy}, {release} or {settings} itself through Bash; add them to"
         " ~/.claude/settings.json:\n",
         by_hand,
     )

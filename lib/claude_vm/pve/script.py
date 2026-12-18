@@ -252,7 +252,7 @@ got() { eval "got=\${$1-}"; }
 mode=apply no_token=0 take=0 pool_given=0 regenerate=0
 while [ $# -gt 0 ]; do
   case "$1" in
-  --storage | --bridge | --user | --token | --pool | --audit-scope)
+  --storage | --bridge | --user | --token | --pool | --audit-scope | --files)
     [ $# -ge 2 ] || die "$1 takes a value"
     case "$1" in
     --storage) storage=$2 ;;
@@ -261,6 +261,7 @@ while [ $# -gt 0 ]; do
     --token) token=$2 ;;
     --pool) pool=$2 pool_given=1 ;;
     --audit-scope) audit_scope=$2 ;;
+    --files) files=$2 ;;
     esac
     shift 2
     ;;
@@ -312,6 +313,7 @@ plain match "$re_token" "$token" || die "$(sentence refused-token) (--token)"
 [ -z "$bridge" ] && [ "$bridge_from_node" = 1 ] || plain match "$re_bridge" "$bridge" \
   || die "$(sentence refused-bridge) (--bridge)"
 plain match "$re_scope" "$audit_scope" || die "$(sentence refused-scope) (--audit-scope)"
+[ -z "$files" ] || plain match "$re_storage" "$files" || die "$(sentence refused-files) (--files)"
 
 uid=$(id -u </dev/null) || die "id did not say who runs this"
 [ "$uid" = 0 ] || die "run it as root, on the Proxmox host"
@@ -367,6 +369,32 @@ fi
 if ! listed "$bridge" "$bridges_here"; then
   [ -n "$bridges_here" ] || die "node $node has no bridge"
   die "bridge $bridge is not on node $node: give one of $(listing $bridges_here) with --bridge"
+fi
+# The seed route's storage takes ISO images and imports both, and is not the one for VM disks (card E17).
+if [ -n "$files" ]; then
+  [ "$files" != "$storage" ] || die "storage $files is the one for VM disks, and the base template's image and seed" \
+    "go on one that takes iso and import (--files)"
+  json=$(pvesh get "/nodes/$node/storage" --content iso --enabled 1 --output-format json </dev/null) \
+    || die "Proxmox would not list the storages on node $node"
+  isos=$(printf '%s' "$json" | answer names storage "$re_storage") || die "Proxmox's storages could not be read"
+  json=$(pvesh get "/nodes/$node/storage" --content import --enabled 1 --output-format json </dev/null) \
+    || die "Proxmox would not list the storages on node $node"
+  imports=$(printf '%s' "$json" | answer names storage "$re_storage") || die "Proxmox's storages could not be read"
+  if ! listed "$files" "$isos" && ! listed "$files" "$imports"; then
+    both=
+    for name in $isos; do ! listed "$name" "$imports" || both="$both $name"; done
+    [ -n "$both" ] || die "storage $files is not on node $node, or takes neither iso nor import there, and no" \
+      "storage there takes both: an administrator adds them to one, pvesm set <storage> --content" \
+      "<what it takes now>,iso,import (--files)"
+    die "storage $files is not on node $node, or takes neither iso nor import there: name one that takes both," \
+      "$(listing $both) (--files)"
+  fi
+  for content in iso import; do
+    taking=$isos
+    [ "$content" = iso ] || taking=$imports
+    listed "$files" "$taking" || die "storage $files does not take $content on node $node: an administrator adds" \
+      "it, pvesm set $files --content <what it takes now>,$content (--files)"
+  done
 fi
 
 # A person's own template: the one guest of its name, a template on this node. Each bridge its network cards are on

@@ -38,12 +38,137 @@
         that: (system_side_effect_child.stdout_lines | last | from_json).changed > 0
         quiet: true
 
+# The helper (card F9), after the idempotence stage: a helper of another release in its place, which the next converge
+# replaces with this release's, a change; verify.yml holds the file to this release's digest, root's, mode 0755.
+- name: Put another release's helper in the helper's place
+  hosts: all
+  become: true
+  tasks:
+    - name: Write a helper of another release
+      ansible.builtin.copy:
+        content: "#!/usr/bin/python3 -IB\n# another release's helper\n"
+        dest: /usr/local/lib/agent-warehouse/helper
+        owner: root
+        group: root
+        mode: "0755"
+
+- name: Converge the system play over another release's helper
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the system play on the container through layer 1's child
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+      register: system_side_effect_helper
+      changed_when: true
+
+    - name: Assert the converge replaced it
+      ansible.builtin.assert:
+        that: (system_side_effect_helper.stdout_lines | last | from_json).changed > 0
+        quiet: true
+
+# A machine of the person's own (lib/claude_vm/guest/wiring.py's profile): the system play converged under the machine's
+# profile, with the play's cloud-init drop-in and the helper's folder taken off first, leaves sshd_config.d with
+# common's PATH drop-in and the editor's alone, no hardening, and writes no cloud-init drop-in and no helper (F9,
+# decision 8); converged so a second time, it changes nothing. Then the container is converged as a VM again, which
+# puts each back, so that what follows finds it as converge left it.
+- name: Take the play's cloud-init drop-in and the helper off
+  hosts: all
+  become: true
+  tasks:
+    - name: Remove the play's cloud-init drop-in and the helper's folder
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/cloud/cloud.cfg.d/99-agent-warehouse-instance.cfg
+        - /usr/local/lib/agent-warehouse
+
+- name: Converge the container under a machine's profile
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the system play under a machine's profile
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+          - machine
+      register: system_side_effect_machine
+      changed_when: true
+
+    - name: Run the system play under a machine's profile a second time
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+          - machine
+      register: system_side_effect_machine_again
+      changed_when: false
+
+    - name: Assert the machine's second converge changed nothing
+      ansible.builtin.assert:
+        that:
+          - (system_side_effect_machine_again.stdout_lines | last | from_json).status == 0
+          - (system_side_effect_machine_again.stdout_lines | last | from_json).changed == 0
+        quiet: true
+
+- name: Read what the machine's converge left
+  hosts: all
+  become: true
+  tasks:
+    - name: Read sshd's drop-ins and cloud-init's
+      ansible.builtin.find:
+        paths: [/etc/ssh/sshd_config.d, /etc/cloud/cloud.cfg.d]
+        patterns: ["*"]
+      register: system_side_effect_machine_files
+
+    - name: Look for the helper's folder
+      ansible.builtin.stat:
+        path: /usr/local/lib/agent-warehouse
+      register: system_side_effect_machine_helper
+
+    - name: Assert sshd_config.d holds common's PATH drop-in and the editor's alone, no cloud-init drop-in, no helper
+      ansible.builtin.assert:
+        that:
+          - (hostvars['localhost'].system_side_effect_machine.stdout_lines | last | from_json).status == 0
+          - not system_side_effect_machine_helper.stat.exists
+          - >-
+            system_side_effect_machine_files.files | map(attribute='path') | sort
+            == ['/etc/ssh/sshd_config.d/15-agent-warehouse-path.conf', '/etc/ssh/sshd_config.d/20-vscode-server.conf']
+        quiet: true
+
+- name: Converge the container as a VM again
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the system play as a VM's again
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/converge.py"
+          - "{{ groups['claude_vms'] | first }}"
+      register: system_side_effect_vm
+      changed_when: true
+
+    - name: Assert the VM's converge put the hardening, the drop-in and the helper back
+      ansible.builtin.assert:
+        that: (system_side_effect_vm.stdout_lines | last | from_json).changed > 0
+        quiet: true
+
 # The person's keys, after the idempotence stage (lib/claude_vm/guest/keys.py; docs/architecture/testing.md §11.3):
 # keys vm_ssh_public_keys does not list put on the account - two keys, the first commented out too, and two lines of
 # the second whose comment or forced command names the listed key - then the system play converged again, which keeps
-# every one and changes nothing, since the list only adds and finds a key where sshd reads a line's key; the file made
-# 0640; then remove_key.py takes the first off as deploy --remove-key does, and every other line, the mode and the
-# listed key stay.
+# every one and changes nothing, since the list only adds and finds a key where sshd reads a line's key.
 - name: Put keys the list does not name on the account
   hosts: all
   become: true
@@ -93,7 +218,7 @@
         that: (system_side_effect_converged.stdout_lines | last | from_json).changed == 0
         quiet: true
 
-- name: Read the keys the converge left, and make the file 0640
+- name: Read the keys the converge left
   hosts: all
   become: true
   tasks:
@@ -107,54 +232,3 @@
         that:
           - (system_side_effect_before.content | b64decode).splitlines()[1:] == system_side_effect_keys
         quiet: true
-
-    - name: Make the keys file 0640
-      ansible.builtin.file:
-        path: "{{ ansible_facts.getent_passwd.dev[4] }}/.ssh/authorized_keys"
-        mode: "0640"
-
-- name: Take the first key off
-  hosts: localhost
-  gather_facts: false
-  tasks:
-    - name: Take the key off through guest/keys.py's remove
-      ansible.builtin.command:
-        argv:
-          - "{{ ansible_playbook_python }}"
-          - -I
-          - "{{ playbook_dir }}/remove_key.py"
-          - "{{ groups['claude_vms'] | first }}"
-          - SHA256:VuCrzCgeFJdAXFzVbn7iuTlLv6paTsaO8S1mXyLsHQA
-      register: system_side_effect_removed
-      changed_when: true
-
-    - name: Assert one line was taken
-      ansible.builtin.assert:
-        that: (system_side_effect_removed.stdout_lines | last | from_json).lines == 1
-        quiet: true
-
-- name: Read what is left
-  hosts: all
-  become: true
-  tasks:
-    - name: Read the user's authorized keys again
-      ansible.builtin.slurp:
-        src: "{{ ansible_facts.getent_passwd.dev[4] }}/.ssh/authorized_keys"
-      register: system_side_effect_after
-
-    - name: Stat the keys file
-      ansible.builtin.stat:
-        path: "{{ ansible_facts.getent_passwd.dev[4] }}/.ssh/authorized_keys"
-      register: system_side_effect_file
-
-    - name: Assert the key alone was taken off, and every other line and the mode kept
-      ansible.builtin.assert:
-        that:
-          - system_side_effect_after_lines[0] is search('molecule@test')
-          - system_side_effect_after_lines == system_side_effect_before_lines[:1] + system_side_effect_keys[1:]
-          - system_side_effect_file.stat.mode == '0640'
-          - system_side_effect_file.stat.pw_name == 'dev'
-        quiet: true
-      vars:
-        system_side_effect_before_lines: "{{ (system_side_effect_before.content | b64decode).splitlines() }}"
-        system_side_effect_after_lines: "{{ (system_side_effect_after.content | b64decode).splitlines() }}"

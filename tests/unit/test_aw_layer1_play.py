@@ -42,10 +42,11 @@ from aw_machine import Machine, filed, layer1_host, machine, ssh_stand_in, targe
 from harness import REPO
 
 from claude_vm.fleet import paths
-from claude_vm.guest import image, keys, layer1, system
+from claude_vm.guest import bundle, image, layer1, system, wiring
 from claude_vm.guest import variables as play_variables
 from claude_vm.runs import children, rundir
 from claude_vm.runs import job as jobs
+from claude_vm.secret import Secret
 from claude_vm.ssh import hostkeys
 
 CHECK = "Refuse a connection that is not the one the engine wrote"
@@ -139,8 +140,8 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
     roles = [{"role": part, "tags": [part]} for part in system.PARTS[:-1]]
     assert SYSTEM["roles"] == roles
     # Tailscale's package alone, by its role's entry system, imported so that its tag reaches every task it includes;
-    # never the role's whole (card F14). Then Claude's sign-in page writer (card F16), and an image's part,
-    # under the tag image alone (card F20). The cloud-init drop-in first, under every tag (card F22).
+    # never the role's whole (card F14). Then Claude's sign-in page writer (card F16), the helper (card F9), and an
+    # image's part, under the tag image alone (card F20). The cloud-init drop-in first, under every tag (card F22).
     assert SYSTEM["tasks"][:2] == [DROP_IN_FOLDER, DROP_IN]
     assert SYSTEM["tasks"][2:] == [
         {
@@ -159,6 +160,8 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
             },
             "tags": ["common"],
         },
+        HELPER_FOLDER,
+        HELPER,
         {
             "name": "Put common's part of an image on the machine",
             "ansible.builtin.import_role": {"name": "common", "tasks_from": "image"},
@@ -174,7 +177,38 @@ def test_the_play_runs_the_three_system_roles_under_today_s_tags_then_tailscale_
     assert system.PLAY == REPO.resolve() / "playbooks" / "system.yml"
 
 
-# Card F22: the drop-in a later cloud-init instance reads, written where cloud-init's settings folder is.
+# Card F9: the helper, this release's, read from the file the engine wrote beside the play's variables, its text whole,
+# root's, mode 0755, never shown as a difference, under common's part; a VM's alone, since a machine's profile (J2)
+# turns the play's own option off.
+HELPER_FOLDER = {
+    "name": "Make the helper's folder on the machine",
+    "ansible.builtin.file": {
+        "path": "/usr/local/lib/agent-warehouse",
+        "state": "directory",
+        "owner": "root",
+        "group": "root",
+        "mode": "0755",
+    },
+    "when": "system_install_helper | default(true) | bool",
+    "tags": ["common"],
+}
+HELPER = {
+    "name": "Put this release's helper on the machine",
+    "ansible.builtin.copy": {
+        "content": "{{ lookup('ansible.builtin.file', system_helper, rstrip=false) }}",
+        "dest": bundle.INSTALLED,
+        "owner": "root",
+        "group": "root",
+        "mode": "0755",
+    },
+    "diff": False,
+    "when": "system_install_helper | default(true) | bool",
+    "tags": ["common"],
+}
+
+
+# Card F22: the drop-in a later cloud-init instance reads, written where cloud-init's settings folder is; a VM's alone,
+# since a machine's profile (J2) turns the play's own option off.
 DROP_IN_FOLDER = {
     "name": "Look for cloud-init's settings folder",
     "ansible.builtin.stat": {"path": "/etc/cloud/cloud.cfg.d"},
@@ -195,7 +229,7 @@ DROP_IN = {
         "group": "root",
         "mode": "0644",
     },
-    "when": "system_cloud_cfg_d.stat.isdir | default(false)",
+    "when": ["system_cloud_init_drop_in | default(true) | bool", "system_cloud_cfg_d.stat.isdir | default(false)"],
     "tags": ["always"],
 }
 
@@ -509,7 +543,8 @@ def test_passwordless_sudo_off_with_no_password_to_become_root_with_is_refused_b
 def test_passwordless_sudo_off_is_served_where_the_run_holds_the_password(made) -> None:
     document = {"common_user_passwordless_sudo": False, "common_user": "dev"}
     path = system.variables(rundir.path_for(made, "vars.json"), document, secrets=(), become=True)
-    assert json.loads(path.read_text()) == play_variables.wrap(document)
+    helper = str(path.with_suffix(".helper"))
+    assert json.loads(path.read_text()) == play_variables.wrap({**document, system.HELPER: helper})
 
 
 @pytest.mark.parametrize("document", [{"common_user_passwordless_sudo": True}, {"common_user": "dev"}, {}])
@@ -517,7 +552,18 @@ def test_what_the_engine_serves_is_written_by_the_variables_writer(made, documen
     path = system.variables(rundir.path_for(made, "vars.json"), document, secrets=())
     assert path == rundir.path_for(made, "vars.json")
     assert play_variables.held(path, system.NAMES) == path
-    assert json.loads(path.read_text()) == play_variables.wrap(document)
+    helper = str(path.with_suffix(".helper"))
+    assert json.loads(path.read_text()) == play_variables.wrap({**document, system.HELPER: helper})
+
+
+def test_the_helper_the_play_installs_is_written_beside_its_variables_whatever_secret_its_text_holds(made) -> None:
+    # A secret of the run's that the helper's text holds (a short password): the text is never in the variables file,
+    # whose writer refuses one that holds a secret.
+    assert "import" in bundle.installed()
+    path = system.variables(rundir.path_for(made, "vars.json"), {}, secrets=(Secret("import"),))
+    helper = path.with_suffix(".helper")
+    assert json.loads(path.read_text())[system.HELPER] == play_variables.wrap(str(helper))
+    assert helper.read_text() == bundle.installed() and system.HELPER in system.NAMES - wiring.NAMES
 
 
 # ------------------------------------------------------------------------------- the names the play takes alone ----
@@ -547,7 +593,8 @@ def _layer1_holds(job: jobs.Job, alpha: Machine, given: Path) -> layer1.Refused:
     with pytest.raises(layer1.Refused) as refused:
         asyncio.run(layer1.run(job, target(alpha), system.PLAY, given, name="alpha", host_flag="", env="a word"))
     directory = rundir.made(job)
-    assert directory is not None and list(directory.iterdir()) == [given] * (given.parent == directory)
+    written = [given, given.with_suffix(".helper")] if given.parent == directory else []
+    assert directory is not None and sorted(directory.iterdir()) == sorted(written)
     assert children.live(job) == []
     return refused.value
 
@@ -572,11 +619,7 @@ def test_layer_1_s_hold_takes_what_the_play_s_writer_writes(made, tmp_path) -> N
     written = system.variables(rundir.path_for(made, "vars.json"), {"common_user": "dev"}, secrets=())
     said = str(_layer1_holds(made, _alpha(tmp_path), written))
     assert said.startswith("the run's environment is a mapping of names to values"), said
-    assert layer1.PLAY_NAMES == {
-        system.PLAY: system.NAMES,
-        keys.PLAY: keys.NAMES,
-        image.GENERALIZE: image.GENERALIZE_NAMES,
-    }
+    assert layer1.PLAY_NAMES == {system.PLAY: system.NAMES, image.GENERALIZE: image.GENERALIZE_NAMES}
 
 
 # Lists a caller might hand layer 1 for a file that names two of the play's own (its check's fact, the base's register):

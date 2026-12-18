@@ -333,3 +333,137 @@
       ansible.builtin.command:
         argv: [mv, "{{ common_side_effect_home }}/keys-elsewhere", "{{ common_side_effect_home }}/.ssh"]
       changed_when: true
+
+# A machine of the person's own, as the machines profile runs the role: its
+# account, sudo, clock, hardening, units and guest agent are its owner's. Over
+# an account of the machine's, the role leaves the account's shell and groups,
+# writes no sudo rule and no hardening drop-in, leaves the timezone, writes no
+# apt policy file, and puts back no guest agent the owner took away, though the
+# VM's port is there. Then what that run changed is put back as converge and
+# the agent's play left it, for verify.yml: the hardening, the PATH drop-in for
+# dev's sessions, the agent, and the policy file converge wrote.
+# Never the whole role a second time in one run: apt.yml registers
+# common_apt_downloads over the path vars/main.yml names.
+- name: Run the role as a machine's profile runs it
+  hosts: all
+  become: true
+  vars:
+    common_side_effect_account: owner
+  tasks:
+    - name: Make the machine's own account, with a shell and groups of its owner's
+      ansible.builtin.user:
+        name: "{{ common_side_effect_account }}"
+        shell: /bin/sh
+        create_home: true
+
+    - name: Read the accounts and the account's groups before
+      ansible.builtin.command:
+        argv: [sh, -c, "cut -d: -f1 /etc/passwd; id -Gn {{ common_side_effect_account }}"]
+      register: common_side_effect_accounts_before
+      changed_when: false
+
+    - name: Stop the guest agent
+      ansible.builtin.systemd_service:
+        name: qemu-guest-agent.service
+        state: stopped
+
+    - name: Take the guest agent's package away
+      ansible.builtin.apt:
+        name: qemu-guest-agent
+        state: absent
+
+    - name: Take the apt policy file converge wrote aside
+      ansible.builtin.command:
+        argv: [mv, /etc/apt/apt.conf.d/90agent-warehouse-downloads, /etc/apt/90agent-warehouse-downloads.aside]
+        creates: /etc/apt/90agent-warehouse-downloads.aside
+
+    - name: Run the role under the machine's profile
+      ansible.builtin.include_role:
+        name: common
+      vars:
+        common_user: "{{ common_side_effect_account }}"
+        common_user_ssh_public_keys:
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMoleculeTestKeyDoNotUse0000000000000000000 molecule@test
+        common_timezone: Etc/UTC
+        common_guest_agent_port: /run/agent-warehouse-guest-agent-port
+        common_manage_hostname: false
+        common_manage_user: false
+        common_manage_sudo: false
+        common_manage_timezone: false
+        common_guest_agent: false
+        common_harden_ssh: false
+        common_apt_upgrade: false
+        common_apt_keep_downloads: true
+        common_masked_units: []
+
+    - name: Read the accounts and the account's groups after
+      ansible.builtin.command:
+        argv: [sh, -c, "cut -d: -f1 /etc/passwd; id -Gn {{ common_side_effect_account }}"]
+      register: common_side_effect_accounts_after
+      changed_when: false
+
+    - name: Read the guest agent's package and run after
+      ansible.builtin.shell:
+        cmd: dpkg-query -W -f='${Status}\n' qemu-guest-agent; systemctl is-active qemu-guest-agent.service
+      register: common_side_effect_agent_after
+      changed_when: false
+      failed_when: false
+
+    - name: Read the account
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ common_side_effect_account }}"
+
+    - name: Look for a sudo rule, the hardening drop-in, the timezone and apt's policy file
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/sudoers.d/90-{{ common_side_effect_account }}
+        - /etc/ssh/sshd_config.d/10-agent-warehouse.conf
+        - /etc/localtime
+        - /etc/apt/apt.conf.d/90agent-warehouse-downloads
+      register: common_side_effect_machine
+
+    - name: Assert the accounts, the account's shell and groups kept, no sudo rule, no hardening, the clock kept, no agent, no apt policy
+      ansible.builtin.assert:
+        that:
+          - common_side_effect_accounts_after.stdout == common_side_effect_accounts_before.stdout
+          - common_side_effect_agent_after.stdout is not search('install ok installed')
+          - common_side_effect_agent_after.stdout_lines[-1] == 'inactive'
+          - ansible_facts.getent_passwd[common_side_effect_account][5] == '/bin/sh'
+          - not common_side_effect_machine.results[0].stat.exists
+          - not common_side_effect_machine.results[1].stat.exists
+          - common_side_effect_machine.results[2].stat.lnk_source is search('Europe/Amsterdam')
+          - not common_side_effect_machine.results[3].stat.exists
+        quiet: true
+
+    - name: Take the machine's account away
+      ansible.builtin.user:
+        name: "{{ common_side_effect_account }}"
+        state: absent
+        remove: true
+
+    - name: Put the hardening back as converge did
+      ansible.builtin.include_role:
+        name: common
+        tasks_from: sshd
+
+    - name: Put the PATH for dev's ssh commands back as converge did
+      ansible.builtin.include_role:
+        name: common
+        tasks_from: ssh_path
+
+    - name: Put the apt policy file back
+      ansible.builtin.command:
+        argv: [mv, /etc/apt/90agent-warehouse-downloads.aside, /etc/apt/apt.conf.d/90agent-warehouse-downloads]
+        removes: /etc/apt/90agent-warehouse-downloads.aside
+
+    - name: Put the guest agent's package back
+      ansible.builtin.apt:
+        name: qemu-guest-agent
+        state: present
+
+    - name: Start the guest agent again, as the play that gave it its port did
+      ansible.builtin.systemd_service:
+        name: qemu-guest-agent.service
+        state: started

@@ -19,6 +19,8 @@ from .screen import PENDING, Line, Segment, bar, cut, plural, render, seg, spark
 WIDTH = 100
 # The widest a VM's name is drawn, in every section: so a row fits WIDTH with every cell at its widest.
 NAME_WIDTH = 13
+# §16.3
+LAN_LEAST, LAN_MOST = 14, 17
 
 
 # ------------------------------------------------------------------------------------------------- the text ----
@@ -54,12 +56,15 @@ def _vms_lines(model: Part) -> list[Line]:
     vcpus = sum(int(vm.get("vcpus") or 0) for vm in vms)
     mem = sum(int(vm.get("maxmem") or 0) for vm in vms)
     disk = sum(int(vm.get("maxdisk") or 0) for vm in vms)
+    # A machine read over SSH alone (aw status's kind "machine") is counted apart: Proxmox gives it no size.
+    machines = sum(1 for vm in vms if vm.get("kind") == "machine")
+    listed = f", and {plural(machines, 'machine')}" if machines else ""
     lines.append(
         [
             seg("VMS", "h"),
             seg(
-                f"  {nodes} · this project: {plural(len(vms), 'VM')}, {plural(vcpus, 'vCPU')}, {fmt_gib(mem)} GiB,"
-                f" {fmt_gib(disk)} GiB of disk"
+                f"  {nodes} · this project: {plural(len(vms) - machines, 'VM')}, {plural(vcpus, 'vCPU')},"
+                f" {fmt_gib(mem)} GiB, {fmt_gib(disk)} GiB of disk{listed}"
             ),
         ]
     )
@@ -78,7 +83,8 @@ def _vms_lines(model: Part) -> list[Line]:
         dot, style = _dot(state)
         if vm.get("skipped") == "node":
             dot, style = "?", "r"
-        row = [seg(f" {vm.get('vmid', ''):>4}  "), seg(dot, style), seg(f" {name:<{nw}}  ")]
+        cell = "-" if vm.get("kind") == "machine" else vm.get("vmid", "")
+        row = [seg(f" {cell:>4}  "), seg(dot, style), seg(f" {name:<{nw}}  ")]
         if state != "running" or vm.get("skipped") == "node":
             word = "stopped" if state == "stopped" else "node down" if vm.get("skipped") == "node" else state
             mem = "— / " + fmt_gib(vm.get("maxmem"))
@@ -298,7 +304,9 @@ def _access_lines(model: Part) -> list[Line]:
     # The alias is what ssh takes, so whole up to 24 characters, the column as wide as the longest and two spaces:
     # one padded to 12 alone ran a 12-character alias into the tailnet column.
     alias_width = min(26, max([12] + [len(vm["name"]) + 2 for vm in vms if vm.get("alias")]))
-    head = "LAN           " + (f"{'SSH ALIAS':<{alias_width}}" if aliases else "") + (column if show_tailnet else "")
+    lan_width = min(LAN_MOST, max([LAN_LEAST] + [len(vm.get("address") or "") + 2 for vm in vms]))
+    head = f"{'LAN':<{lan_width}}" + (f"{'SSH ALIAS':<{alias_width}}" if aliases else "")
+    head += column if show_tailnet else ""
     # The tailnet names padded to the longest, so their addresses line up.
     dns_width = max([0] + [len(((vm.get("ssh") or {}).get("tailscale") or {}).get("dns_name") or "") for vm in vms])
     lines = [[seg("ACCESS", "h"), seg(" " * max(1, nw + 4 - len("ACCESS")) + head, "d")]]
@@ -307,7 +315,9 @@ def _access_lines(model: Part) -> list[Line]:
         lan = vm.get("address") or ("stopped" if state == "stopped" else "—")
         if model.get("fleet_pending") and not vm.get("address") and state == "running":
             lan = PENDING
-        row = [seg(f" {_short(vm['name'], nw):<{nw}}   "), seg(f"{lan:<14}", "d" if not vm.get("address") else "")]
+        # §16.3
+        lan_cell = _cell(lan, lan_width - 1, "d" if not vm.get("address") else "")
+        row = [seg(f" {_short(vm['name'], nw):<{nw}}   "), *lan_cell, seg(" ")]
         if aliases and model.get("fleet_pending"):
             row += [seg(f"{PENDING:<{alias_width}}", "c")]
         elif aliases:
@@ -426,20 +436,35 @@ def _signins_lines(model: Part) -> list[Line]:
     lines = [[seg("SIGN-INS", "h"), seg(" " * (first - len("SIGN-INS")) + columns, "d")]]
     now = model.get("now") or time.time()
     for vm in vms:
-        ssh = vm.get("ssh") or {}
         row = [_name_cell(vm, nw, first)]
-        claude, github, tailscale = ssh.get("claude"), ssh.get("github"), ssh.get("tailscale")
-        cells = [
-            _claude_cell(claude) if claude else _not_read_cell(vm),
-            _remote_control_cell(claude, now) if claude else _not_read_cell(vm),
-            _github_cell(github) if github else _not_read_cell(vm),
-        ]
-        for (text, style), width in zip(cells, widths, strict=True):
+        said = signins(vm, now)
+        for part, width in zip(SIGNINS[:-1], widths, strict=True):
+            text, style = said[part]
             row += _cell(text, width, style)
-        text, style = _tailscale_cell(tailscale) if tailscale else _not_read_cell(vm)
-        row.append(seg(text, style))
+        row.append(seg(*said[SIGNINS[-1]]))
         lines.append(row)
     return lines
+
+
+SIGNINS = ("claude", "remote_control", "github", "tailscale")
+
+
+def signins(vm: Part, now: float) -> dict[str, tuple[str, str]]:
+    """Each of a VM's sign-ins, by SIGNINS's names, as the SIGN-INS section says it: its words and their style."""
+    ssh = vm.get("ssh") or {}
+    claude, github, tailscale = ssh.get("claude"), ssh.get("github"), ssh.get("tailscale")
+    return {
+        "claude": _claude_cell(claude) if claude else _not_read_cell(vm),
+        "remote_control": _remote_control_cell(claude, now) if claude else _not_read_cell(vm),
+        "github": _github_cell(github) if github else _not_read_cell(vm),
+        "tailscale": _tailscale_cell(tailscale) if tailscale else _not_read_cell(vm),
+    }
+
+
+def remote_control_state(vm: Part, now: float) -> str:
+    """Remote Control's state on a VM, as remote_control says it, or "not read" where its Claude part was not read."""
+    claude = (vm.get("ssh") or {}).get("claude")
+    return remote_control(claude, now)[0] if claude else "not read"
 
 
 def _system_lines(model: Part) -> list[Line]:

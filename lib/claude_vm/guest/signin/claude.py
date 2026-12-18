@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from claude_vm import text
-from claude_vm.guest import states
+from claude_vm.guest import bundle, states
 from claude_vm.guest.layer2 import remote_control
 from claude_vm.guest.layer2.step import Context, Failed
 from claude_vm.guest.signin import forward, open_page, opener, pasted, wrapped
@@ -318,16 +318,17 @@ def runner_why(result: runner.Result) -> str:
     return text.one_line(said, 300) if said else type(result).__name__
 
 
-async def stored(ctx: Context) -> bool:
-    """Whether ctx's machine holds a login of Claude Code's, as the probe reads one: its credentials file."""
+async def stored(ctx: Context, python: str = bundle.PYTHON) -> bool:
+    """Whether ctx's machine holds a login of Claude Code's, as the probe reads one (with python): its credentials
+    file."""
     asked = {"user": ctx.target.account, "claude": {"unit": remote_control.unit(ctx.settings)}}
-    found = await states.document(ctx.job, ctx.target, asked, env=ctx.env, limits=QUICK)
+    found = await states.document(ctx.job, ctx.target, asked, env=ctx.env, limits=QUICK, python=python)
     user = found.get("user")
     part = user.get("claude") if isinstance(user, dict) else None
     return isinstance(part, dict) and part.get("login") is True
 
 
-async def _found(ctx: Context) -> tuple[str, str]:
+async def find(ctx: Context) -> tuple[str, str]:
     """Where the machine's shell finds claude, and why not where it does not."""
     result = await ctx.run(list(FIND), limits=QUICK)
     if isinstance(result, runner.Done) and result.status == 0 and result.lines:
@@ -349,7 +350,7 @@ async def start(ctx: Context) -> Attempt:
     except Failed as failed:
         attempt._to("failed", said=f"{ctx.machine}: {failed}")
         return attempt
-    claude, why = await _found(ctx)
+    claude, why = await find(ctx)
     if not claude or ctx.cancelled.is_set():
         attempt._to("failed" if why else "cancelled", said=why)
         return attempt

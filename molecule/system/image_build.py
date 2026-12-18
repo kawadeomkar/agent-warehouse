@@ -5,10 +5,10 @@ verify.yml runs this here, last, with Molecule's Python, given the container's n
 directory in the scenario's fleet home, as converge.py does, from the same settings; writes the image mode's variables
 through image.variables, which makes them from the settings and no machine's name; runs build_steps' layer-1 part, the
 system play under the tag image, through layer1.run; and then image.generalize whole, told the machine is a container,
-its run through layer1.run given the test-only docker connection as remove_key.py gives keys.remove's. Layer 2's Claude
-Code install is not run here: it reaches Anthropic's downloads, and tests/unit/test_aw_claude_install.py runs it on a
-stand-in machine. It takes no address and starts no ssh. It prints one line of JSON, each play's exit status, and exits
-0 only where both ran whole.
+its run through layer1.run given the test-only docker connection as converge.py gives the system play's. Layer 2's
+Claude Code install is not run here: it reaches Anthropic's downloads, and tests/unit/test_aw_claude_install.py runs it
+on a stand-in machine. It takes no address and starts no ssh. It prints one line of JSON, each play's exit status, and
+exits 0 only where both ran whole.
 """
 
 from __future__ import annotations

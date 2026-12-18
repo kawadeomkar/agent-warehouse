@@ -5,18 +5,19 @@
 lenient as `settings` and `vault` are, so that a host whose own settings.yml sets no node yet is opened), and `run(host,
 job=, own=, write=, staged=)` checks it, in this order: the API answers and is Proxmox VE 9 or later, and the token is
 accepted; the pool is there and its mark names this fleet with `controller=none` (fleet/mark.py's `may_change`, D2's
-sentence for any other); the node, settled where the host's own settings.yml sets none (the one node online, else the
-node root SSH says the host is, `hostname -s`); the base template, compared with its settings (engine/template.py's
-`compare`, E11); the storage and, before the template is built, the bridge, each as the node lists it to the token,
-where the host's settings.yml sets none the default taken only where it is the one listed (card E21); the permission
-check, the token's privileges on each path read from `/access/permissions` with no `userid` (with one, a token is
-refused on `/access` even for its own user) and held to what pve/privileges.py's one table needs there (`needed`), on
-the pool, the storage, each bridge a clone's source has a network card on and the node, each missing privilege named
-with its path, never a default's path the storage's or the bridge's check refused; `VM.Audit` on `/vms` where
-`proxmox_audit_scope` is `node`, a `--` line where it is not held, and a `!!` line where the token holds more there,
-which lets it change every VM of the node; a template of the person's own held to the clone grant on its own path; root
-SSH, where the template is missing or is to be rebuilt; the route to the VMs, settled by engine/routes.py, and the hop's
-login where it goes through the host, an SSH connection that runs nothing; and that the machines get an SSH key.
+sentence for any other), and fleet/mode.py's `behind` line where fleet.json is behind it; the node, settled where the
+host's own settings.yml sets none (the one node online, else the node root SSH says the host is, `hostname -s`); the
+base template, compared with its settings (engine/template.py's `compare`, E11); the storage and, before the template is
+built, the bridge, each as the node lists it to the token, where the host's settings.yml sets none the default taken
+only where it is the one listed (card E21); the permission check, the token's privileges on each path read from
+`/access/permissions` with no `userid` (with one, a token is refused on `/access` even for its own user) and held to
+what pve/privileges.py's one table needs there (`needed`), on the pool, the storage, each bridge a clone's source has a
+network card on and the node, each missing privilege named with its path, never a default's path the storage's or the
+bridge's check refused; `VM.Audit` on `/vms` where `proxmox_audit_scope` is `node`, a `--` line where it is not held,
+and a `!!` line where the token holds more there, which lets it change every VM of the node; a template of the person's
+own held to the clone grant on its own path; root SSH, where the template is missing or is to be rebuilt; the route to
+the VMs, settled by engine/routes.py, and the hop's login where it goes through the host, an SSH connection that runs
+nothing; and that the machines get an SSH key.
 
 Each check is a `Check(state, text, fix)`, its state one of the four prefixes (`ok`, `!!`, `--` and `note`), its
 line in its form (`line`). A `!!` is a problem for deploy, and init exits 1 exactly when it said one (`Checked.exit`).
@@ -43,7 +44,8 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from ..checks import proxmox_name, proxmox_names, proxmox_names_refused
-from ..fleet import hosts, mark, opened, overrides, paths, sealed
+from ..fleet import hosts, mark, mode, opened, overrides, paths, sealed
+from ..fleet import machines as listed
 from ..hosts import model
 from ..pve import privileges
 from ..pve import template as judging
@@ -313,7 +315,8 @@ async def _api(at: _Run) -> bool:
 
 
 async def _pool(at: _Run) -> None:
-    """The pool is there, and its mark names this fleet with controller=none (D2)."""
+    """The pool is there, and its mark names this fleet with controller=none (D2); where this computer's record is
+    behind the mark, mode.behind's line, nothing written (§16.9)."""
     from ..pve.answers import ProxmoxError
     from ..vendors.transport import TransportError
 
@@ -336,8 +339,12 @@ async def _pool(at: _Run) -> None:
         at.say(PROBLEM, _error(error))
         return
     rule = mark.may_change(found_mark, at.host.fleet)
+    late = mode.behind(at.host.fleet, found_mark)
     if rule is not None:
         at.say(PROBLEM, rule.removeprefix("error: "))
+    if late is not None:
+        at.say(PROBLEM, late)
+    if rule is not None or late is not None:
         return
     at.say(OK, f"the pool {pool} carries this fleet's mark (fleet {at.host.fleet.fleet}, controller=none)")
 
@@ -800,6 +807,7 @@ async def check(
     write: bool,
     staged: Mapping[str, object] | None = None,
     key: Secret | None = None,
+    machines: bool | None = None,
 ) -> tuple[Checked, str]:
     """The checks against the host called host ("" for the one a run reaches with none named), opened from the
     fleet's files as every workflow opens it, lenient as settings and vault are, since the node is the checks' to
@@ -809,6 +817,16 @@ async def check(
     opened it, so that a key's command is not run again. A host that cannot be opened is one `--` line: nothing is
     checked."""
     layout = hosts.Layout(home, environ)
+    try:
+        # §16.4
+        if machines is None:
+            machines = not host and not layout.folders() and bool(listed.load(home, vms=()))
+    except (hosts.Refused, listed.Refused) as error:
+        return Checked((Check(UNCHECKED, f"nothing is checked: {_error(error)}"),)), host
+    if machines:
+        from . import init_machines
+
+        return await init_machines.check(home, _Said(job), environ=environ, key=key), ""
     try:
         reached = hosts.reach(layout, model.Request(host=host, lenient=True))
         name = reached.host.name

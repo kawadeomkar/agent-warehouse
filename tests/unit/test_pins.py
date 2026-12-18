@@ -130,6 +130,12 @@ KEYS = {
     # ubuntu-keyring and keyserver.ubuntu.com have it.
     "lib/claude_vm/vendors/ubuntu-cloudimage.asc": {"D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81"},
     "roles/tailscale/files/tailscale.asc": {"2596A99EAAB33821893C0A79458CA832957F5868"},
+    # The controller's role's copies of the two (card L17): the same keys for the same repositories.
+    "roles/controller/files/github-cli.asc": {
+        "2C6106201985B60E6C7AC87323F3D4EA75716059",
+        "7F38BBB59D064DBCB3D84D725612B36462313325",
+    },
+    "roles/controller/files/tailscale.asc": {"2596A99EAAB33821893C0A79458CA832957F5868"},
 }
 
 

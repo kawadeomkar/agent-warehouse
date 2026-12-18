@@ -94,6 +94,7 @@ LEFT = "left for later"
 GIVEN = "given"
 NOT_GIVEN = "nothing given"
 LEAVE = "leave it for later"
+UNSHOWN = "standard output is no terminal, which alone may hold what the question shows"
 ENTER_AND_ESC = "Enter, or Esc: {enter}."
 ENTER_NOT_ESC = "Enter: {enter}. Esc: {esc}."
 QUOTED = '"{answer}"'
@@ -230,10 +231,12 @@ async def ask(
     *,
     machine: str | None = None,
     enter: str = "",
+    shown: Secret | None = None,
 ) -> str | Secret:
     """The person's answer to question, asked at the run's terminal as the module says, or its default where there is
     nobody to ask or nothing was answered; machine is the machine the question is about, None for the run's own; enter
-    is the choice Enter alone takes, where not the default. Never begun once the run is stopping:
+    is the choice Enter alone takes, where not the default; shown, written at the terminal just before the question and
+    in no event, record or log, and Unshown where standard output is no terminal. Never begun once the run is stopping:
     asyncio.CancelledError, as Context.typed."""
     import asyncio
 
@@ -247,6 +250,8 @@ async def ask(
         _say(NOT_ASKED.format(question=built.asked, answer=said))
         context.emit("step", machine, f"{built.asked}: {NOT_ASKED_STEP.format(answer=said)}")
         return built.default
+    if shown is not None and not _at_terminal(sys.stdout):
+        raise Unshown(UNSHOWN)
     async with _turn(context):
         if context.cancelled.is_set():
             raise asyncio.CancelledError("the run is stopping: no question is asked")
@@ -254,11 +259,29 @@ async def ask(
         with view.aside(built.asked) if view is not None else contextlib.nullcontext():
             context.emit("waiting", machine, built.asked)
             try:
+                if shown is not None:
+                    _write(sys.stdout, shown.reveal().rstrip("\n") + "\n")
                 answer = await _answered(context, built, fd, sys.stdout)
             finally:
                 context.emit("waiting", machine, "")
         context.emit("step", machine, f"{built.asked}: {built.said(answer)}")
     return answer
+
+
+class Unshown(Exception):
+    """What a question shows was not shown, nor the question asked: the sentence says why."""
+
+
+def shows() -> bool:
+    """Whether what a question shows would be shown: standard output is a terminal."""
+    return _at_terminal(sys.stdout)
+
+
+def _at_terminal(out: IO[str]) -> bool:
+    try:
+        return os.isatty(out.fileno())
+    except (AttributeError, ValueError, OSError):
+        return False
 
 
 def _turn(context: Context) -> asyncio.Lock:
@@ -309,11 +332,17 @@ async def _answered(context: Context, built: Question, fd: int, out: IO[str]) ->
         typed = (await _line(context, fd, out, _prompt(built.text), echo=False)).rstrip("\r\n")
         return Secret(typed) if typed else built.default
     if not built.choices:
-        typed = (await _line(context, fd, out, _prompt(built.text), echo=True)).strip()
+        typed = trimmed(await _line(context, fd, out, _prompt(built.text), echo=True))
         return typed or built.default
     if choose.can_choose(sys.stdin, out):
         return await _menu(context, built, fd, out)
     return await _typed_choice(context, built, fd, out)
+
+
+def trimmed(line: str) -> str:
+    """A typed line's answer: the line without the spaces and tabs around it and its end; any other character kept, so
+    that a question that takes an exact answer (a machine's name, card J9) refuses one with a control key in it."""
+    return line.strip(" \t\r\n")
 
 
 def _prompt(text: str) -> str:

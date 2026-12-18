@@ -374,6 +374,28 @@ def test_the_host_is_read_from_its_settings() -> None:
     assert (custom.bridges, custom.custom_template) == (("vmbr0", "vmbr2"), TEMPLATE)
 
 
+def test_the_seed_route_s_grant_is_three_exact_roles_each_on_its_one_path_and_never_deletes_a_file() -> None:
+    """Card E17: on the seed route with its storage named, privileges.SEED_ROUTE's sets, each an exact role of the
+    engine's own granted the user and the token on the storage, the node or the pool; read from the settings alone
+    under proxmox_template_route: api, and none without a storage named or under ssh."""
+    seeded, plain = _host(files="local"), _host()
+    added = [each for each in access.objects(seeded) if each not in access.objects(plain)]
+    on = {"storage": "/storage/local", "node": "/nodes/pve", "pool": f"/pool/{access.POOL}"}
+    roles = {each.name: each for each in added if isinstance(each, access.Role)}
+    grants = {(each.path, each.role, each.subject) for each in added if isinstance(each, access.Grant)}
+    assert set(roles) == set(access.SEED_ROLES.values()) and set(roles) <= set(access.ROLES)
+    for kind, held in privileges.SEED_ROUTE:
+        role = roles[access.SEED_ROLES[kind]]
+        assert (role.privileges, role.exact) == (tuple(sorted(held)), True)
+        subjects = (access.USER, f"{access.USER}!{access.TOKEN}")
+        assert {(on[kind], role.name, subject) for subject in subjects} <= grants
+    assert len(grants) == 6 and not any("Datastore.Allocate" in each.privileges for each in roles.values())
+    route = {"proxmox_template_route": "api", "proxmox_template_file_storage": "local"}
+    assert access.Host.of(_settings(**route), fleet=FLEET) == seeded
+    for changed in ({**route, "proxmox_template_route": "ssh"}, {**route, "proxmox_template_file_storage": ""}):
+        assert access.Host.of(_settings(**changed), fleet=FLEET) == plain
+
+
 REFUSED = [
     *(("pool", value, "the pool's name") for value in ("a/b", "1pool", "_pool", "my pool", "a:b", "unitpool\n", "")),
     ("pool", "p" * 65, "the pool's name"),
@@ -394,6 +416,7 @@ REFUSED = [
     ("audit_scope", "all", "proxmox_audit_scope is one of node, pool"),
     *(("custom_template", value, "a template's ID") for value in (99, 0, True, "9500", 10**9)),
     *(("fleet", value, "the fleet's ID") for value in (FLEET.upper(), "", FLEET + "\n")),
+    *(("files", value, "the seed route's storage's name") for value in ("local lvm", "-", None)),
 ]
 
 

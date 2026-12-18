@@ -1,21 +1,25 @@
 r"""A person's SSH keys on a machine's account (lib/claude_vm/guest/keys.py; §16.10): added
-by layer 1 alone, and one taken off by its fingerprint.
+by layer 1 alone, and one taken out of every file sshd reads by deploy --remove-key (guest/keylines.py; card J19).
 
 What adding does is `common`'s (roles/common/tasks/keys.yml, F6a), held here by its invariant: no task the system play
 reaches removes a line of `authorized_keys` or writes the file whole, each task that names the file or `~/.ssh` one of
 four kinds that cannot (a read, `~/.ssh` made a folder, a `lineinfile` that adds its line, a `replace` whose pattern
 matches within one line and whose replacement is never empty), read through the ratchet's own walk; and a key that is
 not in the list is kept through a configure, which the system scenario holds on its container (molecule/system/
-side_effect.yml). No module of the new engine sends Proxmox's `sshkeys` but the create's settings call.
+side_effect.yml). No module of the new engine sends Proxmox's `sshkeys` but the create's settings call, init
+--rekey's write of one VM's keys (card D16) and control's of a fleet VM's, the fleet's key alone (card L19).
 
 Taking one off: a line's key read as sshd reads it (options in front, a quoted one whole, a line commented out no
-key's), its fingerprint ssh-keygen's; the pattern finds that key's lines and no other's (a longer base64 that starts
-with it, another key whose option or comment names it, a line commented out); `remove` on a stand-in machine
-(tests/unit/aw_machine.py), its play run by layer 1's child over the test-only local connection, takes the key's lines
-and leaves every other, the file's mode and a linked `~/.ssh` as they were; one on no line is no line taken, nothing run
-or changed; a key the list names and one this computer's ssh offers (an agent's, an identity file's, a default identity
-file's) are refused with nothing changed; the play is held to what the ratchet holds the system play to; and `deploy
---remove-key` is a configure's alone, taking the key off a VM before its system layer.
+key's), its fingerprint ssh-keygen's; a key the list names and one this computer's ssh offers (an agent's, an identity
+file's, a default identity file's) refused; and `deploy --remove-key` a configure's alone, taking the key out of each
+file sshd reads for the account before its system layer, through keylines' verbs with F30's stand-in sudo and a
+stand-in `sshd -T`: on a stand-in VM, a key in both files, each file's count said and every other byte kept, then a key
+no line holds; on a stand-in listed machine whose sshd says nothing, a key in authorized_keys2 alone from the default
+files, said, and the two refusals, nothing changed; on that machine too, the key taken out of the very files the read
+listed (an sshd that names a third file and then fails), a file that cannot be read failing it with nothing changed,
+and a file left holding a line failing it, said (review 497). 3.0's refusals of a key this computer's ssh offers,
+through the real `ssh -G`, are held on `keylines.holding` before the machine is read. The removal's own cases are
+test_aw_keylines.py's.
 """
 
 from __future__ import annotations
@@ -31,7 +35,6 @@ import os
 import re
 import shutil
 import socket
-import stat
 import struct
 import subprocess
 import sys
@@ -42,15 +45,16 @@ from pathlib import Path
 
 import pytest
 import yaml
-from aw_machine import Machine, layer1_host, machine, ssh_stand_in, target, unbounded
 from aw_machine import filed as file_key
+from aw_machine import machine, ssh_stand_in, target
 from harness import REPO
 
-from claude_vm.engine import configure, deploy
-from claude_vm.fleet import paths
-from claude_vm.guest import desired, keys, layer1
+from claude_vm.engine import configure, deploy, fleet
+from claude_vm.fleet import overrides, paths, record
+from claude_vm.guest import desired, keylines, keys
 from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
+from claude_vm.ssh import runner
 
 PLAY_PATH = REPO / "playbooks" / "system.yml"
 
@@ -125,49 +129,14 @@ def test_a_line_s_key_is_read_as_sshd_reads_it(line: str, found: int | None) -> 
     assert (key.fingerprint if key else None) == (_fingerprint(found) if found else None)
 
 
-def _matched(regexp: str, lines: list[str]) -> list[str]:
-    """The lines lineinfile's absent takes for regexp: each searched with its line's end, as the module reads them."""
-    compiled = re.compile(regexp)
-    return [line for line in lines if compiled.search(line + "\n")]
-
-
-def test_the_pattern_finds_the_key_s_lines_and_no_other_s() -> None:
-    mine = [
-        _key(A),
-        _key(A, "a@test"),
-        'no-pty,from="10.0.0.0/8" ' + _key(A, "options"),
-        'command="echo two words" ' + _key(A, "quoted"),
-        "\t" + _key(A).replace(" ", "\t"),
-        _key(A, "crlf") + "\r",
-    ]
-    others = [
-        _key(B, "b@test"),
-        # A base64 that starts with A's, and one A's starts with.
-        f"ssh-ed25519 {_data(A)}Zz longer",
-        f"ssh-ed25519 {_data(A)[:-8]} shorter",
-        "# " + _key(A, "commented"),
-        "   # " + _key(A, "commented"),
-        'command="echo ' + _key(A) + ' x" ' + _key(B, "names A in an option"),
-        _key(B, _key(A)),
-        'command="true \\\\" ' + _key(A) + ' " ' + _key(B, "a quote sshd reads as escaped"),
-        "",
-    ]
-    regexp = keys.pattern(keys.parsed(_key(A)))
-    assert _matched(regexp, mine + others) == mine
-    # Within one line: nothing of it reaches over a line's end.
-    assert not re.search(regexp, "\n".join(others) + "\n", re.MULTILINE)
-
-
 def test_an_rsa_key_under_a_sha_2_signature_s_name_is_its_key(tmp_path) -> None:
-    """sshd reads an RSA key's line under rsa-sha2-256 or rsa-sha2-512 as that key (review 93): parsed and pattern do,
-    and only where the blob is ssh-rsa's."""
+    """sshd reads an RSA key's line under rsa-sha2-256 or rsa-sha2-512 as that key (review 93): parsed does, and only
+    where the blob is ssh-rsa's."""
     data = _rsa_data()
     blob = base64.b64decode(data)
     lines = [f"rsa-sha2-512 {data} five-twelve", f"no-pty rsa-sha2-256 {data}", f"ssh-rsa {data} plain"]
     assert [keys.parsed(line).fingerprint for line in lines] == [keys.fingerprint_of(blob)] * 3
     assert keys.parsed(f"rsa-sha2-512 {_data(A)}") is None
-    regexp = keys.pattern(*(keys.parsed(line) for line in lines[:2]))
-    assert _matched(regexp, [*lines, _key(A)]) == lines[:2]
     program = shutil.which("ssh-keygen")
     if program is not None:
         public = tmp_path / "rsa.pub"
@@ -290,6 +259,66 @@ def test_the_keys_offered_are_the_agent_s_the_identity_file_s_and_the_default_fi
         assert keys.offered({}, named) == {_fingerprint(B)}
         (short / "work.pub").write_text(_key(B, "named") + "\n")
         assert keys.agent_keys(str(short / "work.pub")) is None
+
+
+# Each certificate type's fields between its nonce and its serial, by their names in PROTOCOL.certkeys.
+LAYOUTS = {
+    "ssh-ed25519-cert-v01@openssh.com": ("pk",),
+    "ssh-rsa-cert-v01@openssh.com": ("e", "n"),
+    "ssh-dss-cert-v01@openssh.com": ("p", "q", "g", "y"),
+    "ecdsa-sha2-nistp256-cert-v01@openssh.com": ("curve", "public_key"),
+    "ecdsa-sha2-nistp384-cert-v01@openssh.com": ("curve", "public_key"),
+    "ecdsa-sha2-nistp521-cert-v01@openssh.com": ("curve", "public_key"),
+    "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com": ("curve", "public_key", "application"),
+    "sk-ssh-ed25519-cert-v01@openssh.com": ("pk", "application"),
+}
+
+
+def _certificate(seed: int, authority: int, kind: str = "ssh-ed25519-cert-v01@openssh.com") -> str:
+    """A certificate's line of kind, its key's fields made from seed, signed by the key of authority as
+    PROTOCOL.certkeys lays one out, its signature made up."""
+    fields = b"".join(_string(bytes((seed + at) % 256 for at in range(32)) + name.encode()) for name in LAYOUTS[kind])
+    blob = _string(kind.encode()) + _string(bytes(32)) + fields
+    blob += struct.pack(">QI", 1, 1) + _string(b"id") + _string(_string(b"dev")) + struct.pack(">QQ", 0, 2**64 - 1)
+    blob += _string(b"") * 3 + _string(_blob(authority)) + _string(b"signature")
+    return f"{kind} {base64.b64encode(blob).decode()}"
+
+
+def test_a_certificate_s_authority_is_this_computer_s_own_key(tmp_path, monkeypatch) -> None:
+    """J17's review 374, finding 9 (card J19a): a cert-authority line lets this computer in by a certificate its ssh
+    offers, so the authority's key is this computer's own, refused as one it offers, the certificate named: an
+    identity's -cert.pub, a certificatefile ssh -G names or the agent's; each type's layout read (review 508's L4); a
+    key that is no certificate, or one cut short, names none; one there that cannot be read, or named by a token not
+    expanded, refuses as an unread identity does (review 508's L5)."""
+    home = tmp_path / "person"
+    (home / ".ssh").mkdir(parents=True)
+    own = home / ".ssh" / "id_ed25519-cert.pub"
+    own.write_text(_certificate(A, B) + " me\n")
+    named = tmp_path / "work-cert.pub"
+    named.write_text(_certificate(A, C) + "\n")
+    for kind in LAYOUTS:
+        blob = base64.b64decode(_certificate(A, B, kind).split()[1])
+        assert keys.signer(blob) == _fingerprint(B), kind
+    assert keys.signer(_blob(A)) is None and keys.signer(blob[:-20]) is None
+    env = {"HOME": str(home)}
+    assert keys.offered(env) == {_fingerprint(B)}
+    assert keys.offered(env, shown={"certificatefile": [str(named)]}) == {_fingerprint(C)}
+    refused = keys.refusal(_fingerprint(B), [], env)
+    assert refused is not None and f"each machine (it signed the certificate {own}, which ssh offers)" in refused
+    monkeypatch.setattr(keys, "agent_keys", lambda _path: (base64.b64decode(_certificate(A, 9).split()[1]),))
+    assert keys.fingerprint_of(_blob(9)) in keys.offered({"SSH_AUTH_SOCK": "agent"})
+    refused = keys.refusal(keys.fingerprint_of(_blob(9)), [], {"SSH_AUTH_SOCK": "agent"})
+    assert refused is not None and "(it signed a certificate the agent $SSH_AUTH_SOCK names holds," in refused
+    monkeypatch.setattr(keys, "agent_keys", lambda _path: None)
+    own.unlink()
+    own.mkdir()
+    found = keys.offered_by(env, {"identityfile": ["~/.ssh/id_ed25519"], "certificatefile": ["~/.ssh/%C-cert.pub"]})
+    assert found.unread == (
+        "the certificate file ~/.ssh/%C-cert.pub",
+        f"the certificate {own}, which could not be read",
+    )
+    refused = keys.refusal(_fingerprint(B), [], env)
+    assert refused is not None and f"{own}, which could not be read" in refused, refused
 
 
 def test_the_keys_offered_are_the_ones_ssh_shows_it_uses(tmp_path) -> None:
@@ -419,9 +448,9 @@ def test_an_agent_is_none_its_list_or_unread_and_only_unread_refuses(case, monke
     assert found.fingerprints == frozenset()
     assert found.ways == ("unlock that agent", "run with SSH_AUTH_SOCK unset where the key is in no agent"), found
     assert said == (
-        f"this computer's ssh offers each VM {found.unread[0]}, so this run cannot tell that the key {_fingerprint(9)}"
-        " is not the one it is using: unlock that agent, run with SSH_AUTH_SOCK unset where the key is in no agent, or"
-        " take the key off from another computer"
+        f"this computer's ssh offers each machine {found.unread[0]}, so this run cannot tell that the key"
+        f" {_fingerprint(9)} is not the one it is using: unlock that agent, run with SSH_AUTH_SOCK unset where the key"
+        " is in no agent, or take the key off from another computer"
     ), said
     assert SENT.decode() not in said
 
@@ -438,7 +467,7 @@ def test_an_agent_at_a_path_longer_than_a_socket_s_address_is_unread_by_its_vari
     found = keys.offered_by(env)
     assert found.unread == ("the agent $SSH_AUTH_SOCK names, which failed (its socket could not be used)",), found
     said = keys.refusal(_fingerprint(9), (), env)
-    assert said is not None and said.startswith(f"this computer's ssh offers each VM {found.unread[0]}, so"), said
+    assert said is not None and said.startswith(f"this computer's ssh offers each machine {found.unread[0]}, so"), said
 
 
 def test_an_agent_unread_is_said_by_what_names_it_with_the_way_to_run_without_it(tmp_path) -> None:
@@ -481,189 +510,6 @@ def test_a_key_the_list_names_or_this_computer_offers_is_refused_and_another_is_
     with _agent(_blob(C)) as agent:
         assert "this computer's ssh offers" in keys.refusal(_fingerprint(C), listed, {**env, "SSH_AUTH_SOCK": agent})
     assert keys.refusal(_fingerprint(C), listed, env) is None
-
-
-# ---------------------------------------------------------------- on a stand-in machine ----
-
-
-@pytest.fixture
-def made(home: Path) -> Iterator[jobs.Job]:
-    """A job of this process's own with its run's directory, as the run that configures has; both gone after."""
-    job = jobs.create(
-        paths.jobs_dir(paths.home(REPO)), "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True
-    )
-    rundir.make(job)
-    yield job
-    rundir.remove(job)
-    jobs.drop(job)
-
-
-@dataclasses.dataclass
-class Alpha:
-    """A stand-in machine, and every play layer 1 was asked to run on it."""
-
-    machine: Machine
-    played: list[Path]
-
-    @property
-    def home(self) -> Path:
-        return self.machine.home
-
-    def calls(self) -> list[dict]:
-        return self.machine.calls()
-
-
-@pytest.fixture
-def alpha(tmp_path, engine_guard, monkeypatch) -> Alpha:
-    """A stand-in machine, its key filed, the stand-in ssh first on PATH, and layer 1's run given the test-only local
-    connection on it (the test's alone to give): every play it was asked to run kept."""
-    root = tmp_path / "machines"
-    made_machine = machine(root, "alpha")
-    file_key(made_machine)
-    engine_guard.first_on_path(ssh_stand_in(root, [made_machine]))
-    played: list[Path] = []
-    real = layer1.run
-
-    async def run(job, at, play, variables_file=None, **given):
-        assert "test_connection" not in given, given
-        played.append(play)
-        return await real(job, at, play, variables_file, test_connection=layer1_host(made_machine), **given)
-
-    monkeypatch.setattr(layer1, "run", run)
-    return Alpha(made_machine, played)
-
-
-def _env(**more: str) -> dict[str, str]:
-    """The run's environment, with no agent of this computer's in it."""
-    env = {name: value for name, value in os.environ.items() if name != "SSH_AUTH_SOCK"}
-    return {**env, **more}
-
-
-def _remove(job: jobs.Job, at, fingerprint: str, env: dict[str, str] | None = None, **given) -> keys.Removed:
-    call = keys.remove(job, at, fingerprint, name="alpha", host_flag="", env=env or _env(), **given)
-    return asyncio.run(call)
-
-
-KEPT = [
-    _key(B, "b@test"),
-    f"ssh-ed25519 {_data(A)}Zz longer",
-    "# " + _key(A, "commented, kept"),
-    'command="echo ' + _key(A) + ' x" ' + _key(C, "names A in an option"),
-    "",
-]
-TAKEN = [_key(A, "first"), 'no-pty,command="echo hi there" ' + _key(A, "second")]
-
-
-def _keys_file(made_machine, linked: bool) -> Path:
-    """The machine's keys file, its lines KEPT with TAKEN among them, mode 0640: through a linked ~/.ssh where asked."""
-    folder = made_machine.home / (".ssh-elsewhere" if linked else ".ssh")
-    folder.mkdir(mode=0o700, exist_ok=True)
-    if linked:
-        (made_machine.home / ".ssh").symlink_to(folder.name)
-    path = folder / "authorized_keys"
-    lines = [KEPT[0], TAKEN[0], *KEPT[1:3], TAKEN[1], *KEPT[3:]]
-    path.write_text("\n".join(lines) + "\n")
-    path.chmod(0o640)
-    return path
-
-
-@pytest.mark.parametrize("linked", [False, True], ids=["folder", "linked"])
-def test_remove_takes_the_key_s_lines_and_leaves_the_rest_its_mode_and_a_link(made, alpha, linked) -> None:
-    path = _keys_file(alpha, linked)
-    removed = _remove(made, target(alpha.machine), _fingerprint(A), listed=[_key(B, "listed")])
-    assert removed == keys.Removed(_fingerprint(A), 2)
-    assert path.read_text() == "\n".join(KEPT) + "\n"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o640
-    assert (alpha.home / ".ssh").is_symlink() is linked and (alpha.home / ".ssh").is_dir()
-    assert alpha.played == [keys.PLAY]
-    # The account's file was read over the runner, before and after, by its path from the account's home.
-    cats = [unbounded(call["argv"][-1]) for call in alpha.calls() if call["outcome"] == "ran"]
-    assert cats == ["cat -- .ssh/authorized_keys"] * 2, cats
-
-
-def test_a_key_on_no_line_is_none_to_take_and_one_listed_or_offered_is_refused(made, alpha, tmp_path) -> None:
-    path = _keys_file(alpha, False)
-    before = path.read_text()
-    # A key no line holds, as a lost computer's on a VM that never had it: no line taken, no play, nothing changed.
-    absent = keys.fingerprint_of(_blob(9))
-    assert _remove(made, target(alpha.machine), absent) == keys.Removed(absent, 0)
-    with pytest.raises(keys.Refused, match="is in vm_ssh_public_keys"):
-        _remove(made, target(alpha.machine), _fingerprint(A), listed=[TAKEN[0]])
-    # The run's own key: the agent holds it, or the identity file the target names is its.
-    with _agent(_blob(A)) as agent, pytest.raises(keys.Refused, match="this computer's ssh offers"):
-        _remove(made, target(alpha.machine), _fingerprint(A), _env(SSH_AUTH_SOCK=agent))
-    identity = tmp_path / "id_work"
-    identity.write_text("")
-    identity.with_name("id_work.pub").write_text(_key(A, "work") + "\n")
-    with pytest.raises(keys.Refused, match="this computer's ssh offers"):
-        _remove(made, target(alpha.machine, identity_file=identity), _fingerprint(A))
-    with pytest.raises(keys.Refused, match="ssh-keygen -l prints"):
-        _remove(made, target(alpha.machine), "SHA256:nope")
-    # What ssh itself is told (ssh -G): an agent vm_ssh_options names, and an identity file the person's own
-    # ~/.ssh/config names (review 93), neither in the run's environment.
-    with _agent(_blob(A)) as agent, pytest.raises(keys.Refused, match="this computer's ssh offers"):
-        _remove(made, target(alpha.machine, given=(("IdentityAgent", agent),)), _fingerprint(A))
-    # An agent there that does not list its keys (review 374 of J17, H1), named to ssh alone.
-    with _agent(answer=FAILURE) as agent, pytest.raises(keys.Refused, match="which answered with a failure"):
-        _remove(made, target(alpha.machine, given=(("IdentityAgent", agent),)), _fingerprint(A))
-    configured = tmp_path / "configured" / "id_configured"
-    configured.parent.mkdir()
-    configured.write_text("")
-    configured.with_name("id_configured.pub").write_text(_key(A, "configured") + "\n")
-    config = Path(os.environ["HOME"]) / ".ssh" / "config"
-    config.parent.mkdir(exist_ok=True)
-    config.write_text(f"Host *\n  IdentityFile {configured}\n")
-    try:
-        with pytest.raises(keys.Refused, match="this computer's ssh offers"):
-            _remove(made, target(alpha.machine), _fingerprint(A))
-        # ssh's older $NAME form of the agent (review 93b), in the configuration and on the command line, and a
-        # PKCS#11 provider in the configuration.
-        with _agent(_blob(A)) as agent:
-            config.write_text("Host *\n  IdentityAgent $AW_TEST_AGENT\n")
-            with pytest.raises(keys.Refused, match="this computer's ssh offers"):
-                _remove(made, target(alpha.machine), _fingerprint(A), _env(AW_TEST_AGENT=agent))
-            config.unlink()
-            with pytest.raises(keys.Refused, match="this computer's ssh offers"):
-                given = (("IdentityAgent", "$AW_TEST_AGENT"),)
-                _remove(made, target(alpha.machine, given=given), _fingerprint(A), _env(AW_TEST_AGENT=agent))
-        config.write_text("Host *\n  PKCS11Provider /nonexistent/p11.so\n")
-        with pytest.raises(keys.Refused, match="PKCS#11 provider /nonexistent/p11.so"):
-            _remove(made, target(alpha.machine), _fingerprint(A))
-    finally:
-        config.unlink(missing_ok=True)
-    assert path.read_text() == before and alpha.played == []
-    # A refusal before the file is read reads nothing on the machine.
-    ran = [unbounded(call["argv"][-1]) for call in alpha.calls() if call["outcome"] == "ran"]
-    assert ran == ["cat -- .ssh/authorized_keys"]
-
-
-def test_a_keys_file_that_cannot_be_read_fails_with_nothing_changed(made, alpha) -> None:
-    with pytest.raises(keys.Failed, match=r"~/\.ssh/authorized_keys on alpha could not be read"):
-        _remove(made, target(alpha.machine), _fingerprint(A))
-    assert alpha.played == []
-
-
-# ---------------------------------------------------------------- the play, held as the system play is ----
-
-
-def test_the_key_s_play_is_one_built_in_task_alone_in_its_folder() -> None:
-    import test_aw_layer1_ratchet as ratchet
-
-    assert sorted(path.name for path in keys.PLAY.parent.iterdir()) == [keys.PLAY.name]
-    [play] = yaml.safe_load(keys.PLAY.read_text())
-    [task] = play["tasks"]
-    assert play["hosts"] == "all" and play["become"] is False
-    assert set(play) == {"name", "hosts", "gather_facts", "become", "tasks"}
-    assert task["ansible.builtin.lineinfile"] == {
-        "path": "~/.ssh/authorized_keys",
-        "regexp": "{{ " + keys.PATTERN_VARIABLE + " }}",
-        "state": "absent",
-    }
-    assert ratchet.outside(keys.PLAY, REPO) == {} and ratchet.commands(keys.PLAY, REPO) == {}
-    assert ratchet.setting_connection_variables(keys.PLAY, REPO) == []
-    assert ratchet.reaching_this_computer(keys.PLAY, REPO, lookups={}) == []
-    # Layer 1 takes its variables file, holding the pattern alone.
-    assert layer1.PLAY_NAMES[keys.PLAY] == keys.NAMES == {keys.PATTERN_VARIABLE}
 
 
 # ---------------------------------------------------------------- the invariants ----
@@ -1146,14 +992,21 @@ def test_the_role_reads_a_key_s_options_as_keys_py_does() -> None:
     assert values["common_ssh_key_options"] == keys._OPTIONS
 
 
-# Each module of the new engine that names Proxmox's sshkeys, with why: the create's settings call alone sends it.
+# Each module of the new engine that names Proxmox's sshkeys, with why: the create's settings call and init --rekey's
+# write of one VM's keys alone send it.
 SSHKEYS = {
     "lib/claude_vm/engine/create.py": "settings_call: the create's settings call, before the VM's first start",
     "lib/claude_vm/pve/client.py": "how the client encodes the value a write is given, percent-encoded whole",
     "lib/claude_vm/pve/privileges.py": "the privilege a settings call needs, in the one table",
+    "lib/claude_vm/engine/rekey.py": "_one and planned: init --rekey's write of one VM's keys, with its digest, after"
+    " reading them (card D16)",
+    "lib/claude_vm/control/bootstrap.py": "wanted: control's write of the control VM's bootstrap key, after reading"
+    " its configuration (card L18): never a VM of the fleet's",
     "lib/claude_vm/cli/status_inputs.py": "status's own read of what a VM should hold, compared and never written",
     "lib/claude_vm/engine/golden.py": "the build VM's settings call, and the keys a golden is stripped of before it is"
     " a template (card E18): never a VM of the fleet's",
+    "lib/claude_vm/pve/outside.py": "machine_keys: control's write of a fleet VM's keys to the fleet's key alone, as"
+    " the administrator, after reading them (card L19)",
 }
 NEW_ENGINE = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 
@@ -1194,6 +1047,10 @@ def test_no_workflow_sends_sshkeys_but_the_create_s_settings_call() -> None:
     # In the create, inside its settings call alone; and that call made once, by the create's own provision.
     create = found["lib/claude_vm/engine/create.py"]
     assert create and {function for _, function in create if function} == {"settings_call"}, create
+    rekey = found["lib/claude_vm/engine/rekey.py"]
+    assert {function for _, function in rekey} == {"planned", "_one"}, rekey
+    handing = found["lib/claude_vm/pve/outside.py"]
+    assert {function for _, function in handing} == {"edit"}, handing
     calls = [
         str(path.relative_to(REPO))
         for package in NEW_ENGINE
@@ -1225,51 +1082,155 @@ def test_remove_key_is_a_configure_s_alone_and_its_fingerprint_is_held() -> None
         configure.Plan.read(None, False, "SHA256:x")
 
 
-def test_a_configure_takes_the_key_off_before_its_system_layer(made_fleet, fleet_job, fleet_heard, swapped) -> None:
+D, E = 4, 7
+# The owner's files on an account: the lines of A and of D among the owner's own, edited by hand (options, a comment
+# of bytes of no encoding, CRLF, a blank line, the last line with no newline), and the indices each key holds.
+FIRST = (
+    b"# the owner's note\n",
+    _key(A, "first").encode() + b"\n",
+    b'no-pty,command="echo hi there" ' + _key(A, "edited by the owner").encode() + b"\n",
+    _key(B, "b@test").encode() + b"\r\n",
+    b"restrict " + _key(C).encode() + b" caf\xe9 edited\n",
+    f"ssh-ed25519 {_data(A)}Zz longer\n".encode(),
+    ("# " + _key(A, "commented, kept") + "\n").encode(),
+    b"\n",
+    _key(B, "last, no newline").encode(),
+)
+SECOND = (
+    _key(A, "a copy").encode() + b"\n",
+    b'from="10.0.0.0/8" ' + _key(B, "edited").encode() + b"\n",
+    _key(D, "here alone").encode() + b"\n",
+    b"\n",
+)
+
+
+def _owner_s(home: Path, first: tuple[bytes, ...] = FIRST) -> tuple[Path, Path]:
+    """The account's authorized_keys and authorized_keys2, first and SECOND, each 0600 in a .ssh of 0700."""
+    folder = home / ".ssh"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    made = []
+    for name, lines in (("authorized_keys", first), ("authorized_keys2", SECOND)):
+        path = folder / name
+        path.write_bytes(b"".join(lines))
+        path.chmod(0o600)
+        made.append(path)
+    return made[0], made[1]
+
+
+def _without(lines: tuple[bytes, ...], *taken: int) -> bytes:
+    return b"".join(line for at, line in enumerate(lines) if at not in taken)
+
+
+def _stood(monkeypatch, sshd: Path) -> None:
+    """keylines' reads and removals through F30's stand-in sudo, the machine's python3 and an sshd -T of the test's
+    (keylines' stand_in, the test's alone to give): holding reads through list."""
+    for verb in ("list", "remove"):
+        real = getattr(keylines, verb)
+
+        async def stood(*args, _real=real, **more):
+            more.update(stand_in=str(sshd), python="python3", become_exe="sudo")
+            return await _real(*args, **more)
+
+        monkeypatch.setattr(keylines, verb, stood)
+
+
+def test_a_configure_takes_the_key_out_of_every_file_sshd_reads_before_its_system_layer(
+    made_fleet, fleet_job, fleet_heard, swapped, tmp_path, monkeypatch
+) -> None:
+    """Card J19 on a stand-in VM: the key's lines taken out of each file its sshd -T names, each file's count said and
+    every other byte kept, the owner's edited lines among them; then a key no line holds, said, with no layer 1 (review
+    409, L1: as a configure without the flag decides), the VM going on. A key in authorized_keys2 alone is the listed
+    machine's case (review 497, L5)."""
     from test_aw_configure import _configured, _provisioned, _reports
+    from test_aw_keylines import _sshd
 
     [(_, delta)] = _provisioned(made_fleet, "delta").values()
     swapped.machines[delta.identity] = delta
-    # What the helper reads stays the same, so only a reason of the run's own runs layer 1 the second time.
+    # What the helper reads stays the same, so only a reason of the run's own runs layer 1.
     swapped.found = desired.Found({"common": {"paths": {}}}, ())
-    path = _keys_file(delta, False)
+    _stood(monkeypatch, _sshd(tmp_path, "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2")[0])
+    first, second = _owner_s(delta.home)
     [done] = _configured(("delta",), configure.Plan.read(None, False, _fingerprint(A)), fleet_job)
-    assert done.outcome == "succeeded", done
-    assert path.read_text() == "\n".join(KEPT) + "\n"
-    assert [call["play"] for call in swapped.calls] == [keys.PLAY, swapped.play]
-    assert f"delta: the key {_fingerprint(A)} was taken off its account (2 lines of ~/.ssh/authorized_keys)." in (
-        _reports(fleet_heard)
-    )
-    # Again: no line holds it now, as on a VM that never held a lost computer's key: said, no key play and no layer 1
-    # (review 409, L1: as a configure without the flag decides), the VM goes on.
+    assert done.outcome == "succeeded", _reports(fleet_heard)
+    assert (first.read_bytes(), second.read_bytes()) == (_without(FIRST, 1, 2), _without(SECOND, 0))
+    taken = "(2 lines of ~/.ssh/authorized_keys, 1 line of ~/.ssh/authorized_keys2)."
+    assert f"delta: the key {_fingerprint(A)} was taken off its account {taken}" in _reports(fleet_heard)
+    assert f"delta: {keylines.STILL_OPEN}." in _reports(fleet_heard)
     [again] = _configured(("delta",), configure.Plan.read(None, False, _fingerprint(A)), fleet_job)
-    assert again.outcome == "succeeded" and [call["play"] for call in swapped.calls][2:] == []
-    assert path.read_text() == "\n".join(KEPT) + "\n"
-    held_none = f"delta: no line of ~/.ssh/authorized_keys holds the key {_fingerprint(A)}: there was nothing to take"
-    assert f"{held_none} off." in _reports(fleet_heard)
+    assert again.outcome == "succeeded" and [call["play"] for call in swapped.calls] == [swapped.play]
+    assert (first.read_bytes(), second.read_bytes()) == (_without(FIRST, 1, 2), _without(SECOND, 0))
+    files = "~/.ssh/authorized_keys or ~/.ssh/authorized_keys2"
+    held_none = f"delta: no line of {files} holds the key {_fingerprint(A)}: there was nothing to take off."
+    assert held_none in _reports(fleet_heard)
     steps = [event.text for event in fleet_heard if event.kind == "step"]
     assert [text for text in steps if text.startswith("delta: layer 1 did not")], steps
 
 
+def test_a_listed_machine_s_key_in_authorized_keys2_alone_is_taken_out_and_each_refusal_changes_nothing(
+    made_fleet, pi_job, swapped, tmp_path, monkeypatch, home
+) -> None:
+    """Card J19 on F30's stand-in machine, listed: its sshd -T says nothing, so the two default files are read, and the
+    run says so; a key in authorized_keys2 alone taken out, its count said, every other byte kept. A key
+    vm_ssh_public_keys lists and one this computer's ssh offers are refused as in 3.0, nothing changed."""
+    from test_aw_adopt import _fleet_id, _listed
+    from test_aw_configure import _configured, _ends, _reports
+    from test_aw_keylines import _sshd
+
+    from claude_vm.engine import adoption
+    from claude_vm.guest import marker
+
+    heard: list[jobs.Event] = []
+    pi_job.listen(heard.append)
+    pi = _listed(made_fleet, "pi")["pi"]
+    swapped.machines[runner.listed_identity("pi")] = pi
+    _stood(monkeypatch, _sshd(tmp_path, "")[0])
+    first, second = _owner_s(pi.home, FIRST[3:])
+    # The run's start decided to adopt pi (deploy.py's adopting), as deploy --adopt pi --only configure does.
+    decided = adoption.Decided(record.first(_fleet_id()), {"pi": marker.Absent()}, {"pi": adoption.Asked.ADOPT})
+
+    def plan(seed: int) -> configure.Plan:
+        return dataclasses.replace(configure.Plan.read(None, False, _fingerprint(seed)), decided=decided)
+
+    [done] = _configured(("pi",), plan(D), pi_job)
+    assert done.outcome == "succeeded", _reports(heard)
+    assert (first.read_bytes(), second.read_bytes()) == (b"".join(FIRST[3:]), _without(SECOND, 2))
+    alone = f"pi: the key {_fingerprint(D)} was taken off its account (1 line of ~/.ssh/authorized_keys2)."
+    defaulted = keylines.DEFAULTS_ONLY.format(files=" and ".join(keylines.DEFAULT), name="pi")
+    assert alone in _reports(heard) and f"pi: {defaulted}." in _reports(heard), _reports(heard)
+    played = len(swapped.calls)
+    where = paths.home(REPO)
+    overrides.set(where, "vm_ssh_public_keys", [_key(B, "listed")], None, overrides.read(where, None).fleet.digest)
+    (home / ".ssh").mkdir(mode=0o700, exist_ok=True)
+    (home / ".ssh" / "id_ecdsa").write_text("")
+    (home / ".ssh" / "id_ecdsa.pub").write_text(_key(C, "this computer's") + "\n")
+    for seed, why in ((B, "is in vm_ssh_public_keys"), (C, "this computer's ssh offers")):
+        [refused] = _configured(("pi",), plan(seed), pi_job)
+        assert refused.outcome == "failed" and why in _ends(heard)[-1][1], _ends(heard)
+    assert (first.read_bytes(), second.read_bytes()) == (b"".join(FIRST[3:]), _without(SECOND, 2))
+    assert len(swapped.calls) == played
+
+
 def test_a_stopped_vm_with_remove_key_runs_its_start_and_its_key_both_drawn_as_run(
-    made_fleet, fleet_job, fleet_heard, swapped
+    made_fleet, fleet_job, fleet_heard, swapped, tmp_path, monkeypatch
 ) -> None:
     # Card C60: a plan that starts a stopped VM and takes a key off it declares both steps, and runs both as before:
     # neither passed over, every event taken by the model of what the run declares.
     from harness import _pve
     from test_aw_configure import _configured, _provisioned
+    from test_aw_keylines import _sshd
 
     from claude_vm.runs import model
 
     [(vmid, delta)] = _provisioned(made_fleet, "delta").values()
     swapped.machines[delta.identity] = delta
     swapped.found = desired.Found({"common": {"paths": {}}}, ())
-    path = _keys_file(delta, False)
+    _stood(monkeypatch, _sshd(tmp_path, "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2")[0])
+    first, second = _owner_s(delta.home)
     _pve(made_fleet.base, "POST", f"nodes/pve/qemu/{vmid}/status/stop")
     plan = configure.Plan.read(None, True, _fingerprint(A))
     [done] = _configured(("delta",), plan, fleet_job)
     assert done.outcome == "succeeded" and made_fleet.status(vmid) == "running", done
-    assert path.read_text() == "\n".join(KEPT) + "\n"
+    assert (first.read_bytes(), second.read_bytes()) == (_without(FIRST, 1, 2), _without(SECOND, 0))
     run = model.Run(configure.declared(plan), 0.0)
     for event in fleet_heard:
         run.feed(event, 1.0)
@@ -1278,6 +1239,158 @@ def test_a_stopped_vm_with_remove_key_runs_its_start_and_its_key_both_drawn_as_r
     staged = [event for event in fleet_heard if event.kind == "step" and event.data.get("stage")]
     begun = [event.text for event in staged if "outcome" not in event.data]
     assert begun[:3] == ["start", "reach", "key"], begun
+
+
+def test_a_listed_machine_s_key_is_taken_from_the_files_its_read_listed_and_a_line_that_stays_fails_it(
+    made_fleet, pi_job, swapped, tmp_path, monkeypatch
+) -> None:
+    """Review 497 on F30's stand-in machine, listed, its sshd -T a stand-in that answers once and fails after: the key
+    taken out of the very files holding read, a third file sshd names among them, and its AuthorizedKeysCommand said
+    (H1, L6); a file that cannot be read fails the machine with nothing changed (M2: holding's Failed); and a file
+    left holding a line fails it, said, after what was taken; each failure's end names its line to run again, keeping
+    --remove-key (M2; review 502's M1: KEY_UNREAD, KEY_STAYED)."""
+    from test_aw_adopt import _fleet_id, _listed
+    from test_aw_configure import _configured, _ends, _reports
+
+    from claude_vm.engine import adoption
+    from claude_vm.guest import marker
+
+    heard: list[jobs.Event] = []
+    pi_job.listen(heard.append)
+    pi = _listed(made_fleet, "pi")["pi"]
+    swapped.machines[runner.listed_identity("pi")] = pi
+    said, asked = tmp_path / "sshd-said", tmp_path / "sshd-asked"
+    sshd = tmp_path / "sshd"
+    sshd.write_text(
+        f"#!/bin/sh\necho asked >> '{asked}'\n[ \"$(wc -l < '{asked}')\" -gt 1 ] && exit 1\nprintf 'port 22\\n'\n"
+        f"cat '{said}'\n"
+    )
+    sshd.chmod(0o755)
+    _stood(monkeypatch, sshd)
+    configuring: list[configure.Configuring] = []
+    real = configure.Configuring._remove_key
+
+    async def remove_key(self, *given, **named):
+        configuring.append(self)
+        return await real(self, *given, **named)
+
+    monkeypatch.setattr(configure.Configuring, "_remove_key", remove_key)
+    first, second = _owner_s(pi.home, FIRST[3:])
+    third = pi.home / ".ssh" / "third"
+    third.write_bytes(_key(E, "in the third alone").encode() + b"\n" + FIRST[3])
+    third.chmod(0o600)
+    decided = adoption.Decided(record.first(_fleet_id()), {"pi": marker.Absent()}, {"pi": adoption.Asked.ADOPT})
+
+    def run(seed: int, files: str) -> configure.Configured:
+        said.write_text(f"authorizedkeysfile {files}\n")
+        asked.unlink(missing_ok=True)
+        options = {"names": ["pi"], "only": "configure", "remove_key": _fingerprint(seed)}
+        plan = configure.Plan.read(None, False, _fingerprint(seed))
+        plan = dataclasses.replace(plan, decided=decided, asked=options)
+        [done] = _configured(("pi",), plan, pi_job)
+        assert asked.read_text() == "asked\n", "sshd -T was asked more than once"
+        return done
+
+    said_command = "authorizedkeyscommand /usr/local/bin/keys-of %u"
+    done = run(E, f".ssh/authorized_keys .ssh/authorized_keys2 .ssh/third\n{said_command}")
+    assert done.outcome == "succeeded", _reports(heard)
+    assert (first.read_bytes(), second.read_bytes(), third.read_bytes()) == (
+        b"".join(FIRST[3:]),
+        b"".join(SECOND),
+        FIRST[3],
+    )
+    alone = f"pi: the key {_fingerprint(E)} was taken off its account (1 line of ~/.ssh/third)."
+    assert alone in _reports(heard) and f"pi: {keylines.COMMAND.format(name='pi')}." in _reports(heard), _reports(heard)
+    assert "remove_key" not in configuring[-1].line().values
+    defaults = ".ssh/authorized_keys .ssh/authorized_keys2"
+    first.write_bytes(b"".join(FIRST[3:]) + b"\n" + _key(D, "in the first too").encode() + b"\n")
+    before = first.read_bytes()
+    second.unlink()
+    os.mkfifo(second)
+    done = run(D, defaults)
+    assert done.outcome == "failed" and first.read_bytes() == before, _ends(heard)
+    assert "authorized_keys2 (fifo) on pi could not be read" in _ends(heard)[-1][1], _ends(heard)
+    assert f"--only configure --remove-key {_fingerprint(D)} tries it again" in _ends(heard)[-1][1], _ends(heard)
+    second.unlink()
+    _owner_s(pi.home, FIRST[3:])
+    first.write_bytes(before)
+    os.link(second, tmp_path / "second-name")
+    done = run(D, defaults)
+    assert done.outcome == "failed", _ends(heard)
+    assert (first.read_bytes(), second.read_bytes()) == (b"".join(FIRST[3:]) + b"\n", b"".join(SECOND)), _ends(heard)
+    left = f"the key {_fingerprint(D)} was not taken out of every file sshd reads: .ssh/authorized_keys2 on pi"
+    assert left in _ends(heard)[-1][1] and "(hard-links)" in _ends(heard)[-1][1], _ends(heard)
+    assert f"--only configure --remove-key {_fingerprint(D)} tries it again" in _ends(heard)[-1][1], _ends(heard)
+
+
+@pytest.fixture
+def job(home: Path) -> Iterator[jobs.Job]:
+    """A job of this process's own with its run's directory; both gone after."""
+    made = jobs.create(
+        paths.jobs_dir(paths.home(REPO)), "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True
+    )
+    rundir.make(made)
+    yield made
+    rundir.remove(made)
+    jobs.drop(made)
+
+
+def test_holding_refuses_a_key_listed_or_one_ssh_offers_before_the_machine_is_read(job, tmp_path, engine_guard) -> None:
+    """3.0's refusals, moved onto keylines.holding (review 497, L1): a key vm_ssh_public_keys lists, and one this
+    computer's ssh offers by the run's environment or by what ssh -G says (an agent vm_ssh_options names, one that
+    answers with a failure, an identity file the person's ~/.ssh/config names, ssh's $NAME agent, a PKCS#11 provider),
+    each refused before anything reads the machine."""
+    root = tmp_path / "machines"
+    alpha = machine(root, "alpha")
+    file_key(alpha)
+    engine_guard.first_on_path(ssh_stand_in(root, [alpha]))
+
+    def holding(fingerprint: str, env: dict[str, str] | None = None, listed=(), **over) -> keylines.Holding:
+        base = {name: value for name, value in os.environ.items() if name != "SSH_AUTH_SOCK"}
+        call = keylines.holding(
+            job, target(alpha, **over), fingerprint, name="alpha", env={**base, **(env or {})}, listed=listed
+        )
+        return asyncio.run(call)
+
+    offers = "this computer's ssh offers"
+    with pytest.raises(keys.Refused, match="is in vm_ssh_public_keys"):
+        holding(_fingerprint(A), listed=[_key(A, "listed")])
+    with pytest.raises(ValueError, match="ssh-keygen -l prints"):
+        holding("SHA256:nope")
+    with _agent(_blob(A)) as agent, pytest.raises(keys.Refused, match=offers):
+        holding(_fingerprint(A), {"SSH_AUTH_SOCK": agent})
+    identity = tmp_path / "id_work"
+    identity.write_text("")
+    identity.with_name("id_work.pub").write_text(_key(A, "work") + "\n")
+    with pytest.raises(keys.Refused, match=offers):
+        holding(_fingerprint(A), identity_file=identity)
+    with _agent(_blob(A)) as agent, pytest.raises(keys.Refused, match=offers):
+        holding(_fingerprint(A), given=(("IdentityAgent", agent),))
+    with _agent(answer=FAILURE) as agent, pytest.raises(keys.Refused, match="which answered with a failure"):
+        holding(_fingerprint(A), given=(("IdentityAgent", agent),))
+    configured = tmp_path / "configured" / "id_configured"
+    configured.parent.mkdir()
+    configured.write_text("")
+    configured.with_name("id_configured.pub").write_text(_key(A, "configured") + "\n")
+    config = Path(os.environ["HOME"]) / ".ssh" / "config"
+    config.parent.mkdir(exist_ok=True)
+    config.write_text(f"Host *\n  IdentityFile {configured}\n")
+    try:
+        with pytest.raises(keys.Refused, match=offers):
+            holding(_fingerprint(A))
+        with _agent(_blob(A)) as agent:
+            config.write_text("Host *\n  IdentityAgent $AW_TEST_AGENT\n")
+            with pytest.raises(keys.Refused, match=offers):
+                holding(_fingerprint(A), {"AW_TEST_AGENT": agent})
+            config.unlink()
+            with pytest.raises(keys.Refused, match=offers):
+                holding(_fingerprint(A), {"AW_TEST_AGENT": agent}, given=(("IdentityAgent", "$AW_TEST_AGENT"),))
+        config.write_text("Host *\n  PKCS11Provider /nonexistent/p11.so\n")
+        with pytest.raises(keys.Refused, match="PKCS#11 provider /nonexistent/p11.so"):
+            holding(_fingerprint(A))
+    finally:
+        config.unlink(missing_ok=True)
+    assert [call for call in alpha.calls() if call["outcome"] == "ran"] == []
 
 
 @pytest.fixture
@@ -1293,6 +1406,17 @@ def made_fleet(home, tmp_path):
 def fleet_job(made_fleet):
     job = jobs.create(
         paths.jobs_dir(paths.home(REPO)), "deploy", "deploy delta", "pve", ["delta"], {"kind": "terminal"}, True
+    )
+    rundir.make(job)
+    yield job
+    rundir.remove(job)
+    jobs.drop(job)
+
+
+@pytest.fixture
+def pi_job(made_fleet):
+    job = jobs.create(
+        paths.jobs_dir(paths.home(REPO)), "deploy", "deploy pi", fleet.LISTED, ["pi"], {"kind": "terminal"}, True
     )
     rundir.make(job)
     yield job

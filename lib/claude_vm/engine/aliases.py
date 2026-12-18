@@ -11,12 +11,14 @@ product's known-hosts file beside them, which each block names.
 not one of this product's (`checks.HOST_KEY_ALIAS_RE`); where a name is one ssh would take for another host
 (`checks.ssh_alias_refusals`: an address, a name this computer reaches a host of the fleet by, a dot the person did not
 name) or one whose block records another host of the fleet (`ssh_config_elsewhere`), named; where the person's own
-config has a `Host` line of the name; and where `claude_ssh_options` sets what the block writes itself. Fleet-wide (no
+config has a `Host` line of the name; where `claude_ssh_options` sets what the block writes itself, or a `Host`, `Match`
+or `Include`; and where `claude_ssh_identity_file` is not a path the runner takes (`runner._file`). Fleet-wide (no
 name given) a VM of such a name is left out and said, and the rest written. A block holds what ssh reads and one
 comment, `# origin: <host>`: `HostName` (the address, or `<name>.<domain>` with `claude_ssh_host_domain` and the route
 direct), `User`, a `ProxyJump` where the route gives one, `HostKeyAlias` the VM's identity, `UserKnownHostsFile` the
 product's file, `CheckHostIP no`, `UpdateHostKeys no`, `StrictHostKeyChecking` yes (accept-new for a VM with no
-identity), `IdentityFile` where set, `ForwardAgent` (`no` unless `claude_ssh_forward_agent`), then the options as given.
+identity), `IdentityFile` where set (in double quotes), `ForwardAgent` (`no` unless `claude_ssh_forward_agent`), then
+the options as given.
 The file is read, its new text worked out and handed to the real ssh, `ssh -G -F <it> <alias>` for each alias written,
 from a scratch file of that check's own in the run's directory, and only then written: under its short lock, the file
 read again and replaced whole (`store.replace`) only while it is what was read, else worked out again. Then the
@@ -29,6 +31,14 @@ writes, with every line ending read as LF, so a CRLF copy's blocks are still fou
 
 **`code`'s alias** (`one`, card G17) is its one VM's, written the same way from the read `code` made, before the
 window that goes through it: refused, nothing written, where it is not written.
+
+**A machine machines.yml lists** (card J12; §16.4) has a block of the same form, recording `# origin: machines`
+(fleet.LISTED, which no host takes) and `# fleet: <the fleet's ID>`, at its address alone, with its `Port`, its identity
+(the vault's key of it filed first, fleet_keys.taken) and its own `vm_ssh_options` (routes.own_options) held as the
+runner holds them (`runner._given`) and no `Host`, `Match` or `Include`, never the hop or a jump of
+`claude_ssh_options`. Another fleet's such block is refused to a write, as a host's is, and so is any to a VM's; destroy
+keeps any. A host's prune never reads one; a fleet-wide run, which reads machines.yml after the VMs' write, removes this
+fleet's whose name it no longer lists, and none where that read was refused.
 
 **A removal** (`remove`) takes each named block out, under the same lock, and nothing else; the `Include` stays.
 **The prune** (`refresh` with no names) reads the host's listing and its pool, and removes only what `ssh_config_prune`
@@ -54,21 +64,22 @@ from typing import TYPE_CHECKING
 from .. import checks, store
 from .. import route as hop_rules
 from ..fleet import hosts, paths
-from ..proxmox import ssh_config_blocks, ssh_config_elsewhere, ssh_config_prune
+from ..proxmox import BLOCK_RE, ssh_config_blocks, ssh_config_elsewhere, ssh_config_prune
 from ..pve.answers import ProxmoxError
 from ..runs.stages import Declared, Stage
+from ..schema import patterns
 from ..schema.printer import line, said
 from ..schema.words import Line
+from ..ssh import runner
 from ..ssh.resolved import resolved
 from ..ssh.runner import SSH_PROGRAM
 from ..text import one_line
 from ..vendors.transport import TransportError
-from . import fleet, report, routes
+from . import fleet, fleet_keys, report, routes
 
 if TYPE_CHECKING:
     from ..runs.attached import Context
     from ..runs.job import Job
-    from ..ssh import runner
 
 # deploy --only ssh-config's one stage, as runs/stages.py's DEPLOY labels it: the host's work.
 STAGE = "aliases"
@@ -86,9 +97,45 @@ JUMP = re.compile(r"[A-Za-z0-9_.@:\[\]-]+")
 # What the block writes itself, which claude_ssh_options may not set, and what it may make StrictHostKeyChecking.
 PINNED = ("hostname", "user", "hostkeyalias", "userknownhostsfile", "checkhostip", "updatehostkeys", "forwardagent",
           "identityfile")  # fmt: skip
+BLOCKS = ("host", "match", "include")
 STRICTER = ("yes", "ask", "accept-new")
 STRICT = "stricthostkeychecking"
 JUMPS = ("proxyjump", "proxycommand")
+# §16.11
+HOP_LINES = (
+    ("HostName", ""),
+    ("User", ""),
+    ("Port", "22"),
+    ("ProxyJump", "none"),
+    ("CanonicalizeHostname", "no"),
+    ("HostKeyAlias", ""),
+    ("UserKnownHostsFile", ""),
+    ("GlobalKnownHostsFile", "none"),
+    ("CheckHostIP", "no"),
+    ("UpdateHostKeys", "no"),
+    ("StrictHostKeyChecking", "yes"),
+    ("KnownHostsCommand", "none"),
+    ("VerifyHostKeyDNS", "no"),
+    ("IdentityFile", ""),
+    ("IdentitiesOnly", "yes"),
+    ("IdentityAgent", "none"),
+    ("PKCS11Provider", "none"),
+    ("BatchMode", "yes"),
+    ("ControlPath", "none"),
+    ("ForwardAgent", "no"),
+    ("ForwardX11", "no"),
+    ("PermitLocalCommand", "no"),
+    ("RemoteCommand", "none"),
+    ("ClearAllForwardings", "yes"),
+    ("ServerAliveInterval", "15"),
+    ("ServerAliveCountMax", "3"),
+)
+# §16.4
+LISTED = fleet.LISTED
+FLEET = re.compile(r"^# fleet: (?P<fleet>\S+)$", re.M)
+OF_HOST = "the VM of {origin}"
+HOST_S = "{origin}'s VM"
+HOST_KEY = checks.HOST_KEY_ALIAS_RE
 # The start of the name of each scratch file in the run's directory that ssh validates the managed file's next text
 # from: one of its own for each check, so that writes of one run side by side never read or remove each other's.
 SCRATCH = "ssh-config-check-"
@@ -133,8 +180,8 @@ class Files:
 @dataclasses.dataclass(frozen=True)
 class Alias:
     """One VM's alias: its name, its address ("" where a domain names it), the account, its identity
-    (agent-warehouse-<SMBIOS UUID>, "" for none), the ProxyJump the route gives it ("" for none), and the workspace,
-    for the line that says how to connect alone."""
+    (agent-warehouse-<SMBIOS UUID>, "" for none), the ProxyJump the route gives it ("" for none), the workspace, for
+    the line that says how to connect alone; for a machine machines.yml lists (listed), its port and its own options."""
 
     name: str
     address: str
@@ -142,16 +189,34 @@ class Alias:
     identity: str = ""
     jump: str = ""
     workspace: str = ""
+    port: int | None = None
+    listed: bool = False
+    options: Mapping[str, object] = dataclasses.field(default_factory=dict)
+
+
+@dataclasses.dataclass(frozen=True)
+class Hop:
+    """A jump the aliases go through by its own block (a controller's, §16.11): its name, its address, the account, the
+    ID its host key is filed under in its own known-hosts file, and the key it offers first."""
+
+    name: str
+    address: str
+    user: str
+    identity: str
+    known_hosts: Path
+    key: Path
 
 
 @dataclasses.dataclass(frozen=True)
 class Rules:
-    """What a write is held to: the host the VMs are on (origin), the fleet's other hosts, the names this computer
-    reaches a host by, the names given (none: fleet-wide), the settings of the block (claude_ssh_config_include,
-    claude_ssh_host_domain where the route is direct, claude_ssh_identity_file, claude_ssh_forward_agent,
-    claude_ssh_options), the host's flag a line ends with, the ssh to ask, and the environment it is started with."""
+    """What a write is held to: the host the VMs are on (origin), the fleet's ID (fleet_id), its other hosts, the names
+    this computer reaches a host by, the names given (none: fleet-wide), the settings of the block
+    (claude_ssh_config_include, claude_ssh_host_domain where the route is direct, claude_ssh_identity_file,
+    claude_ssh_forward_agent, claude_ssh_options), the host's flag a line ends with, the ssh to ask, and the
+    environment it is started with."""
 
     origin: str
+    fleet_id: str = ""
     others: tuple[str, ...] = ()
     reached_by: tuple[str, ...] = ("localhost",)
     chosen: tuple[str, ...] = ()
@@ -182,6 +247,7 @@ class Rules:
         options = values.get("claude_ssh_options")
         return cls(
             origin=host.name,
+            fleet_id=host.fleet.fleet,
             others=tuple(name for name in host.hosts_named if name not in ("localhost", host.name)),
             reached_by=tuple(host.reached_by),
             chosen=tuple(names),
@@ -240,21 +306,51 @@ def strictness(alias: Alias, options: Mapping[str, object]) -> str:
 
 
 def hostname(alias: Alias, rules: Rules) -> str:
-    """Where alias points: checks.ssh_hostname's answer, under the rules' domain."""
+    """Where alias points: a listed machine's address, else checks.ssh_hostname's answer under the rules' domain."""
+    if alias.listed:
+        return alias.address
     return checks.ssh_hostname({"name": alias.name, "address": alias.address}, rules.domain)
+
+
+def options(alias: Alias, rules: Rules) -> list[tuple[str, object]]:
+    """The options alias's block writes after its own lines: a listed machine's own first, then claude_ssh_options less
+    a jump and less what its own set; a VM's, claude_ssh_options. StrictHostKeyChecking is never among them."""
+    if not alias.listed:
+        return [(str(key), value) for key, value in rules.options.items() if str(key).lower() != STRICT]
+    own = [(str(key), value) for key, value in alias.options.items() if str(key).lower() != STRICT]
+    taken = {key.lower() for key, _ in own} | {*JUMPS, STRICT}
+    return own + [(str(key), value) for key, value in rules.options.items() if str(key).lower() not in taken]
 
 
 def body(alias: Alias, rules: Rules, files: Files) -> str:
     """The lines of alias's block, in their order: its origin, then what ssh reads."""
+    if alias.listed:
+        rules = dataclasses.replace(rules, origin=LISTED)
     lines = [f"# origin: {rules.origin}"] if rules.origin else []
+    lines += [f"# fleet: {rules.fleet_id}"] if alias.listed else []
     lines += [f"Host {alias.name}", f"    HostName {hostname(alias, rules)}", f"    User {alias.user}"]
+    lines += [f"    Port {alias.port}"] if alias.port is not None else []
     lines += [f"    ProxyJump {alias.jump}"] if alias.jump else []
     lines += [f"    HostKeyAlias {alias.identity}"] if alias.identity else []
     lines += [f"    UserKnownHostsFile {checks.vm_ssh_word(str(files.known_hosts))}", "    CheckHostIP no"]
     lines += ["    UpdateHostKeys no", f"    StrictHostKeyChecking {strictness(alias, rules.options)}"]
-    lines += [f"    IdentityFile {rules.identity_file}"] if rules.identity_file else []
+    lines += [f"    IdentityFile {checks.vm_ssh_word(rules.identity_file)}"] if rules.identity_file else []
     lines += [f"    ForwardAgent {'yes' if rules.forward_agent else 'no'}"]
-    lines += [f"    {key} {value}" for key, value in rules.options.items() if str(key).lower() != STRICT]
+    lines += [f"    {key} {value}" for key, value in options(alias, rules)]
+    return "".join(f"{each}\n" for each in lines)
+
+
+def hop_body(hop: Hop) -> str:
+    """The lines of hop's block: its ID as its origin, then what ssh reads, none of the person's options among them."""
+    given = {
+        "HostName": hop.address,
+        "User": hop.user,
+        "HostKeyAlias": hop.identity,
+        "UserKnownHostsFile": checks.vm_ssh_word(str(hop.known_hosts)),
+        "IdentityFile": checks.vm_ssh_word(str(hop.key)),
+    }
+    lines = [f"# origin: {hop.identity}", f"Host {hop.name}"]
+    lines += [f"    {key} {given.get(key, value)}" for key, value in HOP_LINES]
     return "".join(f"{each}\n" for each in lines)
 
 
@@ -289,6 +385,16 @@ def _spellings(files: Files, environ: Mapping[str, str]) -> list[str]:
     return spelled
 
 
+def first(text: str, files: Files, environ: Mapping[str, str]) -> bool:
+    """Whether text's first line that is no blank or comment names the managed file in a spelling ssh reads, so that
+    every value of its blocks comes before any of the person's (§16.11)."""
+    names = "|".join(re.escape(each) for each in _spellings(files, environ))
+    for each in text.splitlines():
+        if each.strip() and not each.strip().startswith("#"):
+            return re.fullmatch(rf"\s*include\s+({names})\s*", each, flags=re.I) is not None
+    return False
+
+
 def ahead(text: str, wanted: str) -> bool:
     """Whether wanted is a line of text before its first Host or Match line, where ssh reads it for every host."""
     for each in text.splitlines():
@@ -319,6 +425,25 @@ async def shown(job: Job, rules: Rules, config: Path | str, *destination: str) -
 # ------------------------------------------------------------------------------------------- a write ----
 
 
+def kept_blocks(text: str) -> list[dict[str, str]]:
+    """ssh_config_blocks' {name, origin} of text, each with the fleet's ID its block records (fleet, "" for none)."""
+    bodies = [match.group("body") for match in BLOCK_RE.finditer(text)]
+    fleets = [found.group("fleet") if (found := FLEET.search(body)) else "" for body in bodies]
+    return [{**block, "fleet": each} for block, each in zip(ssh_config_blocks(text), fleets, strict=True)]
+
+
+def ours(block: Mapping[str, object], rules: Rules) -> bool:
+    """Whether block is a listed machine's of this fleet's: recording LISTED and the fleet's ID."""
+    return block["origin"] == LISTED and block.get("fleet") == rules.fleet_id
+
+
+def _whose(block: Mapping[str, object], rules: Rules, *, by: str = OF_HOST) -> str:
+    """Whose alias block is, as a sentence says: a host's VM (by), or a listed machine of this fleet's or another's."""
+    if block["origin"] != LISTED:
+        return by.format(origin=block["origin"])
+    return "a machine machines.yml lists" if ours(block, rules) else "a machine another fleet's machines.yml lists"
+
+
 def _decided(
     aliases: Sequence[Alias], rules: Rules, kept: Sequence[Mapping[str, str]]
 ) -> tuple[list[Alias], list[checks.AliasRefusal], list[dict[str, object]]]:
@@ -326,8 +451,16 @@ def _decided(
     ({name, origin}): named, each of those refuses the write instead."""
     refusals = checks.ssh_alias_refusals([{"name": each.name} for each in aliases], list(rules.reached_by),
                                          list(rules.chosen) or None)  # fmt: skip
-    asked = {each.name for each in aliases}
-    theirs = [block for block in ssh_config_elsewhere(kept, rules.origin, list(rules.others)) if block["name"] in asked]
+    vms = {each.name for each in aliases if not each.listed}
+    listed = {each.name for each in aliases if each.listed}
+    hosts_of = [*rules.others, *([rules.origin] if rules.origin != LISTED else [])]
+    theirs: list[dict[str, object]] = [
+        block for block in ssh_config_elsewhere(kept, rules.origin, list(rules.others)) if block["name"] in vms
+    ]
+    theirs += [dict(block) for block in kept if block["origin"] == LISTED and block["name"] in vms]
+    theirs += [block for block in ssh_config_elsewhere(kept, LISTED, hosts_of) if block["name"] in listed]
+    theirs += [dict(block) for block in kept if block["name"] in listed and block["origin"] == LISTED
+               and not ours(block, rules)]  # fmt: skip
     if rules.named and refusals:
         whys = "; ".join(f"{each['name']}: {each['why']}" for each in refusals)
         raise Refused(
@@ -336,14 +469,26 @@ def _decided(
         )
     if rules.named and theirs:
         that = "that name" if len(theirs) == 1 else "those names"
-        origins = ", ".join(dict.fromkeys(block["origin"] for block in theirs))
+        whose = ", ".join(dict.fromkeys(_whose(block, rules) for block in theirs))
+        renames = " ".join(dict.fromkeys(_rename(str(block["name"]) in listed) for block in theirs))
         raise Refused(
-            f"Not writing an alias for {', '.join(block['name'] for block in theirs)}: the alias of {that} is the VM of"
-            f" {origins}, as its block in the managed SSH config records, and a VM name belongs to one host. Rename"
-            " this host's VM in Proxmox."
+            f"Not writing an alias for {', '.join(str(block['name']) for block in theirs)}: the alias of {that} is"
+            f" {whose}, as its block in the managed SSH config records, and a name belongs to one machine. {renames}"
         )
     out = {each["name"] for each in refusals} | {block["name"] for block in theirs}
     return [each for each in aliases if each.name not in out], refusals, theirs
+
+
+def _rename(listed: bool) -> str:
+    return "Rename the machine in machines.yml." if listed else "Rename this host's VM in Proxmox."
+
+
+def _listed_identity(name: str) -> str:
+    """The identity a listed machine of that name takes (runner.listed_identity), or "" where its name takes none."""
+    try:
+        return runner.listed_identity(name)
+    except runner.Refused:
+        return ""
 
 
 def _held(aliases: Sequence[Alias], rules: Rules, user_text: str) -> None:
@@ -353,16 +498,42 @@ def _held(aliases: Sequence[Alias], rules: Rules, user_text: str) -> None:
         for each in aliases
         if not WORD.fullmatch(each.name)
         or not WORD.fullmatch(each.user)
-        or (not rules.domain and not WORD.fullmatch(each.address))
-        or (each.identity and not checks.HOST_KEY_ALIAS_RE.fullmatch(each.identity))
+        or ((each.listed or not rules.domain) and not WORD.fullmatch(each.address))
+        or (each.listed and (not each.identity or each.identity != _listed_identity(each.name)))
+        or (not each.listed and each.identity and not HOST_KEY.fullmatch(each.identity))
         or (each.jump and not JUMP.fullmatch(each.jump))
+        or (each.port is not None and (type(each.port) is not int or not 0 < each.port < 65536))
     ]
     if unsafe:
         named = ", ".join(repr(name) for name in dict.fromkeys(unsafe))
         raise Refused(
-            f"Not writing an alias for {one_line(named, 400)}: its name, account, address or identity is not one plain"
-            " word, and ssh would read the rest as options of its own. The address is what the VM's guest agent"
-            " reported."
+            f"Not writing an alias for {one_line(named, 400)}: its name, account, address, port or identity is not one"
+            " plain word, and ssh would read the rest as options of its own. The address is what the VM's guest agent"
+            " reported, or machines.yml lists."
+        )
+    if rules.identity_file:
+        try:
+            runner._file(rules.identity_file, "claude_ssh_identity_file")
+        except runner.Refused as refused:
+            raise Refused(f"Not writing an alias: {refused}.") from None
+    if any(each.listed for each in aliases) and not patterns.full("fleet_id", rules.fleet_id):
+        raise Refused("Not writing a listed machine's alias: the fleet's ID, which its block records, is not known.")
+    for each in (each for each in aliases if each.listed):
+        try:
+            runner._given(each.options)
+        except runner.Refused as refused:
+            raise Refused(f"Not writing an alias for {each.name}: {refused}.") from None
+        blocks = [str(key) for key in each.options if str(key).lower() in BLOCKS]
+        if blocks:
+            raise Refused(
+                f"Not writing an alias for {each.name}: its vm_ssh_options set {', '.join(blocks)}, which would start a"
+                " block of ssh's own in the managed SSH config, read for every host after it. Take that out of"
+                " client.yml's vm_ssh_options for the machine."
+            )
+    if not all(isinstance(key, str) and runner._OPTION.fullmatch(key) for key in rules.options):
+        raise Refused(
+            "claude_ssh_options names each option as ssh does: a letter, then letters and digits, with no space or ="
+            " in it, which ssh would read as the option's end and the rest as its value. Give the value as the value."
         )
     pinned = [str(key) for key in rules.options if str(key).lower() in PINNED]
     loose = [str(value) for key, value in rules.options.items() if str(key).lower() == STRICT]
@@ -374,6 +545,12 @@ def _held(aliases: Sequence[Alias], rules: Rules, user_text: str) -> None:
             " claude_ssh_forward_agent, and the host key's checking may only be made stricter (yes or ask). Take that"
             " out of claude_ssh_options."
         )
+    blocks = [str(key) for key in rules.options if str(key).lower() in BLOCKS]
+    if blocks:
+        raise Refused(
+            f"claude_ssh_options sets {', '.join(blocks)}, which would start a block of ssh's own in the managed SSH"
+            " config, read for every host after it. Take that out of claude_ssh_options."
+        )
     theirs = set(user_hosts(user_text))
     taken = [each.name for each in aliases if each.name in theirs]
     if taken:
@@ -382,6 +559,41 @@ def _held(aliases: Sequence[Alias], rules: Rules, user_text: str) -> None:
             " for a VM is the VM's name. The managed file is included ahead of your own entries, so writing it would"
             " silently override yours. Rename the VM, or rename that entry in your ssh config."
         )
+
+
+def _hops_held(
+    hops: Sequence[Hop], aliases: Sequence[Alias], user_text: str, kept: Sequence[Mapping[str, str]] = ()
+) -> None:
+    """Every refusal of a hop's block, as _held's of an alias: Refused for the first that holds."""
+    taken = {each.name for each in aliases} | set(user_hosts(user_text))
+    for hop in hops:
+        plain = all(WORD.fullmatch(each) for each in (hop.name, hop.user))
+        if not plain or checks.ssh_alias_refusal(hop.name) or not patterns.full("fleet_id", hop.identity):
+            raise Refused(
+                f"Not writing the jump {one_line(hop.name, 200)}: its name, account or ID is not one plain word, which"
+                " ssh would read as options of its own, or its name is one ssh would take for another host."
+            )
+        if not WORD.fullmatch(hop.address):
+            raise Refused(
+                f"Not writing the jump {hop.name}: the controller's address {one_line(hop.address, 200)!r} is no name"
+                " or IPv4 address, which is all its block takes, and ssh would read the rest as options of its own."
+            )
+        recorded = [block["origin"] for block in kept if block["name"] == hop.name and block["origin"] != hop.identity]
+        if recorded:
+            raise Refused(
+                f"Not writing the jump {hop.name}: its name's block in the managed SSH config records {recorded[0]},"
+                " and a name belongs to one host. Remove that block if its host is gone."
+            )
+        if hop.name in taken:
+            raise Refused(
+                f"Not writing the jump {hop.name}: a machine's alias, or a Host entry of your own ssh config, has its"
+                " name. Rename that one."
+            )
+        try:
+            runner._file(hop.key, "the jump's key file")
+            runner._file(hop.known_hosts, "the jump's known-hosts file")
+        except runner.Refused as refused:
+            raise Refused(f"Not writing the jump {hop.name}: {refused}.") from None
 
 
 def swap(path: Path, before: str | None, after: str, *, state: Path, exact: bool = False) -> bool:
@@ -438,32 +650,38 @@ async def _each_shown(job: Job, rules: Rules, check: Path, names: Sequence[str])
             )
 
 
-async def write(job: Job, files: Files, aliases: Sequence[Alias], rules: Rules) -> Written:
-    """Each of aliases written into the managed file, then the Include, as the module says: Refused, nothing written,
-    for a refusal. The text is validated in the run's directory (runs/rundir.py), which job's run has."""
+async def write(job: Job, files: Files, aliases: Sequence[Alias], rules: Rules, hops: Sequence[Hop] = ()) -> Written:
+    """Each of aliases written into the managed file, with each of hops' blocks, then the Include, as the module says:
+    Refused, nothing written, for a refusal. The text is validated in the run's directory (runs/rundir.py), which job's
+    run has."""
     import asyncio
 
     for _ in range(TRIES):
         before = await asyncio.to_thread(read, files.config)
-        chosen, left_out, theirs = _decided(aliases, rules, ssh_config_blocks(before or ""))
+        kept = kept_blocks(before or "")
+        chosen, left_out, theirs = _decided(aliases, rules, kept)
         if not chosen:
             return Written((), tuple(left_out), tuple(theirs))
-        _held(chosen, rules, await asyncio.to_thread(read, files.user, exact=True) or "")
+        user_text = await asyncio.to_thread(read, files.user, exact=True) or ""
+        _held(chosen, rules, user_text)
+        _hops_held(hops, aliases, user_text, kept)
         after = before or ""
+        for hop in hops:
+            after = put(after, hop.name, hop_body(hop))
         for each in chosen:
             after = put(after, each.name, body(each, rules, files))
         if after != (before or "") or before is None:
-            await _validated(job, rules, after, [each.name for each in chosen])
+            await _validated(job, rules, after, [*(hop.name for hop in hops), *(each.name for each in chosen)])
             if not await asyncio.to_thread(swap, files.config, before, after, state=files.state):
                 continue
-        include = await _include(job, files, rules, chosen[0])
+        include = await _include(job, files, rules, chosen[0], hopped=bool(hops))
         return Written(tuple(each.name for each in chosen), tuple(left_out), tuple(theirs), include)
     raise Refused(f"{files.config} changed under every one of {TRIES} writes, so the aliases were not written")
 
 
-async def _include(job: Job, files: Files, rules: Rules, first: Alias) -> str:
+async def _include(job: Job, files: Files, rules: Rules, alias: Alias, *, hopped: bool = False) -> str:
     """The Include at the top of the person's config, where ssh says it does not reach the managed file yet and the line
-    is not there already: added, there, or off."""
+    is not there already, or with a hop (hopped) wherever it is not the config's first: added, there, or off."""
     import asyncio
 
     if not rules.include:
@@ -471,11 +689,14 @@ async def _include(job: Job, files: Files, rules: Rules, first: Alias) -> str:
     wanted = f"Include {files.config}"
     for _ in range(TRIES):
         text = await asyncio.to_thread(read, files.user, exact=True)
-        if text is not None:
+        if text is not None and hopped:
+            if first(text, files, rules.environ):
+                return "there"
+        elif text is not None:
             if ahead(text, wanted):
                 return "there"
-            _, out, _ = await shown(job, rules, files.user, first.name)
-            if included(text, files, rules.environ, out, hostname(first, rules)):
+            _, out, _ = await shown(job, rules, files.user, alias.name)
+            if included(text, files, rules.environ, out, hostname(alias, rules)):
                 return "there"
         # The line ends as the file's first line does, so a CRLF file stays one.
         end = "\r\n" if (text or "").partition("\n")[0].endswith("\r") else "\n"
@@ -525,12 +746,15 @@ def said_written(ctx: Context, done: Written, rules: Rules, files: Files, aliase
     """What a write says: who keeps another host's alias, who got none and why, how to connect to each alias written,
     and the Include line to add where it is off."""
     if done.theirs:
-        listed = "; ".join(f"{each['name']} (the alias of that name is {each['origin']}'s VM)" for each in done.theirs)
-        vms = "VM" if len(done.theirs) == 1 else "VMs"
+        listed = "; ".join(
+            f"{each['name']} (the alias of that name is {_whose(each, rules, by=HOST_S)})" for each in done.theirs
+        )
+        mine = {each.name for each in aliases if each.listed}
+        renames = " ".join(dict.fromkeys(_rename(str(each["name"]) in mine) for each in done.theirs))
         _say(
             ctx,
-            f"No alias for {listed}: a VM name belongs to one host, and the alias stays with the host its block"
-            f" records. Rename this host's {vms} in Proxmox.",
+            f"No alias for {listed}: a name belongs to one machine, and the alias stays with the one its block"
+            f" records. {renames}",
         )
     if done.left_out:
         whys = "; ".join(f"{each['name']} ({each['why']})" for each in done.left_out)
@@ -558,7 +782,8 @@ def said_written(ctx: Context, done: Written, rules: Rules, files: Files, aliase
     by_name = {each.name: each for each in aliases}
     for name in done.written:
         workspace = by_name[name].workspace if name in by_name else ""
-        filled = {"name": name, "line": Line("code", {"name": name}, host_flag=rules.host_flag), "opens": workspace}
+        flag = "" if name in by_name and by_name[name].listed else rules.host_flag
+        filled = {"name": name, "line": Line("code", {"name": name}, host_flag=flag), "opens": workspace}
         connect = CONNECT_OPENS if workspace else CONNECT
         _say(ctx, said(connect, filled))
     if done.written and done.include == "off":
@@ -651,9 +876,10 @@ async def _hop_key(ctx: Context, route: routes.Route, files: Files, rules: Rules
 
 
 async def refresh(ctx: Context, host: fleet.Host, names: Sequence[str]) -> bool:
-    """deploy --only ssh-config: each VM named, or every VM of the pool the fleet owns, given its alias from a live read
-    of the fleet; with no names, the prune. Read-only against Proxmox. True once done: Refused (this module's,
-    engine/fleet.py's or engine/routes.py's) for a refusal, nothing written."""
+    """deploy --only ssh-config: each VM and listed machine named, or every VM of the pool the fleet owns and then every
+    machine machines.yml lists, given its alias from a live read of the fleet; with no names, the prune. Read-only
+    against Proxmox. True once done, False where the listed machines' were refused fleet-wide (said, the VMs' done):
+    Refused (this module's, engine/fleet.py's or engine/routes.py's) for a refusal, nothing written."""
     import asyncio
 
     ctx.emit("stage", None, STAGE)
@@ -663,18 +889,20 @@ async def refresh(ctx: Context, host: fleet.Host, names: Sequence[str]) -> bool:
         return True
     files = Files.of(host.environ, paths.state(host.home))
     # This run connects to no VM: a host that cannot be the hop stops nothing here, and the prune still runs.
-    route: routes.Route | None
-    try:
-        route = await routes.settle(ctx, host)
-    except routes.Unusable:
-        route = None
-    through = route is None or route.through
-    found = await asyncio.to_thread(fleet.requested, host, tuple(names), change=False)
+    route: routes.Route | None = None
+    if host.proxmox:
+        try:
+            route = await routes.settle(ctx, host)
+        except routes.Unusable:
+            route = None
+    through = host.proxmox and (route is None or route.through)
+    asked = names or host.proxmox
+    found = await asyncio.to_thread(fleet.requested, host, tuple(names), change=False) if asked else fleet.Requested(())
     for each in found.said:
         _say(ctx, each)
     rules = Rules.of(host, names, through=through)
     owned = []
-    for target in found.targets:
+    for target in (each for each in found.targets if each.kind != fleet.MACHINE):
         why = fleet.refusal(target)
         if why and names:
             raise Refused(f"Not writing an alias for {target.name}: {why}")
@@ -684,18 +912,24 @@ async def refresh(ctx: Context, host: fleet.Host, names: Sequence[str]) -> bool:
             owned.append(target)
     reached = [target for target in owned if target.address or rules.domain]
     unaddressed = [target.name for target in owned if target not in reached]
-    jumps = await _jumps(ctx, route, reached, rules)
+    jumps = await _jumps(ctx, route, reached, rules) if host.proxmox else {}
     workspace = str(host.values["vm_projects_dir"].value or "") if "vm_projects_dir" in host.values else ""
     aliases = [
         Alias(target.name, target.address, target.user, target.identity, jumps[target.name], workspace)
         for target in reached
         if target.name in jumps
     ]
+    machines: list[fleet.Target] | None = [target for target in found.targets if target.kind == fleet.MACHINE]
+    if names:
+        aliases += await _listed(ctx, host, machines or [], workspace)
     done = await write(ctx.job, files, aliases, rules) if aliases else Written()
     said_written(ctx, done, rules, files, aliases)
     if route is not None and any(each.jump for each in aliases if each.name in done.written):
         await _hop_key(ctx, route, files, rules)
     count = len(done.written)
+    if not names:
+        machines, written = await _every_listed(ctx, host, files, rules, found.names, workspace)
+        count += len(written)
     _say(ctx, f"{count} alias{'es' if count != 1 else ''} refreshed in {files.config}.")
     if unaddressed:
         _say(
@@ -704,12 +938,51 @@ async def refresh(ctx: Context, host: fleet.Host, names: Sequence[str]) -> bool:
             " they had is kept as it was.",
         )
     if names:
-        _say(ctx, said("Only the VMs named were refreshed; a fleet-wide {line} also prunes.",
+        _say(ctx, said("Only the VMs and machines named were refreshed; a fleet-wide {line} also prunes.",
                        {"line": _again((), rules.host_flag)}))  # fmt: skip
     else:
-        await _prune(ctx, host, files, rules)
+        await _prune(ctx, host, files, rules, machines)
     ctx.emit("stage", None, STAGE, outcome="done")
-    return True
+    return machines is not None
+
+
+async def _listed(ctx: Context, host: fleet.Host, machines: Sequence[fleet.Target], workspace: str) -> list[Alias]:
+    """The aliases of machines, listed machines, each key the fleet's vault keeps of theirs filed here first
+    (fleet_keys.taken; why one was not, said): listed_alias's, Refused as it is."""
+    import asyncio
+
+    if machines and (why := await asyncio.to_thread(fleet_keys.taken, host, [each.identity for each in machines])):
+        _say(ctx, why)
+    return [await asyncio.to_thread(listed_alias, host, each, workspace) for each in machines]
+
+
+async def _every_listed(
+    ctx: Context, host: fleet.Host, files: Files, rules: Rules, vms: Sequence[str], workspace: str
+) -> tuple[list[fleet.Target] | None, tuple[str, ...]]:
+    """Fleet-wide, after the VMs', every machine machines.yml lists given its alias, said: the machines and the names
+    written; None and none where machines.yml, a machine's options or their write is refused, said, so that no
+    machine's block is pruned on a read that failed."""
+    import asyncio
+
+    try:
+        spelled = await asyncio.to_thread(fleet.listed_names, host.home, (), vms=vms)
+        found = await asyncio.to_thread(fleet.requested, host, spelled, change=False) if spelled else None
+        machines = list(found.targets) if found is not None else []
+        listed = await _listed(ctx, host, machines, workspace)
+        done = await write(ctx.job, files, listed, rules) if listed else Written()
+    except (fleet.Refused, routes.Refused, Refused) as refused:
+        why = one_line(getattr(refused, "sentence", None) or str(refused), 600).removeprefix("error: ")
+        _say(ctx, f"No listed machine's alias was refreshed, and none was pruned: {why}")
+        return None, ()
+    said_written(ctx, done, rules, files, listed)
+    return machines, done.written
+
+
+def listed_alias(host: fleet.Host, target: fleet.Target, workspace: str) -> Alias:
+    """The alias of target, a machine machines.yml lists, from a run against host: at its address and port, under its
+    identity, with its own vm_ssh_options (routes.own_options; routes.Refused where they cannot be read)."""
+    own = routes.own_options(host.home, host.name, host.values, host.environ, target)
+    return Alias(target.name, target.address, target.user, target.identity, "", workspace, target.port, True, own)
 
 
 async def one(
@@ -726,9 +999,13 @@ async def one(
     (reached, from Route.targets), a jump of the person's own in claude_ssh_options in its place, with the lines that
     give the hop the host's key where it goes through it. Refused, nothing written, where it is not written: the window
     would have nothing to reach the VM through."""
+    import asyncio
+
     files = Files.of(host.environ, paths.state(host.home))
     jump = route.proxy_jump if route.through and not rules.own_jump and reached.hop is not None else ""
     alias = Alias(machine.name, machine.address, machine.user, machine.identity, jump, workspace)
+    if machine.kind == fleet.MACHINE:
+        jump, alias = "", await asyncio.to_thread(listed_alias, host, machine, workspace)
     done = await write(ctx.job, files, [alias], rules)
     said_written(ctx, done, rules, files, [alias])
     if machine.name not in done.written:
@@ -738,15 +1015,30 @@ async def one(
     return alias
 
 
-async def _prune(ctx: Context, host: fleet.Host, files: Files, rules: Rules) -> None:
-    """The fleet-wide prune: ssh_config_prune's answer, from the host's listing, removed and said."""
+def unlisted(kept: Sequence[Mapping[str, str]], machines: Sequence[fleet.Target], rules: Rules) -> list[str]:
+    """Of the blocks kept (kept_blocks'), the names of this fleet's listed machines' (ours) that machines, all
+    machines.yml lists, no longer names as it spells them: ssh's Host matches a name in its letters' case."""
+    named = {machine.name for machine in machines}
+    return [block["name"] for block in kept if ours(block, rules) and block["name"] not in named]
+
+
+async def _prune(
+    ctx: Context, host: fleet.Host, files: Files, rules: Rules, machines: Sequence[fleet.Target] | None
+) -> None:
+    """The fleet-wide prune: ssh_config_prune's answer from the host's listing, where there is a host, over the blocks
+    no listed machine's alias wrote; and each of this fleet's listed machines' that machines.yml no longer lists, where
+    it was read (machines, None where not): removed and said. Another fleet's block is never removed."""
     import asyncio
 
-    listed = await asyncio.to_thread(listing, host)
-    kept = ssh_config_blocks(await asyncio.to_thread(read, files.config) or "")
-    plan = ssh_config_prune(kept, listed, OWNED_PATTERN, list(rules.reached_by), rules.origin, list(rules.others))
-    if plan["prune"] or plan["refused"]:
-        await remove(files, [*plan["prune"], *plan["refused"]])
+    listed = await asyncio.to_thread(listing, host) if host.proxmox else []
+    kept = kept_blocks(await asyncio.to_thread(read, files.config) or "")
+    hosts_kept = [block for block in kept if block["origin"] != LISTED and host.proxmox]
+    plan = ssh_config_prune(hosts_kept, listed, OWNED_PATTERN, list(rules.reached_by), rules.origin, list(rules.others))
+    gone = unlisted(kept, machines, rules) if machines is not None else []
+    if plan["prune"] or plan["refused"] or gone:
+        await remove(files, [*plan["prune"], *plan["refused"], *gone])
+    if gone:
+        _say(ctx, f"Pruned, a machine machines.yml no longer lists: {', '.join(gone)}.")
     if plan["prune"]:
         _say(ctx, f"Pruned, no VM of that name exists any more: {', '.join(plan['prune'])}.")
     if plan["refused"]:
@@ -785,9 +1077,55 @@ async def _prune(ctx: Context, host: fleet.Host, files: Files, rules: Rules) -> 
         )
 
 
+async def unlist(ctx: Context, host: fleet.Host, target: fleet.Target, matter: str) -> str:
+    """A released machine's alias removed (release, card J13): its block only where it records this fleet's listed
+    machine (ours), read again under the write's lock; another fleet's, or a host's VM's of its name, kept and said
+    under matter. Its host key stays filed. The stage's outcome: done, skipped where there is none to remove, or failed
+    where it could not be removed, which is said with what removes it."""
+    if not host.aliases:
+        return "skipped"
+    files = Files.of(host.environ, paths.state(host.home))
+    rules = Rules.of(host, (target.name,))
+    try:
+        block, removed = await _cut_ours(files, rules, target.name)
+    except (Refused, OSError) as error:
+        why = one_line(getattr(error, "sentence", None) or str(error), 300).rstrip(".")
+        text = f"Its SSH alias was not removed ({why}): remove its block from {files.config} by hand."
+        report.say(ctx, target.identity, matter, text, "")
+        return "failed"
+    if block is None:
+        return "skipped"
+    if removed:
+        report.say(ctx, target.identity, matter, f"Removed the SSH alias {target.name}.", "")
+    else:
+        whose = _whose(block, rules)
+        report.say(ctx, target.identity, matter, f"Kept the SSH alias {target.name}: it is {whose}.", "")
+    return "done"
+
+
+async def _cut_ours(files: Files, rules: Rules, name: str) -> tuple[dict[str, str] | None, bool]:
+    """name's first block (None for none), and whether it was this fleet's and is cut out; Refused where the file
+    changed under every one of TRIES writes."""
+    import asyncio
+
+    for _ in range(TRIES):
+        before = await asyncio.to_thread(read, files.config)
+        found = [each for each in kept_blocks(before or "") if each["name"] == name]
+        if not found or not ours(found[0], rules):
+            return (found[0] if found else None), False
+        if await asyncio.to_thread(swap, files.config, before, cut(before or "", name), state=files.state):
+            return found[0], True
+    raise Refused(f"{files.config} changed under every one of {TRIES} writes, so no alias was removed")
+
+
+def _listed_of(kept: Sequence[dict[str, str]], name: str) -> list[dict[str, str]]:
+    """The blocks of name that record a listed machine, any fleet's, which a VM's destroy keeps."""
+    return [each for each in kept if each["origin"] == LISTED and each["name"] == name]
+
+
 async def forget(ctx: Context, host: fleet.Host, target: fleet.Target, matter: str) -> str:
     """A deleted VM's alias removed (destroy, inside the deletion's shield), unless its block records another host of
-    the fleet, whose VM of the name it is: then kept, and said under matter. Its host key stays where it is filed. A
+    the fleet, or is a listed machine's (any fleet's): then kept, and said under matter. Its host key stays filed. A
     removal that fails is said, with the run that prunes it, and fails nothing: the VM is gone. The stage's outcome:
     done, or skipped where no alias is kept or it could not be removed."""
     import asyncio
@@ -800,13 +1138,16 @@ async def forget(ctx: Context, host: fleet.Host, target: fleet.Target, matter: s
         kept = ssh_config_blocks(await asyncio.to_thread(read, files.config) or "")
         theirs = [each for each in ssh_config_elsewhere(kept, rules.origin, list(rules.others))
                   if each["name"] == target.name]  # fmt: skip
+        theirs += _listed_of(kept, target.name)
         if theirs:
+            listed = theirs[0]["origin"] == LISTED
+            whose = "a listed machine's, its own" if listed else "the VM of the host its block records"
             report.say(
                 ctx,
                 target.identity,
                 matter,
-                f"Kept the SSH alias of {target.name} (it records {theirs[0]['origin']}): the alias of a name is the VM"
-                f" of the host its block records, and this run deleted {host.name}'s.",
+                f"Kept the SSH alias of {target.name} (it records {theirs[0]['origin']}): the alias of a name is"
+                f" {whose}, and this run deleted {host.name}'s.",
                 "",
             )
             return "done"

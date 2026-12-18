@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="brand">agent-warehouse</div>
+<div class="card" id="compare" hidden>
+  <h1>Add this device</h1>
+  <p>Your computer opened this link. Check that it shows the same code.</p>
+  <div class="bigcode" id="code"></div>
+  <div class="row stretch">
+    <button class="btn primary" type="button" id="same">Same code: create a passkey</button>
+    <button class="btn" type="button" id="differs">It differs</button>
+  </div>
+  <p class="small muted">One-time link for {{ device }} only. It ends in <span id="ends"></span> min.</p>
+</div>
+<div class="card" id="saved" hidden>
+  <p class="okline">Passkey saved</p>
+  <p>This device is <b>{{ device }}</b>: the fleet's runs and its audit trail name it so.</p>
+  <a class="btn primary" href="/">Open the fleet</a>
+  <p class="small muted">Sign-ins last 12 hours. Add the page to your Home Screen to keep it one tap away.</p>
+</div>
+<div class="card" id="over" hidden>
+  <h1>Add this device</h1>
+  <p class="warnline bad" id="said" role="alert"></p>
+  <button class="btn primary" type="button" id="again" hidden>Start again</button>
+  <p class="small muted" id="fresh">Make a fresh one-time link at your computer or on a signed-in device's page, then
+    open it here: it takes this device's place.</p>
+</div>
+{% endblock %}

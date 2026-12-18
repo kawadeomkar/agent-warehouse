@@ -1,6 +1,7 @@
 """aw status's entry (§16.3): the status engine, lib/claude_vm/status/engine.py, run in
 this process with the settings cli/status_inputs.py works out; and with more than one host, and none nor a VM named, a
-child of the program for each, drawn as one report (lib/claude_vm/status/hosts.py).
+child of the program for each, drawn as one report (lib/claude_vm/status/hosts.py); the machines machines.yml lists
+beside them, by a child of their own where there are several hosts, and alone where no Proxmox host is read.
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ import contextlib
 import os
 import signal
 import sys
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -47,7 +48,12 @@ def main(
     )
     try:
         home = paths.home(PROGRAM_ROOT, environ)
+        alone = host == status_inputs.LISTED if emit else not host and status_inputs.alone(home, opts, environ=environ)
+        if alone:
+            return _alone(home, opts)
         if not (emit or host or opts.names) and (every := status_inputs.every(home, environ=environ)):
+            if status_inputs.lists(home):
+                every.append({"name": status_inputs.LISTED, "current": False, "problem": ""})
             return _across(opts, every, status_inputs.unlocked(home, opts, environ=environ))
         key = _handed() if emit else None
         config = status_inputs.load(home, host, opts, environ=environ, noted=_noted, key=key)
@@ -57,17 +63,32 @@ def main(
         return _refused(refused.sentence)
     except (paths.Refused, vaultkey.Refused) as error:
         return _refused(str(error))
-    hop, given = config["hop"], config.pop("pool")
-    assert isinstance(hop, dict) and isinstance(given, dict)
+    hop, given, listed = config["hop"], config.pop("pool"), config.pop("listed")
+    assert isinstance(hop, dict) and isinstance(given, dict) and isinstance(listed, dict)
     kept = paths.status_cache(home) / hop["name"]
     opts = status_inputs.Opts(names=opts.names, only=opts.only, json=opts.json, cache=str(kept), emit=emit)
-    reader = status_pool.Pool(given)
+    reader = status_pool.Pool(given, status_pool.Listed({**listed, "machines": [], "refused": ""} if emit else listed))
     with reader.client:
         return read(opts, loader=lambda _opts, _say=None: config, reader=reader, program=status_inputs.PROGRAM)
 
 
+def _alone(home: paths.Home, opts: status_inputs.Opts) -> int:
+    """The listed machines read alone, with no Proxmox host, no vault and no password: the run's exit status."""
+    try:
+        config = status_inputs.hostless(home, opts, environ=os.environ)
+    except status_inputs.Refused as refused:
+        return _refused(refused.sentence)
+    listed = config.pop("listed")
+    assert isinstance(listed, dict)
+    kept = paths.status_cache(home) / status_inputs.LISTED
+    opts = status_inputs.Opts(names=opts.names, only=opts.only, json=opts.json, cache=str(kept), emit=opts.emit)
+    reader = status_pool.Hostless(status_pool.Listed(listed))
+    return read(opts, loader=lambda _opts, _say=None: config, reader=reader, program=status_inputs.PROGRAM)
+
+
 def _across(opts: status_inputs.Opts, every: list[dict[str, object]], key: Secret) -> int:
-    """Every host read at once, a child each, handed the vault's key on its standard input; the run's exit status."""
+    """Every host read at once, a child each, handed the vault's key on its standard input (the machines' own read,
+    which opens no vault, none); the run's exit status."""
     from claude_vm.runs import children
     from claude_vm.status.hosts import run as read_each
 
@@ -77,7 +98,8 @@ def _across(opts: status_inputs.Opts, every: list[dict[str, object]], key: Secre
         reading, writing = os.pipe()
         try:
             try:
-                os.write(writing, key.reveal().encode())
+                if host["name"] != status_inputs.LISTED:
+                    os.write(writing, key.reveal().encode())
             finally:
                 os.close(writing)
             return children.start_read(_command(opts, host["name"]), env, os.curdir, reading)
@@ -94,7 +116,7 @@ def _across(opts: status_inputs.Opts, every: list[dict[str, object]], key: Secre
 
 
 @contextlib.contextmanager
-def _taken() -> Iterator[None]:
+def _taken() -> Generator[None]:
     """The first SIGTERM, SIGHUP or SIGQUIT taken as a Ctrl-C, which ends every read, and those after it as none; one
     ignored on the way in stays ignored. A SIGQUIT goes on as a signal proc.py's hold keeps off a start: the first of
     SIGTERM and SIGHUP taken, else SIGINT, handed to a KeyboardInterrupt where it is not Python's own."""

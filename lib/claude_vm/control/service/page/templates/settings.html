@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block shape %}main{% endblock %}
+{% block main %}
+<header class="ph"><h1>Settings</h1><label class="switch"><input type="checkbox" id="show-commands">Show commands</label></header>
+<p class="sub muted small">The fleet's settings the controller keeps, one value for every host. Each host's own and this computer's are set at a terminal.</p>
+{% if notice %}<p class="warnline">{{ notice }}</p>{% endif %}
+{% if said %}<p class="warnline" role="status">{{ said }}</p>{% endif %}
+{% for group in groups %}
+<details class="sect"{% if opened in group.settings|map(attribute="name") %} open{% endif %}>
+  <summary><b class="mono">{{ group.role }}</b> <span class="muted">{{ group.settings|length }}{% if group.changed %} · {{ group.changed }} set on the controller{% endif %}</span></summary>
+  <div class="items">
+  {% for s in group.settings %}
+  <div class="item" id="{{ s.name }}">
+    <div class="row spread"><div class="grow"><b class="mono">{{ s.name }}</b> <span class="small muted">{% if s.held %}set on the controller{% else %}default{% endif %}{% if s.listed %} · a change waits for your passkey{% endif %}{% if s.agent %} · an agent may change it{% endif %}</span></div><code class="val">{{ s.value }}</code></div>
+    <p class="small muted">{{ s.about }}</p>
+    {% if s.held_line %}<div class="cline ifcmd"><code>{{ s.held_line }}</code><button class="copy" type="button" data-copy="{{ s.held_line }}">Copy</button></div>{% endif %}
+    <form class="asks" method="post" action="/settings">
+      <input type="hidden" name="name" value="{{ s.name }}"><input type="hidden" name="request_id" value="{{ s.request_id }}">
+      <label class="field"><span>New value</span><input type="text" name="value" autocomplete="off" autocapitalize="off" spellcheck="false"><small class="muted">Never a secret: those are on <a href="/credentials">Credentials</a>.</small></label>
+      <div class="row"><button class="btn primary" type="submit" name="do" value="set">Save</button><button class="btn" type="submit" name="do" value="reset">Back to the default</button></div>
+      <div class="cline ifcmd"><code>{{ s.value_form }}</code></div>
+      <div class="cline ifcmd"><code>{{ s.reset_line }}</code><button class="copy" type="button" data-copy="{{ s.reset_line }}">Copy</button></div>
+      <p class="warnline said" role="status" hidden></p>
+    </form>
+  </div>
+  {% endfor %}
+  </div>
+</details>
+{% endfor %}
+<p class="note">Secrets are no settings: they are on <a href="/credentials">Credentials</a>.</p>
+{% endblock %}

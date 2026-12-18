@@ -198,15 +198,15 @@ def socket_path(target: runner.Target) -> Path:
     return target.control_dir / f"{runner._control_name(target)}-{target.account}-{target.port}"
 
 
-def first_use(job: Job, target: runner.Target) -> runner.Target:
+def first_use(job: Job, target: runner.Target, *, again: bool = False) -> runner.Target:
     """target as its run's first use where the known-hosts file it names, the product's, holds no key under its
-    identity (hostkeys.kept): its key then taken on a connection of its own into a fresh scratch file in the run's own
-    directory (rundir.made), never by its address; target as it is where a key is filed. What a changing verb's first
-    connection to a machine calls, and status, which takes no key, never. The caller files the key it took
-    (hostkeys.taken, then hostkeys.file), and only then makes sure of the machine's master (ensure)."""
+    identity (hostkeys.kept), or where again (a listed machine whose filed key ssh refused, deploy's question of both):
+    its key then taken on a connection of its own into a fresh scratch file in the run's own directory (rundir.made),
+    never by its address; else target as it is. What a changing verb's first connection to a machine calls, and status,
+    which takes no key, never. The caller files the key it took (hostkeys.taken, then hostkeys.file or replace)."""
     if not isinstance(target, runner.Target) or target.is_host or target.first_use or target.known_hosts is None:
         raise runner.Refused("a first use is decided for a machine's Target that checks the product's known-hosts file")
-    if hostkeys.kept(target.known_hosts, str(target.identity)):
+    if not again and hostkeys.kept(target.known_hosts, str(target.identity)):
         return target
     directory = rundir.made(job)
     if directory is None:
@@ -234,6 +234,12 @@ def _signs(options: list[str]) -> list[str]:
 def _read(stream: IO[bytes]) -> str:
     # pread, which moves no offset: ssh writes through the same open file.
     return os.pread(stream.fileno(), MOST, 0).decode("utf-8", "replace")
+
+
+def _jump_key(ssh: str, address: str, account: str, port: int, given: Sequence[str]) -> tuple[object, ...]:
+    """What the jump the person's configuration gives an address is kept under, read once a run: ssh, the address,
+    the account, the port and the person's options as words."""
+    return (ssh, address, account, port, tuple(given))
 
 
 def _shown(lines: str) -> str:
@@ -415,11 +421,16 @@ class Connections:
         `{usable, why, said, banner}`), and of the far end's words only whether they begin as an SSH server's do. Only
         for a machine that takes the hop, where the route goes through the host: what a run asks once, of the first
         such machine by name, before any connection to one."""
-        import asyncio
-
         self._own(target)
         if target.is_host or target.hop is None:
             raise runner.Refused("a forward through the hop is made for a machine that takes it (target_for)")
+        return await self.forward_at(target.address, target.port, settled)
+
+    async def forward_at(self, address: str, port: int, settled: Mapping[str, object]) -> Verdict:
+        """forward's check to address at port, for an ssh of its own outside the runner that takes the hop's command to
+        that address (routes.way): its verdict, made where the settled route goes through the host."""
+        import asyncio
+
         if not isinstance(settled, Mapping) or settled.get("route") != "host":
             raise runner.Refused("a forward through the hop is made where the settled route goes through the host")
         hop = settled["hop"]
@@ -428,9 +439,9 @@ class Connections:
         return await asyncio.to_thread(
             route.hop_forward,
             dict(hop),
-            target.address,
+            address,
             str(settled["policy"]),
-            port=target.port,
+            port=port,
             process_group=OWN_GROUP,
             preexec_fn=OWN_SIGNALS,
         )
@@ -477,21 +488,28 @@ class Connections:
         return dataclasses.replace(candidate, routed_as=mark, routed_from=runner.decided_from(candidate))
 
     def _key(self, target: runner.Target) -> tuple[object, ...]:
-        return (target.ssh, target.address, target.account, target.port, target.given)
+        return _jump_key(target.ssh, target.address, target.account, target.port, runner.given_words(target))
 
     async def _configured_jump(self, job: Job, target: runner.Target) -> str:
-        """The jump the person's own ssh configuration gives target's address, as ssh -G resolves it with the person's
-        own options for it on the line, -l and -p: read once a run for each machine. runner.Refused, with ssh's words,
+        """The jump the person's own ssh configuration gives target's address (configured), read once a run for each
+        machine."""
+        given = runner.given_words(target)
+        return await self.configured(job, target.ssh, target.address, target.account, given, target.port)
+
+    async def configured(
+        self, job: Job, ssh: str, address: str, account: str, given: Sequence[str] = (), port: int = 22
+    ) -> str:
+        """The jump the person's own ssh configuration gives address, as ssh -G resolves it with given (their options'
+        words), -l and -p on the line: `Option value`, "" for none, read once a run. runner.Refused, with ssh's words,
         where ssh could not read it: the connection would read the same configuration."""
-        key = self._key(target)
+        key = _jump_key(ssh, address, account, port, given)
         if key not in self._configured:
-            words = [target.ssh, "-G", *runner.given_words(target), "-l", target.account, "-p", str(target.port)]
-            ended = await self._child(job, [*words, "--", target.address], route.LIMITS["config"])
+            words = [ssh, "-G", *given, "-l", account, "-p", str(port)]
+            ended = await self._child(job, [*words, "--", address], route.LIMITS["config"])
             if ended.status != 0:
                 why = ended.said or (f"no answer within {route.LIMITS['config']} s" if ended.killed else "")
                 raise runner.Refused(
-                    f"ssh -G could not read your ssh configuration for {target.address}: "
-                    f"{why or f'it exited {ended.status}'}"
+                    f"ssh -G could not read your ssh configuration for {address}: {why or f'it exited {ended.status}'}"
                 )
             self._configured[key] = _shown(ended.out)
         return self._configured[key]

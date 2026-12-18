@@ -50,7 +50,17 @@ from types import SimpleNamespace
 
 import pytest
 from aw_kit import Layer1, aw_at_a_terminal, run_aw
-from aw_machine import LOOPBACK, SSH_FOLDER, Machine, _made_up_key, hop, hop_modes, layer1_host, ssh_stand_in
+from aw_machine import (
+    LOOPBACK,
+    SSH_FOLDER,
+    Machine,
+    _made_up_key,
+    also_takes,
+    hop,
+    hop_modes,
+    layer1_host,
+    ssh_stand_in,
+)
 from fleet_fixture import ROUTE, Template
 from harness import REPO, _pve
 from live_kit import ESCAPES, SYNC_ON
@@ -65,7 +75,7 @@ from claude_vm.cli import parse
 from claude_vm.engine import claims, configure, deploy, fleet, routes
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
-from claude_vm.guest import desired, layer1, remote, system
+from claude_vm.guest import desired, keylines, layer1, remote, system
 from claude_vm.hosts.model import Request
 from claude_vm.pve import record as block
 from claude_vm.runs import job as jobs
@@ -292,6 +302,10 @@ def test_a_configure_that_names_no_vm_holds_the_fleet_s_lock_whole_and_one_that_
 TOUCHED = "ran-{part}"
 
 
+# A key's fingerprint --remove-key names, which no line of the stand-in holds.
+REMOVED = "SHA256:VuCrzCgeFJdAXFzVbn7iuTlLv6paTsaO8S1mXyLsHQA"
+
+
 def _tasks() -> list[dict]:
     return [
         {
@@ -472,6 +486,121 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     ]
 
 
+def _logins(machine: Machine, since: int) -> list[tuple[str, str]]:
+    """Each connection the stand-in ssh was asked for since that many calls: the account it named and its words."""
+    found = []
+    for call in machine.calls()[since:]:
+        argv = call["argv"]
+        assert not str(call["outcome"]).startswith("refused"), call
+        if "-l" in argv:
+            found.append((argv[argv.index("-l") + 1], " ".join(argv)))
+    return found
+
+
+def test_an_automation_account_is_cloud_init_s_and_layer_1_s_login_and_the_person_s_the_rest_s(
+    made, job, heard, swapped, monkeypatch
+) -> None:
+    """Card F23: with vm_automation_user set, the create sends it as ciuser, takes the host key logged in as it, and
+    records it; a run whose setting names another account than the record is refused, naming both (review 357's H2);
+    configure's layer 1 logs in as it, and layer 2's steps, the VPN's join, the home and the alias as vm_user (H5); and
+    --remove-key reads each account, the person's first, and takes the key off each that holds it, a VM neither of
+    whose accounts holds it going on, said with what its listing says (K14c; review 502's L1); and a removal refused
+    at the second account fails the VM, saying what was taken from the first and the line to run again (review 502's
+    L2 and M1)."""
+    where = paths.home(REPO)
+    digest = overrides.set(where, "vm_automation_user", "aw", None, overrides.read(where, None).fleet.digest)
+    machine = made.stand_in("m0", FIRST)
+    also_takes(made.root, machine, "aw")
+    _ok(made.deploy("delta"))
+    assert (made.config(FIRST)["ciuser"], made.record(FIRST).automation) == ("aw", "aw")
+    assert {who for who, _ in _logins(machine, 0)} == {"aw"}
+    swapped.machines[machine.identity] = machine
+    ran: list[tuple[str, tuple[str, ...]]] = []
+    aliased: list[str] = []
+    holders: set[str] = set()
+    taken: list[str] = []
+    refusing: set[str] = set()
+    nothing = (
+        "this computer's ssh offers delta the identities ssh -G names for it, so this run cannot tell that no key to"
+        " remove is its own: nothing was removed"
+    )
+
+    async def steps(self, reached, done) -> None:
+        ran.append((reached.account, tuple(each.name for each in done)))
+
+    async def alias(self, reached) -> None:
+        aliased.append(reached.account)
+
+    async def holding(job, target, fingerprint, **given):
+        taken.append(target.account)
+        word = ".ssh/authorized_keys"
+        line = keylines.KeyLine(word, 1, fingerprint, False, None, None, False)
+        lines = (line,) if target.account in holders else ()
+        listed = keylines.Listed((keylines.File(word, "read"),), lines, keylines.DEFAULTED, (), command=True)
+        return keylines.Holding(fingerprint, listed)
+
+    async def remove(job, target, *, given, **more):
+        if target.account in refusing:
+            raise keylines.Refused(nothing)
+        return keylines.Removed((keylines.File(".ssh/authorized_keys", "removed", count=1),), keylines.SSHD)
+
+    monkeypatch.setattr(configure.Configuring, "_steps", steps)
+    monkeypatch.setattr(configure.Configuring, "_alias", alias)
+    monkeypatch.setattr(keylines, "holding", holding)
+    monkeypatch.setattr(keylines, "remove", remove)
+    plan = _plan_of(["deploy", "delta", "--only", "configure", "--remove-key", REMOVED])
+    # The setting unset after the VM was made with aw: the create and configure refuse it, reaching nothing.
+    digest = overrides.unset(where, "vm_automation_user", None, digest)
+    calls = len(machine.calls())
+    moved = "delta was made with the automation account aw, and vm_automation_user names none"
+    again = made.deploy("delta")
+    assert again.returncode != 0 and moved in " ".join(again.stdout.split()), again.stdout
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "failed" and moved in _ends(heard)[-1][1] and len(machine.calls()) == calls
+    overrides.set(where, "vm_automation_user", "aw", None, digest)
+    # Neither account holds the key: both asked, the person's first, and the VM goes on, said (K14c).
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "succeeded" and taken == ["dev", "aw"], _reports(heard)
+    assert any(f"holds the key {REMOVED}: there was nothing to take off" in text for text in _reports(heard))
+    defaulted = keylines.DEFAULTS_ONLY.format(files=" and ".join(keylines.DEFAULT), name="delta")
+    for sentence in (defaulted, keylines.COMMAND.format(name="delta")):
+        assert f"delta: {sentence}." in _reports(heard), _reports(heard)
+    holders.add("aw")
+    calls, played = len(machine.calls()), len(swapped.calls)
+    ran.clear()
+    aliased.clear()
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "succeeded", _reports(heard)
+    [call] = swapped.calls[played:]
+    assert call["target"].account == "aw" and taken == ["dev", "aw", "dev", "aw"]
+    # Layer 2's two parts, then the VPN's join, each as the person; and the alias.
+    assert [who for who, _ in ran] == ["dev", "dev", "dev"] and aliased == ["dev"]
+    logins = _logins(machine, calls)
+    assert {who for who, words in logins if "getent passwd dev" in words} == {"dev"}
+    # A fourth configure, for the one fault only it catches: a Refused at the second account's removal leaving the
+    # loop unsaid after the first account's line was taken (review 502's L2, probe P2).
+    holders.add("dev")
+    refusing.add("aw")
+    heard.clear()
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "failed" and taken[-2:] == ["dev", "aw"], _ends(heard)
+    assert any(f"the key {REMOVED} was taken off its accounts (1 line" in text for text in _reports(heard))
+    stayed = f"the key lines of aw were not changed ({nothing})"
+    assert stayed in _ends(heard)[-1][1] and f"--remove-key {REMOVED} tries it again" in _ends(heard)[-1][1]
+
+
+def test_no_sentence_of_configure_s_shares_a_name_with_another_of_deploy_s() -> None:
+    """deploy.py imports configure, so a sentence name both define reads as one sentence where it is two: configure's
+    key line left is KEY_STAYED, never J8's KEY_LEFT (review 502's L3)."""
+
+    def sentences(module) -> dict[str, str]:
+        found = vars(module).items()
+        return {name: value for name, value in found if name.isupper() and isinstance(value, str) and " " in value}
+
+    ours, theirs = sentences(configure), sentences(deploy)
+    assert not [name for name in ours.keys() & theirs.keys() if ours[name] != theirs[name]]
+
+
 def _vm_password(value: str, name: str = "vm_password") -> None:
     """The fleet's vault given value as vm_password, or as the secret name."""
     where = paths.home(REPO)
@@ -543,6 +672,47 @@ def test_the_vms_password_reaches_layer_1_as_become_and_the_play_by_its_lookup_n
     assert (machine.home / TOUCHED.format(part="common")).read_text() == hashlib.sha256(BECOME.encode()).hexdigest()
     assert BECOME not in call["variables"].read_text()
     assert BECOME not in json.dumps([[event.text, dict(event.data)] for event in heard])
+
+
+def test_a_password_sudo_refuses_in_the_run_is_never_handed_to_layer_1(made, job, heard, swapped, monkeypatch) -> None:
+    # Card J22, X77's point 5: Ansible's sudo, handed a wrong password, fails at "Sorry, try again." and then reads its
+    # closed input, two failures where PAM counts them. Configure proves the vault's password by sudo first, one
+    # failure, and where sudo refused it the VM fails at its system step and layer 1 is never started.
+    _vm_password(BECOME)
+    [(_, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    record = json.loads((machine.directory / "machine.json").read_text())
+    record["sudo"] = hashlib.sha256(b"the machine's own, not the vault's").hexdigest()
+    (machine.directory / "machine.json").write_text(json.dumps(record))
+    # The stand-in machine's sudo, which its PATH finds: /usr/bin/sudo would be this computer's, which it refuses.
+    monkeypatch.setattr(configure, "SUDO", "sudo")
+    before = len(machine.sudo_calls())
+    [done] = _configured(("delta",), configure.Plan.read(), job)
+    sentence = configure.BECOME_REFUSED.format(name="delta", account=machine.account)
+    assert done.outcome == "failed" and swapped.calls == [], _ends(heard)
+    assert sentence in _ends(heard)[-1][1], _ends(heard)
+    failed = [event for event in heard if event.kind == "step" and event.data.get("outcome") == "failed"]
+    assert [event.text for event in failed] == ["system"], failed
+    assert machine.failures() == ["wrong"] and [call["S"] for call in machine.sudo_calls()[before:]] == [False]
+
+
+def test_a_password_sudo_took_earlier_in_the_run_reaches_layer_1_unproved(made, job, heard, swapped, monkeypatch):
+    # Review 559's L3: where a root call of the run has taken the vault's password already (--remove-key's read of the
+    # key's lines), layer 1 is handed it with no proof of its own: one -S in the run, and no failure.
+    _vm_password(BECOME)
+    [(_, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    record = json.loads((machine.directory / "machine.json").read_text())
+    record["sudo"] = hashlib.sha256(BECOME.encode()).hexdigest()
+    (machine.directory / "machine.json").write_text(json.dumps(record))
+    monkeypatch.setattr(configure, "SUDO", "sudo")
+    monkeypatch.setattr(configure, "layer_2", lambda part: ())
+    before = len(machine.sudo_calls())
+    plan = _plan_of(["deploy", "delta", "--only", "configure", "--remove-key", REMOVED])
+    [done] = _configured(("delta",), plan, job)
+    assert done.outcome == "succeeded" and len(swapped.calls) == 1, _ends(heard)
+    assert [call["S"] for call in machine.sudo_calls()[before:]] == [False, True], machine.sudo_calls()[before:]
+    assert machine.failures() == []
 
 
 def test_tags_common_runs_that_part_alone_and_tags_with_no_names_finds_every_vm(made, job, heard, swapped) -> None:

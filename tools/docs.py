@@ -296,7 +296,7 @@ def _role_section(role: str, section: str) -> str:
     from claude_vm.fleet import passthrough
 
     defaults = yaml.safe_load((ROOT / "roles" / role / "defaults" / "main.yml").read_text()) or {}
-    own = passthrough.specs()[role]
+    own = passthrough.specs(passthrough.argument_specs(add_on=True))[role]
     through = {var: said for var, said in set_through().items() if var in own}
     out: list[str] = []
     fence = False
@@ -451,7 +451,7 @@ def expected() -> dict[Path, str]:
     page = DOCS / "reference" / "settings.md"
     made, source = settings_from_table()
     pages[page] = inject(page, page.read_text(), "settings", made, source)
-    for role in passthrough.roles():
+    for role in passthrough.roles(add_on=True):
         page = DOCS / "reference" / "roles" / f"{role}.md"
         text = (
             page.read_text()

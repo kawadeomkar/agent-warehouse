@@ -31,10 +31,11 @@ from test_aw_transport import _Tunnel
 from claude_vm import route
 from claude_vm.cli import status_inputs
 from claude_vm.fleet import hosts, overrides, paths, registry, sealed, vaultkey
+from claude_vm.fleet import record as fleet_record
 from claude_vm.secret import Secret
-from claude_vm.status import engine, found, model
+from claude_vm.status import engine, found, lines, model
 from claude_vm.status import inputs as engine_inputs
-from claude_vm.status.lines import checkouts_unnamed
+from claude_vm.status.lines import checkouts_unnamed, github_app_refused
 
 # The secrets the "set" fleet's vault holds, each by its row, with the name 2.x's inventory gave it.
 SECRETS = {
@@ -122,6 +123,8 @@ def _new(where: paths.Home, machines: list[str]) -> dict:
     # What aw status's reader of the fleet reads by, which 2.x's had no key of (tests/unit/test_aw_status_pool.py).
     pool = config.pop("pool")
     assert (pool["pool"], pool["host"], pool["host_flag"]) == (ENGINE_POOL, HOST, "")
+    # The machines machines.yml lists, which 2.x's read none of: E4's fleet lists none (test_aw_status_machines.py).
+    assert config.pop("listed")["machines"] == []
     # Every command the model and its drawing name, printed whole, which 2.x's made in the model: aw's, with no
     # host's flag where the fleet has one host (tests/unit/test_aw_status_pool.py holds each in a report).
     printed = config["fleet"]["settings"].pop("lines")
@@ -316,6 +319,15 @@ def test_a_value_given_for_one_run_outranks_every_file(made) -> None:
     assert status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)["vm"]["drift"]["cores"] == 4
 
 
+def test_cloud_init_s_user_is_the_automation_account_where_one_is_set(made) -> None:
+    """Card F23: the create sends vm_automation_user, where set, as cloud-init's user (create.settings_call), so status
+    expects it there, and vm_user where none is set."""
+    where = paths.home(REPO)
+    assert status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)["vm"]["drift"]["ciuser"] == "dev"
+    given = status_inputs.Opts(set=("vm_automation_user=aw",))
+    assert status_inputs.load(where, None, given, environ=os.environ)["vm"]["drift"]["ciuser"] == "aw"
+
+
 @pytest.mark.parametrize(
     ("word", "said"),
     [
@@ -474,6 +486,56 @@ def test_gh_s_line_names_the_token_as_aw_s_vault_keeps_it(made) -> None:
     block = status_inputs.load(paths.home(REPO), None, given, environ=os.environ)["vm"]["github"]
     said = str(found.github_found({"found": True, "status": {"rc": 0, "stdout": "{}"}}, block, "alpha")["line"])
     assert "so set github_token, then run aw deploy alpha" in said.replace(status_inputs.PLACEHOLDER, "alpha"), said
+
+
+def test_gh_s_login_as_a_github_app_s_bot_is_said_as_the_app_s_with_no_scope_lacking(made) -> None:
+    """gh records an installation token's login as the App's bot, and no scopes key (experiment X78): aw status says
+    the App's hourly token, with nothing left to do; past its hour, GitHub refusing it, the mint is next, as layer 2
+    says it, never the device flow; a person's own refused login is not the App's."""
+    block = status_inputs.load(paths.home(REPO), None, status_inputs.Opts(), environ=os.environ)["vm"]["github"]
+    bot = {"state": "success", "active": True, "host": "github.com", "login": "agent-warehouse-fake[bot]"}
+    stdout = json.dumps({"hosts": {"github.com": [{**bot, "tokenSource": "hosts.yml", "gitProtocol": "https"}]}})
+    said = found.github_found({"found": True, "status": {"rc": 0, "stdout": stdout}, "kind": "other"}, block, "alpha")
+    assert (said["kind"], said["account"], said["left"]) == ("app", "agent-warehouse-fake[bot]", False), said
+    assert "as agent-warehouse-fake[bot] with the GitHub App's hourly token" in str(said["line"]), said
+    refused = {"state": "error", "error": "HTTP 401: Bad credentials (https://api.github.com/)"}
+    for login, app in (("agent-warehouse-fake[bot]", True), ("molecule", False)):
+        held = {**bot, **refused, "login": login, "tokenSource": "hosts.yml", "gitProtocol": "https"}
+        stdout = json.dumps({"hosts": {"github.com": [held]}})
+        said = found.github_found({"found": True, "status": {"rc": 0, "stdout": stdout}, "kind": "oauth"}, block, "a")
+        line = str(said["line"])
+        assert said["left"] is True and (line == github_app_refused(login, refused["error"])) is app, said
+        assert ("device flow" in line) is not app and ("credentials.mint" in line) is app, said
+
+
+def test_under_the_github_app_s_opt_in_status_says_the_mint_and_with_no_controller_that_it_waits(made) -> None:
+    """Card L29e, review 531: with no controller named in the fleet's record the opt-in waits, as aw status says, every
+    line as with it off; under it gh signed out is told the mint, a login not the App's that GitHub refused is left as
+    it is with the token's way on, and no line advises the device flow, gh auth refresh among it (L5)."""
+    given = status_inputs.Opts(set=("github_app=true",))
+    waits = status_inputs.load(paths.home(REPO), None, given, environ=os.environ)["vm"]["github"]
+    assert (waits["app"], waits["app_waits"]) == (False, True), waits
+    named = "0b0e3a8c-5d2f-4e61-9a7b-3c4d5e6f7a8b"
+    assert lines.github_app_on(True, named) and not lines.github_app_on(True, "none")
+    assert not lines.github_app_on(True, None) and not lines.github_app_on("true", named)
+    assert lines.NO_CONTROLLER == fleet_record.NONE
+    out = {"found": True, "status": {"rc": 0, "stdout": '{"hosts":{}}'}}
+    said = found.github_found(out, {**waits, "workflow_asked": True}, "alpha")
+    assert str(said["line"]).startswith(f"{lines.APP_WAITS} not signed in") and "device flow" in str(said["line"])
+    under = {**waits, "app": True, "app_waits": False, "workflow_asked": True}
+    said = found.github_found(out, under, "alpha")
+    assert said["left"] is True and str(said["line"]).endswith(lines.GITHUB_APP_MINTS), said
+    entry = {"active": True, "host": "github.com", "login": "molecule", "tokenSource": "hosts.yml"}
+    refused = {**entry, "state": "error", "error": "HTTP 401: Bad credentials (https://api.github.com/)"}
+    short = {**entry, "state": "success", "scopes": "repo, read:org", "gitProtocol": "https"}
+    for held, kind, left in ((refused, "oauth", True), (short, "oauth", False)):
+        read = {"found": True, "status": {"rc": 0, "stdout": json.dumps({"hosts": {"github.com": [held]}})}}
+        said = found.github_found({**read, "kind": kind}, under, "alpha")
+        line = str(said["line"])
+        assert said["left"] is left and "device flow" not in line and "gh auth refresh" not in line, said
+        assert ("left as it is" in line) is left and ("github_auth_method: token, then run" in line) is left, said
+        off = str(found.github_found({**read, "kind": kind}, {**under, "app": False}, "alpha")["line"])
+        assert "device flow" in off or "gh auth refresh" in off or "aw login" in off, off
 
 
 def test_with_no_github_user_status_says_the_run_s_line_of_the_checkouts_and_with_one_none(made) -> None:

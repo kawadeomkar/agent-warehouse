@@ -36,6 +36,7 @@ SSH_FINGERPRINT = "SHA256:" + "uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s"
 # options with a pattern of characters: --address, --host, --token-user, --token-id, --token-secret-file,
 # --github-user, --storage and --bridge.
 OUTSIDE_INIT_S = ["a'b", 'a"b', "a b", "$(x)", "a`b", "a;b", "a\nb", "ålpha"]
+AGE_RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
 
 # What each pattern takes and refuses: (taken, refused). Each value comes from today's test that gives it to the same
 # pattern - tests/unit/test_justfile.py, unless the comment names test_vm_size.py, test_vm_repos.py or tools/check's own
@@ -197,9 +198,26 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
         ["0123456789abcdef", "9f3c2a1b7d4e6f80"],
         ["0123456789ABCDEF", "0123456789abcde", "0123456789abcdef0", "../0123456789abc", ""],
     ),
+    # This file's own: no recipe takes an approval's ID.
+    "approval_id": (
+        ["0123456789abcdef0123456789abcdef"],
+        ["0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef", "0123456789abcdef0123456789abcdef0", ""],
+    ),
     # test_code_passes_an_editor_as_its_own_json_extra_var;
     # test_code_refuses_an_editor_it_cannot_open_before_the_playbook.
     "editor": (["vscode", "zed", ""], ["emacs", "VSCode", "vscode,zed", '"}', "$(x)", "-e"]),
+    "control_word": (
+        ["unlock", "sync", ""],
+        ["Unlock", "lock", "unlock,unlock", "unlock ", "-u", "Sync", "rsync", "sync "],
+    ),
+    "device_kind": (
+        ["passkey", "phone", "computer", "agent", "editor", ""],
+        ["tablet", "Agent", "agent,editor", "laptop", "-a"],
+    ),
+    "agent_approve": (
+        ["every_change", "destructive_only", ""],
+        ["Every_change", "every-change", "every_change,destructive_only", "always", "-e"],
+    ),
     # test_just_lists_every_recipe_and_help_names_each_option, help with each recipe's name; the refused this file's
     # own.
     "verb": (
@@ -223,6 +241,10 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
     "attended": (["", "0", "1"], ["2", "yes", "01"]),
     # GIVEN, the secret file's tests, init --host's pve.lan, nuc and the empty value; OUTSIDE_INIT_S.
     "address": (["pve.lan", "pve.example", "nuc", ""], OUTSIDE_INIT_S),
+    "ip_prefix": (
+        ["192.0.2.20/24", "2001:db8::20/64", "192.0.2.20", ""],
+        ["pve.lan/24", "192.0.2.20/", "192.0.2.20 /24"],
+    ),
     "proxmox_id": (["local-zfs", "vmbr1", "claude", ""], OUTSIDE_INIT_S),
     "token_user": (["deploy@pam", ""], OUTSIDE_INIT_S),
     "github_user": (["octo-cat", ""], OUTSIDE_INIT_S),
@@ -230,6 +252,16 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
     "secret_file": (
         ["~/.config/pve-token", "pve-token", "", "~/my secrets/token", "a'b", "-lead"],
         ["a\nb", "a\tb", "a\rb", "\x7f", "\x00"],
+    ),
+    "age_recipient": (
+        [AGE_RECIPIENT, ""],
+        [
+            AGE_RECIPIENT.upper(),
+            "age1" + "b" * 58,
+            AGE_RECIPIENT + "x",
+            "AGE-SECRET-KEY-1" + "Q" * 58,
+            AGE_RECIPIENT + " ",
+        ],
     ),
     # GIVEN's off, the other host's on; test_tailscale_is_on_or_off.
     "on_off": (["on", "off", ""], ["yes"]),
@@ -306,6 +338,51 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
             FLEET_ID + " ",
             "6f1c2a3b4-d5e-4f60-8a7b-9c0d1e2f3a4b",
             "none",
+        ],
+    ),
+    # The day an adopted machine's marker names (card J5): four digits, two and two, whole.
+    "date": (
+        ["2026-12-06", "0000-00-00", "9999-99-99"],
+        [
+            "",
+            "2026-12-6",
+            "26-12-06",
+            "2026/12/06",
+            "2026-12-06\n",
+            " 2026-12-06",
+            "2026-12-06T00:00",
+            "\uff12\uff10\uff12\uff16-12-06",
+        ],
+    ),
+    "account": (
+        ["pi", "_x", "Pi.X-1", "a" * 64],
+        ["", "-pi", ".pi", "pi x", "pi{{ x }}", "pi\x85x", "a" * 65, "pi\n", "pi/x", "pi@x"],
+    ),
+    # A listed machine's host name (card J1's, card J3's runner): a trailing dot, an underscore, 63 between dots and 253
+    # in all taken (a trailing dot beside them, review 326); a leading hyphen or dot, an empty label, a port, an
+    # account, a space, a pattern's character or a newline refused, and 64 between dots or 254 in all.
+    "machine_address": (
+        [
+            "build.example.net",
+            "NAS",
+            "my_box.example.",
+            "b" * 63,
+            ".".join(["c" * 63] * 4)[:253],
+            ".".join(["c" * 63] * 4)[:253] + ".",
+        ],
+        [
+            "",
+            "-oProxyCommand=x",
+            ".lan",
+            "a..b",
+            "box:22",
+            "me@box",
+            "box lan",
+            "box*",
+            "box\n",
+            "b" * 64,
+            ".".join(["c" * 63] * 4)[:254],
+            "[::1]",
         ],
     ),
 }
@@ -395,25 +472,34 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "session": {"0a608ad8-1b2c-4d3e-8f90-123456789abc": "0A608AD8-1B2C-4D3E-8F90-123456789ABC"},
     "setting_name": {"vm_cores": "vm-cores"},
     "job_id": {"3f9a0c1e7b2d4a58": "3f9a0c1e7b2d4a5"},
+    "approval_id": {"3f9a0c1e7b2d4a583f9a0c1e7b2d4a58": "3f9a0c1e7b2d4a583f9a0c1e7b2d4a5"},
     "editor": {"zed": "Zed"},
     "verb": {"deploy": "Deploy"},
     "text": {"two words": "two\nlines"},
     "path": {"~/projects/app": "projects/app", "/srv/aw": "srv/aw"},
     "attended": {"1": "yes"},
     "address": {"pve.example": "https://pve.example", "192.0.2.10": "192.0.2.10/24"},
+    "ip_prefix": {"192.0.2.20/24": "192.0.2.20/2400"},
     "proxmox_id": {"local-lvm": "local lvm"},
     "token_user": {"ansible@pve": "ansible@pve!ansible"},
     "github_user": {"octocat": "octo_cat"},
     "secret_file": {"~/secrets/token": "~/secrets\ttoken"},
+    "age_recipient": {AGE_RECIPIENT: AGE_RECIPIENT[:-1]},
     "on_off": {"on": "yes"},
     "fingerprint": {EXAMPLE_FINGERPRINT: EXAMPLE_FINGERPRINT[:-3]},
     "assignment": {"vm_cores=8": "vm-cores=8"},
     "secret_name": {"github_token": "github-token"},
     "ssh_fingerprint": {EXAMPLE_SSH_FINGERPRINT: EXAMPLE_SSH_FINGERPRINT[:-1]},
     "release": {"v3.0.0": "v3.0", "3.0.0-rc.1": "3.0.0-RC.1"},
+    "control_word": {"unlock": "Unlock", "sync": "Sync"},
+    "device_kind": {"agent": "Agent"},
+    "agent_approve": {"every_change": "every-change"},
     "dependency_group": {"mcp": "dev"},
     "release_tree": {".": "..", "~/agent-warehouse": "agent-warehouse"},
     "fleet_id": {FLEET_ID: FLEET_ID.replace("-", "_")},
+    "date": {"2026-12-06": "2026-12-6"},
+    "account": {"pi": "-pi"},
+    "machine_address": {"build.example.net": "build.example..net"},
 }
 # What a pattern is written with, which no words may hold: a person reads the words, never a regular expression.
 PATTERN_CHARACTERS = "[]{}\\|?*^$"
@@ -444,6 +530,9 @@ SHOWS_NONE = {
     "fingerprint",
     "ssh_fingerprint",
     "dependency_group",
+    "control_word",
+    "device_kind",
+    "agent_approve",
 }
 # The values a reviewer read the words as taking and the text refuses (review/code/H29.md 1, and its probe), with
 # others of the same kind, each by its pattern, and the clause of the words that says why it is refused: the words

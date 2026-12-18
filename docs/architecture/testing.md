@@ -68,10 +68,10 @@ cancel sends one, and Python's default ended the worker at once, its run and tha
 only, since a second - a hangup moments after a kill - would end the harness's kill half way; and one ignored
 on the way in stays ignored, so a suite under nohup still survives its terminal closing.
 
-`just test engine` runs the engine's tests alone ([§7](custom-code.md)): every test of a file
-`tests/unit/test_aw_*.py`, which `conftest.py`'s hook marks `engine` before xdist's hook and pytest's `-m` see the
-tests, selected with `-m engine` on the same workers and groups as the unit part. They run no playbook of their own
-and take about a quarter of an hour; `just test unit` still runs them with the rest.
+`just test engine` runs the engine's tests alone ([§7](custom-code.md)): every test of a file `tests/unit/test_aw_*.py`,
+or the add-on's `tests/unit/test_control_*.py`, which `conftest.py`'s hook marks `engine` before xdist's hook and
+pytest's `-m` see the tests, selected with `-m engine` on the same workers and groups as the unit part. They run no
+playbook of their own and take about a quarter of an hour; `just test unit` still runs them with the rest.
 `just test engine --shard <i>/<n>` runs one of n shards of them: the shard is chosen over every unit test first, as the
 unit part's is, and the engine's are kept of it. Their kit is `tests/unit/aw_kit.py`, which `conftest.py` registers.
 
@@ -139,7 +139,12 @@ children start as the machine would start them; a run of `aw vault` through the 
 program of the test's own starts inside a kit's run, a stand-in editor's put say, by `aw_kit.nested_aw`'s argv, so that
 its sweep lists and deletes nothing of the machine's own; failing stand-ins first on `PATH`, for a browser opener, a clipboard and this machine's
 `tailscale`, `gh` and `claude` (`harness._desktop`), and for its `ssh`, `ansible-playbook` and login keychain, macOS's
-`security` and Linux's `secret-tool` (`harness._refused`), with `BROWSER` one of them; every variable removed but
+`security` and Linux's `secret-tool` (`harness._refused`), with `BROWSER` one of them; `GIT_CONFIG_NOSYSTEM`, as every
+command of a stand-in machine has it, since macOS's git names the login keychain's credential helper, `osxkeychain`, in
+a system config (Xcode's in a file of its own, which `GIT_CONFIG_SYSTEM` leaves read) and runs it for every credential
+it is handed: a test that lifts it fails as its call ends, a run's `env=` never sets it but as itself, a mapping a
+test builds from nothing for a process of its own names it or stands with why in `FROM_NOTHING`, and no test file
+but an engine test's hands git a credential (`tests/unit/test_aw_guards.py`); every variable removed but
 `harness.PASSED_ON`'s names, the locale's, the kit's own and pytest's `PYTEST_CURRENT_TEST`; and `socket.getaddrinfo`
 and a socket's `connect` refused for anything over IP that is not loopback, with a sentence that names the fakes. Once
 the test ends, a stand-in that was reached or a connection that was refused fails it, even where the code swallowed
@@ -157,7 +162,11 @@ are a `MonkeyPatch` of its own, undone at its own teardown, so a test's `monkeyp
 `aw_home` sets `AGENT_WAREHOUSE_HOME` the same way. As a test's call ends, before its own `monkeypatch` is undone, and
 again at its teardown, a `PATH` that finds this machine's own programs ahead of the stand-ins fails it: a folder of the
 test's own programs, a stand-in `ssh` say, goes first in its own process by `engine_guard.first_on_path(dir)`, held to
-the test's own directory as a run's `first_on_path=` is. pytest makes a fixture wider than one test before the guard
+the test's own directory as a run's `first_on_path=` is. Every test, an engine test's or another, leaves the one
+table of verbs, `words.VERBS`, as it found it, its rows and their order: one that left it changed - a row taken out by
+`monkeypatch.delitem`, whose undo puts it back at the table's end, say - fails once its own fixtures have ended, the
+table put back first, so that it alone fails and never a later test in its process that reads the table's order, as
+help's listing does (`aw_kit.table_left`). pytest makes a fixture wider than one test before the guard
 holds and ends it after the guard lets go, so every such fixture of an engine file is named, with why, in
 `test_aw_guards.py`'s `WIDER_THAN_A_TEST`. One such is `worker_fleet`, in each module that makes a fleet with
 `tests/unit/fleet_fixture.py`'s `whole_fleet`, itself or through `test_aw_create.py`'s `_making` or
@@ -192,7 +201,9 @@ directory, ahead of the stand-ins, which stay. An `aw` command a test file names
 the one table of verbs and options by `test_commands.py`, so a made-up option fails the suite. `aw_at_a_terminal` runs
 it at a pseudo-terminal of its own, and with `layer1=Layer1(play, connections)` with its system play swapped for a play
 of the test's own and each machine reached over F3's test-only local connection, patched in by the kit's own start
-(`SWAPPED`) before the program runs as itself, so that a Ctrl-C reaches layer 1's child through the run's own ladder; `run_launcher` runs the launcher at the checkout's top, `aw`, by its path in the
+(`SWAPPED`) before the program runs as itself, so that a Ctrl-C reaches layer 1's child through the run's own ladder,
+and with its `markers` each listed machine's marker read and written in a folder of the test's own that stands for
+`/`; `run_aw(layer1=...)` is the same run with no terminal, and `nested_aw(layer1=...)` its argv for a shell's own; `run_launcher` runs the launcher at the checkout's top, `aw`, by its path in the
 same environment: this checkout's with the suite's own Python as `PYTHON` and never asked to install, or a copy of it in
 a checkout the test made; `imports_of` lists the modules a run loaded (`-X importtime`), or with `module=` what
 importing that one module of the checkout's `lib/` loaded, and `searched_for` is the canary search for a canned secret
@@ -211,42 +222,42 @@ pytest over `tests/unit/`, file by file:
   that loads nothing of the core when loaded, each of its filters the core's function of that name; every filter a
   role, a play or a scenario calls is Jinja's, Ansible's or that adapter's, and each of the adapter's is called
   (`test_aw_filter_scan.py`).
-- **The engine's guards** (`test_aw_guards.py`): every test of a `test_aw_*.py` file, collected as the suite
-  collects it, is marked `engine` and set up with `conftest.py`'s own `aw_home`, made for it alone, and a 2.x file's
-  tests are not marked; in a pytest of its own, an engine test that runs `ssh` by name meets the stand-in and fails,
-  one that reaches past loopback fails though it swallowed the refusal, a variable the session set is gone, and a test
-  outside the engine's keeps it, its `PATH` untouched; in the test's own process `Path.home()` is its home without asking for
+- **The engine's guards** (`test_aw_guards.py`): every test of a `test_aw_*.py` or `test_control_*.py` file, collected
+  as the suite collects it, is marked `engine` and set up with `conftest.py`'s own `aw_home`, made for it alone, and a
+  2.x file's tests are not marked; in a pytest of its own, an engine test that runs `ssh` by name meets the stand-in and
+  fails, one that reaches past loopback fails though it swallowed the refusal, a variable the session set is gone, and a
+  test outside the engine's keeps it, its `PATH` untouched; in the test's own process `Path.home()` is its home without asking for
   `home`, the stand-ins are first on `PATH`, only the listed names are left, a lookup or connection past loopback is
-  refused and one to a server on loopback is not; no test file starts `tools/aw` but through the kit, each file read
-  as a syntax tree for a call that starts a program, the suite's own launchers among them, given a string, a path
-  built of `tools` and `aw`, or a name bound to one, and for an argv written out whose program is Python and a later
-  word of which names `tools/aw`, whatever takes it, a stand-in's plan among them (one a comparison reads aside); each stand-in is first on a run's `PATH`, and one that was
-  reached fails the test; a run inherits the listed names alone, a test's `env=` cannot lift a guard, and
-  `first_on_path` goes ahead of the stand-ins and keeps them, for a run and in the test's own process, and takes only a
-  folder of the test's own directory; in a pytest of its own, a `PATH` a test set, by its `monkeypatch` or by hand,
-  fails it, and its own `monkeypatch` undone leaves the guard whole; every fixture of a `test_aw_*.py` file wider than
-  a test is named in `WIDER_THAN_A_TEST`, by a syntax-tree scan; and `imports_of` refuses a module's name that is no
-  dotted name, in its own sentence, before anything runs. A `Secret` (`lib/claude_vm/secret.py`) never shows its
-  value in a `repr`, a `str`, an f-string, `format`, `%` or a log line, pickle and JSON refuse it, and a copy is
-  itself; only the modules `REVEALS` names, the transport and the SSH runner, read `reveal`, called or kept as an attribute, or named to
-  `getattr` or `methodcaller`. And every pytest a test of the suite starts, an engine test's or another, is
-  started through `harness.pytest_command`, which gives it no cache and `--basetemp`, a new folder made in the test's
-  own, blocks the cache by both its names, and refuses a folder in the checkout however it is reached and words that
-  name a `--basetemp`, an `@file` of words or the cache. A syntax-tree scan of every test file sees the helper's own
-  start and refuses the others it can see: a call that starts a program named pytest; an argv written out whose
-  program is pytest or that runs it after a bare `-m`; a command line in a string, on any line of a script, that runs
-  `-m pytest` or whose program is pytest, bare or quoted, first or after a line break, `;`, `&`, `|`, `(`, a backtick,
-  `{`, `!`, a shell's bare `-c`, or `if`, `elif`, `while`, `until`, `then`, `do`, `else`, `exec`, `env`, `nohup`,
-  `nice`, `command`, `env-run`, `time`, `xargs` or `timeout`, each with its options; `pytest.main`,
-  `pytest.console_main`, `run_module` of pytest and pytester's runs, in the test's own process or a `-c` program's;
-  and a `--basetemp` or cache word past the helper. Its known limits, which it does not see: a shell's `-c` joined to
-  other flags (`bash -lc`, `sh -ec`); `-m` joined to flags or with its module quoted (`-Im pytest`, `-m "pytest"`);
-  `main` imported from pytest, or pytest imported under another name; a wrapper it does not name (`setsid`, `stdbuf`,
-  `uv run`); a program in a variable; a redirect before the program (`exec >log pytest`); a program's name built in
-  pieces, or passed to a helper of another file that does not name pytest; and `just test` run by a test. A pytest
-  left to the temporary folder every pytest of the account shares cleans it as it ends, beside every other test's
-  child, and a race lost there adds a warning to its summary; and pytest deletes the folder `--basetemp` names as it
-  starts.
+  refused and one to a server on loopback is not; no test file starts `tools/aw` but through the kit, each file read as
+  a syntax tree for a call that starts a program, the suite's own launchers among them, given a string, a path built of
+  `tools` and `aw`, or a name bound to one, and for an argv written out whose program is Python and a later word of
+  which names `tools/aw`, whatever takes it, a stand-in's plan among them (one a comparison reads aside); each stand-in
+  is first on a run's `PATH`, and one that was reached fails the test; a run inherits the listed names alone, a test's
+  `env=` cannot lift a guard, and `first_on_path` goes ahead of the stand-ins and keeps them, for a run and in the
+  test's own process, and takes only a folder of the test's own directory; in a pytest of its own, a `PATH` a test set,
+  by its `monkeypatch` or by hand, fails it, and its own `monkeypatch` undone leaves the guard whole; every fixture of a
+  `test_aw_*.py` or `test_control_*.py` file wider than a test is named in `WIDER_THAN_A_TEST`, by a syntax-tree scan;
+  and `imports_of` refuses a module's name that is no dotted name, in its own sentence, before anything runs. A `Secret`
+  (`lib/claude_vm/secret.py`) never shows its value in a `repr`, a `str`, an f-string, `format`, `%` or a log line,
+  pickle and JSON refuse it, and a copy is itself; only the modules `REVEALS` names, the transport and the SSH runner,
+  read `reveal`, called or kept as an attribute, or named to `getattr` or `methodcaller`. And every pytest a test of the
+  suite starts, an engine test's or another, is started through `harness.pytest_command`, which gives it no cache
+  and `--basetemp`, a new folder made in the test's own, blocks the cache by both its names, and refuses a folder in the
+  checkout however it is reached and words that name a `--basetemp`, an `@file` of words or the cache. A syntax-tree
+  scan of every test file sees the helper's own start and refuses the others it can see: a call that starts a program
+  named pytest; an argv written out whose program is pytest or that runs it after a bare `-m`; a command line in a
+  string, on any line of a script, that runs `-m pytest` or whose program is pytest, bare or quoted, first or after a
+  line break, `;`, `&`, `|`, `(`, a backtick, `{`, `!`, a shell's bare `-c`, or `if`, `elif`, `while`, `until`, `then`,
+  `do`, `else`, `exec`, `env`, `nohup`, `nice`, `command`, `env-run`, `time`, `xargs` or `timeout`, each with its
+  options; `pytest.main`, `pytest.console_main`, `run_module` of pytest and pytester's runs, in the test's own process
+  or a `-c` program's; and a `--basetemp` or cache word past the helper. Its known limits, which it does not see: a
+  shell's `-c` joined to other flags (`bash -lc`, `sh -ec`); `-m` joined to flags or with its module quoted (`-Im
+  pytest`, `-m "pytest"`); `main` imported from pytest, or pytest imported under another name; a wrapper it does not
+  name (`setsid`, `stdbuf`, `uv run`); a program in a variable; a redirect before the program (`exec >log pytest`); a
+  program's name built in pieces, or passed to a helper of another file that does not name pytest; and `just test` run
+  by a test. A pytest left to the temporary folder every pytest of the account shares cleans it as it ends, beside every
+  other test's child, and a race lost there adds a warning to its summary; and pytest deletes the folder `--basetemp`
+  names as it starts.
 - **Filters** (`test_filters.py`, `test_vscode_filters.py`, `test_desktop_filter.py`,
   `test_text_filter.py`): the guest-agent readers, `guest_ipv4` among them refusing anything that
   does not parse as one IPv4 address, the managed SSH config's blocks, VS Code's settings reader (since 1.1
@@ -418,8 +429,9 @@ pytest over `tests/unit/`, file by file:
   outliving its call and its server; `cancel` stopping a run this server started, and refusing a terminal's and another
   server's by name; the cap on the VMs agents' runs may create, refused before any job is made; GitHub's one-time code
   handed in the tool's result and in no file of the run's.
-- **The agents' server's confirmations** (`test_aw_mcp_confirm.py`): `destroy` and `settings_set` ask in a dialog that
-  wants a code with the names, and nothing runs for a decline, a cancel, a generic hook's answer or other words;
+- **The agents' server's confirmations** (`test_aw_mcp_confirm.py`): `destroy`, `release` and `settings_set` ask in a
+  dialog that wants a code with the names, and nothing runs for a decline, a cancel, a generic hook's answer or other
+  words, and a release of a VM is the run's refusal with the `destroy` line;
   `init` and `install` ask in Claude Code's own prompt; the settings an agent may ask for are the settings table's
   column `agent`.
 - **The agents' server** (`test_aw_mcp_tools.py`, `test_aw_mcp_server.py`, `test_aw_mcp_register.py`): every verb a
@@ -640,6 +652,10 @@ that no build started.
 | Scenario | What it proves |
 |---|---|
 | `system` | the engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
+| `marker` | the engine's adoption marker as root: the helper's `marker-read`, `marker-write` and `marker-remove` run on a container standing in for a machine through the helper's script, as the engine sends it: `just test marker` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An adopted machine's marker") |
+| `keeper` | the add-on's keeper of Claude's sign-in in a transient unit, as root: the helper's `signin-start`, `signin-end` and `signin-watch` and `keeper.py`'s writer run on a container that boots systemd, against the engine's stand-in `claude`: `just test keeper` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "The keeper's unit") |
+| `job` | the add-on's job unit under the systemd of a container that boots it: the card's own unit text, `main.py` and `exit.py`, and the service's starter as the service's account, two jobs at once, each in its unit, neither reaching the other's folder: `just test job` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
+| `controller` | the add-on's controller role, `roles/controller/`, converged on a container that boots systemd, against a release laid there: the accounts, folders, tree, files and every unit of `names.UNITS` as `lib/claude_vm/control/install.py` makes them, then the sockets, `sshd`, the updater's key files, the kick, a job asked of the service and three updates live, the last refused: `just test controller` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
 
 K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
 carry what they held.
@@ -656,18 +672,123 @@ reads the driver's record of each converge, the first having changed the contain
 there. Between them, `side_effect.yml` first holds whether a configure leaves layer 1 out: `molecule/system/skip.py`
 asks the helper's `present` on the container through `docker exec`, as a converge's end and then the next configure
 ask it, and `guest/desired.py`'s `decide` starts no child; with a package of `common`'s taken off by `apt-get`, it
-names the package, and the driver's converge that follows puts it back. Then it holds the person's keys
+names the package, and the driver's converge that follows puts it back. Then another release's helper put at the
+installed helper's path is replaced by the next converge, a change, and `verify.yml` holds the file to the digest the
+driver's record names, root's with its folder, mode 0755 (card F9). Then it holds the person's keys
 ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "A person's keys"): two keys the list does
 not name put on the account, one commented out too and two lines of the second whose comment or forced command names the
-listed key, are kept by a third converge that changes nothing; then `molecule/system/remove_key.py` takes the first off
-through `guest/keys.py`'s `remove` whole, its two roads to the machine that need an SSH server swapped for the
-container's (the keys file read by `docker exec` as the account, and layer 1's child given its test-only connection as
-the account), and every other line, the file's mode and the listed key stay. Last, `verify.yml` builds an image's system
+listed key, are kept by a third converge that changes nothing; taking a key off is the key lines' verbs' (card J19),
+held by `tests/unit/test_aw_keylines.py` and `tests/unit/test_aw_keys.py` on real files, F30's stand-in machines and,
+on a lane, a real `sshd`. Last, `verify.yml` builds an image's system
 layer on the container ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An image"): a
 login of each kind the scrub deletes (a gh login it refuses, as the image scenario held until K24) and a host key put there,
 `molecule/system/image_build.py` runs the system play under the tag `image` and then `image.generalize` whole, told the
-machine is a container and its run given the test-only docker connection as `remove_key.py` gives `keys.remove`'s, and
+machine is a container and its run given the test-only docker connection as `converge.py` gives the system play's, and
 no host key, no login and no identity is left.
+
+The `marker` scenario runs no play on its container either: `molecule/marker/driver.py`, run here with Molecule's
+Python, runs the helper's script for each of the marker's verbs in the container through `docker exec`, as root or as
+the account `nobody`, and reads each answer as the engine reads one (`lib/claude_vm/guest/marker.py`'s `read_outcome`
+and `changed_outcome`). Its converge writes the marker, the task changed exactly when the verb says it changed it, so
+that the idempotence stage holds a second write of the same bytes to none. `verify.yml` runs root's half of
+`tests/unit/test_aw_marker.py`, which a test's own account cannot make: the folder made root's at 0755 and the marker
+root's at 0644 under a umask of 0077, read back as the account; a link at the name replaced, its target's bytes and
+time kept; a FIFO replaced; a directory refused, written or removed; a link's remove refused; a character device, a
+block device and root's 0600 marker unreadable to the account; and `molecule/marker/race.py`, the helper's own
+`marker.py` and its reading half `marker_read.py` copied in, two writers replacing the marker as fast as they can while
+the account reads it by `marker_read.py`'s read, aw status's probe's too, no read
+seeing anything but one marker whole or the name replaced between its look and its open, and no temporary file left.
+It runs on the one image of every scenario; `MOLECULE_IMAGE` runs it on Ubuntu 22.04's or Debian 12's.
+
+The `keeper` scenario runs no play on its container either: `molecule/keeper/driver.py`, run here with Molecule's
+Python, makes the account and gives it the engine's stand-in `claude` (`tests/unit/aw_signins.py`, beside
+`tests/unit/servers.py` and `tests/molecule/fake_claude.sh`, copied in), the converge changed exactly when the account
+was made. Its `verify.yml` runs the keeper's cases in a transient unit, the helper's script run as root through
+`docker exec` and `keeper.py`'s `UNIT_WRITER` as root with the code on its standard input, each answer read as
+`keeper.py` reads it: the start, the attempt's folder and files root's and the account's group's at their modes, the
+short page claude printed and the full one with its port, read back from the record; the unit `Type=exec`, its network
+not sandboxed, claude the account's with the pipe as its input, and its port reached from the machine; a second start
+refused while the first waits, naming it; a code accepted, judged by claude's words read through the output held open
+after the cleanup removed it; a refused code ending the attempt at once, nothing asked again; the whole code asked again
+only while claude still runs; then, on that attempt, a code given with another invocation refused (3), `in` swapped
+for another pipe held open by a reader of the scenario's refused as not claude's input (5), and a `signin-end` with
+another invocation refused, each with nothing written, claude asked nothing and the unit as it was; then `signin-end`
+stopping it; the runtime limit ending an attempt and a late code refused; a `signin-watch` and a `signin-end` after that
+end telling the login file as it was at the start (dated 2000) from one written since with the same date, and from none;
+the browser's return to the callback, held to the attempt's port and state by `keeper.callback`, read by `signin-watch`;
+a name already taken told by the unit loaded after `systemd-run`, and another failure of it by its own words; and after
+each, no unit loaded, no folder and no process of the account. It runs on the one image; `MOLECULE_IMAGE` runs it on
+Ubuntu 22.04's (systemd 249) or 26.04's (259).
+
+The `job` scenario runs no play on its container either. `molecule/job/driver.py`'s setup makes the service's and the
+jobs' accounts, the jobs' folder theirs at the mode the starter asks (`aw-service:aw-job` 2700), this checkout's
+interpreter with the few packages the job's modules import and its `lib/` (the image's own Python is older than the
+floor), and the card's units as `lib/claude_vm/control/job/units.py` writes them, a drop-in giving the template
+`molecule/job/work.py` to run, the card's `main.main` with the scenario's three kinds of work and the add-on's own
+deploy; the converge is changed exactly where anything it writes differs from what is there (a copy, a unit, the
+folder's mode, the accounts). `verify.yml` runs `molecule/job/service.py` as the service's account: it makes each job's
+folder as the jobs' hook makes one and starts it through `starter.Units`, first a job that holds until its stop, with a
+child of its own, a file in its `/dev/shm` and a run's directory made by `tempfile`, whose runtime directory the service
+reads while it runs (0700, the jobs' account's, on a tmpfs, and the holder's `TMPDIR`, `HOME` and the run directory's
+parent; a core of the holder or its child keeps no memory), then one that tries the holder's folder by every road a job
+has to it, through `..` from its own descriptor (list, append, create, replace, rename and remove, and the same through
+an `O_PATH` open of `..`), through the holder's `/proc/<pid>/fd`, through the holder's runtime directory (read and
+written, and not seen), through the holder's child's `/proc/<pid>/root` and `environ` (which only `PrivateUsers=`
+refuses), through the holder's `/dev/shm` file and `/run/lock`, and through a child of its own reading its
+`/proc/<pid>/fd`, each refused while its own write goes through, and says each in an event (`/run` is a tmpfs there, as
+on a machine, since systemd removes a unit's runtime directory from no other file system). Then the holder is cancelled,
+and both units gone, the starter writes each record; then a job writes a file in its temporary directory and ends itself
+with SIGKILL, and its runtime directory is gone with its unit; last, a job whose folder is the service's but whose
+`inputs.json` is the jobs' account's must refuse its start, and one `deploy`, the add-on's own kind of work, runs to its
+end. Root then reads each folder: each job started and wrote its own record and the result its unit left, the holder's
+ended as cancelled by the scenario and the trier's as succeeded and the killed job's as failed, the deploy's as failed
+saying no host is opened for it (until the controller's fleet opens one, L46a), the holder's and the killed job's
+folders hold their inputs, the starter's `unit.json`, the record and the events alone, the jobs' folder what it held,
+and no runtime directory is left. A job that refuses its start in its unit (review 481's first finding), a jobs' folder
+its group can search (its second), a job left dumpable, `PrivateUsers=` dropped, `/run` or `/dev/shm` left shared,
+another job's runtime directory in sight, a job's `HOME` off its runtime directory, a core that keeps a job's memory, a
+runtime directory kept after its unit, inputs of the job's own account taken, or a service outside the jobs' group fails
+it.
+
+The `controller` scenario converges the add-on's role, `roles/controller/`, on a container that boots systemd. Its
+prepare lays a release there with `molecule/controller/driver.py`: this checkout's interpreter as the release's
+environment with the packages the add-on's programs import, at their start or in a function (a guard in
+`tests/unit/test_control_updater.py` fails on one it lacks), its `lib/` and its signers file, and the agents' bridge as
+an empty bridge. The converge runs the role as the computer runs it, and the idempotence step runs it again unchanged.
+The side effect is a run that stops part way (review 523's M1): with `sshd` holding a drop-in of a release before and a
+drop-in sorting first that sets a look-up program, a run naming the owner's interface writes its files and stops at its
+`sshd` assert; that drop-in removed, each unit file and the ARP setting left as a stop after their writes leaves them,
+the next run writes nothing new yet must apply all of it. `verify.yml` runs the driver's checks as root: each account,
+group and member as `names.py` gives them; each folder's, the tree's and each file's owner and mode, nothing of the tree
+writable by another; each unit file equal to `install.units`; each started unit and OpenSSH's agent active and each
+socket at its owner and mode; `names.INPUTS` root's and holding the inputs the role gave its plan; the firewall's table
+loaded with the owner's interface and `nftables.service` not enabled; systemd holding no older text of a unit and each
+release service started after its unit's write; `arp_ignore` on the bridge; the jobs' slice bounded at
+`units.SLICE_MEMORY_MIB` and a job's unit at `OOMPolicy=kill`, as systemd reads them; X10's F lists in what `sshd -T -C`
+applies to the bridge's and the jump's accounts. Then live: the updater, asked as the service's account, writes the
+bridge's key
+line into the file `sshd` reads, its check read from the tree; `ssh` as the bridge's account is admitted by the real
+`sshd` and its forced program ends 0 with a JSON-RPC 2.0 line, the service's refusal of a device no store holds (the
+attach itself is the live tries'); root is refused by the updater; emptied, the file refuses the same key; polkit lets
+the service's account stop a job's unit and refuses its restart, a stop of another unit or of an instance out of form,
+and a job's stop; a job's account writes neither the key holder's state nor the jobs' folder, and the updater refuses a
+check from a tree its group can write; the key holder answers `status` to the service's account; and the service, killed
+past its start limit until both sockets are failed, is brought back by the kick alone (X31). A computer's device then
+asks the service for a deploy through the bridge, the service under its unit as the role installs it, no drop-in, its
+fleet alone stood in by a hook in the release's packages until the controller's fleet is opened (L18c, L19): the job is
+admitted, its folder the jobs' group's at 1770 with its inputs, its grant redeemed, and it ends failed with its exit
+record, no host being opened for it (X30's B0, which lost every job to the service's setgid chmod; the container has a
+cgroup namespace of its own, without which the key holder refuses the job's grant). Last, the updater updates
+twice in a row, each time to a release the driver signs in a repository in the container, its tree and signers file
+its own, which the updater fetches and builds itself, its uv from PyPI as the lock holds it and the packages through
+it, the interpreter this checkout's, laid among the Pythons under uv's key for it, the one name uv finds a managed
+Python by, so that uv downloads none; the second from the release the
+first built, by the road a mark an update cut short leaves. A job the service's own starter asks for the moment the
+first update's link moves is refused as a busy controller (X21). After each, every unit is the new release's plan, the
+tree's files, the `.pth` and the signers file are its, the service and the key holder run from its folder, the job
+socket listens again, and the second prune takes the first release alone. A third, to a release whose install adds a
+file, is refused before its mark, naming the files and `aw control`: nothing is switched, the file is not written, the
+release it fetched is removed, and every unit still runs from the second.
 
 ## 11.4 The fakes — `tests/molecule/`
 
@@ -678,9 +799,9 @@ no host key, no login and no identity is left.
 | `fake_pve_cli.py` | `pveum`, `pvesh`, `pveversion`, `hostname` and `id` on the PVE node | for 2.x's access script: the roles, users, ACLs and tokens in one file, answering the calls the script makes as a Proxmox VE 9.2 host was seen to - a refusal for what exists, the version's own guest-agent privilege - with every call logged and a write refused on cue; and, for the engine's `init`, what its script runs there, as Proxmox VE 9's source answers it: a pool made with its comment, given another by `pveum pool modify --comment` and read with it by `pvesh get /pools` (with `--poolid`, or the deprecated `pools/<pool>`, its members too), an ACL entry for a token (`pveum acl modify --tokens`), a token made with `--privsep 1` and its secret made again (`pveum user token modify --regenerate`, the one change of a token it takes), a token deleted with its ACL entries, and a role's privileges, a user's and a token's comment and a token's `privsep` read back. It prints what Proxmox prints: `pvesh` compact JSON, and `pveum`'s answers the bordered table its text format draws, as a host was seen to draw it, unless `--output-format json` asks for JSON. A token is found by its user and its name, so two users' tokens of one name stay apart; a user's and a token's ID are held to Proxmox's patterns, and an ACL entry's path is normalised and refused where Proxmox refuses it; a comment is kept only where it is not empty, as Proxmox reads `user.cfg` again at every call; an option is read as its command line reads one, a boolean given bare and any other taking the next word; and a refusal is Proxmox's sentence whole, a parameter's 400 before anything else and its lock's label where Proxmox refuses inside it. An option a command does not take here, every `pvesh` read's included, is refused as an unsupported call, never ignored. One call at a time holds the state, by a lock beside it, and writes it only where it changed it, whole, so a read writes nothing (`tests/unit/test_aw_fake_pve.py`) |
 | `fake_virt_customize.sh` | `virt-customize` | so `proxmox_template` runs in a container; its log at `FAKE_VIRT_CUSTOMIZE_LOG` where a test names one |
 | `fake_virt_cat.sh` | `virt-cat` | the image's `os-release`, Ubuntu's unless a test says otherwise, from `FAKE_VIRT_CAT_OS_RELEASE` where a test names the file |
-| `fake_github_api.py` | the GitHub REST API | serves local bare repositories, in paginated responses; `/user` and `/user/repos` answer a token, private repositories included; each repository's branches, none for a never-pushed one or a fresh one - listed as GitHub lists a repository created with no commit, with a push time and a size of 0, and served as a bare repository with no commit; `POST /credentials/revoke` takes credentials unauthenticated and refuses an authenticated call, as GitHub does, and `/fake/revoked` lists what it took, so a test can hold that nothing reaches it |
+| `fake_github_api.py` | the GitHub REST API | serves local bare repositories, in paginated responses; `/user` and `/user/repos` answer a token, private repositories included; each repository's branches, none for a never-pushed one or a fresh one - listed as GitHub lists a repository created with no commit, with a push time and a size of 0, and served as a bare repository with no commit; `POST /credentials/revoke` takes credentials unauthenticated and refuses an authenticated call, as GitHub does, and `/fake/revoked` lists what it took, so a test can hold that nothing reaches it; `/rate_limit`, the caller's core budget in GitHub's shape, 5000 with a token and 60 without, every request but that one counted; `/fake/asked`, every request made of it, with its version header and the login its token belongs to; `/repos/<owner>/<name>`, a repository the caller is shown; with `--app`, an App's ID and its public key, a GitHub App installed on every repository, as X15 met it: its installation to the App's JWT alone, a token minted for an hour narrowed to the repositories named and the permissions asked (422 for one the installation lacks, or a permission beyond the App's `contents: write` and `metadata: read`), which reaches those alone (404 elsewhere, 403 at `/user`), and `/installation/repositories`; git's fetch and push over smart HTTP, the token as Basic's password, a push refused 403 for a token without `contents: write` (a fetch and a clone taken with `contents: read`, as X15's read token cloned), and else `git upload-pack` or `git receive-pack` on the bare repository; with `--manifest` beside it, a code and the App's private key, the manifest flow that made it: `POST /settings/apps/new` sends the browser back to the manifest's redirect with the code and the state it was given, and `POST /app-manifests/<code>/conversions` answers the App, its key included, once, 404 for another code or the code again; plain HTTP, or with `--tls` and a certificate and its key HTTPS, its next pages linked over HTTPS too, for the engine's client, whose transport takes an `https://` address only |
 | `fake_tailscale_api.py` | Tailscale's API | the OAuth client exchange, and a device looked up and deleted by node ID, each device with the name it was started with; 403 and 404 on cue, and with `--delete` a `DELETE` answered 503 or with no answer, the device deleted or kept; `/fake/deleted` lists what went, `/fake/asked` every request made of the API; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the engine's client, whose transport takes an `https://` address only |
-| `fake_gh.sh` | `gh` | the auth commands only, installed ahead of the real one on PATH; one login per user, in a file under HOME, with every call logged; a login whose check never reached GitHub, and one GitHub refused, as gh 2.103.0 reports them; `fake-page` in its state directory makes the device flow name a page that is not GitHub's, and `fake-quit` end unapproved right after naming it |
+| `fake_gh.sh` | `gh` | the auth commands only, installed ahead of the real one on PATH; one login per user, in a file under HOME, with every call logged; a login whose check never reached GitHub, and one GitHub refused, as gh 2.103.0 reports them; `fake-page` in its state directory makes the device flow name a page that is not GitHub's, and `fake-quit` end unapproved right after naming it; where `FAKE_GITHUB` names a folder that stands for GitHub, GitHub as X34 met it: an expiring login, refreshed by `auth token` within ten minutes of its recorded expiry, a refresh ending the old token at once, a spent refresh token refused and the credential deleted, a token dead past eight hours, and `git` (a link of that name) exiting 128 on a dead token |
 | `fake_tailscale.sh` | `tailscale` | output that is Tailscale's own, as the research and a Headscale run recorded it, for the commands the role runs, against a node whose state is files under HOME: `status --json` and `debug prefs` shaped as a Running and a signed-out node really print, a join with a canned key on stdin, a refused or slow key, the web login's page and an approval that lands after `up` has exited (by the clock, `approve-after`, or at the Nth status read after the page, `approve-at-read`, which no loaded machine can outrun; `up-waits` shortens `up`'s own wait), `NeedsMachineAuth`, a taken name, `NoState` reads after a start, logout resetting the prefs, a node ID (`node-id`), and with `real-daemon` an answer only while the real daemon's socket exists; a key is never written, and `calls.log` shows `KEY` in its place |
 | `fake_downloads.py` | Claude Code's and Ubuntu's download servers | static files under a directory, every request logged: a release laid out as Anthropic lays one out (the channels, a manifest and its detached signature, the binaries) and an image beside its checksum list and Ubuntu's signature of it, each signed by a key `tests/unit/signing.py` made, never a vendor's; plain HTTP, or with `--tls` and a certificate and its key HTTPS, for the engine's verified downloads, whose transport takes an `https://` address only |
 | `fake_claude.sh` | `claude` | `auth status` and `auth login` as probed against Claude Code: the page, the `Paste code here if prompted >` prompt, then `Login successful.`, `Login failed: ...` or `Invalid code` for the line read from stdin, writing `~/.claude/.credentials.json` on success; given `BROWSER`, it hands it the page that redirects to its own callback on `127.0.0.1` and takes a code from there as from stdin; `auth logout`; `fake-refusal`, `fake-no-page`, `fake-gone` and `fake-foreign-page` in its state directory make it refuse in other words, print an error in place of the page, exit before reading a code, or hand its browser a page that is not Claude's |
@@ -912,7 +1033,7 @@ runs next. `test_justfile.py` holds both.
 
 ## 11.6 Which scenarios need the network
 
-`common`, `vscode_server`, `dev_tools`, `tailscale` and the `system`
+`common`, `vscode_server`, `dev_tools`, `tailscale`, `controller` (its updates' uv from PyPI) and the `system`
 scenario install packages inside the container and need working Docker DNS. `proxmox_vm` and `proxmox_template`
 talk only to local fakes and still run offline.
 

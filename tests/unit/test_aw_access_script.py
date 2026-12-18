@@ -411,6 +411,38 @@ def test_the_dry_run_and_the_list_write_nothing(tmp_path: Path) -> None:
     assert _writes(tmp_path) == []
 
 
+# The fake's local, given import beside iso (card E17's storage for the image and the seed).
+TAKES_BOTH = {
+    "storages": [
+        {"storage": "local-lvm", "type": "lvmthin", "content": "images"},
+        {"storage": "local", "type": "dir", "content": "iso,import"},
+    ]
+}
+
+
+@pytest.mark.parametrize(
+    ("files", "state", "said"),
+    [
+        ("local", TAKES_BOTH, ""),
+        ("local-lvm", TAKES_BOTH, "storage local-lvm is the one for VM disks, and the base template's image and"),
+        ("local", None, "storage local does not take import on node pve: an administrator adds it, pvesm set local"),
+    ],
+    ids=["takes both", "the disks' storage", "no import"],
+)
+def test_the_seed_route_s_storage_is_one_the_node_lists_for_iso_and_import(tmp_path, files, state, said) -> None:
+    """Review 479, 3: --files is checked as root against the node, as --storage is, before anything is written."""
+    run = _run(tmp_path, "--dry-run", "--files", files, state=state)
+    assert (run.returncode, said in run.stderr) == ((1, True) if said else (0, True)), run.stderr
+    assert (access.SEED_ROLE in run.stdout) == (not said) and _writes(tmp_path) == []
+
+
+def test_a_seed_route_s_storage_the_node_lacks_is_told_so_with_those_that_take_both(tmp_path: Path) -> None:
+    """Review 485, 5: never pvesm set for a storage that is not there."""
+    result = _refused(tmp_path, "--dry-run", "--files", "nas", state=TAKES_BOTH)
+    said = "storage nas is not on node pve, or takes neither iso nor import there: name one that takes both, local"
+    assert said in result.stderr and "pvesm" not in result.stderr, result.stderr
+
+
 def test_every_printed_token_id_is_quoted_and_the_token_s_line_asks_for_json(tmp_path: Path) -> None:
     lines = _run(tmp_path, "--dry-run").stdout.splitlines()
     named = [line for line in lines if "!" in line]

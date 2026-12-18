@@ -92,8 +92,38 @@ delete; the fake has no groups), and POST
 user's unless given; comment), which answers info, value - the token's
 secret, a UUID - and full-tokenid; PUT on the same path changes privsep,
 expire and comment, deletes the comment, and with regenerate=1 makes a new
-secret, answering the token's info with value and full-tokenid. A token made
+secret, answering the token's info with value and full-tokenid; DELETE takes
+the token and every ACL entry naming it. A token made
 so is accepted with its own secret alone, until its expire if it has one.
+What exists is listed whole to whoever asks, as an administrator sees it:
+GET /access/roles (roleid, privs comma-joined, special for Proxmox's own),
+GET /access/users (userid, enable, expire, comment; with full=1 its tokens,
+each tokenid with its info) and GET /access/acl (path, type, ugid, roleid,
+propagate); Proxmox lists to a token only what it may audit, which no test asks.
+
+An administrator logs in as pve-access-control answers it on Proxmox VE 9.2.27
+(experiment X6a). PUT /api2/json/fake/administrator?userid=&password=[&code=]
+makes one: a user holding Administrator on /, whose realm asks that one-time
+code where one is given. POST /access/ticket, which asks no token, takes its
+username and password and answers a ticket, its CSRFPreventionToken, the
+username and cap; with a code asked, a half ticket and NeedTFA: 1, which every
+other call refuses, and the second step sends tfa-challenge=<the half ticket>
+with password=totp:<code>. A whole ticket sent as the password renews it, the
+old one still taken. A wrong user, password or code is a 401 with LOGIN_REFUSED
+alone. A ticket lasts two hours, PVE/AccessControl.pm's $ticket_lifetime, which
+PUT /api2/json/fake/ticket-lifetime?seconds= sets: a request whose cookie names
+one older is a 401 with AUTH_FAILED, and its renewal (the ticket sent as the
+password) a 401 with LOGIN_REFUSED, renewing nothing; the fake's own answer,
+since X6a waited none out (it saw the 401 for a ticket whose time was moved).
+A request with no token whose cookie names a whole ticket
+(PVEAuthCookie=<ticket>) is its user's session: answered as that user's token
+without privilege separation would be, under its user's ID, held to the
+engine's table under enforcement as a made token is; a write without one of
+the CSRF values given that user is a 401 with CSRF_REFUSED. A call on a user's
+tokens is refused, the bare 403, to a made token or a session that does not
+hold on /access/users/<userid> what the table's row of the call names: a token
+with privilege separation manages no token, its own included, and an
+administrator's token without it manages another user's.
 
 GET /access/permissions answers the fake's own tokens - any token ID with the secret
 the fake was started with, the noagent one among them - as above, from the
@@ -113,8 +143,9 @@ again, nor one whose ID starts with PVE; a role takes only the privileges
 Proxmox VE 9.2 defines, the 47 that stand-in knows. A clone a made token sends
 into a pool that does not exist is refused, with the bare 403 the host said
 before check_pool_exist; a made token is refused every call on tokens, its own
-included; and its GET /access/permissions for another userid, its own user's
-included, is the 403 on /access. A deleted VM's ACL entries go with it, and an
+included, but where it holds User.Modify on the user (below); and its GET
+/access/permissions for another userid, its own user's included, is the 403 on
+/access. A deleted VM's ACL entries go with it, and an
 ACL entry's path Proxmox does not know is the schema's 400.
 
 Everything else a made token asks is answered as one of the fake's own tokens is, nothing
@@ -195,7 +226,9 @@ no statistics, as a token without Sys.Audit sees them - but a node a fixture
 grants Sys.Audit on (PUT /api2/json/fake/privileges?token=&path=/nodes/<node>
 &privs=Sys.Audit), listed with NODE_STATS. A running VM is listed
 with its CPU, memory and uptime, and /nodes/<node>/qemu/<id>/status/current,
-rrddata (a day of points), pending, and the agent's get-osinfo and get-fsinfo
+rrddata (a day of points), pending, cloudinit (each cloud-init value as the
+drive the last start of Proxmox's made holds it, the config's own as pending
+where they differ), and the agent's get-osinfo and get-fsinfo
 answer as Proxmox VE does; PUT /api2/json/fake/rrd-missing?vmid= has a VM's
 rrddata answer RRD_MISSING, as a new VM's does until pvestatd has seen it.
 memhost and the pressure figures are VE 9's: the fake
@@ -264,6 +297,42 @@ warning: a success, as Proxmox counts it, its change made, its exit status "WARN
 "WARN: <warning>", then "TASK WARNINGS: <n>", as Proxmox's worker logs them (TASK_WARNINGS). Its log gives its lines
 from start, at most limit, every one for limit=0, with their total. A UPID the fake never made is answered as stopped
 and OK, with an empty log, as before.
+
+The seed route's files are answered as Proxmox VE 9.2.27 answered them in experiment 8 (X8, 2026-12-14; card B15).
+A node's storages that take files (FILE_STORAGES: on pve, local, a directory taking iso and import) are apart from
+those its listing gives, a VM's disks' alone. POST /nodes/<node>/storage/<storage>/upload reads a multipart/form-data
+body whose fields come in pveproxy's order, content, checksum-algorithm, checksum and then the file (filename), and
+any other order is a 400 with an empty body; POST .../download-url (content, filename, url, checksum,
+checksum-algorithm) fetches what PUT /api2/json/fake/served?url=&path= serves at that URL, the file at path. Each
+answers a task, an upload's imgcopy and a download's its file's name, which holds the file to the digest it was given
+once the whole file is there, and fails, keeping nothing, where it differs (CHECKSUM_MISMATCH); else it keeps the file,
+a name already there replaced without a word, under <state_dir>/files/<storage>/<content>/<name>, and lists each in
+<state_dir>/files.json by its volume ID; GET .../content lists them beside the VMs' disks, by a content query too. A
+download's checksum and checksum-algorithm come together or not at all (CHECKSUM_ALONE, the 400). A file's name is
+held to its content's endings (FILE_SUFFIXES). Under
+enforcement, an upload refused for a privilege whose body is past UPLOAD_CUT has its connection closed before its body
+is read, with no status, and one at or under it is read whole and refused; a download-url refused is the bare 403. POST
+/nodes/<node>/qemu creates a VM, its disk on a storage of the node's listing imported from a file
+(scsi0=<storage>:0,import-from=<volume>, its other options kept on the disk), a CD-ROM's ISO a file too
+(ide2=<volume>,media=cdrom), in its task, which
+fails where a file is not there; its keys are checked at the call as a configuration's write's are, by the table's rows;
+tags in it are checked in its task on /vms/<vmid>, which the VM's pool does not reach
+yet, a made token's create failing there with the 403's words and making nothing. DELETE
+/nodes/<node>/storage/<storage>/content/<volume>, the volume ID sent encoded as one segment, removes a file in its
+task. PUT /api2/json/fake/drop?suffix=&methods= has the next request of methods (POST by default) to a path ending with
+suffix done, and its answer dropped, the connection closed with nothing said.
+
+The base template's build through the API (card E16), from X8's run: a node's storage listing with a content query of
+neither images nor rootdir gives the FILE_STORAGES that take that content, local for iso and import; a configuration's
+write of a drive <storage>:cloudinit keeps <storage>:vm-<vmid>-cloudinit,media=cdrom, the fake's own form, a block
+storage's (X8 case 8 saw a file storage's, <storage>:<vmid>/vm-<vmid>-cloudinit.qcow2,media=cdrom). The seed's seal is
+the fake's own model of it: PUT /api2/json/fake/seal?after=N has a running VM whose ide2 is an iso volume power itself
+off on its own status/current read after N such reads, whatever its agent did, as the seal powers off once cloud-init
+ends (engine/seed.py); with no seal set, or after=-1, it never does, as a seed whose cloud-init never ends (X8 cases 12
+and 13). Whether its agent answers is AGENT_READY's, as for any VM, but where the seal is given seconds as well,
+&ready=R&until=U&off=O, each counted from that VM's first status/current read while sealed: its agent answers from R
+seconds to U alone, and it powers off on its first read at O or later, as X8's agent answered for a few seconds and
+stopped answering before the seal's power-off.
 
 PUT /api2/json/fake/hold?suffix=&methods=&param= has the next request of methods (PUT by default) to a path ending with
 suffix, and carrying param where one is given, done as any other is and its answer held back: the fake writes
@@ -426,6 +495,21 @@ TOKEN_ID_REFUSED = "value does not match the regex pattern"
 # the body empty (auth/secrets, auth/expiry).
 AUTH_FAILED = "Authentication failed!"
 NO_TICKET = "No ticket"
+# An administrator's session (experiment X6a, PVE 9.2.27): the cookie its ticket is sent in, the header a write carries
+# its CSRF value in, a write without the right one, and a login Proxmox does not take - a wrong user, password or
+# one-time code - each a 401 with these words alone, the body empty. The name a session stands in for a token's under in
+# the handler, which no token of /access can take (TOKEN_ID: two characters at least, and none is made of it here).
+SESSION_COOKIE = re.compile(r"(?:^|[;\s])PVEAuthCookie=([^;]*)")
+CSRF_HEADER = "CSRFPreventionToken"
+CSRF_REFUSED = "Permission denied - invalid csrf token"
+LOGIN_REFUSED = "authentication failure"
+SESSION = "ticket"
+# How long a ticket POST /access/ticket gives is taken, in seconds (PUT /api2/json/fake/ticket-lifetime).
+TICKET = {"lifetime": 7200.0}
+# What calls.log writes in place of a login's secrets, and the administrator fixture's, by the route they are sent to:
+# a mark, as it writes a token's name and never its secret (card B14).
+STRUCK_PARAMS = {"access/ticket": ("password", "tfa-challenge"), "fake/administrator": ("password", "code")}
+STRUCK = "<struck>"
 # A guest agent's call, refused with a 500 before the agent is asked, as qemu-server's assert_agent_available refuses
 # it: no agent key in the configuration, running or stopped, before anything else; the VM stopped; its agent not
 # answering, after three seconds for agent 1 and at once for agent 0 (create/full, power/start-then-shutdown).
@@ -444,6 +528,30 @@ RRD_MISSING = (
 TASK_WARNINGS_STATUS = "WARNINGS: {count}"
 TASK_WARNINGS = "TASK WARNINGS: {count}"
 TASK_WARN = "WARN: {warning}"
+# The seed route's files (card B15), as Proxmox VE 9.2.27 answered them in experiment 8 (X8, 2026-12-14). An upload's
+# fields, in the order pveproxy's multipart reader takes them: any other order is a 400 with an empty body (case 3).
+UPLOAD_FIELDS = ("content", "checksum-algorithm", "checksum", "filename")
+UPLOAD_ORDER_STATUS = 400
+# A file's name its content does not take: an import named .img (case 2); an ISO's endings read in pve-storage's source.
+FILE_NAME_REFUSED = "invalid filename or wrong extension"
+FILE_SUFFIXES = {"iso": (".iso", ".img"), "import": (".qcow2", ".raw", ".vmdk", ".ova", ".ovf")}
+# A wrong digest, found once the whole file is there: the task fails, leaving no file (cases 2 and 3).
+CHECKSUM_MISMATCH = "checksum mismatch: got '{got}' != expect '{want}'"
+# An upload refused for a privilege: the host closed an 846 MB image's connection in the middle of its body, no status
+# said, and read a small ISO whole before its 403 (case 3). Where between the two it closes was not found: the fake's.
+UPLOAD_CUT = 1024 * 1024
+# A download's checksum and its algorithm, each of which the host's schema requires of the other (X8's source excerpt:
+# checksum requires checksum-algorithm): one without the other is the schema's 400, in the fake's own words.
+CHECKSUM_ALONE = "missing property - '{given}' requires this property"
+# Each file's format in a content listing, by its name's ending (pve-storage's parse_volname, read in its source).
+FILE_FORMATS = {".iso": "iso", ".img": "iso", ".qcow2": "qcow2", ".raw": "raw", ".vmdk": "vmdk", ".ova": "ova"}
+# A storage that takes no such content (pve-storage's upload, read in its source).
+CONTENT_REFUSED = "storage '{storage}' does not support '{content}' content"
+# A file a create or a removal names that is not there, and a URL no fixture serves: the fake's own words.
+NO_VOLUME = "volume '{volume}' does not exist"
+NOT_SERVED = "download failed: nothing at {url}"
+# A volume ID of another storage than the path's (pve-manager's Content.pm, read in its source).
+VOLUME_MISMATCH = "storage ID mismatch ({given} != {storage})"
 
 PORT = int(sys.argv[1])
 CERT, KEY = sys.argv[2], sys.argv[3]
@@ -585,9 +693,32 @@ AGENT_CALLS = {}
 AGENT_READY_AFTER = 2
 # How many it fails now: AGENT_READY_AFTER until a fixture sets another.
 AGENT_READY = {"after": AGENT_READY_AFTER}
+# The seed's seal (PUT /api2/json/fake/seal?after=N): -1 never; the status/current reads each VM had while sealed;
+# with seconds given, the agent's window and the power-off by time, and when each VM's first read was.
+SEAL = {"after": -1, "seconds": None}
+SEAL_READS = {}
+SEAL_SINCE = {}
 # What a VM's agent reports of its network cards in place of agent_interfaces(), by VMID: the agent runs inside the VM,
 # so its root chooses what it says. PUT /api2/json/fake/agent-answer?vmid=&result=<JSON>, and with no result, as before.
 AGENT_ANSWER = {}
+# The files a VM's agent reads to file-read, by VMID and path (PUT /api2/json/fake/agent-file?vmid=&file=&content=, or
+# &gone=1 for none); every VM's agent reads a host key of its own at HOST_KEY and cloud-init's BOOT_FINISHED (card L18).
+AGENT_FILES = {}
+HOST_KEY = "/etc/ssh/ssh_host_ed25519_key.pub"
+BOOT_FINISHED = "/var/lib/cloud/instance/boot-finished"
+BOOTED = "12.34 - Wed, 16 Dec 2026 12:00:00 +0000 - v. 25.1\n"
+NO_FILE = "can't open file - No such file or directory"
+
+
+def host_key(vmid):
+    """The ed25519 host key line a VM's agent reads at HOST_KEY: a blob of OpenSSH's form, its point made from vmid."""
+    import base64
+
+    point = hashlib.sha256(f"host key of {vmid}".encode()).digest()
+    blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + point
+    return f"ssh-ed25519 {base64.b64encode(blob).decode()} root@vm{vmid}\n"
+
+
 # The listing's lag (see the docstring): how many listings after a status
 # change still report the old status, and per VM, that status and how many
 # listings it has left.
@@ -626,6 +757,19 @@ POOLS = {}
 USERS = {}
 ACL = {}
 TOKENS = {}
+# The administrators a fixture made (PUT /api2/json/fake/administrator): each user's password and the one-time code its
+# realm asks ("" for none); each ticket POST /access/ticket gave, by its text, with its user and whether it is whole or
+# the half a one-time code's second step takes; and the CSRF values given each user, any of which a write of its takes.
+LOGINS = {}
+SESSIONS = {}
+CSRF_VALUES = {}
+# The storages that take files, by node, each with the content it takes: local, a directory, as X8 found it. Each file
+# they hold, by its volume ID, with its node, size and SHA-256; what a fixture serves at a URL (fake/served), by the
+# file's path; and the requests whose answer is dropped (fake/drop), each its path's ending and methods.
+FILE_STORAGES = {NODE: {"local": ("iso", "import", "vztmpl", "backup")}}
+FILES = {}
+SERVED = {}
+DROP_NEXT = []
 
 
 def stand_in():
@@ -652,6 +796,8 @@ ROLES = {
     "Administrator": set(DEFINED),
     **{name: set(privs) for name, privs in (CLI.DEFAULT["roles"] if CLI else {}).items()},
 }
+# Proxmox's own roles, which GET /access/roles lists as special.
+BUILTIN_ROLES = frozenset(ROLES)
 # Whether a made token's requests are held to the engine's table (PUT /api2/json/fake/enforce?on=1), and the table:
 # lib/claude_vm/pve/privileges.py, read from the checkout's lib/ beside this file when enforcement is first turned on.
 ENFORCE = {"on": 0}
@@ -824,9 +970,9 @@ def role_privileges(roles):
 def acl_privileges(full_id, path):
     """What a token made through /access holds at path, each privilege with its propagate flag, as Proxmox computes it
     (PVE::RPCEnvironment::permissions): with privsep=0 its user's; with privsep=1 its own entries', cut to what its
-    user holds there, propagating only where both do."""
+    user holds there, propagating only where both do. A session's, by its user's ID alone, is its user's."""
     user = role_privileges(roles_at("user", full_id.split("!", 1)[0], path))
-    if not TOKENS[full_id]["privsep"]:
+    if "!" not in full_id or not TOKENS[full_id]["privsep"]:
         return user
     own = role_privileges(roles_at("token", full_id, path))
     return {name: int(bool(flag and user[name])) for name, flag in own.items() if name in user}
@@ -846,6 +992,41 @@ def acl_permissions(full_id, path=None):
     paths |= {f"/storage/{storage}" for pool in POOLS.values() for storage in pool["storage"]}
     held = {path: acl_privileges(full_id, path) for path in sorted(paths)}
     return {path: privs for path, privs in held.items() if privs}
+
+
+def logged_params(path, params):
+    """params as calls.log writes them: each of STRUCK_PARAMS' for the route path names a mark."""
+    struck = STRUCK_PARAMS.get(unquote(path).removeprefix("/api2/json").strip("/"), ())
+    return {key: STRUCK if key in struck else value for key, value in params.items()}
+
+
+def signed_in(user, whole):
+    """A ticket for user and its CSRF value, kept, as POST /access/ticket answers them: whole, or the half a one-time
+    code's second step takes, which every other call refuses."""
+    stamp = f"{int(time.time()):08X}"
+    ticket = f"PVE:{user}:{stamp}::{uuid.uuid4().hex}" if whole else f"PVE:!tfa!{user}:{stamp}::{uuid.uuid4().hex}"
+    csrf = f"{stamp}:{uuid.uuid4().hex}"
+    SESSIONS[ticket] = {"user": user, "whole": whole, "at": time.time()}
+    CSRF_VALUES.setdefault(user, set()).add(csrf)
+    answer = {"ticket": ticket, "CSRFPreventionToken": csrf, "username": user}
+    return answer | ({"cap": {}} if whole else {"NeedTFA": 1})
+
+
+def outlived(session):
+    """Whether a ticket POST /access/ticket gave is older than TICKET's lifetime, and taken no more."""
+    return time.time() - session["at"] >= TICKET["lifetime"]
+
+
+def user_entry(userid, full):
+    """A user as GET /access/users lists it; with full, its tokens too, each with its settings."""
+    entry = {"userid": userid, **{k: v for k, v in USERS[userid].items() if k in ("enable", "expire", "comment")}}
+    if full:
+        entry["tokens"] = [
+            {"tokenid": full_id.split("!", 1)[1], **token_info(token)}
+            for full_id, token in sorted(TOKENS.items())
+            if full_id.split("!", 1)[0] == userid
+        ]
+    return entry
 
 
 def token_info(token):
@@ -1021,8 +1202,77 @@ def pool_members(pool, kind=None):
     return members
 
 
+CLOUDINIT_KEY = re.compile(r"ciuser|cipassword|citype|ciupgrade|sshkeys|nameserver|searchdomain|ipconfig\d+")
+
+
+def cloudinit_values(vm):
+    """GET .../cloudinit as Proxmox VE's cloudinit_pending answers it: each cloud-init value of the config, with the
+    drive's own as value and the config's as pending where they differ, then each the drive holds and the config no
+    longer does, as a delete; the password masked."""
+    drive, config, found = vm.get("cloudinit") or {}, vm["config"], []
+    for key in sorted(k for k, v in config.items() if CLOUDINIT_KEY.fullmatch(k) and v):
+        item = {"key": key, "value": config[key]} if drive.get(key) == config[key] else {"key": key}
+        if drive.get(key) != config[key]:
+            item.update({"pending": config[key], **({"value": drive[key]} if key in drive else {})})
+        found.append(item)
+    found += [{"key": key, "delete": 1} for key in sorted(drive) if not config.get(key)]
+    for item in found:
+        if item["key"] == "cipassword":
+            item.update({name: "**********" for name in ("value", "pending") if name in item})
+    return found
+
+
 def save_state():
     STATE_DIR.joinpath("state.json").write_text(json.dumps(VMS, indent=2, sort_keys=True))
+
+
+def save_files():
+    STATE_DIR.joinpath("files.json").write_text(json.dumps(FILES, indent=2, sort_keys=True))
+
+
+def keep_file(node, volume, data):
+    """volume, storage:content/name, kept: its bytes under <state_dir>/files, in place of any of that name."""
+    storage, _, rest = volume.partition(":")
+    kept = STATE_DIR / "files" / storage / rest
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_bytes(data)
+    FILES[volume] = {"node": node, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    save_files()
+
+
+def multipart(body, content_type):
+    """A multipart/form-data body's parts, in order, each its name, its file's name ("" for none) and its bytes; None
+    where it is not one."""
+    found = re.search(r"boundary=([^;\s]+)", content_type)
+    if not found:
+        return None
+    pieces = body.split(b"--" + found.group(1).encode())
+    if len(pieces) < 3 or pieces[0] or pieces[-1] not in (b"--", b"--\r\n"):
+        return None
+    parts = []
+    for piece in pieces[1:-1]:
+        head, sep, value = piece.removeprefix(b"\r\n").partition(b"\r\n\r\n")
+        named = re.search(rb'name="([^"]*)"(?:; filename="([^"]*)")?', head)
+        if not sep or not named or not value.endswith(b"\r\n"):
+            return None
+        parts.append((named.group(1).decode(), (named.group(2) or b"").decode(), value[:-2]))
+    return parts
+
+
+def create_volumes(params):
+    """A create's volumes: the storages its disks are made on, and the files it reads - each disk's import-from and
+    each CD-ROM's ISO - by volume ID."""
+    made, read = set(), set()
+    for key, value in params.items():
+        if not re.fullmatch(VOLUME_KEY, key) or ":" not in str(value):
+            continue
+        first, *options = str(value).split(",")
+        if "media=cdrom" in options:
+            read.add(first)
+            continue
+        made.add(first.split(":", 1)[0])
+        read |= {option.removeprefix("import-from=") for option in options if option.startswith("import-from=")}
+    return sorted(made), sorted(read)
 
 
 def save_tasks():
@@ -1224,7 +1474,9 @@ def on_storage(volume, storage):
 class Handler(BaseHTTPRequestHandler):
     def _params(self):
         length = int(self.headers.get("Content-Length") or 0)
-        body = decode_urlencoded(self.rfile.read(length).decode() if length else "")
+        # A multipart body is read by its route, or before its answer (_answered), never as a form.
+        self.pending = length if self.headers.get("Content-Type", "").startswith("multipart/form-data") else 0
+        body = decode_urlencoded(self.rfile.read(length).decode() if length and not self.pending else "")
         query = decode_urlencoded(self.path.partition("#")[0].partition("?")[2])
         params = {k: v for k, v in body.items() if v}
         params.update({k: v for k, v in query.items() if v})
@@ -1247,8 +1499,21 @@ class Handler(BaseHTTPRequestHandler):
         held.unlink(missing_ok=True)
         release.unlink(missing_ok=True)
 
-    def _reply_empty(self, status, reason):
+    def _answered(self):
+        """Whether this request is answered: a body still unread read first; its answer held where a hold says so; and
+        none, the connection closed with nothing said, where a drop says so (DROP_NEXT)."""
+        if self.pending:
+            self.rfile.read(self.pending)
+            self.pending = 0
+        if self.dropping:
+            self.close_connection = True
+            return False
         self._held()
+        return True
+
+    def _reply_empty(self, status, reason):
+        if not self._answered():
+            return
         self.send_response(status, reason)
         self.send_header("Content-Length", "0")
         self.end_headers()
@@ -1263,7 +1528,8 @@ class Handler(BaseHTTPRequestHandler):
         said = {"message": reason + ("" if status == 501 else "\n")} if status >= 400 and reason else {}
         counted = {"total": total} if total is not None else {}
         payload = json.dumps({"data": data, **({"errors": errors} if errors else {}), **said, **counted}).encode()
-        self._held()
+        if not self._answered():
+            return
         self.send_response(status, reason)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
@@ -1306,8 +1572,8 @@ class Handler(BaseHTTPRequestHandler):
         key, or a row nothing places, is refused, and recorded in unmatched.log for harness.fake_fleet(enforce=True) to
         fail on. Each row the request is decided by - held on a path, read by a listing (_sees), or needing nothing -
         is recorded in decided.log (_decided)."""
-        path = "/" + "/".join(parts)
-        rows = table().for_request(method, path)
+        path = "/" + "/".join(part.replace("/", "%2F") for part in parts)
+        rows = table().for_request(method, path, self._rows())
         if not rows:
             self._unmatched({"method": method, "path": path})
             return NO_ROW.format(method=method, path=path)
@@ -1318,7 +1584,7 @@ class Handler(BaseHTTPRequestHandler):
             return NO_KEY.format(key=uncovered[0], method=method, path=path)
         task = TASK_RECORDS.get(parts[3], {}) if parts[2:3] == ["tasks"] and len(parts) > 3 else {}
         for call, at in rows:
-            row = table().CALLS.index(call)
+            row = table().ROWS.index(call)
             if not call.privileges:
                 self._decided(row, "nothing")
                 continue
@@ -1363,7 +1629,7 @@ class Handler(BaseHTTPRequestHandler):
             log.write(json.dumps(entry) + "\n")
 
     def _decided(self, row, by):
-        """That this request of a made token was decided by the table's row at index row of CALLS, by: held on a path
+        """That this request of a made token was decided by the table's row at index row of ROWS, by: held on a path
         it was checked on ("path"), read by a listing for its entries ("listing"), or needing nothing ("nothing"). Once
         a request each, in decided.log, for the test that every row is one the fake decides a request the client sends
         by."""
@@ -1389,20 +1655,25 @@ class Handler(BaseHTTPRequestHandler):
     @staticmethod
     def _named(kind, parts, params):
         """The ACL paths a call names in its parameters, or its VM's configuration does, for a row of kind that its
-        path does not name: a pool by pool, a pool read's by poolid (experiment 6a; before the pool is looked for, so
-        one that is not there is the 403 too), a clone's new VM by newid, a storage by storage - a full clone's
-        alone - and a clone's with none, or a linked clone's, every storage its source's disks are on (qemu-server's
-        check_storage_access_clone; outside/two-storages), a clone's bridges, every one its source's network cards are
-        on, none for a source with none (least/d-SDN.Use), a resize's the storage of the disk it grows (resize_vm).
+        path does not name: a pool by pool, any /pools call's by poolid, the pool read's and an administrator's pool
+        writes alike (experiment 6a; before the pool is looked for, so one that is not there is the 403 too), a clone's
+        new VM by newid, a storage by storage - a full clone's alone - and a clone's with none, or a linked clone's,
+        every storage its source's disks are on (qemu-server's check_storage_access_clone; outside/two-storages), a
+        clone's bridges, every one its source's network cards are on, none for a source with none (least/d-SDN.Use), a
+        resize's the storage of the disk it grows (resize_vm), and a create's by its parameters (X8).
         None for a listing, and for a pool a clone does not name: the new VM's path is then the clone's one way through
         the or of its declared check."""
         vmid = int(parts[3]) if len(parts) > 3 and parts[2] == "qemu" and parts[3].isdigit() else None
         clone = vmid is not None and parts[4:] == ["clone"]
         resize = vmid is not None and parts[4:] == ["resize"]
-        if kind == "pool" and parts == ["pools"]:
+        if parts == ["pools"] and kind in ("pool", "poolid"):
             return [f"/pool/{params['poolid']}"] if params.get("poolid") else None
         if kind == "pool" and params.get("pool"):
             return [f"/pool/{params['pool']}"]
+        if kind == "realm" and "@" in params.get("userid", ""):
+            return [f"/access/realm/{params['userid'].rpartition('@')[2]}"]
+        if kind == "acl" and params.get("path"):
+            return [acl_path(params["path"])]
         if kind == "new" and clone and params.get("newid"):
             return [f"/vms/{params['newid']}"]
         linked = clone and str(params.get("full", "")) == "0"
@@ -1414,6 +1685,18 @@ class Handler(BaseHTTPRequestHandler):
             return ["/storage/" + str(VMS[vmid]["config"].get(params.get("disk", ""), "")).split(":", 1)[0]]
         if kind == "bridge" and clone and vmid in VMS:
             return [f"/sdn/zones/localnetwork/{bridge}" for bridge in net_bridges(VMS[vmid]["config"])]
+        if parts[2:] == ["qemu"] and len(parts) == 3:
+            # A create's (qemu-server's create_vm and check_storage_access; X8 cases 4 and 5): its new VM by vmid, the
+            # storage of each disk it makes, the storage of each file it reads, and its network cards' bridges.
+            made, read = create_volumes(params)
+            if kind == "new" and params.get("vmid"):
+                return [f"/vms/{params['vmid']}"]
+            if kind == "storage":
+                return [f"/storage/{storage}" for storage in made]
+            if kind == "source":
+                return sorted({f"/storage/{volume.split(':', 1)[0]}" for volume in read})
+            if kind == "bridge":
+                return [f"/sdn/zones/localnetwork/{bridge}" for bridge in net_bridges(params)]
         return None
 
     def _sees(self, kind, path, plain):
@@ -1555,7 +1838,11 @@ class Handler(BaseHTTPRequestHandler):
             if groups:
                 # The fake has no groups.
                 return self._refused("create user failed", f"no such group '{groups[0]}'")
-            USERS[userid] = {"expire": int(params.get("expire", "0")), "enable": int(truthy(params.get("enable", "1")))}
+            USERS[userid] = {
+                "expire": int(params.get("expire", "0")),
+                "enable": int(truthy(params.get("enable", "1"))),
+                **({"comment": params["comment"]} if params.get("comment") else {}),
+            }
             return self._reply(200, None)
         if len(rest) == 2 and rest[0] == "users" and method == "PUT":
             # A user's expire and enable changed, as update_user changes them: its tokens are refused once either says.
@@ -1596,13 +1883,44 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(200, None)
         if rest == ["acl"] and method == "PUT":
             return self._acl(params)
-        if len(rest) == 4 and rest[0] == "users" and rest[2] == "token" and method in ("POST", "PUT"):
-            if self.made:
-                # A token manages no token, its own included: the userid-param self rule takes no token
-                # (auth/token-api).
+        if rest == ["roles"] and method == "GET":
+            listed = [
+                {"roleid": roleid, "privs": ",".join(sorted(privs)), "special": int(roleid in BUILTIN_ROLES)}
+                for roleid, privs in sorted(ROLES.items())
+            ]
+            return self._reply(200, listed)
+        if rest == ["users"] and method == "GET":
+            return self._reply(200, [user_entry(userid, truthy(params.get("full", "0"))) for userid in sorted(USERS)])
+        if rest == ["acl"] and method == "GET":
+            listed = [
+                {"path": path, "type": kind, "ugid": who, "roleid": role, "propagate": flag}
+                for (path, kind, who, role), flag in sorted(ACL.items())
+            ]
+            return self._reply(200, listed)
+        if len(rest) == 4 and rest[0] == "users" and rest[2] == "token" and method in ("POST", "PUT", "DELETE"):
+            if self.made and not self._manages_tokens(method):
+                # The userid-param self rule takes no token, so a token manages no token, its own included, but where
+                # its privileges hold what the table's row of the call names on the user (auth/token-api; X6a: an
+                # administrator's token without privilege separation makes another user's).
                 return self._reply(PERMISSION_REFUSED_STATUS, None, PERMISSION_REFUSED_ANY)
             return self._token(method, rest[1], rest[3], params)
         return self._reply(404, None)
+
+    def _rows(self):
+        """The rows this request's made token is held to: the engine's table (ENGINE_ROWS) for a token with privilege
+        separation, as the engine's are, so that an administrator's call it sends is a call no row names; the
+        administrator's too (ROWS) for a session or a token without it (card B14)."""
+        return table().ROWS if self.administers else table().ENGINE_ROWS
+
+    def _manages_tokens(self, method):
+        """Whether this request's made token, or session, holds on the user's path what each row of its call on a
+        token names, as Proxmox checks it whatever enforcement says; False where the table cannot be read."""
+        try:
+            rows = table().for_request(method, self.routed, self._rows())
+        except ImportError:
+            return False
+        held = [set(call.privileges) & set(acl_privileges(self.owner, at[0])) for call, at in rows if call.privileges]
+        return bool(held) and all(held)
 
     def _acl(self, params):
         """PUT /access/acl: each role given to, or with delete=1 taken from, each user and token named, at the path."""
@@ -1635,7 +1953,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._reply(200, None)
 
     def _token(self, method, userid, tokenid, params):
-        """A user's token: made (POST), or changed and its secret made again (PUT)."""
+        """A user's token: made (POST), changed and its secret made again (PUT), or deleted (DELETE)."""
         full_id = f"{userid}!{tokenid}"
         if not re.fullmatch(TOKEN_ID, tokenid):
             return self._parameters_refused({"tokenid": TOKEN_ID_REFUSED})
@@ -1653,8 +1971,16 @@ class Handler(BaseHTTPRequestHandler):
             made = TOKENS[full_id]
             return self._reply(200, {"full-tokenid": full_id, "info": token_info(made), "value": made["value"]})
         made = TOKENS.get(full_id)
+        if made is None and method == "DELETE":
+            return self._refused("delete token failed", f"no such token '{tokenid}' for user '{userid}'")
         if made is None:
             return self._refused("updating token info failed", f"no such token '{tokenid}' for user '{userid}'")
+        if method == "DELETE":
+            # As delete_token: the token, and every ACL entry that names it.
+            del TOKENS[full_id]
+            for entry in [entry for entry in ACL if entry[1:3] == ("token", full_id)]:
+                del ACL[entry]
+            return self._reply(200, None)
         deleted = split_list(params.get("delete"))
         if any(key != "comment" for key in deleted):
             return self._reply(400, None, "Parameter verification failed.")
@@ -1671,12 +1997,170 @@ class Handler(BaseHTTPRequestHandler):
             answer |= {"value": made["value"], "full-tokenid": full_id}
         return self._reply(200, answer)
 
+    def _ticket(self, params):
+        """POST /access/ticket, as pve-access-control answers it (X6a): a user's password, a whole ticket of its own
+        (its renewal, the old one still taken), or a half ticket's second step, tfa-challenge with password
+        totp:<code>; where the realm asks a one-time code, the password alone gives the half ticket and NeedTFA."""
+        user, password = params.get("username", ""), params.get("password", "")
+        login, held = LOGINS.get(user), SESSIONS.get(params.get("tfa-challenge", "")) or SESSIONS.get(password)
+        if held and outlived(held):
+            return self._reply_empty(401, LOGIN_REFUSED)
+        if "tfa-challenge" in params:
+            taken = held and not held["whole"] and held["user"] == user and login and login["code"]
+            if not (taken and password == f"totp:{login['code']}"):
+                return self._reply_empty(401, LOGIN_REFUSED)
+            return self._reply(200, signed_in(user, True))
+        if held and held["whole"] and held["user"] == user:
+            return self._reply(200, signed_in(user, True))
+        if not login or password != login["password"]:
+            return self._reply_empty(401, LOGIN_REFUSED)
+        return self._reply(200, signed_in(user, not login["code"]))
+
+    def _file_refusal(self, node, storage, content, name):
+        """Why a file of content named name may not go on storage, as a refusal answered; None where it may."""
+        if content not in FILE_STORAGES.get(node, {}).get(storage, ()):
+            return self._refused(f"upload to {storage}", CONTENT_REFUSED.format(storage=storage, content=content))
+        if not re.fullmatch(r"[^/]+", name) or not name.endswith(FILE_SUFFIXES.get(content, ("",))):
+            return self._parameters_refused({"filename": FILE_NAME_REFUSED})
+        return None
+
+    def _file_task(self, kind, name, node, volume, data, want, algorithm, missing=""):
+        """A task of kind that keeps data as volume once it ends, where data() gives bytes whose digest is want; it
+        fails with missing where data() gives None."""
+        held = {}
+
+        def check():
+            found = data()
+            if found is None:
+                return missing
+            got = hashlib.new(algorithm, found).hexdigest()
+            if want and got != want:
+                return CHECKSUM_MISMATCH.format(got=got, want=want)
+            held["data"] = found
+            return ""
+
+        def kept(ok):
+            if ok:
+                keep_file(node, volume, held["data"])
+
+        return new_task(kind, name if kind == "download" else "", self.owner, kept, check=check)
+
+    def _upload(self, node, storage):
+        """POST .../upload: its multipart body read whole, its fields in UPLOAD_FIELDS' order, and an imgcopy task."""
+        body = self.rfile.read(self.pending)
+        self.pending = 0
+        fields = multipart(body, self.headers.get("Content-Type", ""))
+        if fields is None or [name for name, _, _ in fields] != list(UPLOAD_FIELDS):
+            return self._reply_empty(UPLOAD_ORDER_STATUS, "Bad Request")
+        given = {name: value for name, _, value in fields}
+        content, name = given["content"].decode(), fields[-1][1]
+        refused = self._file_refusal(node, storage, content, name)
+        if refused is not None:
+            return refused
+        algorithm, want = given["checksum-algorithm"].decode(), given["checksum"].decode()
+        volume = f"{storage}:{content}/{name}"
+        data = given["filename"]
+        return self._reply(200, self._file_task("imgcopy", name, node, volume, lambda: data, want, algorithm))
+
+    def _download(self, node, storage, params):
+        """POST .../download-url: what SERVED gives at its url fetched in a task named after its file."""
+        given = [key for key in ("checksum", "checksum-algorithm") if key in params]
+        if len(given) == 1:
+            other = ({"checksum", "checksum-algorithm"} - set(given)).pop()
+            return self._parameters_refused({other: CHECKSUM_ALONE.format(given=given[0])})
+        content, name, url = params.get("content", ""), params.get("filename", ""), params.get("url", "")
+        refused = self._file_refusal(node, storage, content, name)
+        if refused is not None:
+            return refused
+        volume = f"{storage}:{content}/{name}"
+
+        def fetched():
+            return Path(SERVED[url]).read_bytes() if url in SERVED else None
+
+        algorithm, want = params.get("checksum-algorithm", "sha256"), params.get("checksum", "")
+        missing = NOT_SERVED.format(url=url)
+        return self._reply(200, self._file_task("download", name, node, volume, fetched, want, algorithm, missing))
+
+    def _remove(self, node, storage, given):
+        """DELETE .../content/<volume>: the file removed in an imgdel task, which fails where it is not there."""
+        volume = given if ":" in given else f"{storage}:{given}"
+        if volume.split(":", 1)[0] != storage:
+            why = VOLUME_MISMATCH.format(given=volume.split(":", 1)[0], storage=storage)
+            return self._parameters_refused({"volume": why})
+
+        def check():
+            return "" if FILES.get(volume, {}).get("node") == node else NO_VOLUME.format(volume=volume)
+
+        def removed(ok):
+            if ok:
+                del FILES[volume]
+                (STATE_DIR / "files" / storage / volume.split(":", 1)[1]).unlink(missing_ok=True)
+                save_files()
+
+        return self._reply(200, new_task("imgdel", storage, self.owner, removed, check=check))
+
+    def _create(self, node, params):
+        """POST /nodes/<node>/qemu: a VM made in a qmcreate task, its disks imported from files, a CD-ROM's ISO a file,
+        a member of pool once it ends; its tags checked in the task on /vms/<vmid> alone (X8 case 4)."""
+        if self.made and params.get("pool") and params["pool"] not in pool_names():
+            return self._reply(PERMISSION_REFUSED_STATUS, None, PERMISSION_REFUSED_ANY)
+        vmid = int(params["vmid"])
+        if vmid in VMS:
+            return self._reply(500, None, CLONE_EXISTS.format(newid=vmid))
+        made, read = create_volumes(params)
+        listed = {entry["storage"] for entry in STORAGES.get(node, [])}
+        for storage in made:
+            if storage not in listed:
+                return self._reply(500, None, NO_SUCH_STORAGE.format(storage=storage))
+        if self.enforced and "tags" in params:
+            options = next(call.privileges for call in table().CALLS if "tags" in call.keys)
+            at = f"/vms/{vmid}"
+            if not set(options) & set(acl_privileges(self.owner, at)):
+                refused = PERMISSION_REFUSED.format(path=at, privilege=PRIVILEGES_JOINED.join(options))
+                self.in_task = IN_TASK.format(status=PERMISSION_REFUSED_STATUS, why=refused)
+
+        def check():
+            missing = [volume for volume in read if FILES.get(volume, {}).get("node") != node]
+            return NO_VOLUME.format(volume=missing[0]) if missing else ""
+
+        def created():
+            sizes = {volume: FILES[volume]["size"] for volume in read}
+            config = {key: value for key, value in params.items() if key not in ("vmid", "pool")}
+            for key, value in params.items():
+                first, *options = str(value).split(",")
+                imported = [option.removeprefix("import-from=") for option in options if "import-from=" in option]
+                if re.fullmatch(VOLUME_KEY, key) and imported:
+                    size = sizes[imported[0]]
+                    disk = re.sub(r"\D", "", key)
+                    kept = "".join(f",{option}" for option in options if "import-from=" not in option)
+                    config[key] = f"{first.split(':', 1)[0]}:vm-{vmid}-disk-{disk}{kept},size={size // 1024 or 1}K"
+            config["smbios1"] = f"uuid={CLONE_UUIDS.pop(0) if CLONE_UUIDS else uuid.uuid4()}"
+            for counted in (AGENT_CALLS, SEAL_READS, SEAL_SINCE):
+                counted.pop(vmid, None)
+            VMS[vmid] = {
+                "vmid": vmid,
+                "name": params.get("name", f"VM {vmid}"),
+                "node": node,
+                "status": "stopped",
+                "template": 0,
+                "config": config,
+                "disk_ctime": int(time.time()),
+                **({"pool": params["pool"]} if params.get("pool") else {}),
+            }
+            save_state()
+
+        return self._reply(200, self._task("qmcreate", vmid, created, check=check))
+
     def _handle(self, method):
-        # A handler answers every request of its connection: a hold is one request's (HOLD_NEXT).
+        # A handler answers every request of its connection: a hold is one request's (HOLD_NEXT), and so is a drop.
         self.holding = False
+        self.dropping = False
         path = self.path.partition("#")[0].partition("?")[0]
         params = self._params()
         token = TOKEN_RE.match(self.headers.get("Authorization", ""))
+        # A request with no token may carry an administrator's ticket in its cookie, its session.
+        cookie = None if token else SESSION_COOKIE.search(self.headers.get("Cookie", ""))
+        signed = SESSIONS.get(unquote(cookie.group(1))) if cookie else None
         with STATE_DIR.joinpath("calls.log").open("a") as log:
             # The agent tells a request the playbooks made themselves through
             # `uri` ("ansible-httpget") from one a community.proxmox module
@@ -1684,20 +2168,34 @@ class Handler(BaseHTTPRequestHandler):
             entry = {
                 "method": method,
                 "path": path,
-                "params": params,
+                "params": logged_params(path, params),
                 "token": token and token.group(2),
                 "agent": self.headers.get("User-Agent", ""),
+                **({"session": signed["user"]} if signed else {}),
             }
             log.write(json.dumps(entry) + "\n")
 
-        if not token and TOKENLESS["answer"] == "none":
+        if method == "POST" and unquote(path).removeprefix("/api2/json").strip("/") == "access/ticket":
+            # Asks no token and no ticket (user => 'world').
+            return self._ticket(params)
+
+        if not token and not cookie and TOKENLESS["answer"] == "none":
             self.close_connection = True
             return None
         if method == "HEAD":
             return self._reply_empty(501, "method 'HEAD' not available")
+        if cookie and not (signed and signed["whole"] and not outlived(signed)):
+            return self._reply_empty(401, AUTH_FAILED)
+        if signed and method != "GET" and self.headers.get(CSRF_HEADER) not in CSRF_VALUES[signed["user"]]:
+            return self._reply_empty(401, CSRF_REFUSED)
+        if signed:
+            # A session is answered as its user's token without privilege separation would be, under its user's ID.
+            token = TOKEN_RE.match(f"PVEAPIToken={signed['user']}!{SESSION}=")
         # A token made through /access is held to its own secret, until its expire and its user's, while its user is
         # enabled; any other, to the fake's.
         made = token and TOKENS.get(f"{token.group(1)}!{token.group(2)}")
+        if signed:
+            made = {"privsep": 0, "expire": 0, "value": ""}
         user = USERS.get(token.group(1), {}) if made else {}
         now = time.time()
         expired = made and (0 < made["expire"] <= now or 0 < user.get("expire", 0) <= now or not user.get("enable", 1))
@@ -1710,10 +2208,11 @@ class Handler(BaseHTTPRequestHandler):
             # role look better-informed than it can be in production.
             return self._reply_empty(401, AUTH_FAILED)
         # The token a task this request makes is recorded as made by.
-        self.owner = f"{token.group(1)}!{token.group(2)}"
+        self.owner = signed["user"] if signed else f"{token.group(1)}!{token.group(2)}"
         # Under enforcement a made token is held to the engine's table; what a listing shows it of each kind of entry is
         # the privilege its call's row names (_refusal fills it).
         self.made = bool(made)
+        self.administers = self.made and not made["privsep"]
         self.enforced = self.made and bool(ENFORCE["on"])
         self.entries = {}
         self.decided = set()
@@ -1724,6 +2223,9 @@ class Handler(BaseHTTPRequestHandler):
         # at its end let through, as Perl's $ lets it (card B28's spellings).
         decoded = re.sub(r"\n\Z", "", unquote(path)).removeprefix("/api2/json")
         parts = [part for part in decoded.split("/") if part] or [""]
+        if parts[:1] == ["nodes"] and parts[2:3] == ["storage"] and parts[4:5] == ["content"] and len(parts) > 6:
+            # A volume ID is one segment, its / sent encoded, which the decoding above split (X8's removal).
+            parts = [*parts[:5], "/".join(parts[5:])]
         self.routed = "/" + "/".join(parts)
         if token.group(2) == NOAGENT_TOKEN_ID and "agent" in parts:
             vmid = parts[parts.index("agent") - 1]
@@ -1755,6 +2257,11 @@ class Handler(BaseHTTPRequestHandler):
         # which then answers 595 (review 12, A28.md 1): the source's reading, as experiment 6's host had one node.
         if self.enforced and parts[:1] != ["fake"]:
             refused = self._refusal(method, parts, params)
+            if refused and self.pending > UPLOAD_CUT:
+                self.close_connection = True
+                return None
+            if refused and parts[4:] == ["download-url"]:
+                refused = PERMISSION_REFUSED_ANY
             if refused:
                 return self._reply(PERMISSION_REFUSED_STATUS, None, refused)
         if parts[:2] == ["fake", "version"] and method == "PUT":
@@ -1764,6 +2271,17 @@ class Handler(BaseHTTPRequestHandler):
         if parts == ["version"]:
             release = ".".join(VERSION["version"].split(".")[:2])
             return self._reply(200, {"version": VERSION["version"], "release": release, "repoid": "fake"})
+        if parts[:2] == ["fake", "ticket-lifetime"] and method == "PUT":
+            # Not a PVE endpoint: how long a ticket is taken, its own given and those to come.
+            TICKET["lifetime"] = float(params["seconds"])
+            return self._reply(200, dict(TICKET))
+        if parts[:2] == ["fake", "administrator"] and method == "PUT":
+            # Not a PVE endpoint: a user with a password, Administrator on /, and the one-time code its realm asks where
+            # one is given, as an administrator is made on the host.
+            USERS.setdefault(params["userid"], {"expire": 0, "enable": 1})
+            LOGINS[params["userid"]] = {"password": params["password"], "code": params.get("code", "")}
+            ACL[("/", "user", params["userid"], "Administrator")] = 1
+            return self._reply(200, None)
         if parts[:2] == ["fake", "privileges"] and method == "PUT":
             # Not a PVE endpoint: a fixture's privileges for one token at one path.
             PRIVILEGES[(params["token"], params["path"])] = [p for p in params.get("privs", "").split(",") if p]
@@ -1800,6 +2318,18 @@ class Handler(BaseHTTPRequestHandler):
             methods = params.get("methods", "PUT,POST,DELETE").split(",")
             REFUSE_NEXT.append((params["suffix"], methods, params.get("param", "")))
             return self._reply(200, len(REFUSE_NEXT))
+        if parts[:2] == ["fake", "served"] and method == "PUT":
+            # Not a PVE endpoint: what a URL serves, for download-url to fetch.
+            SERVED[params["url"]] = params["path"]
+            return self._reply(200, len(SERVED))
+        if parts[:2] == ["fake", "drop"] and method == "PUT":
+            # Not a PVE endpoint: a fixture's one request whose answer never comes.
+            DROP_NEXT.append((params["suffix"], params.get("methods", "POST").split(",")))
+            return self._reply(200, len(DROP_NEXT))
+        if DROP_NEXT and parts[:1] != ["fake"] and method in DROP_NEXT[0][1]:
+            if "/".join(parts).endswith(DROP_NEXT[0][0]):
+                DROP_NEXT.pop(0)
+                self.dropping = True
         if parts[:2] == ["fake", "hold"] and method == "PUT":
             # Not a PVE endpoint: a fixture's one request whose answer is held back.
             methods = params.get("methods", "PUT").split(",")
@@ -1831,10 +2361,21 @@ class Handler(BaseHTTPRequestHandler):
                 VMS[int(params["vmid"])]["config"].pop("name", None)
                 save_state()
             return self._reply(200, sorted(UNNAMED))
+        if parts[:2] == ["fake", "seal"] and method == "PUT":
+            # Not a PVE endpoint: after how many status/current reads a running VM booted from a seed powers off.
+            SEAL["after"] = int(params.get("after", "-1"))
+            timed = [params[key] for key in ("ready", "until", "off") if key in params]
+            SEAL["seconds"] = tuple(float(each) for each in timed) if len(timed) == 3 else None
+            return self._reply(200, dict(SEAL))
         if parts[:2] == ["fake", "agent-ready-after"] and method == "PUT":
             # Not a PVE endpoint: how many polls of a started VM's agent fail, for a fixture not about the wait.
             AGENT_READY["after"] = int(params.get("polls", str(AGENT_READY_AFTER)))
             return self._reply(200, dict(AGENT_READY))
+        if parts[:2] == ["fake", "agent-file"] and method == "PUT":
+            # Not a PVE endpoint: what a VM's agent reads at a path, as its root makes it say (card L18).
+            given = None if params.get("gone") else params.get("content", "")
+            AGENT_FILES.setdefault(int(params["vmid"]), {})[params["file"]] = given
+            return self._reply(200, None)
         if parts[:2] == ["fake", "agent-answer"] and method == "PUT":
             # Not a PVE endpoint: what a VM's agent reports of its network cards, as its root makes it say.
             vmid = int(params["vmid"])
@@ -1998,9 +2539,17 @@ class Handler(BaseHTTPRequestHandler):
         if parts[:1] == ["nodes"] and parts[2:] == ["storage"]:
             # Only the storages the token may see, as Proxmox lists them.
             sees = {"Datastore.Audit", "Datastore.AllocateSpace"}
+            listed = [{**entry, "content": "images,rootdir"} for entry in STORAGES.get(parts[1], [])]
+            if params.get("content", "images") not in ("images", "rootdir"):
+                # The storages that take files, those that take the content asked for (card E16).
+                listed = [
+                    {"storage": name, "type": "dir", "content": ",".join(takes), "avail": 64 * 1024**3}
+                    for name, takes in FILE_STORAGES.get(parts[1], {}).items()
+                    if params["content"] in takes
+                ]
             seen = [
-                {"active": 1, **entry, "content": "images,rootdir", "enabled": 1, "shared": entry.get("shared", 0)}
-                for entry in STORAGES.get(parts[1], [])
+                {"active": 1, **entry, "enabled": 1, "shared": entry.get("shared", 0)}
+                for entry in listed
                 if self._sees(
                     "storage",
                     "/storage/" + entry["storage"],
@@ -2024,7 +2573,8 @@ class Handler(BaseHTTPRequestHandler):
                 at = f"/vms/{vm['vmid']}"
                 if not self._sees("vm", at, not self.made or self._holds_rows(CONTENT_ROUTE, "vm", at)):
                     continue
-                if vm["node"] == parts[1] and volid.startswith(storage + ":"):
+                imaged = params.get("content", "images") == "images"
+                if vm["node"] == parts[1] and volid.startswith(storage + ":") and imaged:
                     volumes.append(
                         {
                             "volid": volid,
@@ -2035,6 +2585,15 @@ class Handler(BaseHTTPRequestHandler):
                             "ctime": vm.get("disk_ctime", 1760000000),
                         }
                     )
+            for volid, held in sorted(FILES.items()):
+                # The files it keeps on that storage (FILE_STORAGES), each its content's, by a content query too.
+                kind = volid.split(":", 1)[1].split("/", 1)[0]
+                if held["node"] != parts[1] or not volid.startswith(f"{storage}:"):
+                    continue
+                if params.get("content", kind) != kind:
+                    continue
+                form = next((FILE_FORMATS[end] for end in FILE_FORMATS if volid.endswith(end)), None)
+                volumes.append({"volid": volid, "content": kind, "size": held["size"], "format": form})
             return self._reply(200, volumes)
         if parts[:1] == ["nodes"] and parts[2:] == ["network"]:
             seen = [
@@ -2059,6 +2618,12 @@ class Handler(BaseHTTPRequestHandler):
         if parts[:1] != ["nodes"] or len(parts) < 2 or parts[1] not in (NODE, DOWN_NODE):
             return self._reply(404, None)
         node, rest = parts[1], parts[2:]
+        if rest[:1] == ["storage"] and len(rest) == 3 and method == "POST" and rest[2] in ("upload", "download-url"):
+            return self._upload(node, rest[1]) if rest[2] == "upload" else self._download(node, rest[1], params)
+        if rest[:1] == ["storage"] and len(rest) == 4 and rest[2] == "content" and method == "DELETE":
+            return self._remove(node, rest[1], rest[3])
+        if rest == ["qemu"] and method == "POST":
+            return self._create(node, params)
         if rest == ["status"] and method == "GET":
             if not self.enforced and "Sys.Audit" not in privileges(token.group(2), f"/nodes/{node}"):
                 return self._reply(403, None, f"Permission check failed (/nodes/{node}, Sys.Audit)")
@@ -2138,6 +2703,8 @@ class Handler(BaseHTTPRequestHandler):
 
             save_state()
             return self._reply(200, new_task("qmdestroy", vmid, self.owner, deleted))
+        if sub == ["cloudinit"] and method == "GET":
+            return self._reply(200, cloudinit_values(vm))
         if sub == ["config"] and method == "GET":
             # As Proxmox: the config's digest, which changes with any change to it.
             return self._reply(200, {**vm["config"], "digest": config_digest(vm["config"])})
@@ -2179,6 +2746,10 @@ class Handler(BaseHTTPRequestHandler):
                 # as given - comma-joined, the way proxmox_kvm sends them and some
                 # Proxmox versions echo them back - rather than normalised.
                 verbatim = params.pop("fake-verbatim-tags", None)
+                for key, value in list(params.items()):
+                    # As Proxmox wrote a new cloud-init drive (X8 case 8): its volume, named for the VM, a CD-ROM.
+                    if re.fullmatch(VOLUME_KEY, key) and re.fullmatch(r"[a-z][a-z0-9._-]*:cloudinit", str(value)):
+                        params[key] = f"{value.split(':', 1)[0]}:vm-{vmid}-cloudinit,media=cdrom"
                 vm["config"].update(params)
                 if "tags" in params and not verbatim:
                     vm["config"]["tags"] = normalise_tags(params["tags"])
@@ -2322,14 +2893,41 @@ class Handler(BaseHTTPRequestHandler):
                 return DIGEST_REFUSED if digest is not None and digest != config_digest(vm["config"]) else ""
 
             return self._reply(200, self._task("resize", vmid, resized, found))
-        if sub == ["agent", "network-get-interfaces"] and method == "GET":
+        if sub == ["agent", "file-read"] and method == "GET":
+            # As network-get-interfaces: the agent answers from its poll after AGENT_READY's.
             if refused := agent_refusal(vm):
                 return self._reply(AGENT_REFUSED_STATUS, None, refused)
             AGENT_CALLS[vmid] = AGENT_CALLS.get(vmid, 0) + 1
             if AGENT_CALLS[vmid] <= AGENT_READY["after"]:
                 return self._reply(AGENT_REFUSED_STATUS, None, AGENT_NOT_RUNNING)
+            files = {HOST_KEY: host_key(vmid), BOOT_FINISHED: BOOTED, **AGENT_FILES.get(vmid, {})}
+            content = files.get(params.get("file"))
+            if content is None:
+                return self._reply(AGENT_REFUSED_STATUS, None, NO_FILE)
+            return self._reply(200, {"content": content, "bytes-read": len(content.encode())})
+        if sub == ["agent", "network-get-interfaces"] and method == "GET":
+            if refused := agent_refusal(vm):
+                return self._reply(AGENT_REFUSED_STATUS, None, refused)
+            AGENT_CALLS[vmid] = AGENT_CALLS.get(vmid, 0) + 1
+            if vmid in SEAL_SINCE and SEAL["seconds"] is not None:
+                ready, until, _ = SEAL["seconds"]
+                if not ready <= time.monotonic() - SEAL_SINCE[vmid] < until:
+                    return self._reply(AGENT_REFUSED_STATUS, None, AGENT_NOT_RUNNING)
+            elif AGENT_CALLS[vmid] <= AGENT_READY["after"]:
+                return self._reply(AGENT_REFUSED_STATUS, None, AGENT_NOT_RUNNING)
             return self._reply(200, {"result": AGENT_ANSWER[vmid] if vmid in AGENT_ANSWER else agent_interfaces(vm)})
         if sub == ["status", "current"]:
+            sealed = vm["status"] == "running" and ":iso/" in str(vm["config"].get("ide2", ""))
+            if sealed and SEAL["seconds"] is not None:
+                since = SEAL_SINCE.setdefault(vmid, time.monotonic())
+                if time.monotonic() - since >= SEAL["seconds"][2]:
+                    vm["status"] = "stopped"
+                    save_state()
+            elif sealed and SEAL["after"] >= 0:
+                SEAL_READS[vmid] = SEAL_READS.get(vmid, 0) + 1
+                if SEAL_READS[vmid] > SEAL["after"]:
+                    vm["status"] = "stopped"
+                    save_state()
             maxmem = int(vm["config"].get("memory", 512)) * 1024**2
             current = {
                 "status": vm["status"],
@@ -2418,6 +3016,9 @@ class Handler(BaseHTTPRequestHandler):
                 if LISTING_LAG["listings"] > 0 and vmid not in STALE:
                     STALE[vmid] = [vm["status"], LISTING_LAG["listings"]]
                 vm["status"] = "running" if action in ("start", "reboot", "reset", "resume") else "stopped"
+                if action in ("start", "reboot"):
+                    # As Proxmox: a start it makes writes the cloud-init drive from the config.
+                    vm["cloudinit"] = {k: v for k, v in vm["config"].items() if CLOUDINIT_KEY.fullmatch(k)}
                 save_state()
 
             def found():

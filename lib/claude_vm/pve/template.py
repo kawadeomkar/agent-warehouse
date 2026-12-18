@@ -46,11 +46,15 @@ read, so that a reader reads a configuration only where it is judged: a qemu gue
   `proxmox_template_drift`. Under `proxmox_template_rebuild: false` a difference is only said,
   with the `deploy --only template` line, and the template is kept and cloned from as it is, as deploy clones
   from it (`usable`).
+- `cut`: a VM that a build of this engine's made at the template's ID and was cut short before it ended, left there:
+  no template, a member of the pool on `proxmox_node`, named the template's name, its notes the build's record (kind
+  `build`) naming its own UUID and the run that made it (`Compared.job`), which a build over root SSH removes first,
+  where that run is one of this computer's that has ended, and then builds the template.
 - `refused`: the guest at the template's ID is not this project's build, or is where no clone could use it, said in
-  one sentence with the way on, and left as it is, never rebuilt: a container; a guest
-  that is no member of the fleet's pool; a template on another node than `proxmox_node`; a VM that is no template; a
-  template of another name; and a template whose notes hold no record of this engine's build, one it cannot read, a
-  copy of another VM's, or a record of another kind. Whether it is a template, and its name, are read from its own
+  one sentence with the way on, and left as it is, never rebuilt: a container; a guest that is no member of the
+  fleet's pool; a template on another node than `proxmox_node`; a VM that is no template and no cut build's; a template
+  of another name; and a template whose notes hold no record of this engine's build, one it cannot read, a copy of
+  another VM's, or a record of another kind. Whether it is a template, and its name, are read from its own
   configuration, never the listing's, which lags what a run just did by up to ten seconds, as the build's own last look
   at it would meet.
 - `custom`: `proxmox_template_custom` names a template of the person's own, which is only read and cloned, never
@@ -84,7 +88,7 @@ from ..schema.printer import said
 from ..schema.words import Line
 from ..text import one_line
 from .answers import Resource, VmConfig
-from .record import NO_UUID, Copy, Unreadable, copied, first_form
+from .record import NO_UUID, Copy, Unreadable, copied, first_form, job_of
 
 __all__ = [
     "BUILD",
@@ -140,13 +144,14 @@ OPTIONS: Mapping[str, object] = {
 FROM_ROWS = {"proxmox_template_bridge": "proxmox_bridge", "proxmox_template_storage": "proxmox_storage"}
 
 # What the judgement says of the template.
-MISSING, UNSEEN, SAME, DIFFERENT, REFUSED, CUSTOM = OUTCOMES = (
+MISSING, UNSEEN, SAME, DIFFERENT, REFUSED, CUSTOM, CUT = OUTCOMES = (
     "missing",
     "unseen",
     "same",
     "different",
     "refused",
     "custom",
+    "cut",
 )
 
 # The privilege a token must hold at a guest's ACL path to see it listed and read it.
@@ -158,8 +163,8 @@ NAME_MOST = 100
 LINE_MOST = 300
 # A drive of a VM's configuration, by its key: what a cloud-init drive is among (proxmox.py's custom template check).
 DRIVE = re.compile(r"(ide|scsi|sata|virtio)\d+")
-# The outcomes a build is for: nothing at the ID, an ID the token may not read, and this engine's template that differs.
-BUILT_FOR = (MISSING, UNSEEN, DIFFERENT)
+# The outcomes a build is for: nothing at the ID, an ID the token may not read, this engine's that differs, a cut build.
+BUILT_FOR = (MISSING, UNSEEN, DIFFERENT, CUT)
 
 
 def _plain(text: str, most: int = NAME_MOST) -> str:
@@ -210,8 +215,9 @@ class Compared:
     difference and whether rebuilding is on; for refused, and custom where it lacks something, why, each a sentence;
     the line deploy --only template is said with where a difference is kept, or for a template of the person's own
     that the token may not read, the init line that grants it; whether the template is one of the person's own,
-    which proxmox_template_custom names; and the identity of the guest judged, the SMBIOS UUID its configuration gave
-    ("" where none was read), which a build holds the guest to before it acts on it (card E12)."""
+    which proxmox_template_custom names; the identity of the guest judged, the SMBIOS UUID its configuration gave
+    ("" where none was read), which a build holds the guest to before it acts on it (card E12); and for cut, the job
+    of the run whose build left it."""
 
     outcome: str
     name: str
@@ -224,10 +230,13 @@ class Compared:
     line: Line | None = None
     custom: bool = False
     identity: str = ""
+    job: str = ""
 
     def __post_init__(self) -> None:
         if self.outcome not in OUTCOMES:
             raise ValueError(f"a comparison's outcome is one of {', '.join(OUTCOMES)}")
+        if (self.outcome == CUT) != bool(self.job):
+            raise ValueError("a cut build's VM, and nothing else, is said with the job of the run that left it")
         if self.outcome == UNSEEN and self.custom and (self.line is None or self.line.verb != "init"):
             raise ValueError("a template of the person's own that the token may not read is said with the init line")
 
@@ -280,6 +289,11 @@ class Compared:
             )
         if self.outcome == CUSTOM and not self.why:
             return f'The template "{self.name}" ({self.template_id}), yours, is only read and cloned.'
+        if self.outcome == CUT:
+            return (
+                f'ID {self.template_id} holds the VM a build of the base template "{self.name}" left when it was cut '
+                f"short (job {_plain(self.job)}): a build over root SSH removes it first, where that run has ended."
+            )
         if self.outcome == CUSTOM:
             return (
                 f'The template "{self.name}" (proxmox_template_custom) cannot be cloned: {"; ".join(self.why)}. '
@@ -345,9 +359,16 @@ class Base:
         )
 
     def compared(
-        self, outcome: str, *, differences: tuple[str, ...] = (), why: tuple[str, ...] = (), identity: str = ""
+        self,
+        outcome: str,
+        *,
+        differences: tuple[str, ...] = (),
+        why: tuple[str, ...] = (),
+        identity: str = "",
+        job: str = "",
     ) -> Compared:
-        """What the judgement found of this template: outcome, with the differences, why, and the identity judged."""
+        """What the judgement found of this template: outcome, with the differences, why, the identity judged, and the
+        job of the run whose cut build it is."""
         return Compared(
             outcome,
             self.name,
@@ -359,6 +380,7 @@ class Base:
             rebuild=self.rebuild,
             line=self.line,
             identity=identity,
+            job=job,
         )
 
     def refused(self, why: str, identity: str = "") -> Compared:
@@ -448,6 +470,9 @@ def judge(
         return decided
     if config is None:
         raise ValueError("a guest the listing names at the base template's ID is judged by its configuration")
+    job = _cut(base, config, found)
+    if job:
+        return base.compared(CUT, identity=config.identity, job=job)
     if not config.template or config.name != base.name:
         what = f'a template named "{_plain(config.name)}"' if config.template else "a VM"
         return base.refused(
@@ -481,6 +506,19 @@ def judge(
         )
     differences = _differences(config, found, want)
     return base.compared(DIFFERENT if differences else SAME, differences=differences, identity=config.identity)
+
+
+def _cut(base: Base, config: VmConfig, found: Fields | Unreadable | None) -> str:
+    """The job of the run whose build made config's VM at base's ID and was cut short, "" where it is no such VM: no
+    template, named base's name, its record the build's, kind build, naming its own UUID and a job (§16.5)."""
+    if config.template or config.name != base.name or not isinstance(found, Mapping) or found.get("kind") != "build":
+        return ""
+    if not config.identity or not found.get("uuid") or copied(found, config.identity):
+        return ""
+    try:
+        return job_of(found.get("job"))
+    except ValueError:
+        return ""
 
 
 def cloud_init(config: VmConfig) -> bool:

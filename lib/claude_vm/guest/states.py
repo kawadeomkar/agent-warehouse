@@ -12,10 +12,10 @@ under `asked`).
 The probe runs as root only where a part root reads is asked (Tailscale's): then through `sudo`, by remote.py's rule,
 and where `sudo` refuses, as the machine's user once more, the root part said not read, as aw status does,
 within what is left of `limits.seconds`, the whole read's time. Every other read is the user's, with no `sudo` at all.
-`password` is the run's (remote.Password), handed to each read of the run. `document` gives the probe's document in
-status's shape (status/reach.py's `read`): its reads, `{"unreachable": True, "msg": ...}` or
-`{"failed": True, "msg": ...}`, and a verb out of its time keeps the reads it sent before apt's simulation, the
-upgrades said not read.
+`password` is the run's (remote.Password), handed to each read of the run, and so is `installed` (remote.Installed).
+`document` gives the probe's document in status's shape (status/reach.py's `read`): its reads,
+`{"unreachable": True, "msg": ...}` or `{"failed": True, "msg": ...}`, and a verb out of its time keeps the reads it
+sent before apt's simulation, the upgrades said not read.
 
 found.py is reused as it stands, a name taken from it and never the module. Standard library and found.py only;
 nothing of Ansible is loaded, now or when a machine is read.
@@ -48,6 +48,9 @@ SECTIONS = {"system": "system", "work": "work", "claude": "sign-ins", "github": 
 GITHUB_MARKER = paths.ON_A_MACHINE + "/gh-login"
 GITHUB_DEVICE_MARKER = paths.ON_A_MACHINE + "/gh-device-login"
 GITHUB_FLOW_MARK = paths.ON_A_MACHINE + "/gh-device-flow"
+# §16.10
+CLAUDE_MARKER = paths.ON_A_MACHINE + "/claude-login"
+CLAUDE_KEY_MARKER = paths.ON_A_MACHINE + "/claude-api-key"
 
 
 def _parts(parts: Iterable[str]) -> frozenset[str]:
@@ -104,6 +107,7 @@ async def document(
     limits: runner.Limits = runner.LIMITS,
     python: str = bundle.PYTHON,
     become_exe: str = remote.SUDO,
+    installed: remote.Installed | None = None,
 ) -> dict[str, object]:
     """What the probe read on target for ask, the probe's ask (asked's): as root where a part of AS_ROOT is asked,
     and where sudo refuses that, as the user once more within what is left of limits.seconds, root's part said not
@@ -111,7 +115,7 @@ async def document(
     if not isinstance(limits, runner.Limits):
         raise runner.Refused("limits is a Limits")
     until = time.monotonic() + limits.seconds
-    common = {"env": env, "python": python, "become_exe": become_exe}
+    common = {"env": env, "python": python, "become_exe": become_exe, "installed": installed}
     try:
         outcome = await remote.helper(
             job,
@@ -166,6 +170,7 @@ async def read(
     limits: runner.Limits = runner.LIMITS,
     python: str = bundle.PYTHON,
     become_exe: str = remote.SUDO,
+    installed: remote.Installed | None = None,
 ) -> dict[str, object]:
     """found.py's records of parts on target, the machine name: ssh_found's, with settings, the machine's in status's
     shape, host the address its lines name and joined_before whether its Tailscale had a login (from Proxmox), each
@@ -183,6 +188,7 @@ async def read(
         limits=limits,
         python=python,
         become_exe=become_exe,
+        installed=installed,
     )
     sections = sorted({SECTIONS[part] for part in chosen})
     return _narrowed(ssh_found(found, settings, name, host, sections, joined_before), chosen)

@@ -18,13 +18,16 @@ its pattern.
 `render(mark, comment)` puts the mark in the comment, `controller=none` always, and keeps the rest byte for byte: a
 comment that already holds it is returned as it is, and one with no mark gains it at its end, after one space where
 the comment does not end in white space, since Proxmox's page edits a pool's comment on one line. It never writes over
-another mark, of another fleet or naming a control VM, and never over a comment it cannot read.
+another mark, of another fleet or naming a control VM, and never over a comment it cannot read. `named(mark,
+comment)` is the add-on's one other writer, control's last step (card L18j, §16.11): this fleet's mark of none named
+the control VM, compared first, and never over another fleet's or another control VM's.
 
 `may_change(mark, record)` is the rule every changing run reads before its first change: None where the mark is this
 fleet's, as `fleet.json` names it, with no control VM; else one sentence: the pool carries no mark; the mark names
 another fleet; or it names a control VM, any value but `none`, which the base never writes and always refuses ("this
-fleet has a control VM: change it there, or retire it"). Writing the comment is the administrator's, in E; nothing in
-the base copies the mark into a record.
+fleet has a control VM: change it there, or retire it"; FINISHING where the record hands over to that control VM, a
+hand-over stopped between the mark and the record, which control run again finishes). Writing the comment is the
+administrator's, in E; its copy into the record is mode.py's, made only by the commands that change the fleet's mode.
 
 Standard library only, with the patterns and record.py.
 """
@@ -125,6 +128,13 @@ def _controlled(found: Mark) -> str:
     return f"error: this fleet has a control VM ({found.controller}): change it there, or retire it"
 
 
+# §16.11
+FINISHING = (
+    "error: this fleet is being handed over to the control VM {controller}, which the pool's mark names and this"
+    " computer's record does not yet: control run again at this computer finishes the hand-over"
+)
+
+
 def render(mark: Mark, comment: str) -> str:
     """comment with the mark in place, controller=none, and the rest kept byte for byte: as it is where it holds that
     mark already, else with the mark at its end, after one space where it does not end in white space. Refused where
@@ -145,22 +155,48 @@ def render(mark: Mark, comment: str) -> str:
     return f"{comment}{space}{mark.line}"
 
 
+def named(mark: Mark, comment: str) -> str:
+    """comment with this fleet's mark of none naming mark's control VM, the rest kept byte for byte: as it is where it
+    names that control VM already. Refused where the comment holds no mark, another fleet's, another control VM's or
+    one that cannot be read."""
+    if not isinstance(mark, Mark):
+        raise TypeError(f"a mark is a Mark, not a {type(mark).__name__}")
+    if mark.controller == NONE:
+        raise ValueError(f"named writes a control VM's ID, never {NONE}")
+    found = _found(comment)
+    if found is None:
+        raise Refused(_unmarked(mark.fleet))
+    there, where = found
+    if there.fleet != mark.fleet:
+        raise Refused(_another_fleet(there, mark.fleet))
+    if there.controller not in (NONE, mark.controller):
+        raise Refused(_controlled(there))
+    return f"{comment[: where.start()]}{mark.line}{comment[where.end() :]}"
+
+
+def _unmarked(fleet: str) -> str:
+    return (
+        f"error: the pool's comment carries no mark of a fleet, where this computer's folder is the fleet"
+        f" {fleet}'s: nothing is changed until an administrator of the host puts the mark back"
+    )
+
+
 def may_change(mark: Mark | None, record: FleetRecord) -> str | None:
     """None where a run may change the fleet record names: the pool's mark is that fleet's, with no control VM. Else the
     one sentence that says why not: the pool carries no mark; its mark names another fleet; or it names a control VM,
-    any value but none."""
+    any value but none (FINISHING where the record hands over to it)."""
     if not isinstance(record, FleetRecord):
         raise TypeError(f"a fleet's record is a FleetRecord, not a {type(record).__name__}")
     if mark is None:
-        return (
-            f"error: the pool's comment carries no mark of a fleet, where this computer's folder is the fleet"
-            f" {record.fleet}'s: nothing is changed until an administrator of the host puts the mark back"
-        )
+        return _unmarked(record.fleet)
     if not isinstance(mark, Mark):
         raise TypeError(f"a mark is a Mark or None, not a {type(mark).__name__}")
     if mark.fleet != record.fleet:
         return _another_fleet(mark, record.fleet)
     if mark.controller != NONE:
+        handing = record.handing_over
+        if handing is not None and handing.controller == mark.controller and record.controller == NONE:
+            return FINISHING.format(controller=mark.controller)
         return _controlled(mark)
     return None
 

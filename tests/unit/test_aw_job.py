@@ -265,8 +265,9 @@ def test_a_clone_is_recorded_before_it_is_sent_and_its_upid_once_it_answers(jobs
             made.cloning(name, vmid=vmid, node=node, source=source, upid=given)
     assert made.read() == before
     # Only cloning() writes the field, with its checks: never update.
-    with pytest.raises(ValueError, match="by Job.cloning alone"):
-        made.update(cloning={"delta": {"vmid": "no"}})
+    for field, value in (("cloning", {"delta": {"vmid": "no"}}), ("sent", ["delta"])):
+        with pytest.raises(ValueError, match="by Job.cloning or Job.uncloned alone"):
+            made.update(**{field: value})
     assert made.read() == before
 
 
@@ -278,6 +279,16 @@ def test_a_clone_proxmox_refused_is_taken_out_of_the_record_where_it_names_that_
     made.uncloned("delta", 9001)
     made.uncloned("nothing", 9001)
     assert list(made.read()["cloning"]) == ["echo"] and made.read()["cloning"]["echo"]["vmid"] == 9002
+    assert made.read()["sent"] == []
+    # Review 598's H1: a clone sent is kept by its name whatever its end, seen (sent) or replaced unseen (the next
+    # one refused), once each.
+    made.uncloned("echo", 9002, sent=True)
+    made.cloning("foxtrot", vmid=9003, node="pve", source=9000)
+    made.cloning("foxtrot", vmid=9003, node="pve", source=9000, upid="UPID:pve:1")
+    assert made.read()["sent"] == ["echo"]
+    made.cloning("foxtrot", vmid=9004, node="pve", source=9000)
+    made.uncloned("foxtrot", 9004)
+    assert (made.read()["cloning"], made.read()["sent"]) == ({}, ["echo", "foxtrot"])
 
 
 def test_a_job_is_a_folder_of_its_own_its_files_kept_to_the_owner(jobs_dir, made) -> None:
@@ -327,6 +338,7 @@ def test_the_record_holds_what_the_run_is(jobs_dir) -> None:
             "log": None,
             "waiting": None,
             "cloning": {},
+            "sent": [],
             "next": [],
             "machine_outcomes": {},
         }

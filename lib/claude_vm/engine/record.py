@@ -51,7 +51,7 @@ from collections.abc import Callable, Mapping
 from ..pve import record as block
 from ..pve.answers import VmConfig
 from ..pve.client import TAG, Proxmox
-from ..pve.ownership import BUILD, GOLDEN, KIND, Owned
+from ..pve.ownership import BUILD, GOLDEN, KIND, TEMPLATE, Owned
 from ..pve.record import BUILD_FORM, Copy, TooLong, Unreadable
 from ..schema.patterns import full
 
@@ -61,12 +61,13 @@ __all__ = ["IMAGES", "Copy", "Record", "TooLong", "Unreadable", "image", "label"
 @dataclasses.dataclass(frozen=True)
 class Record:
     """A VM's record: what it is of (kind), the SMBIOS UUID it was written for, the name the run asked for, the stage,
-    whether its first start went well (provisioned), whether its SSH host key was filed (keyed), its own list of
-    repositories (None where it follows the fleet's setting, () where its list names none), the size it was created with
-    (cores, memory, disk, each where the run gave one), a template's build, the digest of the image it was made from, a
-    template's image's URL and the packages put into it, a golden's or a build VM's key and when it was built, the VPNs
-    a login of which was seen on it (joined), the digests it last converged to and of what was read then (present), an
-    agent's run's mark, and the run on it now (job). A text left "", a build left None and a list () go unwritten."""
+    whether its first start went well (provisioned), whether its SSH host key was filed (keyed), the automation account
+    it was made with ("" for none), its own list of repositories (None where it follows the fleet's setting, () where
+    its list names none), whether its GitHub App token may push (push), the size it was created with (cores, memory,
+    disk, each where the run gave one), a template's build, the digest of the image it was made from, a template's
+    image's URL and the packages put into it, a golden's or a build VM's key and when it was built, the VPNs a login of
+    which was seen on it (joined), the digests it last converged to and of what was read then (present), an agent's
+    run's mark, and the run on it now (job). A text left "", a build left None and a list () go unwritten."""
 
     kind: str
     uuid: str = ""
@@ -74,7 +75,9 @@ class Record:
     stage: str = ""
     provisioned: bool = False
     keyed: bool = False
+    automation: str = ""
     repositories: tuple[str, ...] | None = None
+    push: bool = False
     cores: int | None = None
     memory: str = ""
     disk: str = ""
@@ -91,7 +94,7 @@ class Record:
     job: str = ""
 
     def __post_init__(self) -> None:
-        for field in ("provisioned", "keyed", "made_by_agent"):
+        for field in ("provisioned", "keyed", "push", "made_by_agent"):
             if not isinstance(getattr(self, field), bool):
                 raise TypeError(f"the record's {field} is True or False")
         for field in ("repositories", "packages", "joined"):
@@ -128,7 +131,9 @@ class Record:
             "stage": self.stage or None,
             "provisioned": block.YES if self.provisioned else None,
             "keyed": block.YES if self.keyed else None,
+            "automation": self.automation or None,
             "repositories": self.repositories,
+            "push": block.YES if self.push else None,
             "cores": None if self.cores is None else str(self.cores),
             "memory": self.memory or None,
             "disk": self.disk or None,
@@ -161,7 +166,9 @@ class Record:
             stage=str(fields.get("stage", "")),
             provisioned=fields.get("provisioned") == block.YES,
             keyed=fields.get("keyed") == block.YES,
+            automation=str(fields.get("automation", "")),
             repositories=_names(fields.get("repositories")),
+            push=fields.get("push") == block.YES,
             cores=None if cores is None else int(cores),
             memory=str(fields.get("memory", "")),
             disk=str(fields.get("disk", "")),
@@ -298,16 +305,17 @@ def write(
 
 
 IMAGES = (BUILD, GOLDEN)
+WRITTEN = (*IMAGES, TEMPLATE)
 
 
 def image(client: Proxmox, vm: Owned, made: Record, *, name: str | None = None) -> None:
-    """Write made, a build's or a golden's record naming vm's own UUID, as the whole of vm's notes, and name where
-    given, under the digest of the read: nothing sent where both are so already. ValueError, nothing sent, where made is
-    of another kind, or names another UUID, or the notes hold a record of a kind but IMAGES'; Unreadable and Copy as
-    read raises them; TypeError where vm is no Owned."""
+    """Write made, a build's, a golden's or the base template's record naming vm's own UUID, as the whole of vm's notes,
+    and name where given, under the digest of the read: nothing sent where both are so already. ValueError, nothing
+    sent, where made is of another kind, or names another UUID, or the notes hold a record of a kind but IMAGES';
+    Unreadable and Copy as read raises them; TypeError where vm is no Owned."""
     _owned(vm, "built")
-    if not isinstance(made, Record) or made.kind not in IMAGES:
-        raise ValueError(f"an image's record is of kind {' or '.join(IMAGES)}")
+    if not isinstance(made, Record) or made.kind not in WRITTEN:
+        raise ValueError(f"an image's record is of kind {' or '.join(WRITTEN)}")
 
     def edit(config: VmConfig) -> dict[str, str] | None:
         current = read(config)

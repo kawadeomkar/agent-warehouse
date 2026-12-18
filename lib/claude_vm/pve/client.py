@@ -6,7 +6,8 @@ on the fleet's pool, a Token whose secret is a Secret, handed to the transport a
 revealed there alone. It goes only on a connection pin.py made, whose certificate verified against what the host keeps
 before anything was written; a certificate that did not is Unverified, its remedy told by OpenSSL's verify code, never
 by its words. The first request a client sends is GET /version, which needs no privilege: a host below
-Proxmox VE 9 is refused before any other request goes. A redirect is an answer, never followed (the transport follows
+Proxmox VE 9 is refused before any other request goes, but for an administrator's login (pve/access.py), which comes
+before it, since /version asks a credential. A redirect is an answer, never followed (the transport follows
 none); a 401 or a 403 is Denied, by its status alone, never by its words, since Proxmox names a VM in its reasons ("VM
 4013 is not running"), and so is a task that ended with a 403's words; any other answer but a 200 is Refused, with
 Proxmox's reason made plain. No method returns the token, and no error says it: the transport's errors say no header's
@@ -18,32 +19,32 @@ answer is its Unknown, which a workflow settles by reading the VM again. Every w
 that sends the digest of the read it was made from, so that Proxmox writes it only while the configuration is still
 that, in the call itself, under the VM's lock: a stale digest is DigestMismatch, and edit_config reads and applies
 again, EDITS times at most. A PUT or a POST to a configuration's path that carries no digest is refused before it is
-sent, in the one function every request passes, which refuses any path with a %, a ? or a # too. A clone, a
-resize, a start, a shutdown, a stop, a conversion to a template and a deletion each answer a Task, which follow() polls
+sent, in the one function every request passes, which refuses any path with a %, a ? or a # too. A clone, a resize, a
+start, a shutdown, a reboot, a stop, a conversion to a template and a deletion each answer a Task, which follow() polls
 to its end within a deadline of its kind, or until the run that follows it stops (Stopped, a task left before its end,
 which Proxmox may go on with); a task that ended OK, or with warnings, which Proxmox counts a success, is a success, its
 warnings' lines kept for the workflow to say; one that ended otherwise is TaskFailed with the last lines of its log,
-whatever stopped the run then, one whose VMID another took is Exists, one that found the VM locked is Locked, one
-whose digest was stale by its end DigestMismatch. Proxmox answers every refusal of a write with a 500, at the call or
-in its task, so its words tell them apart: a lock (Locked, which a workflow may try again), a configuration's file lock
-among them, a stale digest, a clone's VMID taken. A deletion takes the VM and its
-disks alone: never purge, unless a caller asks for it, which would take the VM out of the host's backup jobs,
-replication and HA as well. The VMID a workflow asks for is its own to choose, the record's text is its own to write,
-and a sequence of calls is its own to make: none of them is this module's.
+whatever stopped the run then, one whose VMID another took is Exists, one that found the VM locked is Locked, one whose
+digest was stale by its end DigestMismatch. Proxmox answers every refusal of a write with a 500, at the call or in its
+task, so its words tell them apart: a lock (Locked, which a workflow may try again), a configuration's file lock among
+them, a stale digest, a clone's VMID taken. A deletion takes the VM and its disks alone: never purge, unless a caller
+asks for it, which would take the VM out of the host's backup jobs, replication and HA as well. The VMID a workflow asks
+for is its own to choose, the record's text is its own to write, and a sequence of calls is its own to make: none of
+them is this module's.
 
-A write of a VM the fleet has - its configuration's, a resize, a start, a shutdown, a stop, a deletion - is made on an
-Owned (pve/ownership.py), which the one check alone makes (and, for a golden image's, built and aged: an aged one is
-deleted, a build VM's stopped first, and never written), and on nothing else: a target a read gave, a configuration or
-a VMID is a TypeError, before anything is sent. Each holds the VM at the Owned's VMID to the Owned, since between the
-read ownership was decided on and the write that VMID can be another VM's (a VM deleted and another cloned there):
-write_config sends the Owned's own digest, so that Proxmox writes nothing, in the call itself, where the configuration
-is no longer the one the decision was made on, another VM's above all; every other first reads the configuration and
-holds its SMBIOS UUID to the Owned's - edit_config each read it applies its edit to, a resize, which sends that read's
-digest too, a start, a shutdown and a stop, which Proxmox takes with no digest - and a deletion, which Proxmox takes
-with no digest either, its digest to the Owned's too: a VMID that another VM holds now, or before a deletion a
-configuration changed since, is Changed, with nothing sent. A conversion to a template is made on a Building
-(pve/ownership.py's building, a build VM of the asking run's own) alone, and holds its UUID and digest as a deletion
-does: it cannot be undone. A clone, which makes a VM at a VMID no VM holds from a template, is no such write.
+A write of a VM the fleet has - its configuration's, a resize, a start, a shutdown, a reboot, a stop, a deletion - is
+made on an Owned (pve/ownership.py), which the one check alone makes (and, for a golden image's, built and aged: an aged
+one is deleted, a build VM's stopped first, and never written), and on nothing else: a target a read gave, a
+configuration or a VMID is a TypeError, before anything is sent. Each holds the VM at the Owned's VMID to the Owned,
+since between the read ownership was decided on and the write that VMID can be another VM's (a VM deleted and another
+cloned there): write_config sends the Owned's own digest, so that Proxmox writes nothing, in the call itself, where the
+configuration is no longer the one the decision was made on, another VM's above all; every other first reads the
+configuration and holds its SMBIOS UUID to the Owned's - edit_config each read it applies its edit to, a resize, which
+sends that read's digest too, a start, a shutdown, a reboot and a stop, which Proxmox takes with no digest - and a
+deletion, which Proxmox takes with no digest either, its digest to the Owned's too: a VMID that another VM holds now, or
+before a deletion a configuration changed since, is Changed, with nothing sent. A conversion to a template is made on a
+Building (pve/ownership.py's building, a build VM of the asking run's own) alone, and holds its UUID and digest as a
+deletion does: it cannot be undone. A clone, which makes a VM at a VMID no VM holds from a template, is no such write.
 
 The guest agent's one call, agent_interfaces, asks what a started VM's agent reports of its network cards, on a
 transport of its own whose read limit is AGENT_READ, shorter than every other read's, since Proxmox waits on the VM for
@@ -68,13 +69,13 @@ import threading
 import time
 import urllib.parse
 from collections.abc import Callable, Collection, Mapping
-from typing import Any
+from typing import Any, BinaryIO
 
 from ..checks import proxmox_name
 from ..schema.patterns import full
 from ..schema.printer import said
 from ..schema.words import Line
-from ..secret import Secret
+from ..secret import Secret, struck_all
 from ..text import one_line
 from ..vendors.transport import (
     UNKNOWN_ISSUER,
@@ -108,7 +109,7 @@ from .answers import (
     Version,
     VmConfig,
 )
-from .ownership import Building, Owned
+from .ownership import DELETED_ONLY, Building, Owned
 
 __all__ = [
     "TASK_ENDED",
@@ -123,6 +124,7 @@ __all__ = [
     "Proxmox",
     "ProxmoxError",
     "Refused",
+    "Session",
     "Stopped",
     "Task",
     "TaskFailed",
@@ -136,6 +138,8 @@ __all__ = [
 
 # Where every path of the API is, under the host's address.
 API = "/api2/json"
+# §16.5
+CSRF = "CSRFPreventionToken"
 # The oldest Proxmox VE the engine speaks to: 9 (the owner's decision 6 of the nine; O9).
 LEAST_MAJOR = 9
 # What the engine asks /cluster/resources to list, by its type. Proxmox's schema takes vm, storage, node and sdn alone
@@ -168,6 +172,8 @@ NOT_YET_VALID, EXPIRED = 9, 10
 
 # §16.5
 UNSENT_CHARS = "%?#"
+# test: tests/unit/test_aw_pve_storage.py::test_each_value_is_held_to_its_form_before_anything_is_sent
+LAST = re.compile(r"[a-z][a-z0-9._-]*:[a-z]+/[A-Za-z0-9][A-Za-z0-9._-]*")
 # test: tests/unit/test_aw_pve_writes.py::test_the_engine_s_tag_is_lowercase_and_a_person_s_is_sent_back_as_it_was
 TAG = re.compile(r"[a-z0-9_][a-z0-9_+.-]{0,99}")
 # test: tests/unit/test_aw_pve_writes.py::test_the_engine_s_tag_is_lowercase_and_a_person_s_is_sent_back_as_it_was
@@ -207,9 +213,14 @@ DEADLINES = {
     "resize": 120.0,
     "start": 600.0,
     "shutdown": 600.0,
+    "reboot": 600.0,
     "stop": 600.0,
     "template": 300.0,
     "delete": 600.0,
+    "create": 600.0,
+    "download": 1800.0,
+    "upload": 600.0,
+    "remove": 120.0,
 }
 # The pauses between follow()'s polls, growing to the last, which it keeps.
 POLLS = (0.1, 0.2, 0.5, 1.0)
@@ -310,7 +321,7 @@ class TaskFailed(ProxmoxError):
         self.task = task
         self.error = error
         self.lines = lines
-        said = f"Proxmox's {task.kind} task for VM {task.vmid} failed: {error or 'no error given'}"
+        said = f"Proxmox's {task.kind} task for {task.said} failed: {error or 'no error given'}"
         super().__init__(said + (f" (its log ends: {' | '.join(lines)})" if lines else ""))
 
 
@@ -318,29 +329,33 @@ class TaskFailed(ProxmoxError):
 TASK_ENDED = (TaskFailed, Locked, DigestMismatch, Denied, Exists)
 
 
+def _read(task: Task) -> str:
+    return "VM" if task.volume is None else "storage"
+
+
 class TaskTimedOut(ProxmoxError):
     """A task still ran when its deadline came, and was not waited for longer: it may yet end either way, so the
-    workflow reads the VM to know."""
+    workflow reads the VM to know, or the storage for a file's task."""
 
     def __init__(self, task: Task, seconds: float) -> None:
         self.task = task
         self.seconds = seconds
         super().__init__(
-            f"Proxmox's {task.kind} task for VM {task.vmid} still ran after {seconds:g} s, and was not waited for"
-            " longer: it may yet end, so read the VM to know"
+            f"Proxmox's {task.kind} task for {task.said} still ran after {seconds:g} s, and was not waited for"
+            f" longer: it may yet end, so read the {_read(task)} to know"
         )
 
 
 class Stopped(ProxmoxError):
     """The run stopped while a task was followed, and follow() left the task before its end: no status it read said
-    the task had ended, and Proxmox may go on with it, so the workflow reads the VM to know where it was left. A task
-    whose end follow() read is never Stopped: it is the success, or the failure, it ended in."""
+    the task had ended, and Proxmox may go on with it, so the workflow reads the VM, or a file's storage, to know where
+    it was left. A task whose end follow() read is never Stopped: it is the success, or the failure, it ended in."""
 
     def __init__(self, task: Task) -> None:
         self.task = task
         super().__init__(
-            f"Proxmox's {task.kind} task for VM {task.vmid} was left before its end: the run stopped following it, and"
-            " the task may still run on Proxmox, so read the VM to know where it was left"
+            f"Proxmox's {task.kind} task for {task.said} was left before its end: the run stopped following it, and"
+            f" the task may still run on Proxmox, so read the {_read(task)} to know where it was left"
         )
 
 
@@ -489,6 +504,22 @@ class Token:
             raise TypeError("a token's secret is a Secret")
 
 
+@dataclasses.dataclass(frozen=True)
+class Session:
+    """An administrator's ticket for one run, held in memory alone: its user@realm, the ticket and the CSRF value a
+    write sends beside it, each a Secret (pve/access.py's login makes one, §16.5)."""
+
+    user: str
+    ticket: Secret
+    csrf: Secret
+
+    def __post_init__(self) -> None:
+        if not (isinstance(self.user, str) and "@" in self.user and full("token_user", self.user)):
+            raise ValueError("a session's user is user@realm, of the names Proxmox gives")
+        if not (isinstance(self.ticket, Secret) and isinstance(self.csrf, Secret)):
+            raise TypeError("a session's ticket and its CSRF value are each a Secret")
+
+
 def _node(node: str) -> str:
     if not proxmox_name(node, "node"):
         raise ValueError("a node is named as Proxmox names one")
@@ -501,18 +532,22 @@ def _vmid(vmid: int) -> int:
     return vmid
 
 
+# §16.5
+_DELETED = {"aged": "an image its age may delete", "replaced": "the base template a rebuild replaces"}
+
+
 def _owned(vm: Owned, *, deleting: bool = False, stopping: bool = False) -> tuple[str, int]:
-    """The node and VMID of vm, where it is an Owned, which pve/ownership.py's owned, built and aged alone make, an
-    aged() one for a deletion alone (deleting), or a stop (stopping) where it is no template, a build VM a run left:
+    """The node and VMID of vm, where it is an Owned, which pve/ownership.py's owned, built, aged and replaced alone
+    make, an aged() or replaced() one for a deletion alone (deleting), or a stop (stopping) where it is no template:
     TypeError for anything else, a target a read gave, a configuration or a VMID among them, before anything is sent."""
     if not isinstance(vm, Owned):
         raise TypeError(
             "a VM is written to only as an Owned, which the one check alone makes (pve/ownership.py's owned): never a"
             " target a read gave, a configuration or a VMID"
         )
-    if vm.road == "aged" and not (deleting or (stopping and not vm.template)):
+    if vm.road in DELETED_ONLY and not (deleting or (stopping and not vm.template)):
         raise TypeError(
-            f"{vm.said} was judged an image its age may delete (pve/ownership.py's aged): it is deleted, never written,"
+            f"{vm.said} was judged {_DELETED[vm.road]} (pve/ownership.py's {vm.road}): it is deleted, never written,"
             " and stopped first only where it is a build VM, no template"
         )
     return _node(vm.node), _vmid(vm.vmid)
@@ -651,13 +686,14 @@ def _refusal(said: str, vmid: int, asked: str, newid: int | None = None) -> Prox
 
 class Proxmox:
     """The client of the API at url (https://host:port), its connections verified as pinned says (pin.kept), sending
-    token, through proxy where there is one: an http:// URL, which proxy.choose works out for the API's address."""
+    token, or an administrator's Session (None before its login, §16.5), through proxy where there is one: an
+    http:// URL, which proxy.choose works out for the API's address."""
 
-    def __init__(self, url: str, pinned: pin.Pin, token: Token, proxy: str | None = None) -> None:
+    def __init__(self, url: str, pinned: pin.Pin, token: Token | Session | None, proxy: str | None = None) -> None:
         if not isinstance(pinned, pin.Pin):
             raise TypeError("the client is given the Pin its connections are verified with")
-        if not isinstance(token, Token):
-            raise TypeError("the client is given a Token")
+        if token is not None and not isinstance(token, Token | Session):
+            raise TypeError("the client is given a Token, a Session or None")
         parts = urllib.parse.urlsplit(url)
         if parts.path not in ("", "/"):
             raise ValueError("the API's address is https://host:port, with no path: the client adds /api2/json")
@@ -665,7 +701,8 @@ class Proxmox:
         # The host's address as its record gives it, which a certificate that does not name it is said with.
         self._address = parts.hostname or ""
         self._token = token
-        self._said = f"Proxmox(token={token.id!r})"
+        user = token.user if isinstance(token, Session) else None
+        self._said = f"Proxmox(token={token.id!r})" if isinstance(token, Token) else f"Proxmox(session={user!r})"
         self._transport: Transport = pin.transport(f"{url.rstrip('/')}{API}", pinned, proxy)
         # The guest agent's calls, on connections of their own that wait AGENT_READ for each read; agent_call_most, the
         # longest one of them usefully runs, a connection made and one read waited for, which agent.py holds a poll to.
@@ -701,24 +738,31 @@ class Proxmox:
         form: Mapping[str, Any] | None = None,
         deadline: float | None = None,
         agent: bool = False,
+        body: tuple[Mapping[str, str], BinaryIO] | None = None,
+        last: str | None = None,
     ) -> Answer:
-        """method path, carrying the token, with query and form, on the guest agent's transport where agent says so:
-        Proxmox's answer, whatever its status. Refused before anything is sent: a path that holds a %, a ? or a #, and a
-        PUT or a POST to a configuration's path (_config_path) with no digest in its form. A certificate that is not
-        what the host keeps is Unverified, told by OpenSSL's verify code. No refusal carries a cause."""
+        """method path, carrying the token, with query and form or body (its headers and a stream), on the guest agent's
+        transport where agent says so: Proxmox's answer, whatever its status. Refused before anything is sent: a path
+        that holds a %, a ? or a #, and a PUT or a POST to a configuration's path (_config_path) with no digest in its
+        form; last, a volume ID (LAST), is the path's one segment sent percent-encoded. Unverified for a certificate
+        that is not what the host keeps, told by OpenSSL's verify code. No refusal carries a cause."""
         held = [char for char in UNSENT_CHARS if char in path]
         if held:
             raise ValueError(
                 "a path sent to Proxmox holds no '%', '?' or '#', which Proxmox reads otherwise than it is written:"
                 f" this one held {' and '.join(repr(char) for char in held)}, and nothing was sent"
             )
+        if last is not None:
+            if not isinstance(last, str) or not LAST.fullmatch(last):
+                raise ValueError("a path's last segment sent encoded is a storage's volume ID: nothing was sent")
+            path = f"{path.rstrip('/')}/{urllib.parse.quote(last, safe='')}"
         if method in ("PUT", "POST") and _config_path(path) and not _digest_in(form):
             raise ValueError(
                 "a write of a VM's configuration sends the digest of the read it was made from, and this one had none:"
                 " nothing was sent"
             )
         try:
-            answer = self._deliver(method, path, query, form, deadline, agent)
+            answer = self._deliver(method, path, query, form, deadline, agent, body)
         except Untrusted as error:
             failure = Unverified(error.reason, error.code, self._anchored, self._address)
         except PeerRefused:
@@ -735,20 +779,29 @@ class Proxmox:
         form: Mapping[str, Any] | None,
         deadline: float | None,
         agent: bool,
+        body: tuple[Mapping[str, str], BinaryIO] | None = None,
     ) -> Answer:
-        """method path with query and form, carrying the token, on the guest agent's transport where agent says so,
-        else the API's: the transport's answer. Only _request calls it, past every refusal of its own."""
+        """method path with query and form, or body, its headers and a stream, carrying the token, on the guest agent's
+        transport where agent says so, else the API's: the transport's answer. Only _request calls it, past every
+        refusal of its own."""
         # test: tests/unit/test_aw_pve_schema.py::test_the_recorder_holds_the_client_past_its_refusals
-        headers = {"Authorization": (f"PVEAPIToken={self._token.id}=", self._token.secret)}
+        held = self._token
+        if isinstance(held, Session):
+            headers = {"Cookie": ("PVEAuthCookie=", held.ticket)} | ({} if method == "GET" else {CSRF: held.csrf})
+        else:
+            headers = {"Authorization": (f"PVEAPIToken={held.id}=", held.secret)} if held else {}
+        sent = {**body[0], **headers} if body is not None else headers
+        stream = body[1] if body is not None else None
         return (self._agent if agent else self._transport).request(
-            method, path, headers=headers, query=query, form=form, deadline=deadline
+            method, path, headers=sent, query=query, form=form, stream=stream, deadline=deadline
         )
 
     def _words(self, text: str, most: int | None) -> str:
         """Proxmox's words as they may be said: one line of plain text, the token's secret struck from them before
         they are cut, as they came and again once made plain, so that no part of a secret a peer echoed is said."""
-        secret = self._token.secret
-        return one_line(secret.struck(one_line(secret.struck(text), None)), most)
+        held = self._token
+        secrets = (held.secret,) if isinstance(held, Token) else (held.ticket, held.csrf) if held else ()
+        return one_line(struck_all(one_line(struck_all(text, secrets), None), secrets), most)
 
     def _ask(
         self, path: str, query: Mapping[str, str] | None = None, deadline: float | None = None, agent: bool = False
@@ -853,6 +906,12 @@ class Proxmox:
         node, vmid = _node(node), _vmid(vmid)
         return answers.current(self._get(f"nodes/{node}/qemu/{vmid}/status/current"), node, vmid)
 
+    def cloudinit(self, node: str, vmid: int) -> dict[str, answers.Pending]:
+        """GET a VM's cloud-init values by name, each as its cloud-init drive holds it and as Proxmox's next start would
+        write it (answers.Pending)."""
+        node, vmid = _node(node), _vmid(vmid)
+        return answers.cloudinit(self._get(f"nodes/{node}/qemu/{vmid}/cloudinit"), vmid)
+
     def next_id(self) -> int:
         """GET /cluster/nextid: the lowest free VMID when asked, which another run may take first: a clone onto it
         that finds it taken asks again (card B4)."""
@@ -873,7 +932,8 @@ class Proxmox:
         and every one where it holds Sys.Audit on the node, whose others are left out here."""
         node, source = _node(node), _vmid(source)
         query = {"source": "active", "typefilter": "qmclone", "vmid": str(source)}
-        user, _, tokenid = self._token.id.partition("!")
+        held = self._token
+        user, _, tokenid = (held.id if isinstance(held, Token) else held.user if held else "").partition("!")
         found = answers.running(self._get(f"nodes/{node}/tasks", query), node)
         mine = ("qmclone", str(source), user, tokenid)
         return tuple(each for each in found if (each.type, each.id, each.user, each.tokenid) == mine)
@@ -1105,12 +1165,21 @@ class Proxmox:
         upid = self._send("POST", f"nodes/{node}/qemu/{vmid}/status/shutdown", vmid, form=form or None)
         return answers.task(upid, node, "shutdown", vmid)
 
+    def reboot(self, vm: Owned, stop: threading.Event | None = None) -> Task:
+        """POST vm, an Owned that runs, restarted by Proxmox, its guest shut down and the VM started again: the Task. A
+        start by Proxmox makes the VM's cloud-init drive again, so a changed sshkeys reaches it, where a reboot from
+        inside does not (experiments 42 and 43). Held to vm's SMBIOS UUID, and stop asked, first, as start does."""
+        node, vmid = _owned(vm)
+        self._held(vm, node, vmid)
+        _unstopped(stop, "restart", vmid)
+        return answers.task(self._send("POST", f"nodes/{node}/qemu/{vmid}/status/reboot", vmid), node, "reboot", vmid)
+
     def stop(self, vm: Owned) -> Task:
         """POST vm, an Owned, stopped at once, as pulling its power would: the Task. Held to vm's SMBIOS UUID first, as
         start is; an aged() one, a build VM a run left on its way to its deletion, to the digest its age was judged on
         too, as a deletion is: Changed, nothing sent, where its configuration changed since."""
         node, vmid = _owned(vm, stopping=True)
-        self._held(vm, node, vmid, undone="stop" if vm.road == "aged" else "")
+        self._held(vm, node, vmid, undone="stop" if vm.road in DELETED_ONLY else "")
         return answers.task(self._send("POST", f"nodes/{node}/qemu/{vmid}/status/stop", vmid), node, "stop", vmid)
 
     def to_template(self, vm: Building) -> Task:
@@ -1211,7 +1280,8 @@ class Proxmox:
         said = self._words(error if isinstance(error, str) else "", 400)
         asked = f"its {task.kind} task"
         held = task.source if task.source is not None else task.vmid
-        if failure := _refusal(said, held, asked, task.vmid if task.kind == "clone" else None):
+        made = task.vmid if task.kind in ("clone", "create") else None
+        if task.volume is None and (failure := _refusal(said, held, asked, made)):
             raise failure
         if denied := IN_TASK_DENIED.fullmatch(said.strip()):
             raise Denied(403, asked, denied.group(1) or "", denied.group(2) or "")

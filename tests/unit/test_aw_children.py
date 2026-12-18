@@ -557,6 +557,21 @@ def test_a_child_meant_to_outlive_its_run_is_unmarked_in_a_session_of_its_own_an
         assert process.pid not in children.outliving()
 
 
+def test_a_page_s_opener_no_run_starts_is_unmarked_in_a_session_of_its_own_on_dev_null(tmp_path) -> None:
+    out = tmp_path / "opened"
+    process = children.start_opener(
+        [sys.executable, "-I", "-c", OPENS, str(out)], {**os.environ, children.MARKER: OTHER_JOB}
+    )
+    try:
+        said = _opened(out)
+        assert said["pid"] == process.pid and said["marker"] is None
+        assert said["session"] == process.pid != os.getsid(0) and said["null"] == [True, True, True]
+        assert process.pid in children.outliving()
+    finally:
+        process.kill()
+        process.wait(timeout=60)
+
+
 def test_a_child_meant_to_outlive_its_run_has_every_signal_at_its_default(made, tmp_path) -> None:
     # As every child has: what the run ignored or blocked is not the editor's to keep. Its standard output is
     # /dev/null, so the probe's answer goes to a file it is given.
@@ -1609,6 +1624,13 @@ STARTERS = {
     "lib/claude_vm/guest/helper/clones.py": "the helper's verb clones, a program for a machine run by the machine's own"
     " python3 and never imported by a run: its git commands, in git_run alone, each in a process group of its own"
     " (tests/unit/test_aw_clones.py)",
+    "lib/claude_vm/guest/helper/keylines.py": "the helper's verb keylines-files, a program for a machine run by the"
+    " machine's own python3 as root and never imported by a run: sshd -T, in files alone, on /dev/null with a minimal"
+    " environment and a timeout (tests/unit/test_aw_keylines.py)",
+    "lib/claude_vm/guest/helper/signin.py": "the helper's verbs signin-*, a program for a machine run by the machine's"
+    " own python3 and never imported by a run: ps -ww in _claude alone, and the sign-in's REAPER in _started alone, in"
+    " a session of its own on /dev/null, which starts claude and outlives the verb by design, the keeper's attempt"
+    " being the add-on's (tests/unit/test_aw_signin_keeper.py)",
     "lib/claude_vm/guest/helper/agent_warehouse.py": HELPER_MODULE
     + ": ps, where /proc cannot say a process's command line (tests/unit/test_aw_handoff.py)",
     "lib/claude_vm/guest/helper/claude_config_info.py": HELPER_MODULE
@@ -1627,11 +1649,45 @@ STARTERS = {
     "lib/claude_vm/cli/mcp_runs.py": "the agents' server's children, which no run starts: aw <verb> --detach, whose"
     " run makes its own job and marks its own children, and aw host --json and aw cancel, each in a session of its"
     " own on /dev/null with the signals at their defaults (tests/unit/test_aw_mcp_jobs.py)",
+    "lib/claude_vm/control/job/main.py": "a job's children in its own unit on the control VM, which no run of the"
+    " engine's starts: its work's, each in a session of its own on /dev/null without the unit's descriptors, which the"
+    " job's ladder ends, and ssh -O exit on its own masters at its end, waited for within MASTER_WAIT"
+    " (tests/unit/test_control_job.py)",
+    "lib/claude_vm/control/client/transport.py": "the client's session with its controller, which no run starts"
+    " (§16.11): one a call in Session.open, an argument list in a group of its own speaking on its pipes, its standard"
+    " input closed and waited for, or its group ended within END_MOST at a stop; its master is route._run's"
+    " (tests/unit/test_control_client.py)",
+    "lib/claude_vm/control/service/starter.py": "systemctl show, by the service on the control VM, which no run starts:"
+    " an argument list on /dev/null, with no job or lock held, waited for within WAIT"
+    " (tests/unit/test_control_job.py)",
+    "lib/claude_vm/control/service/page/guard.py": "tailscale whois --json, by the service on the control VM for the"
+    " page's guard, which no run starts: an argument list on /dev/null, with no job or lock held, killed past its"
+    " output's bound or its wait and waited for (tests/unit/test_control_page.py)",
     "lib/claude_vm/fleet/vaultkey.py": "the person's vault_key_command, in _ran alone, for every opener of the vault,"
     " verbs that are no run among them: an argument list, with no terminal in a session of its own on /dev/null, at"
     " the run's terminal in a group of its own made its foreground, the signals at their defaults, every descriptor"
     " but its standard streams closed, and ended with everything it started at its limit"
     " (tests/unit/test_aw_fleet_vaultkey.py)",
+    "lib/claude_vm/fleet/export.py": "init --export's one git, in work_tree alone, which no run starts (nor does"
+    " control sync, whose collection of a control VM's export asks it too): rev-parse --show-toplevel from the target's"
+    " folder, as engine/mcp.py reads a project's, an argument list on /dev/null"
+    " with no GIT_ variable, every descriptor but its standard streams closed (the fleet's lock among them), and"
+    " waited for (tests/unit/test_aw_fleet_export.py)",
+    "lib/claude_vm/control/updater/updater.py": "the updater's children, root's on a control VM, which no run starts"
+    " and which imports nothing of the engine: git, ssh-keygen through git, uv, a release's Python, systemctl and nft,"
+    " in _call alone, each an argument list on /dev/null with an environment of its own and a time limit, waited for"
+    " (tests/unit/test_control_updater.py)",
+    "lib/claude_vm/control/keys/slots.py": "the machine slot's children, root's on a control VM, which no run starts:"
+    " systemd-creds has-tpm2 and encrypt and systemctl daemon-reload, in _run alone, each an argument list whose"
+    " standard input is empty but encrypt's, the slot's secret, with a time limit, waited for"
+    " (tests/unit/test_control_slots.py)",
+    "lib/claude_vm/control/handover.py": "tailscale, root's on a control VM at the hand-over, which no run starts:"
+    " status, up, logout and serve in _ran alone, each an argument list whose standard input is empty but up's, the"
+    " single-use key, with a time limit, waited for (tests/unit/test_control_handover.py)",
+    "lib/claude_vm/control/keys/relay.py": "ssh-add, the key holder's on a control VM, which no run starts: in"
+    " Agent._add alone, an argument list with an environment of its own, in a session of its own with no terminal, the"
+    " fleet key on its standard input and nothing on it else, with a time limit, waited for"
+    " (tests/unit/test_control_relay.py)",
 }
 # What starts a child process, by the name it is imported under: each of subprocess's and asyncio's ways, the os
 # module's and posix's under it, pty's spawn, the fork and exec under subprocess, a browser's opener, a pool of
@@ -1893,13 +1949,29 @@ def _rel(path: Path) -> str:
     return str(path.relative_to(REPO))
 
 
+# How many starts each of these rows of STARTERS holds, each a call its reason names: one more is a child the row would
+# let through unseen (review 470 L2).
+STARTS_COUNTED = {
+    "lib/claude_vm/control/job/main.py": 2,
+    "lib/claude_vm/control/service/starter.py": 1,
+    "lib/claude_vm/control/client/transport.py": 1,
+    "lib/claude_vm/control/service/page/guard.py": 1,
+}
+
+
 def test_a_child_process_is_started_only_through_children_py() -> None:
     code = _code()
     assert REPO / "lib" / "claude_vm" / "runs" / "children.py" in code, code
     assert REPO / "lib" / "claude_vm" / "secret.py" in code, code
-    found = {_rel(path): where for path in code if _rel(path) not in STARTERS and (where := _starts(path.read_text()))}
+    found = {
+        rel: where
+        for path in code
+        if ((rel := _rel(path)) not in STARTERS or rel in STARTS_COUNTED)
+        and (where := _starts(path.read_text()))
+        and len(where) != STARTS_COUNTED.get(rel)
+    }
     assert found == {}, "a child of a run is started by runs/children.py's start, the SSH runner's too"
-    assert all(reason.strip() for reason in STARTERS.values())
+    assert all(reason.strip() for reason in STARTERS.values()) and set(STARTS_COUNTED) <= set(STARTERS)
 
 
 def test_close_fds_is_never_turned_off() -> None:

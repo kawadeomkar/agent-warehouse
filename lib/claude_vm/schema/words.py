@@ -135,8 +135,9 @@ class Verb:
     words it takes, None for none. rules are the codes of the rules between its options, in the order they are said.
     handler is module:function under claude_vm, or None while no card has built the verb, and card names the card that
     builds it. locks is one of LOCKS. changes: a run of it is a job, with its own record, text log and locks, so
-    --detach starts it in a session of its own and the agents' server starts it so. tools names the tools of the
-    agents' server that run it, or is why none does."""
+    --detach starts it in a session of its own and the agents' server starts it so, unless detach is False (a job that
+    asks at the terminal it was typed at). tools names the tools of the agents' server that run it, or is why none
+    does."""
 
     name: str
     group: str | None
@@ -149,6 +150,7 @@ class Verb:
     locks: str
     changes: bool
     tools: tuple[str, ...] | str
+    detach: bool = True
 
 
 def _field(long: str) -> str:
@@ -233,12 +235,18 @@ def placeholder(item: Option | Words) -> str:
 NO_TOOL_HELP = "the tools' own descriptions say what {help} says"
 NO_TOOL_VAULT = "the vault is edited at a terminal, by the person: no tool takes or returns a secret"
 NO_TOOL_MCP = "it registers this server: the person's command"
+# §16.11
+NO_TOOL_CONTROL = (
+    "it makes the control VM with an administrator's credential asked hidden at the person's terminal, and the"
+    " controller's own acts are the person's, at a terminal, each behind a passkey's approval"
+)
 
 # Why a tool does not take an option, as 2.x's agents' server said it (its recipes' LEFT_OUT).
 LOCK_LEFT_OUT = "it rewrites uv.lock after a pin is edited: a contributor's, at a terminal"
 VALUE_LEFT_OUT = "a write into a file of settings: settings_set's, after the person confirms"
 ONE_SETTING = "settings_set changes the one setting named"
 CONFIRMED = "the server gives it, the names the person typed in its dialog"
+CONFIRMED_NAME = "the server gives it, the name the person typed in its dialog"
 TOKEN_SECRET_FILE_LEFT_OUT = (
     "a file's contents would go into the vault and to the Proxmox host as the token: any file this user can read, "
     "an SSH key among them"
@@ -260,10 +268,26 @@ SET_REFUSED = (
     "setting through settings_set alone"
 )
 VERBOSE_REFUSED = "how much the system layer says is the person's, at a terminal: an agent follows a run by its job"
-REMOVE_KEY_REFUSED = "it takes a key off each VM's account: the person's, at a terminal"
+REMOVE_KEY_REFUSED = "it takes a key off each machine's account: the person's, at a terminal"
+PUSH_REFUSED = "whether a VM's GitHub App token may push is the owner's choice: the person's, at a terminal"
+ADOPT_REFUSED = "an agent never adopts a machine: the person's, at a terminal or by --adopt in a script of their own"
 TAKE_OVER_REFUSED = "it clears another computer's run recorded on a machine: the person's, at a terminal"
 TAKE_OVER_PAST_REFUSED = "it goes on past another computer's run recorded on a machine: the person's, at a terminal"
 PRINT_COMMANDS_REFUSED = "it prints the commands the Proxmox host's root runs: the administrator's, by hand"
+EXPORT_REFUSED = (
+    "an export holds every secret of the fleet, sealed with a passphrase typed at a terminal: a person's own act"
+)
+IMPORT_REFUSED = (
+    "an import writes this computer's folder of a fleet from an export, once its hosts are shown and a person says yes:"
+    " a person's own act"
+)
+REKEY_REFUSED = (
+    "it puts a key on VMs and restarts each that runs, once their names are typed at a terminal: a person's own act"
+)
+API_LOGIN_REFUSED = (
+    "it logs in to Proxmox as an administrator whose password, one-time code or token is typed hidden at a terminal: a"
+    " person's own act"
+)
 FOLLOW_REFUSED = "it waits until the job ends: an agent follows a job with job, which returns when it waits or ends"
 INSTALLED_REFUSED = "the installed program's, after 3.0: a checkout refuses it, and takes a newer version by git pull"
 FROM_REFUSED = "a first install's, typed by a person in the clone of a release whose tag they checked themselves"
@@ -279,6 +303,9 @@ ATTENDED = fixed(
 # starts each such run detached and follows its job.
 DETACH = "Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends"
 DETACH_AGENT = fixed(True, "the server starts every run that is a job detached, and follows the job")
+
+# §16.2
+_MACHINE = "an adopted machine's name: letters, digits and hyphens, starting with a letter or a digit"
 
 # ---------------------------------------------------------------- the words several verbs share ----
 
@@ -417,6 +444,13 @@ _VERBS: tuple[Verb, ...] = (
                 "running them over root SSH",
                 refused(PRINT_COMMANDS_REFUSED),
             ),
+            _flag(
+                "api-login",
+                "Make what init needs on the Proxmox host through its API rather than over root SSH, logged in as an "
+                "administrator whose password and one-time code, or token, are asked hidden and held for this run "
+                "alone",
+                refused(API_LOGIN_REFUSED),
+            ),
             _value(
                 "pool",
                 "proxmox_id",
@@ -424,10 +458,60 @@ _VERBS: tuple[Verb, ...] = (
                 "The Proxmox pool that holds the fleet's VMs, when it is not aw-fleet",
                 example="dev-vms",
             ),
+            _flag(
+                "machines",
+                "Answer init's first question with machines: a fleet of the machines machines.yml lists, with no "
+                "Proxmox host",
+            ),
+            _value(
+                "export",
+                "secret_file",
+                "file",
+                "Write the fleet's files and its secrets into one new file, sealed with a passphrase asked twice at "
+                "the terminal, or to --recipient's key: the fleet's backup",
+                refused(EXPORT_REFUSED),
+                example="~/fleet.age",
+            ),
+            _value(
+                "recipient",
+                "age_recipient",
+                "key",
+                "Seal --export's file to this age public key rather than a passphrase: the one way with no terminal",
+                refused(EXPORT_REFUSED),
+            ),
+            _value(
+                "import",
+                "secret_file",
+                "file",
+                "Write this computer's folder of a fleet from an export, opened with this computer's key or the "
+                "passphrase asked, once each host's address and pinned certificate is shown and you say yes",
+                refused(IMPORT_REFUSED),
+                example="~/fleet.age",
+            ),
+            _value(
+                "confirm",
+                "fleet_id",
+                "id",
+                "The yes to --import with no terminal: the fleet's ID, which --list prints",
+                refused(IMPORT_REFUSED),
+            ),
+            _flag(
+                "list",
+                "Print what --import's file holds, its fleet's ID with its hosts and machines, and write nothing",
+                refused(IMPORT_REFUSED),
+            ),
+            _value(
+                "rekey",
+                "vm_names",
+                "names",
+                "Put this computer's public key on these VMs (comma-separated) through Proxmox's cloud-init keys, once "
+                "what it does is shown and their names are typed: each that runs is restarted",
+                refused(REKEY_REFUSED),
+            ),
             SET,
             VERBOSE,
         ),
-        rules=("init.1",),
+        rules=("init.1", "init.2", "init.3", "init.5", "init.6", "init.7", "init.8", "init.9"),
         handler="engine.init:init",
         card="E4",
         locks="fleet",
@@ -583,6 +667,19 @@ _VERBS: tuple[Verb, ...] = (
                 "github_projects setting: kept for that VM, and added to by a later --repos",
             ),
             _value(
+                "push",
+                "on_off",
+                "answer",
+                "Under a control VM's GitHub App opt-in, on lets each VM named push to its repositories, off takes "
+                "that back: kept for that VM, whose token reads alone until then",
+                refused(PUSH_REFUSED),
+            ),
+            _flag(
+                "adopt",
+                "Adopt each machine named that this fleet has not adopted, with nobody there to answer the question",
+                refused(ADOPT_REFUSED),
+            ),
+            _value(
                 "project",
                 "project",
                 "project",
@@ -593,8 +690,8 @@ _VERBS: tuple[Verb, ...] = (
                 "remove-key",
                 "ssh_fingerprint",
                 "fingerprint",
-                "With --only configure: take the key of this SHA256 fingerprint, as ssh-keygen -l prints it, off each "
-                "VM's account",
+                "With --only configure: take the key of this SHA256 fingerprint, as ssh-keygen -l prints it, out of "
+                "every file sshd reads for each machine's account",
                 refused(REMOVE_KEY_REFUSED),
             ),
             _flag(
@@ -619,8 +716,10 @@ _VERBS: tuple[Verb, ...] = (
             "deploy.10",
             "deploy.11",
             "deploy.12",
+            "deploy.17",
             "deploy.15",
             "deploy.14",
+            "deploy.16",
         ),
         handler="engine.deploy:deploy",
         card="G3",
@@ -813,6 +912,41 @@ _VERBS: tuple[Verb, ...] = (
         tools=("destroy",),
     ),
     Verb(
+        name="release",
+        group="use",
+        doc="End the logins this project made on an adopted machine, remove its alias and this fleet's marker, and "
+        "uninstall nothing",
+        words=Words(
+            "machine",
+            False,
+            "name",
+            "vm_name",
+            "The one adopted machine to release",
+            PROPERTY,
+            value_words=_MACHINE,
+            needed=True,
+        ),
+        options=(
+            _value(
+                "confirm",
+                "vm_names",
+                "name",
+                "Release without asking, this machine only: the same name as given",
+                fixed(None, CONFIRMED_NAME),
+                value_words=_MACHINE,
+                example="alpha",
+            ),
+            SET,
+            VERBOSE,
+        ),
+        rules=("release.1", "release.2"),
+        handler="engine.release:run",
+        card="J13",
+        locks="machines",
+        changes=True,
+        tools=("release",),
+    ),
+    Verb(
         name="host",
         group="use",
         doc="List the hosts, or make one the current host, which every command runs against unless --host names "
@@ -903,6 +1037,123 @@ _VERBS: tuple[Verb, ...] = (
         tools=("cancel",),
     ),
     Verb(
+        name="control",
+        group="use",
+        doc=(
+            "Make a control VM on the Proxmox host as its administrator; then unlock the controller after a reboot, add"
+            " a device to it, or update or reboot it, each behind an approval, or read an approval asked for"
+        ),
+        words=Words(
+            "word",
+            False,
+            "word",
+            "control_word",
+            "unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot; sync: every"
+            " session a destroy saved on the controller collected into this computer's destroy_sessions_dir, and each"
+            " scheduled export into its control_export_dir",
+            refused(NO_TOOL_CONTROL),
+        ),
+        options=(
+            _value(
+                "address",
+                "ip_prefix",
+                "address",
+                "The control VM's static address with its prefix's length, which cloud-init sets: no DHCP answer "
+                "re-points it",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _value(
+                "gateway",
+                "address",
+                "address",
+                "The control VM's gateway, an IP address",
+                refused(NO_TOOL_CONTROL),
+                example="192.0.2.1",
+            ),
+            _value(
+                "nameserver",
+                "address",
+                "address",
+                "The control VM's name server, an IP address: its gateway where not given",
+                refused(NO_TOOL_CONTROL),
+                example="192.0.2.1",
+            ),
+            _value(
+                "name",
+                "vm_name",
+                "name",
+                "The control VM's name on Proxmox, when it is not aw-control",
+                refused(NO_TOOL_CONTROL),
+                example="aw-control",
+            ),
+            _flag(
+                "no-tpm",
+                "Give the control VM no virtual TPM: its store opens by the passphrase alone, asked after every "
+                "restart",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _value(
+                "export",
+                "secret_file",
+                "file",
+                "Where the fleet's export the hand-over writes first goes, a new file outside the fleet's folder and "
+                "any git work tree: a file in your home folder where not given",
+                refused(NO_TOOL_CONTROL),
+                example="~/fleet.age",
+            ),
+            _value(
+                "add-device",
+                "device_kind",
+                "kind",
+                "A single-use link for a new device of that kind; an agent's or an editor's key is made here and "
+                "enrolled by it, a phone or a computer opens it itself",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _value(
+                "approve",
+                "agent_approve",
+                "when",
+                "With --add-device agent: every_change to have a person approve each change the agent asks, not only "
+                "a deletion and what the approvals list names (destructive_only, the default)",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _flag(
+                "join",
+                "On a new computer with the fleet's folder copied: read a computer's single-use link at the terminal, "
+                "join the controller by it and make this computer's client folder; its passkey comes next",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _value(
+                "update",
+                "release",
+                "version",
+                "Update the controller to that release, once a person approves it",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _flag("reboot", "Reboot the controller, once a person approves it", refused(NO_TOOL_CONTROL)),
+            _value(
+                "approval",
+                "approval_id",
+                "approval",
+                "Read an approval this device asked for, by its ID: whether it waits, and its job once approved",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _flag(
+                "retire",
+                "Give the fleet back to this computer and remove the control VM",
+                refused(NO_TOOL_CONTROL),
+                "L25",
+            ),
+        ),
+        rules=(),
+        handler="control.bootstrap:control",
+        card="L22",
+        locks="fleet",
+        changes=True,
+        tools=NO_TOOL_CONTROL,
+        detach=False,
+    ),
+    Verb(
         name="mcp",
         group="use",
         doc="Let Claude Code sessions in any project run these commands, through an MCP server",
@@ -944,6 +1195,15 @@ _VERBS: tuple[Verb, ...] = (
                 "Register it for this one project's folder only (Claude Code's local scope), not for every project",
                 refused(NO_TOOL_MCP),
             ),
+            _value(
+                "approve",
+                "agent_approve",
+                "when",
+                "At a controller's client: the agent device the server asks as waits for a person on every_change, or "
+                "on destructive_only; one it enrols is given it, and with one held here the controller lets in, it is "
+                "refused and nothing is registered",
+                refused(NO_TOOL_MCP),
+            ),
             _flag("remove", "Take the server out of Claude Code again", refused(NO_TOOL_MCP)),
             _flag(
                 "show",
@@ -968,8 +1228,8 @@ _VERBS: tuple[Verb, ...] = (
     ),
 )
 
-# Every verb, by its name, in the order help lists them: the base's alone. The add-on's verb, control, is no row
-# here: the add-on adds its row, with the fleet's lock, when it is built.
+# Every verb, by its name, in the order help lists them: the add-on's verb, control, among them, its row added by the
+# card that builds it with the fleet's lock.
 VERBS: dict[str, Verb] = {verb.name: verb for verb in _VERBS}
 
 
@@ -1001,6 +1261,10 @@ EXITS: dict[str, int] = {
     "failed": 2,
     # A run a person cancelled: Ctrl-C at its terminal, or aw cancel from any other.
     "cancelled": 130,
+    # §16.4
+    "machine_refused": 3,
+    # §16.4
+    "left_out": 4,
 }
 
 # What status exits with, by meaning: its report's code (lib/claude_vm/status/model.py's status_report), the read that

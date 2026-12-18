@@ -112,6 +112,23 @@ OWN_TOOLS: dict[str, tuple[str, Schema]] = {
             "additionalProperties": False,
         },
     ),
+    "approval_read": (
+        "Read-only, with a control VM: one approval a request of this server's waits for, by the ID its refusal said: "
+        "whether it still waits for the user, who approves it on the controller's page or at a terminal (an agent "
+        "cannot), and its job once approved.",
+        {
+            "type": "object",
+            "properties": {
+                "approval_id": {
+                    "type": "string",
+                    "pattern": _anchored("approval_id"),
+                    "description": "The approval to read, by the ID the request's refusal said",
+                },
+            },
+            "required": ["approval_id"],
+            "additionalProperties": False,
+        },
+    ),
     "jobs": (
         "Read-only: the jobs of the state folder, newest first: ID, state, start, what ran.",
         {"type": "object", "properties": {}, "additionalProperties": False},

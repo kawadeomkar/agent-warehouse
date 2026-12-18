@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block shape %}main{% endblock %}
+{% block main %}
+<p class="small"><a href="/">Fleet</a></p>
+<header class="ph"><h1>Runs</h1></header>
+{% if said %}<p class="warnline">{{ said }}</p>{% endif %}
+<div class="card"><div class="rows">
+  {% for run in runs %}
+  <div class="r"><div class="grow"><b>{% if run.linked %}<a href="{{ run_path(run.id) }}">{{ run.title }}</a>{% else %}{{ run.title }}{% endif %}</b>{% if run.command %}<code class="small">{{ run.command }}</code>{% endif %}<span class="small muted">{% if run.device %}{{ run.device }}{% else %}the controller{% endif %}{% if run.ago %} · {{ run.ago }}{% endif %} · job {{ run.id }}</span></div><span class="pill {{ run.pill }}">{{ run.words }}</span></div>
+  {% else %}<p class="muted">{% if not said %}No runs yet.{% endif %}</p>{% endfor %}
+</div></div>
+<div class="cline"><code>{{ logs }}</code><button class="copy" type="button" data-copy="{{ logs }}">Copy</button></div>
+{% endblock %}

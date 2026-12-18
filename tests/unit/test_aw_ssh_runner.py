@@ -1029,6 +1029,48 @@ def test_an_identity_that_is_not_one_is_refused_before_any_child_starts(tmp_path
     assert _calls(stand_in) == []
 
 
+LISTED = "agent-warehouse-machine-pi"
+
+
+@pytest.mark.parametrize("address", ["192.0.2.50", "pi.example.net", "127.0.0.1"])
+def test_a_listed_machine_is_checked_under_its_identity_in_the_product_s_file_never_by_address(
+    tmp_path, address
+) -> None:
+    # Card J3: BatchMode, its port, strict checking in the product's known-hosts file, under HostKeyAlias; an owner's
+    # host name is taken, so that their own ~/.ssh/config applies to it, and is never the alias.
+    known = tmp_path / "known_hosts"
+    target = _marked(runner.machine(LISTED, address, "pi", CONTROL, port=2222, known_hosts=known))
+    words = runner.argv(target, ["true"])
+    assert words[-7:] == ["-l", "pi", "-p", "2222", "--", address, "true"]
+    options = words[: words.index("-l")]
+    assert {"BatchMode=yes", "StrictHostKeyChecking=yes", f"HostKeyAlias={LISTED}"} <= set(options), options
+    assert f"UserKnownHostsFile={checks.vm_ssh_word(known)}" in options, options
+    assert not any(address in word for word in options), options
+
+
+def test_two_listed_machines_at_one_address_each_take_a_socket_of_their_own(tmp_path) -> None:
+    # Review 326's low 7: two names listed at one address, account and port never ride one master, on which no key is
+    # checked again.
+    known = tmp_path / "known_hosts"
+    sockets = [
+        next(word for word in runner.options(_marked(made)) if word.startswith("ControlPath="))
+        for made in (
+            runner.machine(LISTED, "pi.example.net", "pi", CONTROL, known_hosts=known),
+            runner.machine("agent-warehouse-machine-nas", "pi.example.net", "pi", CONTROL, known_hosts=known),
+        )
+    ]
+    assert sockets[0] != sockets[1], sockets
+
+
+@pytest.mark.parametrize("address", ["10.1", "0.0.0.0", "pi..net", "-oProxyCommand=x", "224.0.0.1"])
+def test_a_listed_machine_s_address_that_is_none_is_refused_before_any_child_starts(
+    tmp_path, stand_in, address
+) -> None:
+    with pytest.raises(runner.Refused):
+        runner.machine(LISTED, address, "pi", CONTROL, known_hosts=tmp_path / "known_hosts")
+    assert _calls(stand_in) == []
+
+
 @pytest.mark.parametrize(
     ("over", "said"),
     [
@@ -2072,14 +2114,30 @@ def _names_ssh(source: str, kind_named: bool = False) -> list[str]:
 # The modules that name ssh as a value of their own, never the program, each with why. There the bare word alone
 # passes: a path to ssh, a command line that starts with it, and a start of the ssh kind are found as anywhere else.
 SSH_AS_A_VALUE = {
-    "lib/claude_vm/fleet/registry.py": "the settings table: ssh is github_projects_clone_protocol's choice",
+    "lib/claude_vm/fleet/registry.py": "the settings table: ssh is github_projects_clone_protocol's choice, and"
+    " proxmox_template_route's default and choice (card E17)",
     "lib/claude_vm/cli/status_inputs.py": "aw status's settings: ssh is the key of Tailscale's SSH setting; the program"
     " is the runner's SSH_PROGRAM",
 }
 BARE = ": 'ssh'"
 # How many bare words each module of SSH_AS_A_VALUE holds, each a value its reason names: one more is a finding the
 # exemption would let through unseen (review/code/D3.md 7).
-SSH_BARE = {"lib/claude_vm/fleet/registry.py": 1, "lib/claude_vm/cli/status_inputs.py": 1}
+SSH_BARE = {"lib/claude_vm/fleet/registry.py": 3, "lib/claude_vm/cli/status_inputs.py": 1}
+OWN_MASTERS = {
+    "lib/claude_vm/control/job/main.py": "a job's unit on the control VM closes its own masters with ssh -O exit at its"
+    " end, with no run of the engine's: no other job rides them (card L13, X4)",
+    "lib/claude_vm/control/client/transport.py": "a controller's client reaches the bridge's account on the controller,"
+    " never a machine, with its own fixed options, device key and pinned host key (card L21, N-13 section 1)",
+    "lib/claude_vm/control/bootstrap.py": "control's step 4 reaches the control VM's bootstrap account, never a"
+    " machine, once, with its own fixed options, the bootstrap key and the host key pinned by address (card L18b)",
+}
+# How many bare words each module of OWN_MASTERS holds, the program its reason names: a second is an ssh child the row
+# would let through unseen (review 470 L2).
+OWN_MASTERS_BARE = {
+    "lib/claude_vm/control/job/main.py": 1,
+    "lib/claude_vm/control/client/transport.py": 1,
+    "lib/claude_vm/control/bootstrap.py": 1,
+}
 
 
 def test_a_child_named_ssh_is_started_only_in_ssh() -> None:
@@ -2090,12 +2148,14 @@ def test_a_child_named_ssh_is_started_only_in_ssh() -> None:
     assert RUNNER in code and REPO / "lib" / "claude_vm" / "runs" / "children.py" in code, code
     found = {}
     for path in code:
+        rel = str(path.relative_to(REPO))
         if path.is_relative_to(RUNNER.parent):
             continue
-        rel = str(path.relative_to(REPO))
         where = _names_ssh(path.read_text(), kind_named=path.name == "children.py")
         if rel in SSH_AS_A_VALUE:
             where = [each for each in where if not each.endswith(BARE)]
+        if rel in OWN_MASTERS and len(where) == OWN_MASTERS_BARE[rel] and all(each.endswith(BARE) for each in where):
+            where = []
         if where:
             found[rel] = where
     assert found == {}, "an ssh child is the SSH runner's: start it through lib/claude_vm/ssh/"

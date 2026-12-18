@@ -119,7 +119,8 @@ standard library only: `ROWS`, the 94 settings 2.x's `local.yml.example` documen
 API's certificate is checked, which it always is, nor an OAuth client's ID, the sealed store's); `ADDED`, counted apart, the settings the engine adds: the vault's key
 file and command, `tls_ca_file`, `network_proxy`, `run_lock`, `run_forks`, `run_detached_limit`, `machine_claims`,
 `agents_vm_cap`, `proxmox_audit_scope`, `vm_label`, `vm_first_boot_upgrade`, `destroy_confirm`,
-`destroy_allow_unrecorded`, and two for one run alone; and `CONNECTION`, counted apart, this
+`destroy_allow_unrecorded`, the GitHub App's opt-in, `github_app`, and its `github_app_api_url` ([§16.11](11-control.md)), and two for one run
+alone; and `CONNECTION`, counted apart, this
 computer's own SSH that 2.x's guides documented outside the example (`ssh_identity_file`, `ssh_executable`,
 `vm_ssh_options`). A `Row` is the setting's name; its type (`TYPES`: `bool`, `int`, `str`, `path`, `list[str]`, `dict`,
 `size`, `text`; a `text`, no row's but a role's option of several lines alone (`passthrough.py`'s `TEXT`, below), a
@@ -163,9 +164,14 @@ other one the fleet's.
 engine, never sealed, each a YAML mapping of setting names to values and nothing else: no expression, no anchor, alias,
 merge or key given twice, no line break inside a value but a `text`'s. Each row is read from the file of its home
 alone: the fleet's `fleet/settings.yml` (a row of scope `machine` in its map `machines`, by `<host>/<machine>`, never at
-its top level, which would give every machine one value), each host's `fleet/hosts/<name>/settings.yml`, which no other
+its top level, which would give every machine one value; and a role's option for one machine `machines.yml` lists, in
+that map by `machines/<machine>` (`ADOPTED`), which a run against that machine, `resolve(home, ADOPTED,
+machine=...)`, reads before the top level's, and `listed_own` names, so that its profile leaves it to the person: card
+J3, 16.10), each host's `fleet/hosts/<name>/settings.yml`, which no other
 host reads, and this computer's `client.yml` (a row of scope `host` in its map `hosts`, by the host's name, never at its
-top level; `vm_ssh_options` at its top level for every machine and in its map `machines` for one, which outranks it). A
+top level; `vm_ssh_options` at its top level for every VM and in its map `machines` for one, which outranks it; a
+machine `machines.yml` lists takes its own entry, `machines/<machine>`, alone, never the top level's, so that a jump
+onto the VMs' network never reaches it: review 326). A
 setting in a file that is not its home is refused by name, with its line and where it belongs; a row of home `run` is in no file.
 `client.yml` also keeps `fleet_home`, read by YAML and held equal to what `paths.pointer_in` reads, so the file and the
 fleet's home never read it apart, and `current_host`, a host's name, which `set_current` alone writes; every other write
@@ -303,6 +309,32 @@ inventory and are read by no module of the new engine. `tests/unit/test_aw_fleet
 the layout and the choice on the new folders, each field's rule with no value said, the anchor beside its kind, the one
 writer of the current host, the literal list of `host.yml`'s fields, and the scan for 2.x's files.
 
+**The machines the owner lists: `machines.py`.** A machine that is no Proxmox VM (3.1's) is listed by hand in
+`fleet/machines.yml`, a mapping from each machine's name to its `address`, its `user`, and where wanted its `port` and
+its `repos`; the product reads it and never writes it, and `init` prints `EXAMPLE`, the block to copy. `load(home,
+vms=...)` reads it with the overrides' one reader of literals (`overrides.literals`: no expression, anchor, alias or key
+given twice), so it is a plain mapping before any field is held, and returns the machines in the file's order, none
+where the file is not there. A machine's name is its SSH alias, which every connection of this computer's meets first,
+so it is held tighter than a VM's: one VM's name (`schema/patterns.py`'s `vm_name`, with no comma) of at most 63
+characters, a DNS label's limit, since the pattern has none; no underscore, as a VM's name has none, since the command
+line reads each `_` in a name as `-` (`cli/habits.py`), so that one could never be named there (card J3, review 328);
+no dot, since the file is no run's own choice of names and
+a name with one could be a real host's (`github.com`), whose host name belongs in `address`; never a spelling ssh reads
+as an address (`checks.ADDRESS_LIKE_RE`, which `checks.ssh_alias_refusal` holds an alias to); never `localhost` or a
+host's name or address, the one list the opener holds a VM's name to too (`hosts.Layout.named_hosts`), nor the name of a
+VM the caller lists, nor another machine's address, nor a second machine's in other letters' case: each compared in
+lower case, as a machine's identity takes its name and ssh files the identity's key. A name YAML reads as a number, a boolean or a null is refused by its own
+line. An address is one IPv4 address or one host name (`schema/patterns.py`'s `machine_address`, which the runner holds
+a listed machine's address to too), never a spelling ssh would read as an address
+(`checks.ADDRESS_LIKE_RE`), nor an IPv4 address no machine is reached at (all zeros, multicast, or reserved, the
+broadcast address among them; loopback is kept, for a tunnel); a user is an account alone (`hosts.ACCOUNT`); a port is 1
+to 65535; each repository is held to `--repos`' pattern. A key file is one computer's and is refused here by name, for
+`client.yml`; any other key is refused. Every refusal names the file and the line (where the fleet's hosts cannot be
+read, the file, and the hosts' own sentence), and never says a field's value back. The file names addresses, so in a
+checkout's `.aw/` it is refused by the tracked-file guard with the rest of the fleet's folder.
+`tests/unit/test_aw_machines_file.py` holds it, and that no module but the reader names the file, by a path or by its
+`FILE`, and that the reader imports and calls no writer.
+
 **The fleet's folders: `files.py`.** Every folder of the fleet's and of its state is made by `folder(path)`: where it is
 missing, it and each missing folder above it at 0700, from the top down, the mode set and never left to the umask;
 where it is there, it must be a folder itself, never a link to one (`Unsafe`, said with what to do), its path read as
@@ -323,8 +355,42 @@ inside the jobs folder, and a run's short-lived directory (16.8).
 store (`STORES`: the vault, the settings, the hosts, and the jobs, whose `job.json` carries no number of its own).
 `new_id()` makes a fleet's ID, a random UUID in its lowercase canonical form, held to `fleet_id` (16.2), the one
 pattern the pool's mark and an adopted machine's marker share, and `first(fleet)` is the record a new fleet starts
-with, at this program's formats (`KNOWN`). The record names no controller: the pool's mark says that, and nothing in the
-base copies the mark into a record. `read(where)` returns the record of the fleet at a home, or none before `init`;
+with, at this program's formats (`KNOWN`). Below the add-on's format, `CONTROLLED` (2), the record names no
+controller: the pool's mark says that, and only `mode.py`'s copy puts the mark into a record. From it, its `controller`
+names the fleet's controller, `none` or an ID (card J6a), and `handing_over` a hand-over to a controller under way
+(`HandingOver`, card J15): the controller's ID and the machines still to hand over, each once in any case, by a name
+`machines.py`'s `name_refusal` takes. The record holds its shape: a record that names a controller keeps a hand-over
+only to it and with a machine still to hand over, and below `CONTROLLED` none. Nothing of the base writes
+`handing_over`: the add-on's `control` (card L20) will write it from the yes, with every machine to hand over, take a machine off the list
+once its marker names the controller, and name the controller in the record last, keeping the machines still to hand
+over, through `mode.py`'s copy of the pool's mark in a mixed fleet, which keeps it; so the field is absent on a computer
+that is not handing over, and a hand-over will be finished when the record names the controller with no list, never when
+a loop ends (N-23 section 13, point 14).
+
+Its `controllers` (`Controller`, card J13a) are each controller the record has named, once by its ID, with the public
+key of the key line L20 wrote for it (its type and base64 alone) and its state, `active` or `retired`, kept after a
+retire so that a later typed name or `release` still removes its lines; the add-on's `control` and `control --retire`
+write it, never anything read from a machine; `release` takes their lines out (16.4), and status names no line of an
+active one's (16.10).
+
+Its `retiring` (`Retiring`, card J16) is a retire under way: the retired controller, which `controllers` keeps as
+`retired` with its key line, so that the lines to take out are the record's own and nothing of a machine's is written
+into it (N-23 section 13, condition 2), and the machines still to finish, each once in any case (and so compared), at
+least one, held by `machines.finishing`: a listed machine's name, or in a fleet with a pool a VM's (any name of
+`vm_name`'s pattern but a comma), whose keys the add-on's retire (card L25) has still to put back, so that a mixed fleet
+has one list; the base decides only for a listed machine, which never carries a VM's name. The record holds its shape: a
+retire names a controller the record keeps as retired, neither its own controller nor the one a hand-over goes to, no
+key stands under a retired controller and an active one, and below `CONTROLLED` none. Nothing of the base writes it: the
+add-on's `control --retire` (cards L25 and L26) will write it first, with the controller held and its secrets in hand,
+before any machine (point 17), and take a machine off the list once its marker and its files read back without the
+controller (`Retiring.finished`, the field gone with the last), so a retire is done when the list is empty, never
+when a loop ends; a typed name that finishes a machine (16.4) takes the controller's lines out but writes no record,
+since no code path from a marker's read reaches a write of `fleet.json` (J6's scan), and the retire run again reads it
+back and takes it off.
+An export carries the record whole with `fleet.json`. `raised` keeps every field; this program writes
+`FORMAT` 2 (`CONTROLLED`, card L18j), so a record it reads at format 1 is raised once, and a release before it refuses
+the record by name, as any newer one.
+`read(where)` returns the record of the fleet at a home, or none before `init`;
 anything there that is no record is `Unreadable`, said by its path and what is wrong, never by what it holds, and a
 `fleet.json` in a format newer than this program reads is `Newer`, refused by name. `refuse_newer(record, known)` is
 the sentence an older program says for each store a caller reads whose number is above what it reads, naming the
@@ -379,12 +445,50 @@ pattern, a field missing or out of place, a line broken inside it), or begins on
 with no mark, and no sentence says a byte of the comment but an ID that matched its pattern. `render(mark, comment)`
 puts the mark at the comment's end, after one space where it does not end in white space, since Proxmox's page edits
 a pool's comment on one line, and keeps the rest byte for byte; it writes `controller=none` alone, and never over
-another mark or one it cannot read. `may_change(mark, record)` is the rule a changing run reads before its first
+another mark or one it cannot read. `named(mark, comment)` is the add-on's one other writer, `control`'s last step
+([§16.11](11-control.md), card L18j): this fleet's mark of none, or of that control VM already, named the control VM in
+place, the rest byte for byte, and refused over no mark, another fleet's, another control VM's or one it cannot read.
+`may_change(mark, record)` is the rule a changing run reads before its first
 change: nothing where the mark is the fleet's that `fleet.json` names, with no control VM; else one sentence, for a pool
 with no mark, a mark of another fleet (naming both IDs), or a mark that names any control VM: "this fleet has a control
-VM: change it there, or retire it", which the base never writes and always refuses.
+VM: change it there, or retire it", which the base never writes and always refuses; where the record hands the fleet
+over to that control VM and names none yet (`FINISHING`, a hand-over stopped between the mark and the record), the
+sentence says that `aw control` run again at this computer finishes it ([§16.11](11-control.md)).
 `tests/unit/test_aw_fleet_mark.py` holds the three modules, with a scan that nothing else of `fleet/` or `runs/` makes
 a folder, and that each imports the standard library alone.
+
+**The fleet's mode in the record: `mode.py`** (card J18, the add-on's base side). In a fleet with a Proxmox host and
+adopted machines, a run on a machine makes no Proxmox call and goes by `fleet.json` alone, while a VM's run goes by the
+pool's comment through `may_change`; so the record keeps a copy of the mark's controller, written by exactly the
+commands that change the fleet's mode or bring a record in, and never by a read. `copy_mark(record, mark)` is the record
+with the mark's controller: the record itself where it names it already, at `CONTROLLED` where the mark names a control
+VM, its hand-over under way kept (card J15; none once the mark names that control VM with no machine left to hand over),
+and refused, nothing written, where the mark is another fleet's (naming both IDs), where it names none over a record
+that names a control VM (`NAMED`, review 605's H1), where it names another control VM than the hand-over's (naming
+both), and where the copy's format is above `record.FORMAT`, the one this program writes
+(none since card L18j raised it to `CONTROLLED`). Its callers hold the fleet's lock (or a staging folder of their own), read the mark and
+write `fleet.json` through `record.write`, only where the copy changes
+it (`engine/init.py`'s `mark_copied`). On base-next they are two: every init whose host step read the mark (with the
+token given) or wrote or found it (the access script), a later run and a further host's included, the copy its write's
+last step; and `init --import`, each host's mark, read and held to the export's fleet, copied into the staged
+`fleet.json` before the folder is renamed into place, a refused copy leaving the home as it was. The add-on's commands
+that change the mode call `mark_copied` too, each as its own card says. `behind(record, mark)` is the one line of a
+fixed list (`BEHIND`) where the mark is this fleet's and names another controller than the record: both, with only IDs
+their pattern held, and, in words and no command line, the add-on's ways to bring the record up: the adding or change
+of the control VM made again where it stopped, or a current export brought in over the record by the add-on's import.
+A mark of none over a record that names a control VM is no stop of this computer's: the hand-over names the mark
+before the record, and a retire (card L25, its step 7) writes the record, `controller: none` with `retiring` and the
+controller kept as `retired`, before the mark, so the mark's same words are told apart by that order, and the line
+says the import alone, for a retire made at another computer. It names no `aw` command, since every one base-next has refuses that state: `init --import` refuses a home that
+holds the fleet, and a fleet whose mark names a control VM into any home. `status` (`cli/status_pool.py`, beside the
+mark's refusal, in one item, and nothing where this computer has no record) and `init --check`
+(`engine/init_checks.py`'s pool check) read the comment, say that line, and write nothing. It is pure, the standard
+library with `mark.py` and `record.py`, and not under `engine/`, so that status calls it inside G15's import boundary.
+In the base no command writes a mark that names a control VM, so every copy there is equal and the line is said only of
+a comment changed by hand; the add-on's `control` writes one at its last step. `tests/unit/test_aw_mixed_mark.py` holds it, with a scan that nothing reads the comment and
+writes the record: no module of `status/`, status's entry or `init --check`'s names `copy_mark`, D2's `copy_into` or
+`mark_copied`, or calls `record.write` or `record.raised`, and the commands that change the mode each call
+`mark_copied`.
 
 **The vault: `secrets.py` and `sealed.py`.** The fleet's secrets and its machines' SSH host keys are one file,
 `fleet/vault.age`: one JSON document,
@@ -418,7 +522,11 @@ reads or writes a vault above its record, as a copied or restored file can be. F
 machine's SSH
 host keys under its identity (16.6), which are no secret: a vault in format 1 is read as holding none, `read` and the
 caller's map of secrets never hold them, and every write of the secrets, a rotation's among them, carries them on.
-`keep_host_keys` adds a machine's where the vault holds none under that identity, and replaces and removes nothing.
+Format 3 added a listed machine's, under `agent-warehouse-machine-<name>` (card J8): a vault below it holding one is no
+vault, `keep_host_keys` refuses one into it, and a program that reads format 2 at most refuses a fleet whose record
+numbers the vault 3 by name, never as a damaged vault. `keep_host_keys` adds a machine's where the vault holds none
+under that identity; `replace_host_keys` puts a listed machine's new key in place of the one held, on a person's yes to
+both (16.4), only where the vault holds the old key or none, and never a VM's; nothing removes one.
 `create` writes an empty vault beside the fleet's record, once; `write` replaces the
 map, only while the vault still holds `expect`, the map its caller read, compared under the lock, so a caller that read
 before another's put is refused (`Changed`) and the put kept, as the overrides' writer is; `put` and `remove` change one
@@ -605,6 +713,10 @@ and not in `engine/` so that every workflow (`engine/fleet.py`, 16.4) and `statu
 open a host the one way; `tests/unit/test_aw_ownership.py` holds that it imports nothing of the engine, pydantic,
 Ansible, Jinja2 or the MCP SDK, and `tests/unit/test_aw_fleet.py` the refusal on each road, the repr and what the route
 is settled from.
+`machines_alone(home, values, environ=, vault=, vault_key=)` opens a fleet for a run whose every target is a listed
+machine (card J14): `fleet.json`'s record, the settings resolved for `machines`, the vault's map and key as its caller
+opened them, and no Proxmox host: its client `NoHost` sends nothing, every request the client's `ProxmoxError`, and its
+`Host` says so (`proxmox` false).
 
 **The settings verb: `settings_verb.py`.** `settings` is the verb's handler, here and not in `engine/` so that a read
 imports no workflow: `--value` is `write`'s, `--reset` `reset`'s, the word `edit` `edit`'s, and anything else a read,
@@ -665,7 +777,9 @@ nothing written (`editor.held`), and a Ctrl-\ ends it as a Ctrl-C does, its docu
 (`editor.quit_as_ctrl_c`). No refusal says the value back. A file the overrides' reader
 refuses (an inline `!vault` among what it refuses) is never written over; the file is written whole, which the
 sentence after a write says, with what applies the value, by the roles of the variables it sets (`wiring`; the roles
-configure runs are `CONFIGURED`), and `--json` 2.x's `wrote`/`reset`, `now` and
+configure runs are `CONFIGURED`; the keys of `KEYS_ROWS` say, once, that every configure puts them on the account,
+the VMs' by the fleet's configure and an adopted machine's by its own, `deploy <machine> --only configure`, with
+`--remove-key` taking one off, never that a VM keeps what it was made with), and `--json` 2.x's `wrote`/`reset`, `now` and
 `notes`. `--reset` takes the setting out of its file, and that is all: a file of overrides keeps no example's line to
 put back. `edit` refuses with no terminal; it writes every setting `settable` takes and one line holds, each under its
 description, set or commented out with its value, to a file in a folder of its own, opens `VISUAL`, `EDITOR` or `vi` on
@@ -777,3 +891,81 @@ to what it first showed, written over the vault as it is then, so the other comm
 `n` writes nothing. The document is the one file that ever holds the values in the clear: where it falls back to the
 temporary directory, on a disk that is not encrypted, it can outlive its deletion. No tool of the agents' server runs `vault`. `tests/unit/test_aw_vault_verb.py`
 holds it.
+
+**An export: `export.py`** (the add-on's, on base-next). `aw init --export <file>` writes one age file that carries a
+fleet: a second computer's way in and the fleet's backup, since a copy of `fleet/` alone does not hold the key. Its
+plaintext is a ustar archive of `manifest.json` (the export's format, the fleet's ID, the mode, `standalone`, the
+installed release's name or none for a checkout, and the time, never an address), `export.key`, a new age key made for
+this export alone, `vault.age`, the vault's whole document as it lies sealed to that key in memory (`sealed.sealed_to`,
+through `_seal`, which writes no vault; under the short lock it takes out a scratch file a killed write left, as every
+write of the vault does), and the files of `fleet/` that travel, each as it lies: `fleet.json`, `settings.yml`,
+`machines.yml` where there, and each host's `host.yml`, `settings.yml`, `proxmox-trust.pem` and a staged anchor where
+there. Nothing of one computer goes in: not `client.yml`, not the key file nor a rotation's `.old` and `.new` beside it,
+nothing of the state folder, no scratch file; so this computer's own key opens nothing in the file. The archive is
+sealed with a passphrase, asked twice, hidden, at a terminal (`vault_verb`'s hidden line), or to the age public key
+`--recipient` names, the one way with no terminal, and written `O_EXCL`, never through a link, at 0600 whatever the
+umask, nothing left where a write fails; never past the bounds `read` takes back, and never in the fleet's folder or in
+a git work tree (`git rev-parse --show-toplevel` from the target's folder), which a person copies or a commit may
+publish: the refusal names a place outside. A fleet with no host's folder is refused (`HOSTLESS`): an import reads no
+fleet of machines alone yet. The handler holds the fleet's lock exclusively, as `init` does in every mode, opens the key
+as `vault` does, and checks the target and the fleet before it asks the passphrase. The dispatch hands it `init
+--export` (16.3's `BY_OPTION`, whose option given at all, even empty, takes its handler, and given empty is refused
+there in one sentence), so `engine/init.py` never sees it; `init.2` and `init.3` keep `--recipient` beside `--export`
+and `--export` from init's other options and `--detach`. `read(source, keys, ask)` is its one reader, for the import:
+the file's bytes in, the members by name out, nothing written; a file sealed with a passphrase is opened with the one
+`ask` gives, any other with the first of `keys` that opens it. It reads the archive itself, block by block, never with
+`tarfile`: an entry is a plain file at a name of the list (`TOP`, `HOST_MEMBER`), once, within `MOST_MEMBER`,
+`MOST_ENTRIES` of them within `MOST_TOTAL`, its header's checksum right and its padding zero, then nothing but zero
+blocks, two at least, and the four every export holds there, or the whole is refused in one sentence and nothing is
+returned; a link, a folder, a pax or GNU header, a name outside the list, bytes past the archive's end and a manifest in
+a newer format among them. A file sealed with a passphrase whose scrypt work factor is past what this computer opens
+(age refuses it at once, as excessive) is refused in a sentence of its own (`NOT_OPENED_HERE`): the factor in the file's
+header, and a computer about as fast as the one that sealed it. A control VM's scheduled export
+([§16.11](11-control.md)) is the same file with the mode `controller`, no fleet's ID, and `CONTROLLER_TOP`'s four
+members alone (`manifest.json`, `service.sqlite.gz`, the store gzip packed, within `MOST_PACKED` and outside the total,
+which `store_of` unpacks within `MOST_STORE`, `keys.json` and `audit.json`); a member of the other mode's list in either
+is refused by its name, the manifest's format checked before the store's packing, and the import refuses a controller's
+export by name (`importing.CONTROLLERS`): a control VM made again reads it. The import reads a file of `MOST_IMPORTED`
+at most, twice `MOST_TOTAL`, a fleet's export's bound; a larger one is refused by its size before a byte is read.
+`tests/unit/test_aw_fleet_export.py` holds it, with every file of a fleet `aw init` made either carried or named there
+as one computer's.
+
+**An import: `importing.py`** (the add-on's, on base-next, card D15). `aw init --import <file>` writes this computer's
+folder of a fleet from an export. The file is opened with `export.read`, by this computer's own key where it has one
+(`vaultkey.open`, as every run finds it: the one way with no terminal, an export sealed to `--recipient`), else by the
+passphrase asked, hidden, at a terminal. A home whose fleet folder is there is refused first: another fleet's naming
+both IDs, the same fleet's in a sentence of its own. The members are staged, each `O_EXCL` by its name, in a folder of
+the home's root (`paths.staging`, prefix `STAGED_PREFIX`), with this computer's `client.yml` beside them, and read there
+by the fleet's own readers: the staged `fleet.json` must name the manifest's fleet in a format this program reads, and
+each host's address and each machine's address are shown, with, for a host whose export carries an anchor, the SHA-256
+fingerprint of every certificate the TLS context made from it verifies against, read back from that context
+(`pve/pin.py`'s `anchor_fingerprints`), and the one it must present where `host.yml` records one. A host whose export
+carries no anchor is one whose certificate verifies against this computer's own authorities (E3): it is said so before
+the yes, and read over them, certifi's list and `tls_ca_file`'s, its name checked, as every run reads it. Nothing is
+sent before the yes: `y` at a terminal, or with none `--confirm <fleet ID>`, which `--list` prints with the hosts and
+writes nothing. Then (`engine/init_import.py`, since `fleet/` imports nothing of the engine) each host is opened from
+the staged files, over TLS pinned to the export's anchor where it carries one, and read: its version, a token refused
+said as the host's administrator's to put right (the tokens were made again), then its pool's mark, held to the
+manifest's fleet with `controller=none` (`mark.refusal`); every host is read before any is checked. Then, as `init`'s
+run, each is checked as `init --check` checks it, writing nothing; the staged vault is sealed in place to this
+computer's key, or to one `vaultkey.make_key` writes where it has none (taken out again where the write fails and no
+fleet folder is there; its making and the rename each whole under the run's `HOLD`, so that an end at once lands after
+either), and the fleet folder renamed into its place, under the fleet's lock, the home held once more to have none.
+client.yml's current host is set where none is and the fleet has one host. It says whether this computer's public key is
+in `vm_ssh_public_keys` and prints `deploy --only ssh-config`'s line. From the file's opening, one handler takes SIGINT,
+SIGQUIT, SIGHUP and SIGTERM (`importing.INTERRUPTS`): the first as a Ctrl-C, those after it as none, and one ignored on
+the way in stays ignored; while the staged folder is made, and again while it is removed, it only takes note, and raises
+the first noted once that is done, so neither stops halfway (the removal's count goes up as its `finally`'s first
+statement, no call before it where a pending signal would be run). In the run the ladder takes them, and the staged
+folder is the run's own (`runs.Draft`'s `own_dir`), removed at its end, a signal's end included. The staged folder is
+held by its import (a lock file in it, `runs/locks.py`'s `folder_held`), and it and each folder made above it go on
+every way out. A signal once this import's own rename has returned (a mark set inside the `HOLD`, never a fleet folder
+found there, which another run may have made) says the fleet is imported, never that nothing is, and that the lines
+after the write were not all said only where they were not. A staged folder no live import holds, which only a kill no
+handler sees leaves (SIGKILL, a crash of the interpreter), is swept at the next import, before a fleet folder there
+refuses it. So a refusal leaves the home byte for byte as it was, but for a stale staging folder the sweep took out and
+the home's fleet lock, `state/locks/fleet` and the folders that hold it, which a refusal at the write leaves: they are
+the home's own, which another run may hold or wait on, never the import's to take out (the coordinator's ruling,
+2026-12-06). `init.5` keeps `--confirm` and `--list` beside `--import`, and `init.6` keeps `--import` from init's other
+options and `--detach`. `tests/unit/test_aw_fleet_import.py` holds it, against the fake Proxmox API serving the pool's
+mark over TLS with a certificate of the test's own.

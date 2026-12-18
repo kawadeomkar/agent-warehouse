@@ -1,0 +1,25 @@
+---
+# Root's half of the marker's cases, each run by driver.py on the container, which exits 0 only where every one held:
+# the folder made root:root 0755 and the marker root:root 0644 under a umask of 0077, read back as another account;
+# a link at the name replaced and its target left as it was; a FIFO replaced; a directory refused; a remove of a link
+# refused; a character and a block device, and root's 0600 marker, unreadable to the account; and race.py's readers
+# racing two writers, never seeing half a marker, and no temporary file left.
+- name: Verify the marker's verbs as root
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run root's cases on the container
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/driver.py"
+          - verify
+          - "{{ groups['claude_vms'] | first }}"
+      register: marker_verified
+      changed_when: true
+
+    - name: Assert every case held
+      ansible.builtin.assert:
+        that: (marker_verified.stdout_lines | last | from_json).failed == []
+        quiet: true

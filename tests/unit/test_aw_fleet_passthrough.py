@@ -58,6 +58,8 @@ TYPED = "swordfish-0000"
 # with the tailscale role's 2.x tasks (K28): no role's option, and unknown names here.
 OLDER = ("vscode_claude_terminal", "vscode_workspaces_dir", "vscode_session_notes", "vscode_claude_sessions")
 OLDER += ("tailscale_enabled",)
+# An option a row the engine adds sets, which today's wiring has no road to (card F23).
+NEW_ROAD = {"common_automation_user": "vm_automation_user"}
 
 
 def _where() -> paths.Home:
@@ -101,8 +103,8 @@ def test_every_option_of_the_roles_is_a_row_s_passed_through_or_refused_and_none
     # What options() lists is every option no row names, each passed or refused, and nothing else.
     listed = {each.name for each in passthrough.options()}
     assert set(passed) <= listed <= set(names) and not listed & rows
-    # 55 options today: 36 passed through, the rest a row's or refused.
-    assert (len(names), len(passed)) == (55, 36)
+    # 62 options today: 42 passed through, the rest a row's or refused.
+    assert (len(names), len(passed)) == (62, 42)
 
 
 def test_an_option_passed_through_carries_its_role_s_spec() -> None:
@@ -202,10 +204,12 @@ def test_a_secret_is_never_passed_through_whatever_reaches_it() -> None:
 def test_the_options_left_out_by_name_are_each_a_role_s_option_refused_for_its_reason() -> None:
     specs = passthrough.specs()
     every = {name for role in ROLES for name in specs[role]}
-    assert set(LEFT_OUT) == {"tailscale_wanted"}
+    assert set(LEFT_OUT) == {"tailscale_wanted", *NEW_ROAD}
     for name, why in LEFT_OUT.items():
         assert name in every and name not in _row_names(), name
         assert passthrough.refusal(name) == why == passthrough.option(name).refused
+    for name, row in NEW_ROAD.items():
+        assert LEFT_OUT[name] == THROUGH.format(row=row) and registry.row(row) in registry.ADDED
 
 
 def test_a_machine_s_own_and_one_of_any_value_are_refused() -> None:
@@ -552,7 +556,7 @@ PLANTED = [
     ("ansible.legacy.set_fact", TASKS, [{"ansible.legacy.set_fact": {SET: "UTC"}}]),
     ("a free-form set_fact", TASKS, [{"set_fact": f"{SET}=UTC"}]),
     ("a free-form set_fact's second name", TASKS, [{"set_fact": f"common_other=1 {SET}=UTC"}]),
-    ("a set_fact's templated name", TASKS, [{"ansible.builtin.set_fact": {"common_{{ 'time' }}zone": "UTC"}}]),
+    ("a set_fact's templated name", TASKS, [{"ansible.builtin.set_fact": {"common_t{{ 'ime' }}zone": "UTC"}}]),
     ("a set_fact through action:", TASKS, [{"action": f"ansible.builtin.set_fact {SET}=UTC"}]),
     ("a set_fact through action: on two lines", TASKS, [{"action": f"ansible.builtin.set_fact\n{SET}=UTC"}]),
     ("a set_fact through local_action: after a tab", TASKS, [{"local_action": f"set_fact\t{SET}=UTC"}]),
@@ -1132,7 +1136,7 @@ def test_the_table_reads_and_parses_each_of_the_roles_files_once(monkeypatch) ->
     # Every role's spec and defaults: each read from disk once and parsed once, for the specs and the entry points
     # alike.
     files = [REPO / "roles" / role / "meta" / "argument_specs.yml" for role in ROLES]
-    files += sorted((REPO / "roles").glob("*/defaults/main.yml"))
+    files += sorted(path for path in (REPO / "roles").glob("*/defaults/main.yml") if path.parent.parent.name in ROLES)
     texts = {path: path.read_text() for path in files}
     read: Counter = Counter()
     parsed: Counter = Counter()
