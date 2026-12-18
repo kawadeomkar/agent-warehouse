@@ -212,6 +212,8 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     " it starts nothing and reaches nothing",
     "test_control_bootstrap.py::host": "the fake Proxmox an administrator logs in to, shared by the module's tests:"
     " each makes a control VM of its own name and VMID, and none removes one",
+    "test_control_bootstrap.py::two": "the fleet's second host, a fake Proxmox beside host's, shared by the module's"
+    " two-host tests (card L19b): each marks its pool and makes its read-only token, and none makes a VM there",
     "test_aw_pve_writes.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
     " starts nothing and reaches nothing",
     "test_aw_pve_storage.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox:"
