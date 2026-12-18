@@ -21,7 +21,8 @@ JUMP: Final = "aw-jump"
 ROOT: Final = "root"
 BOOTSTRAP: Final = "aw-bootstrap"
 CONTROL_VM: Final = "aw-control"
-OUTSIDE: Final = (BOOTSTRAP, CONTROL_VM)
+EXPORT: Final = "aw-fleet"
+OUTSIDE: Final = (BOOTSTRAP, CONTROL_VM, EXPORT)
 ACCOUNTS: Final = (SERVICE, JOB, KEYS, BRIDGE, JUMP)
 
 API_CLIENTS: Final = "aw-api"
@@ -250,6 +251,7 @@ START_SIGNIN: Final = "signin.start"
 COMPLETE_SIGNIN: Final = "signin.complete"
 BUILD_IMAGES: Final = "image.build"
 COLLECT_IMAGES: Final = "image.collect"
+EXPORT_BACKUP: Final = "backup.export"
 JOB_KINDS: Final = (
     RENEW_GITHUB,
     MINT_GITHUB,
@@ -260,6 +262,7 @@ JOB_KINDS: Final = (
     COMPLETE_SIGNIN,
     BUILD_IMAGES,
     COLLECT_IMAGES,
+    EXPORT_BACKUP,
     DEPLOY,
     DESTROY,
 )

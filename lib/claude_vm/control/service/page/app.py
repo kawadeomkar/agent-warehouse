@@ -273,7 +273,8 @@ def application(page: Page) -> guard.App:
     routes.extend(operations.routes(page, caller_of, posted))
     app = Starlette(routes=routes, max_body_size=BODY_MOST)
     app.state.templates = Jinja2Templates(env=environment())
-    inner = app if page.passkeys is None else ceremony.Gated(app, page.passkeys)
+    joining = None if page.joins is None or page.passkeys is None else page.joins.joining
+    inner = app if page.passkeys is None else ceremony.Gated(app, page.passkeys, joining)
 
     async def guarded(why: str, node: str | None) -> None:
         caller = api.Caller(frozenset(), None, Role.SERVICE)
@@ -283,5 +284,4 @@ def application(page: Page) -> guard.App:
             if page.fault is not None:
                 page.fault(guard.GUARDED, error)
 
-    joining = None if page.joins is None or page.passkeys is None else page.joins.joining
     return guard.Guard(inner, page.name, page.whois, page.admission.node, guarded, joining=joining)

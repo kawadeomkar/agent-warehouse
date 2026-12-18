@@ -173,10 +173,6 @@ def _fault(where: str) -> Callable[..., None]:
     return said
 
 
-async def _no_backup() -> None:
-    return None
-
-
 class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts' names, None where unread; each host's
     settings for a status read, worked out at the ask; the machines a request names; the opt-in and machines the
@@ -259,6 +255,7 @@ def granting() -> Mapping[str, Granting]:
     """Each kind's grant by its method (starter.Grants for that method alone): the kind's own, a sign-in's for its
     machine by its name."""
     from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
+    from claude_vm.control.service import backup
 
     return {
         names.START_SIGNIN: _signin_grant,
@@ -270,6 +267,7 @@ def granting() -> Mapping[str, Granting]:
         names.MAKE_GITHUB_APP: github_manifest.grant,
         names.BUILD_IMAGES: images.grant,
         names.COLLECT_IMAGES: images.grant,
+        names.EXPORT_BACKUP: backup.grant,
         names.DEPLOY: verbs.grant,
         names.DESTROY: verbs.grant,
     }
@@ -348,6 +346,7 @@ def parts(
         admission,
         approvals,
         attention,
+        backup,
         controller,
         controls,
         credentials,
@@ -397,13 +396,14 @@ def parts(
         return await starting.cancel(job_id, by)
 
     scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
-    record = health.Health(opened, scheduler, keys.sealed, release, _no_backup)
     held = signins.Signins(opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving)
     listed = attention.Attention(
         opened, status_read.Documents(folder), keys.sealed, said=functools.partial(_said, made)
     )
     watching: set[asyncio.Task[None]] = set()
     waiting = saves.Saves(opened, trail.act, folder, approving)
+    backed = backup.Backups(opened, waiting.recipients, waiting, trail.act)
+    record = health.Health(opened, scheduler, keys.sealed, release, backed.record)
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag")}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
     kinds = (
@@ -419,6 +419,7 @@ def parts(
         ),
         held.then(verbs.operation(made, read.hosts)),
         verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
+        backed.operation(made),
     )
     missing = sorted(set(made.plans) - set(job.WORK if work is None else work))
     if missing:
@@ -580,11 +581,11 @@ async def rows(made: Parts) -> list[str]:
 async def started(made: Parts) -> None:
     """The parts started, before the sockets are served: the key holder given the devices and kept, the key files sent
     where they differ from the store, each job and each sign-in's attempt the last run left open settled or watched
-    again, the rows put, then again at each change of the fleet, the attention list's gone marks forgotten, and the
-    scheduler's loop begun."""
+    again, the export's row and the rows put, then again at each change of the fleet, the attention list's gone marks
+    forgotten, and the scheduler's loop begun."""
     import asyncio
 
-    from claude_vm.control.service import keyfiles
+    from claude_vm.control.service import backup, keyfiles
 
     try:
         await made.keys.push()
@@ -597,6 +598,7 @@ async def started(made: Parts) -> None:
         _fault(keyfiles.REQUEST)(error)
     await made.jobs.recover()
     await made.signins.recover()
+    await backup.put(made.scheduler, made.scheduler.clock())
     await rows(made)
     task = asyncio.create_task(_rowed(made))
     made.watching.add(task)

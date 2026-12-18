@@ -1,8 +1,8 @@
-"""control's bootstrap at a computer (cards L18 to L18j, §16.11): the plan, the yes; as the administrator, the control
-VM cloned outside the fleet's pool, configured, started, its host key pinned; over the bootstrap account's SSH, the
-release, store and tailnet, this computer enrolled. The last step: the fleet's record handing over, the hand ssh, the
-pool's mark then the record naming the controller, the bootstrap key removed. Each step reads what is there before it
-acts, the last the record's hand-over, so a run that stopped is run again; the credential never leaves memory."""
+"""control's bootstrap at a computer (cards L18 to L19a, §16.11): the plan, the yes; a fleet with machines exported
+first; as the administrator, the control VM cloned outside the fleet's pool, configured, started, its host key pinned;
+over the bootstrap account's SSH, the release, store and tailnet, this computer enrolled. The last step: the record
+handing over, the hand ssh, the pool's mark then the record naming the controller, the bootstrap key removed. Each
+step reads what is there before it acts, so a run that stopped is run again; the credential never leaves memory."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from ..schema import printer
 from ..schema.printer import line
@@ -82,15 +82,15 @@ UNDER_WAY: Final = (
 )
 GONE: Final = "error: the run stopped: what was made stays, and control run again goes on"
 HANDED: Final = (
-    "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. {installed} {stored}"
-    " {joined} {enrolled} {named} {passkey} {approvers} {saves} {handed} {recorded}"
+    "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. {exported} {installed}"
+    " {stored} {joined} {enrolled} {named} {passkey} {approvers} {saves} {handed} {recorded}"
 )
 REHANDED: Final = (
-    "The control VM {name} (VMID {vmid}) was handed over by an earlier run of control: {handed} {recorded}"
+    "The control VM {name} (VMID {vmid}) was handed over by an earlier run of control: {handed} {exported}{recorded}"
 )
 NOW_HANDED: Final = (
     "The control VM {name} (VMID {vmid}) is handed over by this run of control, its last step sent again: {handed}"
-    " {recorded}"
+    " {exported}{recorded}"
 )
 RECORDED: Final = (
     "The fleet's record ({file}) names the controller {controller}: from this computer every verb is asked of it, and"
@@ -258,6 +258,34 @@ UNTYPED: Final = (
     "error: the store's passphrase is one line of text, at most 1024 characters: nothing was sent, and control run"
     " again asks it again"
 )
+# §16.11
+EXPORTING: Final = (
+    "control first writes the fleet's export to {target}, before anything of the fleet or Proxmox changes, sealed"
+    " with a passphrase asked next: keep it apart from this computer, as it rebuilds the fleet should the hand-over"
+    " stop"
+)
+EXPORT_KEPT: Final = (
+    "The fleet's export an earlier run of control wrote is at {target}: keep it apart from this computer, as it"
+    " rebuilds the fleet should the hand-over stop."
+)
+EXPORTED: Final = (
+    "Wrote the fleet's export {target}, sealed with your passphrase: keep it apart from this computer, as it rebuilds"
+    " the fleet should the hand-over stop."
+)
+EXPORT_ASK: Final = "The passphrase the fleet's export is sealed with:"
+EXPORT_AGAIN: Final = "The export's passphrase again:"
+EXPORT_UNMATCHED: Final = (
+    "error: the export's two passphrases differ: nothing was made, and control run again asks them again"
+)
+EXPORT_UNTYPED: Final = (
+    "error: the export's passphrase is one line of text, at most 1024 characters: nothing was made, and control run"
+    " again asks it again"
+)
+EXPORT_REFUSED: Final = (
+    "error: {why}: the fleet's export is not written, so nothing of the fleet or Proxmox was changed, and control run"
+    " again writes it"
+)
+UNEXPORTED: Final = "error: {why}; control's --export <file> names another place: nothing was made"
 HTTPS_ASKED: Final = (
     "Tailscale Serve gives the control VM's page an HTTPS address on your tailnet alone: turn HTTPS on in your"
     " tailnet's admin console first (DNS, HTTPS Certificates). Its certificate puts {name}'s full name and your"
@@ -452,8 +480,8 @@ def _made(private: Path, public: Path) -> None:
 
 
 def recorded(folder: Path) -> dict[str, Any] | None:
-    """The bootstrap's record in folder: the VMID it took, the plan it is for (Plan.kept) and the mark its clone's
-    notes carry; None where there is none."""
+    """The bootstrap's record in folder: the VMID it took, the plan it is for (Plan.kept), the mark its clone's notes
+    carry and, once written, where the fleet's export is; None where there is none."""
     try:
         said = json.loads((folder / RECORD).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -467,6 +495,7 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("tpm"), bool)
         and isinstance(said.get("mark"), str)
         and said["mark"].isalnum()
+        and isinstance(said.get("export", ""), str)
         and all(
             isinstance(said.get(field), str) for field in ("host", "node", "name", "address", "gateway", "nameserver")
         )
@@ -475,13 +504,16 @@ def recorded(folder: Path) -> dict[str, Any] | None:
     return said
 
 
-def _record(folder: Path, plan: Plan, vmid: int) -> dict[str, Any]:
-    """The record of plan at vmid written, with a mark of its own made for its clone's notes: the record."""
+def _record(folder: Path, plan: Plan, vmid: int, export: Path | None = None) -> dict[str, Any]:
+    """The record of plan at vmid written, with a mark of its own made for its clone's notes and the place of the
+    export this run wrote, where it wrote one: the record."""
     import secrets
 
     from .. import store as atomic
 
     said = {"format": FORMAT, **plan.kept, "vmid": vmid, "mark": secrets.token_hex(8)}
+    if export is not None:
+        said["export"] = os.fspath(export)
     atomic.replace(folder / RECORD, json.dumps(said, indent=2) + "\n", 0o600)
     return said
 
@@ -534,6 +566,8 @@ def _line(kept: Mapping[str, Any]) -> Line:
         values["name"] = kept["name"]
     if not kept["tpm"]:
         values["no_tpm"] = True
+    if isinstance(kept.get("export"), str):
+        values["export"] = kept["export"]
     return Line("control", values, host_flag="")
 
 
@@ -1142,12 +1176,18 @@ async def handed(
     return found
 
 
-def fleet_token(place: _Place, environ: Mapping[str, str]) -> Secret:
-    """The secret of the host's one token, from the vault; Refused, saying UNTOKENED, where the vault holds none."""
-    from ..fleet import overrides, sealed, secrets, vaultkey
+def vault_key(place: _Place, environ: Mapping[str, str]) -> Secret:
+    """The fleet's vault key, opened as a run opens it with no terminal; the vault's Refused where it is not."""
+    from ..fleet import overrides, vaultkey
 
     key_file, key_command = overrides.vault_key(place.values)
-    key = vaultkey.open(place.home, key_file=key_file, key_command=key_command, environ=environ, terminal=False)
+    return vaultkey.open(place.home, key_file=key_file, key_command=key_command, environ=environ, terminal=False)
+
+
+def fleet_token(place: _Place, key: Secret) -> Secret:
+    """The secret of the host's one token, from the vault key opens; Refused, saying UNTOKENED, where it holds none."""
+    from ..fleet import sealed, secrets
+
     found = (sealed.read(place.home, key) or {}).get(secrets.entry("token", host=place.host))
     if found is None:
         line_out = Line("vault", {"name": "token", "host": place.host})
@@ -1155,20 +1195,49 @@ def fleet_token(place: _Place, environ: Mapping[str, str]) -> Secret:
     return found
 
 
-async def _passphrase(ctx: Context) -> Secret | str:
-    """The store's passphrase, asked hidden twice at the terminal: the passphrase, or the refusal to say."""
+async def _passphrase(
+    ctx: Context, asked: str = PASSPHRASE, again: str = AGAIN, refusals: tuple[str, str] = (UNTYPED, UNMATCHED)
+) -> Secret | str:
+    """The store's passphrase, or asked's, asked hidden twice at the terminal: the passphrase, or the refusal to say."""
     from ..fleet.secrets import KINDS
     from ..runs import ask
     from ..secret import Secret
 
-    first = await ask.ask(ctx, PASSPHRASE, Secret(""), hidden=True)
+    first = await ask.ask(ctx, asked, Secret(""), hidden=True)
     plain = first if isinstance(first, str) else first.reveal()
     if not KINDS["password"].allows(plain):
-        return UNTYPED
-    second = await ask.ask(ctx, AGAIN, Secret(""), hidden=True)
+        return refusals[0]
+    second = await ask.ask(ctx, again, Secret(""), hidden=True)
     if (second if isinstance(second, str) else second.reveal()) != plain:
-        return UNMATCHED
+        return refusals[1]
     return Secret(plain)
+
+
+def export_target(fleet: str, given: object = None) -> Path:
+    """Where control writes the fleet's export: the file --export gives, else one in the person's home folder named by
+    the fleet's ID and the time (UTC)."""
+    if isinstance(given, str) and given:
+        return Path(os.path.abspath(os.path.expanduser(given)))
+    return Path.home() / f"{names.EXPORT}-{fleet[:8]}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}.age"
+
+
+def exported(
+    where: Any, key: Secret, target: Path, passphrase: Secret, folder: Path, kept: Mapping[str, Any] | None
+) -> dict[str, Any] | None:
+    """The fleet's export written to target, sealed with passphrase, then its place kept in the bootstrap's record
+    kept where there is one: the record. Refused, saying EXPORT_REFUSED, where the export is not written."""
+    from .. import store as atomic
+    from ..fleet import export, sealed
+
+    try:
+        export.write(where, key, target, passphrase=passphrase)
+    except (export.Refused, sealed.Refused) as error:
+        raise Refused(EXPORT_REFUSED.format(why=one_line(str(error), None).removeprefix("error: "))) from None
+    if kept is None:
+        return None
+    said = {**kept, "export": os.fspath(target)}
+    atomic.replace(folder / RECORD, json.dumps(said, indent=2) + "\n", 0o600)
+    return said
 
 
 def _refused(sentence: str) -> int:
@@ -1212,13 +1281,14 @@ def _place(environ: Mapping[str, str]) -> _Place:
 
 def control(run: Any, **values: object) -> int:
     """control's handler (words.py's row) where the fleet names no controller and has one host (SEVERAL): under the
-    fleet's lock, the login and privileges, the template judged, the yes, the control VM made, the release, store and
-    tailnet, this computer enrolled; then the last step, again as the administrator: the record handing over, the hand
-    ssh, the pool's mark then the record naming the controller, the key removed (§16.11). A record handing over sends
-    the last step alone; the controller's later words are client/control.py's. The exit status."""
+    fleet's lock, the login and privileges, the template judged, the yes, the export of a fleet with machines, the
+    control VM made, the release, store and tailnet, this computer enrolled; then the last step as the administrator:
+    the record handing over, the hand ssh, the pool's mark then the record naming the controller, the key removed
+    (§16.11). A record handing over sends the last step alone (client/control.py's later words). The exit status."""
     import sys
 
     from .. import runs
+    from ..fleet import export as exports
     from ..fleet import hosts, opened, overrides, paths, sealed
     from ..fleet import record as records
     from ..fleet.secrets import entry
@@ -1438,8 +1508,10 @@ def control(run: Any, **values: object) -> int:
                 why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
                 said.append(UNREACHED.format(why=why))
                 return EXITS["failed"]
-            vmid = (kept or {}).get("vmid")
+            vmid, earlier = (kept or {}).get("vmid"), (kept or {}).get("export")
+            there = isinstance(earlier, str) and os.path.lexists(earlier)
             filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "recorded": recorded_said(handing)}
+            filled["exported"] = f"{EXPORT_KEPT.format(target=earlier)} " if there else ""
             said.append(printer.said(REHANDED if handed_said.startswith(KEY_GONE) else NOW_HANDED, filled))
             return EXITS["done"]
 
@@ -1522,7 +1594,8 @@ def control(run: Any, **values: object) -> int:
             try:
                 kept = await asyncio.to_thread(prepared, folder, plan)
                 found, at = await template.foreseen(ctx, engine, _settings(engine), terminal=True, again=again)
-                token = await asyncio.to_thread(fleet_token, place, environ)
+                vault = await asyncio.to_thread(vault_key, place, environ)
+                token = await asyncio.to_thread(fleet_token, place, vault)
             except Refused as refusal:
                 said.append(f"error: {one_line(str(refusal), None).removeprefix('error: ')}")
                 return EXITS["refused"]
@@ -1537,16 +1610,39 @@ def control(run: Any, **values: object) -> int:
             except routes.Refused as refusal:
                 said.append(UNSETTLED.format(why=refusal.sentence.removeprefix("error: ").rstrip(".")))
                 return EXITS["refused"]
+            earlier, target = (kept or {}).get("export"), cast("Path | None", None)
+            if isinstance(earlier, str) and os.path.lexists(earlier):
+                export_said = EXPORT_KEPT.format(target=earlier)
+            else:
+                target = export_target(fleet_record.fleet, values.get("export"))
+                try:
+                    await asyncio.to_thread(exports.checked, place.home, target)
+                except exports.Refused as refusal:
+                    said.append(UNEXPORTED.format(why=one_line(str(refusal), None).removeprefix("error: ")))
+                    return EXITS["refused"]
+                export_said = EXPORTING.format(target=target)
             fresh = kept is None
             built = "" if at is None else building(engine, found, at)
             based_on = replace(plan, template=found.template_id or plan.template)
             vmid = int(kept["vmid"]) if kept is not None else None
             if vmid is None and at is None:
                 vmid = await asyncio.to_thread(login.admin.next_id)
-            question = "\n".join([*lines(based_on, vmid, built), "Make it? (yes/no)"])
+            question = "\n".join([*lines(based_on, vmid, built), export_said, "Make it? (yes/no)"])
             if await ask.ask(ctx, question, "no", ("yes", "no")) != "yes":
                 said.append(LEFT)
                 return EXITS["refused"]
+            if target is not None:
+                sealing = await _passphrase(ctx, EXPORT_ASK, EXPORT_AGAIN, (EXPORT_UNTYPED, EXPORT_UNMATCHED))
+                if isinstance(sealing, str):
+                    said.append(sealing)
+                    return EXITS["refused"]
+                say(f"Writing the fleet's export to {target}, before anything of the fleet or Proxmox changes.")
+                try:
+                    kept = await asyncio.to_thread(exported, place.home, vault, target, sealing, folder, kept)
+                except Refused as refusal:
+                    said.append(str(refusal))
+                    return EXITS["refused"]
+                export_said = EXPORTED.format(target=target)
             public = await asyncio.to_thread(bootstrap_key, folder)
             if at is not None:
                 log = textlog.of(ctx.job)
@@ -1561,7 +1657,7 @@ def control(run: Any, **values: object) -> int:
             if vmid is None:
                 vmid = await asyncio.to_thread(login.admin.next_id)
             if kept is None:
-                kept = await asyncio.to_thread(_record, folder, plan, vmid)
+                kept = await asyncio.to_thread(_record, folder, plan, vmid, target)
             waits = _Waits(stop=ctx.stopping)
             done = await asyncio.to_thread(
                 made,
@@ -1635,6 +1731,7 @@ def control(run: Any, **values: object) -> int:
             said.append(UNREACHED.format(why=one_line(f"{error.filename or folder}: {error.strerror or error}", 300)))
             return EXITS["failed"]
         filled: dict[str, object] = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder}
+        filled["exported"] = export_said
         filled |= {
             "installed": put,
             "stored": kept_said,

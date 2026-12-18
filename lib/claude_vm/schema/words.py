@@ -1049,7 +1049,8 @@ _VERBS: tuple[Verb, ...] = (
             "word",
             "control_word",
             "unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot; sync: every"
-            " session a destroy saved on the controller collected into this computer's destroy_sessions_dir",
+            " session a destroy saved on the controller collected into this computer's destroy_sessions_dir, and each"
+            " scheduled export into its control_export_dir",
             refused(NO_TOOL_CONTROL),
         ),
         options=(
@@ -1090,6 +1091,15 @@ _VERBS: tuple[Verb, ...] = (
                 "Give the control VM no virtual TPM: its store opens by the passphrase alone, asked after every "
                 "restart",
                 refused(NO_TOOL_CONTROL),
+            ),
+            _value(
+                "export",
+                "secret_file",
+                "file",
+                "Where the fleet's export the hand-over writes first goes, a new file outside the fleet's folder and "
+                "any git work tree: a file in your home folder where not given",
+                refused(NO_TOOL_CONTROL),
+                example="~/fleet.age",
             ),
             _value(
                 "add-device",

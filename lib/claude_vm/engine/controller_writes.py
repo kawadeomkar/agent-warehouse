@@ -331,11 +331,12 @@ ROWS: tuple[Row, ...] = (
         ),
         what=(
             "what `aw control` makes the control VM with: the VMID it took, with the plan it took it for (the host,"
-            " node, name, address, gateway, name server and TPM) and the mark its clone's notes carry, the key its"
-            " bootstrap account takes, and the control VM's host key, pinned by its address and by the controller's"
-            " ID; then this computer's client folder: the controller's ID, its tailnet name and this computer's device"
-            " in `controller.json`, the device's own key, and its key to the controller's saves (age's identity file,"
-            " card L18h); at 0600 in a folder of the account's alone"
+            " node, name, address, gateway, name server and TPM), the mark its clone's notes carry and the place the"
+            " fleet's export was written (card L19a); the key its bootstrap account takes,"
+            " and the control VM's host key, pinned by its address and by the controller's ID; then this computer's"
+            " client folder: the controller's ID, its tailnet name and this computer's device in `controller.json`,"
+            " the device's own key, and its key to the controller's saves (age's identity file, card L18h); at 0600"
+            " in a folder of the account's alone"
         ),
         writer=(
             "`aw control` at a computer whose fleet names no controller (control/bootstrap.py; `saves_key`,"
@@ -357,15 +358,21 @@ ROWS: tuple[Row, ...] = (
     ),
     Row(
         id="export",
-        path="the file `aw init --export <file>` names, never in the fleet's folder",
+        path=(
+            "the file `aw init --export <file>` names, never in the fleet's folder, and the one each hand-over by `aw"
+            " control` writes, where its `--export` names or in your home folder (`aw-fleet-<ID>-<time>.age`, card"
+            " L19a)"
+        ),
         what=(
             "the fleet's export: the fleet's files that travel and its vault, in one age file sealed with a passphrase"
             " or to `--recipient`'s key, at 0600; every secret of the fleet, which that passphrase or key opens"
         ),
-        writer="`aw init --export` (fleet/export.py's `_written`), never over a file that is there",
-        when="each `aw init --export`",
+        writer="`aw init --export` and `aw control` (fleet/export.py's `_written`), never over a file that is there",
+        when=(
+            "each `aw init --export`; each hand-over by `aw control`, before anything of the fleet or Proxmox changes"
+        ),
         removed_by="you: the file is yours, a second computer's way in and the fleet's backup",
-        sources=(f"{FLEET}export.py",),
+        sources=(f"{FLEET}export.py", "lib/claude_vm/control/bootstrap.py"),
     ),
     Row(
         id="controller_devices",
@@ -402,6 +409,17 @@ ROWS: tuple[Row, ...] = (
         when="each `--join` the controller admits, where no such folder is there; nothing is kept where it refuses",
         removed_by="you, once the device is revoked at the controller",
         sources=("lib/claude_vm/control/client/control.py",),
+    ),
+    Row(
+        id="controller_exports",
+        path="`control_export_dir`",
+        what="a control VM's scheduled export, one file a day, sealed to this computer's key to the saves and the"
+        " recovery key",
+        writer="`aw control sync`",
+        when="only where you name the folder, outside the fleet's folder and any git work tree",
+        removed_by="you",
+        sources=("lib/claude_vm/control/client/saves.py",),
+        setting="control_export_dir",
     ),
 )
 

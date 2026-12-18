@@ -31,7 +31,7 @@ from claude_vm.control.client import saves as collecting
 from claude_vm.control.job import drawn, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, store
+from claude_vm.control.service import api, jobs, store
 from claude_vm.control.service import saves as waiting
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.engine import destroy
@@ -689,14 +689,15 @@ def test_a_save_s_name_from_the_controller_is_held_to_its_form_before_a_path_is_
 @pytest.mark.anyio
 async def test_a_sealed_save_its_job_left_with_no_record_is_removed_when_the_job_is_settled(tmp_path: Path) -> None:
     """A job ended mid-save (its unit killed) leaves save-<n>.age with no save-<n>.json, which nothing lists, sends or
-    removes: its job settled, it is gone, and a save recorded beside it still waits."""
+    removes: its job settled, it is gone, and a save recorded beside it still waits; so is what the service handed it
+    (jobs.HANDED_IN, card L24)."""
     async with jobs_service(tmp_path) as service:
         job = await service.started(request_id="r1", names=["alpha"])
-        for name in ("save-1.age", "save-2.age", "save-2.json"):
+        for name in ("save-1.age", "save-2.age", "save-2.json", jobs.HANDED_IN):
             (service.folder / job / name).write_bytes(b"x")
         service.unit.end(job, "succeeded")
         await service.until(job, "succeeded")
-        left = sorted(path.name for path in (service.folder / job).glob("save-*"))
+        left = sorted(path.name for path in (service.folder / job).glob("[sh]a*"))
     assert left == ["save-2.age", "save-2.json"]
 
 

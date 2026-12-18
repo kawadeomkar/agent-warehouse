@@ -42,6 +42,7 @@ GITHUB_REFUSED: Final = "github_refused"
 GITHUB_DELIVERED: Final = "github_delivered"
 GITHUB_APP_ID: Final = "github_app_id"
 GITHUB_APP_KEY: Final = "github_app_key"
+UNEXPORTED: Final = frozenset({GITHUB_LOGIN, GITHUB_ACCESS, GITHUB_EXPIRES, GITHUB_REFUSED, GITHUB_DELIVERED})
 CHANGE_TOKEN: Final = "token"
 ARMOR: Final = "OPENSSH " + "PRIVATE KEY-----"
 OPENSSH_KEY: Final = ValueRule(
@@ -249,8 +250,10 @@ class Store:
         self._identity = identity
 
     def exported(self) -> str:
-        """The store's document as its file holds it but its recipient: the ciphertexts and the wrapped slots alone."""
-        return _document(None, self.slots, self.kept)
+        """The store's document as its file holds it but its recipient, the machine slot and GitHub's login with its
+        refresh state (UNEXPORTED), which never leave the controller: ciphertexts and wrapped slots alone."""
+        slots = {slot: wrapped for slot, wrapped in self.slots.items() if slot != MACHINE}
+        return _document(None, slots, {entry: kept for entry, kept in self.kept.items() if entry not in UNEXPORTED})
 
     def _checked(self, identity: Identity) -> Identity:
         if str(identity.to_public()) != self.recipient:

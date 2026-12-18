@@ -26,7 +26,7 @@ JOURNAL: Final = ("journal_mode", "DELETE", "delete")
 
 SCHEMA_1: Final = """
 CREATE TABLE devices (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
     kind TEXT NOT NULL CHECK (kind IN ('computer', 'agent', 'editor')),
     public_key TEXT,

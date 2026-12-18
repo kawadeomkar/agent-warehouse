@@ -88,6 +88,8 @@ STOPS = (
 DEVICE = "scenario_phone"
 KEY = "/root/scenario-key"
 IMPORTED = (
+    "claude_vm.cli.status_given",
+    "claude_vm.control.handover",
     "claude_vm.control.install",
     "claude_vm.control.service.main",
     "claude_vm.control.service.page.app",
@@ -116,6 +118,13 @@ IMPORTED = (
     "uvicorn",
     "uvicorn.protocols.http.h11_impl",
     "uvicorn.lifespan.off",
+    "certifi",
+    "fido2.server",
+    "fido2.webauthn",
+    "pycdlib",
+    "pyrage",
+    "segno",
+    "yaml",
 )
 # the same files tar the same bytes, so that a second run sees no change
 SAME = ("--sort=name", "--mtime=@0", "--owner=0", "--group=0", "--numeric-owner")
@@ -213,7 +222,8 @@ def copied(container: str, source: Path, target: str, entries: list[str]) -> boo
 
 
 def _site_entries() -> list[str]:
-    """The entries of this environment's site-packages that the add-on's programs load."""
+    """The entries of this environment's site-packages that the add-on's programs load, at their start or where a
+    function imports one (tests/unit/test_control_updater.py's guard)."""
     site = Path(sysconfig.get_path("purelib"))
     script = (
         "import importlib, json, sys\n"

@@ -175,7 +175,8 @@ def test_a_first_passkey_is_made_by_its_link_then_signs_in_and_unlocks_with_user
     page_served: Served, chromium: Browser
 ) -> None:
     """The ceremonies through the browser's own WebAuthn: the link's fragment read and dropped from the address, the
-    code compared, the passkey made resident and verified, the session's cookie set as the hosting plan's 17.6 says;
+    code compared, a prompt the authenticator refuses started again on the same link (L35e), the passkey made resident
+    and verified, the session's cookie set as the hosting plan's 17.6 says;
     a sign-in by it, one refused by the browser where the authenticator cannot verify the user, the unlock, which asks
     it again, and an approval of phone1's delete, which posts its assertion to /call."""
     page_served.forwarding.address = PHONE2
@@ -186,12 +187,19 @@ def test_a_first_passkey_is_made_by_its_link_then_signs_in_and_unlocks_with_user
         devtools = context.new_cdp_session(page)
         devtools.send("WebAuthn.enable", {"enableUI": False})
         options = {"protocol": "ctap2", "transport": "internal", "hasResidentKey": True, "hasUserVerification": True}
-        options |= {"isUserVerified": True, "automaticPresenceSimulation": True}
+        options |= {"isUserVerified": False, "automaticPresenceSimulation": True}
         authenticator = devtools.send("WebAuthn.addVirtualAuthenticator", {"options": options})["authenticatorId"]
         link = page_served.link("phone2", "nPHONE2")
         page.goto(str(link["link"]))
         page.locator("#compare").wait_for()
         assert page.url == f"{ORIGIN}/enrol" and page.locator("#code").text_content() == link["code"]
+        page.locator("#same").click()
+        expect(page.locator("#said")).to_have_text("The passkey was not made: NotAllowedError.")
+        assert page.locator("#fresh").is_hidden() and page_served.rows("SELECT count(*) FROM passkeys") == [(0,)]
+        devtools.send("WebAuthn.setUserVerified", {"authenticatorId": authenticator, "isUserVerified": True})
+        page.locator("#again").click()
+        page.locator("#compare").wait_for()
+        assert page.locator("#over").is_hidden() and page.locator("#code").text_content() == link["code"]
         page.locator("#same").click()
         page.locator("#saved").wait_for()
         (made,) = [one for one in context.cookies() if one["name"] == session.COOKIE]

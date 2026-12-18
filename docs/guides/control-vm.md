@@ -64,6 +64,15 @@ from the base template, installs a signed release on it, and asks along the way 
 (a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is
 written down.
 
+The plan also names the fleet's export, a file in your home folder (`aw-fleet-…-….age`), or where `--export <file>`
+says (outside the fleet's folder and any git work tree: give it where your home folder is one). `aw control` writes
+it right after the yes, before anything of the fleet or Proxmox changes, sealed with a passphrase it asks twice: the
+fleet's files and its secrets, as `aw init --export` writes them. Keep it apart from this computer: it holds the fleet
+as it was before the hand-over, which `aw init --import` brings back on any computer should the hand-over stop and
+this computer be lost. A run again names the export an earlier run wrote while it is where it was written; one you
+moved is written again, with its passphrase asked again. Once the hand-over is under way a run again writes none
+and says where the export is. An export that cannot be written stops the run before anything changes.
+
 A run that stops anywhere is run again with the same options: each step reads what is there first and goes on from
 where the last run got to. A run whose output is no terminal is refused before anything is made, until a run at the
 terminal has reached the last step. A fleet of more than one host is refused before anything is made: `aw control`
@@ -87,7 +96,8 @@ The last line says the record names the controller. From then on:
 - every `aw` command but `aw init` and `aw install` is asked of the control VM;
 - `aw control` with the bootstrap's options (`--address` and the rest) is refused: the control VM is made;
 - `aw control sync` collects every session a destroy saved on the control VM into this computer's
-  `destroy_sessions_dir`, and needs this computer's key to the saves.
+  `destroy_sessions_dir`, and each scheduled export into its `control_export_dir`, and needs this computer's key to
+  the saves.
 
 `aw init` at this computer never copies a pool's mark of none over a record that names the controller: it refuses,
 and says how to bring the record up. The machines of the fleet are not handed over by `aw control` yet.
@@ -108,3 +118,34 @@ hand-over, and kept nowhere: write it down and keep it apart from this computer.
 computer's key to the saves again shows a new one, and the control VM keeps it beside the ones before. The
 controller's page lists the recovery keys kept, each by its fingerprint, and removes one at your passkey's approval:
 [Tearing down](destroy.md) says what that changes for the saves.
+
+## The scheduled export
+
+Once a day the control VM writes an export of itself: its service's store, checked first, with the audit trail's last
+row, and its key holder's store as it lies sealed, never the machine slot, and never GitHub's sign-in, which a
+control VM made again asks for afresh. The file is in the format `aw init --export` writes, sealed to this computer's
+key to the saves and to the recovery key, so either opens it; the control VM writes nothing of it in the clear. It
+waits on the control VM, the newest seven kept, until `aw control sync` collects it here. Name a folder for it first,
+in this computer's own `.aw/client.yml`, which no other device reads:
+
+```yaml
+control_export_dir: ~/agent-warehouse-exports
+```
+
+Each export lands there as a file of its own, `export-<time>-<save>.age`, never over another. The folder may not be
+in the fleet's folder or in a git work tree. Copy the files somewhere apart from this computer, as you keep the
+recovery key: with the recovery key alone, an export outlives this computer. `aw init --import` refuses a control
+VM's export by name; making a control VM again from one is not built yet. A day whose export finds the audit trail
+changed outside the service still writes it, and its job fails, naming the row.
+
+## Locked out, and the ways back
+
+| What happened | What it costs | The way back |
+|---|---|---|
+| The phone that holds a passkey is lost | Nobody approves at the page from it | The second passkey, this computer's, which the making of the control VM required; failing both, the administrator's console on the control VM |
+| The passphrase is forgotten | The key holder's store opens nowhere, the export's copy included; the machines and their Claude logins are untouched | Make the fleet's secrets again: new tokens, the GitHub App and the Tailscale client again, a new fleet key on each VM |
+| The control VM hangs | The page and every command asked of it are gone; the fleet's token cannot restart a VM outside the pool | The administrator restarts it in Proxmox. Keep the scheduled exports collected here for the day it cannot be: never make a second control VM beside one that runs |
+| The control VM's name changes | Every passkey dies with the name | Free the old name in the tailnet before a control VM takes it again; else enrol each passkey again |
+
+You can be locked out of the page; while the Proxmox administrator's login exists, outside the product, you are
+never locked out of the fleet.

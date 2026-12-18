@@ -42,6 +42,11 @@ WORKER_SCOPE: Final = {"service-worker-allowed": "/"}
 SHELL_CACHE: Final = b'"page-shell"'
 JSON: Final = "application/json"
 ENROLLING: Final = frozenset({"/enrol", "/enrol/begin", "/enrol/done", "/enrol/end"})
+PENDING: Final = (
+    b"Not admitted: this device has no passkey yet, so it is held to its enrolment. Make a fresh one-time link at your"
+    b" computer or on a signed-in device's page and open it here: it takes this device's place. Or open this device's"
+    b" own link again, if you still have it.\n"
+)
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]
 Posted = Callable[["Request", str], "int | None"]
@@ -49,11 +54,14 @@ Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
 
 
 class Joins(Protocol):
-    """A phone's or a computer's one-time link: whether its handle is live and unused, and its one use."""
+    """A phone's or a computer's one-time link: whether its handle is live and unused, and its one use, which ends
+    pending, a device of the node with no passkey yet, where one is named."""
 
     async def joining(self, handle: str) -> bool: ...
 
-    async def joined(self, handle: str, token: str, node: str, key: str | None) -> Mapping[str, object]: ...
+    async def joined(
+        self, handle: str, token: str, node: str, key: str | None, pending: str | None = None
+    ) -> Mapping[str, object]: ...
 
 
 def join_error(code: str) -> dict[str, object]:
@@ -76,22 +84,27 @@ def fields(body: bytes, wanted: tuple[str, ...]) -> dict[str, str] | None:
 
 
 class Gated:
-    """app behind the guard, a link's device, its first passkey not enrolled, admitted to /enrol and the static
-    files alone."""
+    """app behind the guard, a link's device, its first passkey not enrolled, admitted to /enrol, the static files and
+    the paths of a one-time link joining says is live alone, and told PENDING elsewhere."""
 
-    def __init__(self, app: guard.App, held: Passkeys) -> None:
+    def __init__(self, app: guard.App, held: Passkeys, joining: guard.Joining | None = None) -> None:
         self.app = app
         self.held = held
+        self.joining = joining
+
+    async def _joins(self, path: str) -> bool:
+        found = guard.JOIN_PATH.fullmatch(path)
+        return self.joining is not None and found is not None and await self.joining(found.group(1))
 
     async def __call__(self, scope: guard.Scope, receive: guard.Receive, send: guard.Send) -> None:
         path = str(scope.get("path", ""))
         device = scope.get("state", {}).get(guard.DEVICE)
         if scope["type"] == "http" and path not in ENROLLING and not path.startswith("/static/") and device is not None:
-            if await self.held.pending(device):
+            if await self.held.pending(device) and not await self._joins(path):
                 await send(
                     {"type": "http.response.start", "status": 403, "headers": [(b"content-type", b"text/plain")]}
                 )
-                await send({"type": "http.response.body", "body": guard.REFUSED})
+                await send({"type": "http.response.body", "body": PENDING})
                 return
         await self.app(scope, receive, send)
 
@@ -231,12 +244,13 @@ def routes(page: Page, held: Passkeys, caller_of: Caller, posted: Posted) -> lis
             return refused(400)
         state = request.scope["state"]
         device, node = state[guard.DEVICE], state[guard.NODE]
-        if device is not None:
+        if device is not None and not await held.pending(device):
             caller = api.Caller(frozenset(), None, Role.SERVICE, device)
             await page.act(caller, controller.JOIN, controller.JOIN_DEVICE, f"node:{node}")
             return JSONResponse({"error": join_error(controller.JOIN_DEVICE)})
+        handle = request.path_params["handle"]
         try:
-            made = await page.joins.joined(request.path_params["handle"], found["link"], node, found.get("key"))
+            made = await page.joins.joined(handle, found["link"], node, found.get("key"), device)
         except api.Refused as error:
             return JSONResponse({"error": join_error(error.code)})
         return answered(made)

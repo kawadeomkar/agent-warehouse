@@ -452,6 +452,25 @@ key says each save waits, and a key there but unreadable says so; `aw control sy
 collects every save waiting into the same `root` (card L18j: `client/control.py`'s `sync` word;
 `tests/unit/test_control_saves.py`).
 
+**The scheduled export** (card L24). Each day the scheduler starts a job of the kind `backup.export`
+(`names.EXPORT_BACKUP`), its row put at the service's start where missing (`service/backup.py`'s `put`); it takes no
+lock, so nothing the fleet runs refuses it. At the ask the service reads the recipients the saves are sealed to, the
+computer's key and the recovery key, as the job's own `sealed`, never a caller's, refused `backup.export.unsealed`
+where none are kept, and removes the exports waiting past the newest seven, each an audit row (`backup.pruned`). Before
+the job starts, the service backs the store up beside itself (`backup.sqlite`, `Store.backup`, checked by
+`quick_check`), keeps the time and the check as the health record's last backup, and hands the copy into the job's
+folder (`jobs.Plan.handed`, `handed.sqlite`, `0640`, the service's group), which the job's settling removes. The job
+(`job/backup.py`) reads it no larger than `MOST_STORE`, checks it in memory alone (`quick_check`, then `audit.verify`
+and the trail's last sequence and hash), asks the key holder for its store's document on its grant (`store.export`,
+ciphertext alone), and makes one archive of the base's export format ([§16.9](9-fleet.md), mode `controller`:
+`manifest.json`, `service.sqlite`, `keys.json`, `audit.json`), sealed in memory to the recipients and written as the
+job's save `save-1.age` with its record, kind `export`: nothing but ciphertext reaches its folder. A trail that breaks
+is exported as it is and the job ends failed, naming the row. `save.list` gives an export's kind; `aw control sync`
+collects it into the computer's `control_export_dir`, in neither the fleet's folder nor a git work tree, fetched as a
+save is, opened by the base's reader with `saves_key` and kept whole as `export-<time>-<save>.age`, never over a file,
+then removed on the controller by the digest of what it seals; with no folder named, each waits and is said to
+(`tests/unit/test_control_backup.py`). A control VM made again from it is not built yet (card L24's Notes).
+
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
 verb's row (`schema/words.py`, with the fleet's lock, one row with L18's bootstrap below) gives `unlock` and the
 fields `add_device`, `update` and `reboot`; at a computer whose fleet's record names no controller the row's handler,
@@ -516,8 +535,8 @@ person's that no device holds to that link's own paths alone, `/join/<handle>/`,
 is not a live row's is refused as any stranger is. The new device opens the link once: its open posts the token
 (`/join/<handle>/open`, with a computer's SSH public key, ed25519, made there), and in one transaction the token is
 compared, a wrong one counted (`join.unknown`, the fifth try ending the link), the kind held to the key (`join.kind`),
-the node held to be no live device's (`join.node`; a device's own node asking is `join.device`), the key to the key
-files' form and no device's (`join.key`); the device is written with its node (a phone a computer with no SSH key, as
+the node held to be no live device's (`join.node`; a device's own node asking is `join.device`, but a pending
+device's, which the open ends, below), the key to the key files' form and no device's (`join.key`); the device is written with its node (a phone a computer with no SSH key, as
 L35's first passkey is, a computer with its key), the link deleted, spent at its first use, and a first-passkey link
 of L35's bound to the new device is minted with the same comparison code, so the new device's browser goes on to
 `/enrol` and enrols its own passkey there. A computer's open answers the controller's host key too (`join.host_key`
@@ -588,7 +607,23 @@ there first, so a run that stopped anywhere is run again, and each is said as it
 clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
 state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its
 notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
-run again giving another plan, at another host too, is refused before anything is written. A run again judges the
+run again giving another plan, at another host too, is refused before anything is written.
+
+Every hand-over is exported first (card L19a; review 607's M1: a fleet with no VM too, since card L19c's controller
+imports it), so that a hand-over stopped anywhere leaves a fleet the person rebuilds. The vault's key is opened once,
+before the `yes`, for the host's token and the export alike (`vault_key`). Before the `yes` the export's place is
+`--export`'s file or one in the person's home folder (`aw-fleet-<the fleet's ID's first eight>-<the time, UTC>.age`,
+`export_target`), held to `fleet/export.py`'s `checked` (never there, in the fleet's folder or in a git work tree:
+`UNEXPORTED`, which names `--export`, with nothing made), and the plan names it (`EXPORTING`). Right after the `yes`
+its passphrase is asked twice, hidden (`EXPORT_UNTYPED`, `EXPORT_UNMATCHED`), and `fleet/export.py`'s `write` writes
+it, the one export of D14 that `aw init --import` reads, before the bootstrap key, any template build and the clone,
+so that nothing of the fleet or Proxmox changes first (`EXPORTED`, said with the run's last lines). A write refused
+stops there (`EXPORT_REFUSED`). `bootstrap.json` keeps its place: at once where it is there, else as it is first
+written, so a run stopped between the two writes a second export when run again. A run again before the last step
+whose `bootstrap.json` names an export that is still there writes none and names it (`EXPORT_KEPT`, whatever its
+`--export` says); one moved away is written again, its passphrase asked again. A run again with the hand-over under
+way, from which machines change (card L19), asks nothing of it, writes none and names it
+(`tests/unit/test_control_bootstrap.py`). A run again judges the
 guest at that VMID by its own configuration, never the listing's lagging name: a clone's lock is a clone under way,
 waited out as `create` waits, 600 s at most, the run's stop heeded and the listing's lag of 15 s waited after the
 clone's `Exists`. A VM whose notes carry the mark is the control VM, whatever its name; any guest at a VMID this run
@@ -1053,7 +1088,8 @@ made outside the service's code, a raw edit of the file or a row cut by hand, le
 was removed or changed; `verify` names the first such row, and a row removed from the end by the sequence SQLite keeps.
 The chain is no evidence against the service's own account: the hash has no key, and that account can rewrite the
 table, its sequence and every hash, after which `verify` finds nothing. The one evidence against it is journald's copy,
-its `AW_SEQ` and `AW_HASH`, which L24 compares with the store (a `verify` anchored on the journal's last entry is L24's).
+its `AW_SEQ` and `AW_HASH`; the scheduled export carries the store's head (below), and a `verify` anchored on the
+journal's last entry is not built (card L24's Notes: the service's account reads no journal).
 Once an act's transaction has committed, each row not
 yet sent is sent, in order, as one datagram in journald's native format to its socket (`names.JOURNAL_SOCKET`), with
 exactly the fields `MESSAGE`, `PRIORITY` (5), `SYSLOG_IDENTIFIER` (`agent-warehouse-audit`), `MESSAGE_ID` (one fixed ID
@@ -1063,7 +1099,7 @@ sender's uid, pid and unit, which no client can set, and neither the service's a
 Any local account can send a datagram of the same fields, a job's included, so only the service's own entries are read,
 by the unit journald adds, the service's (`names.SERVICE_UNIT`):
 `journalctl _SYSTEMD_UNIT=<unit> SYSLOG_IDENTIFIER=agent-warehouse-audit AW_OPERATION=<method>` answers who did what
-even where the store is gone, and L24 compares those entries alone. A send journald does not take
+even where the store is gone, and only those entries count. A send journald does not take
 (while it restarts) stops no act: it is said to the service's log and tried again, from that row, at the next act's.
 A row written while the trail was closed, or committed in the moment before a crash, is never sent, which the journal
 shows as a gap in `AW_SEQ` (`tests/unit/test_control_audit.py`).
@@ -1389,7 +1425,14 @@ Each open of the link counts an attempt, the fifth refused before a registration
 node is refused `enrol.node`, as a registration that is not verified is refused and counted; the passkey is
 registered, resident and with user verification required, and the link spent in the transaction that stores it, and
 the device's session made after, so the link enrols once. A person who sees another code ends the link from the
-page. A sign-in begins a ceremony of the node's own device: a 32-byte challenge held in the process five minutes,
+page. A prompt the browser refuses or the person cancels leaves the link as it was, and the page offers *Start again*,
+which opens the same link again, an attempt counted. Every other path answers a device still pending 403 with why and
+what to do, a fresh link first (`ceremony.PENDING`); a fresh one-time link of a phone's or a computer's, above, admits its node to that
+link's paths while the link lives, and its open from that node with the right token ends the pending device (a device
+of that node with no SSH key, passkey or session) and its links in the transaction that writes the new one, audited
+`join.replaced` with the new device and the node on the row of the device that asked for the link, so a cancelled
+prompt is mended by a fresh link with nothing swept by hand; another node's pending device is untouched. A device's ID
+is never taken again (`devices.id` is `AUTOINCREMENT`), so an ended device's audit rows never read as another's (card L35e, `tests/unit/test_control_join.py`). A sign-in begins a ceremony of the node's own device: a 32-byte challenge held in the process five minutes,
 never stored, bound to its purpose, device and node and spent at its first answer, at most four held a device, the
 options naming that device's passkeys alone, its assertion verified, its counter kept and the session made in one
 transaction; each outcome is audited, a ceremony unknown or a device with no passkey too. The unlock asks the passkey again in the same way, then hands the passphrase to the key holder's `unlock` for
@@ -1884,7 +1927,9 @@ asked during the wait is refused without being tried, and a count of no form is 
 value, sealed to the store's own recipient (the public half of a key of its own, never the vault's), kept in clear so a
 put works while sealed: the one module that keeps a public half, on the owner's answer of 2026-12-07
 (`tests/unit/test_aw_fleet_sealed.py`'s scan names it and counts its uses). The recipient is never printed, logged or
-sent in an answer, an export sending the document without it. A writer of the file, the key holder's account or root,
+sent in an answer, an export (`store.export`, the grant's `export`) sending the document without it, without the
+machine slot, which is this VM's TPM's alone, and without GitHub's login with its refresh state (`UNEXPORTED`), which
+a controller made again asks afresh. A writer of the file, the key holder's account or root,
 which the key holder already trusts, could while it is sealed replace a value, put an older value or slot back (a
 rollback is a replace), or change the recipient so that the puts after are sealed to a key of its own; it reads no value
 put before, and the next unlock finds a changed recipient and says so as the store tampered with, never as a wrong

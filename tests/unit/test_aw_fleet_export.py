@@ -13,7 +13,10 @@ docs/architecture/engine/9-fleet.md §16.9; card D14, built on base-next).
 - A wrong passphrase is one sentence; an archive with a member outside the list, a link, a folder, a pax header, a size
   or a count past a bound, a member twice or none of the four every export holds, padding or bytes past its end that
   are no zero, or a newer manifest, is refused and nothing is returned. A target that is there, in the fleet's folder
-  or in a git work tree, a fleet past read's bounds, and a write that fails part way are refused, and nothing is left.
+  or in a git work tree, a fleet past read's bounds, and a write that fails part way are refused, and nothing is left;
+  so is a fleet with no host's folder, which an import could not read (card L24's X49).
+- A control VM's scheduled export (mode controller, card L24) holds its four members alone, and neither mode's file
+  holds the other's; a passphrase past this computer's work factor is a sentence of its own.
 - At a pseudo-terminal the passphrase is asked twice, never echoed, and only once the target is one an export may go to.
 - The add-on's record with a hand-over under way (card J15) is carried as it lies and read back equal.
 
@@ -29,6 +32,7 @@ import io
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import tarfile
@@ -165,9 +169,15 @@ def test_a_passphrase_opens_the_export_and_a_wrong_one_is_one_sentence(tmp_path)
     members = export.read(data, [other], lambda: asked.append(1) or Secret(PASSPHRASE))
     assert asked == [1] and _opened_vault(members)["secrets"]["anthropic_api_key"] == API_KEY
     wrong = (lambda: Secret("not the passphrase"), export.NOT_OPENED)
-    for ask, sentence in (wrong, (lambda: None, export.NO_PASSPHRASE)):
+    head, stanza, rest = data.split(b"\n", 2)
+    slower = b"\n".join((head, stanza.rpartition(b" ")[0] + b" 40", rest))
+    for ask, sentence, source in (
+        (*wrong, data),
+        (lambda: None, export.NO_PASSPHRASE, data),
+        (lambda: Secret(PASSPHRASE), export.NOT_OPENED_HERE.format(factor=40), slower),
+    ):
         with pytest.raises(export.Refused) as refused:
-            export.read(data, [], ask)
+            export.read(source, [], ask)
         assert str(refused.value) == sentence
 
 
@@ -189,6 +199,9 @@ MANIFEST = (export.MANIFEST, json.dumps({"format": 1, "fleet": FLEET}).encode())
 WHOLE = [MANIFEST, (export.KEY, b"k\n"), (record.FILE, b"{}"), (sealed.FILE, b"v")]
 BIG = b"x" * (export.MOST_MEMBER + 1)
 ALMOST = b"x" * export.MOST_MEMBER
+KEPT = WHOLE[1:]
+OWN_MANIFEST = (export.MANIFEST, export.manifest(None, 0.0, export.CONTROLLER))
+CONTROLLERS = [OWN_MANIFEST, (export.SERVICE_STORE, b"s"), (export.KEYS_STORE, b"{}"), (export.AUDIT_HEAD, b"{}")]
 
 
 def _link(name: str, kind: bytes) -> tarfile.TarInfo:
@@ -282,6 +295,30 @@ HOSTILE = {
     "junk past the end": (lambda: _archive(WHOLE) + b"junk that is no archive", PAST),
     "one zero block alone": (lambda: _entries(WHOLE) + bytes(export.BLOCK), PAST),
     "padding not zero": (_padded, "the export pads manifest.json with what is no zero"),
+    "a control VM's member in a fleet's": (
+        lambda: _archive([*WHOLE, (export.SERVICE_STORE, b"s")]),
+        "the export's manifest.json is no manifest this program reads",
+    ),
+    "a fleet's member in a control VM's": (
+        lambda: _archive([*CONTROLLERS, (record.FILE, b"{}")]),
+        "the export's manifest.json is no manifest this program reads",
+    ),
+    "a host in a control VM's": (
+        lambda: _archive([*CONTROLLERS, (f"hosts/pve/{hosts.HOST_FILE}", b"h")]),
+        "the export's manifest.json is no manifest this program reads",
+    ),
+    "a mode this program never writes": (
+        lambda: _archive([(export.MANIFEST, json.dumps({"format": 1, "fleet": FLEET, "mode": "x"}).encode()), *KEPT]),
+        "the export's manifest.json is no manifest this program reads",
+    ),
+    "a control VM's without its keys": (
+        lambda: _archive([*CONTROLLERS[:2], CONTROLLERS[3]]),
+        "the export lacks keys.json, which every export holds",
+    ),
+    "a control VM's store past its bound": (
+        lambda: _archive([*CONTROLLERS[:1], (export.SERVICE_STORE, b"s" * (export.MOST_STORE + 1)), *CONTROLLERS[2:]]),
+        "service.sqlite, larger than an export carries",
+    ),
 }
 
 
@@ -334,6 +371,10 @@ def test_a_target_there_in_the_fleet_s_folder_or_in_a_work_tree_is_refused_and_n
     with pytest.raises(export.Refused, match="not an age public key"):
         export.write(where, key, tmp_path / "bad.age", recipient="age1" + "q" * 58)
     assert not (tmp_path / "bad.age").exists()
+    shutil.rmtree(paths.fleet_dir(where) / overrides.HOSTS)
+    with pytest.raises(export.Refused) as refused:
+        export.write(where, key, tmp_path / "hostless.age", recipient=recipient)
+    assert str(refused.value) == export.HOSTLESS and not (tmp_path / "hostless.age").exists()
 
 
 def test_a_fleet_past_read_s_bounds_and_a_write_that_fails_part_way_leave_nothing(monkeypatch, tmp_path) -> None:

@@ -88,6 +88,7 @@ OPERATIONS: Final = {
     "join.link": ("A new device's one-time link", "New device's one-time link made"),
     "join": ("A new device's one-time link used", "New device joined"),
     "join.expired": ("A new device's one-time link", "New device's one-time link expired unused"),
+    "join.replaced": ("A device with no passkey yet", "Replaced by a fresh link opened on it"),
     "device.machines": ("An editor's machines", "Editor's machines set"),
     "passkey.remove": ("A passkey's removal", "Passkey removed"),
     "agents.free": ("A name's freeing from the agents' cap", "Name freed from the agents' cap"),
