@@ -1,7 +1,8 @@
 """init --export: one age file whose plaintext is a tar of the fleet's files that travel, its vault sealed to a key
-made for that export alone, and a manifest (§16.9). `write` makes it, `O_EXCL` at 0600; `read(source, keys, ask)` is
-its one reader, bytes in and the members by name out, writing nothing; `export` is the handler cli/dispatch.py hands
-init --export to. Every refusal is a `Refused`, one sentence that says no secret."""
+made for that export alone, and a manifest (§16.9); a control VM's scheduled export is the same file of CONTROLLER_TOP
+(§16.11). `write` makes it, `O_EXCL` at 0600; `read(source, keys, ask)` is its one reader, bytes in and the members by
+name out, writing nothing; `export` is the handler cli/dispatch.py hands init --export to. Every refusal is a
+`Refused`, one sentence that says no secret."""
 
 from __future__ import annotations
 
@@ -26,25 +27,41 @@ from claude_vm.text import one_line, plain_text
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 FORMAT = 1
 MODE = "standalone"
+CONTROLLER = "controller"
 MANIFEST = "manifest.json"
 KEY = "export.key"
 TOP = (MANIFEST, KEY, record.FILE, sealed.FILE, overrides.SETTINGS, machines.FILE)
 NEEDED = (MANIFEST, KEY, record.FILE, sealed.FILE)
+SERVICE_STORE = "service.sqlite"
+KEYS_STORE = "keys.json"
+AUDIT_HEAD = "audit.json"
+CONTROLLER_TOP = (MANIFEST, SERVICE_STORE, KEYS_STORE, AUDIT_HEAD)
 HOST_FILES = (hosts.HOST_FILE, overrides.SETTINGS, hosts.ANCHOR, hosts.STAGED)
 HOST_MEMBER = re.compile(
     rf"{overrides.HOSTS}/(?:{patterns.PATTERNS['current_host'].text})/(?:{'|'.join(map(re.escape, HOST_FILES))})"
 )
 BLOCK = 512
 MOST_MEMBER = sealed.MOST
+MOST_STORE = 32 << 20
 MOST_ENTRIES = 1024
 MOST_TOTAL = 8 << 20
-MOST_SOURCE = 2 * MOST_TOTAL
+MOST_SOURCE = 2 * (MOST_TOTAL + MOST_STORE)
 NAME_SAID = 100
 AGE = b"age-encryption.org/v1\n"
 PASSPHRASE = b"-> scrypt "
+FACTOR = re.compile(rb"-> scrypt [A-Za-z0-9+/]{22} ([1-9][0-9]?)\Z")
+EXCESSIVE = "Excessive work"
 USTAR = b"ustar\x00"
 
 NOT_OPENED = "error: the export does not open with the passphrase given: nothing is read"
+NOT_OPENED_HERE = (
+    "error: the export's work factor, 2^{factor}, which the computer that sealed it set by how fast it was, is more"
+    " than this computer opens: open it on a computer about as fast: nothing is read"
+)
+HOSTLESS = (
+    "error: the fleet has no host's folder, and an import reads no fleet of machines alone yet: back up the fleet's"
+    " folder and its key file instead: no export is written"
+)
 NOT_YOURS = "error: the export is sealed to a key, and none of the keys here opens it: nothing is read"
 NO_PASSPHRASE = "error: the export is sealed with a passphrase, and none was given: nothing is read"
 NO_TERMINAL = (
@@ -124,21 +141,22 @@ def _carried(where: paths.Home) -> dict[str, bytes]:
     return {name: data for name, data in found.items() if data is not None}
 
 
-def _manifest(fleet: str, made: float) -> bytes:
-    """The manifest: the export's format, the fleet's ID, the mode it was made in, the program's version (the installed
-    release's, or None for a checkout, which has none) and the time, never an address."""
+def manifest(fleet: str | None, made: float, mode: str = MODE) -> bytes:
+    """The manifest: the export's format, the fleet's ID (None for a controller's, which holds none yet), the mode it
+    was made in, the program's version (the installed release's, or None for a checkout, which has none) and the time,
+    never an address."""
     version = PROGRAM_ROOT.name if paths.kind(PROGRAM_ROOT) == "installed" else None
     manifest = {
         "format": FORMAT,
         "fleet": fleet,
-        "mode": MODE,
+        "mode": mode,
         "version": version,
         "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(made)),
     }
     return (json.dumps(manifest, indent=2) + "\n").encode("ascii")
 
 
-def _archive(members: Mapping[str, bytes], made: float) -> bytes:
+def archive(members: Mapping[str, bytes], made: float) -> bytes:
     """members as a ustar archive, in their order, each a plain file at 0600 owned by nobody."""
     import tarfile
 
@@ -195,7 +213,7 @@ def _written(target: Path, data: bytes) -> None:
     os.close(handle)
 
 
-def _work_tree(folder: Path) -> str | None:
+def work_tree(folder: Path) -> str | None:
     """The top of the git work tree folder lies in, as git reads it from there (`rev-parse --show-toplevel`, as
     engine/mcp.py reads a project's), no GIT_ variable of the run's steering it; None where it lies in none."""
     import subprocess
@@ -226,10 +244,12 @@ def _outside(target: Path, place: str | os.PathLike[str]) -> str:
 def checked(where: paths.Home, target: Path) -> record.FleetRecord:
     """The record of the fleet at where, once target is a place an export may be written: not there, and in neither
     the fleet's folder nor a git work tree, which a person copies or a commit may publish. Refused, saying a place
-    outside, where it is none, or where there is no fleet."""
+    outside, where it is none, or where there is no fleet or no host's folder in it (HOSTLESS)."""
     found = record.read(where)
     if found is None:
         raise Refused(f"error: {_said(record.path(where))} is not there: there is no fleet here to export")
+    if not _host_folders(where):
+        raise Refused(HOSTLESS)
     if os.path.lexists(target):
         raise Refused(f"error: {_said(target)} is there already, and an export never writes over a file")
     folder = paths.fleet_dir(where)
@@ -238,7 +258,7 @@ def checked(where: paths.Home, target: Path) -> record.FleetRecord:
             f"error: {_said(target)} is in the fleet's folder, which a person copies and may publish: write the export"
             f" outside it, such as {_outside(target, folder)}"
         )
-    top = _work_tree(target.parent)
+    top = work_tree(target.parent)
     if top is not None:
         raise Refused(
             f"error: {_said(target)} is in the git work tree {_said(top)}, which a commit may publish: write the"
@@ -267,11 +287,11 @@ def write(
     found = checked(where, target)
     made = time.time()
     own = Secret(str(sealed.age().x25519.Identity.generate()))
-    members = {MANIFEST: _manifest(found.fleet, made), KEY: (own.reveal() + "\n").encode("ascii")}
+    members = {MANIFEST: manifest(found.fleet, made), KEY: (own.reveal() + "\n").encode("ascii")}
     members[sealed.FILE] = sealed.sealed_to(where, key, own)
     members.update(_carried(where))
     _bounded(members)
-    _written(target, _sealed(_archive(members, made), passphrase, recipient))
+    _written(target, _sealed(archive(members, made), passphrase, recipient))
     return found.fleet
 
 
@@ -292,10 +312,10 @@ def _entry(header: bytes) -> tuple[str, int]:
         raise Refused(f"error: the export holds {said_name}, a link, which an export never holds: nothing is read")
     if kind not in (b"0", b"\x00"):
         raise Refused(f"error: the export holds {said_name}, which is no plain file: nothing is read")
-    if whole not in TOP and HOST_MEMBER.fullmatch(whole) is None:
+    if whole not in TOP and whole not in CONTROLLER_TOP and HOST_MEMBER.fullmatch(whole) is None:
         raise Refused(f"error: the export holds {said_name}, which an export never carries: nothing is read")
     size = _octal(header[124:136])
-    if size is None or size > MOST_MEMBER:
+    if size is None or size > (MOST_STORE if whole == SERVICE_STORE else MOST_MEMBER):
         raise Refused(f"error: the export holds {said_name}, larger than an export carries: nothing is read")
     return whole, size
 
@@ -309,7 +329,7 @@ def _members(plain: bytes) -> dict[str, bytes]:
         if len(header) < BLOCK or len(found) == MOST_ENTRIES:
             raise Refused("error: the export ends before its archive does, or holds more than an export does")
         name, size = _entry(header)
-        total += size
+        total += 0 if name == SERVICE_STORE else size
         padded = -(-size // BLOCK) * BLOCK
         data, padding = plain[at + BLOCK : at + BLOCK + size], plain[at + BLOCK + size : at + BLOCK + padded]
         if name in found or total > MOST_TOTAL or len(data) < size:
@@ -324,16 +344,27 @@ def _members(plain: bytes) -> dict[str, bytes]:
     return found
 
 
-def _held(members: Mapping[str, bytes]) -> None:
-    """Refused where a member every export holds is missing, or the manifest is none this program reads."""
-    missing = [name for name in NEEDED if name not in members]
-    if missing:
-        raise Refused(f"error: the export lacks {', '.join(missing)}, which every export holds: nothing is read")
+def manifest_of(members: Mapping[str, bytes]) -> dict[str, object]:
+    """The manifest members hold, as JSON's object; {} where there is none or it is no object."""
     try:
-        loaded = json.loads(members[MANIFEST].decode("utf-8"))
+        loaded = json.loads(members[MANIFEST].decode("utf-8")) if MANIFEST in members else None
     except (UnicodeDecodeError, ValueError, RecursionError):
         loaded = None
-    manifest: dict[str, object] = loaded if isinstance(loaded, dict) else {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def _held(members: Mapping[str, bytes]) -> None:
+    """Refused where a member every export of its mode holds is missing, one of the other mode's is there, or the
+    manifest is none this program reads."""
+    manifest = manifest_of(members)
+    mode = manifest.get("mode", MODE)
+    needed, other = (CONTROLLER_TOP, TOP[1:]) if mode == CONTROLLER else (NEEDED, CONTROLLER_TOP[1:])
+    missing = [name for name in needed if name not in members]
+    if missing:
+        raise Refused(f"error: the export lacks {', '.join(missing)}, which every export holds: nothing is read")
+    crossed = [name for name in members if name in other or (mode == CONTROLLER and name not in CONTROLLER_TOP)]
+    if crossed or mode not in (MODE, CONTROLLER):
+        raise Refused(f"error: the export's {MANIFEST} is no manifest this program reads: nothing is read")
     number = manifest.get("format")
     if not isinstance(number, int) or isinstance(number, bool) or number < 1:
         raise Refused(f"error: the export's {MANIFEST} is no manifest this program reads: nothing is read")
@@ -343,6 +374,8 @@ def _held(members: Mapping[str, bytes]) -> None:
             f" {record.way_out('it')}"
         )
     fleet = manifest.get("fleet")
+    if mode == CONTROLLER and fleet is None:
+        return
     if not isinstance(fleet, str) or not patterns.full("fleet_id", fleet):
         raise Refused(f"error: the export's {MANIFEST} names no fleet's ID: nothing is read")
 
@@ -357,7 +390,10 @@ def _opened(source: bytes, keys: Sequence[Secret], ask: Callable[[], Secret | No
             raise Refused(NO_PASSPHRASE)
         try:
             return pyrage.passphrase.decrypt(source, passphrase.reveal())
-        except pyrage.DecryptError:
+        except pyrage.DecryptError as error:
+            factor = FACTOR.match(lines[1])
+            if factor is not None and EXCESSIVE in str(error):
+                raise Refused(NOT_OPENED_HERE.format(factor=int(factor[1]))) from None
             raise Refused(NOT_OPENED) from None
     try:
         identities = [pyrage.x25519.Identity.from_str(key.reveal()) for key in keys]
@@ -375,11 +411,21 @@ def read(source: bytes, keys: Sequence[Secret], ask: Callable[[], Secret | None]
     """The members of the export source, by name: opened with the passphrase ask gives where it is sealed with one,
     else with the first of keys that opens it. Refused, nothing returned, where none opens it, or an entry, a size, a
     name or the manifest is none an export holds. Writes nothing."""
+    return read_digested(source, keys, ask)[0]
+
+
+def read_digested(
+    source: bytes, keys: Sequence[Secret], ask: Callable[[], Secret | None]
+) -> tuple[dict[str, bytes], str]:
+    """read's members, with the SHA-256 of the archive they were read from, which only a key that opens it knows."""
+    import hashlib
+
     if len(source) > MOST_SOURCE or not source.startswith(AGE):
         raise Refused("error: the file is no export: no age file of an export's size")
-    members = _members(_opened(source, keys, ask))
+    plain = _opened(source, keys, ask)
+    members = _members(plain)
     _held(members)
-    return members
+    return members, hashlib.sha256(plain).hexdigest()
 
 
 def _asked(fd: int, typed: Callable[[int, str], str]) -> Secret:

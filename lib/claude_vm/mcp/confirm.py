@@ -172,6 +172,7 @@ REFUSED = frozenset(
         "claude_ssh_host_domain",
         "claude_ssh_identity_file",
         "claude_ssh_options",
+        "control_export_dir",
         "destroy_sessions_dir",
         "destroy_sessions_max_size",
         "editor_files_dir",

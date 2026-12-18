@@ -1,8 +1,8 @@
 """The saves a destroy sealed on a controller, collected at its client (docs/architecture/engine/11-control.md §16.11):
 each fetched down the bridge's bulk channel into a file of its own, held to its header's size and digest, opened with
 this computer's key (KEY, in the client's state folder) and unpacked by guest/export.py's bounded unpacker into this
-computer's destroy_sessions_dir (root), then removed on the controller by the digest of what it sealed; at a destroy's
-end, each its job said (after), and every save waiting (sync). At the hand-over, KEY made and a recovery key minted."""
+computer's destroy_sessions_dir (root), then removed on the controller by the digest of what it sealed: each a destroy
+said (after), every save waiting (sync), an export kept whole (exported); at the hand-over, KEY and a recovery key."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import contextlib
 import hashlib
 import os
 import stat
+import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Final, cast
@@ -27,6 +28,7 @@ KEY: Final = "saves_key"
 KEY_MOST: Final = 4096
 KEY_LINE: Final = "AGE-SECRET-KEY-1"
 LIST: Final = "save.list"
+KIND: Final = "kind"
 COLLECTED: Final = "save.collected"
 BULK: Final = "bulk {save}"
 PART: Final = ".{save}.sealed"
@@ -49,6 +51,17 @@ UNKEYED: Final = "error: {why}: nothing was collected"
 UNNAMED: Final = "error: the controller named a save of {vm} that is no save's name ({save}): it was not collected"
 STOPPED: Final = "error: the collection was stopped: the saves not collected here wait on the controller"
 UNLISTED: Final = "error: the controller's saves could not be listed ({why}): nothing was collected"
+EXPORT: Final = "export"
+EXPORT_FILE: Final = "export-{stamp}-{save}.age"
+EXPORT_COLLECTED: Final = (
+    "The control VM's export {save} is collected into {path}: copy it apart from this computer, as the recovery key"
+    " opens it without it."
+)
+EXPORT_WAITS: Final = (
+    "The control VM's export {save} waits there: name a folder of this computer's in the setting control_export_dir"
+    " for control sync to collect it into."
+)
+EXPORT_UNCOLLECTED: Final = "The control VM's export {save} waits there: it could not be collected here ({why})."
 
 Opening = Callable[[str], transport.Session]
 Connect = Callable[[state.Controller, Path], transport.Session]
@@ -164,9 +177,11 @@ def collect(save: str, root: Path, key: object, bulk: Opening) -> Unsealed:
                 os.unlink(part)
 
 
-def _fetched(save: str, part: Path, bulk: Opening, made: list[Path]) -> None:
+def _fetched(save: str, part: Path, bulk: Opening, made: list[Path], most: int | None = None) -> None:
     from claude_vm.guest import export
 
+    said = f"{export.MOST_BYTES >> 30}G" if most is None else f"{most} bytes"
+    most = export.sealed_size() if most is None else most
     try:
         session = bulk(save)
     except transport.Lost as lost:
@@ -179,8 +194,8 @@ def _fetched(save: str, part: Path, bulk: Opening, made: list[Path]) -> None:
         size, digest = head.get("size"), head.get("digest")
         if head.get("save") != save or type(size) is not int or size < 0 or not isinstance(digest, str):
             raise Failed("the controller sent no header of its size and digest")
-        if size > export.sealed_size():
-            raise Failed(f"its header says {size} bytes, more than a sealed save of {export.MOST_BYTES >> 30}G may be")
+        if size > most:
+            raise Failed(f"its header says {size} bytes, more than a sealed save of {said} may be")
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
         try:
             handle = os.open(part, flags, 0o600)
@@ -215,6 +230,69 @@ def _digest(path: Path) -> str:
         while block := stream.read(STEP):
             found.update(block)
     return found.hexdigest()
+
+
+def exports_root(environ: Mapping[str, str] | None = None) -> Path | None:
+    """Where a control VM's export is collected: control_export_dir (this computer's client.yml), absolute, in neither
+    the fleet's folder nor a git work tree, which a person copies or a commit may publish; None where it is empty;
+    Failed, with why, otherwise."""
+    from claude_vm.engine import destroy
+    from claude_vm.fleet import export, overrides, paths
+
+    env = os.environ if environ is None else environ
+    home = paths.home(destroy.PROGRAM_ROOT, env)
+    try:
+        folder = str(overrides.resolve(home, None, environ=env)["control_export_dir"].value or "")
+    except ValueError as error:
+        raise Failed(str(error)) from None
+    if not folder:
+        return None
+    if paths.inside(folder, paths.fleet_dir(home)):
+        raise Failed("control_export_dir is in the fleet's folder, which a person copies and may publish")
+    there = Path(folder)
+    while not there.is_dir() and there.parent != there:
+        there = there.parent
+    top = export.work_tree(there)
+    if top is not None:
+        raise Failed(f"control_export_dir is in the git work tree {top}, which a commit may publish")
+    return Path(folder)
+
+
+def exported(save: str, root: Path, key: object, bulk: Opening) -> tuple[Path, str]:
+    """The export save fetched on the bulk channel into root as a file of its own, held to its header's size and
+    digest, opened with key by the base's reader (fleet/export.py's read) as a control VM's, then kept whole under a
+    name of its own, never over a file: its path and the SHA-256 of what it seals. Failed with why, the file it
+    fetched into removed either way."""
+    from claude_vm.control.service.saves import NAME
+    from claude_vm.fleet import export
+    from claude_vm.secret import Secret
+
+    if not NAME.fullmatch(save):
+        raise Failed("the controller named no save of a save's form")
+    _above(root)
+    part = root / PART.format(save=save)
+    made: list[Path] = []
+    try:
+        _fetched(save, part, bulk, made, export.MOST_SOURCE)
+        with open(part, "rb") as source:
+            data = source.read(export.MOST_SOURCE + 1)
+        try:
+            members, opened = export.read_digested(data, [Secret(str(key))], lambda: None)
+        except export.Refused as refused:
+            raise Failed(str(refused).removeprefix("error: ")) from None
+        if export.manifest_of(members).get("mode") != export.CONTROLLER:
+            raise Failed("it opens to no control VM's export")
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        kept = root / EXPORT_FILE.format(stamp=stamp, save=save)
+        try:
+            os.link(part, kept, follow_symlinks=False)
+        except OSError as error:
+            raise Failed(f"{kept} could not be made: {error.strerror or error}") from None
+        return kept, opened
+    finally:
+        if made:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(part)
 
 
 def _above(root: Path) -> None:
@@ -341,9 +419,43 @@ def sync(
     listed = answer.get("saves") if isinstance(answer, dict) else None
     waiting = [each for each in listed or () if isinstance(each, dict)]
     opening = bulk or _bulk(controller, control_dir)
-    named = [_named(each.get("vm"), each.get("save"), err) for each in waiting]
+    exports = [each.get("save") for each in waiting if each.get(KIND) == EXPORT]
+    named = [_named(each.get("vm"), each.get("save"), err) for each in waiting if each.get(KIND) != EXPORT]
     collected = [each is not None and _one(*each, root, key, opening, connected, err) for each in named]
+    collected += [_export(each, key, opening, connected, err) for each in exports]
     return EXITS["done"] if all(collected) else EXITS["failed"]
+
+
+def _export(save: object, key: object, bulk: Opening, connect: Callable[[], transport.Session], err: IO[str]) -> bool:
+    """The export save collected into exports_root and removed on the controller, each said; one left waiting where
+    no folder is named: whether nothing failed."""
+    from claude_vm.control.service.saves import NAME, UNKNOWN
+
+    if not (isinstance(save, str) and NAME.fullmatch(save)):
+        print(printer.said(UNNAMED, {"vm": "an export", "save": one_line(save, 64)}), file=err)
+        return False
+    try:
+        root = exports_root()
+        if root is None:
+            print(printer.said(EXPORT_WAITS, {"save": save}), file=err)
+            return True
+        kept, opened = exported(save, root, key, bulk)
+    except Failed as failed:
+        print(printer.said(EXPORT_UNCOLLECTED, {"save": save, "why": str(failed)}), file=err)
+        return False
+    print(printer.said(EXPORT_COLLECTED, {"save": save, "path": kept}), file=err)
+    try:
+        session = connect()
+        try:
+            session.call(COLLECTED, {"save": save, "opened": opened})
+        finally:
+            session.close()
+    except transport.Answered as answered:
+        if answered.code != UNKNOWN:
+            print(printer.said(KEPT, {"vm": "the export", "save": save, "why": str(answered)}), file=err)
+    except (transport.Lost, transport.Skewed) as error:
+        print(printer.said(KEPT, {"vm": "the export", "save": save, "why": str(error)}), file=err)
+    return True
 
 
 def _bulk(controller: state.Controller, control_dir: Path) -> Opening:

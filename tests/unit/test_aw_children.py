@@ -1668,8 +1668,9 @@ STARTERS = {
     " the run's terminal in a group of its own made its foreground, the signals at their defaults, every descriptor"
     " but its standard streams closed, and ended with everything it started at its limit"
     " (tests/unit/test_aw_fleet_vaultkey.py)",
-    "lib/claude_vm/fleet/export.py": "init --export's one git, in _work_tree alone, which no run starts: rev-parse"
-    " --show-toplevel from the target's folder, as engine/mcp.py reads a project's, an argument list on /dev/null"
+    "lib/claude_vm/fleet/export.py": "init --export's one git, in work_tree alone, which no run starts (nor does"
+    " control sync, whose collection of a control VM's export asks it too): rev-parse --show-toplevel from the target's"
+    " folder, as engine/mcp.py reads a project's, an argument list on /dev/null"
     " with no GIT_ variable, every descriptor but its standard streams closed (the fleet's lock among them), and"
     " waited for (tests/unit/test_aw_fleet_export.py)",
     "lib/claude_vm/control/updater/updater.py": "the updater's children, root's on a control VM, which no run starts"

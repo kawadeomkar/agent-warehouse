@@ -410,6 +410,17 @@ ROWS: tuple[Row, ...] = (
         removed_by="you, once the device is revoked at the controller",
         sources=("lib/claude_vm/control/client/control.py",),
     ),
+    Row(
+        id="controller_exports",
+        path="`control_export_dir`",
+        what="a control VM's scheduled export, one file a day, sealed to this computer's key to the saves and the"
+        " recovery key",
+        writer="`aw control sync`",
+        when="only where you name the folder, outside the fleet's folder and any git work tree",
+        removed_by="you",
+        sources=("lib/claude_vm/control/client/saves.py",),
+        setting="control_export_dir",
+    ),
 )
 
 # What else the computer holds of a run's, which no row is: other programs' own folders.

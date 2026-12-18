@@ -168,6 +168,14 @@ GRANTS = {
         "every_host": True,
         "agent": False,
     },
+    "backup.export": {
+        "get": [],
+        "put": [],
+        "sign": [],
+        "export": True,
+        "every_host": False,
+        "agent": False,
+    },
     "credentials.mint": {
         "get": ["github_app_id"],
         "put": [],
@@ -915,8 +923,10 @@ async def test_root_adds_and_removes_slots_and_a_rekey_keeps_every_secret(tmp_pa
     assert _code(await _call(Holder({}, folder), ROOT, "slot.add", slot="machine", secret=PASSPHRASE)) == "store.none"
     holder = Holder({}, folder, clock=clock)
     await _ok(holder, ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE)
-    _kept(holder, {"token@lab": HOST_UUID})
+    _kept(holder, {"token@lab": HOST_UUID, store.GITHUB_ACCESS: CODE, store.GITHUB_REFUSED: "0" * 64})
     await _ok(holder, ROOT, "slot.add", slot="machine", secret=OTHER_PASSPHRASE)
+    exported = json.loads(holder.store.exported())  # type: ignore[union-attr]
+    assert list(exported["slots"]) == ["passphrase"] and list(exported["secrets"]) == ["token@lab"]
     assert _code(await _call(holder, ROOT, "slot.remove", slot="passphrase")) == "slot.kept"
     assert _code(await _call(holder, ROOT, "slot.remove", slot="nothing")) == "slot.unknown"
     assert await _ok(holder, ROOT, "slot.remove", slot="machine") == {}

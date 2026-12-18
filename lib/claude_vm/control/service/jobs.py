@@ -46,6 +46,7 @@ VALIDATE_ONLY: Final = "validate_only"
 THEN: Final = "then"
 EVENTS: Final = "events.jsonl"
 INPUTS: Final = "inputs.json"
+HANDED_IN: Final = "handed.sqlite"
 AGENT: Final = "agent"
 DEPLOYS_MOST: Final = 20  # §16.11
 FOLDER_MODE: Final = 0o770
@@ -99,10 +100,12 @@ def machine(identity: str) -> str:
 @dataclass(frozen=True)
 class Plan:
     """What a job-starting operation's arguments ask for: its lock set, named whole, each resource with its mode, and
-    the stages its job runs."""
+    the stages its job runs; handed, where given, puts what the job is handed (HANDED_IN) in its folder before it
+    starts, which the job's settling removes."""
 
     locks: Callable[[Mapping[str, object]], Locks]
     stages: Callable[[Mapping[str, object]], Sequence[str]]
+    handed: Callable[[Path], Awaitable[None]] | None = None
 
 
 @dataclass(frozen=True)
@@ -300,6 +303,7 @@ class Jobs:
         record = await asyncio.to_thread(_record, self.folder / job)
         ended = _outcome(record) or LOST
         await asyncio.to_thread(saves.unrecorded, self.folder / job)
+        await asyncio.to_thread(_unhanded, self.folder / job)
         closed = await self.store.write(
             functools.partial(_close, self.audit, job, ended, self.clock(), made=cloned(record))
         )
@@ -419,6 +423,9 @@ class Jobs:
             asked = {"method": method, "arguments": given, **(approved or {}), **({AGENT: True} if agent else {})}
             inputs = json.dumps(asked, sort_keys=True, indent=2)
             await asyncio.to_thread(_made, folder, f"{inputs}\n".encode())
+            handing = self.plans[method].handed if method in self.plans else None
+            if handing is not None:
+                await handing(folder)
             await self.starter.start(job, folder, method, given)
         except Exception:
             self._watch(job)
@@ -560,6 +567,20 @@ def _made(folder: Path, inputs: bytes) -> None:
         _new(handle, INPUTS, inputs, INPUTS_MODE, os.fstat(handle).st_gid)
     finally:
         os.close(handle)
+
+
+def handed(folder: Path, data: bytes) -> None:
+    """data as folder's HANDED_IN, new, INPUTS_MODE and of the folder's group, as a job's inputs are written."""
+    handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        _new(handle, HANDED_IN, data, INPUTS_MODE, os.fstat(handle).st_gid)
+    finally:
+        os.close(handle)
+
+
+def _unhanded(folder: Path) -> None:
+    with contextlib.suppress(FileNotFoundError, NotADirectoryError):
+        os.unlink(folder / HANDED_IN)
 
 
 def _new(folder: int, name: str, said: bytes, mode: int, group: int) -> None:

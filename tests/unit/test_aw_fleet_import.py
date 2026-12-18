@@ -4,18 +4,18 @@ lib/claude_vm/engine/init_import.py; docs/architecture/engine/9-fleet.md §16.9;
 - The export is opened with this computer's own key, or the passphrase typed at a terminal; its hosts' addresses with
   the SHA-256 fingerprint of the certificate each pins, and its machines' addresses, are shown, and nothing is sent to a
   host before the yes: y at a terminal, or `--confirm <fleet ID>`, which `--list` prints.
-- Each host is read over TLS pinned to the export's anchor, the fake's own of the test, every certificate of it shown
-  as its context loads it; a host the export gives no anchor is read over this computer's own authorities, as every
-  run reads it (the coordinator's ruling, 2026-12-06). A mark of another fleet, a mark that names a controller, a
-  token the host made again, a --confirm of another fleet, a home holding another fleet, a newer format, a manifest
-  that names another fleet, a missing yes with no terminal, a reseal that fails on either key road, and a SIGQUIT, a
-  SIGHUP or a SIGTERM at the question are each refused, and leave the home byte for byte as it was, a refusal at the
-  write but for the home's fleet lock (HOME_S_OWN, the coordinator's ruling): the invariant with its own test. A
-  signal in the run, at its checks, its write or after it, or as the staging folder is made or removed, leaves no
-  staging folder, and one after this import's write says the fleet is imported, one after another run made a fleet
-  folder that nothing is; an end at once as the key is made or the fleet renamed leaves the key only beside the fleet
-  folder sealed to it. A staging folder no live import holds is swept at the next import, before a fleet folder there
-  refuses it; one a live import holds is kept.
+- Each host is read over TLS pinned to the export's anchor, the fake's own of the test, every certificate of it shown as
+  its context loads it; a host the export gives no anchor is read over this computer's own authorities, as every run
+  reads it (the coordinator's ruling, 2026-12-06). A mark of another fleet, a mark that names a controller, a token the
+  host made again, a --confirm of another fleet, a home holding another fleet, a newer format, a manifest that names
+  another fleet, a control VM's scheduled export (card L24), a missing yes with no terminal, a reseal that fails on
+  either key road, and a SIGQUIT, a SIGHUP or a SIGTERM at the question are each refused, and leave the home byte for
+  byte as it was, a refusal at the write but for the home's fleet lock (HOME_S_OWN, the coordinator's ruling): the
+  invariant with its own test. A signal in the run, at its checks, its write or after it, or as the staging folder is
+  made or removed, leaves no staging folder, and one after this import's write says the fleet is imported, one after
+  another run made a fleet folder that nothing is; an end at once as the key is made or the fleet renamed leaves the key
+  only beside the fleet folder sealed to it. A staging folder no live import holds is swept at the next import, before a
+  fleet folder there refuses it; one a live import holds is kept.
 - A good import opens its vault with this computer's key and never the exporter's, pins the file's certificates, makes
   client.yml fresh, and says the key and the aliases' lines; at a terminal with no key, one is made.
 
@@ -179,6 +179,20 @@ def test_list_prints_the_fleet_s_id_and_writes_nothing(lab, capsys, monkeypatch)
     out = capsys.readouterr().out
     assert f"fleet {lab.made.fleet}\n" in out and f"--confirm {lab.made.fleet}   imports" in out
     assert (_snapshot(lab.home), lab.requests()) == (before, sent)
+
+
+def test_a_control_vm_s_export_is_refused_by_name_as_it_is_opened() -> None:
+    mine = x25519.Identity.generate()
+    members = {
+        export.MANIFEST: export.manifest(None, 0.0, export.CONTROLLER),
+        export.SERVICE_STORE: b"s",
+        export.KEYS_STORE: b"{}",
+        export.AUDIT_HEAD: b"{}",
+    }
+    source = pyrage.encrypt(export.archive(members, 0.0), [mine.to_public()])
+    with pytest.raises(importing.Refused) as refused:
+        importing.opened(source, [Secret(str(mine))], lambda: None)
+    assert str(refused.value) == importing.CONTROLLERS.format(nothing=importing.NOTHING)
 
 
 def _found(fleet: str, named: str, stores: dict[str, int] | None = None) -> importing.Export:

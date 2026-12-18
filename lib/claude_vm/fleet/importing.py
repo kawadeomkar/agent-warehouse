@@ -6,7 +6,6 @@ Every refusal is a `Refused`, one sentence; a staging that ends unwritten leaves
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import shutil
 import stat
@@ -37,6 +36,10 @@ HERE_ALREADY = (
 HERE_UNREAD = "error: {folder} is there already, and holds no fleet this program reads: {nothing}"
 DIFFERS = "error: the export's {manifest} names the fleet {named}, and its {record} the fleet {held}: {nothing}"
 NO_HOST = "error: the export holds no host's folder: {nothing}"
+CONTROLLERS = (
+    "error: the export is a control VM's scheduled export, which a computer's import does not read: {nothing}; a"
+    " control VM made again reads it"
+)
 MARK = "error: the host {name}'s pool {pool}: {sentence}; {nothing}"
 SHOWN = "The export holds the fleet {fleet}, made {made} by {version}:"
 KEY_LISTED = "this computer's public key ({file}) is in vm_ssh_public_keys, which the VMs take at configure"
@@ -112,7 +115,9 @@ def opened(data: bytes, keys: Sequence[Secret], ask: Callable[[], Secret | None]
         members = export.read(data, keys, ask)
     except export.Refused as refused:
         raise Refused(str(refused)) from None
-    manifest = json.loads(members[export.MANIFEST].decode("utf-8"))
+    manifest = export.manifest_of(members)
+    if manifest.get("mode") == export.CONTROLLER:
+        raise Refused(CONTROLLERS.format(nothing=NOTHING))
     try:
         key = members[export.KEY].decode("ascii").strip()
     except UnicodeDecodeError:

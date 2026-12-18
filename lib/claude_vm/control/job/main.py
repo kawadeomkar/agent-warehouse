@@ -24,8 +24,19 @@ from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
-from claude_vm.control.job import apikey, github, github_app, github_manifest, images, signin, status_read, units, verbs
-from claude_vm.control.service.jobs import AGENT, CLONING, EVENTS, INPUTS, RECORD_MOST, SENT
+from claude_vm.control.job import (
+    apikey,
+    backup,
+    github,
+    github_app,
+    github_manifest,
+    images,
+    signin,
+    status_read,
+    units,
+    verbs,
+)
+from claude_vm.control.service.jobs import AGENT, CLONING, EVENTS, HANDED_IN, INPUTS, RECORD_MOST, SENT
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
@@ -274,6 +285,31 @@ class Context:
         """run, a base run the work's workflow runs under: its children (runs/children.py) end on the job's ladder as
         the job's own, its Ansible children's groups interrupted first."""
         self._job.runs.append(run)
+
+    async def exported(self) -> str:
+        """The key holder's store as its document, ciphertext alone, where the grant's kind allows (store.export)."""
+        said = await self._job.granted().ask("store.export", {})
+        document = said.get("store")
+        if not isinstance(document, str):
+            raise Refused("The key holder answered no store.")
+        return document
+
+    def handed(self, most: int) -> bytes:
+        """What the service handed the job in its folder (HANDED_IN): a plain file the service's, never a link, of most
+        bytes at most; Refused where there is none or it is no such file."""
+        try:
+            flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC
+            handle = os.open(HANDED_IN, flags, dir_fd=self._job.folder)
+        except OSError:
+            raise Refused("The service handed the job nothing.") from None
+        with os.fdopen(handle, "rb") as stream:
+            seen = os.fstat(handle)
+            if not stat.S_ISREG(seen.st_mode) or seen.st_uid == self._job.account:
+                raise Refused("What the job was handed is no file of the service's.")
+            data = stream.read(most + 1)
+        if len(data) > most:
+            raise Refused(f"What the job was handed is longer than the {most} bytes it takes.")
+        return data
 
     def write(self, name: str, text: str) -> None:
         """text as the file name in the job's folder, replaced whole (replace), for the service to read as it lands;
@@ -909,6 +945,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.CHECK_API_KEY: apikey.work,
                 names.BUILD_IMAGES: images.Build(),
                 names.COLLECT_IMAGES: images.Collect(),
+                names.EXPORT_BACKUP: backup.work,
                 names.DEPLOY: verbs.Deploy(),
                 names.DESTROY: verbs.Destroy(),
             }
@@ -927,6 +964,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.CHECK_API_KEY: apikey.work,
             names.BUILD_IMAGES: images.Build(hosts=reach.hosts),
             names.COLLECT_IMAGES: images.Collect(hosts=reach.hosts),
+            names.EXPORT_BACKUP: backup.work,
             names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted),
             names.DESTROY: verbs.Destroy(opened=reach.opened),
         }
