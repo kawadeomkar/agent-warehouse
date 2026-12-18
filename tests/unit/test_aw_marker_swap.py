@@ -36,7 +36,9 @@ from pathlib import Path
 
 import pytest
 from aw_machine import target
-from test_aw_marker import DAY, FLEET, MARKER, NEWER, OWNER, _left, _marker, _on, _reached, _root, _slash
+from test_aw_marker import DAY, FLEET, MARKER, NEWER, OWNER, _left, _marker, _on, _reached
+from test_aw_marker import _root as _their_root
+from test_aw_marker import _slash as _their_slash
 from test_aw_marker import job as job
 
 from claude_vm.guest import marker, remote
@@ -45,6 +47,26 @@ from claude_vm.ssh import runner
 
 CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 HANDED = marker.render("alpha", DAY, FLEET, controller=CONTROLLER)
+
+
+def _kept(root: Path) -> None:
+    """root and the folders _slash made under it, no group's or other's to write, whatever the umask: the walk refuses
+    them otherwise (a lane's umask is 0002)."""
+    for folder in (root, root / "var", root / "var" / "lib", root / "var" / "lib" / "agent-warehouse"):
+        if folder.is_dir() and not folder.is_symlink():
+            folder.chmod(0o755)
+
+
+def _slash(tmp_path: Path, folder: bool = True) -> tuple[Path, Path]:
+    root, name = _their_slash(tmp_path, folder)
+    _kept(root)
+    return root, name
+
+
+def _root(tmp_path: Path) -> tuple[tuple[str, int, int], Path]:
+    stand_in, name = _their_root(tmp_path)
+    _kept(Path(stand_in[0]))
+    return stand_in, name
 
 
 def _digest(data: bytes) -> str:
