@@ -37,7 +37,10 @@ STILL: Final = (
 )
 STAYS: Final = "what was made stays, and control run again goes on"
 UNROUTED: Final = "error: {why}: no VM was handed over, what was made stays, and control run again goes on"
-GONE: Final = "{name} is no VM of the pool {pool} now, so it is taken off the hand-over's list."
+GONE: Final = (
+    "{name} is no VM of the fleet's pools now (the pool {pool} on the host {host} read last), so it is taken off the"
+    " hand-over's list."
+)
 UNADDRESSED: Final = (
     "error: {name} has no address, as it is stopped or its guest agent does not answer: start it and run control"
     " again; it keeps your key, and the hand-over's list keeps it"
@@ -150,7 +153,7 @@ async def _one(
     try:
         found = await asyncio.to_thread(fleet.requested, host, (name,), change=True)
     except fleet.Missing:
-        return GONE.format(name=name, pool=host.pool), ""
+        return GONE.format(name=name, pool=host.pool, host=host.name), ""
     except fleet.Refused as refused:
         raise Refused(UNKEYED.format(name=name, why=one_line(str(refused), 300).removeprefix("error: "))) from None
     [target] = found.targets
