@@ -18,6 +18,9 @@ of the product passes: test_aw_marker.py's scan) where the person's side is held
 - Point 20: this computer's key refused by fingerprint even under the product's comment, and kept by the verb whatever
   it is asked; a stripped comment, listed by its fingerprint as not this computer's, removed only by that fingerprint
   with the machine's typed name.
+- The add (card L19): the line in the product's form put at the end of the first file, a newline given to a last line
+  first, the file made 0600 and `~/.ssh` 0700 where missing; held where any file holds a line of the key, declined
+  where a copy commented out stands (its owner's no); refused as a removal is; once through a stand-in machine.
 - The lock: two removals at once lose no line. The replace: a file of another of the account's groups keeps it; a
   write that fails, or a file changed under it, leaves the file whole and no temporary file; so does the verb's own
   time. `AuthorizedKeysFile none` names no file; a CRLF line with no comment is removed; the engine sends its keep.
@@ -280,6 +283,65 @@ def test_what_is_not_a_regular_file_of_the_account_s_own_is_refused_and_a_missin
     assert _removed(home, OTHER) == {"file": WORD, "state": "unchanged"}
     assert path.read_text() == f"{C}\n{P}\n"
     assert verb.listed(WORD, str(home), ACCOUNT)["account"] is False
+
+
+def _added(home: Path, *words: str) -> dict:
+    return verb.added(list(words or (WORD,)), str(home), ACCOUNT, C)
+
+
+ADDS = {
+    "after the last line": (f"{P}\n", f"{P}\n{C}\n", "added"),
+    "a newline given to a last line first": (f"{P}", f"{P}\n{C}\n", "added"),
+    "into an empty file": ("", f"{C}\n", "added"),
+    "held under another comment, options in front": (f"{_key(CTL, 'mine', 'restrict')}\n", None, "held"),
+    "a copy commented out, its owner's no": (f"#{C}\n{P}\n", None, "declined"),
+}
+
+
+@pytest.mark.parametrize("case", ADDS)
+def test_add_puts_the_line_on_once_and_takes_a_copy_commented_out_as_the_owner_s_no(tmp_path, case) -> None:
+    before, after, state = ADDS[case]
+    home, path = _home(tmp_path, before.encode(), mode=0o644)
+    assert _added(home) == {"file": WORD, "state": state}
+    assert path.read_text() == (before if after is None else after)
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644 and _left(path.parent) == ["authorized_keys"]
+
+
+def test_add_makes_a_missing_file_finds_a_line_in_any_file_and_refuses_what_remove_refuses(tmp_path, monkeypatch):
+    """A missing ~/.ssh is made 0700 and the file 0600; a line of the key in authorized_keys2 is held; a folder
+    elsewhere missing is absent; a file of two hard links, or of another account, is not changed."""
+    home = tmp_path / "home"
+    home.mkdir()
+    assert _added(home) == {"file": WORD, "state": "added"}
+    path, second = home / WORD, home / ".ssh" / "authorized_keys2"
+    assert (stat.S_IMODE(path.parent.stat().st_mode), stat.S_IMODE(path.stat().st_mode)) == (0o700, 0o600)
+    assert path.read_text() == f"{C}\n"
+    path.write_text(f"{P}\n")
+    second.write_text(f"{_key(CTL)}\n")
+    assert _added(home, WORD, ".ssh/authorized_keys2") == {"file": ".ssh/authorized_keys2", "state": "held"}
+    assert _added(home, "%h/nowhere/keys") == {"file": "%h/nowhere/keys", "state": "absent"}
+    second.unlink()
+    os.link(path, tmp_path / "second-name")
+    assert _added(home) == {"file": WORD, "state": "refused", "why": "hard-links"}
+    (tmp_path / "second-name").unlink()
+    monkeypatch.setattr(os, "getuid", lambda: os.geteuid() + 1)
+    assert _added(home) == {"file": WORD, "state": "refused", "why": verb.NOT_THE_ACCOUNTS}
+    assert path.read_text() == f"{P}\n" and _left(path.parent) == ["authorized_keys"]
+
+
+def test_add_takes_one_key_s_line_in_the_product_s_form_and_nothing_else() -> None:
+    good = {"account": ACCOUNT, "files": [WORD], "line": C}
+    assert verb.adding(good) == (ACCOUNT, [WORD], C)
+    for bad in (
+        {**good, "line": P},
+        {**good, "line": _key(CTL, PRODUCT, "restrict")},
+        {**good, "line": f"{C}\n{P}"},
+        {**good, "line": f" {C}"},
+        {**good, "files": []},
+        {**good, "account": "../root"},
+        {**good, "remove": []},
+    ):
+        assert verb.adding(bad) is None, bad
 
 
 def test_the_group_is_kept_where_the_file_s_is_another_of_the_account_s(tmp_path) -> None:
@@ -566,6 +628,23 @@ def _answer(line: object, status: int = 0) -> remote.Answer:
 
 
 OWN = keys.Offered(frozenset({_fp(PERSON)}))
+
+
+def test_the_add_s_answer_is_held_to_its_shape_and_an_id_that_is_none_refused() -> None:
+    bad = keylines.NotReached(keylines.BAD_ANSWER)
+    for line, found in (
+        ({"file": WORD, "state": "added"}, keylines.Added(WORD, "added", keylines.SSHD)),
+        ({"file": WORD, "state": "held"}, keylines.Added(WORD, "held", keylines.SSHD)),
+        ({"file": WORD, "state": "declined"}, keylines.File(WORD, "declined")),
+        ({"file": WORD, "state": "refused", "why": "fifo"}, keylines.File(WORD, "refused", "fifo")),
+        ({"file": WORD, "state": "failed", "error": "ENOSPC"}, keylines.File(WORD, "failed", "ENOSPC")),
+        ({"file": ".ssh/elsewhere", "state": "added"}, bad),
+        ({"file": WORD, "state": "added", "line": C}, bad),
+        ({"file": WORD, "state": "removed", "removed": 1}, bad),
+    ):
+        assert keylines.added_outcome(_answer(line), (WORD,), keylines.SSHD) == found, line
+    with pytest.raises(keylines.Refused):
+        asyncio.run(keylines.add(None, None, _public(CTL), fleet="none", controller=CONTROLLER, env={}))
 
 
 def test_each_answer_is_held_to_its_shape_and_nothing_raw_reaches_a_person() -> None:
@@ -900,6 +979,17 @@ def test_listed_and_removed_in_the_files_sshd_names_for_the_account(tmp_path, en
     assert (named.read_text(), second.read_text(), unread.read_text()) == (f"{P}\n", "", f"{C}\n")
     assert log.read_text().splitlines() == ["-T", "-C", verb.spec_for(alpha.account, GIVEN)]
     assert [entry["n"] for entry in alpha.sudo_calls()] == [True, True]
+
+
+def test_add_puts_the_fleet_s_line_beside_the_person_s_once(tmp_path, engine_guard, job) -> None:
+    alpha = _reached(tmp_path, engine_guard)
+    path = _keys_in(alpha, WORD, f"{P}\n")
+    sshd, _ = _sshd(tmp_path, "authorizedkeysfile .ssh/authorized_keys")
+    on = {"env": _env(), "python": "python3", "become_exe": "sudo", "stand_in": str(sshd)}
+    for state in ("added", "held"):
+        found = asyncio.run(keylines.add(job, target(alpha), _public(CTL), fleet=FLEET, controller=CONTROLLER, **on))
+        assert found == keylines.Added(WORD, state, keylines.SSHD), found
+    assert path.read_text() == f"{P}\n{C}\n"
 
 
 def test_where_sudo_refuses_the_default_files_are_read_and_sshd_never_run(tmp_path, engine_guard, job) -> None:

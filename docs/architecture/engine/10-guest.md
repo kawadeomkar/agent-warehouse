@@ -311,9 +311,11 @@ still the file read (else `changed`), and the folder `fsync`ed, every other byte
 among them. A file another account owns (root's) is not changed, and is named with the lines of a key asked it still
 holds, which still log in (`not-the-account-s`); one with more than one hard link is refused (`hard-links`); where no
 line goes, nothing is written. A removal ends no open connection: the outcome's `said` says so (`STILL_OPEN`), and
-ending the sessions is card L26's. The add's own rules (no options, a commented-out copy taken as the owner's no, a
-missing file made 0600 and `~/.ssh` 0700, a newline given to a last line first) are card L20's, on the writer
-`rewritten` holds the lock and the replace for. `tests/unit/test_aw_keylines.py` holds it in its own process, on a
+ending the sessions is card L26's. `keylines-add` (`add`, card L19) puts one key's line in the product's form on, with
+no options: held where a file sshd reads holds a line of its key, declined where a copy of one commented out stands
+(the owner's no), else added at the end of the first file under the same lock, a newline given to a last line first,
+the file made 0600 and `~/.ssh` 0700 where missing, and another account's file or one of two hard links refused as a
+removal refuses them. `tests/unit/test_aw_keylines.py` holds it in its own process, on a
 Python 3.10, on F30's stand-in machines, and with a real `sshd` on a lane for the `Match` blocks.
 
 The reading half (card J19) is a file of its own, `lib/claude_vm/guest/helper/keylines_read.py`: a line read as sshd

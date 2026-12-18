@@ -1,8 +1,8 @@
-"""An account's key lines on a machine: each listed by its fingerprint (`list`), and the lines of some keys taken out of
-every file sshd reads for the account (`remove`), by the helper's verbs keylines-connection, keylines-files,
-keylines-list and keylines-remove through guest/remote.py's helper alone (docs/architecture/engine/10-guest.md §16.10).
-Never a line's text: a fingerprint, an ID held to its pattern, a fixed word, an errno's name, or remote.py's
-sentence."""
+"""An account's key lines on a machine: each listed by its fingerprint (`list`), the lines of some keys taken out of
+every file sshd reads for the account (`remove`), and one key's line put on in the product's form (`add`), by the
+helper's verbs keylines-connection, keylines-files, keylines-list, keylines-remove and keylines-add through
+guest/remote.py's helper alone (docs/architecture/engine/10-guest.md §16.10). Never a line's text: a fingerprint, an ID
+held to its pattern, a fixed word, an errno's name, or remote.py's sentence."""
 
 from __future__ import annotations
 
@@ -25,6 +25,9 @@ if TYPE_CHECKING:
     from claude_vm.runs.job import Job
 
 CONNECTION, FILES, LIST, REMOVE = "keylines-connection", "keylines-files", "keylines-list", "keylines-remove"
+ADD = "keylines-add"
+PRODUCT = "agent-warehouse:fleet={fleet}:controller={controller}"
+NO_FILE = "its sshd reads no file of keys for the account (AuthorizedKeysFile none)"
 DEFAULT = (".ssh/authorized_keys", ".ssh/authorized_keys2")
 SSHD, DEFAULTED = "sshd", "default"
 LIMITS = runner.Limits(seconds=20)
@@ -146,6 +149,18 @@ class Removed:
         told = [each.said(name) for each in self.files if each.state in ("refused", "failed")]
         still = [STILL_OPEN] if any(each.state == "removed" for each in self.files) else []
         return (*_sources(name, self.source, self.command), *told, *still)
+
+
+@dataclasses.dataclass(frozen=True)
+class Added:
+    """A key's line put on an account (add): the file, as AuthorizedKeysFile names it, that holds it now; its state
+    there, added or held (a line of the key stood there already); where the files came from (SSHD or DEFAULTED); and
+    whether sshd -T named an AuthorizedKeysCommand."""
+
+    file: str
+    state: str
+    source: str
+    command: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -298,6 +313,26 @@ def removed_outcome(
     if any(each is None for each in files):
         return NotReached(BAD_ANSWER)
     return Removed(tuple(each for each in files if each is not None), source, command)
+
+
+def added_outcome(
+    outcome: remote.Outcome, words: Sequence[str], source: str, command: bool = False
+) -> Added | File | NotReached:
+    """What keylines-add's outcome says of the files words name: Added; the File, absent, declined (a copy of the line
+    commented out, its owner's no), refused or failed, where the line was not put on; NotReached for anything the verb
+    never answers."""
+    line = _answered_line(outcome)
+    if isinstance(line, NotReached):
+        return line
+    word, state = line.get("file"), line.get("state")
+    if word not in words or not isinstance(word, str):
+        return NotReached(BAD_ANSWER)
+    if set(line) == {"file", "state"} and state in ("added", "held"):
+        return Added(word, str(state), source, command)
+    if set(line) == {"file", "state"} and state in ("absent", "declined"):
+        return File(word, str(state))
+    found = _file(word, line, frozenset({"refused", "failed"}))
+    return NotReached(BAD_ANSWER) if found is None else found
 
 
 def files_outcome(outcome: remote.Outcome) -> tuple[tuple[str, ...], str, bool] | NotReached:
@@ -514,6 +549,43 @@ async def remove(
         job, target, REMOVE, asked=request, as_root=False, limits=limits, env=env, python=python, started=started
     )
     return removed_outcome(outcome, words, source, command)
+
+
+async def add(
+    job: Job,
+    target: runner.Target,
+    key: ssh_keys.Key,
+    *,
+    fleet: str,
+    controller: str,
+    env: Mapping[str, str],
+    password: remote.Password | None = None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: str | None = None,
+) -> Added | File | NotReached:
+    """key's line, in the product's form naming fleet and controller (PRODUCT), put on target's account by keylines-add
+    as the account: in the first file sshd reads for it (as list finds them), where none of them holds a line of the
+    key; added_outcome's answer. Refused before anything is asked where an ID is not one."""
+    if not (isinstance(key, ssh_keys.Key) and _id(fleet) and _id(controller)):
+        raise Refused("a key is put on by its type and base64, a Key, naming the fleet's and the controller's IDs")
+    found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in)
+    if isinstance(found, NotReached):
+        return found
+    words, source, command = found
+    if not words:
+        return NotReached(NO_FILE)
+    request = {
+        "account": target.account,
+        "files": [*words],
+        "line": f"{key.type} {key.data} {PRODUCT.format(fleet=fleet, controller=controller)}",
+    }
+    outcome = await remote.helper(
+        job, target, ADD, asked=request, as_root=False, limits=limits, env=env, python=python, started=started
+    )
+    return added_outcome(outcome, words, source, command)
 
 
 async def holding(
