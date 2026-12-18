@@ -1404,6 +1404,9 @@ KEY_LINES = "lib/claude_vm/guest/helper/keylines.py"
 # The helper's signin-start, root's on a machine: one start of a keeper's unit at a time, by a flock on
 # /run/aw-signin.lock, never removed (card F26; tests/unit/test_aw_signin_unit.py).
 SIGNIN = "lib/claude_vm/guest/helper/signin.py"
+# The helper's marker-look, marker-swap and marker-drop, root's on a machine: the add-on's compare-and-write, by a flock
+# on the marker's folder held for the comparison and the change (card L20; tests/unit/test_aw_marker_swap.py).
+MARKER = "lib/claude_vm/guest/helper/marker.py"
 
 
 def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_folder() -> None:
@@ -1417,7 +1420,7 @@ def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_f
             folders.add(rel)
         if "a POSIX lock" in found:
             posix.add(rel)
-    assert flocks == {"lib/claude_vm/runs/job.py", "lib/claude_vm/runs/locks.py", UPDATER, KEY_LINES, SIGNIN}
+    assert flocks == {"lib/claude_vm/runs/job.py", "lib/claude_vm/runs/locks.py", UPDATER, KEY_LINES, SIGNIN, MARKER}
     assert folders == {"lib/claude_vm/fleet/paths.py", "lib/claude_vm/runs/locks.py"}
     assert posix == set(), "every lock is a flock: a POSIX lock is the process's, and a close of any descriptor ends it"
 
