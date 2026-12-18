@@ -18,6 +18,8 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
 - marker-look, marker-swap, marker-drop: the add-on's, root's token of the marker, and its compare-and-write from
   standard input and compare-and-remove, each as root under the folder's lock (marker.py): one JSON line, and the verb's
   own exit status.
+- run-hold: the add-on's run lock on the machine, taken as root and held while lines come within each lease
+  (runlock.py): one JSON line an event, and the verb's own exit status.
 - base-read: what layer 1's raw base check reads of the machine, its os-release's family, uname's machine and its
   userland's bits, as the account (marker.py): one JSON line.
 - keylines-connection, keylines-files, keylines-list, keylines-remove, keylines-add: the account's connection, as the
@@ -71,6 +73,7 @@ STEPS = {
     "signin-complete": ("signin", "complete"),
     "signin-end": ("signin", "end"),
     "signin-watch": ("signin", "watch"),
+    "run-hold": ("runlock", "hold"),
 }
 VERBS.update({verb: module for verb, (module, _) in STEPS.items()})
 BASIC = "ansible.module_utils.basic"

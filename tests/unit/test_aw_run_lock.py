@@ -1,0 +1,263 @@
+"""The run lock on a machine (card L20a): the helper's run-hold (lib/claude_vm/guest/helper/runlock.py) and the
+computer's take and Lease (lib/claude_vm/guest/runlock.py); docs/architecture/engine/10-guest.md §16.10, experiment
+X75's A3 to A7c and E2.
+
+The verb runs as the test's own account against a folder of the test's own that stands for `/`, the expected owner the
+account itself: in this process where a table holds the cases, and through F2's helper on F30's stand-in machine where
+the computer's side is held, as test_aw_marker_swap.py runs the marker's verbs.
+
+- Two takes on one machine take turns: one that does not wait is refused at once, naming whose run holds it; one that
+  waits says whose run first and takes the lock once the first is given up; its compare-and-write after the wait
+  compares again, refused where the first run changed the marker.
+- A lock whose session died is free at once; one whose session stopped answering is free once a lease passes with no
+  word; a session that ends before the Lease is given up calls lost.
+- The walk to /run/agent-warehouse refuses a link, a file and a folder others may write, and a lock file that is not a
+  regular file the owner's alone may write; what run-hold is asked is held to its words.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from aw_machine import target
+from test_aw_marker import FLEET, MARKER, OWNER, _on, _reached
+from test_aw_marker import job as job
+
+from claude_vm.guest import marker, runlock
+from claude_vm.guest.helper import runlock as verb
+
+OTHER = "0b7d3c1e-5f2a-4b6c-9d8e-7a1f2c3b4d5e"
+ASKED = {"fleet": FLEET, "run": "deploy-1", "lease": 5.0, "wait": False}
+
+
+def _slash(tmp_path: Path) -> Path:
+    """A folder that stands for /, with run/ in it, neither another's to write whatever the umask."""
+    root = tmp_path / "machine" / "slash"
+    (root / "run").mkdir(parents=True)
+    for folder in (root, root / "run"):
+        folder.chmod(0o755)
+    return root
+
+
+def _lock(root: Path) -> Path:
+    return root.joinpath(*verb.FOLDER, verb.NAME)
+
+
+class _Holding(threading.Thread):
+    """run-hold's hold in a thread of this process, its standard input a pipe the test writes and closes, each line it
+    says kept."""
+
+    def __init__(self, root: Path, **asked: object) -> None:
+        super().__init__(daemon=True)
+        self.asked = {**ASKED, **asked}
+        self.root = root
+        self.said: list[dict] = []
+        self.status: int | None = None
+        self.read, self.write = os.pipe()
+
+    def run(self) -> None:
+        try:
+            self.status = verb.hold(self.asked, str(self.root), OWNER, self.read, self.said.append)
+        finally:
+            os.close(self.read)
+
+    def until(self, kind: str, seconds: float = 5.0) -> dict:
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            found = [line for line in self.said if kind in line]
+            if found:
+                return found[0]
+            time.sleep(0.01)
+        pytest.fail(f"run-hold never said {kind}: {self.said}")
+
+    def released(self) -> int | None:
+        os.close(self.write)
+        self.join(5)
+        return self.status
+
+
+def test_a_take_that_does_not_wait_is_refused_naming_whose_run_and_one_that_waits_takes_it_next(tmp_path) -> None:
+    root = _slash(tmp_path)
+    first = _Holding(root)
+    first.start()
+    mine = first.until("held")["held"]
+    assert {key: mine[key] for key in ("fleet", "run")} == {"fleet": FLEET, "run": "deploy-1"}
+    assert json.loads(_lock(root).read_text())["fleet"] == FLEET
+    found = verb.opened(str(root), OWNER)
+    assert isinstance(found, int)
+    try:
+        refused = verb.taken(found, False, pytest.fail)
+    finally:
+        os.close(found)
+    assert refused == (verb.BUSY, {"error": "held", "by": {k: mine[k] for k in ("fleet", "run", "since")}})
+    second = _Holding(root, fleet=OTHER, run="job-7", wait=True)
+    second.start()
+    assert second.until("waiting")["waiting"]["run"] == "deploy-1"
+    time.sleep(0.05)
+    assert not [line for line in second.said if "held" in line]
+    assert first.released() == verb.HELD and first.said[-1] == {"ended": "input"}
+    assert second.until("held")["held"]["fleet"] == OTHER
+    assert second.released() == verb.HELD
+    assert _lock(root).read_bytes() == b"", "the holder is cleared once the lock is given up"
+
+
+def test_a_lease_with_no_word_lets_the_lock_go(tmp_path) -> None:
+    root = _slash(tmp_path)
+    quiet = _Holding(root, lease=0.2)
+    began = time.monotonic()
+    quiet.start()
+    quiet.until("held")
+    quiet.join(5)
+    assert quiet.status == verb.LAPSED and quiet.said[-1] == {"ended": "lease"}
+    assert time.monotonic() - began < 3
+    os.close(quiet.write)
+    beating = _Holding(root, lease=0.2)
+    beating.start()
+    beating.until("held")
+    for _ in range(6):
+        os.write(beating.write, b"\n")
+        time.sleep(0.1)
+    assert beating.status is None, "a line within each lease keeps the lock"
+    assert beating.released() == verb.HELD
+
+
+@pytest.mark.parametrize(
+    ("planted", "error"),
+    [
+        ("run-link", "link"),
+        ("run-file", "not-a-directory"),
+        ("run-open", verb.UNSAFE),
+        ("lock-link", "link"),
+        ("lock-open", verb.UNSAFE),
+        ("lock-folder", "directory"),
+    ],
+)
+def test_the_walk_and_the_lock_s_file_refuse_what_another_could_change(tmp_path, planted, error) -> None:
+    root = _slash(tmp_path)
+    folder = root / "run" / "agent-warehouse"
+    if planted == "run-link":
+        (tmp_path / "elsewhere").mkdir()
+        folder.symlink_to(tmp_path / "elsewhere")
+    elif planted == "run-file":
+        folder.write_text("")
+    elif planted == "run-open":
+        folder.mkdir()
+        folder.chmod(0o777)
+    else:
+        folder.mkdir(mode=0o755)
+        folder.chmod(0o755)
+        lock = folder / verb.NAME
+        if planted == "lock-link":
+            lock.symlink_to(tmp_path / "target")
+        elif planted == "lock-open":
+            lock.write_text("")
+            lock.chmod(0o666)
+        else:
+            lock.mkdir()
+    found = verb.opened(str(root), OWNER)
+    assert found[0] == verb.IN_THE_WAY and found[1] == {"error": error}, found
+
+
+def test_what_run_hold_takes_and_refuses_as_bad_requests(tmp_path, capsys) -> None:
+    root = str(_slash(tmp_path))
+    stand_in = {"root": root, "owner": list(OWNER)}
+    assert verb.where({**ASKED, **stand_in}) == (ASKED | stand_in, root, OWNER)
+    assert verb.where(ASKED) == (ASKED, "/", (0, 0))
+    for bad in (
+        None,
+        {},
+        {**ASKED, "lease": 0},
+        {**ASKED, "lease": 601},
+        {**ASKED, "lease": True},
+        {**ASKED, "wait": "yes"},
+        {**ASKED, "fleet": ""},
+        {**ASKED, "run": "x" * 129},
+        {**ASKED, "root": root},
+        {**ASKED, "root": "relative", "owner": list(OWNER)},
+        {**ASKED, "other": 1},
+    ):
+        assert verb.where(bad) is None, bad
+    assert verb.main("hold", None) == verb.BAD
+    assert verb.main("look", ASKED) == verb.BAD
+    assert capsys.readouterr().out.splitlines() == ['{"error": "bad-request"}'] * 2
+
+
+def test_whose_run_is_said_by_its_fleet_run_and_time_and_an_answer_held_to_its_words() -> None:
+    held = runlock.holder_of({"fleet": FLEET, "run": "deploy-1", "since": 0})
+    assert runlock.whose(held) == f"fleet {FLEET}'s run deploy-1 (since 00:00:00 UTC)"
+    assert runlock.whose(None) == "another run"
+    for bad in (None, [], {"fleet": FLEET, "run": "r"}, {"fleet": FLEET, "run": "r", "since": -1}):
+        assert runlock.holder_of(bad) is None
+
+
+def _on_machine(tmp_path: Path) -> dict:
+    root = _slash(tmp_path)
+    return {**_on(), "stand_in": (str(root), *OWNER), "become_exe": "sudo", "password": None}
+
+
+def test_a_run_and_a_job_on_one_machine_take_turns_and_the_job_compares_its_read_again(
+    tmp_path, engine_guard, job
+) -> None:
+    alpha = _reached(tmp_path, engine_guard)
+    on = _on_machine(tmp_path)
+    reading = {key: on[key] for key in ("env", "python")}
+    marker_root = (on["stand_in"][0], *OWNER)
+    Path(marker_root[0], "var", "lib").mkdir(parents=True)
+    Path(marker_root[0], "var").chmod(0o755)
+    Path(marker_root[0], "var", "lib").chmod(0o755)
+
+    async def turns() -> None:
+        run = await runlock.take(job, target(alpha), fleet=FLEET, run="deploy-1", wait=False, **on)
+        assert isinstance(run, runlock.Lease) and run.holder.run == "deploy-1"
+        busy = await runlock.take(job, target(alpha), fleet=OTHER, run="job-7", wait=False, **on)
+        assert isinstance(busy, runlock.Busy) and busy.holder is not None and busy.holder.run == "deploy-1"
+        seen = await marker.read(job, target(alpha), stand_in=marker_root, **reading)
+        said: list[str] = []
+        waiting = asyncio.ensure_future(
+            runlock.take(job, target(alpha), fleet=OTHER, run="job-7", wait=True, said=said.append, **on)
+        )
+        while not said:
+            await asyncio.sleep(0.02)
+        assert said == [runlock.whose(run.holder)] and not waiting.done()
+        changed = {**on, "stand_in": marker_root}
+        token = marker.token(seen)
+        done = await marker.swap(job, target(alpha), MARKER, token, shown=seen, **changed)
+        assert done == marker.Done(True)
+        await run.release()
+        job_lease = await asyncio.wait_for(waiting, 10)
+        assert isinstance(job_lease, runlock.Lease) and job_lease.holder.fleet == OTHER
+        again = await marker.swap(job, target(alpha), MARKER, token, shown=seen, **changed)
+        assert isinstance(again, marker.Differs), "a take that waited compares its read again under the lock"
+        await job_lease.release()
+
+    asyncio.run(turns())
+    assert all(entry["n"] for entry in alpha.sudo_calls())
+
+
+def test_a_lock_whose_session_died_is_free_and_the_run_is_told(tmp_path, engine_guard, job) -> None:
+    alpha = _reached(tmp_path, engine_guard)
+    on = _on_machine(tmp_path)
+
+    async def died() -> None:
+        lost: list[str] = []
+        run = await runlock.take(job, target(alpha), fleet=FLEET, run="deploy-1", wait=False, lost=lost.append, **on)
+        assert isinstance(run, runlock.Lease)
+        run.session.process.kill()
+        await asyncio.wait_for(run.ended.wait(), 10)
+        assert lost == ["its session ended"]
+        began = time.monotonic()
+        while True:
+            after = await runlock.take(job, target(alpha), fleet=OTHER, run="job-7", wait=False, **on)
+            if not isinstance(after, runlock.Busy) or time.monotonic() - began > 5:
+                break
+            await asyncio.sleep(0.05)
+        assert isinstance(after, runlock.Lease), after
+        await after.release()
+
+    asyncio.run(died())

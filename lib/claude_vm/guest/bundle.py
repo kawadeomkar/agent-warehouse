@@ -107,6 +107,7 @@ OWN = {
     "signin-complete": ("signin.py", "signin"),
     "signin-end": ("signin.py", "signin"),
     "signin-watch": ("signin.py", "signin"),
+    "run-hold": ("runlock.py", "runlock"),
 }
 # §16.10
 WITH_PROBE = frozenset({"present"})
