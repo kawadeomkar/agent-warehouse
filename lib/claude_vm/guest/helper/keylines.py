@@ -1,8 +1,7 @@
-"""The helper's verbs keylines-connection, keylines-files, keylines-list and keylines-remove: the account's connection;
-the files sshd reads its keys from for it, as root by sshd -T; each key line of them by its fingerprint, as the account
-(keylines_read.py); the lines of some keys taken out, each file replaced whole under a lock on its folder (§16.10).
-Each prints one JSON line and exits DONE, or BAD; LATE, with no line, once DEADLINE has passed. Python 3.10.
-"""
+"""The helper's verbs keylines-connection, -files, -list, -remove and -add: the account's connection; the files sshd
+reads its keys from for it, as root by sshd -T; each key line of them by its fingerprint, as the account
+(keylines_read.py); some keys' lines taken out, or one's put on, each file replaced whole under a lock on its folder
+(§16.10). Each prints one JSON line and exits DONE, or BAD; LATE, with no line, past DEADLINE. Python 3.10."""
 
 from __future__ import annotations
 
@@ -18,11 +17,13 @@ import sys
 from collections.abc import Callable, Mapping
 
 from ansible.module_utils.keylines_read import (  # pyrefly: ignore[missing-import]
+    COMMENT,
     KINDS,
     OTHER,
     SSHD,
     SSHD_PATH,
     SSHD_SECONDS,
+    expanded,
     file_word,
     fingerprint,
     lines_of,
@@ -43,6 +44,7 @@ NOT_THE_ACCOUNTS = "not-the-account-s"
 REASONS = (*KINDS.values(), OTHER, "hard-links", "too-big", "permission", "io-error", "changed", "token")
 ACCOUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
 FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
+LINE_MOST = 16384
 ADDRESS = re.compile(r"[0-9A-Fa-f:.]{2,45}")
 PORT = re.compile(r"[1-9][0-9]{0,4}")
 # §16.10
@@ -138,6 +140,113 @@ def removed(word: str, home: str, account: str, remove: frozenset[str], keep: fr
     if answer.get("state") == "written":
         return {"file": word, "state": "removed", "removed": taken[0]}
     return {**answer, "left": taken[0]} if taken[0] else answer
+
+
+def _holds(line: bytes, printed: str) -> str | None:
+    """held where line authorises the key of printed, declined where a copy of such a line commented out does (its
+    owner's no), None otherwise."""
+    text = line.decode("utf-8", "surrogateescape")
+    key = parsed(text)
+    if key is not None:
+        return "held" if fingerprint(key[0]) == printed else None
+    bare = text.lstrip(" \t")
+    if not bare.startswith("#"):
+        return None
+    key = parsed(bare.lstrip("# \t"))
+    return "declined" if key is not None and fingerprint(key[0]) == printed else None
+
+
+def _found(word: str, home: str, account: str, printed: str) -> str | None:
+    """held or declined where a line of the file a word names is (_holds), None where none is or it is not read."""
+
+    def scan(folder: int, base: str) -> dict[str, object]:
+        found = read(folder, base)
+        if isinstance(found, str):
+            return {}
+        states = [_holds(line, printed) for line in lines_of(found[1])]
+        held = "held" if "held" in states else "declined" if "declined" in states else None
+        return {"held": held}
+
+    held = opened(word, home, account, scan).get("held")
+    return held if isinstance(held, str) else None
+
+
+def _made(folder: int, base: str, data: bytes) -> dict[str, object]:
+    """The file base made in folder, 0600, holding data alone; what to answer."""
+    try:
+        descriptor = os.open(base, WRITING, 0o600, dir_fd=folder)
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(descriptor, view) :]
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        os.fsync(folder)
+    except OSError as error:
+        return {"state": "failed", "error": errno.errorcode.get(error.errno or errno.EIO, "EIO")}
+    return {"state": "added"}
+
+
+def added(words: list[str], home: str, account: str, line: str) -> dict[str, object]:
+    """line, one key's line in the product's form, put on the account: held, or declined (its owner's no), where a file
+    a word names holds a line of its key, or a copy of one commented out; else added at the end of the first word's
+    file, under a lock on its folder, a newline given to its last line first, the file made 0600 and ~/.ssh 0700 where
+    missing. The answer: the file and its state (absent where its folder is missing), refused and why, or failed and the
+    errno's name."""
+    blob = parsed(line)
+    assert blob is not None
+    printed, data = fingerprint(blob[0]), line.encode("utf-8") + b"\n"
+    for word in words:
+        held = _found(word, home, account, printed)
+        if held is not None:
+            return {"file": word, "state": held}
+    first = words[0]
+    path = expanded(first, home, account, os.getuid())
+    if path is not None and os.path.dirname(path) == os.path.join(home, ".ssh"):
+        try:
+            os.mkdir(os.path.dirname(path), 0o700)
+        except FileExistsError:
+            pass
+        except OSError as error:
+            return {"file": first, "state": "failed", "error": errno.errorcode.get(error.errno or errno.EIO, "EIO")}
+
+    def put(folder: int, base: str) -> dict[str, object]:
+        try:
+            found = read(folder, base)
+        except FileNotFoundError:
+            return _made(folder, base, data)
+        if isinstance(found, str):
+            return {"state": "refused", "why": found}
+        seen, now = found
+        states = [_holds(each, printed) for each in lines_of(now)]
+        if "held" in states or "declined" in states:
+            return {"state": "held" if "held" in states else "declined"}
+        if seen.st_uid != os.getuid():
+            return {"state": "refused", "why": NOT_THE_ACCOUNTS}
+        if seen.st_nlink > 1:
+            return {"state": "refused", "why": "hard-links"}
+        ending = b"\n" if now and not now.endswith(b"\n") else b""
+        return _written(folder, base, seen, now + ending + data) or {"state": "added"}
+
+    return opened(first, home, account, put, hold=_locked)
+
+
+def adding(asked: object) -> tuple[str, list[str], str] | None:
+    """What keylines-add was asked, held to its shape: the account, the files (one at least) and the line, one key's
+    with no options and the product's comment; None for anything else."""
+    if not isinstance(asked, dict) or set(asked) != {"account", "files", "line"}:
+        return None
+    account, line = asked["account"], asked["line"]
+    words = _held(asked["files"], file_word, FILES_MOST)
+    if not isinstance(account, str) or not ACCOUNT.fullmatch(account) or not words:
+        return None
+    if not isinstance(line, str) or len(line) > LINE_MOST or "\n" in line or "\r" in line:
+        return None
+    key = parsed(line)
+    if key is None or key[1] or not COMMENT.fullmatch(key[2]) or line != line.strip(" \t"):
+        return None
+    return account, words, line
 
 
 def address(given: object) -> str | None:
@@ -249,14 +358,19 @@ def _answered(status: int, line: Mapping[str, object]) -> int:
 
 
 def main(verb: str, asked: object, home: str | None = None) -> int:
-    """verb, connection, files, list or remove, run under DEADLINE with what it was asked (where), home the account's
-    own (HOME where None): its exit status, after its one line."""
+    """verb, connection, files, list, remove or add, run under DEADLINE with what it was asked (where, adding), home the
+    account's own (HOME where None): its exit status, after its one line."""
     signal.signal(signal.SIGALRM, _late)
     signal.setitimer(signal.ITIMER_REAL, DEADLINE)
     if verb == "connection":
         if asked != {}:
             return _answered(BAD, {"error": "bad-request"})
         return _answered(DONE, connection(os.environ.get("SSH_CONNECTION")))
+    if verb == "add":
+        given = adding(asked)
+        if given is None:
+            return _answered(BAD, {"error": "bad-request"})
+        return _answered(DONE, added(given[1], home or os.path.expanduser("~"), given[0], given[2]))
     found = where(verb, asked)
     if found is None:
         return _answered(BAD, {"error": "bad-request"})

@@ -99,6 +99,7 @@ OWN = {
     "keylines-files": ("keylines.py", "keylines"),
     "keylines-list": ("keylines.py", "keylines"),
     "keylines-remove": ("keylines.py", "keylines"),
+    "keylines-add": ("keylines.py", "keylines"),
     "signin-start": ("signin.py", "signin"),
     "signin-complete": ("signin.py", "signin"),
     "signin-end": ("signin.py", "signin"),

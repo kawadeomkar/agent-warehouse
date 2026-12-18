@@ -6,8 +6,8 @@ reaches removes a line of `authorized_keys` or writes the file whole, each task 
 four kinds that cannot (a read, `~/.ssh` made a folder, a `lineinfile` that adds its line, a `replace` whose pattern
 matches within one line and whose replacement is never empty), read through the ratchet's own walk; and a key that is
 not in the list is kept through a configure, which the system scenario holds on its container (molecule/system/
-side_effect.yml). No module of the new engine sends Proxmox's `sshkeys` but the create's settings call and init
---rekey's write of one VM's keys (card D16).
+side_effect.yml). No module of the new engine sends Proxmox's `sshkeys` but the create's settings call, init
+--rekey's write of one VM's keys (card D16) and control's of a fleet VM's, the fleet's key alone (card L19).
 
 Taking one off: a line's key read as sshd reads it (options in front, a quoted one whole, a line commented out no
 key's), its fingerprint ssh-keygen's; a key the list names and one this computer's ssh offers (an agent's, an identity
@@ -1005,6 +1005,8 @@ SSHKEYS = {
     "lib/claude_vm/cli/status_inputs.py": "status's own read of what a VM should hold, compared and never written",
     "lib/claude_vm/engine/golden.py": "the build VM's settings call, and the keys a golden is stripped of before it is"
     " a template (card E18): never a VM of the fleet's",
+    "lib/claude_vm/pve/outside.py": "machine_keys: control's write of a fleet VM's keys to the fleet's key alone, as"
+    " the administrator, after reading them (card L19)",
 }
 NEW_ENGINE = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 
@@ -1047,6 +1049,8 @@ def test_no_workflow_sends_sshkeys_but_the_create_s_settings_call() -> None:
     assert create and {function for _, function in create if function} == {"settings_call"}, create
     rekey = found["lib/claude_vm/engine/rekey.py"]
     assert {function for _, function in rekey} == {"planned", "_one"}, rekey
+    handing = found["lib/claude_vm/pve/outside.py"]
+    assert {function for _, function in handing} == {"edit"}, handing
     calls = [
         str(path.relative_to(REPO))
         for package in NEW_ENGINE

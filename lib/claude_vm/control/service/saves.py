@@ -89,7 +89,8 @@ def _now() -> int:
 
 class Saves:
     """The saves waiting in the jobs' folders under folder, and the recipients kept in store; each act one audit row,
-    written by act (the trail's); approving, where given, gates a recovery key's removal."""
+    written by act (the trail's); approving, where given, gates a recovery key's removal; kept, where given, is called
+    once recipients are kept."""
 
     def __init__(
         self,
@@ -98,12 +99,14 @@ class Saves:
         folder: Path | str = names.JOBS_STATE,
         approving: approvals.Approvals | None = None,
         clock: Callable[[], int] = _now,
+        kept: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.store = store
         self.act = act
         self.folder = Path(folder)
         self.approving = approving
         self.clock = clock
+        self.kept = kept
 
     async def recipients(self) -> str | None:
         """The age recipients a destroy job seals a save to, as verbs.recipients_of takes them; None where none are
@@ -124,9 +127,19 @@ class Saves:
         await self.store.write(functools.partial(_keeping, tuple(recipients), self.clock()))
         named = " ".join(fingerprint(each) for each in recipients)
         await self.act(caller or api.Caller(frozenset(), None, Role.SERVICE), RECIPIENTS, ADMITTED, named)
+        if self.kept is not None:
+            await self.kept()
 
-    def listed(self) -> list[dict[str, object]]:
-        """Each save waiting, its record's LISTED members, and KIND for an export's, oldest first."""
+    async def waiting(self) -> list[dict[str, object]]:
+        """listed's saves, an export's only of a job whose row in the store is names.EXPORT_BACKUP's."""
+        import asyncio
+
+        exporting = await self.store.read(_exporting)
+        return await asyncio.to_thread(self.listed, exporting)
+
+    def listed(self, exporting: frozenset[str] = frozenset()) -> list[dict[str, object]]:
+        """Each save waiting, its record's LISTED members, and KIND for an export's, of a job of exporting alone, oldest
+        first."""
         found: list[tuple[float, str, dict[str, object]]] = []
         for job in _names(self.folder):
             for name in _names(self.folder / job):
@@ -134,7 +147,7 @@ class Saves:
                 record = self.record(f"{job}-{matched[1]}") if matched else None
                 at = record["at"] if record is not None else None
                 if record is not None and isinstance(at, (int, float)):
-                    kind = {KIND: record[KIND]} if record.get(KIND) == EXPORT else {}
+                    kind = {KIND: EXPORT} if record.get(KIND) == EXPORT and job in exporting else {}
                     found.append((float(at), str(record["save"]), {**{key: record[key] for key in LISTED}, **kind}))
         return [each for _, _, each in sorted(found, key=lambda one: one[:2])]
 
@@ -221,9 +234,7 @@ class Saves:
         return {"recipients": [computer, recovery, *before], "changed": True, "recoveries": 1 + len(before)}
 
     async def _list(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        import asyncio
-
-        return {"saves": await asyncio.to_thread(self.listed)}
+        return {"saves": await self.waiting()}
 
     async def _collected(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         import asyncio
@@ -314,6 +325,11 @@ def _read(path: Path, most: int) -> bytes:
     if len(text) > most:
         raise ValueError("a save's record is longer than a record is")
     return text
+
+
+def _exporting(connection: sqlite3.Connection) -> frozenset[str]:
+    query = "SELECT id FROM jobs WHERE kind = ?"
+    return frozenset(str(job) for (job,) in connection.execute(query, (names.EXPORT_BACKUP,)))
 
 
 def _setting(name: str, connection: sqlite3.Connection) -> str | None:

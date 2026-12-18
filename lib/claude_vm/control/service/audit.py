@@ -107,16 +107,29 @@ def append(entry: Entry, at: int, connection: sqlite3.Connection) -> int:
 def verify(connection: sqlite3.Connection) -> int | None:
     """The first seq where the chain fails: a row missing, removed from the end too, or not the row its hash was made
     of; None where the file holds no such break, which a writer that rehashes leaves too (§16.11, L24)."""
+    found = breaks(connection)
+    return found[0] if found else None
+
+
+def breaks(connection: sqlite3.Connection) -> list[int]:
+    """Every seq where the chain fails, in order, as verify finds the first: past each break the row's stored hash is
+    the next row's anchor (after rows missing, the next row's own prev_hash), so a later change is found beside an
+    earlier one (L24)."""
+    found: list[int] = []
     previous, expected = GENESIS, 1
     for seq, *rest in connection.execute(f"SELECT {_ROW}, prev_hash, hash FROM audit ORDER BY seq"):
         *values, before, hashed = rest
         if seq != expected:
-            return expected
-        if bytes(before) != previous or bytes(hashed) != digest(previous, (seq, *values)):
-            return seq
-        previous, expected = bytes(hashed), expected + 1
+            found.append(expected)
+            previous = bytes(before)
+        elif bytes(before) != previous:
+            found.append(seq)
+            previous = bytes(before)
+        if bytes(hashed) != digest(previous, (seq, *values)) and found[-1:] != [seq]:
+            found.append(seq)
+        previous, expected = bytes(hashed), seq + 1
     taken = connection.execute("SELECT seq FROM sqlite_sequence WHERE name = 'audit'").fetchone()
-    return expected if taken is not None and int(taken[0]) >= expected else None
+    return [*found, expected] if taken is not None and int(taken[0]) >= expected else found
 
 
 def kind(outcome: str) -> str:

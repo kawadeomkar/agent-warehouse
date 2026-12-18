@@ -15,8 +15,9 @@ docs/architecture/engine/9-fleet.md §16.9; card D14, built on base-next).
   are no zero, or a newer manifest, is refused and nothing is returned. A target that is there, in the fleet's folder
   or in a git work tree, a fleet past read's bounds, and a write that fails part way are refused, and nothing is left;
   so is a fleet with no host's folder, which an import could not read (card L24's X49).
-- A control VM's scheduled export (mode controller, card L24) holds its four members alone, and neither mode's file
-  holds the other's; a passphrase past this computer's work factor is a sentence of its own.
+- A control VM's scheduled export (mode controller, card L24) holds its four members alone, its store gzip packed and
+  outside the total, and neither mode's file holds the other's, a crossed member named; its store unpacks within
+  MOST_STORE or is refused. A passphrase past this computer's work factor is a sentence of its own.
 - At a pseudo-terminal the passphrase is asked twice, never echoed, and only once the target is one an export may go to.
 - The add-on's record with a hand-over under way (card J15) is carried as it lies and read back equal.
 
@@ -201,7 +202,8 @@ BIG = b"x" * (export.MOST_MEMBER + 1)
 ALMOST = b"x" * export.MOST_MEMBER
 KEPT = WHOLE[1:]
 OWN_MANIFEST = (export.MANIFEST, export.manifest(None, 0.0, export.CONTROLLER))
-CONTROLLERS = [OWN_MANIFEST, (export.SERVICE_STORE, b"s"), (export.KEYS_STORE, b"{}"), (export.AUDIT_HEAD, b"{}")]
+STORE = (export.SERVICE_STORE, export.packed(b"s"))
+CONTROLLERS = [OWN_MANIFEST, STORE, (export.KEYS_STORE, b"{}"), (export.AUDIT_HEAD, b"{}")]
 
 
 def _link(name: str, kind: bytes) -> tarfile.TarInfo:
@@ -223,6 +225,7 @@ def _bad_checksum() -> bytes:
 
 
 NEVER = "which an export never carries: nothing is read"
+CROSSED = "which an export of its mode never carries: nothing is read"
 PAST = "the export holds what follows its archive's end, or no whole end: nothing is read"
 
 
@@ -230,6 +233,13 @@ def _entries(entries: list[tarfile.TarInfo | tuple[str, bytes]]) -> bytes:
     """entries' headers and data as _archive writes them, with no end: each member's data here ends in no zero."""
     made = _archive(entries).rstrip(b"\x00")
     return made + bytes(-len(made) % export.BLOCK)
+
+
+def _sized(name: str, size: int) -> bytes:
+    """A plain file's ustar header naming size, with none of its data."""
+    info = tarfile.TarInfo(name)
+    info.size = size
+    return info.tobuf(tarfile.USTAR_FORMAT)
 
 
 def _padded() -> bytes:
@@ -296,16 +306,30 @@ HOSTILE = {
     "one zero block alone": (lambda: _entries(WHOLE) + bytes(export.BLOCK), PAST),
     "padding not zero": (_padded, "the export pads manifest.json with what is no zero"),
     "a control VM's member in a fleet's": (
-        lambda: _archive([*WHOLE, (export.SERVICE_STORE, b"s")]),
-        "the export's manifest.json is no manifest this program reads",
+        lambda: _archive([*WHOLE, STORE]),
+        f"the export holds {export.SERVICE_STORE}, {CROSSED}",
     ),
     "a fleet's member in a control VM's": (
         lambda: _archive([*CONTROLLERS, (record.FILE, b"{}")]),
-        "the export's manifest.json is no manifest this program reads",
+        f"the export holds {record.FILE}, {CROSSED}",
     ),
     "a host in a control VM's": (
         lambda: _archive([*CONTROLLERS, (f"hosts/pve/{hosts.HOST_FILE}", b"h")]),
-        "the export's manifest.json is no manifest this program reads",
+        f"the export holds hosts/pve/{hosts.HOST_FILE}, {CROSSED}",
+    ),
+    "a control VM's store not packed": (
+        lambda: _archive([CONTROLLERS[0], (export.SERVICE_STORE, b"s"), *CONTROLLERS[2:]]),
+        f"the export's {export.SERVICE_STORE} is no store gzip packed",
+    ),
+    "a newer control VM's store packed otherwise": (
+        lambda: _archive(
+            [
+                (export.MANIFEST, json.dumps({"format": 2, "mode": export.CONTROLLER}).encode()),
+                (export.SERVICE_STORE, b"s"),
+                *CONTROLLERS[2:],
+            ]
+        ),
+        "the export is in format 2, where this program reads 1 at most",
     ),
     "a mode this program never writes": (
         lambda: _archive([(export.MANIFEST, json.dumps({"format": 1, "fleet": FLEET, "mode": "x"}).encode()), *KEPT]),
@@ -316,10 +340,35 @@ HOSTILE = {
         "the export lacks keys.json, which every export holds",
     ),
     "a control VM's store past its bound": (
-        lambda: _archive([*CONTROLLERS[:1], (export.SERVICE_STORE, b"s" * (export.MOST_STORE + 1)), *CONTROLLERS[2:]]),
-        "service.sqlite, larger than an export carries",
+        lambda: _entries(CONTROLLERS[:1]) + _sized(export.SERVICE_STORE, export.MOST_PACKED + 1) + bytes(1024),
+        f"{export.SERVICE_STORE}, larger than an export carries",
     ),
 }
+
+
+def test_a_control_vm_s_store_is_read_outside_the_total_and_unpacked_within_its_own_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A packed store past MOST_TOTAL is read; it unpacks to what was packed, and one that is no gzip, is cut short,
+    is followed by more, or unpacks past MOST_STORE is refused."""
+    mine = x25519.Identity.generate()
+    store = export.GZIP + bytes(export.MOST_TOTAL)
+    made = _archive([CONTROLLERS[0], (export.SERVICE_STORE, store), *CONTROLLERS[2:]])
+    source = pyrage.encrypt(made, [mine.to_public()])
+    assert export.read(source, [Secret(str(mine))], _no_ask)[export.SERVICE_STORE] == store
+    data = b"a store" * 100
+    assert export.store_of({export.SERVICE_STORE: export.packed(data)}) == data
+    whole = export.packed(data)
+    for given, says in (
+        (b"no gzip at all", "does not unpack"),
+        (whole[:-9], "cut short"),
+        (whole + b"more", "followed by more"),
+        (whole, "unpacks past"),
+    ):
+        if says == "unpacks past":
+            monkeypatch.setattr(export, "MOST_STORE", len(data) - 1)
+        with pytest.raises(export.Refused, match=says):
+            export.store_of({export.SERVICE_STORE: given})
 
 
 @pytest.mark.parametrize("case", HOSTILE)

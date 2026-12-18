@@ -12,6 +12,7 @@ import time
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.job import verbs
+from claude_vm.text import one_line
 
 if TYPE_CHECKING:
     from claude_vm.control.job.main import Context
@@ -22,10 +23,14 @@ SEALED: Final = "save-1.age"
 RECORD: Final = "save-1.json"
 UNSEALED: Final = "The service gave the export no key to seal it to."
 UNCHECKED: Final = "The store's backup the job was handed fails its check ({why}): no export is written."
+LARGE: Final = (
+    "The service's store is past the {most} MiB an export carries, so no export is written while it is; health has said"
+    " its size against that bound since it passed half of it."
+)
 WRITTEN: Final = "The export {save} is written, {size} bytes sealed to the {count} keys the saves are sealed to."
 BREAKS: Final = (
-    "The audit trail breaks at row {seq}, so a row was changed or removed outside the service: the export holds it as"
-    " it is."
+    "The audit trail breaks at {count} rows, the last at row {seq}, so rows were changed or removed outside the"
+    " service: the export holds them as they are, and the attention list says the last once."
 )
 
 
@@ -35,8 +40,8 @@ class Failed(Exception):
 
 def head(data: bytes) -> dict[str, object]:
     """The audit trail's head in the store data, a SQLite file's bytes, opened in memory alone: its last row's seq and
-    hash, and the first row where its chain breaks (audit.verify), None where it holds none; Failed where the file fails
-    SQLite's quick_check or holds no trail."""
+    hash, and the last row where its chain breaks (audit.breaks), None where it holds none, with how many; Failed where
+    the file fails SQLite's quick_check or holds no trail."""
     from claude_vm.control.service import audit
 
     connection = sqlite3.connect(":memory:", autocommit=True)
@@ -45,25 +50,25 @@ def head(data: bytes) -> dict[str, object]:
             connection.deserialize(data)
             checked = connection.execute("PRAGMA quick_check").fetchall()
             if checked != [("ok",)]:
-                raise Failed(UNCHECKED.format(why=str(checked[0][0])[:200]))
+                raise Failed(UNCHECKED.format(why=one_line(str(checked[0][0]), 200)))
             last = connection.execute("SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
-            broken = audit.verify(connection)
+            found = audit.breaks(connection)
         except sqlite3.DatabaseError as error:
             raise Failed(UNCHECKED.format(why=type(error).__name__)) from None
     finally:
         connection.close()
     seq, hashed = (0, audit.GENESIS) if last is None else (int(last[0]), bytes(last[1]))
-    return {"seq": seq, "hash": hashed.hex(), "broken": broken}
+    return {"seq": seq, "hash": hashed.hex(), "broken": found[-1] if found else None, "breaks": len(found)}
 
 
-def archive(data: bytes, document: str, trail: dict[str, object], made: float) -> bytes:
-    """The export's plaintext: the base's archive of its manifest (mode CONTROLLER, no fleet's ID), data, document and
-    trail's head."""
+def archive(store: bytes, document: str, trail: dict[str, object], made: float) -> bytes:
+    """The export's plaintext: the base's archive of its manifest (mode CONTROLLER, no fleet's ID), store as
+    export.packed packs it, document and trail's head."""
     from claude_vm.fleet import export
 
     members = {
         export.MANIFEST: export.manifest(None, made, export.CONTROLLER),
-        export.SERVICE_STORE: data,
+        export.SERVICE_STORE: store,
         export.KEYS_STORE: document.encode(),
         export.AUDIT_HEAD: (json.dumps(trail, sort_keys=True) + "\n").encode(),
     }
@@ -71,28 +76,34 @@ def archive(data: bytes, document: str, trail: dict[str, object], made: float) -
 
 
 def sealed(plain: bytes, recipients: tuple[str, ...]) -> bytes:
-    """plain sealed in memory to each of recipients, as age's binary file."""
-    from claude_vm.fleet import sealed as age
+    """plain sealed in memory to each of recipients, as a save is (guest/export.py's sealed_to)."""
+    from claude_vm.guest import export
 
-    pyrage = age.age()
-    return pyrage.encrypt(plain, [pyrage.x25519.Recipient.from_str(each) for each in recipients])
+    return export.sealed_to(plain, recipients)
 
 
 async def work(ctx: Context) -> str:
-    """The export written as the job's one save, or the job failed with why; failed too where the trail breaks, the
-    export written all the same."""
+    """The export written as the job's one save, or the job failed with why; a trail that breaks is said as an event
+    (BROKEN) by the row it breaks at, which the attention list keeps one item of, the export written all the same."""
     import asyncio
 
+    from claude_vm.control.job import main as job_main
     from claude_vm.fleet import export
 
     recipients = verbs.recipients_of(ctx.arguments.get(verbs.SEALED))
     if not recipients:
         raise Failed(UNSEALED)
-    data = ctx.handed(export.MOST_STORE)
+    try:
+        data = ctx.handed(export.MOST_STORE)
+    except job_main.Longer:
+        raise Failed(LARGE.format(most=export.MOST_STORE >> 20)) from None
     trail = await asyncio.to_thread(head, data)
+    store = await asyncio.to_thread(export.packed, data)
+    del data
     document = await ctx.exported()
     made = time.time()
-    plain = archive(data, document, trail, made)
+    plain = archive(store, document, trail, made)
+    del store
     cipher = await asyncio.to_thread(sealed, plain, recipients)
     save = f"{ctx.id}-1"
     with ctx.created(SEALED) as out:
@@ -106,6 +117,6 @@ async def work(ctx: Context) -> str:
     said = WRITTEN.format(save=save, size=len(cipher), count=len(recipients))
     ctx.emit(EXPORTED, None, said, save=save, size=len(cipher), digest=digest)
     if trail["broken"] is not None:
-        ctx.emit(BROKEN, None, BREAKS.format(seq=trail["broken"]), seq=trail["broken"])
-        return "failed"
+        said = BREAKS.format(count=trail["breaks"], seq=trail["broken"])
+        ctx.emit(BROKEN, None, said, seq=trail["broken"], count=trail["breaks"])
     return "succeeded"
