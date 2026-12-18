@@ -327,6 +327,11 @@ class Jobs:
         that counts it, None; agents.running where an open one counts it, agents.uncounted where none does."""
         return _freeing(self._capped(), str(given["name"]), connection)
 
+    def lasting(self) -> frozenset[str]:
+        """The kinds whose ended rows the cap reads for as long as the store holds them, a verb's that makes or deletes
+        VMs: a sweep keeps them (card L24c)."""
+        return frozenset(each for each, verb in self.verbs.items() if verb in CREATES or verb == DESTROYS)
+
     def _capped(self) -> Capped:
         destroys = frozenset(each for each, verb in self.verbs.items() if verb == DESTROYS)
         return Capped(0, None, (), destroys)

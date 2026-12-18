@@ -359,6 +359,7 @@ def parts(
         notices,
         passkeys,
         push,
+        retention,
         saves,
         schedule,
         settings,
@@ -403,7 +404,8 @@ def parts(
     watching: set[asyncio.Task[None]] = set()
     waiting = saves.Saves(opened, trail.act, folder, approving, kept=lambda: backup.due(scheduler, scheduler.clock()))
     backed = backup.Backups(opened, waiting.recipients, waiting, trail.act)
-    record = health.Health(opened, scheduler, keys.sealed, release, backed.record)
+    swept = retention.Retention(opened, made.lasting, trail, folder)
+    record = health.Health(opened, scheduler, keys.sealed, release, backed.record, swept=swept.record)
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag")}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
     kinds = (
@@ -445,6 +447,7 @@ def parts(
         made.canceller(cancel),
         scheduler.operation(),
         record.operation(),
+        swept.operation(),
         shown,
         listing.operation(opened, folder),
         *lists.operations(keys.held, read.hosts),
@@ -585,7 +588,7 @@ async def started(made: Parts) -> None:
     forgotten, and the scheduler's loop begun."""
     import asyncio
 
-    from claude_vm.control.service import backup, keyfiles
+    from claude_vm.control.service import backup, keyfiles, retention
 
     try:
         await made.keys.push()
@@ -599,6 +602,7 @@ async def started(made: Parts) -> None:
     await made.jobs.recover()
     await made.signins.recover()
     await backup.put(made.scheduler, made.scheduler.clock())
+    await retention.put(made.scheduler, made.scheduler.clock())
     await rows(made)
     task = asyncio.create_task(_rowed(made))
     made.watching.add(task)

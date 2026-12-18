@@ -39,6 +39,7 @@ TABLES = {
     "jobs",
     "job_locks",
     "audit",
+    "audit_folds",
     "schedules",
     "attention_marks",
     "editor_machines",

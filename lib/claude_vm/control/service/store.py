@@ -131,10 +131,27 @@ CREATE TABLE audit (
 ) STRICT;
 CREATE TRIGGER audit_not_updated BEFORE UPDATE ON audit
 BEGIN SELECT RAISE(ABORT, 'the audit trail is append-only'); END;
+CREATE TABLE audit_folds (
+    seq INTEGER PRIMARY KEY,
+    hash BLOB NOT NULL,
+    at INTEGER NOT NULL
+) STRICT;
 CREATE TRIGGER audit_not_deleted BEFORE DELETE ON audit
+WHEN OLD.seq > (SELECT coalesce(max(seq), 0) FROM audit_folds)
 BEGIN SELECT RAISE(ABORT, 'the audit trail is append-only'); END;
-CREATE TRIGGER audit_not_replaced BEFORE INSERT ON audit WHEN EXISTS (SELECT 1 FROM audit WHERE seq = NEW.seq)
+CREATE TRIGGER audit_not_replaced BEFORE INSERT ON audit
+WHEN EXISTS (SELECT 1 FROM audit WHERE seq = NEW.seq)
+OR NEW.seq BETWEEN 1 AND (SELECT coalesce(max(seq), 0) FROM audit_folds)
 BEGIN SELECT RAISE(ABORT, 'the audit trail is append-only'); END;
+CREATE TRIGGER audit_folds_not_updated BEFORE UPDATE ON audit_folds
+BEGIN SELECT RAISE(ABORT, 'the folds of the audit trail are append-only'); END;
+CREATE TRIGGER audit_folds_not_deleted BEFORE DELETE ON audit_folds
+BEGIN SELECT RAISE(ABORT, 'the folds of the audit trail are append-only'); END;
+CREATE TRIGGER audit_folds_held BEFORE INSERT ON audit_folds
+WHEN NEW.seq <= (SELECT coalesce(max(seq), 0) FROM audit_folds)
+OR NOT EXISTS (SELECT 1 FROM audit WHERE seq = NEW.seq AND hash = NEW.hash)
+OR NOT EXISTS (SELECT 1 FROM audit WHERE seq > NEW.seq)
+BEGIN SELECT RAISE(ABORT, 'a fold is of a row the trail holds, past the last fold and before the last row'); END;
 CREATE TABLE schedules (
     name TEXT PRIMARY KEY,
     operation TEXT NOT NULL,
@@ -231,6 +248,10 @@ class Store:
     async def read[T](self, work: Callable[[sqlite3.Connection], T]) -> T:
         """work's result, read in one transaction in which any write is refused."""
         return await _on(self._executor, _read, self._connection, work)
+
+    async def vacuum(self) -> None:
+        """The file rebuilt by SQLite's VACUUM, outside any transaction, its free pages given back."""
+        await _on(self._executor, _vacuum, self._connection)
 
     async def backup(self, target: Path | str) -> None:
         """target replaced by a copy of the store that passed quick_check, synced with its folder, after removing
@@ -358,6 +379,10 @@ def _transaction[T](connection: sqlite3.Connection, work: Callable[[sqlite3.Conn
             connection.execute("ROLLBACK")
         raise
     return result
+
+
+def _vacuum(connection: sqlite3.Connection) -> None:
+    connection.execute("VACUUM")
 
 
 def _read[T](connection: sqlite3.Connection, work: Callable[[sqlite3.Connection], T]) -> T:

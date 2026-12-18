@@ -111,13 +111,16 @@ def verify(connection: sqlite3.Connection) -> int | None:
     return found[0] if found else None
 
 
-def breaks(connection: sqlite3.Connection) -> list[int]:
-    """Every seq where the chain fails, in order, as verify finds the first: past each break the row's stored hash is
-    the next row's anchor (after rows missing, the next row's own prev_hash), so a later change is found beside an
-    earlier one (L24)."""
+def breaks(connection: sqlite3.Connection, last: int | None = None) -> list[int]:
+    """Every seq where the chain fails, in order, as verify finds the first, from the newest fold's row and hash on
+    (anchor), to last where given: past each break the row's stored hash is the next row's anchor (after rows missing,
+    the next row's own prev_hash), so a later change is found beside an earlier one (L24, L24c)."""
     found: list[int] = []
-    previous, expected = GENESIS, 1
-    for seq, *rest in connection.execute(f"SELECT {_ROW}, prev_hash, hash FROM audit ORDER BY seq"):
+    previous, expected = anchor(connection)
+    rows = connection.execute(f"SELECT {_ROW}, prev_hash, hash FROM audit WHERE seq >= ? ORDER BY seq", (expected,))
+    for seq, *rest in rows:
+        if last is not None and seq > last:
+            return found
         *values, before, hashed = rest
         if seq != expected:
             found.append(expected)
@@ -128,8 +131,34 @@ def breaks(connection: sqlite3.Connection) -> list[int]:
         if bytes(hashed) != digest(previous, (seq, *values)) and found[-1:] != [seq]:
             found.append(seq)
         previous, expected = bytes(hashed), seq + 1
+    if last is not None:
+        return found
     taken = connection.execute("SELECT seq FROM sqlite_sequence WHERE name = 'audit'").fetchone()
     return [*found, expected] if taken is not None and int(taken[0]) >= expected else found
+
+
+def anchor(connection: sqlite3.Connection) -> tuple[bytes, int]:
+    """The hash the trail's first row held is chained to, and that row's seq: the newest fold's, past which every row
+    stands, or GENESIS and 1 where none is."""
+    newest = connection.execute("SELECT seq, hash FROM audit_folds ORDER BY seq DESC LIMIT 1").fetchone()
+    return (GENESIS, 1) if newest is None else (bytes(newest[1]), int(newest[0]) + 1)
+
+
+def fold(connection: sqlite3.Connection, before: int, sent: int, at: int, most: int) -> int:
+    """The trail's rows written before before folded, in the transaction connection is in: the longest run from the
+    anchor of at most most rows, each before, sent to journald (sent) and chained whole, never the last row; its last
+    row's seq and hash kept as a fold at at, the rows removed. The rows folded."""
+    first = anchor(connection)[1]
+    young = connection.execute("SELECT min(seq) FROM audit WHERE at >= ? AND seq >= ?", (before, first)).fetchone()[0]
+    newest = _last(connection)
+    through = min(sent, newest - 1, first + most - 1, newest if young is None else int(young) - 1)
+    found = breaks(connection, through)
+    through = min(through, found[0] - 1) if found else through
+    if through < first:
+        return 0
+    hashed = connection.execute("SELECT hash FROM audit WHERE seq = ?", (through,)).fetchone()[0]
+    connection.execute("INSERT INTO audit_folds (seq, hash, at) VALUES (?, ?, ?)", (through, hashed, at))
+    return connection.execute("DELETE FROM audit WHERE seq <= ?", (through,)).rowcount
 
 
 def kind(outcome: str) -> str:
