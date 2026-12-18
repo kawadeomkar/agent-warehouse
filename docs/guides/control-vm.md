@@ -105,19 +105,28 @@ and says how to bring the record up.
 ### A fleet with VMs
 
 Where the fleet already has VMs, the plan names them, and the last step hands each one over before the control VM's
-own last ssh. First the fleet's record lists them as still to hand over; then, one VM at a time, the run logs in to it
-with your key, as `aw deploy` does, and puts the fleet's key on the account the fleet logs in as (its automation
-account where it has one, otherwise `vm_user`), beside your own key, which stays; then it sets the VM's cloud-init keys
-in Proxmox to the fleet's key, as the administrator, and takes the VM off the list. Changing those keys makes the
-VM's next start a new cloud-init instance: it adds the keys Proxmox lists and removes none, keeps its SSH host keys
-and sign-ins, and puts the password back to the one Proxmox holds for it (`cipassword`), where it holds one.
+own last ssh. The plan is refused before anything is made where one of them is not running (start it first), or where
+its name is one the fleet's record cannot list (a dot in it, say: rename it in Proxmox first).
 
-A VM the run cannot hand over stops it with a sentence that names the VM: one that is stopped (start it first), one
-the run cannot log in to, or one whose `authorized_keys` holds the fleet's key commented out, which is taken as your
-no. The VMs left stay listed, and neither the pool's mark nor the record names the control VM; `aw control` run again
-hands the rest over, a VM no longer in the pool taken off the list, and then finishes. Each VM keeps your key until
-the control VM has proved the fleet's key on it, which comes with the control VM's own import of the fleet. Machines of
-your own ([Machines of your own](machines.md)) are not handed over by `aw control` yet.
+First the fleet's record lists them as still to hand over; then, one VM at a time, the run logs in to it with your
+key, as `aw deploy` does, and puts the fleet's key on the account the fleet logs in as (its automation account where
+it has one, otherwise `vm_user`), beside your own key; then it sets the VM's cloud-init keys in Proxmox to the fleet's
+key, as the administrator, and takes the VM off the list. Changing those keys makes the VM's next start by Proxmox a
+new cloud-init instance, which adds the keys Proxmox lists to the account, removing none, and runs cloud-init's user,
+password and package steps again. A VM whose first deploy finished keeps its SSH host keys and its name; one that never
+finished it may come back with new host keys, which this computer then refuses. The password is put back to the one
+Proxmox holds for it (`cipassword`), where it holds one.
+
+A VM the run cannot hand over stops it with a sentence that names the VM: one the run cannot log in to, or one whose
+`authorized_keys` holds the fleet's key commented out, which is taken as your no. The VMs left stay listed, and
+neither the pool's mark nor the record names the control VM. `aw control` run again reads the pool again: it hands
+over the VMs left and any VM of the fleet's made since (by `aw deploy`, say, which the hand-over does not stop), takes
+off the list a VM no longer in the pool, and names the control VM only once a last reading of the pool finds every VM
+of the fleet handed over.
+
+Your key stays on every VM: a later step of `aw control` takes it off, once the control VM has proved the fleet's key
+on each, and this version does not. Machines of your own ([Machines of your own](machines.md)) are not handed over by
+`aw control` yet.
 
 ## The machine slot's way out
 
