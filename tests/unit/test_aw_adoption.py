@@ -11,7 +11,8 @@ whose fleet names no control VM.
 - The scans, every name a function reads resolved through its module's imports, a callable handed to a thread counted
   as called: a workflow of engine/ that holds a listed machine past J3's refusal, or writes a marker, calls decide
   before its first change; and no function that reaches a marker's read, itself or through a helper, reaches a write of
-  fleet.json through what it calls after it, in any module. Each names the roads it does not follow.
+  fleet.json through what it calls after it, in any module, but the adopted machines' hand-over (card L20b, its
+  functions named in HANDING_OVER). Each names the roads it does not follow.
 All in this process: the function is pure, and the reader's verb runs as the test's own account.
 """
 
@@ -1099,7 +1100,19 @@ READS = {
     "claude_vm.engine.adoption.relation_of",
     "claude_vm.engine.adoption.state_of",
     "claude_vm.engine.adoption.status_line",
+    # A function handed a machine's Reach, or the plan of the reads made through Reaches, holds a marker's read: the
+    # scan follows no method of an object it is handed (card L20b).
+    "claude_vm.control.adopted.Reach",
+    "claude_vm.control.adopted.Plan",
 }
+# The one road from a marker's read to a write of fleet.json (§16.11, M-4's order): the hand-over writes the record's
+# list of machines still to hand over from its plan, takes a machine off it once this computer's compare-and-write
+# named the controller in its marker, and names the controller by J18's copy last; it never copies a marker's values.
+HANDING_OVER = [
+    "claude_vm.control.adopted._machine",
+    "claude_vm.control.adopted.handed",
+    "claude_vm.control.adopted.one",
+]
 
 
 def _scan(sources: dict[str, tuple[str, bool]]) -> tuple[set[str], list[str]]:
@@ -1164,7 +1177,7 @@ def _scan(sources: dict[str, tuple[str, bool]]) -> tuple[set[str], list[str]]:
 
 def test_no_code_path_from_a_marker_s_read_reaches_a_write_of_fleet_json() -> None:
     writes, found = _scan(_sources())
-    assert found == []
+    assert found == HANDING_OVER
     assert {"claude_vm.engine.init", "claude_vm.cli.dispatch"} <= writes
 
 
@@ -1219,7 +1232,7 @@ def test_a_decision_that_copies_a_marker_s_values_into_fleet_json_is_caught_by_t
         f"{ROAD}_r2b_helper": (helper, False),
         f"{ROAD}_written_first": (first, False),
     }
-    assert _scan({**sources, **mutants})[1] == [
+    assert [each for each in _scan({**sources, **mutants})[1] if each not in HANDING_OVER] == [
         "claude_vm.engine.adoption",
         "claude_vm.engine.init",
         f"{ROAD}_r2a_join.join",

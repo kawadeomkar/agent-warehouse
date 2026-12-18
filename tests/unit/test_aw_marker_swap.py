@@ -422,7 +422,7 @@ def test_swapped_and_dropped_through_the_helper_and_a_typed_name_says_what_root_
 
 CONTROL = Path(__file__).resolve().parents[2] / "lib" / "claude_vm" / "control"
 # Modules of control/ that run at the person's computer, where its hand-over's compare-and-write may stand: none yet.
-AT_THE_COMPUTER: frozenset[str] = frozenset()
+AT_THE_COMPUTER: frozenset[str] = frozenset({"control/adopted.py"})
 
 
 MARKER_MODULE, HELPER = "claude_vm.guest.marker", "claude_vm.guest.helper"

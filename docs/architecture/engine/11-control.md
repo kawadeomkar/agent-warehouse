@@ -920,8 +920,8 @@ earlier run made. Once the record names the controller every verb but `init` and
 ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)'s dispatch): `aw control` with the bootstrap's options is refused `MADE`, and any verb asked of the controller
 (never `init`, `install` or `control --join`) first removes a bootstrap key a run stopped between the record and the key's removal left (`client/control.py`'s
 `unbootstrapped`, said). The run's last line (`RECORDED`) says the record names the controller, every verb is asked
-of it, and `aw control sync` collects the sessions a destroy saves there. Adopted machines' markers are card L20's
-([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
+of it, and `aw control sync` collects the sessions a destroy saves there. Adopted machines are handed over
+below (card L20b; their markers [§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
 `--retire` is card L25's.
 
 The fleet's VMs on every host are handed over at the last step, before its ssh, at the computer and by the person's
@@ -957,6 +957,37 @@ the record are named only once a listing made after the last VM was handed over 
 the last ssh go (`tests/unit/test_control_machines.py` against the fake and F30's stand-in machines: the order, a stop,
 `GONE`, the listing's refusals; `tests/unit/test_control_bootstrap.py` the last step's order, a stop after each VM and a
 run again with a VM made between the runs).
+
+The fleet's adopted machines are handed over at the computer too, each by the person's key, in an order safe to stop
+anywhere (card L20b, `control/adopted.py`, from experiment M-4 and `N-23` section 13's points 8, 11 to 14 and 16): the
+controller's two acts on a machine (`Controller`: a scan of its host key at the address it will use, and a proof) and
+the computer's (`Reach`, `Over` the real one) are handed in, so `planned` and `handed` are driven by a test before
+`control --on` (card L20c) gives the controller's real acts, as card L19c's job proves the fleet key. `planned`, before
+the yes, refuses a record that names, or hands the fleet over to, another controller (`ELSEWHERE`, exit 1, nothing
+asked of any machine) and judges each machine by its marker, read by J5's `marker.read` as the account: this fleet's
+with controller none is handed over, one naming this controller is checked, and anything else is left and said in
+`decide_party`'s sentence; for those two the controller's scan must show the host key this computer holds under the
+machine's name (`hostkeys.kept`), or the machine is named (`UNSCANNED`, `OTHER_KEY`, and `NOT_READ` where this computer
+did not reach it) and changed by nobody: the scan proves reach and the host key, never the login. `handed` then writes
+the record's list (J15's `handing_over`: every machine still to hand over, an unreached one among them, never one left
+or naming the controller) with the controller's key (J13a), before the first marker (`bootstrap._marked`); then each
+machine, under card L20a's run lock where it lands (`lock`, `unlocked` until then): (a) the controller's key line by
+J17's `keylines.add` (a line the owner edited found by its key and left; a copy commented out the owner's no, left);
+(b) the controller's proof (its login, J5's read of the marker, `sudo -n true`, nothing else); (c) the computer, never
+the controller, writes the marker naming the controller by L20's `marker.swap` with the token of the plan's own read
+(`Differs` left and said), and takes the machine off the list (`bootstrap._off`, which drops the hand-over once the
+record names the controller with none left). A proof that fails takes the hand-over's own line out again (`Over.undo`:
+only where every line of the key stands in the product's form for this fleet and controller, so an owner's edited line
+stays) and leaves the marker; a checked machine keeps its line. Last, where a machine names the controller, or the
+record does, or a mixed fleet's pool's mark was named first (`pool`), the record names the controller by J18's
+`mark_copied` alone, which keeps the list while a machine is on it. The exit status is J6's: 2 where a machine was not
+reached or failed, 3 where one was left, 0 only once the list is empty. At a client, a machine's typed name, which
+`decide_party` answers with an adopt carried out by the controller, is that machine's hand-over in the same order
+(`one`): its marker written once, with the decision's token (`any` after a read root alone may make, root's token said
+first), and the machine taken off the list where it stands there. No module of `control/` but `adopted.py` swaps a
+marker, and none writes or removes one by the base's verbs (`tests/unit/test_aw_marker_swap.py`'s scan);
+`tests/unit/test_control_adopted.py` holds the order, M-4's table of who may change each machine after each stop, the
+refusals and the exit statuses.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
