@@ -255,13 +255,19 @@ def _copies(source: str) -> set[str]:
 
 
 def _calls(source: str) -> set[str]:
-    """Each name of COPIES the source calls, by its name or as an attribute."""
+    """Each name of COPIES the source calls, by its name or as an attribute, or hands to asyncio.to_thread (the
+    hand-over's, card L20b)."""
     found = set()
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            found.add(node.func.id)
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            found.add(node.func.attr)
+        if not isinstance(node, ast.Call):
+            continue
+        threaded = isinstance(node.func, ast.Attribute) and node.func.attr == "to_thread"
+        called = [node.func, *(node.args[:1] if threaded else ())]
+        for each in called:
+            if isinstance(each, ast.Name):
+                found.add(each.id)
+            elif isinstance(each, ast.Attribute):
+                found.add(each.attr)
     return found & COPIES
 
 
@@ -293,6 +299,7 @@ def _module(path: Path) -> str:
         ("mode.copy_mark(held, found)", {"copy_mark"}, {"copy_mark"}, set()),
         ("from claude_vm.fleet.mode import copy_mark as copied", {"copy_mark"}, set(), set()),
         ("mark_copied(home, found)", {"mark_copied"}, {"mark_copied"}, set()),
+        ("asyncio.to_thread(init.mark_copied, home, found)", {"mark_copied"}, {"mark_copied"}, set()),
         ("getattr(mark, 'copy_into')(held, found)", {"copy_into"}, set(), set()),
         ("record.write(home, copy)", set(), set(), {"write"}),
         ("from claude_vm.fleet import record as records\nrecords.raised(home)", set(), set(), {"raised"}),
