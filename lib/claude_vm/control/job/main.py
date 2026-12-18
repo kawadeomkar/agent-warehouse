@@ -124,8 +124,7 @@ class Events:
             line = json.dumps({"seq": self.seq + 1, "time": time.time(), **said}, separators=(",", ":")) + "\n"
             left = memoryview((("\n" if self.torn else "") + line).encode())
             self.torn = True
-            while left:
-                left = left[os.write(self.handle, left) :]
+            _put(self.handle, left)
             self.torn = False
             self.seq += 1
             if isinstance(said["machine"], str) and isinstance(said["data"], dict):
@@ -784,9 +783,7 @@ def replace(folder: int, name: str, text: str, mode: int = MODE) -> None:
     try:
         try:
             os.fchmod(handle, mode)
-            left = memoryview(text.encode())
-            while left:
-                left = left[os.write(handle, left) :]
+            _put(handle, memoryview(text.encode()))
             os.fsync(handle)
         finally:
             os.close(handle)
@@ -796,6 +793,13 @@ def replace(folder: int, name: str, text: str, mode: int = MODE) -> None:
             os.unlink(scratch, dir_fd=folder)
         raise
     os.fsync(folder)
+
+
+# §16.8
+def _put(handle: int, view: memoryview) -> None:
+    """view written to handle whole."""
+    while view:
+        view = view[os.write(handle, view) :]
 
 
 def _whole(listed: Sequence[object]) -> tuple[Approved, ...]:

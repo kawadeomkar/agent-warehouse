@@ -49,7 +49,7 @@ import pytest
 from aw_kit import LAUNCHER, environment, on_path, run_launcher
 from harness import GIT_ENV, REPO
 from test_aw_cli_help import THIS_CHECKOUT, TODAYS_FILES
-from test_aw_install_checkout import NO_VIRTUALENV, compile_error, uncompiled
+from test_aw_install_checkout import NO_VIRTUALENV, _no_virtualenv, compile_error, uncompiled
 
 from claude_vm import proc
 from claude_vm.cli import help as helps
@@ -572,7 +572,8 @@ def test_a_relative_uv_is_found_where_a_first_install_runs_it(world, under) -> N
 
 def test_a_first_install_from_a_checkout_with_its_own_environment_runs_on_it(world) -> None:
     """Review 444's low (card H47): install --from in a checkout that has its own environment runs on that one, as
-    before H47, and asks uv for no Python of its own."""
+    before H47, and asks uv for no Python of its own. python3 first on PATH is no virtualenv's, as on a lane: CI's is
+    its job's virtualenv, which the launcher takes as the person's own (L48)."""
     clone = world.top / "clone"
     _git(world.top, "clone", "-q", "--branch", "v1.0.0", str(world.source), str(clone))
     data = subprocess.check_output([clone / "tools" / "env-run", "--data"], env=environment(world.home), text=True)
@@ -588,7 +589,7 @@ def test_a_first_install_from_a_checkout_with_its_own_environment_runs_on_it(wor
         launcher=clone / "aw",
         cwd=clone,
         env={"PYTHON": ""},
-        first_on_path=(world.uv,),
+        first_on_path=(world.uv, _no_virtualenv(world.top)),
     )
     assert result.returncode == 0, result.stderr
     assert (world.top / "own-ran").read_text() == f"-I {os.path.realpath(clone)}/tools/aw install --from .\n"

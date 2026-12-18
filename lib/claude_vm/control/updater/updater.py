@@ -908,9 +908,7 @@ def _replaced(folder: int, name: str, body: bytes, kept: tuple[int, int, int]) -
     try:
         os.fchown(handle, kept[0], kept[1])
         os.fchmod(handle, kept[2])
-        view = memoryview(body)
-        while view:
-            view = view[os.write(handle, view) :]
+        _put(handle, memoryview(body))
         os.fsync(handle)
         os.replace(staged, name, src_dir_fd=folder, dst_dir_fd=folder)
     except BaseException:
@@ -921,6 +919,13 @@ def _replaced(folder: int, name: str, body: bytes, kept: tuple[int, int, int]) -
         os.close(handle)
     os.fsync(folder)
     return True
+
+
+# §16.8
+def _put(handle: int, view: memoryview) -> None:
+    """view written to handle whole."""
+    while view:
+        view = view[os.write(handle, view) :]
 
 
 def _holds(folder: int, name: str, body: bytes, kept: tuple[int, int, int]) -> bool:
