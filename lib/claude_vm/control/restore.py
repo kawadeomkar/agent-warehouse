@@ -12,6 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
 
+from claude_vm.control import names
 from claude_vm.secret import Secret
 from claude_vm.text import one_line
 
@@ -138,7 +139,7 @@ def checked(store: bytes, head: tuple[int, str]) -> dict[str, object]:
     return found
 
 
-def cleared(store: bytes, digest: str, at: int, account: str = "root") -> bytes:
+def cleared(store: bytes, digest: str, at: int, account: str = names.ROOT) -> bytes:
     """store as a controller takes it back from the export of digest: its page sessions, enrolments, push subscriptions
     and approvals no job consumed removed, a review of every device owed (REVIEW) and the export's digest kept
     (IMPORTED), one row of the trail saying so at at."""
