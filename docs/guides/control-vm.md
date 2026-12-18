@@ -56,8 +56,9 @@ else):
 aw control --address 192.0.2.30/24 --gateway 192.0.2.1
 ```
 
-`--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator once; the administrator's
-password reaches neither the control VM nor any file. The run says its plan and asks a yes, then clones the control VM
+`--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator at the start, and again
+at the last step, which names the control VM in the pool's mark; the administrator's password reaches neither the
+control VM nor any file. The run says its plan and asks a yes, then clones the control VM
 from the base template, installs a signed release on it, and asks along the way for a Tailscale auth key
 (single-use, tagged, pre-authorised), whether to serve the page over HTTPS on your tailnet, this computer's passkey
 (a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is
@@ -70,10 +71,12 @@ terminal has reached the last step.
 ## The hand-over
 
 The last step hands the fleet over. Before it is sent, the fleet's record (`fleet.json`) says the fleet is being
-handed over to the control VM; once the control VM answers, the record names it as the fleet's controller. On the
-control VM, the account the bootstrap logged in with is closed (expired) and its key taken off; on this computer, the
-bootstrap key is removed only then. A run cut short between the record and that removal leaves the key behind; the
-next `aw` command at this computer removes it and says so.
+handed over to the control VM. On the control VM, the key the bootstrap logged in with is taken off and its account
+closed (expired); the control VM's updater does both again at each start where a run was cut short between them. Once
+the control VM answers, the pool's mark on Proxmox names it, then the record names it as the fleet's controller, and
+only then is the bootstrap key removed on this computer. A run cut short before the record is run again and finishes;
+one cut short between the record and the key's removal leaves the key behind, which the next `aw` command asked of the
+control VM removes, saying so (not `aw init`, `aw install` or `aw control --join`, which stay at this computer).
 
 The last line says the record names the controller. From then on:
 
@@ -82,7 +85,8 @@ The last line says the record names the controller. From then on:
 - `aw control sync` collects every session a destroy saved on the control VM into this computer's
   `destroy_sessions_dir`, and needs this computer's key to the saves.
 
-The pool's mark on Proxmox, and the machines of the fleet, are not handed over by `aw control` yet.
+`aw init` at this computer never copies a pool's mark of none over a record that names the controller: it refuses,
+and says how to bring the record up. The machines of the fleet are not handed over by `aw control` yet.
 
 ## The machine slot's way out
 

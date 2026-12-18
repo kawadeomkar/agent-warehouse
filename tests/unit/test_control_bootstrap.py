@@ -53,7 +53,7 @@ from claude_vm.control.client import control as later
 from claude_vm.control.client import saves as client_saves
 from claude_vm.control.client import state as client_state
 from claude_vm.engine import fleet, report, routes, template
-from claude_vm.fleet import hosts, overrides, paths, record, registry, sealed, vaultkey
+from claude_vm.fleet import hosts, mark, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.pve import access, client, outside, pin, privileges
 from claude_vm.pve.answers import Malformed, ProxmoxError
 from claude_vm.pve.client import Token
@@ -753,17 +753,20 @@ def test_any_verb_at_a_client_first_removes_a_bootstrap_key_a_hand_over_left_and
 ) -> None:
     """Card L18j: a hand-over cut short between the fleet's record naming the controller and the key's removal leaves
     both halves in the client's folder; any verb at the client removes them first and says so, then goes on (here to
-    the unenrolled refusal); a key that cannot be removed is said, and the verb goes on alike."""
+    the unenrolled refusal), every other file of the folder kept; a key that cannot be removed is said, and the verb
+    goes on alike."""
     from claude_vm.control.client import remote
 
     home = types.SimpleNamespace(state=tmp_path / "state")
     folder, named = client_state.folder(home), types.SimpleNamespace(controller=record.new_id())
     folder.mkdir(parents=True)
-    for half in HALVES:
+    others = [client_state.KEY, client_saves.KEY, "known_hosts"]
+    for half in (*HALVES, *others):
         (folder / half).write_text("left by a hand-over cut short\n")
     status = remote.client(home, named, VERBS["status"], None, {}, environ={})  # type: ignore[arg-type]
     err = capsys.readouterr().err.strip().splitlines()
     assert status == control.EXITS["refused"] and _halves(folder / control.RECORD) == []
+    assert all((folder / each).is_file() for each in others)
     assert err[0] == later.UNBOOTSTRAPPED.format(folder=folder, controller=named.controller)
     assert "does not say how this computer reaches it" in err[1]
     (folder / control.KEY).mkdir()
@@ -825,6 +828,19 @@ def _calls(folder: Path, step: str) -> list[dict]:
     return [each for each in map(json.loads, (folder / "calls.jsonl").read_text().splitlines()) if each["step"] == step]
 
 
+def _comment(base: str) -> str:
+    """The pool POOL's comment on the fake; empty where there is no such pool."""
+    listed = {each["poolid"]: each.get("comment", "") for each in _pve(base, "GET", "pools")["data"]}
+    return listed.get(POOL, "")
+
+
+def _pooled(base: str, fleet: str) -> None:
+    """The pool POOL made where missing, its comment fleet's mark of none where it holds no mark of fleet's."""
+    listed = {each["poolid"] for each in _pve(base, "GET", "pools")["data"]}
+    if f"fleet={fleet}" not in _comment(base):
+        _pve(base, "PUT" if POOL in listed else "POST", "pools", poolid=POOL, comment=mark.Mark(fleet, mark.NONE).line)
+
+
 def _control(
     host,
     pki,
@@ -842,11 +858,12 @@ def _control(
 ) -> tuple[int, list[str]]:
     """control's handler run in this process with the real run, at a terminal stood in, against the fake, in a home of
     its own at tmp_path (a run's locks are its process's for as long as it lives): the current host's place given, its
-    vault's token HOST_UUID, each question answered by the first of answers, then HANDING, whose label ends it, else
+    vault's token HOST_UUID, each question answered by the first of answers, then the login and HANDING, else
     its default; this program a release (or not), its host's fields those given, the control VM a stand-in ssh that
     answers INSTALLED, then each hand-over step's answers of steps (STORED and JOINED unless given), and, unless stage,
     the template stage's judgement stood in as the base template SETTINGS name found usable; a terminal unless piped,
-    the fleet's record made where missing unless fleet is false, and an answer that is an exception raised."""
+    the fleet's record made where missing and the pool marked (_pooled) unless fleet is false, and an answer that is an
+    exception raised."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     root = _released(tmp_path / "release") if release else tmp_path
     monkeypatch.setattr(control, "PROGRAM_ROOT", root)
@@ -854,6 +871,9 @@ def _control(
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
     if fleet and record.read(home) is None:
         record.write(home, record.first(record.new_id()))
+    held = record.read(home)
+    if fleet and held is not None:
+        _pooled(host[0], held.fleet)
     place = control._Place(home, "pve", "pve", host[0], pin.kept(pki["ca"]), None, SETTINGS, fields, VALUES)
     monkeypatch.setattr(control, "_place", lambda _environ: place)
     monkeypatch.setattr(control, "fleet_token", lambda _place, _environ: Secret(HOST_UUID))
@@ -868,7 +888,8 @@ def _control(
         monkeypatch.setattr(control, "engine_host", lambda _place, _environ: contextlib.nullcontext(opened))
         monkeypatch.setattr(template, "foreseen", usable)
     asked: list[str] = []
-    labels = {**answers, **{label: answer for label, answer in HANDING.items() if label not in answers}}
+    handing = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), **HANDING}
+    labels = {**answers, **{label: answer for label, answer in handing.items() if label not in answers}}
 
     async def answered(_running, text, default, choices=(), hidden=False, shown=None, **_kwargs):
         asked.append(text if shown is None else f"{shown.reveal()}\n{text}")
@@ -925,7 +946,8 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     status, asked = _control(
         host, pki, tmp_path / "yes", monkeypatch, {**login, "(yes/no)": "yes"}, engine_guard, **given, no_tpm=True
     )
-    assert order == [("pve", FIELDS, VALUES, machine), "closed"]
+    # The login closed before step 4, and the last step's own login closed once the pool's mark names the controller.
+    assert order == [("pve", FIELDS, VALUES, machine), "closed", "closed"]
     out = capsys.readouterr().out.strip().splitlines()[-1]
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
@@ -941,6 +963,7 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     named = json.loads((folder / client_state.FILE).read_text())["controller"]
     found = record.read(_home(tmp_path / "yes"))
     assert found is not None and (found.format, found.controller, found.handing_over) == (2, named, None)
+    assert mark.parse(_comment(host[0])) == mark.Mark(found.fleet, named)
     last = f"names the controller {named}: from this computer every verb is asked of it, and aw control sync collects"
     assert out.endswith(f"{last} the sessions a destroy saves there.")
     assert "tpmstate0" not in _config(base, vmid) and _config(base, vmid)["nameserver"] == "192.0.2.53"
@@ -1065,6 +1088,16 @@ def _unhanded(first: Path, into: Path) -> Path:
 
 
 BUSY = {"ok": False, "busy": True, "said": "A request is under way: nothing is installed."}
+# The last step's own login, which a run again asks alone.
+SIGNED_IN = ("Administrator:", "Password:")
+
+
+def _signed(asked: list[str]) -> bool:
+    """Whether asked is the last step's login alone."""
+    pairs = zip(asked, SIGNED_IN, strict=False)
+    return len(asked) == len(SIGNED_IN) and all(text.endswith(label) for text, label in pairs)
+
+
 DENIED = {"raw": {"out": None, "err": "aw-bootstrap@x: Permission denied (publickey).\n", "status": 255}}
 HALVES = [control.KEY, f"{control.KEY}.pub"]
 
@@ -1099,7 +1132,7 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     assert json.loads(name["stdin"]) == {"name": JOINED["name"], "agents": control.BRIDGE, "address": "192.0.2.65"}
     assert json.loads(sent["stdin"]) == {"name": JOINED["name"], "address": "192.0.2.65"}
     assert f"{names.BOOTSTRAP}@{TAILNET_IP}" in sent["argv"]
-    assert sent_again == (0, []), err_sent
+    assert sent_again[0] == 0 and _signed(sent_again[1]), err_sent
     [again] = [json.loads(each) for each in (tmp_path / "sent" / "ssh" / "calls.jsonl").read_text().splitlines()]
     assert again["step"] == "hand" and f"{names.BOOTSTRAP}@{JOINED['name']}" in again["argv"]
     assert control.KEY_GONE in out_sent and out_sent.startswith("The control VM control-last (VMID ")
@@ -1110,13 +1143,16 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
 def test_a_refused_last_step_keeps_the_hand_over_under_way_and_a_run_again_refused_alike_is_no_key_gone(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
-    """The last step refused (review 601's H1, P5; review 602's P9): failed, the fleet's record handing the fleet over
-    from before it and naming no controller, both halves of the key kept; a run again refused alike the same, no
-    KEY_GONE; a run again it answers hands over by this run's own words, names the controller and removes the key."""
+    """The last step refused (review 601's H1, P5; review 602's P9): a first run's ssh refusing the bootstrap key
+    failed, no KEY_GONE (review 605's M2), the fleet's record handing the fleet over from before it and naming no
+    controller, the pool's mark none, both halves of the key kept; a run again refused alike the same; a run again it
+    answers hands over by this run's own words, names the controller in the mark and the record, removes the key."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.66/24", "gateway": "192.0.2.1", "name": "control-busy"}
-    refused = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, steps={"hand": [BUSY]}, **given)
-    err_first = capsys.readouterr().err
+    steps = {"hand": [DENIED]}
+    refused = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, steps=steps, **given)
+    out_first, err_first = capsys.readouterr()
+    unnamed = mark.parse(_comment(host[0]))
     [kept] = (tmp_path / "first" / "state").rglob(control.RECORD)
     named = json.loads((kept.parent / client_state.FILE).read_text())["controller"]
     first = (_fleet(tmp_path / "first"), _halves(kept))
@@ -1127,12 +1163,14 @@ def test_a_refused_last_step_keeps_the_hand_over_under_way_and_a_run_again_refus
     done = _control(host, pki, tmp_path / "done", monkeypatch, {}, engine_guard, **given)
     out_done = capsys.readouterr().out
     failed = control.HANDOVER_REFUSED.format(said=BUSY["said"])
-    assert refused == (control.EXITS["failed"], refused[1]) and err_first.strip() == failed
-    assert first == ((record.NONE, named), HALVES)
-    assert busy == (control.EXITS["failed"], []) and err_busy.strip() == failed and control.KEY_GONE not in out_busy
+    assert refused[0] == control.EXITS["failed"] and control.DENIED in err_first and control.KEY_GONE not in out_first
+    assert first == ((record.NONE, named), HALVES) and unnamed is not None and unnamed.controller == mark.NONE
+    assert busy[0] == control.EXITS["failed"] and _signed(busy[1]) and err_busy.strip() == failed
+    assert control.KEY_GONE not in out_busy
     assert (_fleet(tmp_path / "busy"), _halves(record_busy)) == first
     assert [each["step"] for each in map(json.loads, (tmp_path / "busy" / "ssh" / "calls.jsonl").open())] == ["hand"]
-    assert done == (0, []) and out_done.startswith("The control VM control-busy (VMID ")
+    assert done[0] == 0 and _signed(done[1]) and out_done.startswith("The control VM control-busy (VMID ")
+    assert mark.parse(_comment(host[0])) == mark.Mark(unnamed.fleet, named)
     assert "by this run of control" in out_done and f"{HANDED_OVER['said']} {control.FORGOTTEN}" in out_done
     assert _fleet(tmp_path / "done") == (named, None) and _halves(record_done) == []
 
@@ -1205,11 +1243,54 @@ def test_the_record_unwritten_keeps_the_key_and_an_answered_refusal_in_ssh_s_wor
     out_lost = capsys.readouterr().out
     named = json.loads((kept.parent / client_state.FILE).read_text())["controller"]
     assert status == control.EXITS["failed"] and first == ((record.NONE, named), HALVES)
-    assert again == (control.EXITS["failed"], []) and control.KEY_GONE not in out + err
+    assert again[0] == control.EXITS["failed"] and _signed(again[1]) and control.KEY_GONE not in out + err
     assert err.strip() == control.HANDOVER_REFUSED.format(said=words["said"])
     assert (_fleet(tmp_path / "answered"), _halves(record_answered)) == first
-    assert unreached == (control.EXITS["failed"], []) and control.KEY_GONE not in out_lost
+    assert unreached[0] == control.EXITS["failed"] and _signed(unreached[1]) and control.KEY_GONE not in out_lost
     assert (_fleet(tmp_path / "lost"), _halves(record_lost)) == first
+
+
+def test_a_run_stopped_between_the_pool_s_mark_and_the_record_is_finished_and_another_controller_s_mark_refused(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 605's H1: the last step names the controller in the pool's mark before the record, so a run stopped
+    between leaves the mark named and the record handing over, and a run again finishes it (KEY_GONE), the mark kept;
+    a mark naming another controller is refused (MARK_REFUSED) before the last step is sent, the hand-over kept."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.71/24", "gateway": "192.0.2.1", "name": "control-marked"}
+    marked = control._marked
+
+    def stopped(where: paths.Home, controller: str, handed: bool) -> None:
+        if handed:
+            raise control.Refused("error: the run stopped")
+        marked(where, controller, handed)
+
+    monkeypatch.setattr(control, "_marked", stopped)
+    status = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)[0]
+    monkeypatch.setattr(control, "_marked", marked)
+    capsys.readouterr()
+    [kept] = (tmp_path / "first" / "state").rglob(control.RECORD)
+    named = json.loads((kept.parent / client_state.FILE).read_text())["controller"]
+    found, another = record.read(_home(tmp_path / "first")), record.new_id()
+    assert found is not None
+    stopped_at = (_fleet(tmp_path / "first"), mark.parse(_comment(host[0])))
+    _copied(tmp_path / "first", tmp_path / "another")
+    _pve(host[0], "PUT", "pools", poolid=POOL, comment=mark.Mark(found.fleet, another).line)
+    steps = {"hand": [DENIED]}
+    refused = _control(host, pki, tmp_path / "another", monkeypatch, {}, engine_guard, steps=steps, **given)
+    err = capsys.readouterr().err.strip()
+    _pve(host[0], "PUT", "pools", poolid=POOL, comment=mark.Mark(found.fleet, named).line)
+    record_again = _copied(tmp_path / "first", tmp_path / "again")
+    again = _control(host, pki, tmp_path / "again", monkeypatch, {}, engine_guard, steps=steps, **given)
+    out = capsys.readouterr().out
+    assert status == control.EXITS["failed"] and stopped_at == ((record.NONE, named), mark.Mark(found.fleet, named))
+    why = f"this fleet has a control VM ({another}): change it there, or retire it"
+    assert refused[0] == control.EXITS["failed"] and err == control.MARK_REFUSED.format(
+        pool=POOL, controller=named, why=why
+    )
+    assert _calls(tmp_path / "another" / "ssh", "hand") == [] and _fleet(tmp_path / "another") == (record.NONE, named)
+    assert again[0] == 0 and control.KEY_GONE in out and _fleet(tmp_path / "again") == (named, None)
+    assert _halves(record_again) == [] and mark.parse(_comment(host[0])) == mark.Mark(found.fleet, named)
 
 
 def test_the_name_the_last_step_dials_again_is_a_full_tailnet_name_alone(tmp_path: Path) -> None:
@@ -1272,12 +1353,13 @@ def test_the_hand_over_sends_its_secrets_on_standard_input_alone_and_a_run_again
     out = capsys.readouterr().out
     assert status == 0 and f"{STORED['said']} {JOINED['said']}" in out
     after = asked[asked.index(next(text for text in asked if text.startswith("control makes"))) + 1 :]
-    assert after == [
+    assert after[:4] == [
         control.PASSPHRASE,
         control.AGAIN,
         control.HTTPS_ASKED.format(name="control-handed"),
         control.TAILNET_KEY,
     ]
+    assert _signed(after[4:])
     ssh = tmp_path / "first" / "ssh"
     [request] = _store_requests(ssh)
     audit = request["secrets"].pop("audit_token@pve")

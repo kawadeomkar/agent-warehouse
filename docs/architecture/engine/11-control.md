@@ -608,7 +608,8 @@ ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) an
 `known_hosts` by its address, another key filed for that address refused (the file's line for the address alone is
 read, review 552's L6: step 7 files the controller's own line beside it). The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
-folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed once the VM is made. Then step 4 installs
+folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed once the VM is made, and the last step
+signs in again for the pool's mark alone (below). Then step 4 installs
 the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
 a repository that is no `https://` address, which the control VM could not clone, are refused before anything is asked)
 by the updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, by the route a run settles for the host
@@ -735,9 +736,15 @@ controller is not marked handed over, the updater's `bridged` installs the relea
 the interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4:
 the two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock,
 after which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the
-bootstrap account is expired (`usermod --expiredate 1`) and its `~/.ssh/authorized_keys` removed, each again where
-`names.HANDED` is there and the key file still is (a run stopped between them), the updater not asked; an expiry that
-fails is said and the key file kept. The VM's cloud-init `sshkeys` stay as they are: a change of its cloud-init
+bootstrap account's `~/.ssh/authorized_keys` is removed and the account expired (`usermod --expiredate 1`), each again
+where `names.HANDED` is there, the updater not asked; an expiry that fails is said, the key file already gone. The key
+goes first (review 605's M1): under `UsePAM yes`, sshd takes the key of an expired account and PAM's account step then
+ends the session with no "Permission denied", so a stop between an expiry and the key's removal would leave a run
+again neither `DENIED` nor answered; a stop the other way round leaves the key refused, which a run again takes as
+`KEY_GONE` (L18k's container or L43's host confirms the PAM order). The controller finishes both by itself: the
+updater, at each start where `names.HANDED` is there, removes that key file and expires the account where the shadow
+file names no expiry come (`updater.closed`, said to the journal and never refusing the request;
+`tests/unit/test_control_updater.py`). The VM's cloud-init `sshkeys` stay as they are: a change of its cloud-init
 configuration (its address, name server, user or keys, or a Proxmox that computes another instance ID) makes the next
 boot a new instance, which writes the host keys again and also the default user's keys and sudo rule, so the bootstrap
 account's line comes back (review 601's M2). The expiry closes the account against that (review 602's L4): sshd's
@@ -745,14 +752,24 @@ account check (PAM's, or its own reading of the shadow file without PAM) refuses
 holds, as sudo's refuses its rule, and cloud-init, which makes a user only where it is missing, leaves the expiry as it
 is (to be seen on a real Proxmox by L43's run). sshd's own configuration was weighed and not taken: the role writes
 its drop-in inside `bridged`, before `names.HANDED`, so an account closed there would be closed by a run that may yet
-fail, and its refusal of the key read as `KEY_GONE` by a run again with nothing marked; the expiry comes after the
-mark. The computer's copy is removed, both halves (`FORGOTTEN`), once the fleet's record names the controller and
+fail, and its refusal of the key read as `KEY_GONE` by a run again with nothing marked; the key's removal and the
+expiry come after the mark. The computer's copy is removed, both halves (`FORGOTTEN`), once the fleet's record names the controller and
 never before, so that no road leaves the hand-over with the key gone and the record not saying so.
 
 The fleet's record carries the hand-over (card L18j, format 2, `CONTROLLED`, which `raised` writes at every
 `fleet.json` the next verb reads): before the step is sent it is written handing the fleet over to the controller
 `controller.json` names, no machine with it (`handing_over`), and once the step answers, or its key is taken as removed,
-as naming that controller, the hand-over done; the bootstrap's record keeps its VMID, plan and mark alone. A run again
+the pool's mark names the controller first (card L18j, review 605's H1), then the record names it, the hand-over done;
+the bootstrap's record keeps its VMID, plan and mark alone. The mark is the administrator's to write, so the last step
+signs in again (`init_api.signed_in`, `lacking` checked, `LACKING_MARK` or `UNMARKED` with the hand-over kept), reads
+the pool's comment and holds it to `mark.named` before the step is sent (this fleet's mark, of none or of this
+controller; another fleet's, another controller's or none at all refused `MARK_REFUSED`, nothing sent), and after the
+step reads and writes it again (`pve/outside.py`'s `pool_marked`, `Pool.Audit` and `Pool.Allocate` among
+`CONTROL_CALLS`), closing the login. A run stopped between the mark and the record finds the mark named and the record
+handing over, and finishes: a run again sends the last step (`KEY_GONE`) and writes both again, which hold already for
+the mark, and `aw init` meanwhile copies the mark into the record as J18's copy does a finished hand-over
+([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); `init` never copies a
+mark of none over a record that names a controller. A run again
 with the hand-over under way asks nothing and first checks that it goes to the controller `controller.json` names
 (`ELSEWHERE` otherwise), that `bootstrap_key` is there, is an ed25519 key and is the key its `.pub` names, refused
 `UNHELD` with the hand-over kept where it is not (review 601's M1: ssh refuses a missing or another key in the same
@@ -761,11 +778,12 @@ where ssh's own refusal of the bootstrap key (`DENIED`, on `_sent`'s road where 
 as the key removed (`KEY_GONE`); a refusal the controller answered, whatever its words, and any other keeps the
 hand-over and the key. A run again that sends the step itself says so (`NOW_HANDED`); `REHANDED` is for a hand-over an
 earlier run made. Once the record names the controller every verb but `init` and `install` is the controller's
-([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)'s dispatch): `aw control` with the bootstrap's options is refused `MADE`, and any verb at the client first
-removes a bootstrap key a run stopped between the record and the key's removal left (`client/control.py`'s
+([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)'s dispatch): `aw control` with the bootstrap's options is refused `MADE`, and any verb asked of the controller
+(never `init`, `install` or `control --join`) first removes a bootstrap key a run stopped between the record and the key's removal left (`client/control.py`'s
 `unbootstrapped`, said). The run's last line (`RECORDED`) says the record names the controller, every verb is asked
-of it, and `aw control sync` collects the sessions a destroy saves there. The pool's mark still names no controller,
-and no machine of the fleet is handed over here: both are card L19's ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
+of it, and `aw control sync` collects the sessions a destroy saves there. No machine of the fleet is handed over here:
+card L19 names the machines' markers
+([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
 `--retire` is card L25's.
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account

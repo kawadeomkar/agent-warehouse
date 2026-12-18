@@ -456,6 +456,28 @@ def test_render_never_writes_a_control_vm_or_over_another_mark() -> None:
         mark.render(Mark(FLEET, "none"), LINE.replace(FLEET, FLEET.upper()))
 
 
+def test_named_names_the_control_vm_in_this_fleet_s_mark_of_none_alone_and_keeps_the_rest() -> None:
+    # Card L18j's last step (review 605's H1): the mark of none named in place, a mark naming it already kept.
+    ours, named = Mark(FLEET, CONTROLLER), f"agent-warehouse fleet={FLEET} controller={CONTROLLER}"
+    for before, after in ((f"the lab's {LINE} pool", f"the lab's {named} pool"), (f"a\n{named}", f"a\n{named}")):
+        assert mark.named(ours, before) == after
+    with pytest.raises(ValueError, match="never none"):
+        mark.named(Mark(FLEET, "none"), LINE)
+    second = "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e"
+    controlled = f"error: this fleet has a control VM ({second}): change it there, or retire it"
+    refusals = (
+        ("a note", mark.may_change(None, record.first(FLEET))),
+        (LINE.replace(FLEET, OTHER), mark.may_change(Mark(OTHER, "none"), record.first(FLEET))),
+        (named.replace(CONTROLLER, second), controlled),
+    )
+    for comment, said in refusals:
+        with pytest.raises(mark.Refused) as refused:
+            mark.named(ours, comment)
+        assert str(refused.value) == said
+    with pytest.raises(mark.Unreadable):
+        mark.named(ours, LINE.replace(FLEET, FLEET.upper()))
+
+
 def test_a_run_may_change_its_own_fleet_with_no_control_vm_alone() -> None:
     ours = record.first(FLEET)
     assert mark.may_change(Mark(FLEET, "none"), ours) is None
