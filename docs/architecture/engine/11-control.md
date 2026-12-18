@@ -847,8 +847,13 @@ hand-over hands over the fleet `aw init` made. A fleet of several hosts is hande
 M3): the control VM is made on the current host, and every other host (`reached.others`, each read as `--host` reads
 it: `_place`) is signed in to as its administrator before the yes, again at the last step, its privileges checked
 against the calls control sends there alone (`ELSEWHERE_CALLS`: the read-only token, the pool's mark, the VMs' keys);
-the plan names them (`OTHER_HOSTS`). After the yes each host's read-only token is made, and the store step gives the
-key holder each host's two tokens (the vault's and the read-only one, by the host's name). At the last step each
+the plan names them (`OTHER_HOSTS`). The hosts the yes names are kept in the bootstrap's record (`hosts`), after the
+yes each host's read-only token is made, and the store step gives the key holder each host's two tokens (the vault's
+and the read-only one, by the host's name). A last step whose hosts are not those kept (one added by `aw init --host`
+after a stop, or one removed) is refused `HOSTS_CHANGED`, naming each, before any login, VM or mark: the hand-over
+finishes over the hosts whose tokens the key holder has (review 614's H1). Each refusal names its host
+(`LACKING`, `UNMARKED`, `LACKING_MARK`, `LOGIN_LOST`, `MARK_REFUSED`, `machines.GONE`), and `LACKING` the calls asked
+there. At the last step each
 host's pool mark is checked, the VMs of every host handed over (below), and, once the ssh answers, each host's mark
 named in turn, the current host's first, then the record: a stop between two hosts' marks leaves the record handing
 over, and a run again names the marks again, a mark naming that controller already taken as named; a host whose
@@ -891,8 +896,10 @@ controller; another fleet's, another controller's or none at all refused `MARK_R
 step reads and writes it again (`pve/outside.py`'s `pool_marked`, `Pool.Audit` and `Pool.Allocate` among
 `CONTROL_CALLS`), closing the login on every road. A run stopped between the mark and the record finds the mark named
 and the record handing over, and `aw control` run again finishes it: it sends the last step (`KEY_GONE`) and writes
-both again, which hold already for the mark. Meanwhile `aw init` and every changing verb at this computer are refused
-by `may_change`, whose sentence there (`mark.FINISHING`) names `control` run again
+both again, which hold already for the mark. Meanwhile `aw init` and every changing verb at this computer are refused,
+at each host whose mark names the controller, by `may_change`, whose sentence there (`mark.FINISHING`) names `control`
+run again; a host whose mark is still none (a stop between two hosts' marks) takes them until the run again, which
+lists every host's VMs again and hands over what they made before it names that host's mark (review 614's M1)
 ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); `init` never copies a
 mark of none over a record that names a controller. A run again
 with the hand-over under way asks nothing and first checks that it goes to the controller `controller.json` names
@@ -913,19 +920,19 @@ of it, and `aw control sync` collects the sessions a destroy saves there. Adopte
 The fleet's VMs on every host are handed over at the last step, before its ssh, at the computer and by the person's
 key (card L19). The fleet key's public line the store step answers (`handover.stored`'s `public`) is kept in the
 bootstrap's record (`fleet_key`, `UNFLEETED` where it names none), so a run again has it. The plan names the VMs the
-pool's members show the fleet owns (`control/machines.py`'s `owned` and `listed`: `engine/fleet.py`'s `members` and
-`refusal`, never a reader of its own), and refuses the run before anything is made where a member cannot be read (it
-may be one, `UNLISTED`), where one of them has a name the record's list cannot hold (`fleet/machines.py`'s
-`name_refusal`, a dot among them, `UNNAMED`; `TWICE` for a name two of them share), or where one not handed over yet
-is not running (`STILL`). It says that each one's next start by Proxmox is a new cloud-init instance in
-`rekey.INSTANCE`'s words (`HANDING_VMS`: the host keys are kept only on a VM whose first deploy finished, X42 having
-found them kept only with F22's drop-in a converge writes; the name is written again unchanged). After the
-administrator's login and the mark's check, and before the first VM changes, the pool is listed again and the record
-is written handing over to the controller with those VMs listed and the fleet key
-kept as that controller's (J13a's `Controller`, so that `status` and `deploy` take its lines as the fleet's). Then
-each VM in turn is read as a changing run reads it (`fleet.requested`) and, over this computer's SSH signed by the
-person's key (through the route's master where one is taken), its account, the automation account where its record
-names one and vm_user's otherwise, given the fleet key's line in the product's form by the helper's `keylines-add`
+pool's members show the fleet owns (`control/machines.py`'s `owned`, and `every` over the fleet's hosts:
+`engine/fleet.py`'s `members` and `refusal`, never a reader of its own), and refuses the run before anything is made
+where a member cannot be read (it may be one, `UNLISTED`), where one of them has a name the record's list cannot hold
+(`fleet/machines.py`'s `name_refusal`, a dot among them, `UNNAMED`; `TWICE` for a name two of them share), or where
+one not handed over yet is not running (`STILL`). It says that each one's next start by Proxmox is a new cloud-init
+instance in `rekey.INSTANCE`'s words (`HANDING_VMS`: the host keys are kept only on a VM whose first deploy finished,
+X42 having found them kept only with F22's drop-in a converge writes; the name is written again unchanged). After the
+administrator's login and the mark's check, and before the first VM changes, the pool is listed again and the record is
+written handing over to the controller with those VMs listed and the fleet key kept as that controller's (J13a's
+`Controller`, so that `status` and `deploy` take its lines as the fleet's). Then each VM in turn is read as a changing
+run reads it (`fleet.requested`) and, over this computer's SSH signed by the person's key (through the route's master
+where one is taken), its account, the automation account where its record names one and vm_user's otherwise, given the
+fleet key's line in the product's form by the helper's `keylines-add`
 ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)); the person's own line stays, card
 L19c's to take off once the controller has proved the fleet key. Then its cloud-init keys in Proxmox are set to the
 fleet key alone as the administrator (`pve/outside.py`'s `machine_keys`: read, held to its SMBIOS UUID and written with
@@ -934,15 +941,15 @@ that read's digest, nothing sent where they hold it already; `VM.Audit` and `VM.
 the list. `KEYED` says it, with `keylines`' own sentences where sshd's files were defaulted or an
 `AuthorizedKeysCommand` stands. No step relies on that new instance to put a key on, nor takes `sshkeys` for what a VM
 holds (X42's H-2: cloud-init's keys only add): the key is on the account first. A VM refused (no address, its line not
-added, its keys not written: `UNADDRESSED`, `UNKEYED`), or a run that stops between VMs (`STOPPED`), keeps the VMs
-left listed, the mark and the record naming no controller. The mark of none lets a changing run through meanwhile
-(`aw deploy` may make a VM; review 611's H1, ruled so), so every run, the first and a run again alike, lists the pool
-again and adds to the record's list each VM of the fleet's neither on it nor handed over (`missing`, by identity, so a
-VM made again under a handed-over name is handed over too); a VM the pool no longer holds is taken off (`GONE`). The
-mark and the record are named only once a listing made after the last VM was handed over finds none missing, and only
-then does the last ssh go (`tests/unit/test_control_machines.py` against the fake and F30's stand-in machines: the
-order, a stop, `GONE`, the listing's refusals; `tests/unit/test_control_bootstrap.py` the last step's order, a stop
-after each VM and a run again with a VM made between the runs).
+added, its keys not written: `UNADDRESSED`, `UNKEYED`), or a run that stops between VMs (`STOPPED`), keeps the VMs left
+listed, the mark and the record naming no controller. The mark of none lets a changing run through meanwhile (`aw
+deploy` may make a VM; review 611's H1, ruled so), so every run, the first and a run again alike, lists the pool again
+and adds to the record's list each VM of the fleet's neither on it nor handed over (`missing`, by identity, so a VM made
+again under a handed-over name is handed over too); a VM the pool no longer holds is taken off (`GONE`). The mark and
+the record are named only once a listing made after the last VM was handed over finds none missing, and only then does
+the last ssh go (`tests/unit/test_control_machines.py` against the fake and F30's stand-in machines: the order, a stop,
+`GONE`, the listing's refusals; `tests/unit/test_control_bootstrap.py` the last step's order, a stop after each VM and a
+run again with a VM made between the runs).
 
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's

@@ -114,8 +114,10 @@ closed (expired); the control VM's updater does both again at each start where a
 the control VM answers, each host's pool mark on Proxmox names it, then the record names it as the fleet's
 controller, and only then is the bootstrap key removed on this computer. A last step whose login Proxmox refuses, or that you leave,
 keeps what was made and says so. A run cut short before the record is run again and finishes; one cut short between
-the mark and the record leaves every other command at this computer refused, saying that `aw control` run again
-finishes the hand-over;
+the mark and the record leaves every other command at this computer refused at each host whose mark names the control
+VM, saying that `aw control` run again finishes the hand-over (a host whose mark it had not reached yet still takes
+commands, and the run again hands over the VMs they made); the run again finishes over the hosts it began with, and
+refuses, naming it, a host added or removed in between;
 one cut short between the record and the key's removal leaves the key behind, which the next `aw` command asked of the
 control VM removes, saying so (not `aw init`, `aw install` or `aw control --join`, which stay at this computer).
 

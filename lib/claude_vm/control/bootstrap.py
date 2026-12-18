@@ -61,11 +61,13 @@ UNBUILT: Final = "error: control --retire is not built yet (card L25): nothing w
 UNSAID: Final = "error: control makes the control VM at its static address: give {flags}; nothing was made"
 LEFT: Final = "Stopped before anything was made: the administrator's login or the yes was left."
 LACKING: Final = (
-    "error: the administrator {who} lacks {privileges} on /, which control's calls on the control VM ask"
-    " (pve/privileges.py's CONTROL_CALLS): nothing was made"
+    "error: the administrator {who} lacks {privileges} on the host {host}'s /, which control's calls there ask"
+    " ({calls}): nothing was made"
 )
 # §16.11
 ELSEWHERE_CALLS: Final = frozenset({"audit_token", "pool_marked", "machine_keys"})
+CALLS_HERE: Final = "pve/privileges.py's CONTROL_CALLS"
+CALLS_ELSEWHERE: Final = "those of pve/privileges.py's CONTROL_CALLS that control/bootstrap.py's ELSEWHERE_CALLS names"
 DIFFERS: Final = (
     "error: {record} keeps control's plan for VMID {vmid}, {kept}, and this run gives another: nothing was made. Run"
     " it as it was planned: {line}"
@@ -134,17 +136,24 @@ UNKEYED_FLEET: Final = (
 UNFLEETED: Final = "error: the control VM's store answer named no fleet key: what was made stays"
 KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
 UNMARKED: Final = (
-    "error: the administrator's login was left, and the last step names the controller in the pool's mark as the"
-    " administrator: what was made stays, and control run again goes on"
+    "error: the login of the host {host}'s administrator was left, and the last step names the controller in each"
+    " host's pool mark as its administrator: what was made stays, and control run again goes on"
 )
 LACKING_MARK: Final = (
-    "error: the administrator {who} lacks {privileges} on /, which control's calls ask (pve/privileges.py's"
-    " CONTROL_CALLS): what was made stays, and control run again as an administrator who holds them goes on"
+    "error: the administrator {who} lacks {privileges} on the host {host}'s /, which control's calls there ask"
+    " ({calls}): what was made stays, and control run again as an administrator who holds them goes on"
 )
 MARK_LOST: Final = "error: {why}: what was made stays, and control run again goes on"
 LOGIN_LOST: Final = (
-    "error: {why}: the control VM {name} is made and stays, and control run again signs in again and finishes the"
-    " hand-over"
+    "error: the host {host}'s administrator could not sign in ({why}): the control VM {name} is made and stays, and"
+    " control run again signs in again and finishes the hand-over"
+)
+# §16.11
+HOSTS_CHANGED: Final = (
+    "error: the fleet's hosts are not those the plan named, whose tokens the key holder was given ({kept}): {changed};"
+    " the hand-over finishes over the hosts it began with, so take each host added out of the fleet and give each host"
+    " gone back to it, then run control again, and add a host once the controller has the fleet: what was made stays,"
+    " and nothing was marked or sent"
 )
 # §16.11
 OTHER_HOSTS: Final = (
@@ -154,8 +163,8 @@ OTHER_HOSTS: Final = (
 )
 SIGNING_IN: Final = "Signing in to the host {host} as its administrator, which the hand-over of its pool and VMs asks."
 MARK_REFUSED: Final = (
-    "error: the pool {pool}'s mark cannot name the controller {controller} ({why}): what was made stays, and control"
-    " run again goes on"
+    "error: the pool {pool}'s mark on the host {host} cannot name the controller {controller} ({why}): what was made"
+    " stays, and control run again goes on"
 )
 WAIT_STEP: Final = 200
 PASSKEY_WAITS: Final = 3
@@ -508,8 +517,8 @@ def _made(private: Path, public: Path) -> None:
 
 def recorded(folder: Path) -> dict[str, Any] | None:
     """The bootstrap's record in folder: the VMID it took, the plan it is for (Plan.kept), the mark its clone's notes
-    carry and, once written, where the fleet's export is, the fleet key's public line and the identities of the VMs
-    handed over (handed); None where there is none."""
+    carry and, once written, where the fleet's export is, the fleet key's public line, the identities of the VMs
+    handed over (handed) and the fleet's hosts the yes named (hosts, _hosts_given); None where there is none."""
     try:
         said = json.loads((folder / RECORD).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -530,6 +539,8 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("fleet_key", ""), str)
         and isinstance(said.get("handed", []), list)
         and all(isinstance(each, str) for each in said.get("handed", []))
+        and isinstance(said.get("hosts", []), list)
+        and all(isinstance(each, str) for each in said.get("hosts", []))
         and all(
             isinstance(said.get(field), str) for field in ("host", "node", "name", "address", "gateway", "nameserver")
         )
@@ -594,6 +605,26 @@ def _last_sent(folder: Path) -> None:
     said = recorded(folder)
     if said is not None and said.get("handing") is not True:
         atomic.replace(folder / RECORD, json.dumps({**said, "handing": True}, indent=2) + "\n", 0o600)
+
+
+def _hosts_given(folder: Path, hosts: Sequence[str]) -> dict[str, Any]:
+    """The fleet's hosts hosts, those the yes named and whose tokens the store step gives, kept in folder's record, so
+    that the last step finishes over them alone (HOSTS_CHANGED, _hosts_changed): the record."""
+    from .. import store as atomic
+
+    said = recorded(folder) or {}
+    if said.get("hosts") != list(hosts):
+        said = {**said, "hosts": list(hosts)}
+        atomic.replace(folder / RECORD, json.dumps(said, indent=2) + "\n", 0o600)
+    return said
+
+
+def _hosts_changed(kept: Sequence[str], now: Sequence[str]) -> str:
+    """How the fleet's hosts now differ from those kept, the hosts added then those gone, each named; "" where they
+    are the same."""
+    added = [f"{name} added" for name in now if name not in kept]
+    gone = [f"{name} gone" for name in kept if name not in now]
+    return ", ".join([*added, *gone])
 
 
 def _keyed(folder: Path, public: object) -> str:
@@ -1657,17 +1688,20 @@ def control(run: Any, **values: object) -> int:
                 )
             except engine_init.Refused as refusal:
                 why = refusal.sentence.removeprefix("error: ").partition(": nothing was made on ")[0]
-                raise Refused(LOGIN_LOST.format(why=why, name=plan.name)) from None
+                raise Refused(LOGIN_LOST.format(host=where.host, why=why, name=plan.name)) from None
             if login is None:
-                raise Refused(UNMARKED)
+                raise Refused(UNMARKED.format(host=where.host))
+            here = where is place
             try:
-                missing = await asyncio.to_thread(lacking, login.admin, None if where is place else ELSEWHERE_CALLS)
+                missing = await asyncio.to_thread(lacking, login.admin, None if here else ELSEWHERE_CALLS)
             except BaseException:
                 login.admin.close()
                 raise
             if missing:
                 login.admin.close()
-                raise Refused(LACKING_MARK.format(who=login.who, privileges=", ".join(missing)))
+                calls = CALLS_HERE if here else CALLS_ELSEWHERE
+                lacked = {"who": login.who, "privileges": ", ".join(missing), "host": where.host, "calls": calls}
+                raise Refused(LACKING_MARK.format(**lacked))
             return login.admin
 
         async def pool_marked(admin: Administrator, where: _Place, controller: str, write: bool) -> None:
@@ -1676,7 +1710,7 @@ def control(run: Any, **values: object) -> int:
                 await asyncio.to_thread(outside.pool_marked, admin, pool, partial(marks.named, mark), write)
             except marks.Refused as refusal:
                 why = one_line(str(refusal), 300).removeprefix("error: ")
-                raise Refused(MARK_REFUSED.format(pool=pool, controller=controller, why=why)) from None
+                raise Refused(MARK_REFUSED.format(pool=pool, host=where.host, controller=controller, why=why)) from None
 
         async def vms_handed(admins: Sequence[Administrator], controller: str, before: bool) -> str:
             from ..guest import keys
@@ -1725,6 +1759,10 @@ def control(run: Any, **values: object) -> int:
             return " ".join(told)
 
         async def last(at: str, full: str, controller: str, before: bool) -> str:
+            kept_hosts = (await asyncio.to_thread(recorded, folder) or {}).get("hosts", [place.host])
+            changed = _hosts_changed(kept_hosts, [each.host for each in every])
+            if changed:
+                raise Refused(HOSTS_CHANGED.format(kept=", ".join(kept_hosts), changed=changed))
             if before:
                 await asyncio.to_thread(held_key, folder)
             say("Signing in as the host's administrator again: the last step names the controller in the pool's mark.")
@@ -1847,7 +1885,8 @@ def control(run: Any, **values: object) -> int:
                 admins.append(signed.admin)
                 missing = await asyncio.to_thread(lacking, signed.admin, ELSEWHERE_CALLS)
                 if missing:
-                    return LACKING.format(who=signed.who, privileges=", ".join(missing))
+                    lacked = ", ".join(missing)
+                    return LACKING.format(who=signed.who, privileges=lacked, host=other.host, calls=CALLS_ELSEWHERE)
             return ""
 
         if handing is not None:
@@ -1880,7 +1919,8 @@ def control(run: Any, **values: object) -> int:
         try:
             missing = await asyncio.to_thread(lacking, login.admin)
             if missing:
-                said.append(LACKING.format(who=login.who, privileges=", ".join(missing)))
+                lacked = ", ".join(missing)
+                said.append(LACKING.format(who=login.who, privileges=lacked, host=place.host, calls=CALLS_HERE))
                 return EXITS["refused"]
             unsigned = await signed_elsewhere(elsewhere)
             if unsigned:
@@ -1985,6 +2025,7 @@ def control(run: Any, **values: object) -> int:
                     digest, old = rebuild_of.found.digest, asdict(rebuild_of.old)
                     await asyncio.to_thread(unpinned, folder, plan.ip)
                 kept = await asyncio.to_thread(_record, folder, plan, vmid, target, digest, old)
+            kept = await asyncio.to_thread(_hosts_given, folder, [each.host for each in every])
             waits = _Waits(stop=ctx.stopping)
             done = await asyncio.to_thread(
                 made,
