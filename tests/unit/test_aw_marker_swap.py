@@ -18,10 +18,12 @@ where the person's side is held, as test_aw_marker.py runs the base's verbs.
 - The remove: a regular file the comparison accepted alone.
 - The person's side: a token held to its words; `any` only after a read the account could not make for its
   permissions, root's token said first; any other token refused before anything is sent.
+- No module of control/ writes or removes a marker, or reads it but by guest/marker.py's read (a scan).
 """
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import hashlib
 import os
@@ -342,3 +344,44 @@ def test_swapped_and_dropped_through_the_helper_and_a_typed_name_says_what_root_
     assert dropped == marker.Done(True)
     assert _left(name) == []
     assert [entry["n"] for entry in alpha.sudo_calls()] == [True] * 5
+
+
+# ---------------------------------------------------------------- the controller writes no marker ----
+
+CONTROL = Path(__file__).resolve().parents[2] / "lib" / "claude_vm" / "control"
+# Modules of control/ that run at the person's computer, where its hand-over's compare-and-write may stand: none yet.
+AT_THE_COMPUTER: frozenset[str] = frozenset()
+
+
+def _marker_uses(tree: ast.AST) -> set[str]:
+    """Each way a module reaches the marker other than guest/marker.py's read: a call of any other function of it by
+    its module's name, a verb of the helper's or the marker's path by its words, an import of the helper's files."""
+    found = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "marker":
+            if node.attr in ("write", "remove", "swap", "drop", "look", "read_outcome", "read_line"):
+                found.add(f"marker.{node.attr}")
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if node.value.startswith("marker-") or marker.PATH in node.value or "agent-warehouse/adopted" in node.value:
+                found.add(repr(node.value))
+        if isinstance(node, ast.ImportFrom) and "helper" in (node.module or "").split("."):
+            found.add(f"from {node.module}")
+    return found
+
+
+def test_no_module_of_the_controller_writes_or_removes_a_marker_or_reads_it_but_by_j5_s_read() -> None:
+    """card L20: the controller's step is a read of the marker by guest/marker.py's read and sudo -n true; the person's
+    computer rewrites it, through swap alone, from a module of AT_THE_COMPUTER."""
+    found = {}
+    for path in sorted(CONTROL.rglob("*.py")):
+        name = str(path.relative_to(CONTROL.parent))
+        uses = _marker_uses(ast.parse(path.read_text(), name))
+        if name in AT_THE_COMPUTER:
+            uses -= {"marker.swap", "marker.drop"}
+        if uses:
+            found[name] = sorted(uses)
+    assert found == {}, found
+    planted = ast.parse("from claude_vm.guest import marker\nmarker.write(job, at, data)\nmarker.read(job, at)\n")
+    assert _marker_uses(planted) == {"marker.write"}
+    planted = ast.parse("from claude_vm.guest.helper import marker_read\nx = 'marker-read'\n")
+    assert _marker_uses(planted) == {"from claude_vm.guest.helper", "'marker-read'"}
