@@ -53,17 +53,20 @@ Five programs, each under an account of its own, and root's updater. What each h
 
 | Program | Holds | Never |
 |---|---|---|
-| The service (`aw-service`): the page and the API, the scheduler, the approvals and the notifications | Its store: the devices and their passkeys' public halves, the jobs, the approvals, the audit trail and the settings it keeps; and the key that signs its notifications | Keeps another secret: a secret you give the page or a computer goes on to the key holder, which never hands it back. Runs a step of a job |
+| The service (`aw-service`): the page and the API, the scheduler, the approvals and the notifications | Its store: the devices and their passkeys' public halves, the jobs, the approvals, the audit trail and the settings it keeps; and the key that signs its notifications | Keeps another secret: a secret you give the page goes on to the key holder, which never hands it back (one you type at a computer reaches the key holder through the bridge, never the service). Runs a step of a job |
 | A job (`aw-job`), one systemd unit for each | The secrets its kind is granted, for its run alone, which it asks the key holder for itself; its files, on a memory file system its unit owns | Gets a secret outside its kind's list, or reaches another job's files |
 | The key holder (`aw-keys`) | The fleet's secrets, in a store sealed by your passphrase, and the fleet's own key, in OpenSSH's agent | Gives a value to the service, a device or you |
-| The bridge (`aw-bridge`) | Nothing: each device's SSH key is forced to it | Gives a shell: it says which device connected, then only copies bytes to the service |
+| The bridge (`aw-bridge`) | Nothing: each device's SSH key is forced to it | Gives a shell: it says which device connected, then only copies bytes to the service, or a secret you type to the key holder |
 | The jump (`aw-jump`) | Nothing: each editor device's key forwards to the SSH port of the machines it holds | Gives a shell, or reaches anywhere else |
 | The updater (root) | The releases, the one that runs and the one before | Installs a release whose tag no key of the signers file signed |
 
 Among the jobs, the status read job reads every host on a schedule, with the host's read-only token and a key the
-machines force to the read: it changes nothing, and holds both only while it runs. No job waits for you: an approval
-is given before its job starts, and a Claude sign-in's code waits in the service, which starts a job of its own to
-finish it once you paste it.
+machines force to the read: it changes nothing, and holds both only while it runs. A job does not wait for you: an
+approval is given before its job starts, and a Claude sign-in's attempt waits in the service for your code, which goes
+to the key holder, and a job of its own finishes it. Two jobs still wait for you, each holding its lock while it does:
+GitHub's first sign-in, for up to about 15 minutes while you enter its code at GitHub's page, and the GitHub App's
+setup, for up to 15 minutes until your browser comes back from GitHub. Making each two jobs, one that starts it and one
+that finishes it, is not built yet.
 
 ## Making one
 
@@ -148,14 +151,18 @@ on each, and this version does not. Machines of your own ([Machines of your own]
 
 ## Approvals at a control VM
 
-Some requests wait for your passkey, whoever asks and from wherever: deleting a VM, releasing a machine, any
-credential, adding or revoking a device, a setting the controller lists, an update or a reboot of the control VM, a
-change to the whole fleet with no names given, the start of a stopped VM, and, under the GitHub App opt-in alone, a
-later change to a machine's repository list. Each makes one approval, which names what it does and every machine it
-touches; the page asks your passkey for it, and its job starts only once the approval verifies. An agent's device asks
-as any device does and never gives one. At a terminal, the controller's `approvals_cli` setting says whether a
-destroy you asked waits for the page (the default) or takes the names you typed at that one computer:
-[Tearing down](destroy.md) says what each costs.
+Some requests wait for your passkey: deleting a VM, any credential, adding or revoking a device, a setting the
+controller lists, an update or a reboot of the control VM, a change to the whole fleet with no names given, the start
+of a stopped VM, and, under the GitHub App opt-in alone, a later change to a machine's repository list or a push given
+to it. Each makes one approval, which names what it does and every machine it touches; the page asks your passkey for
+it, and its job starts only once the approval verifies. An agent's device asks as any device does and never gives one.
+
+The controller's `approvals_cli` setting says where a request asked at a terminal is approved: at the page, by your
+passkey (the default), or, set to `typed:<device>`, at that one computer's terminal. Then every request on the list
+that computer asks through its own terminal is admitted with no passkey, a destroy with the names you typed there; but
+adding or revoking a device, enrolling one and changing `approvals_cli` itself still wait for the passkey, and a
+request from the page, another device or an agent's device never goes through this way. [Tearing down](destroy.md)
+says what each costs.
 
 The weaker point, said plainly: your passkey's approval is checked by the same service that serves the page. A bug in
 the way the page handles a request runs in the process that holds the check. The check takes from the page only the
@@ -217,7 +224,7 @@ store's size from half that.
 ## Updating the control VM
 
 `aw control --update <version>` updates the control VM to that release, and `aw control --reboot` reboots it, each
-once your passkey approves it. The updater takes only a release whose tag a key of the signers file signed, and waits
+once it is approved (by your passkey, or at the typed computer's terminal). The updater takes only a release whose tag a key of the signers file signed, and waits
 until no job runs: a job asked during the switch itself is refused as a busy controller, for the switch alone. It
 keeps two releases, the one that runs and the one before it, never more, so going back is to that one alone, with
 `aw control --update` and its version. Two things a step back does not undo:
@@ -226,14 +233,16 @@ keeps two releases, the one that runs and the one before it, never more, so goin
   newer release made before it migrated. Every row written since is lost, the audit trail's rows among them.
 - The signers file is not stepped back: a key the newer release retired stays retired.
 
-Which release a job ran is in that job's own record (`aw logs <job>`), never in what systemd shows of its unit.
+What systemd shows of a job's unit names the release installed now, which is not always the one the job runs: the
+job's process's command line names that one. A job's record does not name its release yet.
 
 ## The control VM's size
 
 `aw control` makes the control VM with 2 cores, 4 GiB of memory and a 16 GiB disk at least. It runs at most twenty
-deploy jobs at once, the twenty-first refused until one ends, and its jobs together are held to 3 GiB of memory, so
-that a burst past that ends a job, never the service or the key holder. Its size measured under twenty whole deploys,
-with the key holder unsealed meanwhile, is not written yet.
+deploy jobs at once, the twenty-first refused until one ends, and its jobs together are held to 3 GiB of memory: a
+job that passes that bound is ended inside it. Nothing yet keeps the kernel's own out-of-memory killer off the service
+or the key holder when the whole VM runs short, as it could with the key holder unsealing while twenty jobs run. That,
+and the size measured under twenty whole deploys with the key holder unsealed meanwhile, are not written yet.
 
 ## Locked out, and the ways back
 
