@@ -17,9 +17,9 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
   input and removed as root (marker.py): one JSON line, and the verb's own exit status.
 - base-read: what layer 1's raw base check reads of the machine, its os-release's family, uname's machine and its
   userland's bits, as the account (marker.py): one JSON line.
-- keylines-connection, keylines-files, keylines-list, keylines-remove: the account's connection, as the account; the
-  files sshd reads its keys from for it, asked of sshd -T as root; each key line of them by its fingerprint; and some
-  keys' lines taken out, as the account (keylines.py): one JSON line.
+- keylines-connection, keylines-files, keylines-list, keylines-remove, keylines-add: the account's connection, as the
+  account; the files sshd reads its keys from for it, asked of sshd -T as root; each key line of them by its
+  fingerprint; some keys' lines taken out; and one key's line put on, as the account (keylines.py): one JSON line.
 - signin-start, signin-complete, signin-end, signin-watch: Claude Code's sign-in kept waiting on the machine, in a
   transient unit as root or on a pipe as its account (signin.py), the add-on's: one JSON document, and the verb's own
   exit status.
@@ -60,6 +60,7 @@ STEPS = {
     "keylines-files": ("keylines", "files"),
     "keylines-list": ("keylines", "list"),
     "keylines-remove": ("keylines", "remove"),
+    "keylines-add": ("keylines", "add"),
     "signin-start": ("signin", "start"),
     "signin-complete": ("signin", "complete"),
     "signin-end": ("signin", "end"),
