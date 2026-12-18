@@ -1,0 +1,360 @@
+"""The controller's fleet opened (docs/architecture/engine/11-control.md §16.11, card L46a): the service's Fleet reads
+its hosts and settings from the fleet's home on the controller and its machines, each by its identity in the engine's
+form, with their addresses, from the newest status read that landed each host, an address None only where its machine
+is gone, from the service's start; a status read is refused until a vault is on the service's side; the fleet opens
+when its record appears; a change of the home or a new read is seen, and the key files are sent again at each change
+of the fleet."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from claude_vm import proxmox
+from claude_vm.control import names
+from claude_vm.control.job import status_read
+from claude_vm.control.service import admission, api, approvals, audit, jobs, keyfiles, main, opened, store
+from claude_vm.engine import fleet
+from claude_vm.fleet import paths, record
+
+ALPHA, BETA, GAMMA, DELTA = (
+    "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b",
+    "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+    "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "5c4b3a29-1807-4f6e-9d5c-4b3a29180706",
+)
+NEWEST, OLDER = "000000000000000c", "000000000000000b"
+STEP = 0.01
+
+
+def _vm(name: str, uuid: str, vmid: int, address: str = "", **more: object) -> dict[str, object]:
+    config = {"smbios1": f"uuid={uuid.upper()}", "name": name}
+    return {"name": name, "vmid": vmid, "status": "running", "address": address, "config": config, **more}
+
+
+def _report(*vms: dict[str, object]) -> dict[str, object]:
+    return {"exit": 0, "proxmox": {}, "vms": list(vms), "attention": []}
+
+
+def test_a_host_s_machines_are_its_landed_report_s_each_by_the_engine_s_identity_and_an_unread_one_lists_none() -> None:
+    """Each VM the report lists with a name, a VMID and an SMBIOS UUID is a machine of its host, its identity the
+    engine's (fleet.Target.identity, agent-warehouse-<UUID>, the name its host key is filed under), never a bare UUID;
+    a nameless VM, one with no UUID or a VMID that is no number, and a listed machine are none; a report whose Proxmox
+    was unread lists none at all."""
+    alpha = _vm("alpha", ALPHA, 101, "10.0.0.5")
+    report = _report(
+        alpha,
+        _vm("", BETA, 102),
+        {**_vm("beta", BETA, 103), "config": {}},
+        _vm("gamma", GAMMA, True),
+        {**_vm("delta", GAMMA, 104), "kind": "machine"},
+        {**_vm("epsilon", GAMMA, 105), "state": "stopped"},
+    )
+    made = opened.found("lab", report)
+    unread = opened.found("lab", status_read.unread("not read: it hung"))
+    config = alpha["config"]
+    assert made == (
+        opened.Found("lab", "alpha", f"agent-warehouse-{ALPHA}", 101, "running", "10.0.0.5"),
+        opened.Found("lab", "epsilon", f"agent-warehouse-{GAMMA}", 105, "stopped", ""),
+    )
+    assert made[0].identity == f"{fleet.IDENTITY}{proxmox.smbios_uuid(config)}" == proxmox.ssh_host_key_alias(config)
+    assert made[0].identity != ALPHA
+    assert unread is None and opened.found("lab", {"proxmox": {}}) is None
+
+
+def _down(vm: str) -> dict[str, object]:
+    text = "it is a member of pool p on a node that is down (pve2): not read, so not known to be this fleet's"
+    return {"level": "unread", "vm": vm, "source": "status", "subject": vm, "text": text, "command": ""}
+
+
+def test_a_machine_is_gone_only_where_a_read_that_landed_its_host_lists_it_no_more_or_its_host_is_gone() -> None:
+    """A host a read landed takes that read's machines, one that came with no address keeping the one it had under its
+    identity, and one that read says unread (its node down, its configuration unread), by its VMID or its name, kept as
+    it was; a host no read landed this time keeps its machines; a host gone from the fleet takes its machines with it;
+    a host's reads folded from the oldest give the newest's machines, each with the last address any gave, one only an
+    older read listed gone, and one the newest says unread kept."""
+    alpha = opened.Found("lab", "alpha", "agent-warehouse-a", 101, "running", "10.0.0.5")
+    beta = opened.Found("lab", "beta", "agent-warehouse-b", 102, "running", "10.0.0.6")
+    delta = opened.Found("lab", "delta", "agent-warehouse-d", 104, "running", "10.0.0.8")
+    eps = opened.Found("lab", "eps", "agent-warehouse-e", 106, "running", "10.0.0.7")
+    gamma = opened.Found("far", "gamma", "agent-warehouse-c", 201, "running", "10.0.1.5")
+    old = opened.Found("old", "omega", "agent-warehouse-o", 301, "running", "10.0.2.5")
+    before = {"lab": (alpha, beta, delta, eps), "far": (gamma,), "old": (old,)}
+    stopped = opened.Found("lab", "alpha", "agent-warehouse-a", 101, "stopped", "")
+    again = opened.Found("lab", "beta", "agent-warehouse-z", 105, "running", "")
+    landed = {"lab": (stopped, again), "far": None}
+    said = opened.unread({"attention": [_down("VMID 104"), _down("eps"), {**_down("beta"), "level": "warn"}]})
+    held = opened.kept(before, landed, ("far", "lab", "new"), {"lab": said})
+    kept_alpha = opened.Found("lab", "alpha", "agent-warehouse-a", 101, "stopped", "10.0.0.5")
+    assert said == {"VMID 104", "eps"}
+    assert held == {"lab": (kept_alpha, again, delta, eps), "far": (gamma,)}
+    newest = _report(_vm("alpha", ALPHA, 101, "10.0.0.9"), _vm("eps", GAMMA, 106))
+    newest["attention"] = [_down("VMID 104")]
+    older = _report(
+        _vm("alpha", ALPHA, 101, "10.0.0.5"),
+        _vm("beta", BETA, 102, "10.0.0.6"),
+        _vm("delta", DELTA, 104, "10.0.0.8"),
+        _vm("eps", GAMMA, 106, "10.0.0.7"),
+    )
+    folded = opened.folded({}, {"lab": [newest, older], "far": [older]}, ("lab",))
+    addresses = [(one.name, one.address) for one in folded["lab"]]
+    assert addresses == [("alpha", "10.0.0.9"), ("eps", "10.0.0.7"), ("delta", "10.0.0.8")] and list(folded) == ["lab"]
+
+
+def _home(root: Path, **settings: object) -> paths.Home:
+    where = opened.home(root)
+    (paths.fleet_dir(where) / paths.HOSTS / "lab").mkdir(parents=True)
+    (paths.fleet_dir(where) / paths.HOSTS / "far").mkdir()
+    (paths.fleet_dir(where) / paths.HOSTS / "Upper").mkdir()
+    (paths.fleet_dir(where) / paths.HOSTS / "bad").mkdir()
+    record.write(where, record.first(record.new_id()))
+    (paths.fleet_dir(where) / "settings.yml").write_text("".join(f"{k}: {v}\n" for k, v in settings.items()))
+    (paths.fleet_dir(where) / paths.HOSTS / "lab" / "settings.yml").write_text("proxmox_template_route: api\n")
+    (paths.fleet_dir(where) / paths.HOSTS / "bad" / "settings.yml").write_text("proxmox_template_route: [\n")
+    return where
+
+
+def _body(host: str, report: dict[str, Any], landed: bool = True) -> str:
+    return json.dumps({"format": status_read.FORMAT, "host": host, "read_at": {} if landed else None, "report": report})
+
+
+async def _read(kept: store.Store, folder: Path, job: str, ended: int, **bodies: str) -> None:
+    given = json.dumps(status_read.arguments(dict.fromkeys(bodies, {})))
+    await kept.write(
+        lambda connection: connection.execute(
+            "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at)"
+            " VALUES (?, ?, 'succeeded', ?, ?, 0, ?)",
+            (job, names.READ_STATUS, job, given, ended),
+        )
+    )
+    (folder / job).mkdir(parents=True)
+    for host, body in bodies.items():
+        (folder / job / status_read.document(host)).write_text(body)
+
+
+@pytest.mark.anyio
+async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_machines_its_reads_landed(
+    tmp_path: Path,
+) -> None:
+    """A home with a fleet's record gives its hosts (a folder no host's name dropped), the fleet's settings and each
+    host's route, one whose settings cannot be read seeded, refuses a status read (UNVAULTED), gives the approvals
+    list the opt-in with the machines unread, mints for each machine found under the opt-in and none without, names a
+    request's machines whole, and gives a machine's address from the newest read that landed its host, an older one
+    where the newest left that host unread."""
+    folder, root = tmp_path / "jobs", tmp_path / "fleet"
+    where = _home(root, github_app="true", agents_vm_cap=3)
+    lab, far = _report(_vm("alpha", ALPHA, 101, "10.0.0.5")), _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        documents = status_read.Documents(folder)
+        made = await opened.at(kept, documents, root, environ={"HOME": str(tmp_path)})
+        await _read(kept, folder, OLDER, 900, lab=_body("lab", lab), far=_body("far", far))
+        unread = status_read.unread("not read: it hung")
+        await _read(kept, folder, NEWEST, 1000, lab=_body("lab", lab), far=_body("far", unread, False))
+        hosts, cap, seconds = await made.hosts(), await made.agents_cap(), await made.code_seconds()
+        minted, approving = await made.minted(), await made.approving()
+        named = await made.machines("login", {"names": ["alpha", "ghost", "gamma"]})
+        nameless = await made.machines("login", {})
+        addresses = [made.address(name) for name in ("alpha", "gamma", "ghost")]
+        with pytest.raises(api.Refused) as refused:
+            await made.fresh()
+        (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\n")
+        off, approving_off = await made.minted(), await made.approving()
+    assert hosts == ("bad", "far", "lab") and (cap, seconds) == (3, 120) and made.seeded("bad")
+    assert minted == [f"agent-warehouse-{GAMMA}", f"agent-warehouse-{ALPHA}"] and off == ()
+    assert approving == approvals.Fleet(True, None) and approving_off == approvals.Fleet(False, None)
+    assert named == [
+        approvals.Machine("alpha", f"agent-warehouse-{ALPHA}", 101),
+        approvals.Machine("gamma", f"agent-warehouse-{GAMMA}", 201),
+    ]
+    assert nameless == () and addresses == ["10.0.0.5", "10.0.1.5", None]
+    assert refused.value.code == opened.UNVAULTED and made.seeded("lab") and not made.seeded("far")
+    assert opened.home().root == Path(names.SERVICE_STATE)
+    assert (where.state, where.key_file) == (root / paths.STATE, root / paths.KEY)
+
+
+@pytest.mark.anyio
+async def test_a_change_is_a_new_read_that_succeeded_or_a_file_of_the_home_and_counts_from_the_fleet_s_making(
+    tmp_path: Path,
+) -> None:
+    """changed suspends until the home's files or the newest read that succeeded differ from what it last saw, counted
+    from the fleet's making, and holds the machines again before it returns, a change whose holding raised seen again;
+    a home whose hosts cannot be read keeps the machines it held."""
+    folder, root = tmp_path / "jobs", tmp_path / "fleet"
+    where = _home(root)
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5"))
+        await _read(kept, folder, OLDER, 900, lab=_body("lab", lab))
+        made = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)}, STEP)
+        first = made.address("alpha")
+        waiting = asyncio.create_task(made.changed())
+        await asyncio.sleep(5 * STEP)
+        quiet = waiting.done()
+        await _read(kept, folder, NEWEST, 1000, lab=_body("lab", _report(_vm("alpha", ALPHA, 101, "10.0.0.9"))))
+        await asyncio.wait_for(waiting, 1)
+        second = made.address("alpha")
+        (paths.fleet_dir(where) / "settings.yml").write_text("vm_cores: 4\n")
+
+        async def broken() -> dict[str, tuple[opened.Found, ...]]:
+            raise OSError("the store")
+
+        made.refresh = broken  # type: ignore[method-assign]
+        with pytest.raises(OSError):
+            await asyncio.wait_for(made.changed(), 1)
+        del made.refresh
+        await asyncio.wait_for(made.changed(), 1)
+        made._hosts = lambda: None  # type: ignore[method-assign]
+        unreadable = await made.hosts(), await made.refresh()
+    assert first == "10.0.0.5" and not quiet and second == "10.0.0.9"
+    assert unreadable[0] is None and unreadable[1]["lab"][0].address == "10.0.0.9"
+
+
+@pytest.mark.anyio
+async def test_each_change_of_the_fleet_sends_the_key_files_again_where_they_differ(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After each change the fleet says, the rows are put and the key files' writer sends both files where either
+    differs from what the store makes, so an editor's jump line follows a machine's new address; a send that fails is
+    said as the start says it, and the watch goes on."""
+    said: list[str] = []
+    gate = asyncio.Event()
+
+    class Once:
+        async def changed(self) -> None:
+            if len(said) > 2:
+                await gate.wait()
+
+    async def put(made: object) -> list[str]:
+        said.append("rows")
+        return []
+
+    async def start() -> tuple[str, ...]:
+        said.append("keyfiles")
+        if len(said) == 2:
+            raise OSError("the updater")
+        return ()
+
+    monkeypatch.setattr(main, "rows", put)
+    monkeypatch.setattr(main, "PAUSE", 0.0)
+    watch = asyncio.create_task(main._rowed(SimpleNamespace(fleet=Once(), keyfiles=SimpleNamespace(start=start))))
+    for _ in range(100):
+        if len(said) >= 4:
+            break
+        await asyncio.sleep(STEP)
+    watch.cancel()
+    await asyncio.gather(watch, return_exceptions=True)
+    assert said == ["rows", "keyfiles", "rows", "keyfiles"]
+    assert f"{names.SERVICE}: {keyfiles.REQUEST}: OSError" in capsys.readouterr().err
+
+
+@pytest.mark.anyio
+async def test_the_fleet_opens_when_its_record_appears_and_a_record_of_a_newer_format_is_said_and_never_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The service's parts over the fleet at a home with no record answer as Unopened (a status read refused
+    UNOPENED); one of a newer format is refused by name on the service's log, once; the fleet opens at the change
+    its record makes, with no restart, and a status read is then refused with UNVAULTED's sentence."""
+    monkeypatch.setattr(admission, "accounts", lambda: {})
+    folder, root = tmp_path / "jobs", tmp_path / "fleet"
+    where = opened.home(root)
+    reading = api.Caller(frozenset({names.READ_STATUS}), role=names.Role.SERVICE)
+    asked = api.Request(names.READ_STATUS, {jobs.REQUEST_ID: "r1"})
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        trail = await audit.Trail.open(kept, path=str(tmp_path / "no-journal"))
+        made = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)}, STEP)
+        parts = main.parts(kept, trail, "control.stand-in.ts.net", "3.1.0", made)
+        unopened = await parts.api.dispatch(asked, reading)
+        alone = await made.hosts(), await made.approving(), await made.minted(), made.seeded("lab")
+        _home(root)
+        newer = json.loads(record.path(where).read_text()) | {"format": record.FORMAT + 1}
+        record.path(where).write_text(json.dumps(newer))
+        await asyncio.wait_for(made.changed(), 1)
+        refused = await made.hosts(), await made.hosts()
+        record.path(where).unlink()
+        record.write(where, record.first(record.new_id()))
+        await asyncio.wait_for(made.changed(), 1)
+        hosts, unvaulted = await made.hosts(), await parts.api.dispatch(asked, reading)
+        await trail.aclose()
+    said = capsys.readouterr().err
+    assert unopened["error"]["data"] == {"code": main.UNOPENED}, unopened
+    assert alone == (None, approvals.UNREAD, None, False) and refused == (None, None)
+    assert said.count(f"{names.SERVICE}: fleet: ") == 1 and f"format {record.FORMAT + 1}" in said, said
+    assert hosts == ("bad", "far", "lab")
+    assert unvaulted["error"]["data"] == {"code": opened.UNVAULTED}, unvaulted
+    assert unvaulted["error"]["message"] == opened.UNVAULTED_ERROR.message
+
+
+@pytest.mark.anyio
+async def test_the_service_s_start_sends_the_key_files_with_each_machine_s_last_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The service's start, over the fleet opened where the newest read found alpha stopped and an older one gave
+    its address, and an older read landed far, which the newest did not ask, sends no key file: alpha and gamma keep
+    their forwards, so no editor's jump session is ended (review 622, H1; review 626, M1)."""
+    import test_control_keyfiles as held
+    import test_control_wiring as wiring
+
+    from claude_vm.control.job import main as job
+
+    folder = tmp_path / "jobs"
+    where = _home(tmp_path / "fleet")
+    editor = held.Key("ed1", "editor", held.EDITOR, ("alpha", "gamma"))
+    before = dict(keyfiles.files([editor], {"alpha": "10.0.0.5", "gamma": "10.0.1.5"}.get).files)
+    sent: list[Any] = [before]
+    with tempfile.TemporaryDirectory(prefix="l46a-", dir="/tmp") as short:
+        async with await store.Store.open(tmp_path / "f.sqlite") as kept:
+            lab, far = _report(_vm("alpha", ALPHA, 101, "10.0.0.5")), _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
+            await _read(kept, folder, OLDER, 900, lab=_body("lab", lab), far=_body("far", far))
+            await _read(kept, folder, NEWEST, 1000, lab=_body("lab", _report(_vm("alpha", ALPHA, 101))))
+            fleet = await opened.at(kept, status_read.Documents(folder), where.root, {"HOME": str(tmp_path)}, STEP)
+            units = wiring.Units(Path(short), wiring.Keyholder(), job.WORK)
+            async with wiring._service(tmp_path, Path(short), units, fleet, monkeypatch, sent) as made:
+                await made.store.write(lambda c: held._put([("ed1", "editor", held.EDITOR, None)], c, held=[editor]))
+                await main.started(made)
+                await asyncio.sleep(20 * STEP)
+                left = await made.store.read(
+                    lambda c: c.execute("SELECT subject FROM audit WHERE operation = ?", (keyfiles.REQUEST,)).fetchall()
+                )
+    assert (fleet.address("alpha"), fleet.address("gamma")) == ("10.0.0.5", "10.0.1.5")
+    assert sent == [before] and left == []
+
+
+@pytest.mark.anyio
+async def test_the_service_s_run_opens_the_fleet_at_the_controller_s_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """run gives its parts the fleet opened.at opens over its store and the jobs' documents, in its environment."""
+    given: dict[str, object] = {}
+    fleet = SimpleNamespace()
+
+    class Made(Exception):
+        pass
+
+    async def at(kept: store.Store, documents: object, environ: object) -> object:
+        given.update(store=kept, documents=documents, environ=environ)
+        return fleet
+
+    def parts(kept: store.Store, trail: object, name: str, release: str, fleet: object, key: object) -> None:
+        given.update(fleet=fleet, kept=kept)
+        raise Made
+
+    async def opening() -> store.Store:
+        return await store.Store.open(tmp_path / "s.sqlite")
+
+    async def trail(_kept: store.Store) -> None:
+        return None
+
+    monkeypatch.setattr(opened, "at", at)
+    monkeypatch.setattr(main, "parts", parts)
+    monkeypatch.setattr(main, "_store", opening)
+    monkeypatch.setattr(main, "_trail", trail)
+    environ = {"HOME": str(tmp_path)}
+    with pytest.raises(Made):
+        await main.run("control.stand-in.ts.net", "3.1.0", {}, environ)
+    assert given["fleet"] is fleet and given["store"] is given["kept"] and given["environ"] == environ
+    assert isinstance(given["documents"], status_read.Documents)

@@ -541,6 +541,13 @@ def staging(where: Home, folder: str | os.PathLike[str]) -> Home:
     return Home(root, root / STATE, root / KEY, where.how)
 
 
+def held(folder: str | os.PathLike[str]) -> Home:
+    """A home at folder, its state folder and key file at its top: the fleet a controller holds, as its service reads
+    it (control/service/opened.py)."""
+    root = Path(folder)
+    return Home(root, root / STATE, root / KEY, "variable")
+
+
 def client_file(where: Home) -> Path:
     """The computer's own settings and its current host, which never travel."""
     return where.root / CLIENT

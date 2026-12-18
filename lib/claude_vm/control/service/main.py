@@ -539,7 +539,9 @@ def _forgetting(
             task.add_done_callback(watching.discard)
         return answer
 
-    refusals = {**operation.refusals, UNOPENED: UNOPENED_ERROR}
+    from claude_vm.control.service import opened
+
+    refusals = {**operation.refusals, UNOPENED: UNOPENED_ERROR, opened.UNVAULTED: opened.UNVAULTED_ERROR}
     return dataclasses.replace(operation, handler=asked, refusals=refusals)
 
 
@@ -630,8 +632,9 @@ async def _start_forgot(made: Parts) -> None:
 
 
 async def _rowed(made: Parts) -> None:
-    """The rows put again each time the fleet may have changed, outside any tick's operation; each round PAUSE long at
-    least, so that a change said at once or a fault neither ends the watch nor holds the loop."""
+    """The rows put again each time the fleet may have changed, and the key files sent where they differ from the
+    store's, outside any tick's operation, a fault of either said as started says it; each round PAUSE long at least,
+    so that a change said at once or a fault neither ends the watch nor holds the loop."""
     import asyncio
 
     loop = asyncio.get_running_loop()
@@ -642,7 +645,18 @@ async def _rowed(made: Parts) -> None:
             await rows(made)
         except Exception as error:
             _fault("rows")(error)
+        else:
+            await _sent(made)
         await asyncio.sleep(max(0.0, began + PAUSE - loop.time()))
+
+
+async def _sent(made: Parts) -> None:
+    from claude_vm.control.service import keyfiles
+
+    try:
+        await made.keyfiles.start()
+    except Exception as error:
+        _fault(keyfiles.REQUEST)(error)
 
 
 async def stopped(made: Parts) -> None:
@@ -673,8 +687,12 @@ async def run(name: str, release: str, sockets: Mapping[str, socket.socket], env
     loop = asyncio.get_running_loop()
     for number in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(number, stop.set)
+    from claude_vm.control.job import status_read
+    from claude_vm.control.service import opened as fleet
+
     async with await _store() as opened:
-        made = parts(opened, await _trail(opened), name, release, key=signing(environ))
+        read = await fleet.at(opened, status_read.Documents(), environ=environ)
+        made = parts(opened, await _trail(opened), name, release, fleet=read, key=signing(environ))
         try:
             await started(made)
             ready = functools.partial(notify, "READY=1", environ)

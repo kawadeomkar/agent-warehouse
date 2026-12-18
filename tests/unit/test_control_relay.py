@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import dataclasses
 import json
 import os
 import pwd
@@ -31,9 +32,12 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
+from claude_vm import checks
 from claude_vm.control import names
 from claude_vm.control.keys import relay, service, store
 from claude_vm.control.keys.relay import Agent, Relay
@@ -281,22 +285,7 @@ async def test_a_job_s_ssh_signs_through_the_relay_for_a_filed_host_alone_and_ea
         async with _serving(Relay(holder, agent), short) as path:
 
             def ssh() -> int:
-                argv = [SSH, "-F", "none", "-i", str(folder / "fleet.pub"), "-p", str(port)]
-                for option in (
-                    "IdentitiesOnly=yes",
-                    f"HostKeyAlias={second}",
-                    f"UserKnownHostsFile={folder / 'trusted'}",
-                    "GlobalKnownHostsFile=/dev/null",
-                    "StrictHostKeyChecking=yes",
-                    "BatchMode=yes",
-                    "PasswordAuthentication=no",
-                    "KbdInteractiveAuthentication=no",
-                    "ConnectTimeout=10",
-                ):
-                    argv += ["-o", option]
-                environ = {"SSH_AUTH_SOCK": str(path), "PATH": SYSTEM, "HOME": str(folder)}
-                argv += [f"{account}@127.0.0.1", "true"]
-                return subprocess.run(argv, env=environ, capture_output=True, timeout=60, check=False).returncode
+                return _signed(port, second, folder / "fleet.pub", folder / "trusted", path)[0]
 
             assert await asyncio.to_thread(ssh) == 255
             refused = [line["verb"] for line in _log(holder) if str(line["verb"]).startswith("agent")]
@@ -665,3 +654,280 @@ def test_the_hosts_filed_are_each_identity_named_in_the_known_hosts_file_once(
     known.write_bytes(b"#" * (relay.KNOWN_HOSTS_MOST + 1))
     read(known)
     assert refused == ["fifo", "link", tmp_path.name, "known_hosts", "known_hosts"]
+
+
+@dataclasses.dataclass
+class Loading:
+    """OpenSSH's agent, stood in: the hosts each load was given the key for, from known_hosts; failing where fails."""
+
+    known_hosts: Path
+    loads: list[tuple[str, ...]] = dataclasses.field(default_factory=list)
+    fails: bool = False
+
+    def load(self, key: Secret | None) -> tuple[str, ...]:
+        if self.fails:
+            raise relay.Unloaded("ssh-add ended with exit 1: no agent")
+        self.loads.append(() if key is None else relay.filed(self.known_hosts))
+        return self.loads[-1]
+
+
+@pytest.mark.anyio
+async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_again_and_another_refused(
+    tmp_path: Path,
+) -> None:
+    """L46b: a build's or a deploy's grant files a VM's host key under its identity, once, for the fleet key, the agent
+    given the key again at each filing; the same key again is no change, another key for the host or the key for
+    another host refused with the file left as it was; a name that is no VM's identity (a Proxmox host's) is never
+    filed; a build, a deploy or a destroy takes a host out (review 623's M3); a kind that may not, a sealed store or
+    an agent that did not take the key refuse; each is a line of the release log naming the host."""
+    folder, alias = tmp_path / "keys", _alias()
+    loading = Loading(folder / "known_hosts")
+    holder = Holder({ME: Role.JOB}, folder, group=lambda pid: _group("job-1"), agent=loading)  # type: ignore[arg-type]
+    holder.store = store.Store.create(folder, {})
+    holder.store.put(store.FLEET_KEY, Secret(service._ed25519()))
+    ssh = tmp_path / "ssh"
+    ssh.mkdir()
+    host, other = _key(ssh, "host"), _key(ssh, "other")
+    assert [kind for kind, allowed in service.GRANTS.items() if allowed.file] == [names.BUILD_IMAGES, names.DEPLOY]
+    assert all(allowed.agent for allowed in service.GRANTS.values() if allowed.file)
+    unfiling = [kind for kind, allowed in service.GRANTS.items() if allowed.unfile]
+    assert unfiling == [names.BUILD_IMAGES, names.DEPLOY, names.DESTROY]
+    build = await _redeemed(holder, "job-1", names.BUILD_IMAGES)
+    assert build.peer is not None
+    assert await _ok(holder, build.peer, "host.file", host=alias, key=host) == {"filed": True}
+    assert await _ok(holder, build.peer, "host.file", host=alias, key=host) == {"filed": False}
+    filed = (folder / "known_hosts").read_text()
+    assert filed == _filed(alias, host) and loading.loads == [(alias,), (alias,)]
+    assert os.stat(folder / "known_hosts").st_mode & 0o777 == 0o600
+    refused = [
+        (alias, other, "host.differs"),
+        (_alias(), host, "host.elsewhere"),
+        ("pve", other, "arguments"),
+        ("192.0.2.10", other, "arguments"),
+        ("agent-warehouse-machine-pi", other, "arguments"),
+        (alias.upper(), other, "arguments"),
+        (_alias(), f"{alias} {other}", "arguments"),
+        (_alias(), "ssh-ed25519 AAAA", "arguments"),
+    ]
+    for name, key, code in refused:
+        assert _code(await _call(holder, build.peer, "host.file", host=name, key=key)) == code, name
+    assert (folder / "known_hosts").read_text() == filed and loading.loads == [(alias,), (alias,)]
+    holder.grants.clear()
+    read = await _redeemed(holder, "job-1", names.READ_STATUS)
+    assert read.peer is not None
+    unfiled, later, sealed = _alias(), _alias(), _alias()
+    assert _code(await _call(holder, read.peer, "host.file", host=unfiled, key=other)) == "grant.refused"
+    assert _code(await _call(holder, read.peer, "host.unfile", host=alias)) == "grant.refused"
+    # A filing whose load failed is filed: the same filing again gives the agent the key for it (review 623's L1).
+    loading.fails = True
+    assert _code(await _call(holder, build.peer, "host.file", host=later, key=other)) == "agent.unloaded"
+    loading.fails = False
+    assert await _ok(holder, build.peer, "host.file", host=later, key=other) == {"filed": False}
+    assert loading.loads[-1] == (alias, later)
+    assert await _ok(holder, build.peer, "host.unfile", host=later) == {"unfiled": True}
+    assert await _ok(holder, build.peer, "host.unfile", host=later) == {"unfiled": False}
+    assert (folder / "known_hosts").read_text() == filed and loading.loads[-2:] == [(alias,), (alias,)]
+    assert os.stat(folder / "known_hosts").st_mode & 0o777 == 0o600
+    assert _code(await _call(holder, build.peer, "host.unfile", host="pve")) == "arguments"
+    holder.store = store.Store.load(folder)
+    assert _code(await _call(holder, build.peer, "host.file", host=sealed, key=other)) == "store.sealed"
+    assert _code(await _call(holder, build.peer, "host.unfile", host=alias)) == "store.sealed"
+    said = [
+        (line["verb"], line["kind"], line["name"], line.get("refused"), line.get("filed", line.get("unfiled")))
+        for line in _log(holder)
+        if line["verb"] in ("host.file", "host.unfile")
+    ]
+
+    def _named(name: str) -> str | None:
+        return name if checks.HOST_KEY_ALIAS_RE.fullmatch(name) else None
+
+    put_by, out_by = ("host.file", names.BUILD_IMAGES), ("host.unfile", names.BUILD_IMAGES)
+    assert said == [
+        (*put_by, alias, None, True),
+        (*put_by, alias, None, False),
+        *((*put_by, _named(name), code, None) for name, _, code in refused),
+        ("host.file", names.READ_STATUS, unfiled, "grant.refused", None),
+        ("host.unfile", names.READ_STATUS, alias, "grant.refused", None),
+        (*put_by, later, "agent.unloaded", None),
+        (*put_by, later, None, False),
+        (*out_by, later, None, True),
+        (*out_by, later, None, False),
+        (*out_by, None, "arguments", None),
+        (*put_by, sealed, "store.sealed", None),
+        (*out_by, alias, "store.sealed", None),
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_build_vm_s_first_login_is_made_again_once_its_key_is_filed_now_or_before(tmp_path: Path) -> None:
+    """Review 623's L1: the build's route (images.Filing) files the key a failed first login took and logs in again
+    whether the key holder filed it now or before (a filing whose load failed), keeping the identity it filed; a login
+    that is no first use, or one that took no key, is never filed."""
+    from claude_vm.control.job import images
+
+    alias, public = _alias(), store.public(Secret(service._ed25519()))
+    scratch = tmp_path / "first"
+    scratch.write_text(_filed(alias, public))
+
+    class Route:
+        def __init__(self) -> None:
+            self.taken = 0
+
+        async def take(self, target: object, alone: bool = False) -> object:
+            self.taken += 1
+            return SimpleNamespace(ok=self.taken > 1, said="")
+
+    for now in (True, False):
+        files: list[tuple[str, str]] = []
+
+        async def file(identity: str, key: str, now: bool = now, files: list[tuple[str, str]] = files) -> bool:
+            files.append((identity, key))
+            return now
+
+        route = Route()
+        filing = images.Filing(route, file)
+        first = SimpleNamespace(first_use=True, known_hosts=scratch, identity=alias)
+        assert (await filing.take(first)).ok is True
+        assert (route.taken, files, filing.filed) == (2, [(alias, " ".join(public.split()[:2]))], [alias])
+    for target in (
+        SimpleNamespace(first_use=False, known_hosts=scratch, identity=alias),
+        SimpleNamespace(first_use=True, known_hosts=tmp_path / "none", identity=alias),
+    ):
+        route = Route()
+        unasked = images.Filing(route, file)
+        assert (await unasked.take(target)).ok is False and (route.taken, unasked.filed) == (1, [])
+
+
+def _signed(port: int, alias: str, key: Path, known: Path, agent: Path, *, first: bool = False) -> tuple[int, str]:
+    """ssh to the sshd at port as this account, signing with the key whose public half is key through the agent at
+    agent alone, the host checked under alias in known (taken there at a first use): its exit and what it said."""
+    argv = [SSH, "-F", "none", "-i", str(key), "-p", str(port)]
+    for option in (
+        "IdentitiesOnly=yes",
+        f"HostKeyAlias={alias}",
+        f"UserKnownHostsFile={known}",
+        "GlobalKnownHostsFile=/dev/null",
+        f"StrictHostKeyChecking={'accept-new' if first else 'yes'}",
+        "UpdateHostKeys=no",
+        "BatchMode=yes",
+        "PasswordAuthentication=no",
+        "KbdInteractiveAuthentication=no",
+        "ConnectTimeout=10",
+    ):
+        argv += ["-o", option]
+    environ = {"SSH_AUTH_SOCK": str(agent), "PATH": SYSTEM, "HOME": str(key.parent)}
+    argv += [f"{pwd.getpwuid(ME).pw_name}@127.0.0.1", "true"]
+    done = subprocess.run(argv, env=environ, capture_output=True, text=True, timeout=60, check=False)
+    return done.returncode, done.stderr
+
+
+@OPENSSH
+@pytest.mark.anyio
+async def test_a_build_vm_s_key_taken_at_first_use_is_filed_and_its_login_signed_through_the_relay(
+    tmp_path: Path, short: Path, agent: Path
+) -> None:
+    """Review 494's #2, end to end but the engine's route: the build job's route (images.Filing) tries its build VM's
+    first login, which the relay cannot sign while its key is filed nowhere, files the key ssh took into the run's
+    scratch file through the key holder's host.file, which gives the agent the fleet key for it, and logs in again with
+    one signature, its line naming the build's grant and the VM's host key; the build ended, its VM is taken out again
+    and the agent emptied (review 623's M3)."""
+    from claude_vm.control.job import images
+
+    folder = tmp_path / "ssh"
+    folder.mkdir(mode=0o700)
+    public, host = _key(folder, "fleet"), _key(folder, "host")
+    fleet = (folder / "fleet").read_text()
+    (folder / "fleet").unlink()
+    keys = tmp_path / "keys"
+    holder = Holder({ME: Role.JOB}, keys, group=lambda pid: _group("job-1"), agent=Agent(keys / "known_hosts", agent))
+    holder.store = store.Store.create(keys, {})
+    holder.store.put(store.FLEET_KEY, Secret(fleet))
+    grant = await _redeemed(holder, "job-1", names.BUILD_IMAGES)
+    assert grant.peer is not None and await holder.started() is True and _listed(agent) == []
+    alias, scratch = _alias(), folder / "known_hosts-first"
+    scratch.write_text("")
+    taken: list[tuple[int, str]] = []
+
+    class Route:
+        async def take(self, target: object, alone: bool = False) -> object:
+            done = await asyncio.to_thread(_signed, port, alias, folder / "fleet.pub", scratch, path, first=True)
+            taken.append(done)
+            return type("Master", (), {"ok": done[0] == 0, "said": done[1]})()
+
+    async def file(identity: str, key: str) -> bool:
+        assert grant.peer is not None
+        said = await _ok(holder, grant.peer, "host.file", host=identity, key=key)
+        return said["filed"] is True
+
+    async def unfile(identity: str) -> bool:
+        assert grant.peer is not None
+        return (await _ok(holder, grant.peer, "host.unfile", host=identity))["unfiled"] is True
+
+    target = type("Target", (), {"first_use": True, "known_hosts": scratch, "identity": alias})()
+    filing = images.Filing(Route(), file)
+    with _sshd(folder, pwd.getpwuid(ME).pw_name, public) as port:
+        async with _serving(Relay(holder, agent), short) as path:
+            master = await filing.take(target)
+    assert master.ok is True and [code for code, _ in taken] == [255, 0], taken
+    assert (keys / "known_hosts").read_text() == _filed(alias, host) and filing.filed == [alias]
+    assert _listed(agent) == [relay.fingerprint(base64.b64decode(public.split()[1]))]
+    await images._unfiled(cast("Any", SimpleNamespace(unfile=unfile)), "lab", filing.filed)
+    assert (keys / "known_hosts").read_text() == "" and _listed(agent) == []
+    named = relay.fingerprint(base64.b64decode(host.split()[1]))
+    lines = [line for line in _log(holder) if line["verb"] in ("host.file", "agent.sign", "host.unfile")]
+    assert [(line["verb"], line["grant"], line.get("host") or line["name"]) for line in lines] == [
+        ("host.file", grant.digest, alias),
+        ("agent.sign", grant.digest, named),
+        ("host.unfile", grant.digest, alias),
+    ]
+
+
+@OPENSSH
+@pytest.mark.anyio
+async def test_the_fleet_key_is_refused_at_the_hop_and_the_hop_s_key_at_a_vm(
+    tmp_path: Path, short: Path, agent: Path
+) -> None:
+    """L46b, on review 516: the host's sshd and a VM's each take both the fleet key and the hop's; the fleet key, held
+    to the host keys filed, signs at the VM alone, never at the host, whose host key is never filed (and whose account
+    never takes it: §16.11, review 623's M2); the hop's key, in the read job's own agent held to the hop's host key as
+    the job adds it (status_read.hop_words), signs at the host alone."""
+    from claude_vm.control.job import status_read
+
+    ssh, at, vm = tmp_path / "ssh", tmp_path / "host", tmp_path / "vm"
+    for each in (ssh, at, vm):
+        each.mkdir(mode=0o700)
+    fleet_public, hop_public = _key(ssh, "fleet"), _key(ssh, "hop")
+    host_key, vm_key = _key(at, "host"), _key(vm, "host")
+    alias, keys = _alias(), tmp_path / "keys"
+    holder = Holder({ME: Role.JOB}, keys, group=lambda pid: _group("job-1"), agent=Agent(keys / "known_hosts", agent))
+    holder.store = store.Store.create(keys, {})
+    (keys / "known_hosts").write_text(_filed(alias, vm_key))
+    holder.store.put(store.FLEET_KEY, Secret((ssh / "fleet").read_text()))
+    await _redeemed(holder, "job-1", names.BUILD_IMAGES)
+    assert await holder.started() is True
+    (ssh / "trusted").write_text(_filed("pve", host_key) + _filed(alias, vm_key))
+    hops = ssh / "hops"
+    hops.write_text(f"{status_read.HOP_LABEL.format(0)} {' '.join(host_key.split()[:2])}\n")
+    own = short / "own"
+    started = subprocess.Popen([AGENT, "-D", "-a", str(own)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    account = pwd.getpwuid(ME).pw_name
+    try:
+        for _ in range(500):
+            if own.exists():
+                break
+            time.sleep(0.02)
+        Agent(hops, own)._add(status_read.hop_words(1, str(hops)), Secret((ssh / "hop").read_text()))
+        both = f"{fleet_public}\n{hop_public}"
+        with _sshd(at, account, both) as hop_port, _sshd(vm, account, both) as vm_port:
+            async with _serving(Relay(holder, agent), short) as relayed:
+
+                def signed(port: int, name: str, key: str, through: Path) -> int:
+                    return _signed(port, name, ssh / f"{key}.pub", ssh / "trusted", through)[0]
+
+                at_vm, at_hop = (vm_port, alias), (hop_port, "pve")
+                fleet = [await asyncio.to_thread(signed, *each, "fleet", relayed) for each in (at_vm, at_hop)]
+                hop = [await asyncio.to_thread(signed, *each, "hop", own) for each in (at_hop, at_vm)]
+    finally:
+        started.terminate()
+        started.wait(10)
+    assert (fleet, hop) == ([0, 255], [0, 255])

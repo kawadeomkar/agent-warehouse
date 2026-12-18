@@ -840,6 +840,88 @@ async def helper(
             password._settled(None)
 
 
+async def held(
+    job: Job,
+    target: runner.Target,
+    verb: str,
+    *,
+    asked: object,
+    password: Password | None,
+    env: Mapping[str, str],
+    seconds: float,
+    python: str = bundle.PYTHON,
+    become_exe: str = SUDO,
+    started: Callable[[Process], None] | None = None,
+) -> runner.Held | Outcome:
+    """verb run as root on target by the helper's script over a session of its own and held, its standard input open
+    after the script for the caller's lines (card L20a): returned once the bootstrap's line came within seconds, under
+    sudo -n, or where that is refused for want of a password and password gives one, a second session sent it once, as
+    helper's. The Outcome where it never ran. Refused (runner's) where asked is not JSON."""
+    try:
+        script = bundle.script([verb], asked).encode("utf-8")
+    except ValueError as error:
+        raise runner.Refused(str(error)) from None
+    limits = runner.Limits(seconds=seconds, silent=None, lines=LINES)
+    until = time.monotonic() + seconds
+    first = await runner.hold(job, target, command(python, become_exe, verb=verb), env, started, None, limits)
+    if await _begun(first, script, until):
+        return first
+    result = await _result(first, until)
+    forms = () if password is None else password.forms()
+    if not (_wants_a_password(result) and password is not None and password.secret() is not None):
+        return _outcome(result, limits, True, until, forms)
+    try:
+        first_send = await password._turn(until)
+    except TimeoutError:
+        return NotAnswered(f"it took longer than {seconds:g} s", reached=True)
+    try:
+        secret = password.secret()
+        if first_send is None or secret is None:
+            return _outcome(result, limits, True, until, forms)
+        words = command(python, become_exe, password=True, verb=verb)
+        second = await runner.hold(job, target, words, env, started, None, limits)
+        with contextlib.suppress(runner.Ended):
+            await second.send(secret)
+            heard = await _let_in(second, max(until - time.monotonic(), 0.0), _started)
+            if heard.let_in:
+                password._settled(True)
+                await second.write(script)
+                return second
+        password._settled(False)
+        await second.end()
+        return NotRun(NOT_TAKEN, sudo=True)
+    finally:
+        if first_send:
+            password._settled(None)
+
+
+async def _begun(session: runner.Held, script: bytes, until: float) -> bool:
+    """Whether session, sent script, said the bootstrap's line before until (time.monotonic's)."""
+    import asyncio
+
+    lines = session.lines()
+    assert isinstance(lines, AsyncGenerator)
+    try:
+        await session.write(script)
+        return _started(await asyncio.wait_for(anext(lines), max(until - time.monotonic(), 0.0)))
+    except (runner.Ended, StopAsyncIteration, TimeoutError):
+        return False
+    finally:
+        await lines.aclose()
+
+
+async def _result(session: runner.Held, until: float) -> runner.Result:
+    """How session ended, its input closed: by itself before until (time.monotonic's), or ended then."""
+    import asyncio
+
+    await session.close()
+    try:
+        return await asyncio.wait_for(session.result(), max(until - time.monotonic(), 0.0))
+    except TimeoutError:
+        await session.end()
+        return await session.result()
+
+
 def root_command(command: Sequence[str], become_exe: str = SUDO, word: str | None = None) -> list[str]:
     """command as root through become_exe by its path, in the C locale: under -n; or, with word, under -S -p '' after
     the shell's line that names sudo's process (NAMED), the shell by its path saying RAN, then running it in its place

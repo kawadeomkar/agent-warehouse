@@ -1,8 +1,8 @@
 """The key holder's second listener, in front of OpenSSH's agent: a job's connection, from its own unit while the store
 is unsealed and the unit holds a grant whose kind may sign, has request identities, sign request and two extensions
-forwarded and anything else answered with failure, each signature a line of the release log naming the unit and the
-host; and the agent given the fleet key on ssh-add's standard input, one -h for each host filed in the key holder's own
-known-hosts file, or emptied (docs/architecture/engine/11-control.md §16.11)."""
+forwarded and anything else answered with failure, each signature a release log line naming the unit and the host; a
+VM's host key filed once under its identity, never replaced, and taken out with it; the agent given the fleet key on
+ssh-add's standard input, one -h for each host so filed, or emptied (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -50,18 +50,25 @@ KNOWN_HOSTS_MOST: Final = 1 << 20
 MAGIC: Final = b"openssh-key-v1\x00"
 
 
+class Differs(Exception):
+    """Another key is filed for the host: the sentence names the host alone."""
+
+
+class Elsewhere(Exception):
+    """The key is filed for another host: the sentence names the host given alone."""
+
+
 class Unloaded(OSError):
     """ssh-add did not do what it was asked, or the known-hosts file could not be read: the sentence names no value."""
 
 
-def filed(path: Path) -> tuple[str, ...]:
-    """The hosts filed in the known-hosts file at path, a regular file of the key holder's or root's read without
-    blocking or following a link, each by its identity (checks.HOST_KEY_ALIAS_RE), in order and once; none where there
-    is no file. A marker's line is no host's."""
+def _read(path: Path) -> bytes:
+    """The known-hosts file at path, a regular file of the key holder's or root's read without blocking or following a
+    link: b"" where there is none."""
     try:
         handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     except FileNotFoundError:
-        return ()
+        return b""
     except OSError as error:
         raise Unloaded(f"the known-hosts file cannot be read: {error.strerror}") from None
     try:
@@ -76,12 +83,86 @@ def filed(path: Path) -> tuple[str, ...]:
         raise Unloaded("the known-hosts file is no regular file of the key holder's or root's")
     if len(data) > KNOWN_HOSTS_MOST:
         raise Unloaded(f"the known-hosts file is over {KNOWN_HOSTS_MOST} bytes")
+    return data
+
+
+def filed(path: Path) -> tuple[str, ...]:
+    """The hosts filed in the known-hosts file at path (_read), each by its identity (checks.HOST_KEY_ALIAS_RE), in
+    order and once; none where there is no file. A marker's line is no host's."""
+    return _filed(_read(path))
+
+
+def _filed(data: bytes) -> tuple[str, ...]:
     found: dict[str, None] = {}
     for line in data.decode(errors="replace").splitlines():
         fields = line.split(maxsplit=1)
         if fields and not fields[0].startswith(("#", "@")):
             found |= {host: None for host in fields[0].split(",") if checks.HOST_KEY_ALIAS_RE.fullmatch(host)}
     return tuple(found)
+
+
+def file(path: Path, host: str, key: str) -> bool:
+    """key, one public host key's line, filed under host, a VM's identity (checks.HOST_KEY_ALIAS_RE), at the end of the
+    known-hosts file at path (_read), made 0600 where there is none: True where its line was added, False where that
+    key is filed already. Differs where another key is filed for host, Elsewhere where key is for another, nothing
+    written; ValueError for a host or key of no such form (which keeps a host's name out, not the fleet key: §16.11),
+    Unloaded where the file would pass KNOWN_HOSTS_MOST."""
+    from claude_vm.ssh import hostkeys
+
+    if not checks.HOST_KEY_ALIAS_RE.fullmatch(host):
+        raise ValueError("a host is filed by a VM's identity alone")
+    given = hostkeys.parse(key)
+    data = _read(path)
+    kept = hostkeys.keys_in(data, host)
+    if kept:
+        if kept != (given,):
+            raise Differs(host)
+        return False
+    if any(given in hostkeys.keys_in(data, other) for other in _filed(data)):
+        raise Elsewhere(host)
+    added = (b"\n" if data and not data.endswith(b"\n") else b"") + f"{host} {given.text}\n".encode()
+    if len(data) + len(added) > KNOWN_HOSTS_MOST:
+        raise Unloaded(f"the known-hosts file would be over {KNOWN_HOSTS_MOST} bytes")
+    handle = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        while added:
+            added = added[os.write(handle, added) :]
+        os.fsync(handle)
+    finally:
+        os.close(handle)
+    return True
+
+
+def unfile(path: Path, host: str) -> bool:
+    """host, a VM's identity, taken out of the known-hosts file at path (_read), the file written whole in its place
+    at 0600: whether it was filed. ValueError for a host of no such form."""
+    import tempfile
+
+    if not checks.HOST_KEY_ALIAS_RE.fullmatch(host):
+        raise ValueError("a host is filed by a VM's identity alone")
+    named, found = host.encode(), False
+    kept: list[bytes] = []
+    for line in _read(path).splitlines(keepends=True):
+        fields = line.split(maxsplit=1)
+        names: list[bytes] = [] if len(fields) < 2 or fields[0].startswith((b"#", b"@")) else fields[0].split(b",")
+        found |= named in names
+        if named not in names:
+            kept.append(line)
+        elif len(names) > 1:
+            kept.append(b",".join(name for name in names if name != named) + b" " + fields[1])
+    if not found:
+        return False
+    handle, scratch = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(b"".join(kept))
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(scratch, path)
+    except BaseException:
+        Path(scratch).unlink(missing_ok=True)
+        raise
+    return True
 
 
 def words(hosts: Sequence[str], known_hosts: Path) -> list[str]:

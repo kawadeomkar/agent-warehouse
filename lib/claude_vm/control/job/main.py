@@ -225,6 +225,18 @@ class Context:
         said = await self._job.granted().ask("sign.jwt", {"name": name, "issuer": issuer.reveal()})
         return self._job.held(said.get("jwt"))
 
+    async def file(self, host: str, key: str) -> bool:
+        """key, a VM's public host key, filed under host, its identity, for the fleet key the job's ssh signs with
+        through the relay, where the grant's kind may file one: whether it was filed now, not before."""
+        said = await self._job.granted().ask("host.file", {"host": host, "key": key})
+        return said.get("filed") is True
+
+    async def unfile(self, host: str) -> bool:
+        """host, a VM's identity, taken out of the hosts the fleet key signs for through the relay, where the grant's
+        kind may take one out: whether it was filed."""
+        said = await self._job.granted().ask("host.unfile", {"host": host})
+        return said.get("unfiled") is True
+
     async def take(self, name: str) -> Secret:
         """An input put for this job, taken once."""
         said = await self._job.granted().ask("input.take", {"name": name})

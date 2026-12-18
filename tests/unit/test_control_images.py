@@ -65,13 +65,21 @@ FLEET = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7FleetsTestKeyDoNotUse00000000000
 
 class Ctx:
     """A job's Context as a kind's work reads it, stood in: its method and arguments, its events, the base runs it
-    registers on the job's ladder."""
+    registers on the job's ladder, the hosts it takes out of the key holder's known hosts."""
 
     def __init__(self, method: str, arguments: Mapping[str, object] | None = None) -> None:
         self.method = method
         self.arguments = dict(arguments or {})
         self.events: list[dict[str, object]] = []
         self.runs: list[object] = []
+        self.unfiled: list[str] = []
+
+    async def file(self, host: str, key: str) -> bool:
+        raise AssertionError("a bake stood in files nothing")
+
+    async def unfile(self, host: str) -> bool:
+        self.unfiled.append(host)
+        return True
 
     def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
         self.events.append({"kind": kind, "machine": machine, "text": text, "data": data})
@@ -101,28 +109,43 @@ class Run:
         yield
 
 
-def _opened(*hosts: object, run: object | None = None, keys: tuple[str, ...] = ()) -> images.Hosts:
+def _opened(
+    *hosts: object, run: object | None = None, keys: tuple[str, ...] = (), route: object | None = None
+) -> images.Hosts:
     async def opened(ctx: object, name: str | None) -> list[images.Opened]:
-        return [images.Opened(host, run or Run(), None, keys) for host in hosts]
+        return [images.Opened(host, run or Run(), route, keys) for host in hosts]
 
     return opened
 
 
-def _built(host: object, *more: object, run: object | None = None, keys: tuple[str, ...] = ()) -> tuple[Ctx, str]:
+def _built(
+    host: object, *more: object, run: object | None = None, keys: tuple[str, ...] = (), route: object | None = None
+) -> tuple[Ctx, str]:
     """A build job of host's run on host and more, as the hosts hook opens them: its Context, and how it ended."""
     ctx = Ctx(BUILD, {images.HOST: host.name})  # type: ignore[attr-defined]
-    ended = asyncio.run(images.Build(_opened(host, *more, run=run, keys=keys))(ctx))  # type: ignore[arg-type]
+    opened = _opened(host, *more, run=run, keys=keys, route=route)
+    ended = asyncio.run(images.Build(opened)(ctx))  # type: ignore[arg-type]
     return ctx, ended
 
 
-def _baked(monkeypatch: pytest.MonkeyPatch, made_in: Lab, *, fails: bool = False) -> list[tuple[int, str]]:
+# A route whose machines share the run's connections, so a build is made on it (golden.build).
+SHARED = SimpleNamespace(shares=lambda user: True)
+BUILD_VM = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
+
+
+def _baked(
+    monkeypatch: pytest.MonkeyPatch, made_in: Lab, *, fails: bool = False, files: str = ""
+) -> list[tuple[int, str]]:
     """golden.bake stood in, as tests/unit/test_aw_engine_golden.py stands it in: the VMID it was given and the keys
-    its build VM takes, each time; failing where fails says."""
+    its build VM takes, each time; the build VM files filed through the job's route (images.Filing), failing where
+    fails says."""
     baked: list[tuple[int, str]] = []
 
     async def stand_in(ctx, host, route, machine, key):
         config = _pve(made_in.base, "GET", f"nodes/pve/qemu/{machine.vmid}/config")["data"]
         baked.append((machine.vmid, unquote(str(config.get("sshkeys", "")))))
+        if files:
+            route.filed.append(files)
         if fails:
             raise golden.Failed("the probe's bake failed")
 
@@ -227,7 +250,7 @@ async def test_a_build_alone_may_sign_through_the_relay_and_is_granted_its_own_h
     through the relay, which forwards to a build's unit and refuses a collection's. The job's table runs both kinds:
     a build takes its host alone and a collection nothing, and until the controller's fleet is opened from a job each
     ends with that sentence."""
-    assert service.GRANTS[BUILD] == service.Allowed(frozenset({store.CHANGE_TOKEN}), agent=True)
+    assert service.GRANTS[BUILD] == service.Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True)
     assert service.GRANTS[COLLECT] == service.Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True)
     holder = service.Holder({os.getuid(): Role.JOB}, tmp_path, group=lambda pid: "", kinds=service.GRANTS)
     holder.store = store.Store.create(tmp_path, {})
@@ -318,11 +341,13 @@ def test_on_the_root_ssh_route_the_build_job_compares_by_gets_and_builds_the_gol
     fleet key beside the person's; no road of the template's that reaches the host as root is taken, and a repair
     listed for that template is no longer offered."""
     _recorded(lab)
-    baked, run = _baked(monkeypatch, lab), Run()
+    baked, run = _baked(monkeypatch, lab, files=BUILD_VM), Run()
     _no_root(monkeypatch)
     _set(lab.host, **{golden.SETTING: True})
-    ctx, ended = _built(lab.host, run=run, keys=(FLEET,))
+    ctx, ended = _built(lab.host, run=run, keys=(FLEET,), route=SHARED)
     assert ended == images.SUCCEEDED and ctx.runs == [run.job], ctx.events
+    # The build VM it filed is taken out again once the build has ended (review 623's M3).
+    assert ctx.unfiled == [BUILD_VM]
     [(_, keys)] = baked
     assert keys.splitlines() == [THIS_KEY, FLEET], keys
     [made] = lab.named(PREFIX)
@@ -394,9 +419,10 @@ def test_a_template_refused_unread_or_without_its_drive_a_golden_that_fails_and_
     assert lab.writes() == []
     _set(lab.host, proxmox_template_vmid=9000, proxmox_template_route="ssh", **{golden.SETTING: True})
     with monkeypatch.context() as patched:
-        baked = _baked(patched, lab, fails=True)
-        ctx, ended = _built(lab.host)
+        baked = _baked(patched, lab, fails=True, files=BUILD_VM)
+        ctx, ended = _built(lab.host, route=SHARED)
     failed(ctx, ended, "could not be built: the probe's bake failed.")
+    assert ctx.unfiled == [BUILD_VM]
     assert len(baked) == 1 and all(not text.startswith("new VMs") and "cloned" not in text for text in ctx.said())
     _set(lab.host, proxmox_template_vmid=FREE, proxmox_template_route="api")
     with monkeypatch.context() as patched:

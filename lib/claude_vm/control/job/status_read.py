@@ -1,8 +1,8 @@
-"""The status read job, names.READ_STATUS (cards L14, L14a): granted each host's audit token and the probe key alone,
-its key in an ssh-agent that is its own child, each host read by a child (cli/status_given.py) given its settings, token
-and the job's control folder, killed by its session at the deadline, each host's document, or its unread line, written
-by atomic replace and said by an event; and the service's side: its row, its operation, status's own (SHOWN, L21b).
-"""
+"""The status read job, names.READ_STATUS (cards L14, L14a, L46b): granted each host's audit token, the probe key and
+the hop's key alone, in an ssh-agent that is its own child, the hop's held to the hops' hosts; each host read by a child
+(cli/status_given.py) given its settings, token, control folder and the hop's key's public half, killed by its session
+at the deadline, its document or unread line written by atomic replace and said by an event; and the service's side:
+its row, its operation, status's own (SHOWN, L21b)."""
 
 from __future__ import annotations
 
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from claude_vm.control.job.main import Context
     from claude_vm.control.service.schedule import Scheduler
     from claude_vm.control.service.store import Store
+    from claude_vm.secret import Secret
 
 ROW: Final = names.READ_STATUS
 PERIOD: Final = 900
@@ -61,6 +62,12 @@ REFUSED_MOST: Final = 400
 JOB_CONTROL: Final = "control"
 SHELL: Final = "/bin/sh"  # §16.11
 JOB_CONTROL_REFUSED: Final = "control_refused"
+JOB_HOP_KEY: Final = "hop_key"
+OPTS: Final = "opts"
+HOP_PUBLIC: Final = "hop.pub"
+HOPS: Final = "hops"
+HOP_LABEL: Final = "hop-{}"
+KNOWN_HOSTS_MOST: Final = 1 << 20
 UNREAD: Final = "unread"
 PROXMOX: Final = "proxmox"
 CHILD: Final = (sys.executable, "-I", "-m", "claude_vm.cli.status_given")
@@ -185,6 +192,53 @@ def _control(ctx: Context, settings: Mapping[str, Any]) -> dict[str, str]:
     return {JOB_CONTROL: os.path.dirname(path)}
 
 
+def _hop(settings: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    hop = settings.get("hop")
+    return hop if isinstance(hop, Mapping) and hop else None
+
+
+def takes_hop(settings: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """settings' hop, where its host's VMs are reached through it (vm_ssh_route host or auto) and the read reads them,
+    as status_given.own_hop judges it; else None."""
+    from claude_vm.status import model
+
+    opts, fleet = settings.get(OPTS), settings.get("fleet")
+    only = str(opts.get("only") or "") if isinstance(opts, Mapping) else ""
+    route = str(fleet.get("route") or "auto") if isinstance(fleet, Mapping) else "auto"
+    try:
+        reads = model.status_needs_ssh(model.status_sections(only or None))
+    except ValueError:
+        return None
+    return _hop(settings) if route != "direct" and reads else None
+
+
+def hop_keys(hosts: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Each host key, "<type> <base64>", that the hops of hosts' settings find in their known-hosts files under the
+    name ssh looks their host up by, once: the hosts the hop's key is held to in the job's agent (hop_words)."""
+    from claude_vm.ssh import hostkeys
+
+    found: list[str] = []
+    for settings in hosts.values():
+        hop = takes_hop(settings)
+        if hop is None or not hop.get("known_hosts"):
+            continue
+        address, port = str(hop.get("host") or ""), hop.get("port")
+        name = address if port in (None, "", units.SSH_PORT, str(units.SSH_PORT)) else f"[{address}]:{port}"
+        try:
+            with open(os.path.expanduser(str(hop["known_hosts"])), "rb") as file:
+                data = file.read(KNOWN_HOSTS_MOST)
+        except OSError:
+            continue
+        found += [key.text for key in hostkeys.keys_in(data, name) if key.text not in found]
+    return found
+
+
+def hop_words(count: int, known_hosts: str) -> list[str]:
+    """ssh-add's words for the hop's key on its standard input, held to the count hosts known_hosts files, each under
+    HOP_LABEL: the agent signs with it at those hosts alone, never at a VM."""
+    return ["-q", *(word for n in range(count) for word in ("-h", HOP_LABEL.format(n))), "-H", known_hosts, "-"]
+
+
 def _unread(ctx: Context, host: str, why: str, command: str = "") -> bool:
     body = {"format": FORMAT, "host": host, "read_at": None, "report": unread(why, command)}
     ctx.write(document(host), json.dumps(body, sort_keys=True))
@@ -193,11 +247,18 @@ def _unread(ctx: Context, host: str, why: str, command: str = "") -> bool:
 
 
 async def _read(
-    ctx: Context, child: Sequence[str], host: str, settings: Mapping[str, Any], token: str | None, deadline: float
+    ctx: Context,
+    child: Sequence[str],
+    host: str,
+    settings: Mapping[str, Any],
+    token: str | None,
+    deadline: float,
+    hop_key: str = "",
 ) -> bool:
     import asyncio
 
     said = {**settings, **({"token": token} if token is not None else {}), **_control(ctx, settings)}
+    said |= {JOB_HOP_KEY: hop_key} if hop_key and takes_hop(settings) else {}
     env = {**os.environ, "SSH_AUTH_SOCK": ctx.home + "/" + AGENT, "SHELL": SHELL}
     process = await ctx.start(list(child), piped=True, env=env)
     assert process.stdin is not None and process.stdout is not None
@@ -249,6 +310,7 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
 
         hosts, deadline = _hosts(ctx.arguments)
         key = await ctx.secret(store.PROBE_KEY)
+        hop = await _hop_key(ctx) if any(takes_hop(settings) for settings in hosts.values()) else None
         tokens = {host: await ctx.secret(f"{store.AUDIT_TOKEN}{secrets.AT}{host}") for host in hosts if host != LISTED}
         socket = os.path.join(ctx.home, AGENT)
         agent = await ctx.start([SSH_AGENT, "-D", "-a", socket])
@@ -258,8 +320,9 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
             await asyncio.wait_for(added.communicate(key.reveal().encode()), LISTEN_MOST)
             if added.returncode != 0:
                 raise Refused("The read job's ssh-agent did not take its key.")
+            public = "" if hop is None else await _hop_added(ctx, hop, hosts, socket)
             reads = (
-                _read(ctx, child, host, settings, None if host == LISTED else tokens[host].reveal(), deadline)
+                _read(ctx, child, host, settings, None if host == LISTED else tokens[host].reveal(), deadline, public)
                 for host, settings in hosts.items()
             )
             landed = await asyncio.gather(*reads)
@@ -270,6 +333,35 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
         return "succeeded" if any(landed) else "failed"
 
     return read
+
+
+async def _hop_key(ctx: Context) -> Secret | None:
+    """The hop's key, or None where the key holder keeps none (a store made before L46b's keys.make) or refuses it:
+    each host it would hop then refused in own_hop's one line, never the job."""
+    try:
+        return await ctx.secret(store.HOP_KEY)
+    except api.Refused:
+        return None
+
+
+async def _hop_added(ctx: Context, hop: Secret, hosts: Mapping[str, Mapping[str, Any]], socket: str) -> str:
+    """hop, the hop's key, given to the job's agent at socket held to the hosts' hops (hop_keys), where any is filed:
+    the path of its public half in the job's folder, which the hop's ssh offers alone."""
+    import asyncio
+
+    public = os.path.join(ctx.home, HOP_PUBLIC)
+    Path(public).write_text(store.public(hop) + "\n")
+    held = hop_keys(hosts)
+    if not held:
+        return public
+    known = os.path.join(ctx.home, HOPS)
+    Path(known).write_text("".join(f"{HOP_LABEL.format(n)} {text}\n" for n, text in enumerate(held)))
+    environ = {**os.environ, "SSH_AUTH_SOCK": socket}
+    added = await ctx.start([SSH_ADD, *hop_words(len(held), known)], piped=True, env=environ)
+    await asyncio.wait_for(added.communicate(hop.reveal().encode()), LISTEN_MOST)
+    if added.returncode != 0:
+        raise Refused("The read job's ssh-agent did not take the hop's key.")
+    return public
 
 
 async def put(scheduler: Scheduler, now: int, period: int = PERIOD) -> bool:
@@ -328,6 +420,26 @@ class Documents:
             }
         return {"now": now, "read_job": reads[0][0] if reads else None, "hosts": hosts, "failed": said}
 
+    async def landed(self, reads: Sequence[Read], every: bool = False) -> dict[str, list[dict[str, Any]]]:
+        """Of reads, newest first, each host the newest was asked (each host any was asked, where every): its reports,
+        whole and newest first, of the jobs asked it that landed a read, the newest alone unless every; a host none of
+        them landed left out."""
+        import asyncio
+
+        return await asyncio.to_thread(self._landed, reads, every)
+
+    def _landed(self, reads: Sequence[Read], every: bool) -> dict[str, list[dict[str, Any]]]:
+        newest = reads[0][2] if reads else frozenset()
+        found: dict[str, list[dict[str, Any]]] = {}
+        for job, _, asked in reads:
+            wanted = asked if every else asked & newest - set(found)
+            if not wanted or not patterns.full("job_id", job):
+                continue
+            for host, body in _bodies(self.folder / job, wanted).items():
+                if body.get("read_at") is not None:
+                    found.setdefault(host, []).append(body["report"])
+        return found
+
     def _found(self, job: str, wanted: frozenset[str] | set[str]) -> dict[str, dict[str, Any]]:
         if not patterns.full("job_id", job) or not wanted:
             return {}
@@ -358,6 +470,11 @@ def shown(opened: Store, documents: Documents, clock: Callable[[], float] = time
         return await documents.shown(reads, failed, clock())
 
     return api.Operation(SHOWN, "status", answer, SHOWN_REFUSALS)
+
+
+def reads(connection: sqlite3.Connection) -> list[Read]:
+    """The LOOKBACK read jobs that succeeded last, newest first, each with its hosts."""
+    return _reads(connection)[0]
 
 
 def _reads(connection: sqlite3.Connection) -> tuple[list[Read], Read | None]:
