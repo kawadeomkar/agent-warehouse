@@ -185,7 +185,7 @@ def test_a_control_vm_s_export_is_refused_by_name_as_it_is_opened() -> None:
     mine = x25519.Identity.generate()
     members = {
         export.MANIFEST: export.manifest(None, 0.0, export.CONTROLLER),
-        export.SERVICE_STORE: b"s",
+        export.SERVICE_STORE: export.packed(b"s"),
         export.KEYS_STORE: b"{}",
         export.AUDIT_HEAD: b"{}",
     }

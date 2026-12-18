@@ -61,6 +61,7 @@ from claude_vm.control.service import (
     store,
 )
 from claude_vm.control.service.starter import Grants
+from claude_vm.fleet import sealed
 
 NAME = "control.stand-in.ts.net"
 RELEASE = "3.1.0"
@@ -625,7 +626,7 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
     own. At each change of the fleet after: a host's status read, build and collection rows put, due now, their due
     times kept where nothing changed; the minted machines unread change none; a machine gone from the opt-in loses its
     row; an empty fleet again drops the hosts' rows. The repair the newest build of a host said is on the attention
-    list."""
+    list. Keeping the saves' keys makes the export's row due now."""
     fleet, sent = Fleet(), list[keyfiles.Files]()
     fleet.listed, fleet.minting = [], [IDENTITY, OTHER]
     units = Units(short, Keyholder(), job.WORK)
@@ -677,6 +678,15 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
         fleet.listed = []
         await _changed(fleet)
         emptied = await _schedules(made)
+        later = made.scheduler.clock() + backup.PERIOD
+        query = "UPDATE schedules SET due_at = ? WHERE name = ?"
+        await made.store.write(lambda connection: connection.execute(query, (later, backup.ROW)))
+        age, before = sealed.age(), made.scheduler.clock()
+        await made.saves.keep([str(age.x25519.Identity.generate().to_public()) for _ in range(2)])
+        query = "SELECT due_at FROM schedules WHERE name = ?"
+        due = await made.store.read(lambda connection: connection.execute(query, (backup.ROW,)).fetchone())
+        after = made.scheduler.clock()
+    assert before <= due[0] <= after
     assert sent == [{names.AUTHORIZED_KEYS: (), names.JUMP_AUTHORIZED_KEYS: ()}]
     assert left == [
         (keyfiles.REQUEST, test_control_keyfiles.PASTED[0], main.LEFT),
