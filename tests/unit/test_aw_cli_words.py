@@ -136,6 +136,7 @@ NAMED_TEXT = {
     ("mcp", "browser"): "the program that opens the sign-in pages",
     ("init", "export"): "the file init --export writes the fleet's export to, which it says back once written (D14)",
     ("init", "import_"): "the export init --import reads, which it says back where it cannot be read (D15)",
+    ("control", "export"): "the file a hand-over writes the fleet's export to first, which it says back (card L19a)",
 }
 # Patterns that take a line of any text.
 FREE_PATTERNS = {"text", "assignment", "secret_file"}
@@ -201,7 +202,7 @@ def test_the_table_has_no_word_for_a_migration_and_init_s_host_is_a_host_s_name(
     assert VERBS["init"].rules == ("init.1", "init.2", "init.3", "init.5", "init.6", "init.7", "init.8", "init.9")
 
 
-# The words the trims took out of the base, by the verb ("" for every verb and before any, but the verb ADD_ON_HOME
+# The words the trims took out of the base, by the verb ("" for every verb and before any, but the verbs ADD_ON_HOME
 # gives the add-on's word on base-next) and the option as a person would type it, each with the ruling that took it
 # out: none is a word of the table there. Only init's --take-over is keyed to its verb, since deploy takes a
 # --take-over rightly.
@@ -217,14 +218,14 @@ TAKEN_OUT = {
 }
 # The verbs the owner's word 3 made the add-on's: no verb of the base's table has their names.
 ADD_ON_VERBS = ("export", "import", "rekey")
-ADD_ON_HOME = {"--export": "init", "--recipient": "init", "--import": "init", "--rekey": "init"}
+ADD_ON_HOME = {"--export": ("init", "control"), "--recipient": ("init",), "--import": ("init",), "--rekey": ("init",)}
 
 
 @pytest.mark.parametrize(("verb", "word"), list(TAKEN_OUT), ids=[" ".join(key).strip() for key in TAKEN_OUT])
 def test_a_word_the_trims_took_out_of_the_base_is_absent(verb: str, word: str) -> None:
     assert TAKEN_OUT[verb, word].strip()
     assert not verb or verb in VERBS
-    rows = [VERBS[verb]] if verb else [row for name, row in VERBS.items() if name != ADD_ON_HOME.get(word)]
+    rows = [VERBS[verb]] if verb else [row for name, row in VERBS.items() if name not in ADD_ON_HOME.get(word, ())]
     spelled = {_spelled(option) for row in rows for option in row.options}
     if not verb:
         spelled |= {_spelled(option) for option in BEFORE}
@@ -304,6 +305,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--approve": "agent_approve",
         "--update": "release",
         "--approval": "approval_id",
+        "--export": "secret_file",
     },
     "mcp": {
         "--approve": "agent_approve",
@@ -384,6 +386,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--approve": None,
         "--update": "v3.0.0",
         "--approval": "3f9a0c1e7b2d4a583f9a0c1e7b2d4a58",
+        "--export": "~/fleet.age",
     },
     "mcp": {
         "--approve": None,
@@ -435,6 +438,7 @@ def test_an_item_s_own_example_is_held_by_its_pattern_shown_and_not_its_pattern_
         ("control", "--gateway"),
         ("control", "--nameserver"),
         ("control", "--name"),
+        ("control", "--export"),
         ("init", "--token-id"),
         ("init", "--bridge"),
         ("init", "--pool"),

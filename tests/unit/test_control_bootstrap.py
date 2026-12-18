@@ -151,6 +151,8 @@ STORE_PASSPHRASE = "made up store passphrase l18c"
 HOST_UUID = "01234567-89ab-cdef-0123-456789abcdef"
 TAILNET_KEY = "tskey-auth-unitTestsOnlyNotAKey-000000000000"
 SEALED_WITH = "made up export passphrase l19a"
+# A run's export sealed to this key unless _control's sealing: scrypt takes 256 MiB a seal (review 607's round).
+KEPT_BY, SCRYPT = pyrage.x25519.Identity.generate(), export._sealed
 HANDING = {
     "sealed with:": Secret(SEALED_WITH),
     "export's passphrase again:": Secret(SEALED_WITH),
@@ -849,6 +851,11 @@ def _pooled(base: str, fleet: str) -> None:
         _pve(base, "PUT" if POOL in listed else "POST", "pools", poolid=POOL, comment=mark.Mark(fleet, mark.NONE).line)
 
 
+def _kept_by(plain: bytes, _passphrase: Secret | None, _recipient: str | None) -> bytes:
+    """export's _sealed stood in: plain sealed to KEPT_BY, whatever the passphrase."""
+    return pyrage.encrypt(plain, [KEPT_BY.to_public()])
+
+
 def _control(
     host,
     pki,
@@ -863,6 +870,7 @@ def _control(
     piped: bool = False,
     fleet: bool = True,
     reached=None,
+    sealing: bool = False,
     **values,
 ) -> tuple[int, list[str]]:
     """control's handler run in this process with the real run, at a terminal stood in, against the fake, in a home of
@@ -872,7 +880,7 @@ def _control(
     answers INSTALLED, then each hand-over step's answers of steps (STORED and JOINED unless given), and, unless stage,
     the template stage's judgement stood in as the base template SETTINGS name found usable; a terminal unless piped,
     the fleet's record made where missing and the pool marked (_pooled) unless fleet is false, an answer that is an
-    exception raised, and the place's reached host (its others) reached."""
+    exception raised, the place's reached host (its others) reached, and the export sealed to KEPT_BY unless sealing."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     root = _released(tmp_path / "release") if release else tmp_path
     monkeypatch.setattr(control, "PROGRAM_ROOT", root)
@@ -887,6 +895,7 @@ def _control(
     (tmp_path / "person").mkdir(exist_ok=True)
     monkeypatch.setenv("HOME", str(tmp_path / "person"))
     monkeypatch.setattr(control, "vault_key", lambda _place, _environ: key)
+    monkeypatch.setattr(export, "_sealed", SCRYPT if sealing else _kept_by)
     place = control._Place(home, "pve", "pve", host[0], pin.kept(pki["ca"]), None, SETTINGS, fields, VALUES, reached)
     monkeypatch.setattr(control, "_place", lambda _environ: place)
     monkeypatch.setattr(control, "fleet_token", lambda _place, _environ: Secret(HOST_UUID))
@@ -1238,7 +1247,9 @@ def test_every_hand_over_is_exported_before_anything_changes_and_a_run_again_nev
     seen = _cloning(monkeypatch, first)
     keyed: list[bool] = []
     monkeypatch.setattr(control, "bootstrap_key", _keyed(keyed, first))
-    refused = _control(host, pki, first, monkeypatch, YES, engine_guard, steps={"hand": [DENIED]}, **given)
+    refused = _control(
+        host, pki, first, monkeypatch, YES, engine_guard, steps={"hand": [DENIED]}, sealing=True, **given
+    )
     capsys.readouterr()
     [name] = _person(first)
     written = first / "person" / name
@@ -1288,7 +1299,9 @@ def test_a_moved_export_is_written_again_and_export_names_the_place_where_the_ho
     assert json.loads(kept.read_text())["export"] == str(place)
     place.rename(tmp_path / "kept" / "moved.age")
     again = tmp_path / "kept" / "again.age"
-    rerun = _control(host, pki, tmp_path / "unhanded", monkeypatch, YES, engine_guard, export=str(again), **given)
+    rerun = _control(
+        host, pki, tmp_path / "unhanded", monkeypatch, YES, engine_guard, export=str(again), sealing=True, **given
+    )
     out = capsys.readouterr().out
     assert rerun[0] == 0 and control.EXPORTED.format(target=again) in out
     assert [each for each in rerun[1] if each.endswith((control.EXPORT_ASK, control.EXPORT_AGAIN))] == [
