@@ -1067,6 +1067,16 @@ ROWS: tuple[Row, ...] = (
         "The transcripts hold whatever their tools printed, and stay until you delete them. ~ at its start is your "
         "home; a relative path is refused by name.",
     ),
+    _client(
+        "control_export_dir",
+        "path",
+        "",
+        "common",
+        "With a control VM: the folder aw control sync collects its scheduled export into, a file a day named "
+        "export-<YYYYMMDDTHHMMSSZ>-<save>.age, sealed to this computer's key to the saves and the recovery key. Empty: "
+        "the exports wait on the control VM, the newest seven kept. Neither in the fleet's folder nor in a git work "
+        "tree. ~ at its start is your home.",
+    ),
     _fleet(
         "destroy_sessions_max_size",
         "str",

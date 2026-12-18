@@ -65,6 +65,8 @@ SEALED: Final = re.compile(r"save-([1-9][0-9]{0,5})\.age")
 DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 RECORD_MOST: Final = 65536
 LISTED: Final = ("save", "vm", "host", "at", "size", "digest", "sessions")
+KIND: Final = "kind"
+EXPORT: Final = "export"
 UNKNOWN: Final = f"{COLLECTED}.unknown"
 UNOPENED: Final = f"{COLLECTED}.unopened"
 UNSENT: Final = f"{SENT}.unknown"
@@ -124,7 +126,7 @@ class Saves:
         await self.act(caller or api.Caller(frozenset(), None, Role.SERVICE), RECIPIENTS, ADMITTED, named)
 
     def listed(self) -> list[dict[str, object]]:
-        """Each save waiting, its record's LISTED members, oldest first."""
+        """Each save waiting, its record's LISTED members, and KIND for an export's, oldest first."""
         found: list[tuple[float, str, dict[str, object]]] = []
         for job in _names(self.folder):
             for name in _names(self.folder / job):
@@ -132,7 +134,8 @@ class Saves:
                 record = self.record(f"{job}-{matched[1]}") if matched else None
                 at = record["at"] if record is not None else None
                 if record is not None and isinstance(at, (int, float)):
-                    found.append((float(at), str(record["save"]), {key: record[key] for key in LISTED}))
+                    kind = {KIND: record[KIND]} if record.get(KIND) == EXPORT else {}
+                    found.append((float(at), str(record["save"]), {**{key: record[key] for key in LISTED}, **kind}))
         return [each for _, _, each in sorted(found, key=lambda one: one[:2])]
 
     def record(self, save: str) -> dict[str, object] | None:
@@ -231,13 +234,14 @@ class Saves:
         if record is not None and not hmac.compare_digest(str(record["opened"]), opened):
             refused = UNOPENED
         if refused is None:
-            await asyncio.to_thread(self._removed, save)
+            await asyncio.to_thread(self.removed, save)
         await self.act(caller, COLLECTED, refused or ADMITTED, save)
         if refused is not None:
             raise api.Audited(refused)
         return {"removed": save}
 
-    def _removed(self, save: str) -> None:
+    def removed(self, save: str) -> None:
+        """save's sealed file and record removed, where there; save is of NAME's form."""
         where = _where(self.folder, save)
         assert where is not None
         folder, number = where

@@ -42,6 +42,7 @@ from claude_vm.control.service import (
     api,
     approvals,
     audit,
+    backup,
     controller,
     controls,
     credentials,
@@ -398,6 +399,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.MAKE_GITHUB_APP: {},
         names.BUILD_IMAGES: {images.HOST: "lab"},
         names.COLLECT_IMAGES: {},
+        names.EXPORT_BACKUP: {},
         names.DEPLOY: {verbs.HOSTED: "lab", "names": ["alpha"]},
         names.DESTROY: {verbs.HOSTED: "lab", "names": ["alpha"]},
     }
@@ -412,6 +414,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.MAKE_GITHUB_APP: (names.MAKE_GITHUB_APP, github.CONTROLLER),
         names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
         names.COLLECT_IMAGES: (names.COLLECT_IMAGES, images.CONTROLLER),
+        names.EXPORT_BACKUP: (names.EXPORT_BACKUP, backup.TARGET),
         names.DEPLOY: (names.DEPLOY, "lab"),
         names.DESTROY: (names.DESTROY, "lab"),
     }
@@ -618,10 +621,11 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
     """The start sends both key files made from the store, a device's part left out said in an audit row, and the
     jump's sessions the updater ended of it and those it could not read in rows of their own, the writer the one
     admission rewrites by; it forgets a gone mark, and puts the rows of the fleet it reads: an empty fleet the
-    renewal's alone, and each minted machine's, two machines alike but for their last letter each its own. At each
-    change of the fleet after: a host's status read, build and collection rows put, due now, their due times kept where
-    nothing changed; the minted machines unread change none; a machine gone from the opt-in loses its row; an empty
-    fleet again drops the hosts' rows. The repair the newest build of a host said is on the attention list."""
+    renewal's and the export's alone, and each minted machine's, two machines alike but for their last letter each its
+    own. At each change of the fleet after: a host's status read, build and collection rows put, due now, their due
+    times kept where nothing changed; the minted machines unread change none; a machine gone from the opt-in loses its
+    row; an empty fleet again drops the hosts' rows. The repair the newest build of a host said is on the attention
+    list."""
     fleet, sent = Fleet(), list[keyfiles.Files]()
     fleet.listed, fleet.minting = [], [IDENTITY, OTHER]
     units = Units(short, Keyholder(), job.WORK)
@@ -687,15 +691,17 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
         for row, one in ((mint, IDENTITY), (other, OTHER))
     ]
     renewal = (github.ROW, names.RENEW_GITHUB, "{}", github.PERIOD)
+    exported = (backup.ROW, names.EXPORT_BACKUP, "{}", backup.PERIOD)
     hosts = [
         (status_read.ROW, names.READ_STATUS, "{}", status_read.PERIOD),
         renewal,
+        exported,
         (images.build_row("lab"), names.BUILD_IMAGES, '{"host":"lab"}', images.DAY),
         (images.COLLECT_ROW, names.COLLECT_IMAGES, "{}", images.HOUR),
     ]
-    assert sorted(empty) == sorted([renewal, *minted])
+    assert sorted(empty) == sorted([renewal, exported, *minted])
     assert sorted(first) == sorted(named) == sorted([*hosts, *minted])
-    assert sorted(kept) == sorted(hosts) and emptied == [renewal]
+    assert sorted(kept) == sorted(hosts) and sorted(emptied) == sorted([renewal, exported])
     assert len(mint) <= 32 and mint.startswith(main.MINT_ROW) and mint != other
     repairs = [(item.machine, item.line["command"]) for item in listed if item.kind == images.REPAIR]
     assert repairs == [("lab", "aw x")]
@@ -746,7 +752,7 @@ async def test_the_start_outlives_a_send_refused_keeps_an_unread_host_s_dismissa
         await asyncio.wait_for(main.Unopened().changed(), STEP)
     said = capsys.readouterr().err.splitlines()
     assert f"{names.SERVICE}: {keyfiles.REQUEST}: Unwritten" in said and f"{names.SERVICE}: rows: OSError" in said
-    assert len(put) == 5 and marks == 1 and 2 <= calls <= 6, (put, marks, calls)
+    assert len(put) == 6 and marks == 1 and 2 <= calls <= 6, (put, marks, calls)
     assert len(watches) == 1 and made.watching == set() and all(task.cancelled() for task in watches)
 
 

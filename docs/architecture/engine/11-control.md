@@ -452,6 +452,25 @@ key says each save waits, and a key there but unreadable says so; `aw control sy
 collects every save waiting into the same `root` (card L18j: `client/control.py`'s `sync` word;
 `tests/unit/test_control_saves.py`).
 
+**The scheduled export** (card L24). Each day the scheduler starts a job of the kind `backup.export`
+(`names.EXPORT_BACKUP`), its row put at the service's start where missing (`service/backup.py`'s `put`); it takes no
+lock, so nothing the fleet runs refuses it. At the ask the service reads the recipients the saves are sealed to, the
+computer's key and the recovery key, as the job's own `sealed`, never a caller's, refused `backup.export.unsealed`
+where none are kept, and removes the exports waiting past the newest seven, each an audit row (`backup.pruned`). Before
+the job starts, the service backs the store up beside itself (`backup.sqlite`, `Store.backup`, checked by
+`quick_check`), keeps the time and the check as the health record's last backup, and hands the copy into the job's
+folder (`jobs.Plan.handed`, `handed.sqlite`, `0640`, the service's group), which the job's settling removes. The job
+(`job/backup.py`) reads it no larger than `MOST_STORE`, checks it in memory alone (`quick_check`, then `audit.verify`
+and the trail's last sequence and hash), asks the key holder for its store's document on its grant (`store.export`,
+ciphertext alone), and makes one archive of the base's export format ([§16.9](9-fleet.md), mode `controller`:
+`manifest.json`, `service.sqlite`, `keys.json`, `audit.json`), sealed in memory to the recipients and written as the
+job's save `save-1.age` with its record, kind `export`: nothing but ciphertext reaches its folder. A trail that breaks
+is exported as it is and the job ends failed, naming the row. `save.list` gives an export's kind; `aw control sync`
+collects it into the computer's `control_export_dir`, in neither the fleet's folder nor a git work tree, fetched as a
+save is, opened by the base's reader with `saves_key` and kept whole as `export-<time>-<save>.age`, never over a file,
+then removed on the controller by the digest of what it seals; with no folder named, each waits and is said to
+(`tests/unit/test_control_backup.py`). A control VM made again from it is not built yet (card L24's Notes).
+
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
 verb's row (`schema/words.py`, with the fleet's lock, one row with L18's bootstrap below) gives `unlock` and the
 fields `add_device`, `update` and `reboot`; at a computer whose fleet's record names no controller the row's handler,
@@ -1069,7 +1088,8 @@ made outside the service's code, a raw edit of the file or a row cut by hand, le
 was removed or changed; `verify` names the first such row, and a row removed from the end by the sequence SQLite keeps.
 The chain is no evidence against the service's own account: the hash has no key, and that account can rewrite the
 table, its sequence and every hash, after which `verify` finds nothing. The one evidence against it is journald's copy,
-its `AW_SEQ` and `AW_HASH`, which L24 compares with the store (a `verify` anchored on the journal's last entry is L24's).
+its `AW_SEQ` and `AW_HASH`; the scheduled export carries the store's head (below), and a `verify` anchored on the
+journal's last entry is not built (card L24's Notes: the service's account reads no journal).
 Once an act's transaction has committed, each row not
 yet sent is sent, in order, as one datagram in journald's native format to its socket (`names.JOURNAL_SOCKET`), with
 exactly the fields `MESSAGE`, `PRIORITY` (5), `SYSLOG_IDENTIFIER` (`agent-warehouse-audit`), `MESSAGE_ID` (one fixed ID
@@ -1079,7 +1099,7 @@ sender's uid, pid and unit, which no client can set, and neither the service's a
 Any local account can send a datagram of the same fields, a job's included, so only the service's own entries are read,
 by the unit journald adds, the service's (`names.SERVICE_UNIT`):
 `journalctl _SYSTEMD_UNIT=<unit> SYSLOG_IDENTIFIER=agent-warehouse-audit AW_OPERATION=<method>` answers who did what
-even where the store is gone, and L24 compares those entries alone. A send journald does not take
+even where the store is gone, and only those entries count. A send journald does not take
 (while it restarts) stops no act: it is said to the service's log and tried again, from that row, at the next act's.
 A row written while the trail was closed, or committed in the moment before a crash, is never sent, which the journal
 shows as a gap in `AW_SEQ` (`tests/unit/test_control_audit.py`).
@@ -1907,7 +1927,9 @@ asked during the wait is refused without being tried, and a count of no form is 
 value, sealed to the store's own recipient (the public half of a key of its own, never the vault's), kept in clear so a
 put works while sealed: the one module that keeps a public half, on the owner's answer of 2026-12-07
 (`tests/unit/test_aw_fleet_sealed.py`'s scan names it and counts its uses). The recipient is never printed, logged or
-sent in an answer, an export sending the document without it. A writer of the file, the key holder's account or root,
+sent in an answer, an export (`store.export`, the grant's `export`) sending the document without it, without the
+machine slot, which is this VM's TPM's alone, and without GitHub's login with its refresh state (`UNEXPORTED`), which
+a controller made again asks afresh. A writer of the file, the key holder's account or root,
 which the key holder already trusts, could while it is sealed replace a value, put an older value or slot back (a
 rollback is a replace), or change the recipient so that the puts after are sealed to a key of its own; it reads no value
 put before, and the next unlock finds a changed recipient and says so as the store tampered with, never as a wrong

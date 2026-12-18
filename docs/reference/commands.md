@@ -189,7 +189,7 @@ launcher.
 | &emsp;`--update <version>` | Update the controller to that release, once a person approves it [a release as its tag names it: three numbers of 1 to 9 digits joined by dots, with or without a v before them, e.g. v3.0.0], held to `(v?[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-[0-9a-z]+(\.[0-9a-z]+)*)?)?` |
 | &emsp;`--reboot` | Reboot the controller, once a person approves it |
 | &emsp;`--approval <approval>` | Read an approval this device asked for, by its ID: whether it waits, and its job once approved [an approval's ID: thirty-two lower-case hex digits, e.g. 3f9a0c1e7b2d4a583f9a0c1e7b2d4a58], held to `[0-9a-f]{32}` |
-| &emsp;`<word>` | unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot; sync: every session a destroy saved on the controller collected into this computer's destroy_sessions_dir [unlock or sync], held to <code>(unlock&#124;sync)?</code> |
+| &emsp;`<word>` | unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot; sync: every session a destroy saved on the controller collected into this computer's destroy_sessions_dir, and each scheduled export into its control_export_dir [unlock or sync], held to <code>(unlock&#124;sync)?</code> |
 | `aw mcp` | Let Claude Code sessions in any project run these commands, through an MCP server |
 | &emsp;`--any-branch` | In a checkout, let the server run it on any branch, or with tracked changes; without it, main with no tracked change only; the installed program always runs its own release |
 | &emsp;`--attended <attended>` | Whether someone is at this machine's screen for the sign-ins: 1, as for Claude Desktop, or 0; unset, the server decides per session [0 or 1], held to <code>(0&#124;1)?</code> |

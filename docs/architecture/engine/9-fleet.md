@@ -906,7 +906,8 @@ sealed with a passphrase, asked twice, hidden, at a terminal (`vault_verb`'s hid
 `--recipient` names, the one way with no terminal, and written `O_EXCL`, never through a link, at 0600 whatever the
 umask, nothing left where a write fails; never past the bounds `read` takes back, and never in the fleet's folder or in
 a git work tree (`git rev-parse --show-toplevel` from the target's folder), which a person copies or a commit may
-publish: the refusal names a place outside. The handler holds the fleet's lock exclusively, as `init` does in every
+publish: the refusal names a place outside. A fleet with no host's folder is refused (`HOSTLESS`): an import reads no
+fleet of machines alone yet. The handler holds the fleet's lock exclusively, as `init` does in every
 mode, opens the key as `vault` does, and checks the target and the fleet before it asks the passphrase. The dispatch
 hands it `init --export` (16.3's `BY_OPTION`, whose option given at all, even empty, takes its handler, and given empty
 is refused there in one sentence), so `engine/init.py` never sees it; `init.2` and `init.3` keep `--recipient` beside
@@ -917,7 +918,13 @@ never with `tarfile`: an entry is a plain file at a name of the list (`TOP`, `HO
 `MOST_ENTRIES` of them within `MOST_TOTAL`, its header's checksum right and its padding zero, then nothing but zero
 blocks, two at least, and the four every export holds there, or the whole is refused in one sentence and nothing is
 returned; a link, a folder, a pax or GNU header, a name outside the list, bytes past the archive's end and a manifest in
-a newer format among them. `tests/unit/test_aw_fleet_export.py` holds it, with every file of a fleet `aw init` made
+a newer format among them. A file sealed with a passphrase whose scrypt work factor is past what this computer opens
+(age refuses it at once, as excessive) is refused in a sentence of its own (`NOT_OPENED_HERE`): the factor in the
+file's header, and a computer about as fast as the one that sealed it. A control VM's scheduled export
+([§16.11](11-control.md)) is the same file with the mode `controller`, no fleet's ID, and `CONTROLLER_TOP`'s four members
+alone (`manifest.json`, `service.sqlite` within `MOST_STORE`, outside the total, `keys.json` and `audit.json`); a member
+of the other mode's list in either is refused, and the import refuses a controller's export by name
+(`importing.CONTROLLERS`): a control VM made again reads it. `tests/unit/test_aw_fleet_export.py` holds it, with every file of a fleet `aw init` made
 either carried or named there as one computer's.
 
 **An import: `importing.py`** (the add-on's, on base-next, card D15). `aw init --import <file>` writes this computer's

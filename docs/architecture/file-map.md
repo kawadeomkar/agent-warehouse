@@ -333,6 +333,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   service/main.py, the service's one process on the two sockets systemd hands it;
                                   service/saves.py and client/saves.py, the sessions a destroy sealed, waiting on the
                                   controller and collected at a computer (L23);
+                                  service/backup.py and job/backup.py, the scheduled export of the controller's
+                                  store, sealed to the saves' keys and collected by control sync (L24);
                                   service/page/, the page: its guard, session, stream, templates and screens, a new VM's and the runs';
                                   service/setup.py, the first run's task list the page draws at /setup (L40);
                                   service/credentials.py, a fleet secret replaced at the page behind its approval (L39);
