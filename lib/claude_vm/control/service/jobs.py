@@ -17,7 +17,7 @@ import secrets
 import sqlite3
 import stat
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
@@ -427,7 +427,7 @@ class Jobs:
             if handing is not None:
                 await handing(folder)
             await self.starter.start(job, folder, method, given)
-        except Exception:
+        except BaseException:
             self._watch(job)
             raise
         await self.store.write(functools.partial(_running, job))
@@ -569,11 +569,14 @@ def _made(folder: Path, inputs: bytes) -> None:
         os.close(handle)
 
 
-def handed(folder: Path, data: bytes) -> None:
-    """data as folder's HANDED_IN, new, INPUTS_MODE and of the folder's group, as a job's inputs are written."""
+def handed(folder: Path, source: Path) -> None:
+    """source's bytes copied as folder's HANDED_IN, new, INPUTS_MODE and of the folder's group, as a job's inputs are
+    written, READ_MOST bytes at a time."""
     handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        _new(handle, HANDED_IN, data, INPUTS_MODE, os.fstat(handle).st_gid)
+        with open(source, "rb") as stream:
+            parts = iter(functools.partial(stream.read, READ_MOST), b"")
+            _new(handle, HANDED_IN, parts, INPUTS_MODE, os.fstat(handle).st_gid)
     finally:
         os.close(handle)
 
@@ -583,17 +586,24 @@ def _unhanded(folder: Path) -> None:
         os.unlink(folder / HANDED_IN)
 
 
-def _new(folder: int, name: str, said: bytes, mode: int, group: int) -> None:
+def _new(folder: int, name: str, said: bytes | Iterable[bytes], mode: int, group: int) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
     handle = os.open(name, flags, mode, dir_fd=folder)
     try:
         os.fchown(handle, -1, group)
         os.fchmod(handle, mode)
-        left = memoryview(said)
-        while left:
-            left = left[os.write(handle, left) :]
+        _wrote(handle, (said,) if isinstance(said, bytes) else said)
     finally:
         os.close(handle)
+
+
+def _wrote(handle: int, parts: Iterable[bytes]) -> None:
+    """Each of parts written whole to handle, in order: a loop of its own, so that a raise at its back edge comes out
+    at the call, which _new's finally covers (tests/unit/test_aw_back_edges.py)."""
+    for part in parts:
+        left = memoryview(part)
+        while left:
+            left = left[os.write(handle, left) :]
 
 
 def _opened(path: Path | str, flags: int, folder: int | None = None) -> int | None:

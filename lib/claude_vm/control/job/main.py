@@ -87,6 +87,10 @@ class Refused(Exception):
     """What the job does not take, said in one sentence."""
 
 
+class Longer(Refused):
+    """What the job was handed is longer than it takes (Context.handed)."""
+
+
 class Events:
     """A job's numbered event file, open as handle, which it takes: each event one line, numbered on from the last
     whole line there, read by a follower as soon as add returns; a torn last line is ended first, so what follows is a
@@ -308,7 +312,7 @@ class Context:
                 raise Refused("What the job was handed is no file of the service's.")
             data = stream.read(most + 1)
         if len(data) > most:
-            raise Refused(f"What the job was handed is longer than the {most} bytes it takes.")
+            raise Longer(f"What the job was handed is longer than the {most} bytes it takes.")
         return data
 
     def write(self, name: str, text: str) -> None:

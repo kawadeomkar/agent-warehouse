@@ -32,7 +32,7 @@ MANIFEST = "manifest.json"
 KEY = "export.key"
 TOP = (MANIFEST, KEY, record.FILE, sealed.FILE, overrides.SETTINGS, machines.FILE)
 NEEDED = (MANIFEST, KEY, record.FILE, sealed.FILE)
-SERVICE_STORE = "service.sqlite"
+SERVICE_STORE = "service.sqlite.gz"
 KEYS_STORE = "keys.json"
 AUDIT_HEAD = "audit.json"
 CONTROLLER_TOP = (MANIFEST, SERVICE_STORE, KEYS_STORE, AUDIT_HEAD)
@@ -42,10 +42,13 @@ HOST_MEMBER = re.compile(
 )
 BLOCK = 512
 MOST_MEMBER = sealed.MOST
-MOST_STORE = 32 << 20
+MOST_STORE = 512 << 20
+MOST_PACKED = MOST_STORE + (MOST_STORE >> 6)
+GZIP = b"\x1f\x8b\x08"
+CHUNK = 1 << 20
 MOST_ENTRIES = 1024
 MOST_TOTAL = 8 << 20
-MOST_SOURCE = 2 * (MOST_TOTAL + MOST_STORE)
+MOST_SOURCE = MOST_PACKED + 2 * MOST_TOTAL
 NAME_SAID = 100
 AGE = b"age-encryption.org/v1\n"
 PASSPHRASE = b"-> scrypt "
@@ -167,6 +170,33 @@ def archive(members: Mapping[str, bytes], made: float) -> bytes:
             entry.size, entry.mode, entry.mtime = len(data), paths.FILE_MODE, int(made)
             archive.addfile(entry, io.BytesIO(data))
     return out.getvalue()
+
+
+def packed(data: bytes) -> bytes:
+    """data, a control VM's store, gzip packed as SERVICE_STORE carries it, a CHUNK at a time."""
+    import zlib
+
+    packing = zlib.compressobj(6, zlib.DEFLATED, 31)
+    view = memoryview(data)
+    parts = [packing.compress(view[at : at + CHUNK]) for at in range(0, len(view), CHUNK)]
+    return b"".join([*parts, packing.flush()])
+
+
+def store_of(members: Mapping[str, bytes]) -> bytes:
+    """The store a control VM's export carries (SERVICE_STORE of members, read's), unpacked, MOST_STORE bytes at most;
+    Refused where it is past that, cut short, or followed by what is no part of it."""
+    import zlib
+
+    unpacking = zlib.decompressobj(31)
+    try:
+        data = unpacking.decompress(members[SERVICE_STORE], MOST_STORE + 1)
+    except zlib.error:
+        raise Refused(f"error: the export's {SERVICE_STORE} does not unpack: nothing is read") from None
+    if len(data) > MOST_STORE or unpacking.unconsumed_tail:
+        raise Refused(f"error: the export's {SERVICE_STORE} unpacks past the {MOST_STORE} bytes read: nothing is read")
+    if not unpacking.eof or unpacking.unused_data:
+        raise Refused(f"error: the export's {SERVICE_STORE} is cut short or followed by more: nothing is read")
+    return data
 
 
 def _recipient(text: str) -> object:
@@ -315,7 +345,7 @@ def _entry(header: bytes) -> tuple[str, int]:
     if whole not in TOP and whole not in CONTROLLER_TOP and HOST_MEMBER.fullmatch(whole) is None:
         raise Refused(f"error: the export holds {said_name}, which an export never carries: nothing is read")
     size = _octal(header[124:136])
-    if size is None or size > (MOST_STORE if whole == SERVICE_STORE else MOST_MEMBER):
+    if size is None or size > (MOST_PACKED if whole == SERVICE_STORE else MOST_MEMBER):
         raise Refused(f"error: the export holds {said_name}, larger than an export carries: nothing is read")
     return whole, size
 
@@ -362,9 +392,16 @@ def _held(members: Mapping[str, bytes]) -> None:
     missing = [name for name in needed if name not in members]
     if missing:
         raise Refused(f"error: the export lacks {', '.join(missing)}, which every export holds: nothing is read")
-    crossed = [name for name in members if name in other or (mode == CONTROLLER and name not in CONTROLLER_TOP)]
-    if crossed or mode not in (MODE, CONTROLLER):
+    if mode not in (MODE, CONTROLLER):
         raise Refused(f"error: the export's {MANIFEST} is no manifest this program reads: nothing is read")
+    crossed = [name for name in members if name in other or (mode == CONTROLLER and name not in CONTROLLER_TOP)]
+    if crossed:
+        said_name = one_line(crossed[0], NAME_SAID)
+        raise Refused(
+            f"error: the export holds {said_name}, which an export of its mode never carries: nothing is read"
+        )
+    if mode == CONTROLLER and not members[SERVICE_STORE].startswith(GZIP):
+        raise Refused(f"error: the export's {SERVICE_STORE} is no store gzip packed: nothing is read")
     number = manifest.get("format")
     if not isinstance(number, int) or isinstance(number, bool) or number < 1:
         raise Refused(f"error: the export's {MANIFEST} is no manifest this program reads: nothing is read")

@@ -135,8 +135,9 @@ control_export_dir: ~/agent-warehouse-exports
 Each export lands there as a file of its own, `export-<time>-<save>.age`, never over another. The folder may not be
 in the fleet's folder or in a git work tree. Copy the files somewhere apart from this computer, as you keep the
 recovery key: with the recovery key alone, an export outlives this computer. `aw init --import` refuses a control
-VM's export by name; making a control VM again from one is not built yet. A day whose export finds the audit trail
-changed outside the service still writes it, and its job fails, naming the row.
+VM's export by name; making a control VM again from one is not built yet. An export that finds the audit trail
+changed outside the service still writes it, and the attention list says the row once, until you dismiss it. Past
+512 MiB of the service's store no export is written: the attention list says the store's size from half that.
 
 ## Locked out, and the ways back
 

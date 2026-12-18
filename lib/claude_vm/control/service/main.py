@@ -401,7 +401,7 @@ def parts(
         opened, status_read.Documents(folder), keys.sealed, said=functools.partial(_said, made)
     )
     watching: set[asyncio.Task[None]] = set()
-    waiting = saves.Saves(opened, trail.act, folder, approving)
+    waiting = saves.Saves(opened, trail.act, folder, approving, kept=lambda: backup.due(scheduler, scheduler.clock()))
     backed = backup.Backups(opened, waiting.recipients, waiting, trail.act)
     record = health.Health(opened, scheduler, keys.sealed, release, backed.record)
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag")}

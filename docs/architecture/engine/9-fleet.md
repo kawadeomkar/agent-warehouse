@@ -922,8 +922,9 @@ a newer format among them. A file sealed with a passphrase whose scrypt work fac
 (age refuses it at once, as excessive) is refused in a sentence of its own (`NOT_OPENED_HERE`): the factor in the
 file's header, and a computer about as fast as the one that sealed it. A control VM's scheduled export
 ([§16.11](11-control.md)) is the same file with the mode `controller`, no fleet's ID, and `CONTROLLER_TOP`'s four members
-alone (`manifest.json`, `service.sqlite` within `MOST_STORE`, outside the total, `keys.json` and `audit.json`); a member
-of the other mode's list in either is refused, and the import refuses a controller's export by name
+alone (`manifest.json`, `service.sqlite.gz`, the store gzip packed, within `MOST_PACKED` and outside the total, which
+`store_of` unpacks within `MOST_STORE`, `keys.json` and `audit.json`); a member of the other mode's list in either is
+refused by its name, and the import refuses a controller's export by name
 (`importing.CONTROLLERS`): a control VM made again reads it. `tests/unit/test_aw_fleet_export.py` holds it, with every file of a fleet `aw init` made
 either carried or named there as one computer's.
 
