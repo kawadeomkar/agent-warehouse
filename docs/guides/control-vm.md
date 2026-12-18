@@ -64,6 +64,14 @@ from the base template, installs a signed release on it, and asks along the way 
 (a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is
 written down.
 
+Where the fleet has machines (VMs in its pool, or machines listed in `machines.yml`), the plan also names the fleet's
+export, a file in your home folder (`aw-fleet-…-….age`) that `aw control` writes after the yes and before it makes the
+control VM, sealed with a passphrase it asks twice: the fleet's files and its secrets, as `aw init --export` writes
+them. Keep it apart from this computer: it holds the fleet as it was before the hand-over, which `aw init --import`
+brings back on any computer should the hand-over stop and this computer be lost. A run
+again names the export an earlier run wrote rather than write another; once the hand-over is under way it writes none.
+An export that cannot be written stops the run before anything of the fleet changes.
+
 A run that stops anywhere is run again with the same options: each step reads what is there first and goes on from
 where the last run got to. A run whose output is no terminal is refused before anything is made, until a run at the
 terminal has reached the last step. A fleet of more than one host is refused before anything is made: `aw control`

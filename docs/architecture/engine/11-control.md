@@ -588,7 +588,20 @@ there first, so a run that stopped anywhere is run again, and each is said as it
 clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
 state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its
 notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
-run again giving another plan, at another host too, is refused before anything is written. A run again judges the
+run again giving another plan, at another host too, is refused before anything is written.
+
+A fleet with machines (its pool's VMs, templates aside, and those `machines.yml` lists, as the administrator reads them
+before the `yes`: `fleet_machines`) is exported first (card L19a), so that a hand-over stopped anywhere leaves a fleet
+the person rebuilds: before the `yes` the export's place is chosen in the person's home folder
+(`aw-fleet-<the fleet's ID's first eight>-<the time, UTC>.age`, `export_target`), held to `fleet/export.py`'s
+`checked` (never there, in the fleet's folder or in a git work tree) and the vault's key opened, each refused
+`UNEXPORTED` with nothing made; the plan names it (`EXPORTING`); after the `yes` its passphrase is asked twice, hidden
+(`EXPORT_UNTYPED`, `EXPORT_UNMATCHED`); and once the plan is filed, before the clone, `fleet/export.py`'s `write`
+writes it, the one export of D14 that `aw init --import` reads, and `bootstrap.json` keeps its place (`exported`;
+`EXPORTED`, said with the run's last lines). A write refused or failing stops there (`EXPORT_REFUSED`): no control VM
+is made and no machine changed. A run again before the last step whose `bootstrap.json` names an export that is still
+there writes none and names it (`EXPORT_KEPT`); one with the hand-over under way, from which machines change (card
+L19), asks nothing of it and writes none (`tests/unit/test_control_bootstrap.py`). A run again judges the
 guest at that VMID by its own configuration, never the listing's lagging name: a clone's lock is a clone under way,
 waited out as `create` waits, 600 s at most, the run's stop heeded and the listing's lag of 15 s waited after the
 clone's `Exists`. A VM whose notes carry the mark is the control VM, whatever its name; any guest at a VMID this run
