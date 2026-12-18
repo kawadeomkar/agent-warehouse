@@ -895,7 +895,7 @@ def _control(
     the template stage's judgement stood in as the base template SETTINGS name found usable; a terminal unless piped,
     the fleet's record made where missing and the pool marked (_pooled) unless fleet is false, an answer that is an
     exception raised, the place's reached host (its others) reached, the export sealed to KEPT_BY unless sealing, and
-    vms the names of the fleet's VMs its pool lists (machines.listed)."""
+    vms the names of the fleet's VMs its pool lists (machines.owned), each of identity id-<name>."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     root = _released(tmp_path / "release") if release else tmp_path
     monkeypatch.setattr(control, "PROGRAM_ROOT", root)
@@ -916,7 +916,8 @@ def _control(
     monkeypatch.setattr(control, "fleet_token", lambda _place, _environ: Secret(HOST_UUID))
     monkeypatch.setattr(ask, "terminal", lambda: 0)
     monkeypatch.setattr(ask, "shows", lambda: not piped)
-    monkeypatch.setattr(machines, "listed", lambda _host, _tail=machines.STAYS: vms)
+    found = tuple(types.SimpleNamespace(name=name, identity=f"id-{name}") for name in vms)
+    monkeypatch.setattr(machines, "owned", lambda _host, _tail=machines.STAYS, _handed=(): found)
     if not stage:
 
         async def usable(_ctx, _host, _settings, **_kwargs):
@@ -1151,20 +1152,23 @@ def _unhanded(first: Path, into: Path) -> Path:
 
 def _handing(monkeypatch, base: str, at: Path, refused: dict[str, str]) -> list[tuple]:
     """Each VM's hand-over (machines._one) stood in, its route too: each one met, with the list of the record at at
-    and the controller it and the pool's mark name then, and what it was given; refused["name"]'s refused."""
+    and the controller it and the pool's mark name then, and what it was given; refused["name"]'s refused, and the run
+    stopped (ctx.stopping) once refused["after"]'s is handed over."""
     met: list[tuple] = []
 
     async def settle(_ctx, _host) -> object:
         return types.SimpleNamespace()
 
-    async def one(_ctx, _host, _route, _admin, name, key, ids) -> str:
+    async def one(_ctx, _host, _route, _admin, name, key, ids) -> tuple[str, str]:
         found = record.read(_home(at))
         assert found is not None and found.handing_over is not None
         named = mark.parse(_comment(base)).controller
         met.append((name, found.handing_over.machines, found.controller, named, f"{key.type} {key.data}", ids))
         if name == refused.get("name"):
             raise machines.Refused(machines.UNKEYED.format(name=name, why="refused here"))
-        return f"{name} is handed over."
+        if name == refused.get("after"):
+            _ctx.stopping.set()
+        return f"{name} is handed over.", f"id-{name}"
 
     monkeypatch.setattr(routes, "settle", settle)
     monkeypatch.setattr(machines, "_one", one)
@@ -1174,17 +1178,27 @@ def _handing(monkeypatch, base: str, at: Path, refused: dict[str, str]) -> list[
 LOST = {"raw": {"out": None, "err": "Connection to 192.0.2.60 closed by remote host.\n", "status": 255}}
 
 
-@pytest.mark.parametrize("stop", ["alpha", "beta", "hand"])
+# A refusal at alpha, a stop after alpha, a stop after beta (the last VM), and the last ssh lost after the VMs.
+STOPS = {
+    "refused": ({"name": "alpha"}, ("alpha", "beta"), ()),
+    "alpha": ({"after": "alpha"}, ("beta",), ("alpha",)),
+    "beta": ({"after": "beta"}, (), ("alpha", "beta")),
+    "hand": ({}, (), ("alpha", "beta")),
+}
+
+
+@pytest.mark.parametrize("stop", STOPS)
 def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_controller_and_a_run_again_finishes(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, stop
 ) -> None:
     """The plan names the fleet's VMs and their next start; the record lists them, the controller's key kept, before
-    the first is met; each is taken off once handed over. A VM refused, or the last ssh lost after the last VM, ends the
-    run with the VMs left listed, the mark and the record naming no controller; a run again hands the rest over alone,
-    then names it in both (card L19)."""
+    the first is met; each is taken off once handed over, its identity kept. A VM refused, a stop after a VM, or the
+    last ssh lost ends the run with the VMs left listed, the mark and the record naming no controller; a run again,
+    gamma made between the runs, hands over the VMs left and gamma alone, then names it in both (card L19, H1)."""
     base, _ = host
-    refused, first, again = {"name": stop}, tmp_path / "first", tmp_path / "again"
-    met = _handing(monkeypatch, base, first, refused)
+    refused, left, handed = STOPS[stop]
+    first, again = tmp_path / "first", tmp_path / "again"
+    met = _handing(monkeypatch, base, first, dict(refused))
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.60/24", "gateway": "192.0.2.1"}
     steps = {"hand": [LOST]} if stop == "hand" else {}
@@ -1195,25 +1209,26 @@ def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_control
     folder = first / "state" / "controller"
     named = json.loads((folder / client_state.FILE).read_text())["controller"]
     fleet_id = record.read(_home(first)).fleet
-    left = {"alpha": ("alpha", "beta"), "beta": ("beta",), "hand": ()}[stop]
-    lists = [("alpha", ("alpha", "beta")), ("beta", ("beta",))][: 1 if stop == "alpha" else 2]
+    lists = [("alpha", ("alpha", "beta")), ("beta", ("beta",))][: 1 if stop in ("refused", "alpha") else 2]
     assert [(name, listed) for name, listed, *_ in met] == lists
     assert {(each[2], each[3], each[4], each[5]) for each in met} == {
         (record.NONE, mark.NONE, FLEET_KEY, (fleet_id, named))
     }
     assert status == control.EXITS["failed"] and err.startswith("error: "), err
     assert (stop == "hand") is (len(_calls(first / "ssh", "hand")) == 1)
+    assert (stop in ("alpha", "beta")) is (machines.STOPPED in err), err
     found = record.read(_home(first))
     assert found is not None and found.handing_over == record.HandingOver(named, left)
     assert (found.controller, found.controllers) == (record.NONE, (record.Controller(named, FLEET_KEY),))
     assert mark.parse(_comment(base)).controller == mark.NONE
-    assert control.recorded(folder)["fleet_key"] == FLEET_KEY
+    kept = control.recorded(folder)
+    assert (kept["fleet_key"], kept.get("handed", [])) == (FLEET_KEY, [f"id-{name}" for name in handed])
     _copied(first, again)
     met = _handing(monkeypatch, base, again, {})
-    status, _ = _control(host, pki, again, monkeypatch, {}, engine_guard, **given)
+    status, _ = _control(host, pki, again, monkeypatch, {}, engine_guard, vms=("alpha", "beta", "gamma"), **given)
     out = capsys.readouterr().out.strip()
-    assert status == 0 and [name for name, *_ in met] == list(left), out
-    assert all(f"{name} is handed over." in out for name in left), out
+    assert status == 0 and [name for name, *_ in met] == [*left, "gamma"], out
+    assert all(f"{name} is handed over." in out for name in (*left, "gamma")), out
     found = record.read(_home(again))
     assert found is not None and (found.controller, found.handing_over) == (named, None)
     assert found.controllers == (record.Controller(named, FLEET_KEY),)

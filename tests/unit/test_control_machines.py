@@ -2,7 +2,8 @@
 Proxmox (tests/molecule/fake_pve_api.py) with a whole fleet folder and F30's stand-in machines: the VMs the fleet owns
 listed, a member with no record left out; each VM given the fleet's key in the product's form beside the person's, on
 its automation account where its record names one and vm_user's otherwise, and its cloud-init keys in Proxmox set to
-the fleet's key alone as the administrator; a VM with no address refused, the VMs before it done; a run again held."""
+the fleet's key alone as the administrator, the account's line first; a stop after a VM, a VM gone from the pool, a
+VM with no address; a run again held; and the listing's refusals in process (card L19, review 611)."""
 
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from claude_vm.engine import fleet
 from claude_vm.fleet import hosts, paths
 from claude_vm.guest import keys
 from claude_vm.hosts.model import Request
-from claude_vm.pve import access, pin
+from claude_vm.pve import access, outside, pin
 from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
 from claude_vm.secret import Secret
@@ -79,10 +80,10 @@ def job(home) -> Iterator[jobs.Job]:
 def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_are_the_fleet_s_alone(
     home, tmp_path: Path, pki, worker_fleet, job, monkeypatch, engine_guard
 ) -> None:
-    """alpha's record names the automation account aw, beta's none; gamma is stopped; delta is a member of the pool
-    with no record. The list is alpha, beta and gamma; alpha takes the line as aw and beta as vm_user, each keeping the
-    person's line, and Proxmox's keys of each, the person's, become the fleet's alone; gamma, with no address, is
-    refused, the two before it done. A run again finds alpha's line held and writes nothing."""
+    """alpha's record names the automation account aw, beta's none; gamma is stopped, so the listing refuses it;
+    delta is a member of the pool with no record. A stop after alpha leaves beta as it was; then beta takes the line as
+    vm_user, ghost (no VM of the pool) is GONE and gamma, with no address, is refused. Each keeps the person's line,
+    takes the product's line before Proxmox's keys, the person's, become the fleet's alone. A run again is held."""
     monkeypatch.setattr(machines, "PYTHON", "python3")
     monkeypatch.setattr(machines, "SUDO", "sudo")
     root = tmp_path / "machines"
@@ -100,8 +101,23 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
             (made[name].home / ".ssh" / "authorized_keys").write_text(f"{PERSON}\n")
         also_takes(root, made["alpha"], "aw")
         engine_guard.first_on_path(ssh_stand_in(root, list(made.values())))
-        done: list[str] = []
+        keys_of = {ALPHA: made["alpha"], BETA: made["beta"]}
+        first: list[bool] = []
+        written = outside.machine_keys
+
+        def ordered(admin, vm, line: str, first=first, keys_of=keys_of, written=written) -> bool:
+            first.append(PRODUCT in (keys_of[vm.vmid].home / ".ssh" / "authorized_keys").read_text())
+            return written(admin, vm, line)
+
+        monkeypatch.setattr(outside, "machine_keys", ordered)
+        done: list[tuple[str, str]] = []
         ctx = SimpleNamespace(job=job, emit=job.emit, stopping=threading.Event())
+
+        def stop_after_alpha(name: str, identity: str, done=done, ctx=ctx) -> None:
+            done.append((name, identity))
+            if name == "alpha":
+                ctx.stopping.set()
+
         key = keys.parsed(FLEET_KEY)
         assert key is not None
         where, gamma = paths.home(REPO), fake.config(GAMMA).get("sshkeys")
@@ -109,13 +125,25 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
             fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host,
             access.login(fake.base, pin.kept(pki["ca"]), ADMIN, Secret(PASSWORD)) as admin,
         ):
-            names = machines.listed(host)
-            assert names == ("alpha", "beta", "gamma")
-            ids = {"fleet_id": FLEET_ID, "controller": CONTROLLER, "done": done.append}
             with pytest.raises(machines.Refused) as refused:
-                asyncio.run(machines.handed(ctx, host, admin, names, key, **ids))
+                machines.listed(host)
+            assert str(refused.value) == machines.STILL.format(names="gamma", tail=machines.STAYS)
+            stopped = {each.identity for each in fleet.members(host) if each.name == "gamma"}
+            assert machines.listed(host, handed=stopped) == ("alpha", "beta", "gamma")
+            ids = {"fleet_id": FLEET_ID, "controller": CONTROLLER}
+            with pytest.raises(machines.Refused) as refused:
+                asyncio.run(machines.handed(ctx, host, admin, ("alpha", "beta"), key, done=stop_after_alpha, **ids))
+            assert str(refused.value) == machines.STOPPED and [name for name, _ in done] == ["alpha"]
+            assert (made["beta"].home / ".ssh" / "authorized_keys").read_text() == f"{PERSON}\n"
+            assert urllib.parse.unquote(fake.config(BETA)["sshkeys"]).strip() == PERSON
+            ctx.stopping.clear()
+            rest = ("beta", "ghost", "gamma")
+            with pytest.raises(machines.Refused) as refused:
+                asyncio.run(machines.handed(ctx, host, admin, rest, key, done=stop_after_alpha, **ids))
             assert str(refused.value) == machines.UNADDRESSED.format(name="gamma")
-            assert done == ["alpha", "beta"]
+            assert [name for name, _ in done] == ["alpha", "beta", "ghost"] and done[2][1] == ""
+            assert first == [True, True]
+            assert all(identity.startswith("agent-warehouse-") for _, identity in done[:2])
             for name in ("alpha", "beta"):
                 assert (made[name].home / ".ssh" / "authorized_keys").read_text() == f"{PERSON}\n{PRODUCT}\n"
             for name, account in (("alpha", "aw"), ("beta", "dev")):
@@ -124,8 +152,42 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
             for vmid in (ALPHA, BETA):
                 assert urllib.parse.unquote(fake.config(vmid)["sshkeys"]).strip() == FLEET_KEY
             assert fake.config(GAMMA).get("sshkeys") == gamma
-            written = len(fake.writes())
-            again = asyncio.run(machines.handed(ctx, host, admin, ("alpha",), key, **ids))
-            assert again == (machines.KEYED.format(name="alpha", account="aw", file=".ssh/authorized_keys"),)
-            assert len(fake.writes()) == written and done == ["alpha", "beta", "alpha"]
+            writes = len(fake.writes())
+            again = asyncio.run(machines.handed(ctx, host, admin, ("alpha",), key, done=lambda *_: None, **ids))
+            keyed = machines.KEYED.format(name="alpha", account="aw", file=".ssh/authorized_keys")
+            unsaid = machines.UNSAID.format(name="alpha", file=".ssh/authorized_keys")
+            assert again == (machines.ELSEWHERE.format(keyed=keyed, sources=unsaid),)
+            assert len(fake.writes()) == writes
             assert (made["alpha"].home / ".ssh" / "authorized_keys").read_text() == f"{PERSON}\n{PRODUCT}\n"
+
+
+def _target(name: str, **fields: object) -> SimpleNamespace:
+    given = {"name": name, "vmid": 9100, "identity": f"id-{name}", "unread": "", "running": True}
+    return SimpleNamespace(**(given | fields))
+
+
+@pytest.mark.parametrize(
+    ("found", "said"),
+    [
+        (
+            (_target("alpha"), _target("beta", unread="beta's configuration could not be read")),
+            machines.UNLISTED.format(why="beta's configuration could not be read", tail=machines.STAYS),
+        ),
+        ((_target("dev-2.lab"),), "error: the fleet's VM dev-2.lab cannot be on the hand-over's list, since a machine"),
+        ((_target("alpha"), _target("Alpha")), machines.TWICE.format(name="Alpha", tail=machines.STAYS)),
+        ((_target("alpha", running=False),), machines.STILL.format(names="alpha", tail=machines.STAYS)),
+    ],
+)
+def test_the_listing_refuses_an_unread_member_a_name_the_record_cannot_hold_and_a_vm_not_running(
+    monkeypatch, found, said
+) -> None:
+    monkeypatch.setattr(fleet, "members", lambda _host: found)
+    monkeypatch.setattr(fleet, "refusal", lambda _target: "")
+    with pytest.raises(machines.Refused) as refused:
+        machines.listed(SimpleNamespace())
+    assert str(refused.value).startswith(said)
+
+
+def test_what_is_missing_is_each_vm_neither_listed_nor_handed_over_by_its_identity() -> None:
+    found = (_target("alpha"), _target("beta"), _target("gamma"), _target("delta", identity="id-new"))
+    assert machines.missing(found, {"id-alpha", "id-delta"}, ("Beta",)) == ("gamma", "delta")

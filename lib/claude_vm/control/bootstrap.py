@@ -117,9 +117,11 @@ UNHANDED: Final = "error: {folder} names no tailnet name of the controller's: wh
 HANDING_VMS: Final = (
     "  then, at the last step, the fleet's key put on each of the fleet's VMs, {names}, beside your key, which stays:"
     " on the account a run logs in as (its automation account, else vm_user's) over your SSH, and as its cloud-init"
-    " keys in Proxmox (sshkeys) as the administrator. Each of them starts next as a new cloud-init instance: it adds"
-    " the keys Proxmox lists and removes none, keeps its SSH host keys and sign-in files, and puts the password back"
-    " to Proxmox's cipassword where Proxmox holds one"
+    " keys in Proxmox (sshkeys) as the administrator. Its next start by Proxmox is a new cloud-init instance, which"
+    " adds the keys Proxmox lists to the account, removing none, and runs cloud-init's user, password and package"
+    " steps again: a VM whose first deploy finished keeps its SSH host keys and its name; one that never finished it"
+    " may come back with new host keys, which this computer then refuses. The password is put back to Proxmox's own,"
+    " where Proxmox holds one"
 )
 UNKEYED_FLEET: Final = (
     "error: {record} keeps no fleet key, which the store step answers: what was made stays, and control run again"
@@ -495,7 +497,8 @@ def _made(private: Path, public: Path) -> None:
 
 def recorded(folder: Path) -> dict[str, Any] | None:
     """The bootstrap's record in folder: the VMID it took, the plan it is for (Plan.kept), the mark its clone's notes
-    carry and, once written, where the fleet's export is and the fleet key's public line; None where there is none."""
+    carry and, once written, where the fleet's export is, the fleet key's public line and the identities of the VMs
+    handed over (handed); None where there is none."""
     try:
         said = json.loads((folder / RECORD).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -511,6 +514,8 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and said["mark"].isalnum()
         and isinstance(said.get("export", ""), str)
         and isinstance(said.get("fleet_key", ""), str)
+        and isinstance(said.get("handed", []), list)
+        and all(isinstance(each, str) for each in said.get("handed", []))
         and all(
             isinstance(said.get(field), str) for field in ("host", "node", "name", "address", "gateway", "nameserver")
         )
@@ -572,6 +577,18 @@ def _marked(where: Any, controller: str, handed: bool, machines: Sequence[str] |
         records.write(where, replace(changed, controllers=(*found.controllers, *added)))
     except (records.Refused, ValueError) as refusal:
         raise Refused(f"{one_line(str(refusal), None).rstrip('.')}: what was made stays") from None
+
+
+def _handed(folder: Path, where: Any, controller: str, name: str, identity: str) -> None:
+    """name's VM handed over: its identity, where it has one, kept in folder's record (handed), then name taken off
+    the list of the fleet's record's hand-over to controller (_off)."""
+    from .. import store as atomic
+
+    said = recorded(folder)
+    if identity and said is not None and identity not in said.get("handed", []):
+        handed = [*said.get("handed", []), identity]
+        atomic.replace(folder / RECORD, json.dumps({**said, "handed": handed}, indent=2) + "\n", 0o600)
+    _off(where, controller, name)
 
 
 def _off(where: Any, controller: str, name: str) -> None:
@@ -1526,27 +1543,31 @@ def control(run: Any, **values: object) -> int:
                 raise Refused(UNKEYED_FLEET.format(record=folder / RECORD))
             held = await asyncio.to_thread(records.read, place.home)
             left = held.handing_over.machines if before and held and held.handing_over else ()
-            if before and not left:
-                await asyncio.to_thread(_marked, place.home, controller, False, None, f"{key.type} {key.data}")
-                return ""
+            told: list[str] = []
+            here: set[str] = set()
             try:
                 with await asyncio.to_thread(engine_host, place, environ) as engine:
-                    if not before:
-                        left = await asyncio.to_thread(machines.listed, engine)
-                    listing = None if before else left
-                    await asyncio.to_thread(_marked, place.home, controller, False, listing, f"{key.type} {key.data}")
-                    if left:
+                    while True:
+                        done_ids = set((await asyncio.to_thread(recorded, folder) or {}).get("handed", []))
+                        found = await asyncio.to_thread(machines.owned, engine, machines.STAYS, done_ids)
+                        fresh = machines.missing(found, done_ids, left)
+                        left = (*left, *(each for each in fresh if each.casefold() not in here))
+                        await asyncio.to_thread(_marked, place.home, controller, False, left, f"{key.type} {key.data}")
+                        if not left:
+                            break
                         say(f"Handing the fleet's VMs over, one at a time: {', '.join(left)}.")
-                    told = await machines.handed(
-                        ctx,
-                        engine,
-                        admin,
-                        left,
-                        key,
-                        fleet_id=fleet_record.fleet,
-                        controller=controller,
-                        done=partial(_off, place.home, controller),
-                    )
+                        told += await machines.handed(
+                            ctx,
+                            engine,
+                            admin,
+                            left,
+                            key,
+                            fleet_id=fleet_record.fleet,
+                            controller=controller,
+                            done=partial(_handed, folder, place.home, controller),
+                        )
+                        here |= {name.casefold() for name in left}
+                        left = ()
             except machines.Refused as refusal:
                 raise Refused(str(refusal)) from None
             except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
@@ -1715,7 +1736,8 @@ def control(run: Any, **values: object) -> int:
                     return EXITS["refused"]
                 export_said = EXPORTING.format(target=target)
             try:
-                vms = await asyncio.to_thread(machines.listed, engine, "nothing was made")
+                done_ids = (kept or {}).get("handed", [])
+                vms = await asyncio.to_thread(machines.listed, engine, "nothing was made", done_ids)
             except machines.Refused as refusal:
                 said.append(str(refusal))
                 return EXITS["refused"]
