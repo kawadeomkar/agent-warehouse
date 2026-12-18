@@ -308,6 +308,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--approval": "approval_id",
         "--rebuild": "secret_file",
         "--export": "secret_file",
+        "--on": "machine_address",
     },
     "mcp": {
         "--approve": "agent_approve",
@@ -390,6 +391,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--approval": "3f9a0c1e7b2d4a583f9a0c1e7b2d4a58",
         "--rebuild": "~/controller.age",
         "--export": "~/fleet.age",
+        "--on": "ctl.example.net",
     },
     "mcp": {
         "--approve": None,
@@ -443,6 +445,7 @@ def test_an_item_s_own_example_is_held_by_its_pattern_shown_and_not_its_pattern_
         ("control", "--name"),
         ("control", "--export"),
         ("control", "--rebuild"),
+        ("control", "--on"),
         ("init", "--token-id"),
         ("init", "--bridge"),
         ("init", "--pool"),

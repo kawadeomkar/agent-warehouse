@@ -925,6 +925,17 @@ earlier run made. Once the record names the controller every verb but `init` and
 of it, and `aw control sync` collects the sessions a destroy saves there. Adopted machines are handed over
 below (card L20b; their markers [§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
 `--retire` is card L25's.
+`--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a
+control VM, is refused before anything: by name first (`refusal`: this computer, a machine `machines.yml` lists by its
+name or address, a Proxmox host of the fleet's by its folder's name or address; a controller never goes on a member of
+the fleet it drives), with any of the control VM's options (`ALONE`), and otherwise as `UNBUILT`, since its installer
+(an enrolment in place of the clone) is card L20g's, and the controller's real scan and proof of each adopted machine
+behind `adopted.Controller`, a job over the key holder's relay after card L19c's proof with the fleet key, card
+L20f's, which also wires `planned` and `handed` into `control`. Every plan of
+`control`'s says plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never a second copy of a
+controller, a control VM on Proxmox included; "only a person" is a person at a terminal) and, where `machines.yml`
+lists machines, which `control` does not hand over yet, what point 10 leaves on them (their root writes their marker;
+a computer that never learnt of the controller still changes them until each is handed over).
 
 The fleet's VMs on every host are handed over at the last step, before its ssh, at the computer and by the person's
 key (card L19). The fleet key's public line the store step answers (`handover.stored`'s `public`) is kept in the

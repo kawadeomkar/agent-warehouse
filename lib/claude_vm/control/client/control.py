@@ -102,7 +102,7 @@ SPENT_SAID: Final = (
     " to another release as {operation} started, so nothing was started. Ask for the request again."
 )
 # §16.11
-MAKING: Final = ("address", "gateway", "nameserver", "name", "no_tpm", "export")
+MAKING: Final = ("address", "gateway", "nameserver", "name", "no_tpm", "export", "on")
 MADE: Final = (
     "error: this fleet's controller {controller} is made already, and control makes a control VM only at a computer"
     " whose fleet names none: nothing was asked"
