@@ -328,6 +328,25 @@ class Documents:
             }
         return {"now": now, "read_job": reads[0][0] if reads else None, "hosts": hosts, "failed": said}
 
+    async def landed(self, reads: Sequence[Read]) -> dict[str, dict[str, Any]]:
+        """Of reads, newest first, each host the newest was asked: its newest report, whole, of a job asked it that
+        landed a read; a host none of them landed left out."""
+        import asyncio
+
+        return await asyncio.to_thread(self._landed, reads)
+
+    def _landed(self, reads: Sequence[Read]) -> dict[str, dict[str, Any]]:
+        newest = reads[0][2] if reads else frozenset()
+        found: dict[str, dict[str, Any]] = {}
+        for job, _, asked in reads:
+            wanted = asked & newest - set(found)
+            if not wanted or not patterns.full("job_id", job):
+                continue
+            for host, body in _bodies(self.folder / job, wanted).items():
+                if body.get("read_at") is not None:
+                    found[host] = body["report"]
+        return found
+
     def _found(self, job: str, wanted: frozenset[str] | set[str]) -> dict[str, dict[str, Any]]:
         if not patterns.full("job_id", job) or not wanted:
             return {}
@@ -358,6 +377,11 @@ def shown(opened: Store, documents: Documents, clock: Callable[[], float] = time
         return await documents.shown(reads, failed, clock())
 
     return api.Operation(SHOWN, "status", answer, SHOWN_REFUSALS)
+
+
+def reads(connection: sqlite3.Connection) -> list[Read]:
+    """The LOOKBACK read jobs that succeeded last, newest first, each with its hosts."""
+    return _reads(connection)[0]
 
 
 def _reads(connection: sqlite3.Connection) -> tuple[list[Read], Read | None]:

@@ -327,7 +327,8 @@ async def _service(
     sent: list[keyfiles.Files] | None = None,
 ) -> AsyncIterator[main.Parts]:
     """The service's parts as its unit makes them, over a store and a jobs folder of the test's own, its key holder
-    the stand-in's socket and the key files kept in sent; ended as its unit's stop ends them."""
+    the stand-in's socket and the key files kept in sent, each file's present text the last one sent; ended as its
+    unit's stop ends them."""
     monkeypatch.setattr(admission, "accounts", lambda: {})
     monkeypatch.setattr(main, "PAUSE", STEP)
     folder = tmp_path / "jobs"
@@ -341,6 +342,7 @@ async def _service(
         trail = await audit.Trail.open(kept, path=str(tmp_path / "no-journal"))
         made = main.parts(kept, trail, NAME, RELEASE, fleet, units.made, units.work, folder, send)
         made.keys.path = short / "keys.sock"
+        made.keyfiles.read = lambda path: keyfiles.text(kept_files[-1][path]) if kept_files else None
         try:
             yield made
         finally:
