@@ -683,6 +683,13 @@ async def seal(
     return made
 
 
+def sealed_to(data: bytes, given: Sequence[str]) -> bytes:
+    """data sealed in memory to each of given, age's X25519 recipients, as age's binary file; Failed as _recipients."""
+    from claude_vm.fleet import sealed
+
+    return sealed.age().encrypt(data, _recipients(given))
+
+
 def _recipients(given: Sequence[str]) -> list[object]:
     """given as age's X25519 recipients; Failed where there is none, or one is not one."""
     from claude_vm.fleet import sealed
