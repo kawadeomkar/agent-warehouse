@@ -23,7 +23,7 @@ without a control VM has in the place of each.
 | 8 | Approvals a second party verifies: a passkey, two approvers | A typed confirmation that only the command itself checks: the names, or `--confirm`; for an agent, a dialog with a code |
 | 9 | `every_change` for an agent, and a gate on a change to the whole fleet and on starting a stopped VM | The two gates on a destroy and a setting; the rest under Claude Code's own rules |
 | 10 | A cap on an agent's VMs that the agent's own account cannot reach around | The MCP server holds the cap, and a shell passes it |
-| 11 | Accounts kept apart: broker, reader, key holder | One account, yours, holds the engine and both tokens in one process tree |
+| 11 | Accounts kept apart: the service, each job, the key holder, the bridge and the jump ([below](#what-runs-on-the-control-vm)) | One account, yours, holds the engine and the token in one process tree |
 | 12 | A unit and a control group for each job: containment by the kernel, a sandbox, a watchdog, an exit record from systemd | A walk of the process table, with a sweep by marker; `lost` after a kill |
 | 13 | Devices enrolled and revoked one at a time | A second computer by a copy of the fleet's folder; one computer is revoked only by new tokens and a key removed from the machines |
 | 14 | A lock that holds whichever computer asks | A lock for each machine on one computer; across computers, Proxmox's own locks |
@@ -46,6 +46,24 @@ to the owner's own account.
 
 What a control VM asks of you in return: a tailnet, a phone, two passkeys (this computer's and the phone's), a
 passphrase, and a recovery key written down.
+
+## What runs on the control VM
+
+Five programs, each under an account of its own, and root's updater. What each holds, and what it never does:
+
+| Program | Holds | Never |
+|---|---|---|
+| The service (`aw-service`): the page and the API, the scheduler, the approvals and the notifications | Its store: the devices and their passkeys' public halves, the jobs, the approvals, the audit trail and the settings it keeps; and the key that signs its notifications | Keeps another secret: a secret you give the page or a computer goes on to the key holder, which never hands it back. Runs a step of a job |
+| A job (`aw-job`), one systemd unit for each | The secrets its kind is granted, for its run alone, which it asks the key holder for itself; its files, on a memory file system its unit owns | Gets a secret outside its kind's list, or reaches another job's files |
+| The key holder (`aw-keys`) | The fleet's secrets, in a store sealed by your passphrase, and the fleet's own key, in OpenSSH's agent | Gives a value to the service, a device or you |
+| The bridge (`aw-bridge`) | Nothing: each device's SSH key is forced to it | Gives a shell: it says which device connected, then only copies bytes to the service |
+| The jump (`aw-jump`) | Nothing: each editor device's key forwards to the SSH port of the machines it holds | Gives a shell, or reaches anywhere else |
+| The updater (root) | The releases, the one that runs and the one before | Installs a release whose tag no key of the signers file signed |
+
+Among the jobs, the status read job reads every host on a schedule, with the host's read-only token and a key the
+machines force to the read: it changes nothing, and holds both only while it runs. No job waits for you: an approval
+is given before its job starts, and a Claude sign-in's code waits in the service, which starts a job of its own to
+finish it once you paste it.
 
 ## Making one
 
@@ -128,6 +146,36 @@ Your key stays on every VM: a later step of `aw control` takes it off, once the 
 on each, and this version does not. Machines of your own ([Machines of your own](machines.md)) are not handed over by
 `aw control` yet.
 
+## Approvals at a control VM
+
+Some requests wait for your passkey, whoever asks and from wherever: deleting a VM, releasing a machine, any
+credential, adding or revoking a device, a setting the controller lists, an update or a reboot of the control VM, a
+change to the whole fleet with no names given, the start of a stopped VM, and, under the GitHub App opt-in alone, a
+later change to a machine's repository list. Each makes one approval, which names what it does and every machine it
+touches; the page asks your passkey for it, and its job starts only once the approval verifies. An agent's device asks
+as any device does and never gives one. At a terminal, the controller's `approvals_cli` setting says whether a
+destroy you asked waits for the page (the default) or takes the names you typed at that one computer:
+[Tearing down](destroy.md) says what each costs.
+
+The weaker point, said plainly: your passkey's approval is checked by the same service that serves the page. A bug in
+the way the page handles a request runs in the process that holds the check. The check takes from the page only the
+answer your browser signed, unread, and the names you typed, and works out the rest from the approval it stored when
+the request was made; the page and its check are reached only by enrolled devices, over the tailnet.
+
+## Devices, and revoking one
+
+Each computer, phone, agents' server and editor that reaches the control VM is a device of its own, with its own key
+and, for a computer or a phone, its own passkey. At an enrolled computer, `aw control --add-device phone` (or
+`computer`, `agent`, `editor`) makes a single-use link for one, behind your passkey: an agent's or an editor's key is
+made at that computer, a phone opens the link itself, and a new computer, with the fleet's folder copied to it, joins
+by it with `aw control --join`. The controller's page lists every device and revokes one at your passkey's approval.
+
+A revoke closes the device's connections to the control VM and ends its page sessions at once. Its next login over
+SSH fails once the control VM has written again the key file `sshd` reads: the key is not looked up at each login.
+Where that write fails, the revoke says so and holds all the same, and the key's line stays until the next write
+succeeds. An editor's forwards through the jump end with that write too. A device's key on the machines
+themselves is another matter: taking a lost computer's key off each machine by a job is not built yet.
+
 ## The machine slot's way out
 
 Where the control VM keeps a machine slot, its key holder opens its store at a start with no person, through a
@@ -166,6 +214,27 @@ service still writes it, and the attention list says the last row it breaks at o
 after that one is said again. Past 512 MiB of the service's store no export is written: the attention list says the
 store's size from half that.
 
+## Updating the control VM
+
+`aw control --update <version>` updates the control VM to that release, and `aw control --reboot` reboots it, each
+once your passkey approves it. The updater takes only a release whose tag a key of the signers file signed, and waits
+until no job runs: a job asked during the switch itself is refused as a busy controller, for the switch alone. It
+keeps two releases, the one that runs and the one before it, never more, so going back is to that one alone, with
+`aw control --update` and its version. Two things a step back does not undo:
+
+- Where the newer release moved the service's store to a newer format, going back puts back the copy of the store the
+  newer release made before it migrated. Every row written since is lost, the audit trail's rows among them.
+- The signers file is not stepped back: a key the newer release retired stays retired.
+
+Which release a job ran is in that job's own record (`aw logs <job>`), never in what systemd shows of its unit.
+
+## The control VM's size
+
+`aw control` makes the control VM with 2 cores, 4 GiB of memory and a 16 GiB disk at least. It runs at most twenty
+deploy jobs at once, the twenty-first refused until one ends, and its jobs together are held to 3 GiB of memory, so
+that a burst past that ends a job, never the service or the key holder. Its size measured under twenty whole deploys,
+with the key holder unsealed meanwhile, is not written yet.
+
 ## Locked out, and the ways back
 
 | What happened | What it costs | The way back |
@@ -177,3 +246,10 @@ store's size from half that.
 
 You can be locked out of the page; while the Proxmox administrator's login exists, outside the product, you are
 never locked out of the fleet.
+
+## Leaving a control VM
+
+`aw control --retire`, which gives the fleet back to this computer and removes the control VM, is not built yet, and
+is refused; nor is making a control VM again from its scheduled export. Until they are, keep apart from this computer, with the
+recovery key, the export `aw control` wrote before its hand-over, which holds the fleet as it was then, and the
+scheduled exports `aw control sync` collects, which hold the control VM's own stores.
