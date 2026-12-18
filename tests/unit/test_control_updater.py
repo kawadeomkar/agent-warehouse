@@ -1097,11 +1097,15 @@ def test_a_release_uv_builds_with_a_file_another_may_write_is_refused_before_roo
 @pytest.mark.skipif(sys.platform != "linux" or not shutil.which("uv"), reason="the scenario's Python is Linux's")
 def test_the_controller_scenario_lays_its_python_under_the_key_uv_finds_a_managed_one_by(tmp_path: Path) -> None:
     """Review 551's M3: uv takes a Python it manages by its folder's name alone, uv's key for it, so the controller
-    scenario lays this checkout's interpreter among the Pythons under the key it builds, which uv finds there (its
-    entries linked: uv passes over a folder that is itself a link)."""
-    laid = tmp_path / _driver()._managed()
+    scenario lays uv's own CPython of this checkout's version among the Pythons under its folder's name, which uv
+    finds there (its entries linked: uv passes over a folder that is itself a link). Run where this interpreter is uv's
+    own, a checkout's own environment, as the driver's is (L48)."""
+    own = Path(sys.base_prefix).resolve()
+    if not own.name.startswith(f"{sys.implementation.name}-{platform.python_version()}-"):
+        pytest.skip("this interpreter is not uv's own, and a unit test downloads none")
+    laid = tmp_path / own.name
     laid.mkdir()
-    for each in Path(sys.base_prefix).resolve().iterdir():
+    for each in own.iterdir():
         (laid / each.name).symlink_to(each)
     env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "UV_PYTHON_INSTALL_DIR": str(tmp_path)}
     version = f"{sys.version_info.major}.{sys.version_info.minor}"
