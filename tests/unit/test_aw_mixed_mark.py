@@ -233,8 +233,9 @@ READS = ("status", "cli/status.py", "cli/status_pool.py", "cli/status_inputs.py"
          "engine/init_machines.py")  # fmt: skip
 # record.py's writers, which no read calls.
 WRITERS = frozenset({"write", "raised"})
-# The commands that change the fleet's mode or bring a record in, each of which copies it.
-CHANGES = ("engine/init.py", "engine/init_import.py")
+# The commands that change the fleet's mode or bring a record in, and the adopted machines' hand-over (card L20b),
+# which names the controller in the record by the copy alone: each copies it.
+CHANGES = ("control/adopted.py", "engine/init.py", "engine/init_import.py")
 DEFINES = ("fleet/mode.py",)
 
 
