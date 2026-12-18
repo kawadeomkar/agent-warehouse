@@ -213,8 +213,11 @@ def test_a_run_and_a_job_on_one_machine_take_turns_and_the_job_compares_its_read
     Path(marker_root[0], "var", "lib").chmod(0o755)
 
     async def turns() -> None:
-        run = await runlock.take(job, target(alpha), fleet=FLEET, run="deploy-1", wait=False, **on)
+        run = await runlock.take(job, target(alpha), fleet=FLEET, run="deploy-1", wait=False, lease=0.6, **on)
         assert isinstance(run, runlock.Lease) and run.holder.run == "deploy-1"
+        began = time.monotonic()
+        while time.monotonic() - began < 1.2:
+            await asyncio.sleep(0.1)
         busy = await runlock.take(job, target(alpha), fleet=OTHER, run="job-7", wait=False, **on)
         assert isinstance(busy, runlock.Busy) and busy.holder is not None and busy.holder.run == "deploy-1"
         seen = await marker.read(job, target(alpha), stand_in=marker_root, **reading)
@@ -234,7 +237,9 @@ def test_a_run_and_a_job_on_one_machine_take_turns_and_the_job_compares_its_read
         assert isinstance(job_lease, runlock.Lease) and job_lease.holder.fleet == OTHER
         again = await marker.swap(job, target(alpha), MARKER, token, shown=seen, **changed)
         assert isinstance(again, marker.Differs), "a take that waited compares its read again under the lock"
+        began = time.monotonic()
         await job_lease.release()
+        assert time.monotonic() - began < 5, "a release closes the session's input, which ends run-hold at once"
 
     asyncio.run(turns())
     assert all(entry["n"] for entry in alpha.sudo_calls())
