@@ -809,7 +809,8 @@ others whose cleanup such a loop held have it in a function of their own too (`_
 `tests/unit/test_aw_back_edges.py` scans every code object of `lib/claude_vm/` for a backward jump the table leaves out
 whose loop such a handler covers, a comprehension's own handler handing on to it included, and names each place that
 leaves nothing behind with why (a handler that catches no `KeyboardInterrupt`, a descriptor the process's end closes, a
-thread of its own, the machine's helper, `runs.run`'s hold of `TAKEN`), with how many on 3.13.17 and on 3.14.9; on any
+thread of its own, the machine's helper, `runs.run`'s hold of `TAKEN`, a loop whose signals only set an event), with
+how many on 3.13.17 and on 3.14.9; on any
 Python a place more fails, and a place fewer fails on the patch release a count was read on and is said on any other (a
 later patch may cover an edge).
 The sweep of `tests/unit/raises.py` holds the three places where a raise left most behind: `status/reach.py`'s
