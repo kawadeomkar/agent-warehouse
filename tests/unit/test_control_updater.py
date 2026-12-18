@@ -362,11 +362,15 @@ def forge(host: Host, monkeypatch: pytest.MonkeyPatch) -> Forge:
     host.place.signers.chmod(0o644)
     interpreter = host.place.pythons / "forge" / "bin" / "python"
     interpreter.parent.mkdir(parents=True)
-    interpreter.write_text(f'#!/bin/bash\nexec -a "$0" {shlex.quote(sys.executable)} "$@"\n')
+    # The test's Python started by a link beside the path it was run by: a framework build's (macOS's python.org
+    # Python, CI's) takes its environment from the path it was started by, never from its argv[0].
+    interpreter.write_text('#!/bin/bash\nexec -a "$0" "$(dirname "$0")/base-python" "$@"\n')
     interpreter.chmod(0o755)
+    (interpreter.parent / "base-python").symlink_to(sys.executable)
     uv = (
         f'#!/bin/sh\nset -eu\nE="$UV_PROJECT_ENVIRONMENT"\nmkdir -p "$E/bin" "$E/lib/{PYTHON}/site-packages"\n'
         f'ln -sf "$UV_PYTHON_INSTALL_DIR/forge/bin/python" "$E/bin/python"\n'
+        f'ln -sf {shlex.quote(sys.executable)} "$E/bin/base-python"\n'
         f'printf "home = %s\\n" {shlex.quote(os.path.dirname(os.path.realpath(sys.executable)))} > "$E/pyvenv.cfg"\n'
         'printf \'%s\\n\' "$*" > "$UV_PROJECT_ENVIRONMENT/synced"\n'
         f'cp {shlex.quote(str(host.root / PLAYBOOK))} "$E/bin/{PLAYBOOK}"\n'
