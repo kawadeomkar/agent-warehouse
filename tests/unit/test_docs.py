@@ -18,7 +18,9 @@ and links from docs/ that work on GitHub and break on the site.
 
 from __future__ import annotations
 
+import ast
 import base64
+import functools
 import hashlib
 import html
 import ipaddress
@@ -758,9 +760,9 @@ NAMED_CASE = re.compile(r"test_\w+|Test[A-Z]\w*")
 # What holds a rule: a test file, or a Molecule scenario (a role's, or one of molecule/).
 HOLDER = re.compile(rf"{NAMED_TEST.pattern}|(?:roles/\w+/)?molecule/\w+(?:/\w+)?")
 # The memory page: a file past 200 lines "consume[s] more context and may reduce adherence"; the root, which holds
-# every security line, about 470.
+# every security line, about 450.
 RULES_LINES = 200
-ROOT_LINES = 467
+ROOT_LINES = 451
 
 
 # The owner's rule (2026-12-09): every security line is a group of CLAUDE.md, never of a rules file.
@@ -803,10 +805,10 @@ SECURITY_GROUPS = (
     "Every become, layer 1's, layer 2's and status's probe's, is root",
     "ansible-core 2.22 masks every secret it registered",
     "On a controller, the service keeps no secret",
-    "A job gets only what its kind allows, on a grant it redeems itself.",
+    "A job gets only what its kind allows, on a grant it redeems itself",
     "An approval is verified by one check",
-    "A machine is changed by one job at a time",
-    "No job waits on a person.",
+    "A job changes only the machines it names",
+    "No job waits on a person",
     "The status read job changes nothing",
 )
 
@@ -1023,19 +1025,32 @@ def test_every_security_line_is_in_claude_md_and_in_no_rules_file():
     assert {opening: names for opening, names in placed.items() if names != ["CLAUDE.md"]} == {}
 
 
+@functools.cache
+def _cases(source: str) -> frozenset[tuple[str, ...]]:
+    """The tests and test classes a test file defines, by their path (test_x, TestA, TestA::test_b): a function or a
+    class at the top, or a method of a test class; a helper, a nested function or a fixture is none (review 612, L4)."""
+    found: set[tuple[str, ...]] = set()
+    for node in ast.parse(source).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and NAMED_CASE.fullmatch(node.name):
+            found.add((node.name,))
+            if isinstance(node, ast.ClassDef):
+                found |= {
+                    (node.name, each.name)
+                    for each in node.body
+                    if isinstance(each, (ast.FunctionDef, ast.AsyncFunctionDef)) and NAMED_CASE.fullmatch(each.name)
+                }
+    return frozenset(found)
+
+
 def _tests_missing(text: str, defined: dict[str, str]) -> list[str]:
-    cases = {
-        name for source in defined.values() for name in re.findall(r"^\s*(?:(?:async )?def|class) (\w+)", source, re.M)
-    }
+    cases = {name for source in defined.values() for path in _cases(source) for name in path}
     missing = []
     for match in CODE_SPAN.finditer(text):
         span = match.group(2).strip()
         if named := NAMED_TEST.fullmatch(span):
             file, parts = named.groups()
             source = defined.get(file)
-            if source is None or any(
-                not re.search(rf"^\s*(?:(?:async )?def|class) {part}\b", source, re.M) for part in parts.split("::")[1:]
-            ):
+            if source is None or (parts and tuple(parts.split("::")[1:]) not in _cases(source)):
                 missing.append(span)
         elif NAMED_CASE.fullmatch(span) and span not in cases:
             missing.append(span)
@@ -1045,12 +1060,25 @@ def _tests_missing(text: str, defined: dict[str, str]) -> list[str]:
 def test_every_test_claude_md_names_exists():
     """A rule whose test was deleted or renamed is held by nothing: each test file CLAUDE.md or a rules file names in a
     code span is one of tests/unit/, and each class or test it names (file::test, file::Class::test, or alone) is
-    defined there, or in one of them, by def or async def (the control's tests are async)."""
+    defined there, or in one of them: a test or test class at the top, by def, async def or class (the control's
+    tests are async), or a test class's test; never a helper, a nested function or a fixture (review 612's L4)."""
     defined = {path.name: path.read_text() for path in (REPO / "tests" / "unit").glob("*.py")}
     missing = {name: _tests_missing(text, defined) for name, text in _rule_texts().items()}
     assert {name: spans for name, spans in missing.items() if spans} == {}
-    made_up = {"test_a.py": "class TestA:\n    def test_b(self):\n        pass\n\n\nasync def test_d():\n    pass\n"}
-    gone = ["test_a.py::TestA::test_c", "test_a.py::test_c[y]", "test_z.py"]
+    made_up = {
+        "test_a.py": "class TestA:\n    def test_b(self):\n        pass\n\n    def _c(self):\n        pass\n\n\n"
+        "async def test_d():\n    async def test_e():\n        pass\n\n\ndef _helper():\n    pass\n"
+    }
+    gone = [
+        "test_a.py::TestA::test_c",
+        "test_a.py::test_c[y]",
+        "test_z.py",
+        "test_a.py::_helper",
+        "test_a.py::TestA::_c",
+        "test_a.py::test_e",
+        "test_a.py::test_d::test_e",
+        "test_e",
+    ]
     spans = "`test_a.py::TestA::test_b[x]` `TestA` `test_b` `test_a.py::test_d` `test_d` " + " ".join(
         f"`{span}`" for span in gone
     )
