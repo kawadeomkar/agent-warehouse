@@ -5,7 +5,7 @@ Adding is the system play's: `common`'s keys tasks (roles/common/tasks/keys.yml)
 on the account and leave every other line there, so a key that is on a machine and not in the list stays (the list
 only adds); they find a listed key where sshd reads a line's key, as `parsed` here does. Nothing the play reaches
 takes a key off `authorized_keys` or writes the file whole (tests/unit/test_aw_keys.py holds it, its patterns rendered
-over other keys' lines), and nothing of the engine but the create's settings call sends Proxmox's
+over other keys' lines), and only the create's settings call, init --rekey and control's hand-over send Proxmox's
 `sshkeys`: a changed `sshkeys` makes a living VM's next start a new cloud-init instance.
 
 Taking one off is an act of its own, `deploy --only configure --remove-key <fingerprint>`, never the side effect of two

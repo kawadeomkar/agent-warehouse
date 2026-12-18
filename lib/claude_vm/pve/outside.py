@@ -1,8 +1,8 @@
-"""The administrator's calls on the control VM, which the fleet's pool never holds (card L18; §16.5): a clone into no
-pool with notes of its own, its configuration written and its disk grown with the digest they were read at, its start,
-one file read through its guest agent, the status reads' read-only token (card L18c), and the pool's mark named at the
-last step (card L18j). Each is sent once, by the client's own sending (Exists, Locked and DigestMismatch told as every
-write's are), and decides nothing; privileges.CONTROL_CALLS holds the rows."""
+"""The administrator's calls of control (card L18; §16.5): on the control VM, outside the fleet's pool, a clone into no
+pool with notes of its own, its configuration written and its disk grown at the digest read, its start, one file read
+by its guest agent; the status reads' read-only token (L18c); the pool's mark named at the last step (L18j); and a
+fleet VM's cloud-init keys set to the fleet's key (L19). Each is sent once, by the client's own sending, and decides
+nothing; privileges.CONTROL_CALLS holds the rows."""
 
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ from .client import DISK, NO_AGENT, REFUSED_STATUS, SIZE, VM_NAME, NoAgent, NotR
 
 if TYPE_CHECKING:
     from ..secret import Secret
+    from .answers import VmConfig
+    from .ownership import Owned
 
 QEMU: Final = "nodes/{node}/qemu/{vmid}"
 FILE_MOST: Final = 16384
@@ -126,3 +128,19 @@ def pool_marked(admin: Administrator, pool: str, named: Callable[[str], str], wr
     if write and after != comment:
         admin.pool_comment(pool, after)
     return after != comment
+
+
+def machine_keys(admin: Administrator, vm: Owned, key: str) -> bool:
+    """vm's cloud-init keys in Proxmox (sshkeys) set to key alone, a fleet VM's (an Owned): its configuration read and
+    held to its SMBIOS UUID, then written with that read's digest (edit_config), nothing sent where they are key
+    already. Whether they were written."""
+    import urllib.parse
+
+    if not isinstance(key, str) or len(key.split()) != 2:
+        raise ValueError("a VM's cloud-init key is one public key, its type and base64")
+
+    def edit(config: VmConfig) -> dict[str, str] | None:
+        held = urllib.parse.unquote(str(config.values.get("sshkeys") or ""))
+        return None if [each.strip() for each in held.splitlines() if each.strip()] == [key] else {"sshkeys": key}
+
+    return bool(admin.edit_config(vm, edit))
