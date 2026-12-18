@@ -152,9 +152,11 @@ holds the job; any other's is admitted anew past 30 days), and one whose folder 
 approvals expired and those consumed past 30 days that no job names, sessions expired and those of revoked devices,
 links spent or expired that made no passkey, and a revoked device's pushes and editors' machines; a device's row stays,
 since its name and ID are never given again. The audit trail is folded, never cut (below). Each sweep is one audit row
-of what it removed, and a `VACUUM` gives the file's free pages back once they are a quarter of it. Health says the last
-sweep. A store grown by two years of scheduled jobs and a session a day stays near 1.5 MiB
-(`tests/unit/test_control_retention.py`).
+of what it removed, its subject the newest fold's last row, and a `VACUUM` gives the file's free pages back once they
+are a quarter of it. The last sweep's record is kept in the store (`store_swept`), so health says it after a restart
+too. At the product's own rates, 384 to 1,104 jobs a day (review 609's count, with no minted machine and with ten), a
+year of trail and 30 days of jobs level at about 40 to 115 MiB, a quarter of the export's bound or less; the test's
+two years at 12 jobs and a session a day stay near 1.5 MiB (`tests/unit/test_control_retention.py`).
 
 Jobs are `lib/claude_vm/control/service/jobs.py`. A job-starting call names its whole lock set (a machine's identity
 exclusively, a host's template shared by a clone and exclusive for a rebuild), and one transaction of the store reads
@@ -1153,15 +1155,22 @@ its `AW_SEQ` and `AW_HASH`; the scheduled export carries the store's head (below
 journal's last entry is not built (card L24's Notes: the service's account reads no journal).
 The trail is folded behind a checkpoint, never cut: the store's `audit_folds` keeps, for each fold, the last folded
 row's sequence and hash, and only then are the rows up to it deleted, which the triggers allow of a folded row alone;
-they refuse a fold of a hash that is not the row's, at or behind the last fold, or of the last row. The sweep folds the
-rows past `AUDIT_KEPT` (a year) that journald has been sent, never past a break and at most `FOLD_MOST` (200,000) a
-sweep (`audit.fold`). `breaks` and `verify` start from the newest fold's hash, so a row changed or cut after it still
+they refuse a fold of a hash that is not the row's, at or behind the last fold, of the last row, or past the store's
+sent mark. The sweep folds the rows past `AUDIT_KEPT` (a year) up to that mark, never past a break (a break stops the
+fold for good, since the trail is never mended, and each sweep's record says the row it stopped at; the store then
+grows by every row the trail gets) and at most `FOLD_MOST` (200,000) a sweep (`audit.fold`). Nor does it fold past
+the oldest row a `passkey.copied` item reads while its passkey stands, so that alarm stays until a person revokes the
+passkey; the devices screen's last use of a passkey reads the trail's year alone. `breaks` and `verify` start from the newest fold's hash, so a row changed or cut after it still
 breaks the chain, and a fold changed by hand breaks it at its first row; the export's head is the last row's and
 verifies the same way. A fold is not signed: no key exists that the service's account does not hold, so a signature
 would add nothing the hash does not; the evidence for the rows a fold replaced is journald's copy, whose `AW_HASH` at
-the fold's `AW_SEQ` is the fold's hash (card L24c's Notes).
-Once an act's transaction has committed, each row not
-yet sent is sent, in order, as one datagram in journald's native format to its socket (`names.JOURNAL_SOCKET`), with
+the fold's `AW_SEQ` is the fold's hash (card L24c's Notes). That evidence lasts as long as journald keeps it, which is
+by size, not age: the control VM's journald is not sized for a year of the trail beside every job's output, and the
+service's account reads no journal, so nothing checks it: health's sweep record names the newest fold, and the
+journal's oldest audit entry (`journalctl SYSLOG_IDENTIFIER=agent-warehouse-audit -o json | head -1`) must be at or
+before that fold's `AW_SEQ` for every row to have a copy. Sizing journald for it is the control VM's (card L43).
+Once an act's transaction has committed, each row past the
+store's sent mark (`audit_sent`) is sent, in order, as one datagram in journald's native format to its socket (`names.JOURNAL_SOCKET`), with
 exactly the fields `MESSAGE`, `PRIORITY` (5), `SYSLOG_IDENTIFIER` (`agent-warehouse-audit`), `MESSAGE_ID` (one fixed ID
 for an act admitted, one for a refusal and one for a job's end), `AW_SEQ`, `AW_HASH`, `AW_DEVICE` (the device's name),
 `AW_OPERATION`, `AW_SUBJECT`, `AW_JOB` and `AW_OUTCOME`, an empty value where the row has none. journald adds the
@@ -1171,8 +1180,11 @@ by the unit journald adds, the service's (`names.SERVICE_UNIT`):
 `journalctl _SYSTEMD_UNIT=<unit> SYSLOG_IDENTIFIER=agent-warehouse-audit AW_OPERATION=<method>` answers who did what
 even where the store is gone, and only those entries count. A send journald does not take
 (while it restarts) stops no act: it is said to the service's log and tried again, from that row, at the next act's.
-A row written while the trail was closed, or committed in the moment before a crash, is never sent, which the journal
-shows as a gap in `AW_SEQ` (`tests/unit/test_control_audit.py`).
+The mark moves once the socket has taken a batch, in a transaction of its own, never back, and each start sends every
+row past it again, so a row written while the trail was closed, or committed in the moment before a crash, is sent at
+the next start, and one sent just before a crash may be sent twice, which `AW_SEQ` tells apart; a store restored from
+an export carries the export's mark, so the old controller's journal is the evidence for the rows before it
+(`tests/unit/test_control_audit.py`, `tests/unit/test_control_retention.py`).
 
 The scheduler is `lib/claude_vm/control/service/schedule.py`. What is due is data: a row of the store's `schedules`
 names an operation of the API with its arguments, when it is due and its period, and the job its last start made, when
@@ -1238,7 +1250,8 @@ back comes back undismissed. The health record is `lib/claude_vm/control/service
 the page's, a computer's and an agent's: the release, the API's schema and the store's version, the interpreter's
 SQLite, uptime, the jobs by state and the oldest open one, the scheduler's held flag and last tick, the last backup (the
 newest export's end, the store copy's check, and the store's size against the export's bound), the last sweep of the
-store (its time, what it removed and folded, and the size after; `store.sweep`), when the newest status read ended,
+store (its time, what it removed and folded, the newest fold and the break the fold stopped at, and the size after;
+`store.sweep`, kept in the store), when the newest status read ended,
 sealed or not, free disk in the service's state directory, the addresses a socket listens on at `sshd`'s port by the
 kernel's tables, whether a restart is pending, the key the machine slot rests on, and, from the updater's report,
 whether an update was cut short (`update_pending`), which may have left the job socket stopped until the updater's next

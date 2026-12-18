@@ -136,6 +136,14 @@ CREATE TABLE audit_folds (
     hash BLOB NOT NULL,
     at INTEGER NOT NULL
 ) STRICT;
+CREATE TABLE audit_sent (
+    one INTEGER PRIMARY KEY CHECK (one = 1),
+    seq INTEGER NOT NULL CHECK (seq >= 0)
+) STRICT;
+CREATE TABLE store_swept (
+    one INTEGER PRIMARY KEY CHECK (one = 1),
+    record TEXT NOT NULL
+) STRICT;
 CREATE TRIGGER audit_not_deleted BEFORE DELETE ON audit
 WHEN OLD.seq > (SELECT coalesce(max(seq), 0) FROM audit_folds)
 BEGIN SELECT RAISE(ABORT, 'the audit trail is append-only'); END;
@@ -151,7 +159,9 @@ CREATE TRIGGER audit_folds_held BEFORE INSERT ON audit_folds
 WHEN NEW.seq <= (SELECT coalesce(max(seq), 0) FROM audit_folds)
 OR NOT EXISTS (SELECT 1 FROM audit WHERE seq = NEW.seq AND hash = NEW.hash)
 OR NOT EXISTS (SELECT 1 FROM audit WHERE seq > NEW.seq)
-BEGIN SELECT RAISE(ABORT, 'a fold is of a row the trail holds, past the last fold and before the last row'); END;
+OR NEW.seq > (SELECT coalesce(max(seq), 0) FROM audit_sent)
+BEGIN SELECT RAISE(ABORT, 'a fold is of a row the trail holds and sent, past the last fold and before the last row');
+END;
 CREATE TABLE schedules (
     name TEXT PRIMARY KEY,
     operation TEXT NOT NULL,

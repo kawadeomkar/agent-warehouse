@@ -102,6 +102,17 @@ def _now() -> int:
     return int(time.time())
 
 
+def copied_from(connection: sqlite3.Connection) -> int | None:
+    """The oldest row of the trail a passkey.copied item reads, its passkey still standing (_COPIED): the trail is never
+    folded past it while the item stands; None where none is."""
+    found = connection.execute(
+        "SELECT min(audit.seq) FROM audit JOIN passkeys ON audit.subject = ? || lower(hex(passkeys.id)) "
+        "WHERE audit.outcome = ? AND passkeys.revoked_at IS NULL",
+        (approvals.PASSKEY, approvals.COUNTER),
+    ).fetchone()[0]
+    return None if found is None else int(found)
+
+
 def newest_read(connection: sqlite3.Connection) -> tuple[str, int] | None:
     """The status read job that ended last of those that succeeded, and when it ended; None where none has."""
     found = read_jobs(connection)
