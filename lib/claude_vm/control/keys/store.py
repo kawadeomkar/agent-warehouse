@@ -32,6 +32,7 @@ PASSPHRASE: Final = "passphrase"
 MACHINE: Final = "machine"
 SLOT: Final = re.compile(r"[a-z][a-z0-9-]{0,31}")
 MEMBERS: Final = frozenset({"format", "recipient", "slots", "secrets"})
+EXPORTED: Final = MEMBERS - {"recipient"}
 AUDIT_TOKEN: Final = "audit_token"
 PROBE_KEY: Final = "probe_key"
 FLEET_KEY: Final = "fleet_ssh_key"
@@ -123,7 +124,7 @@ class Store:
     """The store whose file is folder's FILE, sealed but where create or unlock gave it its identity, which it holds in
     memory alone."""
 
-    def __init__(self, folder: Path, recipient: str, slots: Mapping[str, str], kept: Mapping[str, Kept]) -> None:
+    def __init__(self, folder: Path, recipient: str | None, slots: Mapping[str, str], kept: Mapping[str, Kept]) -> None:
         self.path = folder / FILE
         self.recipient = recipient
         self.slots = dict(slots)
@@ -133,7 +134,8 @@ class Store:
     @classmethod
     def load(cls, folder: Path) -> Store | None:
         """The store in folder, sealed; None where none is made; Unreadable where its file is not one this code
-        wrote."""
+        wrote. A file of an export's document (exported_document's, no recipient) is a store imported, whose first
+        unlock makes its recipient afresh (hold)."""
         try:
             with (folder / FILE).open("rb") as file:
                 data = file.read(MOST + 1)
@@ -192,7 +194,10 @@ class Store:
         return self._checked(identity)
 
     def hold(self, identity: Identity) -> None:
-        """identity, one opened gave, held: the store unsealed."""
+        """identity, one opened gave, held: the store unsealed; where it was imported, its recipient made afresh from
+        identity and written first (card L24b)."""
+        if self.recipient is None:
+            self._write(recipient=str(identity.to_public()))
         self._identity = identity
 
     def lock(self) -> None:
@@ -205,6 +210,8 @@ class Store:
         plain = value.reveal()
         if not rule(entry).allows(plain):
             raise Refused("secret.value")
+        if self.recipient is None:
+            raise Refused("store.sealed")
         version = self.kept[entry].version + 1 if entry in self.kept else 1
         self._write(kept={**self.kept, entry: Kept(version, _sealed(self.recipient, entry, version, plain))})
         return version
@@ -266,6 +273,10 @@ class Store:
         return _document(None, slots, {entry: kept for entry, kept in self.kept.items() if entry not in UNEXPORTED})
 
     def _checked(self, identity: Identity) -> Identity:
+        if self.recipient is None:
+            for entry, kept in self.kept.items():
+                _opened(identity, entry, kept)
+            return identity
         if str(identity.to_public()) != self.recipient:
             raise Unreadable("the store's recipient is not its identity's: the file was changed")
         return identity
@@ -300,19 +311,28 @@ def _document(recipient: str | None, slots: Mapping[str, str], kept: Mapping[str
     return json.dumps(document, indent=1) + "\n"
 
 
-def _parsed(data: bytes) -> tuple[str, dict[str, str], dict[str, Kept]]:
+def exported_document(data: bytes) -> tuple[dict[str, str], dict[str, Kept]]:
+    """The slots and secrets of data, a store's document as Store.exported gives it, with no recipient; Unreadable where
+    it is not one this code wrote."""
+    _, slots, kept = _parsed(data, exported=True)
+    return slots, kept
+
+
+def _parsed(data: bytes, exported: bool = False) -> tuple[str | None, dict[str, str], dict[str, Kept]]:
     if len(data) > MOST:
         raise Unreadable(f"the key holder's store is over {MOST} bytes")
     try:
         document = json.loads(data)
     except ValueError:
         raise Unreadable("the key holder's store is not JSON") from None
-    if not isinstance(document, dict) or document.keys() != MEMBERS or document["format"] != FORMAT:
+    forms = (EXPORTED,) if exported else (MEMBERS, EXPORTED)
+    if not isinstance(document, dict) or document.keys() not in forms or document.get("format") != FORMAT:
         raise Unreadable(f"the key holder's store is not of format {FORMAT}")
-    recipient, slots, kept = document["recipient"], document["slots"], document["secrets"]
+    recipient, slots, kept = document.get("recipient"), document["slots"], document["secrets"]
     pyrage = sealed.age()
     try:
-        pyrage.x25519.Recipient.from_str(recipient if isinstance(recipient, str) else "")
+        if "recipient" in document:
+            pyrage.x25519.Recipient.from_str(recipient if isinstance(recipient, str) else "")
     except pyrage.RecipientError:
         raise Unreadable("the key holder's store names no recipient") from None
     if not isinstance(slots, dict) or not all(

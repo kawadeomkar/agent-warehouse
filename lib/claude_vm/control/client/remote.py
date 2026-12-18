@@ -109,11 +109,15 @@ def client(
     environ: Mapping[str, str],
 ) -> int:
     """The verb run at the client of the controller record names, as its state folder in where says to reach it, a
-    bootstrap key a hand-over left there removed first."""
+    bootstrap key a hand-over left there removed first; control's --join and --rebuild run here, on this computer."""
     from claude_vm.fleet import paths
 
     if verb.name == CONTROL and values.get(control.JOIN) is True:
         return control.joined(state.folder(where), record.controller, values=values)
+    if verb.name == CONTROL and values.get("rebuild") not in (None, ""):
+        from claude_vm.control import bootstrap
+
+        return bootstrap.control(run, **values)
     control.unbootstrapped(state.folder(where), record.controller, sys.stderr)
     try:
         controller = state.switch(where, record, environ.get(state.AGENT_DEVICE))

@@ -55,6 +55,7 @@ _TYPES = {"value": "a string", "flag": "true or false", "repeatable": "a list of
 DROPPED: Final = frozenset({"approve", "approved", "approval", "state"})
 BUSY: Final = "controller.busy"
 FULL: Final = "controller.full"
+REVIEW: Final = "devices.review"
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,11 @@ ERRORS: Final[Mapping[str, Error]] = {
         " ended: nothing was started; ask again once one has ended",
     ),
     "store.sealed": Error(SEALED, "the store is sealed"),
+    REVIEW: Error(
+        LIVE,
+        "the controller was rebuilt from an export: a person reviews every device at its page before a device's request"
+        " is taken",
+    ),
     "internal": Error(INTERNAL, "the service failed to answer"),
 }
 
@@ -167,8 +173,8 @@ class Notices:
 class Caller:
     """Who sent a request, as admission states it: the methods it is admitted to, the peer's uid and role where it came
     on the socket, the device it is where one was stated, its connection's notifications where it has one, whether
-    the device is an agent's, which no option an agent's tool refuses is taken from, and the save a bulk channel
-    collects, which no request is admitted beside."""
+    the device is an agent's, which no option an agent's tool refuses is taken from, the save a bulk channel collects,
+    which no request is admitted beside, and whether a review of every device is owed (§16.11, card L24b)."""
 
     methods: frozenset[str]
     uid: int | None = None
@@ -177,6 +183,7 @@ class Caller:
     notices: Notices | None = field(default=None, compare=False, repr=False)
     agent: bool = False
     save: str | None = None
+    reviewing: bool = False
 
 
 @dataclass(frozen=True)
@@ -281,6 +288,8 @@ class Api:
             if operation.method not in caller.methods:
                 await self.not_admitted(caller, operation.method)
                 return {"error": self.error("method.not_admitted")}
+            if caller.reviewing and operation.method != HELLO:
+                return {"error": self.error(REVIEW)}
             decoded = _decode(operation, request.params)
             if caller.agent:
                 _agents(operation, decoded)

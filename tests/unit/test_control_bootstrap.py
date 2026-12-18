@@ -53,10 +53,11 @@ from harness import (
 from pki import proxmox_pki
 
 from claude_vm.control import bootstrap as control
-from claude_vm.control import handover, machines, names
+from claude_vm.control import handover, machines, names, rebuilt, restore
 from claude_vm.control.client import control as later
 from claude_vm.control.client import saves as client_saves
 from claude_vm.control.client import state as client_state
+from claude_vm.control.job import backup as exporting
 from claude_vm.engine import fleet, init_api, report, routes, template
 from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.hosts import model
@@ -93,10 +94,13 @@ STAND_IN = (
     "if sys.argv[1:2] == ['-G']:\n"
     "    sys.exit(0)\n"
     "given = sys.stdin.buffer.read()\n"
-    "words = ('store', 'tailnet', 'computer', 'name', 'passkey', 'approvers', 'saves', 'hand')\n"
+    "words = ('store', 'restore', 'tailnet', 'computer', 'name', 'passkey', 'approvers', 'saves', 'hand')\n"
     "step = next((w for w in words if w in sys.argv[-1].split()), 'stub')\n"
+    "text = given.decode(errors='replace')\n"
     "with open(here / 'calls.jsonl', 'a') as calls:\n"
-    "    calls.write(json.dumps({'step': step, 'argv': sys.argv[1:], 'stdin': given.decode()}) + '\\n')\n"
+    "    calls.write(json.dumps({'step': step, 'argv': sys.argv[1:], 'stdin': text}) + '\\n')\n"
+    "if step == 'restore':\n"
+    "    (here / 'restore.bin').write_bytes(given)\n"
     "if step == 'stub':\n"
     "    (here / 'argv.json').write_text(json.dumps(sys.argv[1:]))\n"
     "    (here / 'stdin').write_bytes(given)\n"
@@ -712,6 +716,7 @@ def test_the_row_and_its_calls() -> None:
         "update",
         "reboot",
         "approval",
+        "rebuild",
     }
     assert set(later.MAKING) == making
     functions = {
@@ -2653,3 +2658,121 @@ def test_the_stub_writes_what_it_is_sent_runs_the_updater_it_was_sent_on_the_req
     )
     assert failed.returncode != 0 and b"KeyError" in failed.stderr
     assert list((tmp_path / "tmp").iterdir()) == []
+
+
+# §16.11
+RESTORED = {
+    "ok": True,
+    "said": "The export's key holder's store is opened by its passphrase, and the service's store is the export's.",
+    "made": False,
+    "slot": None,
+    "public": {"probe_key": None, "fleet_ssh_key": FLEET_KEY},
+    "imported": True,
+}
+LOGIN = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+REBUILT_AT = {"address": "192.0.2.66/24", "gateway": "192.0.2.1"}
+
+
+def _lost(host, pki, tmp_path: Path, monkeypatch, engine_guard) -> tuple[Path, Path, object]:
+    """A controller handed over at tmp_path/first, its computer's folder, fleet and vault key copied into
+    tmp_path/again, and an export of a controller sealed to that computer's key to the saves: the client folder, the
+    export and the key."""
+    from test_control_restore import _store
+
+    status, _ = _control(host, pki, tmp_path / "first", monkeypatch, LOGIN, engine_guard, **REBUILT_AT)
+    assert status == 0
+    _copied(tmp_path / "first", tmp_path / "again")
+    folder = tmp_path / "again" / "state" / "controller"
+    key = client_saves.key_of((folder / client_saves.KEY).read_bytes())
+    store = asyncio.run(_store(tmp_path / "old"))
+    document = '{"format": 1, "slots": {}, "secrets": {}}\n'
+    plain = exporting.archive(export.packed(store), document, exporting.head(store), 1_800_000_000.0)
+    sealed_to = (str(key.to_public()),)  # type: ignore[attr-defined]
+    (tmp_path / "controller.age").write_bytes(exporting.sealed(plain, sealed_to))
+    return folder, tmp_path / "controller.age", key
+
+
+def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_takes_its_name_back(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """The old controller is asked once whether it answers; the plan says the export; a new control VM is made, the
+    old one's pin dropped; the restore step sends the export's document and packed store after its line, with the
+    status reads' token alone, the host's token being the export's; the tailnet must give the old name back; no
+    computer, passkey, approver or saves step is sent; the record keeps the export's digest, and the fleet's record
+    and the pool's mark name the same controller; the sentence asks the review and GitHub's sign-in again."""
+    base, _ = host
+    folder, made, key = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
+    capsys.readouterr()
+    old, controller = control.recorded(folder), _fleet(tmp_path / "again")[0]
+    full = json.loads((folder / client_state.FILE).read_text())["address"]
+    asked_old: list[str] = []
+    monkeypatch.setattr(rebuilt, "answering", lambda client, _dir: bool(asked_old.append(client.controller)))
+    steps = {"restore": [RESTORED]}
+    status, asked = _control(
+        host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, steps=steps, rebuild=str(made), **REBUILT_AT
+    )
+    said = capsys.readouterr()
+    out = said.out
+    assert status == 0, said.err
+    ssh, kept = tmp_path / "again" / "ssh", control.recorded(folder)
+    found = restore.opened(made.read_bytes(), [Secret(str(key))])
+    line, _, tail = (ssh / "restore.bin").read_bytes().partition(b"\n")
+    request = json.loads(line)
+    [tailnet] = [json.loads(each["stdin"]) for each in _calls(ssh, "tailnet")]
+    assert status == 0 and asked_old == [controller], out
+    assert rebuilt.asked(controller, str(made), found) in _yes(asked)
+    assert [step for step in ("store", "computer", "passkey", "approvers", "saves") if _calls(ssh, step)] == []
+    assert tail == found.document + found.packed and request["digest"] == found.digest == kept["rebuild"]
+    assert (request["seq"], request["hash"], request["passphrase"]) == (found.seq, found.hashed, STORE_PASSPHRASE)
+    assert list(request["secrets"]) == ["audit_token@pve"]
+    assert (tailnet[handover.FREED], tailnet["hostname"]) == (full, full.partition(".")[0])
+    assert kept["vmid"] != old["vmid"] and not (folder / control.KEY).exists()
+    assert _fleet(tmp_path / "again") == (controller, None)
+    assert mark.parse(_comment(base)).controller == controller
+    assert out.startswith(f"The controller {controller} is rebuilt") and "GitHub" in out, out
+
+
+def test_a_rebuild_beside_a_controller_that_answers_is_refused_before_anything_is_asked_or_made(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    folder, made, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
+    capsys.readouterr()
+    old, controller = control.recorded(folder), _fleet(tmp_path / "again")[0]
+    address = json.loads((folder / client_state.FILE).read_text())["address"]
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: True)
+    again = {"rebuild": str(made), **REBUILT_AT}
+    status, asked = _control(host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, **again)
+    err = capsys.readouterr().err.strip()
+    assert status == control.EXITS["refused"] and asked == []
+    assert err == rebuilt.ANSWERS.format(controller=controller, address=address)
+    assert _calls(tmp_path / "again" / "ssh", "stub") == [] and control.recorded(folder) == old
+
+
+@pytest.mark.parametrize("stop", ["restore", "name", "hand"])
+def test_a_rebuild_stopped_at_a_step_is_finished_by_a_run_again_that_never_asks_the_old_controller_again(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, stop
+) -> None:
+    """The restore's, the name's or the last step's ssh lost ends the run; a run again with the same export makes no
+    other control VM, asks no one whether the old controller answers, and finishes, the last step alone where it was
+    sent before (the record marked handing)."""
+    folder, made, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
+    controller = _fleet(tmp_path / "again")[0]
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    steps = {"restore": [RESTORED], stop: [LOST]} if stop != "restore" else {"restore": [LOST]}
+    again = {"rebuild": str(made), **REBUILT_AT}
+    status, _ = _control(host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, steps=steps, **again)
+    capsys.readouterr()
+    vmid = control.recorded(folder)["vmid"]
+
+    def never(_client: object, _dir: object) -> bool:
+        raise AssertionError("the old controller was asked again")
+
+    monkeypatch.setattr(rebuilt, "answering", never)
+    _copied(tmp_path / "again", tmp_path / "third")
+    steps = {"restore": [RESTORED]}
+    finished, _ = _control(host, pki, tmp_path / "third", monkeypatch, LOGIN, engine_guard, steps=steps, **again)
+    said = capsys.readouterr()
+    assert status == control.EXITS["failed"] and finished == 0, said.err
+    third = tmp_path / "third" / "state" / "controller"
+    assert control.recorded(third)["vmid"] == vmid and _fleet(tmp_path / "third") == (controller, None)
+    assert len(_calls(tmp_path / "third" / "ssh", "restore")) == (0 if stop == "hand" else 1)

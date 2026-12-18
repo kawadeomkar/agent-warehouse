@@ -499,7 +499,37 @@ the bound. `save.list` gives an export's kind; `aw control sync` collects it int
 in neither the fleet's folder nor a git work tree, fetched as a save is, opened by the base's reader with `saves_key`
 and kept whole as `export-<time>-<save>.age`, never over a file, then removed on the controller by the digest of what it
 seals; with no folder named, each waits and is said to (`tests/unit/test_control_backup.py`). A control VM made again
-from it is not built yet (card L24's Notes).
+from it is the rebuild's, below.
+
+**A controller rebuilt from its export** (card L24b). `aw control --rebuild <file>` makes a lost or broken control VM
+again from an export collected here, never a second copy beside one that runs. `remote.py` hands it to
+`bootstrap.py`'s `control` at a computer whose fleet's record names the controller; `rebuilt.py` refuses it where the
+record names none or hands the fleet to another, opens the file by `restore.py`'s `opened` with the computer's
+`saves_key` alone (the base's reader, mode `controller`: the store unpacked within its bound and checked by
+`quick_check`, its schema this program's, its trail's last row and hash the head `audit.json` carries, and `keys.json`
+of its form), and asks the old controller a `hello`: one that greets, refuses or speaks another schema answers, and
+the rebuild is refused with nothing asked. The plan says the export; after the yes the old control VM's pin for the
+address is dropped, the record (`bootstrap.json`) keeps the export's digest (`rebuild`), and a run again with the same
+export goes on from it, the old controller never asked again. The control VM is made, its release installed, as
+for the first; the host's token, the fleet key and every device, passkey and recovery key are the export's, so there is
+no store, computer, passkey, approvers or saves step and no VM is handed over. The `restore` step
+(`handover.py`'s `restored`) takes its JSON line, then exactly the document's and the packed store's bytes it names,
+and orders review 609's M2: the key holder first, its `keys.json` written where it keeps no store (a marker,
+`imported`, naming the digest; a store made from another export refused), the key holder restarted, and the store opened
+by the passphrase, whose first unlock opens every secret it keeps and makes its recipient afresh from the identity
+(`keys/store.py`'s `hold`: an export's document carries none, nor the machine slot or GitHub's login); then the machine
+slot, the keys and the status reads' new token as the store step's; only then the service's store, unpacked, checked
+against the head again and cleared (`restore.cleared`: page sessions, enrolments, push subscriptions and approvals no
+job spent removed, the setting `devices.review` owed, the digest kept as `import.digest`, a trail row
+`controller.import`), written whole by a rename with the service stopped, and the service started either way; a store
+that keeps that digest already is not written again. The tailnet step is given the old full name (`name`): a node joined
+under another, the old device still holding it, is logged out and refused, its removal in the tailnet's console said.
+The record is marked (`handing`) before the last step, so that one sent and not answered is sent alone by a run
+again. While `devices.review` is owed, every device's request on the bridge but `hello` is
+refused `devices.review` (`Caller.reviewing`, read at the attach), the attention list says so, and the page draws the
+note and `devices.reviewed`, an act on the approvals' list run at a passkey's approval, which ends it. GitHub's sign-in
+is asked again at the page, as no export carries it (`tests/unit/test_control_restore.py`,
+`tests/unit/test_control_bootstrap.py`). L19c's hand-over and L25's retire read an export by the same `restore.opened`.
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
 verb's row (`schema/words.py`, with the fleet's lock, one row with L18's bootstrap below) gives `unlock` and the

@@ -1,0 +1,182 @@
+"""A control VM's export (fleet/export.py's mode CONTROLLER) opened and checked once, wherever one is read back: the
+rebuild's (card L24b), the hand-over's and the retire's (§16.11). `opened` reads it by the base's one reader, unpacks
+and checks its store against the trail's head it carries and parses the key holder's document; `cleared` is the store
+a controller takes back. Every refusal is a `Refused`, one sentence that says no secret."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Final
+
+from claude_vm.secret import Secret
+from claude_vm.text import one_line
+
+MADE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+REVIEW: Final = "devices.review"
+IMPORTED: Final = "import.digest"
+PENDING: Final = "pending"
+IMPORT: Final = "controller.import"
+CLEARED: Final = ("sessions", "enrolments", "push_subscriptions")
+UNCONSUMED: Final = (
+    "DELETE FROM approvals WHERE state IN ('pending', 'approved')"
+    " AND id NOT IN (SELECT approval FROM jobs WHERE approval IS NOT NULL)"
+)
+NOTHING: Final = "nothing is read"
+FLEETS: Final = "error: the file is a fleet's export, not a control VM's: aw init --import reads it; " + NOTHING
+UNHEADED: Final = f"error: the export's trail head is none this program wrote: {NOTHING}"
+NOT_A_STORE: Final = f"error: the export's store is no controller's store: {NOTHING}"
+NEWER: Final = "error: the export's store is of schema {found}, where this program reads {most} at most: " + NOTHING
+UNCHECKED: Final = "error: the export's store fails its check ({why}): " + NOTHING
+DIFFERS: Final = (
+    "error: the export's trail head is row {said} ({said_hash}), and its store's last row is {found} ({found_hash}):"
+    " the store was changed after the export was sealed, so " + NOTHING
+)
+UNPARSED: Final = "error: the export's key holder's document is none this program wrote ({why}): " + NOTHING
+
+
+class Refused(ValueError):
+    """Why the export is not taken, one sentence."""
+
+
+@dataclass(frozen=True)
+class Restored:
+    """A control VM's export, opened and checked: its store unpacked and packed as carried, the key holder's document,
+    the trail's last row and hash, where its chain last breaks with how many breaks, when it was made (UTC, as its
+    manifest says it), and the digest of the archive, which only a key that opens it knows."""
+
+    store: bytes
+    packed: bytes
+    document: bytes
+    seq: int
+    hashed: str
+    broken: int | None
+    breaks: int
+    made: str | None
+    digest: str
+
+
+def opened(source: bytes, keys: Sequence[Secret]) -> Restored:
+    """source, a control VM's export, read by the base's reader with the first of keys that opens it, its store checked
+    against the trail's head it carries (checked) and its key holder's document parsed; Refused where any is not."""
+    from claude_vm.control.keys import store as keys_store
+    from claude_vm.fleet import export
+
+    try:
+        members, digest = export.read_digested(source, keys, lambda: None)
+        manifest = export.manifest_of(members)
+        if manifest.get("mode") != export.CONTROLLER:
+            raise Refused(FLEETS)
+        store = bytes(export.store_of(members))
+    except export.Refused as refused:
+        raise Refused(str(refused)) from None
+    head = _head(members[export.AUDIT_HEAD])
+    found = checked(store, head)
+    try:
+        keys_store.exported_document(members[export.KEYS_STORE])
+    except keys_store.Unreadable as unreadable:
+        raise Refused(UNPARSED.format(why=one_line(str(unreadable), 200))) from None
+    made, breaks = manifest.get("made"), found["breaks"]
+    return Restored(
+        store=store,
+        packed=members[export.SERVICE_STORE],
+        document=members[export.KEYS_STORE],
+        seq=head[0],
+        hashed=head[1],
+        broken=found["broken"] if isinstance(found["broken"], int) else None,
+        breaks=breaks if isinstance(breaks, int) else 0,
+        made=made if isinstance(made, str) and MADE.fullmatch(made) else None,
+        digest=digest,
+    )
+
+
+def _head(data: bytes) -> tuple[int, str]:
+    try:
+        said = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        said = None
+    seq, hashed = (said.get("seq"), said.get("hash")) if isinstance(said, dict) else (None, None)
+    if type(seq) is not int or seq < 0 or not (isinstance(hashed, str) and len(hashed) == 64):
+        raise Refused(UNHEADED)
+    try:
+        bytes.fromhex(hashed)
+    except ValueError:
+        raise Refused(UNHEADED) from None
+    return seq, hashed
+
+
+def checked(store: bytes, head: tuple[int, str]) -> dict[str, object]:
+    """The store's own head (job/backup.py's head) where store is a controller's of a schema this program reads, whole
+    by SQLite's quick_check, and its trail's last row and hash are head's; Refused otherwise."""
+    from claude_vm.control.job import backup
+    from claude_vm.control.service import store as service_store
+
+    connection = sqlite3.connect(":memory:", autocommit=True)
+    try:
+        try:
+            connection.deserialize(store)
+            application = connection.execute("PRAGMA application_id").fetchone()[0]
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+        except sqlite3.DatabaseError:
+            raise Refused(NOT_A_STORE) from None
+    finally:
+        connection.close()
+    if application != service_store.APPLICATION_ID:
+        raise Refused(NOT_A_STORE)
+    if version > len(service_store.MIGRATIONS):
+        raise Refused(NEWER.format(found=version, most=len(service_store.MIGRATIONS)))
+    try:
+        found = backup.head(store)
+    except backup.Failed as failed:
+        raise Refused(UNCHECKED.format(why=one_line(str(failed), 200))) from None
+    if (found["seq"], found["hash"]) != head:
+        filled = {"said": head[0], "said_hash": head[1][:16], "found": found["seq"]}
+        raise Refused(DIFFERS.format(**filled, found_hash=str(found["hash"])[:16]))
+    return found
+
+
+def cleared(store: bytes, digest: str, at: int, account: str = "root") -> bytes:
+    """store as a controller takes it back from the export of digest: its page sessions, enrolments, push subscriptions
+    and approvals no job consumed removed, a review of every device owed (REVIEW) and the export's digest kept
+    (IMPORTED), one row of the trail saying so at at."""
+    from claude_vm.control.service import audit
+
+    connection = sqlite3.connect(":memory:", autocommit=False)
+    try:
+        connection.deserialize(store)
+        for table in CLEARED:
+            connection.execute(f"DELETE FROM {table}")
+        connection.execute(UNCONSUMED)
+        upsert = (
+            "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)"
+            " ON CONFLICT (name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at"
+        )
+        connection.executemany(upsert, [(REVIEW, PENDING, at), (IMPORTED, digest, at)])
+        entry = audit.Entry(None, account, IMPORT, audit.ADMITTED, subject=f"export:{digest[:16]}")
+        audit.append(entry, at, connection)
+        connection.commit()
+        return connection.serialize()
+    finally:
+        connection.close()
+
+
+def reviewing(connection: sqlite3.Connection) -> bool:
+    """Whether the store connection reads owes the review of every device an import asks (REVIEW)."""
+    found = connection.execute("SELECT 1 FROM settings WHERE name = ? AND value = ?", (REVIEW, PENDING)).fetchone()
+    return found is not None
+
+
+def setting(store: bytes, name: str) -> str | None:
+    """The value store's settings keep for name, None where it keeps none or store is no store."""
+    connection = sqlite3.connect(":memory:", autocommit=True)
+    try:
+        connection.deserialize(store)
+        found = connection.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
+    except sqlite3.DatabaseError:
+        return None
+    finally:
+        connection.close()
+    return None if found is None else str(found[0])
