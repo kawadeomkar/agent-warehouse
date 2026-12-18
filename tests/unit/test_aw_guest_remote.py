@@ -1299,7 +1299,7 @@ def _installed(made: Machine, content: str | None = None) -> remote.Installed:
     folder = made.directory / "installed"
     folder.mkdir()
     folder.chmod(0o755)
-    for above in (up for up in folder.parents if up.stat().st_uid == os.getuid()):
+    for above in (up for up in folder.parents if up.stat().st_uid == os.getuid() and up.stat().st_mode & 0o022):
         above.chmod(above.stat().st_mode & ~0o022)
     helper = folder / "helper"
     if content is not None:
