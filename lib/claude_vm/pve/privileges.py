@@ -310,6 +310,8 @@ CONTROL_CALLS = (
     Call("audit_token", "PUT", "/access/acl", "Permissions.Modify", "acl"),
     Call("pool_marked", "GET", "/pools", "Pool.Audit", "pool"),
     Call("pool_marked", "PUT", "/pools", "Pool.Allocate", "pool"),
+    Call("machine_keys", "GET", CONFIG, "VM.Audit", "vm"),
+    Call("machine_keys", "PUT", CONFIG, "VM.Config.Cloudinit", "vm", ("sshkeys",)),
 )
 ENGINE_ROWS = (*CALLS, *STORAGE_CALLS)
 ROWS = (*CALLS, *ACCESS_CALLS, *STORAGE_CALLS)
