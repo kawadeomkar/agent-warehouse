@@ -3,7 +3,9 @@ folded behind a checkpoint it still verifies from, and nothing an open job, a li
 
 from __future__ import annotations
 
+import functools
 import hashlib
+import json
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -101,7 +103,7 @@ async def test_a_store_grown_by_two_years_of_scheduled_jobs_and_sessions_stays_u
         swept = retention.Retention(opened, _lasting, trail, tmp_path / "jobs", clock=lambda: clock[0])
         for week in range(YEARS * 52):
             await opened.write(lambda connection, week=week: _week(week, device, connection))
-            trail.sent = await opened.read(_newest)
+            await opened.write(lambda connection: audit.mark(_newest(connection), connection))
             clock[0] = (week + 1) * WEEK * DAY
             record = await swept.sweep()
             sizes.append((week * WEEK, cast(int, record["size"])))
@@ -119,11 +121,11 @@ async def test_a_store_grown_by_two_years_of_scheduled_jobs_and_sessions_stays_u
 
 @pytest.mark.anyio
 async def test_nothing_an_open_job_a_live_session_a_waiting_save_or_the_cap_needs_is_swept(tmp_path: Path) -> None:
-    """Of jobs ended past JOBS_KEPT, a plain one, its folder and ended sign-in go; a running one, one a lock, an open
-    sign-in or the schedules name, the newest of its kind and of its row, the cap's kinds, one whose folder holds a save
-    waiting, and one whose name is no job's stay. Expired and revoked devices' sessions, a spent link, an expired
-    approval and a consumed one no job names go; a live session and link and a kept job's approval stay; one audit
-    row."""
+    """Of jobs ended past JOBS_KEPT, a plain one, its folder and ended sign-in go; one ended within it, a running one,
+    one a lock, an open sign-in or the schedules name, the newest of its kind and row, the cap's kinds, one holding a
+    save, and one no job's name stay. Expired or revoked devices' sessions, a revoked one's push and editor, a spent
+    link, an expired approval and an old consumed one no job names go; the live ones, a phone's link, a pending one
+    and a fresh consumed one stay; one audit row, its record kept for health after a restart."""
     old, now = 0, retention.JOBS_KEPT + 10 * DAY
     folder = tmp_path / "jobs"
     names_of = {
@@ -141,6 +143,7 @@ async def test_nothing_an_open_job_a_live_session_a_waiting_save_or_the_cap_need
         "locked": f"{12:016x}",
         "rowed": f"{13:016x}",
         "renewed": f"{14:016x}",
+        "fresh": f"{15:016x}",
     }
     for job in names_of.values():
         (folder / job).mkdir(parents=True)
@@ -154,6 +157,7 @@ async def test_nothing_an_open_job_a_live_session_a_waiting_save_or_the_cap_need
             _job(connection, names_of[name], names.READ_STATUS, old)
         _job(connection, "not-a-job", names.READ_STATUS, old)
         _job(connection, names_of["newest"], names.READ_STATUS, now - DAY)
+        _job(connection, names_of["fresh"], names.READ_STATUS, now - 2 * DAY)
         _job(connection, names_of["rowed"], names.READ_STATUS, old, request_id=schedule.request_id("status", old))
         _job(connection, names_of["renewed"], names.RENEW_GITHUB, old)
         _job(connection, names_of["running"], names.RENEW_GITHUB, old, "running")
@@ -184,6 +188,12 @@ async def test_nothing_an_open_job_a_live_session_a_waiting_save_or_the_cap_need
         connection.execute(approval, ("used", laptop, "q1", "consumed", old, old))
         connection.execute(approval, ("held", laptop, "q2", "consumed", old, old))
         connection.execute(approval, ("lapsed", laptop, "q3", "pending", old, None))
+        connection.execute(approval, ("waiting", laptop, "q4", "pending", now + DAY, None))
+        connection.execute(approval, ("fresh", laptop, "q5", "consumed", now - DAY, now - DAY))
+        push = "INSERT INTO push_subscriptions (device, endpoint, key, auth, added_at) VALUES (?, 'e', ?, ?, 0)"
+        for device in (laptop, gone):
+            connection.execute(push, (device, bytes(65), bytes(16)))
+            connection.execute("INSERT INTO editor_machines (device, machine) VALUES (?, 'alpha')", (device,))
         connection.execute("UPDATE jobs SET approval = 'held' WHERE id = ?", (names_of["deploy"],))
         _session(connection, laptop, "live", now - DAY, WEEK * DAY)
         _session(connection, laptop, "expired", old, DAY)
@@ -193,6 +203,11 @@ async def test_nothing_an_open_job_a_live_session_a_waiting_save_or_the_cap_need
         )
         connection.execute(link, (b"live", laptop, 0, now + DAY))
         connection.execute(link, (b"spent", laptop, 9, now + DAY))
+        connection.execute(
+            "INSERT INTO enrolments (digest, device, code, attempts, made_at, expires_at, kind, name, handle) "
+            "VALUES (?, ?, 'c', 0, 0, ?, 'phone', 'phone', 'h1')",
+            (b"phone", laptop, old),
+        )
 
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         await opened.write(made)
@@ -207,17 +222,23 @@ async def test_nothing_an_open_job_a_live_session_a_waiting_save_or_the_cap_need
                 sorted(each for (each,) in connection.execute("SELECT id FROM approvals")),
                 len(connection.execute("SELECT 1 FROM sessions").fetchall()),
                 sorted(bytes(each) for (each,) in connection.execute("SELECT digest FROM enrolments")),
+                [
+                    connection.execute(f"SELECT device FROM {table}").fetchall()
+                    for table in ("push_subscriptions", "editor_machines")
+                ],
                 connection.execute("SELECT operation, outcome, detail FROM audit ORDER BY seq DESC LIMIT 1").fetchone(),
             )
         )
         record = await swept.record()
         await trail.aclose()
-    jobs, signs, approvals, sessions, links, row = left
+        again = await retention.Retention(opened, _lasting, trail, folder).record()
+    jobs, signs, approvals, sessions, links, devices, row = left
     assert jobs == sorted({*names_of.values(), "not-a-job"} - {names_of["plain"], names_of["signed"]})
-    assert (signs, approvals, sessions, links) == (["s1"], ["held"], 1, [b"live"])
+    assert (signs, approvals, sessions, links) == (["s1"], ["fresh", "held", "waiting"], 1, [b"live", b"phone"])
+    assert devices == [[(1,)], [(1,)]] and again == record
     gone = {names_of["plain"], names_of["signed"]}
     assert sorted(path.name for path in folder.iterdir()) == sorted(set(names_of.values()) - gone)
-    counts = {"jobs": 2, "approvals": 2, "sessions": 2, "links": 1, "devices": 0, "folded": 0}
+    counts = {"jobs": 2, "approvals": 2, "sessions": 2, "links": 1, "devices": 2, "folded": 0}
     assert record is not None and answer == record and {key: record[key] for key in counts} == counts
     assert row == (retention.SWEEP, ADMITTED, ", ".join(f"{key} {value}" for key, value in counts.items()))
 
@@ -239,8 +260,10 @@ async def test_the_trail_is_folded_behind_a_checkpoint_it_still_verifies_from_an
 
         await opened.write(grown)
         before = 6 * DAY
-        sent = await opened.write(lambda connection: audit.fold(connection, before, 3, before, 100))
-        folded = await opened.write(lambda connection: audit.fold(connection, before, 10, before, 100))
+        await opened.write(functools.partial(audit.mark, 3))
+        sent = await opened.write(lambda connection: audit.fold(connection, before, before, 100))
+        await opened.write(functools.partial(audit.mark, 10))
+        folded = await opened.write(lambda connection: audit.fold(connection, before, before, 100))
         after = await opened.read(
             lambda connection: (
                 [seq for (seq,) in connection.execute("SELECT seq FROM audit ORDER BY seq")],
@@ -254,11 +277,14 @@ async def test_the_trail_is_folded_behind_a_checkpoint_it_still_verifies_from_an
             "INSERT INTO audit_folds (seq, hash, at) VALUES (7, x'00', 0)",
             "INSERT INTO audit_folds (seq, hash, at) VALUES (10, (SELECT hash FROM audit WHERE seq = 10), 0)",
             "UPDATE audit_folds SET at = 1",
+            "DELETE FROM audit_folds",
+            "INSERT INTO audit (seq, at, account, operation, outcome, prev_hash, hash) "
+            "VALUES (2, 0, 'a', 'o', 'admitted', x'00', x'00')",
         ):
             with pytest.raises(sqlite3.IntegrityError):
                 await opened.write(lambda connection, sql=refused: connection.execute(sql))
     head = exporting.head(path.read_bytes())
-    assert (sent, folded) == (3, 2) and after == ([6, 7, 8, 9, 10], [(3,), (5,)], [], None)
+    assert (sent, folded) == ((3, None), (2, None)) and after == ([6, 7, 8, 9, 10], [(3,), (5,)], [], None)
     assert (head["seq"], head["broken"], head["breaks"]) == (10, None, 0)
     with sqlite3.connect(path, autocommit=True) as connection:
         for (trigger,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'").fetchall():
@@ -269,6 +295,149 @@ async def test_the_trail_is_folded_behind_a_checkpoint_it_still_verifies_from_an
         connection.execute("UPDATE audit_folds SET hash = ? WHERE seq = 5", (kept,))
         connection.execute("UPDATE audit SET subject = 'changed' WHERE seq = 8")
         changed = audit.breaks(connection)
-        stopped = audit.fold(connection, 11 * DAY, 10, 0, 100)
+        stopped = audit.fold(connection, 11 * DAY, 0, 100)
     connection.close()
-    assert (forged, changed, stopped) == ([6], [8], 2)
+    assert (forged, changed, stopped) == ([6], [8], (2, 8))
+
+
+def _rows(connection: sqlite3.Connection, ats: list[int]) -> None:
+    for at in ats:
+        audit.append(Entry(None, "aw-service", "test.act", ADMITTED, f"at {at}"), at, connection)
+
+
+def _seqs(connection: sqlite3.Connection) -> list[int]:
+    return [seq for (seq,) in connection.execute("SELECT seq FROM audit ORDER BY seq")]
+
+
+@pytest.mark.anyio
+async def test_the_fold_takes_only_rows_the_store_marks_sent_and_each_start_sends_again_from_the_mark(
+    tmp_path: Path,
+) -> None:
+    """Rows journald's socket never took (no journal, or committed just before a stop) stay unsent through a restart,
+    so a sweep a year on folds none of them; the next start sends every row past the store's mark again and moves it,
+    and only then are they folded. A copy of the store, as an export makes it, carries its mark: what it marks sent is
+    what it folds, and a fold past it is refused."""
+    from test_control_audit import _drained, _journal
+
+    now = retention.AUDIT_KEPT + 40 * DAY
+    with _journal() as (path, bind):
+        async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+            trail = await _trail(opened, Path(path), lambda: DAY)
+            caller = api.Caller(frozenset({"test.act"}), role=names.Role.SERVICE)
+            for _ in range(3):
+                await trail.act(caller, "test.act", ADMITTED)
+            await trail.aclose()
+            await opened.write(lambda connection: _rows(connection, [2 * DAY, now]))
+            unsent = await opened.read(audit.marked)
+            again = await _trail(opened, Path(path), lambda: now)
+            none = (await retention.Retention(opened, _lasting, again, tmp_path, clock=lambda: now).sweep())["folded"]
+            await again.aclose()
+            journal = bind()
+            sending = await _trail(opened, Path(path), lambda: now)
+            await sending.flush()
+            resent = len(list(_drained(journal)))
+            swept = retention.Retention(opened, _lasting, sending, tmp_path, clock=lambda: now)
+            folded = (await swept.sweep())["folded"]
+            await sending.aclose()
+    original, copy = tmp_path / "original.sqlite", tmp_path / "copy.sqlite"
+    async with await store.Store.open(original) as opened:
+        await opened.write(lambda connection: _rows(connection, [day * DAY for day in range(1, 7)]))
+        await opened.write(functools.partial(audit.mark, 3))
+        await opened.backup(copy)
+    async with await store.Store.open(copy) as restored:
+        carried = await restored.read(audit.marked)
+        kept = await restored.write(lambda connection: audit.fold(connection, now, now, 100))
+        with pytest.raises(sqlite3.IntegrityError):
+            await restored.write(
+                lambda connection: connection.execute(
+                    "INSERT INTO audit_folds (seq, hash, at) SELECT seq, hash, 0 FROM audit WHERE seq = 4"
+                )
+            )
+    assert (unsent, none, resent, folded) == (0, 0, 6, 4)
+    assert (carried, kept) == (3, (3, None))
+
+
+@pytest.mark.anyio
+async def test_the_trail_keeps_a_year_and_never_folds_a_standing_copied_passkey_s_alarm(tmp_path: Path) -> None:
+    """A row 366 days old is folded and one 364 days old stays; but while a passkey with a counter that did not rise
+    stands, the trail is never folded past that row, so its passkey.copied item stays on the list past a year; once
+    the passkey is revoked, the next sweep folds it."""
+    from claude_vm.control.service import approvals, attention
+
+    now, key = 500 * DAY, b"\x01\x02"
+    subject = approvals.PASSKEY + key.hex()
+    copied = (attention._COPIED, (approvals.PASSKEY, approvals.COUNTER))
+
+    def made(connection: sqlite3.Connection) -> None:
+        device = _device(connection, "laptop")
+        connection.execute(
+            "INSERT INTO passkeys (id, device, credential, counter, backup_eligible, backed_up, added_at) "
+            "VALUES (?, ?, x'00', 1, 0, 0, 0)",
+            (key, device),
+        )
+        audit.append(Entry(device, "aw-service", "approval.approve", approvals.COUNTER, subject), DAY, connection)
+        _rows(connection, [now - 366 * DAY, now - 364 * DAY, now])
+        audit.mark(_newest(connection), connection)
+
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        await opened.write(made)
+        trail = await _trail(opened, tmp_path / "no-journal", lambda: now)
+        swept = retention.Retention(opened, _lasting, trail, tmp_path, clock=lambda: now)
+        held = (await swept.sweep())["folded"]
+        standing = await opened.read(lambda connection: connection.execute(*copied).fetchall())
+        await opened.write(lambda connection: connection.execute("UPDATE passkeys SET revoked_at = ?", (now,)))
+        await opened.write(lambda connection: audit.mark(_newest(connection), connection))
+        folded = (await swept.sweep())["folded"]
+        left = await opened.read(_seqs)
+        await trail.aclose()
+    assert (held, standing) == (0, [(subject, "laptop")])
+    assert (folded, left[0]) == (2, 3)
+
+
+@pytest.mark.anyio
+async def test_a_sweep_that_frees_a_quarter_of_the_file_vacuums_it_smaller(tmp_path: Path) -> None:
+    """Old jobs whose rows are a quarter of the file and more, swept, leave free pages that VACUUM gives back: the
+    record says vacuumed, and the file is smaller after."""
+    old, now = 0, retention.JOBS_KEPT + 10 * DAY
+
+    def made(connection: sqlite3.Connection) -> None:
+        for n in range(1, 1501):
+            _job(connection, f"{n:016x}", names.READ_STATUS, old, arguments=json.dumps({"pad": "x" * 600}))
+
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        await opened.write(made)
+        before = (await opened.read(retention._pages))[2]
+        trail = await _trail(opened, tmp_path / "no-journal", lambda: now)
+        record = await retention.Retention(opened, _lasting, trail, tmp_path / "jobs", clock=lambda: now).sweep()
+        await trail.aclose()
+    assert record["jobs"] == 1499 and record["vacuumed"] is True and cast(int, record["size"]) < before // 2
+
+
+@pytest.mark.anyio
+async def test_a_row_missing_at_the_fold_s_bound_stops_the_fold_before_it_and_the_record_says_where(
+    tmp_path: Path,
+) -> None:
+    """Rows 1 to 10, row 9 removed by hand: the sweep folds through 8 and raises nothing, the record and the sweep's row
+    name the fold and the break it stopped at, and a sweep after folds no further."""
+    now = retention.AUDIT_KEPT + 40 * DAY
+    path = tmp_path / "store.sqlite"
+    async with await store.Store.open(path) as opened:
+        await opened.write(lambda connection: _rows(connection, [seq * DAY for seq in range(1, 11)]))
+        await opened.write(functools.partial(audit.mark, 10))
+    with sqlite3.connect(path, autocommit=True) as connection:
+        connection.execute("DROP TRIGGER audit_not_deleted")
+        connection.execute("DELETE FROM audit WHERE seq = 9")
+    connection.close()
+    async with await store.Store.open(path) as opened:
+        trail = await _trail(opened, tmp_path / "no-journal", lambda: now)
+        swept = retention.Retention(opened, _lasting, trail, tmp_path, clock=lambda: now)
+        first = await swept.sweep()
+        second = await swept.sweep()
+        row = await opened.read(
+            lambda connection: connection.execute(
+                "SELECT subject FROM audit WHERE operation = ? ORDER BY seq LIMIT 1", (retention.SWEEP,)
+            ).fetchone()
+        )
+        await trail.aclose()
+    assert (first["folded"], first["fold"], first["stopped"]) == (8, 8, 9)
+    assert (second["folded"], second["fold"], second["stopped"]) == (0, 8, 9) and row == ("fold 8",)

@@ -221,6 +221,11 @@ service still writes it, and the attention list says the last row it breaks at o
 after that one is said again. Past 512 MiB of the service's store no export is written: the attention list says the
 store's size from half that.
 
+The control VM keeps a year of the audit trail in its store; older rows are folded away each day, and from then on
+the control VM's journal is their only copy. The journal keeps by size, not by age, and is not yet sized to keep a
+year of them beside every job's output: where a full trail matters to you, check that the journal's oldest audit
+entry is no later than the fold health names, and keep your own copy of the journal before it is.
+
 ## Updating the control VM
 
 `aw control --update <version>` updates the control VM to that release, and `aw control --reboot` reboots it, each

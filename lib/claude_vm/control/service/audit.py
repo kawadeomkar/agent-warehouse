@@ -144,21 +144,39 @@ def anchor(connection: sqlite3.Connection) -> tuple[bytes, int]:
     return (GENESIS, 1) if newest is None else (bytes(newest[1]), int(newest[0]) + 1)
 
 
-def fold(connection: sqlite3.Connection, before: int, sent: int, at: int, most: int) -> int:
+def fold(
+    connection: sqlite3.Connection, before: int, at: int, most: int, held: int | None = None
+) -> tuple[int, int | None]:
     """The trail's rows written before before folded, in the transaction connection is in: the longest run from the
-    anchor of at most most rows, each before, sent to journald (sent) and chained whole, never the last row; its last
-    row's seq and hash kept as a fold at at, the rows removed. The rows folded."""
+    anchor of at most most rows, each before held and before, marked sent (marked), chained whole, never the last row;
+    its last row's seq and hash kept as a fold at at, the rows removed. The rows folded, and the break it stopped at."""
     first = anchor(connection)[1]
     young = connection.execute("SELECT min(seq) FROM audit WHERE at >= ? AND seq >= ?", (before, first)).fetchone()[0]
     newest = _last(connection)
-    through = min(sent, newest - 1, first + most - 1, newest if young is None else int(young) - 1)
+    bound = min(marked(connection), newest - 1, first + most - 1, *(int(seq) - 1 for seq in (young, held) if seq))
+    present = connection.execute("SELECT max(seq) FROM audit WHERE seq <= ?", (bound,)).fetchone()[0]
+    through = first - 1 if present is None else int(present)
     found = breaks(connection, through)
+    stopped = found[0] if found else (through + 1 if first <= bound and through < bound else None)
     through = min(through, found[0] - 1) if found else through
     if through < first:
-        return 0
+        return 0, stopped
     hashed = connection.execute("SELECT hash FROM audit WHERE seq = ?", (through,)).fetchone()[0]
     connection.execute("INSERT INTO audit_folds (seq, hash, at) VALUES (?, ?, ?)", (through, hashed, at))
-    return connection.execute("DELETE FROM audit WHERE seq <= ?", (through,)).rowcount
+    return connection.execute("DELETE FROM audit WHERE seq <= ?", (through,)).rowcount, stopped
+
+
+def marked(connection: sqlite3.Connection) -> int:
+    """The last seq journald's socket took, as the store keeps it (mark); 0 where none is kept."""
+    return int(connection.execute("SELECT coalesce(max(seq), 0) FROM audit_sent").fetchone()[0])
+
+
+def mark(seq: int, connection: sqlite3.Connection) -> None:
+    """seq kept as the last row journald's socket took, never moved back."""
+    connection.execute(
+        "INSERT INTO audit_sent (one, seq) VALUES (1, ?) ON CONFLICT (one) DO UPDATE SET seq = max(seq, excluded.seq)",
+        (seq,),
+    )
 
 
 def kind(outcome: str) -> str:
@@ -233,8 +251,9 @@ def _last(connection: sqlite3.Connection) -> int:
 
 class Trail:
     """The audit trail of store. job is jobs' hook and refused the API's: each writes its row in the act's transaction;
-    each row committed after the trail opened is then sent to journald at path, in order, once; a send or read that
-    fails is given to fault, a raising fault passed over, and its row and those after wait for the next act's send."""
+    each row past the store's mark is then sent to journald at path, in order, and the mark moved once the socket
+    took it (mark); a send or read that fails is given to fault, a raising fault passed over, and its row and those
+    after wait for the next act's send, or the next start's."""
 
     def __init__(
         self,
@@ -265,10 +284,12 @@ class Trail:
         clock: Callable[[], int] = _now,
         fault: Callable[[BaseException], None] | None = None,
     ) -> Trail:
-        """The trail of store, on the running loop, its rows already written taken as sent."""
+        """The trail of store, on the running loop, sent from the store's mark: every row past it is sent again."""
         import asyncio
 
-        return cls(store, await store.read(_last), asyncio.get_running_loop(), path, clock, fault)
+        trail = cls(store, await store.read(marked), asyncio.get_running_loop(), path, clock, fault)
+        await trail.flush()
+        return trail
 
     def job(self, connection: sqlite3.Connection, act: jobs.Act) -> None:
         """jobs' Audit: act's row, in the transaction connection is in; its copy sent once that has ended."""
@@ -334,6 +355,11 @@ class Trail:
 
     async def _each(self) -> None:
         while rows := await self.store.read(functools.partial(_sent, self.sent)):
-            for row in rows:
-                send(fields(*row), self.path)
-                self.sent = row[0]
+            taken = self.sent
+            try:
+                for row in rows:
+                    send(fields(*row), self.path)
+                    self.sent = row[0]
+            finally:
+                if self.sent > taken:
+                    await self.store.write(functools.partial(mark, self.sent))
