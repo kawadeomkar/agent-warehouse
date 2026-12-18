@@ -1024,7 +1024,9 @@ def test_every_security_line_is_in_claude_md_and_in_no_rules_file():
 
 
 def _tests_missing(text: str, defined: dict[str, str]) -> list[str]:
-    cases = {name for source in defined.values() for name in re.findall(r"^\s*(?:def|class) (\w+)", source, re.M)}
+    cases = {
+        name for source in defined.values() for name in re.findall(r"^\s*(?:(?:async )?def|class) (\w+)", source, re.M)
+    }
     missing = []
     for match in CODE_SPAN.finditer(text):
         span = match.group(2).strip()
@@ -1032,7 +1034,7 @@ def _tests_missing(text: str, defined: dict[str, str]) -> list[str]:
             file, parts = named.groups()
             source = defined.get(file)
             if source is None or any(
-                not re.search(rf"^\s*(?:def|class) {part}\b", source, re.M) for part in parts.split("::")[1:]
+                not re.search(rf"^\s*(?:(?:async )?def|class) {part}\b", source, re.M) for part in parts.split("::")[1:]
             ):
                 missing.append(span)
         elif NAMED_CASE.fullmatch(span) and span not in cases:
@@ -1043,13 +1045,15 @@ def _tests_missing(text: str, defined: dict[str, str]) -> list[str]:
 def test_every_test_claude_md_names_exists():
     """A rule whose test was deleted or renamed is held by nothing: each test file CLAUDE.md or a rules file names in a
     code span is one of tests/unit/, and each class or test it names (file::test, file::Class::test, or alone) is
-    defined there, or in one of them."""
+    defined there, or in one of them, by def or async def (the control's tests are async)."""
     defined = {path.name: path.read_text() for path in (REPO / "tests" / "unit").glob("*.py")}
     missing = {name: _tests_missing(text, defined) for name, text in _rule_texts().items()}
     assert {name: spans for name, spans in missing.items() if spans} == {}
-    made_up = {"test_a.py": "class TestA:\n    def test_b(self):\n        pass\n"}
+    made_up = {"test_a.py": "class TestA:\n    def test_b(self):\n        pass\n\n\nasync def test_d():\n    pass\n"}
     gone = ["test_a.py::TestA::test_c", "test_a.py::test_c[y]", "test_z.py"]
-    spans = "`test_a.py::TestA::test_b[x]` `TestA` `test_b` " + " ".join(f"`{span}`" for span in gone)
+    spans = "`test_a.py::TestA::test_b[x]` `TestA` `test_b` `test_a.py::test_d` `test_d` " + " ".join(
+        f"`{span}`" for span in gone
+    )
     assert _tests_missing(spans, made_up) == gone
 
 
