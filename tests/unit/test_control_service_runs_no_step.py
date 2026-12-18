@@ -117,7 +117,7 @@ def test_no_module_of_the_service_reaches_a_job_s_step() -> None:
         ("from claude_vm.control.job import main as job\nset(job.WORK if x else y)\nsorted(job.WORK)\n", []),
         ("from claude_vm.control.job.main import Work, framed\nframed\n", []),
         ("from claude_vm.control.job import verbs\nverbs.Deploy(opened=a, opted=b)\n", [(2, "Deploy, the class")]),
-        ("from claude_vm.control.job import github_manifest as m\nawait m.make(ctx)\n", [(2, "the work of")]),
+        ("from claude_vm.control.job import github_manifest as m\nawait m.complete(ctx)\n", [(2, "the work of")]),
         ("from claude_vm.control.job.apikey import work\nawait work(ctx)\n", [(2, "the work of")]),
         ("from claude_vm.control.job import status_read\nstatus_read.work()\n", [(2, "status_read.work")]),
         ("from claude_vm.control.job import main as job\nawait job.WORK[kind](ctx)\n", [(2, "the job's table")]),

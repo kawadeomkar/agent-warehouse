@@ -67,6 +67,7 @@ from claude_vm.fleet import sealed
 NAME = "control.stand-in.ts.net"
 RELEASE = "3.1.0"
 IDENTITY = "f" * 40
+APP = {github_manifest.DIGEST: "d" * 64, github_manifest.PORT: 43210}
 OTHER = "f" * 39 + "e"
 ANOTHER = "e" * 40
 WAITS = 20.0
@@ -119,6 +120,7 @@ OPERATIONS = sorted(
         controls.MACHINES,
         controls.REMOVE,
         controls.FREE,
+        controls.REVIEWED,
         saves.LIST,
         saves.COLLECTED,
         saves.KEEP,
@@ -400,6 +402,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.RENEW_GITHUB: {},
         names.MINT_GITHUB: {"machine": IDENTITY},
         names.MAKE_GITHUB_APP: {},
+        names.COMPLETE_GITHUB_APP: {},
         names.BUILD_IMAGES: {images.HOST: "lab"},
         names.COLLECT_IMAGES: {},
         names.EXPORT_BACKUP: {},
@@ -415,6 +418,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.RENEW_GITHUB: (names.RENEW_GITHUB, github.CONTROLLER),
         names.MINT_GITHUB: (names.MINT_GITHUB, IDENTITY),
         names.MAKE_GITHUB_APP: (names.MAKE_GITHUB_APP, github.CONTROLLER),
+        names.COMPLETE_GITHUB_APP: (names.COMPLETE_GITHUB_APP, github.CONTROLLER),
         names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
         names.COLLECT_IMAGES: (names.COLLECT_IMAGES, images.CONTROLLER),
         names.EXPORT_BACKUP: (names.EXPORT_BACKUP, backup.TARGET),
@@ -486,12 +490,13 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             *((names.READ_STATUS, {jobs.REQUEST_ID: f"r-read-{each}"}) for each in range(3)),
             (names.RENEW_GITHUB, {"signin": True, jobs.REQUEST_ID: "r-renew"}),
             (names.MINT_GITHUB, {"machine": IDENTITY, jobs.REQUEST_ID: "r-mint"}),
-            (names.MAKE_GITHUB_APP, {github_manifest.REPLACE: True, jobs.REQUEST_ID: "r-app"}),
+            (names.MAKE_GITHUB_APP, {**APP, github_manifest.REPLACE: True, jobs.REQUEST_ID: "r-app"}),
+            (names.COMPLETE_GITHUB_APP, {jobs.REQUEST_ID: "r-app-complete"}),
             (names.BUILD_IMAGES, {images.HOST: "lab", jobs.REQUEST_ID: "r-build"}),
             (names.COLLECT_IMAGES, {jobs.REQUEST_ID: "r-collect"}),
             (names.DEPLOY, {"names": ["alpha"], jobs.REQUEST_ID: "r-deploy"}),
         )
-        attempt, marked = "", list[int]()
+        attempt, marked, app_locks = "", list[int](), -1
         for method, params in asked:
             sent = {**params, signins.ATTEMPT: attempt} if method == signins.COMPLETE else dict(params)
             reply = await made.api.dispatch(api.Request(method, sent), CALLER)
@@ -501,6 +506,8 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             ended[method] = f"{await _ended(made, ident)}: {await _why(made, ident)}"
             if method == names.READ_STATUS:
                 marked.append(await _marks_after(made))
+            if method == names.MAKE_GITHUB_APP:
+                app_locks = await _locked(made, github_manifest.LOCK)
             if method == signins.START:
                 attempt = str(result[signins.ATTEMPT])
                 await _waiting_again(made, attempt)
@@ -520,6 +527,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         (names.RENEW_GITHUB, (names.RENEW_GITHUB, github.CONTROLLER)),
         (names.MINT_GITHUB, (names.MINT_GITHUB, IDENTITY)),
         (names.MAKE_GITHUB_APP, (names.MAKE_GITHUB_APP, github.CONTROLLER)),
+        (names.COMPLETE_GITHUB_APP, (names.COMPLETE_GITHUB_APP, github.CONTROLLER)),
         (names.BUILD_IMAGES, (names.BUILD_IMAGES, "lab")),
         (names.COLLECT_IMAGES, (names.COLLECT_IMAGES, images.CONTROLLER)),
         (names.DEPLOY, (names.DEPLOY, "lab")),
@@ -539,8 +547,18 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     assert ended.pop(names.READ_STATUS).startswith("succeeded")
     another = {signins.START, signins.COMPLETE, names.MINT_GITHUB}
     said = {method: ("is not the one" if method in another else "the stand-in reaches no") for method in ended}
-    said[names.MAKE_GITHUB_APP] = "the fleet's settings do not reach a job yet"
+    said[names.MAKE_GITHUB_APP] = said[names.COMPLETE_GITHUB_APP] = "the fleet's settings do not reach a job yet"
+    assert app_locks == 0
     assert all(why.startswith("failed:") and said[method] in why for method, why in ended.items()), ended
+
+
+async def _locked(made: main.Parts, resource: str) -> int:
+    found = await made.store.read(
+        lambda connection: connection.execute(
+            "SELECT count(*) FROM job_locks WHERE resource = ?", (resource,)
+        ).fetchone()
+    )
+    return int(found[0])
 
 
 async def _marks_after(made: main.Parts) -> int:

@@ -19,13 +19,13 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol
 
-from claude_vm.control import names
+from claude_vm.control import names, restore
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
 from claude_vm.control.service.controller import ADD, ENROL, FIRST, REBOOT, SET, UPDATE
-from claude_vm.control.service.controls import DEVICES, FREE, MACHINES, REMOVE, RUNNING, TRAIL
+from claude_vm.control.service.controls import DEVICES, FREE, MACHINES, REMOVE, REVIEWED, RUNNING, TRAIL
 from claude_vm.control.service.credentials import REPLACE
 from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
@@ -126,6 +126,7 @@ PAGE: Final = Methods(
         | {TASKS, ANSWER, names.CHECK_API_KEY, SUBSCRIBE}
         | {REPLACE, FREE}
         | {KEPT, UNKEEP}
+        | {REVIEWED}
     ),
     persons=True,
 )
@@ -288,13 +289,15 @@ class Admission:
         if stated is not None:
             device = stated.device
             self.hold(device, connection)
-            row = await self.store.read(functools.partial(_device, device))
+            row, reviewing = await self.store.read(functools.partial(_attached, device))
             if row is not None and row[1] == stated.key and row[2] is None and not connection.is_closing():
                 kind = Kind(row[0])
                 if stated.save is not None and kind is Kind.COMPUTER:
                     return Caller(frozenset(), uid, Role.BRIDGE, device, save=stated.save)
                 if stated.save is None:
-                    return Caller(self.table[Role.BRIDGE, kind], uid, Role.BRIDGE, device, agent=kind is Kind.AGENT)
+                    methods = self.table[Role.BRIDGE, kind]
+                    agent = kind is Kind.AGENT
+                    return Caller(methods, uid, Role.BRIDGE, device, agent=agent, reviewing=reviewing)
             self.drop(device, connection)
         await self.api.not_admitted(Caller(frozenset(), uid, Role.BRIDGE), ATTACH)
         return None
@@ -347,6 +350,10 @@ class Admission:
 
 def _device(name: str, connection: sqlite3.Connection) -> tuple[str, str, int | None] | None:
     return connection.execute("SELECT kind, fingerprint, revoked_at FROM devices WHERE name = ?", (name,)).fetchone()
+
+
+def _attached(name: str, connection: sqlite3.Connection) -> tuple[tuple[str, str, int | None] | None, bool]:
+    return _device(name, connection), restore.reviewing(connection)
 
 
 def _kind(name: str, connection: sqlite3.Connection) -> tuple[str] | None:

@@ -71,6 +71,11 @@ FREE_NOTE: Final = (
 )
 LEFT_SAID: Final = "Parts left out of the key files now: {count}; the service's log says which"
 UNWRITTEN_SAID: Final = "{done}; its key file not yet written"
+REVIEW_NOTE: Final = (
+    "This controller was rebuilt from an export, so every device it lists came back as it was then, one revoked since"
+    " among them. Revoke each that is not yours; then say every device listed is yours. Until then no device but this"
+    " page is answered."
+)
 APPROVE_NOTE: Final = (
     "Each change on this page asks your passkey, which signs that one operation. It is checked by the same service on"
     " the control VM that serves this page."
@@ -93,6 +98,7 @@ OPERATIONS: Final = {
     "passkey.remove": ("A passkey's removal", "Passkey removed"),
     "agents.free": ("A name's freeing from the agents' cap", "Name freed from the agents' cap"),
     "saves.unkeep": ("A recovery key's removal", "Recovery key removed"),
+    "devices.reviewed": ("The devices' review after a rebuild", "Every device reviewed"),
     "controller.reboot": ("A restart", "Restart asked of the updater"),
     "controller.update": ("An update", "Update asked of the updater"),
 }
@@ -185,6 +191,7 @@ class Control:
     jobs: tuple[Job, ...]
     agents: Agents = Agents("", (), ())
     recoveries: tuple[Recovery, ...] = ()
+    review: bool = False
 
 
 def _text(value: object, most: int = FIELD_MOST) -> str:
@@ -329,7 +336,8 @@ def control(
     jobs = tuple(_job(one, now) for one in _listed(answers.get(controls.RUNNING, {}), "jobs"))
     agents = _agents(listed.get("agents") if isinstance(listed, Mapping) else None)
     kept = tuple(_recovery(one, now) for one in _listed(answers.get(saves.KEPT, {}), "recoveries"))
-    return Control(tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs, agents, kept)
+    review = isinstance(listed, Mapping) and listed.get("review") is True
+    return Control(tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs, agents, kept, review)
 
 
 def _agents(said: object) -> Agents:
@@ -369,6 +377,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         drawn = control(page.name.partition(".")[0], answers, clock())
         context = {"title": "Controller", "ceremony": "control", "control": drawn}
         context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE, "held_note": HELD_NOTE}
+        context |= {"review_note": REVIEW_NOTE}
         context |= {"passkey_note": PASSKEY_NOTE, "restart_wait": RESTART_WAIT, "free_note": FREE_NOTE}
         context |= {"recovery_note": RECOVERY_NOTE}
         return request.app.state.templates.TemplateResponse(request, "control.html", context)

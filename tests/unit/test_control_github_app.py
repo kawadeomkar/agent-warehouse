@@ -1,5 +1,6 @@
-"""The kind credentials.mint, lib/claude_vm/control/job/github_app.py, the kind credentials.app that makes the App,
-lib/claude_vm/control/job/github_manifest.py, and the GitHub App's calls of lib/claude_vm/vendors/github.py
+"""The kind credentials.mint, lib/claude_vm/control/job/github_app.py, the kinds credentials.app and
+credentials.app.complete that make the App, lib/claude_vm/control/job/github_manifest.py, the client's page of
+lib/claude_vm/control/client/app.py, and the GitHub App's calls of lib/claude_vm/vendors/github.py
 (docs/architecture/engine/11-control.md §16.11).
 
 Under the GitHub App opt-in a machine's token is the App installation's, minted for an hour and narrowed to the
@@ -10,10 +11,13 @@ was minted for, and a later mint after the list changed reaches the new list alo
 read) unless the machine's record in Proxmox gives it push (deploy --push on, L29d): a read token's push is 403, as X15
 found, and a machine with no choice made pushes nothing.
 
-The App is made by GitHub's manifest flow: the job serves a page on the controller's loopback, the owner's browser posts
-it to GitHub, and GitHub's redirect brings a code back to the page, which the job converts for the App's ID and key and
-puts in the key holder alone. A redirect of another state is never converted, a refused code keeps nothing, and a run
-with an App kept makes none unless it is asked to replace it, when it puts the new App's key and ID over the kept ones.
+The App is made by GitHub's manifest flow as two jobs, neither waiting on a person: the start keeps the digest of the
+state the asking computer keeps and says the manifest; the client's page on that computer's loopback posts it to
+GitHub, and GitHub's redirect brings a code back to the page, which hands the state and the code to the complete, which
+spends the start, converts the code and puts the App's ID and key in the key holder alone. A redirect of another state
+is never handed on, a complete of no start, another state or a stale start converts nothing, a refused code keeps
+nothing, and a start with an App kept is refused unless it is asked to replace it, when its complete puts the new App's
+key and ID over the kept ones.
 
 GitHub is tests/molecule/fake_github_api.py with --app and --manifest, answering as GitHub did in X15; the owner's
 browser is stood in by the test over HTTP; the machine is F30's stand-in (tests/unit/aw_machine.py), reached through
@@ -25,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import calendar
+import hashlib
 import html
 import http.client
 import json
@@ -36,10 +41,11 @@ import subprocess
 import threading
 import time
 import urllib.parse
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
@@ -49,6 +55,7 @@ from test_control_github import JOB, _context, _delivered, _events, _given, _opt
 from test_control_github import Keys as Renewing
 
 from claude_vm.control import names
+from claude_vm.control.client import app as client_app
 from claude_vm.control.job import github, github_app, github_manifest, main, units
 from claude_vm.control.keys import client as keys_client
 from claude_vm.control.keys import service, store
@@ -138,7 +145,7 @@ def fake(tmp_path: Path) -> Iterator[Fake]:
 class Keys:
     """The key holder, stood in: secret.get, secret.put and sign.jwt on a dict, held to the grant of kind as the key
     holder holds it, a value put to its store's rule, a put of a name in refused refused, the JWT signed by the key
-    holder's own code; every call kept in asked."""
+    holder's own code, and input.take from inputs, each once; every call kept in asked."""
 
     def __init__(
         self, kept: Mapping[str, str], kind: str = names.MINT_GITHUB, refused: frozenset[str] = frozenset()
@@ -148,6 +155,9 @@ class Keys:
         self.asked: list[tuple[str, str]] = []
         self.signed: list[str] = []
         self.allowed = service.GRANTS[kind]
+        self.inputs: dict[str, str] = {}
+        self.watch: Callable[[], int] | None = None
+        self.shields: list[int] = []
 
     async def ask(self, method: str, params: Mapping[str, object]) -> Mapping[str, object]:
         name = params["name"]
@@ -162,6 +172,8 @@ class Keys:
             value = params["value"]
             if not isinstance(value, str) or not store.rule(name).allows(value):
                 raise api.Refused("secret.value")
+            if self.watch is not None:
+                self.shields.append(self.watch())
             if name in self.refused:
                 raise api.Refused("internal")
             self.kept[name] = value
@@ -171,6 +183,10 @@ class Keys:
             assert isinstance(issuer, str) and service.ISSUER.fullmatch(issuer)
             self.signed.append(service._jwt(Secret(self.kept[name]), issuer, int(time.time())))
             return {"jwt": self.signed[-1]}
+        if method == "input.take":
+            if name not in self.inputs:
+                raise api.Refused("input.none")
+            return {"value": self.inputs.pop(name)}
         raise api.Refused("grant.refused")
 
     async def aclose(self) -> None:
@@ -681,21 +697,71 @@ def _settings(fake: Fake) -> github_manifest.Settings:
     return read
 
 
-def _waiting(tmp_path: Path, count: int = 1) -> str:
-    """The page the job said to open, read from its events as the owner reads it, polled until count are said: the
-    last."""
+async def _none(ctx: main.Context) -> Mapping[str, object]:
+    return {}
+
+
+async def _someone(ctx: main.Context) -> Mapping[str, object]:
+    return {"github_username": "someone"}
+
+
+def _digest(state: str) -> str:
+    return hashlib.sha256(state.encode()).hexdigest()
+
+
+def _told(folder: Path) -> list[dict[str, object]]:
+    return [event for event in _events(folder) if event["kind"] == github_manifest.EVENT]
+
+
+def _data(event: Mapping[str, object]) -> dict[str, object]:
+    data = event["data"]
+    assert isinstance(data, dict)
+    return data
+
+
+class Asking:
+    """The computer that asks, stood in: the start and the complete each a job of its own kind on settings in a
+    context under folder, on keys held to that kind's grant, the complete's input the state with the code it is handed;
+    what the client says kept in said."""
+
+    def __init__(self, folder: Path, keys: Keys, settings: github_manifest.Settings) -> None:
+        self.folder, self.keys = folder, keys
+        self.starting = github_manifest.Start(settings=settings)
+        self.completing = github_manifest.Complete(settings=settings)
+        self.ran: list[main.Job] = []
+        self.said: list[str] = []
+
+    async def start(self, digest: str, port: int) -> tuple[str, str]:
+        self.keys.allowed = service.GRANTS[names.MAKE_GITHUB_APP]
+        async with _context(self.folder / "start", self.keys, digest=digest, port=port) as ctx:
+            assert await self.starting(ctx) == "succeeded"
+        data = _data(_told(self.folder / "start")[-1])
+        return str(data["form"]), str(data["manifest"])
+
+    async def complete(self, handed: Secret) -> str:
+        self.keys.allowed = service.GRANTS[names.COMPLETE_GITHUB_APP]
+        self.keys.inputs.update({github_manifest.HANDED: handed.reveal()})
+        async with _context(self.folder / "complete", self.keys, self.ran) as ctx:
+            await self.completing(ctx)
+        return str(_data(_told(self.folder / "complete")[-1])["install"])
+
+    async def made(self) -> str:
+        return await client_app.made(self.start, self.complete, self.said.append)
+
+
+def _page(said: list[str]) -> str:
+    """The page the client said to open, polled until it is said."""
     for _ in range(200):
-        if (tmp_path / "jobs" / JOB / jobs.EVENTS).exists():
-            told = [event for event in _events(tmp_path) if event["kind"] == github_manifest.EVENT]
-            pages = [str(event["data"]["page"]) for event in told if event["data"].get("state") == "waiting"]
-            if len(pages) >= count:
-                return pages[-1]
+        for words in list(said):
+            found = re.search(r"open (http://\S+) in a browser", words)
+            if found is not None:
+                return found[1]
         time.sleep(0.05)
-    raise AssertionError("the job said no page to open")
+    raise AssertionError("the client said no page to open")
 
 
 def _get(url: str) -> tuple[int, dict[str, str], str]:
-    """GET url on the controller's loopback as the owner's browser asks it: the status, the headers and the body."""
+    """GET url on this computer's loopback as the owner's browser asks it: the status, the headers and the body."""
     parts = urllib.parse.urlsplit(url)
     connection = http.client.HTTPConnection(parts.hostname or "", parts.port, timeout=10)
     try:
@@ -713,57 +779,61 @@ def _form(body: str) -> tuple[str, dict[str, object]]:
     return html.unescape(action[1]), json.loads(html.unescape(said[1]))
 
 
-def _browser(tmp_path: Path, fake: Fake) -> tuple[dict[str, object], str, str]:
-    """The owner's browser, stood in: the page the job said opened, its form posted to GitHub (the fake, where the
-    owner makes the App), and GitHub's redirect followed back to the page; the manifest posted, GitHub's redirect and
-    where the page then sends the browser."""
-    status, headers, body = _get(_waiting(tmp_path))
+def _browser(said: list[str], fake: Fake) -> tuple[dict[str, object], str, str, str]:
+    """The owner's browser, stood in: the page the client said opened, its form posted to GitHub (the fake, where the
+    owner makes the App), and GitHub's redirect followed back to the page; the manifest posted, the page's state,
+    GitHub's redirect and where the page then sends the browser."""
+    status, headers, body = _get(_page(said))
     assert status == 200 and f"form-action {fake.base};" in headers["Content-Security-Policy"]
-    action, said = _form(body)
+    action, manifest = _form(body)
     path, _, query = action.removeprefix(f"{fake.base}/").partition("?")
     assert path == "settings/apps/new" and set(urllib.parse.parse_qs(query)) == {"state"}
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_verify_locations(cafile=fake.ca)
     with Transport(fake.base, context=context, user_agent="browser") as browser:
-        posted = browser.request("POST", action.removeprefix(f"{fake.base}/"), form={"manifest": json.dumps(said)})
+        posted = browser.request("POST", action.removeprefix(f"{fake.base}/"), form={"manifest": json.dumps(manifest)})
     back = posted.header("Location")
     assert posted.status == 302 and back is not None
     status, headers, _ = _get(back)
     assert status == 303
-    return said, back, headers["Location"]
+    return manifest, urllib.parse.parse_qs(query)["state"][0], back, headers["Location"]
 
 
 @pytest.mark.anyio
-async def test_the_owner_s_browser_makes_the_app_and_a_mint_works_after_it_with_nothing_put_by_hand(
+async def test_the_owner_s_browser_makes_the_app_by_a_start_and_a_complete_and_a_mint_works_after_it(
     tmp_path: Path, fake: Fake, alpha: Machine, run_job: runs.Job
 ) -> None:
-    """The page posts a private App's manifest to GitHub with its redirect to the page; GitHub's redirect brings the
-    code back, which is converted, and the App's key, then its ID, go into the key holder and nowhere else: no event or
-    file of the job holds the key or the code, and the browser is sent to the App's install page. The code is spent.
-    A mint after it, its key holder the store the make filled, gives the machine its token."""
+    """The start ends once it has said the manifest, its redirect the client's page; GitHub's redirect brings the code
+    to the page, which hands it with its state to the complete: the start spent, the code converted, and the App's key,
+    then its ID, go into the key holder and nowhere else. No event or file of either job holds the key, the code or the
+    state, and the browser is sent to the App's install page. A mint after it gives the machine its token."""
     keys = Keys({}, names.MAKE_GITHUB_APP)
-    ran: list[main.Job] = []
-    work = github_manifest.Make(settings=_settings(fake), port=0, wait=30)
-    async with _context(tmp_path, keys, ran) as ctx:
-        outcome, (said, back, install) = await asyncio.gather(work(ctx), asyncio.to_thread(_browser, tmp_path, fake))
-    assert outcome == "succeeded"
+    asking = Asking(tmp_path, keys, _settings(fake))
+    install, (said, state, back, location) = await asyncio.gather(
+        asking.made(), asyncio.to_thread(_browser, asking.said, fake)
+    )
+    assert install == location == f"{fake.base}/apps/agent-warehouse-fake/installations/new"
     assert said["public"] is False and said["default_permissions"] == {"contents": "write", "metadata": "read"}
     assert said["hook_attributes"] == {"url": github_manifest.HOOK, "active": False} and said["default_events"] == []
     assert str(said["redirect_url"]).startswith("http://127.0.0.1:") and back.startswith(f"{said['redirect_url']}?")
-    assert install == f"{fake.base}/apps/agent-warehouse-fake/installations/new"
-    assert keys.kept == {store.GITHUB_APP_KEY: fake.key, store.GITHUB_APP_ID: APP}
+    spent = {store.GITHUB_APP_STARTED: store.SPENT}
+    assert keys.kept == {**spent, store.GITHUB_APP_KEY: fake.key, store.GITHUB_APP_ID: APP}
     assert keys.asked == [
+        ("secret.get", store.GITHUB_APP_ID),
+        ("secret.put", store.GITHUB_APP_STARTED),
+        ("input.take", github_manifest.HANDED),
+        ("secret.get", store.GITHUB_APP_STARTED),
+        ("secret.put", store.GITHUB_APP_STARTED),
         ("secret.get", store.GITHUB_APP_ID),
         ("secret.put", store.GITHUB_APP_KEY),
         ("secret.put", store.GITHUB_APP_ID),
     ]
-    assert main._said(f"{fake.key} {CODE}", ran[-1].events.secrets) == f"{MARK} {MARK}"
+    assert main._said(f"{fake.key} {CODE} {state}", asking.ran[-1].events.secrets) == f"{MARK} {MARK} {MARK}"
     body = fake.key.splitlines()[1]
-    for folder in ("jobs", "run", "private"):
-        for path in (tmp_path / folder).rglob("*"):
-            assert not path.is_file() or (body not in path.read_text() and CODE not in path.read_text()), path
-    told = [event for event in _events(tmp_path) if event["kind"] == github_manifest.EVENT]
-    assert [event["data"]["state"] for event in told] == ["waiting", "made"]
+    for path in (*(tmp_path / "start").rglob("*"), *(tmp_path / "complete").rglob("*")):
+        assert not path.is_file() or all(each not in path.read_text() for each in (body, CODE, state)), path
+    told = [*_told(tmp_path / "start"), *_told(tmp_path / "complete")]
+    assert [_data(event)["state"] for event in told] == ["started", "made"]
     assert f" on {OWNER}'s account, " in str(told[-1]["text"]) and "github_username names" not in str(told[-1]["text"])
     with GitHub(fake.base, tls_ca_file=fake.ca) as hub, pytest.raises(Refused) as spent:
         hub.converted(Secret(CODE))
@@ -774,95 +844,211 @@ async def test_the_owner_s_browser_makes_the_app_and_a_mint_works_after_it_with_
     assert fake.reached(_held(alpha)) == ["alpha"]
 
 
-async def _replacing(folder: Path, keys: Keys) -> tuple[int, str, BaseException | None]:
-    """A run asked to replace, its job's folders in folder and its key holder keys, through to GitHub's redirect with
-    a code: the status and page the browser is answered, and how the run failed, None where it succeeded."""
+@pytest.mark.anyio
+async def test_a_start_keeps_its_state_s_digest_alone_says_the_manifest_and_ends_with_nothing_waiting(
+    tmp_path: Path,
+) -> None:
+    """The start keeps in the key holder its state's digest, its time and whether it replaces an App, says GitHub's
+    form and the manifest whose redirect is the asking computer's port, and ends leaving no task. Until the settings
+    reach a job it asks nothing; an API it cannot use ends it before anything is asked; with an App kept and no
+    replace, it keeps no start and says what replaces one."""
+    digest, keys = _digest(STATE), Keys({}, names.MAKE_GITHUB_APP)
+    work = github_manifest.Start(settings=_none, client=Converting(PEM), clock=lambda: AT)
 
-    async def settings(ctx: main.Context) -> Mapping[str, object]:
-        return {}
+    async def unusable(ctx: main.Context) -> Mapping[str, object]:
+        return {"github_app_api_url": "https://127.0.0.1:1", "tls_ca_file": str(tmp_path / "absent-ca.crt")}
 
-    folder.mkdir(exist_ok=True)
-    async with _context(folder, keys, replace=True) as ctx:
-        work = github_manifest.Make(settings=settings, client=Converting(PEM), port=0, wait=30)
-        run = asyncio.ensure_future(work(ctx))
-        action, said = _form((await asyncio.to_thread(_get, await asyncio.to_thread(_waiting, folder)))[2])
-        state = urllib.parse.parse_qs(urllib.parse.urlsplit(action).query)["state"][0]
-        status, _, page = await asyncio.to_thread(_get, f"{said['redirect_url']}?code=c0de4&state={state}")
+    async with _context(tmp_path, keys, digest=digest, port=43210) as ctx:
+        with pytest.raises(github.Failed, match="do not reach a job yet"):
+            await github_manifest.Start()(ctx)
+        with pytest.raises(github.Failed, match="cannot be used from the controller") as bad:
+            await github_manifest.Start(settings=unusable)(ctx)
+        assert keys.asked == [] and "https://127.0.0.1:1" in str(bad.value)
+        before = asyncio.all_tasks()
+        assert await work(ctx) == "succeeded"
+        assert asyncio.all_tasks() == before
+    assert keys.kept == {store.GITHUB_APP_STARTED: f"{digest} {AT} 0"}
+    (told,) = _told(tmp_path)
+    assert _data(told)["state"] == "started" and _data(told)["form"] == "https://github.com/settings/apps/new"
+    assert json.loads(str(_data(told)["manifest"]))["redirect_url"] == "http://127.0.0.1:43210/made"
+    assert f"within 60 minutes, which completes it ({names.COMPLETE_GITHUB_APP})" in str(told["text"])
+    held = Keys({store.GITHUB_APP_ID: APP}, names.MAKE_GITHUB_APP)
+    async with _context(tmp_path / "kept", held, digest=digest, port=43210) as ctx:
+        with pytest.raises(github.Failed, match="kept on the controller already") as kept:
+            await work(ctx)
+    assert f"replaced by a start asked to replace one ({names.MAKE_GITHUB_APP} with replace)" in str(kept.value)
+    assert held.kept == {store.GITHUB_APP_ID: APP} and held.asked == [("secret.get", store.GITHUB_APP_ID)]
+
+
+STATE = "the-state-the-asking-computer-keeps"
+AT = 1_766_000_000
+
+
+async def _completing(
+    folder: Path, keys: Keys, work: github_manifest.Complete, inputs: Mapping[str, str], **arguments: object
+) -> str | BaseException:
+    """work run as a complete in a context under folder, on keys, inputs put for it: its outcome, or how it failed."""
+    keys.allowed = service.GRANTS[names.COMPLETE_GITHUB_APP]
+    keys.inputs.update(inputs)
+    stopped = arguments.pop("stopped", False)
+    ran = cast(list[main.Job] | None, arguments.pop("ran", None))
+    async with _context(folder, keys, ran, **arguments) as ctx:
+        if stopped:
+            ctx.stopping.set()
         try:
-            await run
+            return await work(ctx)
         except github.Failed as failed:
-            return status, html.unescape(page), failed
-    return status, html.unescape(page), None
+            return failed
 
 
 @pytest.mark.anyio
-async def test_a_run_asked_to_replace_puts_a_new_app_over_the_kept_one_and_says_what_is_left_where_a_put_fails(
+async def test_a_complete_of_no_start_a_spent_one_another_state_or_a_stale_one_is_refused_and_converts_nothing(
     tmp_path: Path,
 ) -> None:
-    """A run asked to replace serves its page with an App kept, and GitHub's redirect puts the new App's key, then its
-    ID, over the kept ones on the make's grant. Where the ID's put is refused after the key's, it says the new key is
-    left beside the kept ID, so no mint works until a run replaces it again, or, with no App kept, that the key is
-    never read without an ID; where the key's is refused, it says to make it again with replace."""
+    """A complete converts a code only for the last start, unspent, of its state's digest, and FRESH seconds old at
+    most; it takes no argument, ends when no state with a code is handed within its one deadline or a stop is asked,
+    and leaves a start another state or a stale one met unspent; a spend refused converts nothing. Each refusal names
+    the App GitHub made. Its first conversion spends the start, so a second hand is no start; the conversion and its
+    puts are shielded. The App is said made under the account GitHub made it under, not github_username's."""
+    stub, now = Converting(PEM, owner="octo"), [AT]
+    work = github_manifest.Complete(settings=_someone, client=stub, clock=lambda: now[0], take=0.05, step=0.01)
+    record = {store.GITHUB_APP_STARTED: f"{_digest(STATE)} {AT} 0"}
+    given = {github_manifest.HANDED: f"{STATE}:c0de5"}
+    kind = names.COMPLETE_GITHUB_APP
+    unspendable = frozenset({store.GITHUB_APP_STARTED})
+    cases: dict[str, tuple[Keys, Mapping[str, str], dict[str, object]]] = {
+        "none": (Keys({}, kind), given, {}),
+        "spent": (Keys({store.GITHUB_APP_STARTED: store.SPENT}, kind), given, {}),
+        "another": (Keys(record, kind), {github_manifest.HANDED: "another:c0de5"}, {}),
+        "unhanded": (Keys(record, kind), {}, {}),
+        "codeless": (Keys(record, kind), {github_manifest.HANDED: STATE}, {}),
+        "unspent": (Keys(record, kind, refused=unspendable), given, {}),
+        "argued": (Keys(record, kind), given, {"replace": True}),
+        "stopped": (Keys(record, kind), {}, {"stopped": True}),
+    }
+    said = {
+        name: await _completing(tmp_path / name, keys, work, inputs, **arguments)
+        for name, (keys, inputs, arguments) in cases.items()
+    }
+    now[0] = AT + github_manifest.FRESH + 1
+    stale = Keys(record, kind)
+    said["stale"] = await _completing(tmp_path / "stale", stale, work, given)
+    assert {name: str(outcome) for name, outcome in said.items()} == {
+        "none": github_manifest.NO_START.format(web="https://github.com"),
+        "spent": github_manifest.NO_START.format(web="https://github.com"),
+        "another": github_manifest.ANOTHER.format(web="https://github.com"),
+        "unhanded": github_manifest.UNHANDED.format(seconds=0, web="https://github.com"),
+        "codeless": github_manifest.UNHANDED.format(seconds=0, web="https://github.com"),
+        "unspent": github_manifest.UNSPENT.format(web="https://github.com"),
+        "argued": github_manifest.UNARGUED,
+        "stopped": "cancelled",
+        "stale": github_manifest.STALE.format(minutes=60, web="https://github.com"),
+    }
+    named = [name for name in cases if "https://github.com/settings/apps" in str(said[name])]
+    assert named == [name for name in cases if name not in ("argued", "stopped")]
+    assert stub.codes == [] and cases["another"][0].kept == stale.kept == record
+    now[0] = AT + github_manifest.FRESH
+    keys, ran = Keys(record, kind), []
+    stub.watch = keys.watch = lambda: ran[-1].shielded
+    first = await _completing(tmp_path / "first", keys, work, given, ran=ran)
+    again = await _completing(tmp_path / "again", keys, work, given)
+    assert first == "succeeded" and str(again) == github_manifest.NO_START.format(web="https://github.com")
+    assert stub.codes == ["c0de5"] and stub.shields == [1] and keys.shields[:3] == [0, 1, 1]
+    assert stub.deadlines == [github_manifest.CONVERT]
+    waited = time.monotonic()
+    late = github_manifest.Complete(settings=_someone, client=stub, take=0.2, step=5.0)
+    assert "within 0 s" in str(await _completing(tmp_path / "late", Keys(record, kind), late, {}))
+    assert time.monotonic() - waited < 2
+
+    async def unusable(ctx: main.Context) -> Mapping[str, object]:
+        return {"github_app_api_url": "https://127.0.0.1:1", "tls_ca_file": str(tmp_path / "absent-ca.crt")}
+
+    bad = await _completing(tmp_path / "bad", Keys(record, kind), github_manifest.Complete(settings=unusable), given)
+    assert str(bad).endswith(github_manifest.LEFT.format(web="https://127.0.0.1:1"))
+    assert keys.kept == {store.GITHUB_APP_STARTED: store.SPENT, store.GITHUB_APP_KEY: PEM, store.GITHUB_APP_ID: APP}
+    made_said = str(_told(tmp_path / "first")[-1]["text"])
+    assert " on octo's account, " in made_said
+    assert github_manifest.ELSEWHERE.format(owner="octo", user="someone") in made_said
+
+
+async def _replaced(
+    folder: Path, keys: Keys, replace: bool = True, since: Mapping[str, str] | None = None
+) -> str | BaseException:
+    """A start, asked to replace where replace, and its complete, GitHub's API stood in, on keys, since kept between
+    the two: the complete's outcome, or how it failed."""
+    stub = Converting(PEM)
+    keys.allowed = service.GRANTS[names.MAKE_GITHUB_APP]
+    async with _context(folder / "start", keys, digest=_digest(STATE), port=1, replace=replace) as ctx:
+        assert await github_manifest.Start(settings=_none, client=stub)(ctx) == "succeeded"
+    keys.kept.update(since or {})
+    given = {github_manifest.HANDED: f"{STATE}:c0de4"}
+    return await _completing(folder / "complete", keys, github_manifest.Complete(settings=_none, client=stub), given)
+
+
+@pytest.mark.anyio
+async def test_a_start_asked_to_replace_has_its_complete_put_a_new_app_over_the_kept_one_and_say_what_a_failed_put_left(
+    tmp_path: Path,
+) -> None:
+    """A start asked to replace is kept with an App kept, and its complete puts the new App's key, then its ID, over the
+    kept ones. Where the ID's put is refused after the key's, it says the new key is left beside the kept ID, or, with
+    no App kept, that the key is never read without an ID; where the key's is refused, to make it again with replace. A
+    complete whose start was not asked to replace, an App kept since, puts nothing."""
     kept = {store.GITHUB_APP_ID: "987654321", store.GITHUB_APP_KEY: "the kept App's key"}
     keys = Keys(kept, names.MAKE_GITHUB_APP)
-    status, _, failed = await _replacing(tmp_path / "replaced", keys)
-    assert (status, failed) == (303, None)
-    assert keys.kept == {store.GITHUB_APP_KEY: PEM, store.GITHUB_APP_ID: APP}
-    assert keys.asked == [
-        ("secret.get", store.GITHUB_APP_ID),
-        ("secret.put", store.GITHUB_APP_KEY),
-        ("secret.put", store.GITHUB_APP_ID),
-    ]
+    assert await _replaced(tmp_path / "replaced", keys) == "succeeded"
+    assert keys.kept == {store.GITHUB_APP_STARTED: store.SPENT, store.GITHUB_APP_KEY: PEM, store.GITHUB_APP_ID: APP}
     beside = Keys(kept, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_ID}))
     unkept = Keys({}, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_ID}))
     keyless = Keys(kept, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_KEY}))
     runs = {"beside": beside, "unkept": unkept, "keyless": keyless}
-    said = {name: await _replacing(tmp_path / name, each) for name, each in runs.items()}
-    assert all(status == 502 and str(failed) in page for status, page, failed in said.values()), said
-    assert "put in the key holder over the kept App's, but its ID was not kept" in str(said["beside"][2])
-    assert str(said["beside"][2]).endswith("then make it again with replace")
-    assert "the key left is never read without an ID" in str(said["unkept"][2])
-    assert "over the kept App's" not in str(said["unkept"][2])
-    assert str(said["keyless"][2]).endswith(
+    said = {name: str(await _replaced(tmp_path / name, each)) for name, each in runs.items()}
+    assert "put in the key holder over the kept App's, but its ID was not kept" in said["beside"]
+    assert said["beside"].endswith("then make it again with replace")
+    assert "the key left is never read without an ID" in said["unkept"] and "over the kept App's" not in said["unkept"]
+    assert said["keyless"].endswith(
         "its key was not kept on the controller: delete it at https://github.com/settings/apps/agent-warehouse-x,"
         " then make it again with replace"
     )
-    assert (beside.kept, unkept.kept) == ({**kept, store.GITHUB_APP_KEY: PEM}, {store.GITHUB_APP_KEY: PEM})
-    assert keyless.kept == kept
+    spent = {store.GITHUB_APP_STARTED: store.SPENT}
+    assert beside.kept == {**kept, **spent, store.GITHUB_APP_KEY: PEM}
+    assert unkept.kept == {**spent, store.GITHUB_APP_KEY: PEM}
+    assert keyless.kept == {**kept, **spent}
+    since = Keys({}, names.MAKE_GITHUB_APP)
+    since_said = str(await _replaced(tmp_path / "since", since, False, {store.GITHUB_APP_ID: APP}))
+    assert since_said == github_manifest.KEPT_SINCE.format(web="https://github.com")
+    assert since.kept == {**spent, store.GITHUB_APP_ID: APP}
 
 
-def _refused_browser(tmp_path: Path) -> tuple[tuple[int, str], tuple[int, str]]:
-    """A redirect to the page with another state, then one with the page's state and a code GitHub does not hold: what
-    the page answers each."""
-    action, said = _form(_get(_waiting(tmp_path))[2])
+def _refused_browser(said: list[str]) -> tuple[tuple[int, str], tuple[int, str]]:
+    """A redirect to the client's page with another state, then one with the page's state and a code GitHub does not
+    hold: what the page answers each."""
+    action, manifest = _form(_get(_page(said))[2])
     state = urllib.parse.parse_qs(urllib.parse.urlsplit(action).query)["state"][0]
-    back = str(said["redirect_url"])
+    back = str(manifest["redirect_url"])
     other = _get(f"{back}?code={CODE}&state=another")
     refused = _get(f"{back}?code=notgithubs&state={state}")
     return (other[0], html.unescape(other[2])), (refused[0], html.unescape(refused[2]))
 
 
 @pytest.mark.anyio
-async def test_a_redirect_of_another_state_and_a_refused_code_are_said_and_nothing_is_kept(
+async def test_a_redirect_of_another_state_and_a_refused_code_are_said_and_only_the_start_is_spent(
     tmp_path: Path, fake: Fake
 ) -> None:
-    """A redirect whose state is not the page's is refused, said, and its code never converted; the job waits on. A
-    code GitHub refuses ends the job saying so, with what to delete at GitHub, and nothing is put in the key holder."""
+    """A redirect whose state is not the page's is refused at the client, said once, and never handed on. A code GitHub
+    refuses ends the complete saying so, with what to delete at GitHub, answered to the browser: the start is spent and
+    nothing else is put in the key holder."""
     keys = Keys({}, names.MAKE_GITHUB_APP)
-    work = github_manifest.Make(settings=_settings(fake), port=0, wait=30)
-    async with _context(tmp_path, keys) as ctx:
-        failed, browsed = await asyncio.gather(
-            work(ctx), asyncio.to_thread(_refused_browser, tmp_path), return_exceptions=True
-        )
+    asking = Asking(tmp_path, keys, _settings(fake))
+    failed, browsed = await asyncio.gather(
+        asking.made(), asyncio.to_thread(_refused_browser, asking.said), return_exceptions=True
+    )
     assert isinstance(failed, github.Failed) and "GitHub refused the code" in str(failed) and "(404)" in str(failed)
     assert f"{fake.base}/settings/apps" in str(failed)
     assert isinstance(browsed, tuple)
     (other, other_said), (refused, refused_said) = browsed
-    assert other == 400 and github_manifest.OTHER in other_said
+    assert other == 400 and client_app.OTHER in other_said and asking.said.count(client_app.OTHER) == 1
     assert refused == 502 and str(failed) in refused_said
-    assert keys.kept == {} and keys.asked == [("secret.get", store.GITHUB_APP_ID)]
-    states = [event["data"]["state"] for event in _events(tmp_path) if event["kind"] == github_manifest.EVENT]
-    assert states == ["waiting", "refused"]
+    assert keys.kept == {store.GITHUB_APP_STARTED: store.SPENT}
     with GitHub(fake.base, tls_ca_file=fake.ca) as hub:
         assert hub.converted(Secret(CODE)).id == int(APP)
 
@@ -875,6 +1061,8 @@ class Converting:
         self.pem, self.owner, self.failing = pem, owner, failing
         self.codes: list[str] = []
         self.deadlines: list[float] = []
+        self.watch: Callable[[], int] | None = None
+        self.shields: list[int] = []
 
     def __call__(self, settings: Mapping[str, object]) -> Converting:
         return self
@@ -888,6 +1076,8 @@ class Converting:
     def converted(self, code: Secret, deadline: float = vendor.DEADLINE) -> Made:
         self.codes.append(code.reveal())
         self.deadlines.append(deadline)
+        if self.watch is not None:
+            self.shields.append(self.watch())
         if self.failing is not None:
             raise self.failing
         return Made(int(APP), "agent-warehouse-x", Secret(self.pem), self.owner)
@@ -919,7 +1109,7 @@ REQUESTS = (
     (b"GET /page HTTP/1.0\r\n\r\n", ("GET", "/page")),
     (b"GET /page\r\n\r\n", None),
     (b"GET /page HTTP/2\r\n\r\n", None),
-    (b"GET / HTTP/1.1\r\n" + b"X: y\r\n" * github_manifest.HEADERS_MOST, None),
+    (b"GET / HTTP/1.1\r\n" + b"X: y\r\n" * client_app.HEADERS_MOST, None),
 )
 
 
@@ -929,36 +1119,55 @@ def _request(given: bytes) -> tuple[str, str] | None:
         reader.feed_data(given)
         reader.feed_eof()
         try:
-            return await github_manifest.request(reader)
+            return await client_app.request(reader)
         except ValueError:
             return None
 
     return asyncio.run(read())
 
 
-def test_the_make_s_kind_grant_lock_and_what_it_reads_and_answers() -> None:
-    """The job's table holds the kind; its grant gets the App's ID and puts it and the key, never gets the key or signs;
-    its lock is the App's own, held by no mint; it takes replace alone and refuses before anything is read until the
-    fleet's settings reach a job. GitHub's web address follows its API's; the manifest is X15's; a conversion's answer
-    is an App only with an ID, a slug and an RSA key, its rule the key holder's, and an owner's login only GitHub's;
-    the page reads one HTTP/1 request with its headers bounded. The conversion and its two puts end within a stop's
-    grace."""
-    assert main.WORK[names.MAKE_GITHUB_APP] is github_manifest.make
+def test_the_two_kinds_grants_locks_and_what_each_reads_and_answers() -> None:
+    """The job's table holds both kinds; the start's grant gets the App's ID and puts a start alone, the complete's gets
+    the ID and the start and puts the three, neither getting the key or signing; both hold the App's own lock, held by
+    no mint, for their own run. The start takes a digest, a port and replace alone, refusing before anything is read
+    until the settings reach a job. The start is kept in the key holder alone, never exported. GitHub's web address
+    follows its API's; the manifest is X15's; a conversion's answer is an App only with an ID, a slug and an RSA key,
+    and an owner's login only GitHub's; the client's page reads one HTTP/1 request with its headers bounded. The
+    conversion and its two puts end within a stop's grace."""
+    assert main.WORK[names.MAKE_GITHUB_APP] is github_manifest.start
+    assert main.WORK[names.COMPLETE_GITHUB_APP] is github_manifest.complete
     assert vendor.PEM.pattern == store.APP_KEY.pattern
     assert github_manifest.CONVERT + 2 * keys_client.WAIT < units.GRACE
-    assert names.MAKE_GITHUB_APP in names.JOB_KINDS
-    allowed = service.GRANTS[names.MAKE_GITHUB_APP]
-    assert (allowed.get, allowed.put) == ({store.GITHUB_APP_ID}, {store.GITHUB_APP_ID, store.GITHUB_APP_KEY})
-    assert allowed.sign == frozenset() and not allowed.export and not allowed.every_host and not allowed.agent
-    assert github_manifest.grant(names.MAKE_GITHUB_APP, {}) == (names.MAKE_GITHUB_APP, github.CONTROLLER)
+    assert github_manifest.TAKE <= 10 and github_manifest.Complete().take == github_manifest.TAKE
+    assert client_app.SERVED == github_manifest.FRESH
+    assert github_manifest._STARTED.pattern == store.START
+    assert store.rule(store.GITHUB_APP_STARTED).allows(_digest(STATE) + " 1 1")
+    assert {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP} <= set(names.JOB_KINDS)
+    started, completing = service.GRANTS[names.MAKE_GITHUB_APP], service.GRANTS[names.COMPLETE_GITHUB_APP]
+    assert (started.get, started.put) == ({store.GITHUB_APP_ID}, {store.GITHUB_APP_STARTED})
+    app_names = {store.GITHUB_APP_ID, store.GITHUB_APP_KEY, store.GITHUB_APP_STARTED}
+    assert (completing.get, completing.put) == ({store.GITHUB_APP_ID, store.GITHUB_APP_STARTED}, app_names)
+    for allowed in (started, completing):
+        assert allowed.sign == frozenset() and not allowed.export and not allowed.every_host and not allowed.agent
+    assert store.GITHUB_APP_STARTED in store.UNEXPORTED and store.ADDED[store.GITHUB_APP_STARTED][0] == "global"
+    assert store.rule(store.GITHUB_APP_STARTED).allows(store.SPENT)
+    assert not store.rule(store.GITHUB_APP_STARTED).allows(_digest(STATE))
+    for kind in (names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP):
+        assert github_manifest.grant(kind, {}) == (kind, github.CONTROLLER)
     assert github_manifest.grant(names.MINT_GITHUB, {"machine": "m"}) is None
-    assert github_manifest.PLAN.locks({}) == {github_manifest.LOCK: jobs.Mode.EXCLUSIVE}
+    locks = {github_manifest.LOCK: jobs.Mode.EXCLUSIVE}
+    assert github_manifest.PLAN.locks({}) == github_manifest.COMPLETE_PLAN.locks({}) == locks
     assert github_manifest.LOCK not in {github.LOCK, github_app.lock("m"), jobs.machine("m")}
-    asked = [github_manifest.asked(given) for given in ({}, {"replace": False}, {"replace": True})]
-    assert asked == [False, False, True]
-    for wrong in ({"port": 1}, {"replace": "yes"}, {"replace": 1}, {"replace": True, "port": 1}):
-        with pytest.raises(github.Failed, match="takes replace alone, true or false"):
-            github_manifest.asked(wrong)
+    digest = _digest(STATE)
+    asked = github_manifest.asked({"digest": digest, "port": 1, "replace": True})
+    assert asked == github_manifest.Asked(digest, 1, True)
+    assert github_manifest.asked({"digest": digest, "port": 65535}) == github_manifest.Asked(digest, 65535, False)
+    wrong = ({}, {"digest": digest}, {"digest": digest.upper(), "port": 1}, {"digest": digest, "port": 0})
+    wrong += ({"digest": digest, "port": True}, {"digest": digest, "port": 1, "replace": 1})
+    wrong += ({"digest": digest, "port": 1, jobs.REQUEST_ID: "r"},)
+    for given in (*wrong, {"digest": digest, "port": 65536}, {"digest": digest, "port": 1, "code": "c"}):
+        with pytest.raises(github.Failed, match="takes digest, a SHA-256 in hexadecimal, port"):
+            github_manifest.asked(given)
     with pytest.raises(github.Failed, match="do not reach a job yet"):
         asyncio.run(github_manifest.unsettled(None))  # type: ignore[arg-type]
     for api_url, expected in WEBSITES:
@@ -982,145 +1191,148 @@ def test_the_make_s_kind_grant_lock_and_what_it_reads_and_answers() -> None:
         assert (app if app is None else (app.id, app.slug)) == expected, found
     owners = [made({"id": 7, "slug": "aw-1", "pem": PEM, "owner": owner}) for owner in OWNERS]
     assert [app.owner if app else app for app in owners] == ["octo", None, None]
-    for given, expected in REQUESTS:
-        assert _request(given) == expected, given
+    for given_request, expected_request in REQUESTS:
+        assert _request(given_request) == expected_request, given_request
 
 
 @pytest.mark.anyio
-async def test_the_page_answers_its_own_address_and_one_redirect_of_its_state(tmp_path: Path) -> None:
+async def test_the_client_s_page_answers_its_own_address_and_hands_one_redirect_of_its_state_on() -> None:
     """In process: the page at its own address alone, by GET alone; a redirect of another state, or of two, is refused
-    and said; one with no code is refused; the first of the page's state is converted and kept and sends the browser
-    to the install page, within the conversion's deadline, naming the account GitHub made it under and that it is not
-    github_username's; a second is refused, nothing converted again. The first refusal is said, the rest counted."""
-    keys = Keys({}, names.MAKE_GITHUB_APP)
-    github_api = Converting(PEM, owner="octo")
-    work = github_manifest.Make(client=github_api)
-    async with _context(tmp_path, keys) as ctx:
-        future, settings = asyncio.get_running_loop().create_future(), {"github_username": "someone"}
-        flow = github_manifest.Flow(work, ctx, github_api, settings, github_manifest.GITHUB_WEB, future)
-        state, back = flow.state, github_manifest.BACK
-        answered = [
-            await flow.routed(method, target)
-            for method, target in (
-                ("POST", flow.page),
-                ("GET", "/"),
-                ("GET", f"{flow.page}?x=1"),
-                ("GET", flow.page),
-                ("GET", f"{back}?code=c"),
-                ("GET", f"{back}?code=c&state=another"),
-                ("GET", f"{back}?code=c&state={state}&state={state}"),
-                ("GET", f"{back}?state={state}"),
-                ("GET", f"{back}?code=c0de1&state={state}"),
-                ("GET", f"{back}?code=c0de2&state={state}"),
-            )
-        ]
-    assert [answer.status for answer in answered] == [405, 404, 404, 200, 400, 400, 400, 400, 303, 409]
+    and said once; one with no code is refused; the first of the page's state is handed on with the code and sends
+    the browser to the install page; a second is refused, nothing handed again. The start is handed the state's
+    digest alone, and a target that is no URL is answered as unread."""
+    handed: list[str] = []
     install = "https://github.com/apps/agent-warehouse-x/installations/new"
-    assert answered[8].location == install and flow.done.result() == install
+
+    async def complete(given: Secret) -> str:
+        handed.append(given.reveal())
+        return install
+
+    said: list[str] = []
+    page = client_app.Page(complete, said.append, asyncio.get_running_loop().create_future())
+    page.form = page.web = "https://github.com/settings/apps/new"
+    page.manifest = '{"name":"aw-x"}'
+    state, back = page.state, client_app.BACK
+    answered = [
+        await page.routed(method, target)
+        for method, target in (
+            ("POST", page.page),
+            ("GET", "/"),
+            ("GET", f"{page.page}?x=1"),
+            ("GET", page.page),
+            ("GET", f"{back}?code=c"),
+            ("GET", f"{back}?code=c&state=another"),
+            ("GET", f"{back}?code=c&state={state}&state={state}"),
+            ("GET", f"{back}?state={state}"),
+            ("GET", f"{back}?code=c0de1&state={state}"),
+            ("GET", f"{back}?code=c0de2&state={state}"),
+            ("GET", "//[x/made"),
+        )
+    ]
+    assert [answer.status for answer in answered] == [405, 404, 404, 200, 400, 400, 400, 400, 303, 409, 400]
+    assert answered[8].location == install and page.done.result() == install
     assert f"state={state}" in answered[3].body and 'method="post"' in answered[3].body
-    assert github_api.codes == ["c0de1"] and keys.kept == {store.GITHUB_APP_KEY: PEM, store.GITHUB_APP_ID: APP}
-    assert github_api.deadlines == [github_manifest.CONVERT] and flow.refused == 3
+    assert handed == [f"{state}:c0de1"] and page.refused == 3 and said == [client_app.OTHER]
+    assert page.digest == _digest(state) and answered[10].body == client_app.shown(client_app.UNREAD)
     encoded = answered[8].encoded("https://github.com").decode()
     assert encoded.startswith("HTTP/1.1 303 See Other\r\n") and f"\r\nLocation: {install}\r\n" in encoded
     assert "form-action https://github.com;" in encoded and "Cache-Control: no-store" in encoded
-    told = [event for event in _events(tmp_path) if event["kind"] == github_manifest.EVENT]
-    assert [event["data"]["state"] for event in told] == ["refused", "made"]
-    assert " on octo's account, " in str(told[-1]["text"])
-    assert github_manifest.ELSEWHERE.format(owner="octo", user="someone") in str(told[-1]["text"])
-
-
-@pytest.mark.anyio
-async def test_what_fails_once_github_made_the_app_names_it_and_a_request_unread_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """In process: the ID's put refused after the key's ends the run naming the App to delete and saying the key is
-    left; any other failure of the conversion ends it naming where to delete the App; each is answered to the browser.
-    A target that is no URL, and a connection that sends nothing within READ, are answered as unread."""
-    web = github_manifest.GITHUB_WEB
-    keys = Keys({}, names.MAKE_GITHUB_APP, refused=frozenset({store.GITHUB_APP_ID}))
-    work, broken = Converting(PEM), Converting(PEM, failing=RuntimeError("no context"))
-    monkeypatch.setattr(github_manifest, "READ", 0.05)
-    async with _context(tmp_path, keys) as ctx:
-        loop = asyncio.get_running_loop()
-        unkept = github_manifest.Flow(github_manifest.Make(), ctx, work, {}, web, loop.create_future())
-        failing = github_manifest.Flow(github_manifest.Make(), ctx, broken, {}, web, loop.create_future())
-        answered = [
-            await unkept.routed("GET", f"{github_manifest.BACK}?code=c0de3&state={unkept.state}"),
-            await failing.routed("GET", f"{github_manifest.BACK}?code=c0de3&state={failing.state}"),
-            await failing.routed("GET", "//[x/made"),
-        ]
-        server = await asyncio.start_server(failing.answer, github_manifest.LOOPBACK, 0)
-        async with server:
-            reader, writer = await asyncio.open_connection(*server.sockets[0].getsockname()[:2])
-            idle = await asyncio.wait_for(reader.read(), 5)
-            writer.close()
-    assert [answer.status for answer in answered] == [502, 502, 400]
-    left, unconverted = unkept.done.exception(), failing.done.exception()
-    assert isinstance(left, github.Failed) and isinstance(unconverted, github.Failed)
-    assert "its ID was not kept" in str(left) and "the key left is never read without an ID" in str(left)
-    assert f"{web}/settings/apps/agent-warehouse-x" in str(left) and str(left) in html.unescape(answered[0].body)
-    assert keys.kept == {store.GITHUB_APP_KEY: PEM}
-    assert "(RuntimeError)" in str(unconverted) and f"{web}/settings/apps," in str(unconverted)
-    assert "no context" not in str(unconverted) and str(unconverted) in html.unescape(answered[1].body)
-    assert answered[2].body == github_manifest.shown(github_manifest.UNREAD)
-    assert idle.startswith(b"HTTP/1.1 400 ") and idle.endswith(github_manifest.shown(github_manifest.UNREAD).encode())
 
 
 async def _redirects(page: str, count: int) -> None:
-    """count redirects to page's controller of a state not its own, each read to its end."""
+    """count redirects to page's port of a state not its own, each read to its end."""
     port = urllib.parse.urlsplit(page).port
     for _ in range(count):
-        reader, writer = await asyncio.open_connection(github_manifest.LOOPBACK, port)
-        writer.write(f"GET {github_manifest.BACK}?code=c&state=another HTTP/1.1\r\n\r\n".encode())
+        reader, writer = await asyncio.open_connection(client_app.LOOPBACK, port)
+        writer.write(f"GET {client_app.BACK}?code=c&state=another HTTP/1.1\r\n\r\n".encode())
         await writer.drain()
         await reader.read()
         writer.close()
 
 
 @pytest.mark.anyio
-async def test_a_run_with_an_app_kept_a_port_taken_no_redirect_and_a_stop_each_end_saying_so(tmp_path: Path) -> None:
-    """Until the fleet's settings reach a job the run asks the key holder nothing; an API it cannot use ends it before
-    any page; a run with an App kept makes none, saying what replaces it; a port not free, a redirect that never comes
-    (naming where an App made since is left) and a stop each end the run with nothing put, the refusals before a stop
-    said once and counted."""
-    keys = Keys({store.GITHUB_APP_ID: APP}, names.MAKE_GITHUB_APP)
-    stub = Converting(PEM)
+async def test_the_client_s_port_taken_no_redirect_and_a_failed_complete_each_end_it_saying_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A port not free ends the client before the start is asked; a redirect that never comes ends it naming where an
+    App made since is left; a complete that fails is answered to the browser and ends it, the refusals before it said
+    once and counted. A connection that sends nothing within READ is answered as unread."""
+    form = "https://github.com/settings/apps/new"
+    started: list[tuple[str, int]] = []
+    failed = github.Failed("GitHub refused the code its redirect brought (404)")
 
-    async def settings(ctx: main.Context) -> Mapping[str, object]:
-        return {}
+    async def start(digest: str, port: int) -> tuple[str, str]:
+        started.append((digest, port))
+        return form, "{}"
 
-    async def unusable(ctx: main.Context) -> Mapping[str, object]:
-        return {"github_app_api_url": "https://127.0.0.1:1", "tls_ca_file": str(tmp_path / "absent-ca.crt")}
+    async def complete(given: Secret) -> str:
+        raise failed
 
-    async with _context(tmp_path, keys) as ctx:
-        with pytest.raises(github.Failed, match="do not reach a job yet"):
-            await github_manifest.Make(port=0)(ctx)
-        assert keys.asked == []
-        with pytest.raises(github.Failed, match="cannot be used from the controller") as bad:
-            await github_manifest.Make(settings=unusable, port=0)(ctx)
-        assert keys.asked == [] and "https://127.0.0.1:1" in str(bad.value)
-        with pytest.raises(github.Failed, match="kept on the controller already") as kept:
-            await github_manifest.Make(settings=settings, client=stub, port=0)(ctx)
-    assert f"replaced by this run asked to replace one ({names.MAKE_GITHUB_APP} with replace)" in str(kept.value)
-    assert keys.asked == [("secret.get", store.GITHUB_APP_ID)] and keys.kept == {store.GITHUB_APP_ID: APP}
-    empty = Keys({}, names.MAKE_GITHUB_APP)
+    said: list[str] = []
     with socket.socket() as taken:
-        taken.bind((github_manifest.LOOPBACK, 0))
+        taken.bind((client_app.LOOPBACK, 0))
         taken.listen()
-        async with _context(tmp_path, empty) as ctx:
-            with pytest.raises(github.Failed, match="is not free"):
-                await github_manifest.Make(settings=settings, client=stub, port=taken.getsockname()[1])(ctx)
-    async with _context(tmp_path, empty) as ctx:
-        with pytest.raises(github.Failed, match="did not come back within 0 minutes") as late:
-            await github_manifest.Make(settings=settings, client=stub, port=0, wait=0.05)(ctx)
+        with pytest.raises(github.Failed, match="is not free"):
+            await client_app.made(start, complete, said.append, port=taken.getsockname()[1])
+    assert started == []
+    with pytest.raises(github.Failed, match="did not come back within 0 minutes") as late:
+        await client_app.made(start, complete, said.append, served=0.05)
     assert "left at https://github.com/settings/apps, to delete there" in str(late.value)
-    async with _context(tmp_path, empty) as ctx:
-        run = asyncio.ensure_future(github_manifest.Make(settings=settings, client=stub, port=0, wait=30)(ctx))
-        await _redirects(await asyncio.to_thread(_waiting, tmp_path, 2), 3)
-        ctx.stopping.set()
-        assert await run == "cancelled"
-    assert empty.kept == {} and stub.codes == []
-    told = [(event["kind"], event["data"]) for event in _events(tmp_path)]
-    assert [kind for kind, _ in told] == [github_manifest.EVENT] * 4
-    assert [data["state"] for _, data in told] == ["waiting", "waiting", "refused", "refused"]
-    assert told[-1][1]["more"] == 2
+    monkeypatch.setattr(client_app, "READ", 0.05)
+    said.clear()
+    run = asyncio.ensure_future(client_app.made(start, complete, said.append))
+    page = await asyncio.to_thread(_page, said)
+    await _redirects(page, 3)
+    reader, writer = await asyncio.open_connection(client_app.LOOPBACK, urllib.parse.urlsplit(page).port)
+    idle = await asyncio.wait_for(reader.read(), 5)
+    writer.close()
+    action, _ = _form((await asyncio.to_thread(_get, page))[2])
+    state = urllib.parse.parse_qs(urllib.parse.urlsplit(action).query)["state"][0]
+    status, _, body = await asyncio.to_thread(_get, f"{page.rsplit('/', 1)[0]}{client_app.BACK}?code=c&state={state}")
+    with pytest.raises(github.Failed) as ended:
+        await run
+    assert ended.value is failed and status == 502 and str(failed) in html.unescape(body)
+    assert said.count(client_app.OTHER) == 1 and said[-1] == client_app.MORE.format(more=2)
+    assert idle.startswith(b"HTTP/1.1 400 ") and idle.endswith(client_app.shown(client_app.UNREAD).encode())
+    assert [port for _, port in started[1:]] == [urllib.parse.urlsplit(page).port]
+
+
+def _redirected(said: list[str]) -> tuple[int, str]:
+    """The owner's browser back from GitHub to the client's page with its state: what the page answers."""
+    page = _page(said)
+    action, _ = _form(_get(page)[2])
+    state = urllib.parse.parse_qs(urllib.parse.urlsplit(action).query)["state"][0]
+    status, _, body = _get(f"{page.rsplit('/', 1)[0]}{client_app.BACK}?code=c&state={state}")
+    return status, html.unescape(body)
+
+
+@pytest.mark.anyio
+async def test_a_complete_that_raises_anything_else_is_said_by_its_kind_and_one_outlasting_the_page_awaited() -> None:
+    """A complete that raises other than Failed is answered 502 and ends the client with a Failed of its kind alone,
+    naming the App to delete; one still under way when the page's wait ends is awaited to its end, its install page
+    answered and returned."""
+    install = "https://github.com/apps/agent-warehouse-x/installations/new"
+
+    async def start(digest: str, port: int) -> tuple[str, str]:
+        return "https://github.com/settings/apps/new", "{}"
+
+    def completing(raised: Exception | None) -> client_app.Complete:
+        async def complete(given: Secret) -> str:
+            if raised is not None:
+                raise raised
+            await asyncio.sleep(0.8)
+            return install
+
+        return complete
+
+    outcomes = []
+    for raised in (RuntimeError("the code c0de"), ConnectionResetError(), None):
+        said: list[str] = []
+        run = client_app.made(start, completing(raised), said.append, served=0.5)
+        both = asyncio.gather(run, asyncio.to_thread(_redirected, said), return_exceptions=True)
+        ended, browsed = await asyncio.wait_for(both, 10)
+        outcomes.append((str(ended), browsed))
+    for (ended, (status, body)), kind in zip(outcomes[:2], ("RuntimeError", "ConnectionResetError"), strict=True):
+        assert ended == client_app.BROKEN.format(kind=kind, web="https://github.com") and status == 502
+        assert ended in body and "c0de" not in ended
+    assert outcomes[2] == (install, (303, client_app.shown(install)))

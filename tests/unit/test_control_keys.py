@@ -186,7 +186,15 @@ GRANTS = {
     },
     "credentials.app": {
         "get": ["github_app_id"],
-        "put": ["github_app_id", "github_app_key"],
+        "put": ["github_app_started"],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": False,
+    },
+    "credentials.app.complete": {
+        "get": ["github_app_id", "github_app_started"],
+        "put": ["github_app_id", "github_app_key", "github_app_started"],
         "sign": [],
         "export": False,
         "every_host": False,
@@ -436,6 +444,7 @@ OWN = {
     "github_delivered": "0" * 64,
     "github_app_id": "12345",
     "github_app_key": f"-----BEGIN RSA PRIVATE {'KEY-----'}\nbDljYW5uZWQ=\n-----END RSA PRIVATE {'KEY-----'}\n",
+    "github_app_started": f"{'0' * 64} 1766000000 1",
     "token@lab": HOST_UUID,
 }
 FLEETS = {
@@ -573,7 +582,7 @@ async def test_a_write_of_no_grant_s_logs_no_value_given_as_a_name_root_s_too_an
     assert HOST_UUID not in (folder / service.LOG).read_text() and CODE not in (folder / service.LOG).read_text()
     assert holder.store is not None
     held = holder.store.names()
-    job = await _redeemed(holder, "job-1", names.MAKE_GITHUB_APP)
+    job = await _redeemed(holder, "job-1", names.COMPLETE_GITHUB_APP)
     logged = len(_log(folder))
     (folder / service.LOG).chmod(0o644)
     unlogged = [
@@ -929,6 +938,7 @@ async def test_root_adds_and_removes_slots_and_a_rekey_keeps_every_secret(tmp_pa
         store.GITHUB_EXPIRES: "2026-12-17T10:00:00Z",
         store.GITHUB_REFUSED: "0" * 64,
         store.GITHUB_DELIVERED: "1" * 64,
+        store.GITHUB_APP_STARTED: store.SPENT,
     }
     _kept(holder, {"token@lab": HOST_UUID, **github})
     await _ok(holder, ROOT, "slot.add", slot="machine", secret=OTHER_PASSPHRASE)

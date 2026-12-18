@@ -1138,6 +1138,16 @@ _VERBS: tuple[Verb, ...] = (
                 "Read an approval this device asked for, by its ID: whether it waits, and its job once approved",
                 refused(NO_TOOL_CONTROL),
             ),
+            _value(
+                "rebuild",
+                "secret_file",
+                "file",
+                "Make the controller again on a new control VM from its export, read with this computer's key, once "
+                "the old one answers no more: its devices are reviewed at its page, and GitHub's sign-in is asked "
+                "again",
+                refused(NO_TOOL_CONTROL),
+                example="~/controller.age",
+            ),
             _flag(
                 "retire",
                 "Give the fleet back to this computer and remove the control VM",

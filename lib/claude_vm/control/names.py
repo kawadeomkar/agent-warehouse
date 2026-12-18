@@ -243,6 +243,7 @@ def in_unit(path: str) -> str:
 RENEW_GITHUB: Final = "credentials.renew"
 MINT_GITHUB: Final = "credentials.mint"
 MAKE_GITHUB_APP: Final = "credentials.app"
+COMPLETE_GITHUB_APP: Final = "credentials.app.complete"
 READ_STATUS: Final = "status.read"
 CHECK_API_KEY: Final = "apikey.check"
 DEPLOY: Final = "deploy"
@@ -256,6 +257,7 @@ JOB_KINDS: Final = (
     RENEW_GITHUB,
     MINT_GITHUB,
     MAKE_GITHUB_APP,
+    COMPLETE_GITHUB_APP,
     READ_STATUS,
     CHECK_API_KEY,
     START_SIGNIN,
