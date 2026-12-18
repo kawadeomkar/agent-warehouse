@@ -463,23 +463,25 @@ record's word alone (`Saves.waiting`), for the prune and for `save.list`. Before
 store up beside itself (`backup.sqlite`, `Store.backup`, checked by `quick_check`), keeps the time and the check, and
 copies it into the job's folder (`jobs.Plan.handed`, `handed.sqlite`, `0640`, the service's group), which the job's
 settling removes; a start cancelled there, as the scheduler's deadline does, is watched and settled all the same
-(`launch`). The job (`job/backup.py`) reads it no larger than `MOST_STORE` (512 MiB), checks it in memory alone
-(`quick_check`, then `audit.verify` and the trail's last sequence and hash), asks the key holder for its store's
-document on its grant (`store.export`, ciphertext alone), and makes one archive of the base's export format
+(`launch`). The job (`job/backup.py`) refuses it past `MOST_STORE` (512 MiB) by its size, before a byte is read, checks
+it in memory alone (`quick_check`, then `audit.breaks` and the trail's last sequence and hash), asks the key holder for
+its store's document on its grant (`store.export`, ciphertext alone), and makes one archive of the base's export format
 ([§16.9](9-fleet.md), mode `controller`: `manifest.json`, `service.sqlite.gz`, the store gzip packed, `keys.json`,
 `audit.json`), sealed in memory to the recipients and written as the job's save `save-1.age` with its record, kind
 `export`: nothing but ciphertext reaches its folder. A store past `MOST_STORE` writes none, in a sentence naming the
 bound. The bound was sized from review 609's growth probe, about 470 bytes a job and 384 to 1,100 scheduled jobs a day
 for none to ten minted machines: some three to eight years to the bound at the scheduled jobs' rate alone, and half that
 to the attention list's item, which names the store's size against it from half the bound (`store.large`); the store's
-retention is card L24c's. A trail that breaks is exported as it is and the job succeeds, the row it breaks at said in an
-event (`backup.broken`), which the attention list keeps as one item by that row (`audit.broken`), so a dismissal holds
-for each export after that finds the same break. Health's last backup is the newest export job that ended, its ID, state
-and end, with the copy's time and check and the store's size against the bound. `save.list` gives an export's kind; `aw
-control sync` collects it into the computer's `control_export_dir`, in neither the fleet's folder nor a git work tree,
-fetched as a save is, opened by the base's reader with `saves_key` and kept whole as `export-<time>-<save>.age`, never
-over a file, then removed on the controller by the digest of what it seals; with no folder named, each waits and is said
-to (`tests/unit/test_control_backup.py`). A control VM made again from it is not built yet (card L24's Notes).
+retention is card L24c's. A trail that breaks is exported as it is and the job succeeds. The check goes on past each
+break, the row's stored hash the next one's anchor, and the last row it breaks at and how many are said in an event
+(`backup.broken`), which the attention list keeps as one item by that row (`audit.broken`): a dismissal holds for each
+export after that finds the same last break, and a row changed after it is an item of its own. Health's last backup is
+the newest export job that ended, its ID, state and end, with the copy's time and check and the store's size against the
+bound. `save.list` gives an export's kind; `aw control sync` collects it into the computer's `control_export_dir`, in
+neither the fleet's folder nor a git work tree, fetched as a save is, opened by the base's reader with `saves_key` and
+kept whole as `export-<time>-<save>.age`, never over a file, then removed on the controller by the digest of what it
+seals; with no folder named, each waits and is said to (`tests/unit/test_control_backup.py`). A control VM made again
+from it is not built yet (card L24's Notes).
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
 verb's row (`schema/words.py`, with the fleet's lock, one row with L18's bootstrap below) gives `unlock` and the

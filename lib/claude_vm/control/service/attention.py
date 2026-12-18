@@ -42,8 +42,8 @@ STATUS: Final = "status"
 SOURCE: Final = Role.SERVICE.value
 FAILED: Final = ("failed", "lost")
 BROKEN_SAID: Final = (
-    "the audit trail breaks at row {seq}: a row was changed or removed outside the service, and each export holds the"
-    " trail as it is"
+    "the audit trail's last break is at row {seq}: a row was changed or removed outside the service, and each export"
+    " holds the trail as it is"
 )
 LARGE_SAID: Final = "the service's store is {size} MiB, and an export carries {most} MiB of it: past that none is made"
 SEALED_SAID: Final = (
@@ -184,8 +184,9 @@ def repairs(events: Sequence[Mapping[str, object]]) -> list[Item]:
 
 
 def broken(events: Sequence[Mapping[str, object]]) -> list[Item]:
-    """The item of an export job's events where the audit trail it exported breaks (backup.BROKEN): one, by the row
-    it breaks at, so that a dismissal holds for each export after that finds the same break."""
+    """The item of an export job's events where the audit trail it exported breaks (backup.BROKEN): one, by the last
+    row it breaks at, so that a dismissal holds for each export after that finds the same last break, and a row changed
+    after it is an item of its own."""
     for event in events:
         data = event.get("data")
         seq = data.get("seq") if isinstance(data, Mapping) else None

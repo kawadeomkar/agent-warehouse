@@ -29,8 +29,8 @@ LARGE: Final = (
 )
 WRITTEN: Final = "The export {save} is written, {size} bytes sealed to the {count} keys the saves are sealed to."
 BREAKS: Final = (
-    "The audit trail breaks at row {seq}, so a row was changed or removed outside the service: the export holds it as"
-    " it is, and the attention list says it once."
+    "The audit trail breaks at {count} rows, the last at row {seq}, so rows were changed or removed outside the"
+    " service: the export holds them as they are, and the attention list says the last once."
 )
 
 
@@ -40,8 +40,8 @@ class Failed(Exception):
 
 def head(data: bytes) -> dict[str, object]:
     """The audit trail's head in the store data, a SQLite file's bytes, opened in memory alone: its last row's seq and
-    hash, and the first row where its chain breaks (audit.verify), None where it holds none; Failed where the file fails
-    SQLite's quick_check or holds no trail."""
+    hash, and the last row where its chain breaks (audit.breaks), None where it holds none, with how many; Failed where
+    the file fails SQLite's quick_check or holds no trail."""
     from claude_vm.control.service import audit
 
     connection = sqlite3.connect(":memory:", autocommit=True)
@@ -52,13 +52,13 @@ def head(data: bytes) -> dict[str, object]:
             if checked != [("ok",)]:
                 raise Failed(UNCHECKED.format(why=one_line(str(checked[0][0]), 200)))
             last = connection.execute("SELECT seq, hash FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
-            broken = audit.verify(connection)
+            found = audit.breaks(connection)
         except sqlite3.DatabaseError as error:
             raise Failed(UNCHECKED.format(why=type(error).__name__)) from None
     finally:
         connection.close()
     seq, hashed = (0, audit.GENESIS) if last is None else (int(last[0]), bytes(last[1]))
-    return {"seq": seq, "hash": hashed.hex(), "broken": broken}
+    return {"seq": seq, "hash": hashed.hex(), "broken": found[-1] if found else None, "breaks": len(found)}
 
 
 def archive(store: bytes, document: str, trail: dict[str, object], made: float) -> bytes:
@@ -117,5 +117,6 @@ async def work(ctx: Context) -> str:
     said = WRITTEN.format(save=save, size=len(cipher), count=len(recipients))
     ctx.emit(EXPORTED, None, said, save=save, size=len(cipher), digest=digest)
     if trail["broken"] is not None:
-        ctx.emit(BROKEN, None, BREAKS.format(seq=trail["broken"]), seq=trail["broken"])
+        said = BREAKS.format(count=trail["breaks"], seq=trail["broken"])
+        ctx.emit(BROKEN, None, said, seq=trail["broken"], count=trail["breaks"])
     return "succeeded"

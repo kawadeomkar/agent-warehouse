@@ -24,6 +24,7 @@ from claude_vm.text import one_line, plain_text
 
 NOT_STAGED = (export.MANIFEST, export.KEY)
 SAID_MOST = 100
+MOST_IMPORTED = 2 * export.MOST_TOTAL
 NOTHING = "nothing is imported"
 
 HERE = (
@@ -82,16 +83,20 @@ def sentence(error: BaseException) -> str:
 
 
 def source(path: Path) -> bytes:
-    """path's bytes, at most one past what export.read takes; Refused where it is no plain file or cannot be read."""
+    """path's bytes, MOST_IMPORTED at most, a fleet's export's bound (a control VM's, larger, is no import's); Refused
+    where it is no plain file, is larger by its size before a byte is read, or cannot be read."""
     try:
         handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     except OSError as error:
         why = plain_text(error.strerror or type(error).__name__)
         raise Refused(f"error: {_said(path)} cannot be read ({why}): {NOTHING}") from None
     with os.fdopen(handle, "rb") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+        seen = os.fstat(stream.fileno())
+        if not stat.S_ISREG(seen.st_mode):
             raise Refused(f"error: {_said(path)} is no plain file: {NOTHING}")
-        return stream.read(export.MOST_SOURCE + 1)
+        if seen.st_size > MOST_IMPORTED:
+            raise Refused(f"error: {_said(path)} is larger than a fleet's export, {MOST_IMPORTED} bytes: {NOTHING}")
+        return stream.read(MOST_IMPORTED + 1)
 
 
 def own_key(home: paths.Home, environ: Mapping[str, str]) -> tuple[Secret | None, Path]:

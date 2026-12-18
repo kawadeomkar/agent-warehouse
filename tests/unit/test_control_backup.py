@@ -82,13 +82,13 @@ async def _acted(opened: store.Store, count: int, journal: Path) -> audit.Trail:
     return trail
 
 
-def _broken(path: Path) -> None:
-    """The store at path with its trail's first row changed by hand, its triggers dropped first."""
+def _broken(path: Path, seq: int = 1) -> None:
+    """The store at path with its trail's row seq changed by hand, its triggers dropped first."""
     with sqlite3.connect(path, autocommit=True) as connection:
         triggers = connection.execute("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit'")
         for (name,) in triggers.fetchall():
             connection.execute(f'DROP TRIGGER "{name}"')
-        connection.execute("UPDATE audit SET subject = 'changed' WHERE seq = 1")
+        connection.execute("UPDATE audit SET subject = 'changed' WHERE seq = ?", (seq,))
     connection.close()
 
 
@@ -143,7 +143,7 @@ async def test_the_job_seals_the_checked_store_the_document_and_the_trail_s_head
     (folders[1] / jobs.HANDED_IN).chmod(0o640)
     broken = Ctx(folders[1], both)
     assert await exporting.work(broken) == "succeeded"  # type: ignore[arg-type]
-    assert broken.events[-1] == (exporting.BROKEN, exporting.BREAKS.format(seq=1))
+    assert broken.events[-1] == (exporting.BROKEN, exporting.BREAKS.format(count=1, seq=1))
     assert (folders[1] / exporting.SEALED).exists()
 
 
@@ -204,13 +204,15 @@ class Handing(StandIn):
         await super().start(job, folder, method, arguments)
 
 
-def _exports(jobs_made: list[str], at: int = 0) -> Callable[[sqlite3.Connection], None]:
+def _exports(
+    jobs_made: list[str], at: int = 0, state: str = "succeeded", kind: str = names.EXPORT_BACKUP
+) -> Callable[[sqlite3.Connection], None]:
     def written(connection: sqlite3.Connection) -> None:
         for job in jobs_made:
             connection.execute(
                 "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at) "
-                "VALUES (?, ?, 'succeeded', ?, '{}', ?, ?)",
-                (job, names.EXPORT_BACKUP, f"export-{job}", at, at),
+                "VALUES (?, ?, ?, ?, '{}', ?, ?)",
+                (job, kind, state, f"{kind}-{job}", at, at),
             )
 
     return written
@@ -223,9 +225,9 @@ async def test_the_service_asks_with_the_kept_keys_hands_the_backup_and_keeps_th
     """backup.export refused while no key is kept, nothing started; then the job started with the keys the store
     keeps, whatever the caller sent, the backup in its folder before it starts and gone at its settling; the export
     jobs' saves waiting past the newest six removed oldest first, so seven wait with the new one, each an audit row,
-    a destroy's save and one whose record alone says export left and listed as no export. The row is put once and
-    kept as it is after, and made due now as keys are kept. A backup that fails its check is health's; the last
-    export's end is health's last backup."""
+    a save with no row and a destroy job's whose record says export left and listed as no export. The row is put once
+    and kept as it is after, and made due now as keys are kept. A backup that fails its check is health's; the last
+    export's end is health's last backup, a running one newer never."""
     _, _, both = keys
     rows: list[tuple[object, ...]] = []
     unit = Handing()
@@ -239,6 +241,7 @@ async def test_the_service_asks_with_the_kept_keys_hands_the_backup_and_keeps_th
         await kept.keep(both.split())
         older = [f"{n:016x}-1" for n in range(1, 10)]
         await service.store.write(_exports([save.split("-")[0] for save in older]))
+        await service.store.write(_exports([f"{0xB:016x}"], kind=names.DESTROY))
         for at, save in enumerate(older):
             _waiting(service.folder, b"x", b"x", save=save, at=float(at), kind=waiting.EXPORT)
         _waiting(service.folder, b"d", b"d", save=f"{0xA:016x}-1", at=0.5)
@@ -253,6 +256,8 @@ async def test_the_service_asks_with_the_kept_keys_hands_the_backup_and_keeps_th
         assert not (service.folder / job / jobs.HANDED_IN).exists()
         left = await kept.waiting()
         recorded = await made.record()
+        await service.store.write(_exports([f"{0xC:016x}"], 1 << 40, "running"))
+        running = await made.record()
 
         async def unusable(target: Path) -> None:
             raise store.Unusable("the backup fails quick_check")
@@ -266,8 +271,87 @@ async def test_the_service_asks_with_the_kept_keys_hands_the_backup_and_keeps_th
     assert unit.handed == [True]
     copied = {"at": recorded["copy"]["at"], "check": "ok"}  # type: ignore[index]
     assert (recorded["id"], recorded["state"], recorded["copy"]) == (job, "failed", copied)
+    assert (running["id"], running["state"]) == (job, "failed")
     assert "error" in failing and made.last is not None and made.last["check"] == "the backup fails quick_check"
     assert schedules == [True, False, 500]
+
+
+class _Spied:
+    """A file opened, each read's size kept in sizes."""
+
+    def __init__(self, stream: io.BufferedIOBase, sizes: list[int | None]) -> None:
+        self.stream, self.sizes = stream, sizes
+
+    def __enter__(self) -> _Spied:
+        return self
+
+    def __exit__(self, *raised: object) -> None:
+        self.stream.close()
+
+    def read(self, size: int | None = -1) -> bytes:
+        self.sizes.append(size)
+        return self.stream.read(size)
+
+
+def test_the_copy_is_handed_and_taken_a_bounded_part_at_a_time_and_refused_by_its_size_unread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The service copies the backup READ_MOST bytes at a time, never whole; the job refuses a copy longer than it
+    takes by its size, before a byte is read, and reads one that fits once, one byte past its bound at most."""
+    copied: list[int | None] = []
+    taken: list[int | None] = []
+    opening, fdopening = open, os.fdopen
+    monkeypatch.setattr(jobs, "READ_MOST", 4)
+    monkeypatch.setattr(jobs, "open", lambda *given: _Spied(opening(*given), copied), raising=False)
+    source, folder = tmp_path / "backup.sqlite", tmp_path / "job"
+    source.write_bytes(b"0123456789")
+    folder.mkdir()
+    jobs.handed(folder, source)
+    monkeypatch.setattr(os, "fdopen", lambda *given: _Spied(fdopening(*given), taken))
+    handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        context = job_main.Context(SimpleNamespace(folder=handle, account=os.getuid() + 1))  # type: ignore[arg-type]
+        with pytest.raises(job_main.Longer):
+            context.handed(9)
+        refused = list(taken)
+        handed = context.handed(10)
+    finally:
+        os.close(handle)
+    assert (folder / jobs.HANDED_IN).read_bytes() == handed == b"0123456789"
+    assert (copied, refused, taken) == ([4, 4, 4, 4], [], [11])
+
+
+AGE_GREASE = 4096
+
+
+def test_the_reader_takes_the_largest_export_the_job_writes() -> None:
+    """The reader's bounds hold what the job writes at the store's bound: deflate's stored blocks and gzip's frame
+    within MOST_PACKED; the archive's headers, padding and end with the other members, then age's header to the most
+    recipients, with room for the random stanza rage adds (AGE_GREASE), and a tag a chunk, within MOST_SOURCE; each
+    overhead held to what packed, archive and age make."""
+    import tarfile
+
+    keys = [str(sealed.age().x25519.Identity.generate().to_public()) for _ in range(verbs.RECIPIENTS_MOST)]
+    empty = len(exporting.sealed(b"", tuple(keys)))
+
+    def packed_most(size: int) -> int:
+        return size + (size >> 12) + (size >> 14) + (size >> 25) + 7 + 18
+
+    def archived_most(store_size: int, rest: int) -> int:
+        return store_size + rest + 2 * export.BLOCK * len(export.CONTROLLER_TOP) + tarfile.RECORDSIZE
+
+    def sealed_most(size: int) -> int:
+        return empty + AGE_GREASE + size + 16 * -(-size // (64 << 10))
+
+    sample = os.urandom(export.CHUNK + 1)
+    store_packed = export.packed(sample)
+    members = {name: b"m" * 700 for name in export.CONTROLLER_TOP} | {export.SERVICE_STORE: store_packed}
+    plain = export.archive(members, 0.0)
+    assert len(store_packed) <= packed_most(len(sample))
+    assert len(plain) <= archived_most(len(store_packed), 3 * 700)
+    assert len(exporting.sealed(plain, tuple(keys))) <= sealed_most(len(plain))
+    assert export.MOST_PACKED >= packed_most(export.MOST_STORE)
+    assert export.MOST_SOURCE >= sealed_most(archived_most(export.MOST_PACKED, export.MOST_TOTAL))
 
 
 async def _put_twice(opened: store.Store) -> list[object]:
@@ -309,12 +393,24 @@ async def test_a_start_cancelled_as_its_copy_is_handed_is_settled_and_its_copy_r
 
 
 @pytest.mark.anyio
-async def test_a_break_of_the_trail_is_one_item_by_its_row_and_a_large_store_one_of_its_own(tmp_path: Path) -> None:
-    """The newest export that said the trail breaks is one item by the row, whose dismissal holds for the exports
-    after that find the same break, and is forgotten once one finds none; a store of half the bound an export carries
-    is an item of its own, one a byte smaller none."""
+async def test_a_break_of_the_trail_is_one_item_by_its_last_row_and_a_large_store_one_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The job's check goes on past a break: row 2 changed, then row 5, says 2 and then 5, with how many. The newest
+    succeeded export's break is one item by that row, whose dismissal holds for the exports after that find the same
+    one, a failed export newer still included; a row changed after it is an item of its own, undismissed; it is
+    forgotten once an export finds none. A store of half the bound an export carries is an item, said by the list."""
+    path = tmp_path / "trail.sqlite"
+    async with await store.Store.open(path) as kept:
+        trail = await _acted(kept, 6, tmp_path / "no-journal")
+        await trail.aclose()
+    heads = []
+    for seq in (2, 5):
+        _broken(path, seq)
+        heads.append(exporting.head(path.read_bytes()))
+    assert [(head["broken"], head["breaks"]) for head in heads] == [(2, 1), (5, 2)]
+    told = [[{"kind": exporting.BROKEN, "data": {"seq": each["broken"]}}] for each in heads]
     events: dict[str, list[Mapping[str, object]]] = {}
-    breaks = [{"kind": exporting.BROKEN, "machine": None, "text": "", "data": {"seq": 1}}]
 
     async def said(job: str) -> list[Mapping[str, object]]:
         return events.get(job, [])
@@ -322,24 +418,38 @@ async def test_a_break_of_the_trail_is_one_item_by_its_row_and_a_large_store_one
     async def unsealed() -> bool:
         return False
 
+    def breaks(items: list[attention.Item]) -> list[tuple[str, int | None]]:
+        return [(item.machine, item.dismissed_at) for item in items if item.kind == attention.BROKEN]
+
+    seen = []
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         listed = attention.Attention(opened, Read(), unsealed, lambda: 50, said=said)
-        for number, at, told in ((1, 10, breaks), (2, 20, breaks), (3, 30, [])):
-            await opened.write(_exports([f"{number:016x}"], at))
-            events[f"{number:016x}"] = told
+        for number, at, state, given in ((1, 10, "succeeded", told[0]), (2, 20, "succeeded", told[0])):
+            await opened.write(_exports([f"{number:016x}"], at, state))
+            events[f"{number:016x}"] = given
+            seen.append(await listed.items())
             if number == 1:
-                first = await listed.items()
-                assert await listed.dismiss(attention.BROKEN, "1")
-            elif number == 2:
-                second = [(item.machine, item.dismissed_at) for item in await listed.items()]
-        assert await listed.items() == [] and await listed.forget() == 1
-    assert [(item.kind, item.machine, item.line["text"]) for item in first] == [
-        (attention.BROKEN, "1", attention.BROKEN_SAID.format(seq=1))
+                assert await listed.dismiss(attention.BROKEN, "2")
+        await opened.write(_exports([f"{3:016x}"], 25, "failed"))
+        seen.append(await listed.items())
+        await opened.write(_exports([f"{4:016x}"], 30))
+        events[f"{4:016x}"] = told[1]
+        seen.append(await listed.items())
+        await opened.write(_exports([f"{5:016x}"], 40))
+        gone = await listed.items()
+        forgot = await listed.forget()
+        monkeypatch.setattr(export, "MOST_STORE", 1024)
+        large = await listed.items()
+    assert [(item.kind, item.machine, item.line["text"]) for item in seen[0]] == [
+        (attention.BROKEN, "2", attention.BROKEN_SAID.format(seq=2))
     ]
-    assert second == [("1", 50)]
-    large = attention.stored(False, [], (), export.MOST_STORE // 2)
+    assert [breaks(items) for items in seen[1:]] == [[("2", 50)], [("2", 50)], [("5", None)]]
+    assert breaks(gone) == [] and forgot == 1
+    assert attention.LARGE in [item.kind for item in large] and attention.LARGE not in [item.kind for item in gone]
+    monkeypatch.undo()
+    stored = attention.stored(False, [], (), export.MOST_STORE // 2)
     said_large = attention.LARGE_SAID.format(size=256, most=512)
-    assert [(item.kind, item.line["text"]) for item in large] == [(attention.LARGE, said_large)]
+    assert [(item.kind, item.line["text"]) for item in stored] == [(attention.LARGE, said_large)]
     assert attention.stored(False, [], (), export.MOST_STORE // 2 - 1) == []
 
 

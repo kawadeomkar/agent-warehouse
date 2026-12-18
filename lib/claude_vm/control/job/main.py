@@ -300,7 +300,7 @@ class Context:
 
     def handed(self, most: int) -> bytes:
         """What the service handed the job in its folder (HANDED_IN): a plain file the service's, never a link, of most
-        bytes at most; Refused where there is none or it is no such file."""
+        bytes at most; Refused where there is none or it is no such file, Longer by its size before a byte is read."""
         try:
             flags = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC
             handle = os.open(HANDED_IN, flags, dir_fd=self._job.folder)
@@ -310,6 +310,8 @@ class Context:
             seen = os.fstat(handle)
             if not stat.S_ISREG(seen.st_mode) or seen.st_uid == self._job.account:
                 raise Refused("What the job was handed is no file of the service's.")
+            if seen.st_size > most:
+                raise Longer(f"What the job was handed is longer than the {most} bytes it takes.")
             data = stream.read(most + 1)
         if len(data) > most:
             raise Longer(f"What the job was handed is longer than the {most} bytes it takes.")
