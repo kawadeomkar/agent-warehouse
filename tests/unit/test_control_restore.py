@@ -1,18 +1,20 @@
 """A controller rebuilt from its export (card L24b, docs/architecture/engine/11-control.md §16.11), in this process: the
 export opened by the base's reader with the computer's key, its store checked against the trail's head it carries and
 taken back with its page sessions, enrolments, pending approvals and push subscriptions cleared and a review of every
-device owed; the key holder's document, which carries no recipient, loaded and opened by the passphrase before
-anything of the service's store is read (review 609's M2), its recipient made afresh at that first unlock; the restore
-step stopped after each of its steps and run again; the old controller asked whether it answers; and the review that
-holds every device's request until a person ends it at the page.
+device owed to the computer that rebuilt it; the key holder's document, which carries no recipient, loaded and opened
+by the passphrase before anything of the service's store is read (review 609's M2), its recipient made afresh at that
+first unlock; the restore step stopped after each of its steps and run again; the old controller asked whether it
+answers; and the review that answers every device, the page's too, for itself alone until that computer ends it.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import io
 import json
+import os
 import sqlite3
 import subprocess
 from collections.abc import Mapping
@@ -20,21 +22,24 @@ from pathlib import Path
 
 import pytest
 from test_control_admission import ME, _attach, _Connection, _request, _service
-from test_control_approvals import Soft
-from test_control_controller_page import _acted, _control
+from test_control_approvals import Soft, _Read, _unsealed
+from test_control_controller_page import _control
 from test_control_handover import KEY, NAME, Tailscale, _asking
 from test_control_passkeys import _code
 
 from claude_vm.control import handover, names, rebuilt, restore
-from claude_vm.control.client import transport
+from claude_vm.control.client import control as later
+from claude_vm.control.client import state, transport
 from claude_vm.control.job import backup as exporting
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
 from claude_vm.control.keys.service import Holder
-from claude_vm.control.service import api, attention, audit, controls
+from claude_vm.control.names import Role
+from claude_vm.control.service import admission, api, attention, audit, controls
 from claude_vm.control.service import store as service_store
 from claude_vm.control.service.page import control as page_control
 from claude_vm.fleet import export, sealed
+from claude_vm.schema import printer
 from claude_vm.secret import Secret
 
 PASSPHRASE = "made up passphrase l24b"
@@ -67,7 +72,8 @@ def _rows(connection: sqlite3.Connection) -> None:
     pending, approved, consumed and approved with a job that spent it, and two rows of the trail."""
     connection.execute(
         "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at) VALUES"
-        " ('laptop', 'computer', 'ssh-ed25519 laptop', 'SHA256:laptop', 'nLAPTOP', 1)"
+        " ('laptop', 'computer', 'ssh-ed25519 laptop', 'SHA256:laptop', 'nLAPTOP', 1),"
+        " ('phone', 'computer', NULL, NULL, 'nPHONE', 1)"
     )
     connection.execute(
         "INSERT INTO passkeys (id, device, credential, counter, backup_eligible, backed_up, added_at)"
@@ -79,11 +85,11 @@ def _rows(connection: sqlite3.Connection) -> None:
     )
     subscribed = (b"k" * 65, b"a" * 16)
     connection.execute("INSERT INTO push_subscriptions VALUES (1, 'https://push.invalid/1', ?, ?, 1)", subscribed)
-    for approval, state in ((PENDING, "pending"), (APPROVED, "approved"), (CONSUMED, "consumed"), (SPENT, "approved")):
+    for approval, kept in ((PENDING, "pending"), (APPROVED, "approved"), (CONSUMED, "consumed"), (SPENT, "approved")):
         connection.execute(
             "INSERT INTO approvals (id, device, role, request_id, operation, digest, nonce, state, expires_at)"
             " VALUES (?, 1, 'service', ?, 'deploy', x'05', x'06', ?, 99)",
-            (approval, approval[:8], state),
+            (approval, approval[:8], kept),
         )
     connection.execute(
         "INSERT INTO jobs (id, kind, state, device, request_id, arguments, approval, created_at)"
@@ -94,10 +100,16 @@ def _rows(connection: sqlite3.Connection) -> None:
         audit.append(audit.Entry(1, "laptop", "test.act", audit.ADMITTED, f"row {each}"), 1 + each, connection)
 
 
-async def _store(folder: Path) -> bytes:
+async def _store(folder: Path, computer: str = "laptop") -> bytes:
+    """_rows in a store of the service's, with computer a computer device of its own where it is not laptop."""
     folder.mkdir(parents=True)
     async with await service_store.Store.open(folder / "store.sqlite") as opened:
         await opened.write(_rows)
+        if computer != "laptop":
+            added = "INSERT INTO devices (name, kind, public_key, fingerprint, added_at)"
+            added += " VALUES (?, 'computer', ?, ?, 1)"
+            key = (computer, f"ssh-ed25519 {computer}", f"SHA256:{computer}")
+            await opened.write(lambda connection: connection.execute(added, key))
     return (folder / "store.sqlite").read_bytes()
 
 
@@ -135,14 +147,17 @@ def test_an_export_is_read_with_the_computer_s_key_and_its_store_checked_against
     data, key, _, store = exported
     found = restore.opened(data, [Secret(str(key))])
     assert (found.store, found.seq, found.broken, found.breaks) == (store, 2, None, 0)
-    assert found.made == "2027-01-15T08:00:00Z" and len(found.digest) == 64
+    assert found.made == "2027-01-15T08:00:00Z" and len(found.digest) == 64 and isinstance(found.store, bytearray)
+    assert "breaks" not in rebuilt.asked("c0", "x", found)
+    broken = restore.Restored(**{**found.__dict__, "broken": 1, "breaks": 2})
+    assert rebuilt.BREAKS.format(row=1, breaks=2) in rebuilt.asked("c0", "x", broken)
     assert keys_store.exported_document(found.document)[0].keys() == {keys_store.PASSPHRASE}
     with pytest.raises(restore.Refused):
         restore.opened(data, [Secret(str(sealed.age().x25519.Identity.generate()))])
-    head = {**exporting.head(store), "seq": 1}
-    with pytest.raises(restore.Refused, match="trail head is row 1"):
-        empty = json.dumps({"format": 1, "slots": {}, "secrets": {}})
-        restore.opened(_sealed(store, empty, key, head), [Secret(str(key))])
+    empty = json.dumps({"format": 1, "slots": {}, "secrets": {}})
+    for head in ({**exporting.head(store), "seq": 1}, {**exporting.head(store), "hash": "0" * 64}):
+        with pytest.raises(restore.Refused, match="the store was changed after the export was sealed"):
+            restore.opened(_sealed(store, empty, key, head), [Secret(str(key))])
     with pytest.raises(restore.Refused, match="key holder's document"):
         restore.opened(_sealed(store, '{"format": 1}', key), [Secret(str(key))])
     with pytest.raises(restore.Refused, match="no controller's store"):
@@ -157,7 +172,13 @@ def test_the_store_taken_back_clears_sessions_enrolments_pending_approvals_and_p
     """Each of the four is gone, an approval a job spent kept with its job; the devices and passkeys stay, a review of
     every device is owed, the export's digest kept, and the trail says the import in a row chained to the last."""
     _, _, _, store = exported
-    taken = restore.cleared(store, "e" * 64, 7)
+    for device in ("nobody", "phone"):
+        with pytest.raises(restore.Refused, match=f"no computer {device} not revoked"):
+            restore.cleared(store, "e" * 64, 7, device)
+        with pytest.raises(restore.Refused):
+            restore.reviewer(store, device)
+    restore.reviewer(store, "laptop")
+    taken = restore.cleared(store, "e" * 64, 7, "laptop")
     connection = sqlite3.connect(":memory:")
     connection.deserialize(taken)
     count = {
@@ -166,9 +187,9 @@ def test_the_store_taken_back_clears_sessions_enrolments_pending_approvals_and_p
     }
     approvals = connection.execute("SELECT id FROM approvals ORDER BY id").fetchall()
     last = connection.execute("SELECT seq, operation, subject FROM audit ORDER BY seq DESC LIMIT 1").fetchone()
-    assert count == {"sessions": 0, "enrolments": 0, "push_subscriptions": 0, "devices": 1, "passkeys": 1, "jobs": 1}
+    assert count == {"sessions": 0, "enrolments": 0, "push_subscriptions": 0, "devices": 2, "passkeys": 1, "jobs": 1}
     assert approvals == [(CONSUMED,), (SPENT,)]
-    assert restore.reviewing(connection) and audit.breaks(connection) == []
+    assert restore.reviewing(connection) == "laptop" and audit.breaks(connection) == []
     assert last == (3, restore.IMPORT, f"export:{'e' * 16}")
     assert restore.setting(taken, restore.IMPORTED) == "e" * 64
 
@@ -205,8 +226,8 @@ class Units:
     """systemctl's stand-in: each call's verb and unit kept, the key holder made again from its folder at its restart,
     and the call failing names (once) answered with exit 1."""
 
-    def __init__(self, folder: Path, failing: str = "") -> None:
-        self.folder, self.failing, self.calls = folder, failing, list[tuple[str, str]]()
+    def __init__(self, folder: Path, failing: str = "", loads: bool = True) -> None:
+        self.folder, self.failing, self.calls, self.loads = folder, failing, list[tuple[str, str]](), loads
         self.holder = Holder({}, folder)
 
     def __call__(self, words: list[str], **given: object) -> subprocess.CompletedProcess[bytes]:
@@ -215,12 +236,13 @@ class Units:
         if verb == self.failing:
             self.failing = ""
             return subprocess.CompletedProcess(words, 1, b"", b"refused here\n")
-        if (verb, unit) == ("restart", names.KEYS_UNIT):
+        if (verb, unit) == ("restart", names.KEYS_UNIT) and self.loads:
             self.holder = Holder({}, self.folder)
         return subprocess.CompletedProcess(words, 0, b"", b"")
 
 
 async def _restored(units: Units, request: dict, document: bytes, packed: bytes, folder: Path) -> dict:
+    """The restore step run with units and the key holder they restart, the service's store its own (STORE)."""
     loop = asyncio.get_running_loop()
 
     def ask(method: str, params: Mapping[str, str]) -> object:
@@ -236,21 +258,31 @@ async def _restored(units: Units, request: dict, document: bytes, packed: bytes,
         str(folder / "slot-key"),
         units,
         units.folder,
-        folder / "service",
     )
 
 
 def _framed(found: restore.Restored, passphrase: str = PASSPHRASE) -> tuple[dict, bytes, bytes]:
     request = {"passphrase": passphrase, "machine": False, "secrets": {"audit_token@lab": NEW_AUDIT}}
+    request["device"] = "laptop"
     sized, tail = rebuilt.framed(request, found)
     return sized, tail[: sized["document"]], tail[sized["document"] :]
 
 
-def _folders(tmp_path: Path) -> Path:
+def _folders(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The key holder's folder, and the service's store where service/store.py opens it: the new control VM's own,
+    empty, with a journal left beside it."""
     for each in ("keys", "service"):
         (tmp_path / each).mkdir()
-    (tmp_path / "service" / handover.STORE_FILE).write_bytes(b"the new control VM's own empty store")
+    monkeypatch.setattr(service_store, "PATH", tmp_path / "service" / "store.sqlite")
+    with contextlib.closing(sqlite3.connect(service_store.PATH)) as connection:
+        connection.execute("CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT, changed_at INTEGER)")
+        connection.commit()
+    service_store.PATH.with_name("store.sqlite-journal").write_bytes(b"")
     return tmp_path / "keys"
+
+
+def _service_store() -> bytes:
+    return service_store.PATH.read_bytes()
 
 
 @pytest.mark.anyio
@@ -262,24 +294,26 @@ async def test_the_key_holder_s_store_opens_by_the_passphrase_before_the_service
     stopped, by the export's cleared one; a run again changes nothing, and another export's is refused."""
     data, key, recipient, _ = exported
     found = restore.opened(data, [Secret(str(key))])
-    units = Units(_folders(tmp_path))
+    units = Units(_folders(tmp_path, monkeypatch))
+    empty = _service_store()
     monkeypatch.setattr(keys_service, "delay", lambda _failures: 0)
     with pytest.raises(handover.Unhanded) as refused:
         await _restored(units, *_framed(found, OTHER), tmp_path)
     assert str(refused.value) == handover.UNOPENED and units.calls == [("restart", names.KEYS_UNIT)]
-    assert (tmp_path / "service" / handover.STORE_FILE).read_bytes() == b"the new control VM's own empty store"
+    assert _service_store() == empty and service_store.PATH.with_name("store.sqlite-journal").exists()
     answer = await _restored(units, *_framed(found), tmp_path)
     assert answer["ok"] and answer["imported"] and answer["made"] is False
-    assert units.calls[1:] == [("stop", names.SERVICE_UNIT), ("start", names.SERVICE_UNIT)]
+    assert units.calls[1:] == [("stop", names.SERVICE_UNIT)]
+    assert not service_store.PATH.with_name("store.sqlite-journal").exists()
     held = units.holder.store
     assert held is not None and held.recipient == recipient
     token, version = held.get("audit_token@lab")
     assert (token.reveal(), version) == (NEW_AUDIT, 2) and keys_store.GITHUB_LOGIN not in held.kept
-    taken = (tmp_path / "service" / handover.STORE_FILE).read_bytes()
+    taken = _service_store()
     assert restore.setting(taken, restore.IMPORTED) == found.digest
-    assert restore.setting(taken, restore.REVIEW) == restore.PENDING
+    assert restore.setting(taken, restore.REVIEW) == "laptop"
     again = await _restored(units, *_framed(found), tmp_path)
-    assert again["imported"] is False and units.calls[3:] == [("start", names.SERVICE_UNIT)]
+    assert again["imported"] is False and units.calls[2:] == []
     other = restore.Restored(**{**found.__dict__, "digest": "f" * 64})
     with pytest.raises(handover.Unhanded) as refused:
         await _restored(units, *_framed(other), tmp_path)
@@ -287,35 +321,48 @@ async def test_the_key_holder_s_store_opens_by_the_passphrase_before_the_service
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("failing", ["restart", "stop", "start"])
+@pytest.mark.parametrize("failing", ["restart", "stop"])
 async def test_a_restore_stopped_at_each_unit_s_call_is_finished_by_running_it_again(
-    tmp_path: Path, exported, failing: str
+    tmp_path: Path, exported, failing: str, monkeypatch
 ) -> None:
-    """The key holder's restart, the service's stop or its start refused ends the step; the same request again goes on
-    from what was done, leaves the export's store in place, its key holder opened, and starts the service."""
+    """The key holder's restart or the service's stop refused ends the step; the same request again goes on from what
+    was done and leaves the export's store in place, its key holder opened, the service stopped for the tailnet's
+    step to start."""
     data, key, _, _ = exported
     found = restore.opened(data, [Secret(str(key))])
-    units = Units(_folders(tmp_path), failing)
+    units = Units(_folders(tmp_path, monkeypatch), failing)
     with pytest.raises(handover.Unhanded, match=f"systemctl {failing} ended with exit 1"):
         await _restored(units, *_framed(found), tmp_path)
     answer = await _restored(units, *_framed(found), tmp_path)
-    taken = (tmp_path / "service" / handover.STORE_FILE).read_bytes()
-    assert answer["ok"] and restore.setting(taken, restore.IMPORTED) == found.digest
+    assert answer["ok"] and restore.setting(_service_store(), restore.IMPORTED) == found.digest
     assert units.calls.count(("stop", names.SERVICE_UNIT)) == (2 if failing == "stop" else 1)
-    assert units.calls[-1] == ("start", names.SERVICE_UNIT)
+    assert ("start", names.SERVICE_UNIT) not in units.calls
 
 
 @pytest.mark.anyio
 async def test_a_store_whose_trail_is_not_its_head_s_is_refused_with_the_service_never_stopped(
-    tmp_path: Path, exported
+    tmp_path: Path, exported, monkeypatch
 ) -> None:
+    """A head the store's trail is not, a computer the store holds none of, and a service's store that cannot be read
+    (never taken for one that keeps no export) each refuse the step with the service never stopped."""
     data, key, _, _ = exported
     found = restore.opened(data, [Secret(str(key))])
-    units = Units(_folders(tmp_path))
+    units = Units(_folders(tmp_path, monkeypatch))
     sized, document, packed = _framed(found)
     with pytest.raises(handover.Unhanded, match="trail head is row 1"):
         await _restored(units, {**sized, "seq": 1}, document, packed, tmp_path)
+    with pytest.raises(handover.Unhanded, match="no computer nobody not revoked"):
+        await _restored(units, {**sized, "device": "nobody"}, document, packed, tmp_path)
+    service_store.PATH.write_bytes(b"no store of the service's " * 64)
+    with pytest.raises(handover.Unhanded, match="is not read"):
+        await _restored(units, sized, document, packed, tmp_path)
     assert ("stop", names.SERVICE_UNIT) not in units.calls
+    (units.folder / keys_store.FILE).unlink()
+    (units.folder / handover.IMPORTED).unlink()
+    unloaded = Units(units.folder, loads=False)
+    with pytest.raises(handover.Unhanded) as refused:
+        await _restored(unloaded, sized, document, packed, tmp_path)
+    assert str(refused.value) == handover.UNLOADED and unloaded.calls == [("restart", names.KEYS_UNIT)]
 
 
 def test_the_restore_s_request_is_its_line_then_exactly_the_sizes_it_names(monkeypatch, capsys) -> None:
@@ -329,13 +376,18 @@ def test_the_restore_s_request_is_its_line_then_exactly_the_sizes_it_names(monke
 
 
 def test_the_tailnet_must_give_the_old_name_back_else_the_node_is_logged_out_again() -> None:
+    """A node joined under another name is logged out and refused with the service left stopped; under the old name,
+    the service the restore stopped is started."""
     request = {"key": KEY, "hostname": "aw-control", "https": True, handover.FREED: "aw-control-1.tailnet-unit.ts.net"}
     tailscale = Tailscale()
     with pytest.raises(handover.Unhanded) as refused:
         handover.joined(request, run=tailscale)
     assert "aw-control-1.tailnet-unit.ts.net" in str(refused.value) and "admin console" in str(refused.value)
     assert [words[1] for words, _ in tailscale.calls][-1] == "logout"
-    assert handover.joined({**request, handover.FREED: NAME}, run=Tailscale())["name"] == NAME
+    assert ["systemctl", "start", names.SERVICE_UNIT] not in [words for words, _ in tailscale.calls]
+    named = Tailscale()
+    assert handover.joined({**request, handover.FREED: NAME}, run=named)["name"] == NAME
+    assert ["systemctl", "start", names.SERVICE_UNIT] in [words for words, _ in named.calls]
 
 
 class Greeted:
@@ -345,7 +397,12 @@ class Greeted:
         self.ended = True
 
 
+CONTROLLER = state.Controller("c0123456789abcdef", "aw-control.tailnet-unit.ts.net", "laptop", Path("/nowhere"))
+
+
 def test_the_old_controller_answers_where_it_greets_refuses_or_is_of_another_schema() -> None:
+    """A greeting, a refusal at hello and another schema are answers; only ssh's word that it never reached the
+    controller is none; any other loss refuses the rebuild with what was said."""
     greeted = Greeted()
 
     def raising(error: Exception):
@@ -354,45 +411,246 @@ def test_the_old_controller_answers_where_it_greets_refuses_or_is_of_another_sch
 
         return connect
 
-    unanswered = transport.Lost("ssh: connect to host: timed out")
-    assert rebuilt.answering(None, Path("/nowhere"), raising(unanswered)) is False  # type: ignore[arg-type]
+    for why in (
+        "ssh: connect to host aw-control port 22: Connection timed out",
+        "ssh: connect to host aw-control port 22: No route to host",
+        "ssh: Could not resolve hostname aw-control: Name or service not known",
+    ):
+        assert rebuilt.answering(CONTROLLER, Path("/nowhere"), raising(transport.Lost(why))) is False
     for error in (transport.Lost("refused", "device.revoked"), transport.Skewed("schema 2")):
-        assert rebuilt.answering(None, Path("/nowhere"), raising(error)) is True  # type: ignore[arg-type]
-    assert rebuilt.answering(None, Path("/nowhere"), lambda _c, _f: greeted) is True  # type: ignore[arg-type]
+        assert rebuilt.answering(CONTROLLER, Path("/nowhere"), raising(error)) is True
+    assert rebuilt.answering(CONTROLLER, Path("/nowhere"), lambda _c, _f: greeted) is True  # type: ignore[arg-type]
     assert greeted.ended
+    for why in ("the control directory may be written in by its group or others", "hello was not answered as"):
+        with pytest.raises(rebuilt.Refused, match=why):
+            rebuilt.answering(CONTROLLER, Path("/nowhere"), raising(transport.Lost(why)))
 
 
-def _owed(connection: sqlite3.Connection) -> None:
-    connection.execute("INSERT INTO settings VALUES (?, ?, 1)", (restore.REVIEW, restore.PENDING))
+REVIEWING = {"hello", "device.list", "device.revoke", "passkey.remove", "approval.get", "approval.approve"}
+REVIEWING |= {"devices.reviewed", "status"}
+
+
+def _owed(device: str):
+    def owed(connection: sqlite3.Connection) -> None:
+        connection.execute("INSERT INTO settings VALUES (?, ?, 1)", (restore.REVIEW, device))
+
+    return owed
 
 
 @pytest.mark.anyio
-async def test_while_a_review_is_owed_a_device_s_request_is_refused_and_the_list_names_it(tmp_path: Path) -> None:
+@pytest.mark.parametrize("device", ["laptop1", "agent1", "editor1"])
+async def test_while_a_review_is_owed_every_device_is_answered_for_the_review_alone(tmp_path: Path, device) -> None:
+    """A computer, an agent and an editor attached while the review is owed are each narrowed to the review's methods:
+    every other method of theirs is refused devices.review and given to audit; once it is ended, the same device is
+    answered; the attention list reads the review owed from the store."""
     async with _service(tmp_path, {}) as service:
-        await service.store.write(_owed)
-        caller = await service.admission.attach(_attach("laptop1"), _Connection(), ME)
-        refused = json.loads(await service.api.answer(_request("host", 2), caller) or b"{}")
+        await service.store.write(_owed("laptop1"))
+        caller = await service.admission.attach(_attach(device), _Connection(), ME)
+        assert caller is not None and caller.review == admission.REVIEWING == REVIEWING
+        others = sorted((caller.methods & service.api.operations.keys()) - REVIEWING)
+        codes = {
+            method: json.loads(await service.api.answer(_request(method, 2), caller) or b"{}")["error"]["data"]["code"]
+            for method in others
+        }
+        listed = [item.kind for item in await attention.Attention(service.store, _Read(), _unsealed).items()]
         await service.store.write(lambda connection: connection.execute("DELETE FROM settings"))
-        after = await service.admission.attach(_attach("laptop1"), _Connection(), ME)
-        answered = json.loads(await service.api.answer(_request("host", 3), after) or b"{}")
-    assert caller is not None and caller.reviewing and refused["error"]["data"]["code"] == api.REVIEW
-    assert after is not None and not after.reviewing and "result" in answered
-    assert [item.kind for item in attention.stored(False, (), review=True)] == [attention.REVIEW]
+        after = await service.admission.attach(_attach(device), _Connection(), ME)
+        answered = json.loads(await service.api.answer(_request("hello", 3), after) or b"{}")
+    assert len(others) >= (0 if device == "editor1" else 5) and set(codes.values()) <= {api.REVIEW}
+    assert [(each[1], each[2]) for each in service.audits] == [(method, api.REVIEW) for method in others]
+    assert attention.REVIEW in listed
+    assert after is not None and after.review is None and "result" in answered
 
 
 @pytest.mark.anyio
-async def test_the_review_is_ended_by_a_person_at_the_page_behind_a_passkey_s_approval(tmp_path: Path) -> None:
+async def test_the_review_is_ended_by_the_computer_that_rebuilt_it_and_never_at_the_page(tmp_path: Path) -> None:
+    """While the review is owed the page lists the devices with the note and is refused the rest, devices.reviewed
+    above all, which no restored passkey reaches; at the bridge, another computer is refused it, and the one the
+    review is owed to ends it, audited."""
     async with _control(tmp_path) as (page, more):
         phone = Soft()
         await page.enrol(phone)
-        await page.store.write(_owed)
+        await page.store.write(_owed("laptop1"))
         listed = (await page.post(f"/call/{controls.DEVICES}", {})).json()["result"]
+        trail = (await page.post(f"/call/{controls.TRAIL}", {})).json()
+        refusals = "SELECT count(*) FROM audit WHERE outcome = ?"
+        before = await page.rows(refusals, api.REVIEW)
         drawn = " ".join((await page.get("/control")).text.split())
-        reviewed = await _acted(page, more, phone, controls.REVIEWED, {}, "v1")
-        again = await _acted(page, more, phone, controls.REVIEWED, {}, "v2")
+        drawn_again = await page.rows(refusals, api.REVIEW)
+        at_page = (await page.post(f"/call/{controls.REVIEWED}", {})).json()
+
+        def bridged(device: str) -> api.Caller:
+            return api.Caller(frozenset({controls.REVIEWED}), ME, Role.BRIDGE, device, review=admission.REVIEWING)
+
+        elsewhere = await page.api.dispatch(api.Request(controls.REVIEWED, {}), bridged("phone1"))
+        ended = await page.api.dispatch(api.Request(controls.REVIEWED, {}), bridged("laptop1"))
+        again = await page.api.dispatch(api.Request(controls.REVIEWED, {}), bridged("laptop1"))
         left = await page.rows("SELECT name FROM settings WHERE name = ?", restore.REVIEW)
         said = await page.rows("SELECT outcome FROM audit WHERE operation = ?", controls.REVIEWED)
-    assert listed["review"] is True and 'data-method="devices.reviewed"' in drawn
-    assert page_control.REVIEW_NOTE.replace("'", "&#39;") in drawn
-    assert reviewed["result"]["reviewed"] is True and _code(again) == "review.none"
-    assert left == [] and (audit.ADMITTED,) in said
+    assert listed["review"] is True and _code(trail) == api.REVIEW and before == drawn_again == [(1,)]
+    note = printer.said(page_control.REVIEW_NOTE, {"reviewed": page_control.REVIEWED}).replace("'", "&#39;")
+    assert note in drawn and "devices.reviewed" not in drawn
+    assert _code(at_page) == api.NOT_ADMITTED
+    assert _code(elsewhere) == controls.ELSEWHERE and ended == {"result": {"reviewed": True}}
+    assert _code(again) == controls.NONE_OWED
+    assert left == [] and said == [(api.NOT_ADMITTED,), (audit.ADMITTED,)]
+
+
+class Bridged:
+    """A session of the bridge's stand-in: each call kept, answered or refused as told."""
+
+    def __init__(self, refused: str = "") -> None:
+        self.refused, self.calls, self.closed = refused, list[str](), False
+
+    def call(self, method: str, params: Mapping[str, object]) -> object:
+        self.calls.append(method)
+        if self.refused:
+            raise transport.Answered(self.refused, "the review is ended only by the computer that rebuilt it", {})
+        return {"reviewed": True}
+
+    def close(self) -> None:
+        self.closed = True
+
+    end = close
+
+    def connect(self, _controller: object, _folder: Path) -> Bridged:
+        return self
+
+
+def test_control_reviewed_asks_devices_reviewed_by_this_computer_s_own_key(capsys) -> None:
+    """control reviewed asks devices.reviewed once on the bridge and says the review is ended, or what refused it."""
+    for refused, status in (("", 0), (controls.ELSEWHERE, later.EXITS["refused"])):
+        session = Bridged(refused)
+        given = later.asked(CONTROLLER, Path("/nowhere"), {"word": later.REVIEWED}, connect=session.connect)
+        said = capsys.readouterr()
+        assert (given, session.calls, session.closed) == (status, [controls.REVIEWED], True)
+        assert (later.REVIEW_ENDED.format(controller=CONTROLLER.controller) in said.out) is (status == 0), said
+
+
+def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: Path, exported, monkeypatch, capsys):
+    """--rebuild beside another word, a record that hands the fleet over or names no controller, no key to the saves,
+    an export that is no plain file or is not there, a computer the export holds none of, an unfinished rebuild from
+    another export, and a record that names no control VM: each refused, the old controller never asked. An old VM of
+    another host goes on, never looked at, said in the plan."""
+    from types import SimpleNamespace
+
+    from claude_vm.control import bootstrap
+    from claude_vm.control.client import saves
+    from claude_vm.fleet import record as records
+
+    assert bootstrap.control(None, rebuild="~/controller.age", update="v3.0.0") == later.EXITS["refused"]
+    assert capsys.readouterr().err.strip() == rebuilt.ALONE
+    monkeypatch.setattr(records, "path", lambda _where: Path("/fleet.json"))
+    handing = SimpleNamespace(handing_over=SimpleNamespace(controller="c1"), controller="c0")
+    with pytest.raises(rebuilt.Refused, match="hands the fleet over to the controller c1"):
+        rebuilt.controller_of(None, handing)  # type: ignore[arg-type]
+    with pytest.raises(rebuilt.Refused, match="names no controller"):
+        rebuilt.controller_of(None, SimpleNamespace(handing_over=None, controller=records.NONE))  # type: ignore[arg-type]
+    client = state.Controller("c0", "aw-control.tailnet-unit.ts.net", "laptop", tmp_path / "controller")
+    with pytest.raises(rebuilt.Refused, match="holds no key to the controller's saves"):
+        rebuilt.read(tmp_path / "controller.age", client)
+    data, key, _, _ = exported
+    monkeypatch.setattr(saves, "identity", lambda _controller: key)
+    os.mkfifo(tmp_path / "fifo")
+    for path, why in ((tmp_path / "fifo", "no plain file"), (tmp_path / "none.age", "No such file")):
+        with pytest.raises(rebuilt.Refused, match=why):
+            rebuilt.read(path, client)
+    found = restore.opened(data, [Secret(str(key))])
+    monkeypatch.setattr(rebuilt, "controller_of", lambda _home, _record: client)
+    monkeypatch.setattr(rebuilt, "read", lambda _path, _client: found)
+
+    def never(_client: object, _dir: object) -> bool:
+        raise AssertionError("the old controller was asked")
+
+    monkeypatch.setattr(rebuilt, "answering", never)
+    folder = tmp_path / "state"
+    folder.mkdir()
+    with pytest.raises(rebuilt.Refused, match="names no control VM"):
+        bootstrap._rebuilding(None, None, folder, "x")
+    kept = {"format": bootstrap.FORMAT, "vmid": 9001, "tpm": False, "mark": "0a1b", "rebuild": "f" * 64}
+    kept |= {field: "x" for field in ("host", "node", "name", "address", "gateway", "nameserver")}
+    (folder / bootstrap.RECORD).write_text(json.dumps(kept))
+    (folder / bootstrap.KEY).write_text("a bootstrap key")
+    with pytest.raises(rebuilt.Refused, match="rebuilds the controller from another export"):
+        bootstrap._rebuilding(None, None, folder, "x")
+    (folder / bootstrap.RECORD).write_text(json.dumps({**kept, "rebuild": ""}))
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    elsewhere = bootstrap._rebuilding(None, None, folder, "x").old
+    unlooked = Host("", "running")
+    assert rebuilt.standing(unlooked, elsewhere, "pve2") is None  # type: ignore[arg-type]
+    assert unlooked.states == ["running", "stopped"]
+    assert rebuilt.old_said(elsewhere, None, "pve2") == rebuilt.OLD_HOST.format(vmid=9001, old="x")
+    monkeypatch.setattr(rebuilt, "answering", never)
+    monkeypatch.setattr(rebuilt, "controller_of", lambda _home, _record: state.Controller("c0", "a", "other", folder))
+    with pytest.raises(rebuilt.Refused, match="no computer other not revoked"):
+        bootstrap._rebuilding(None, None, folder, "x")
+
+
+@pytest.mark.anyio
+async def test_the_computer_that_rebuilt_the_controller_is_not_revoked_while_its_review_is_owed(tmp_path: Path) -> None:
+    """A restored passkey at the page asks the revoke of the computer the review is owed to, which alone ends it, and
+    approves it: refused device.reviewer, and that computer still attaches for the review (review 620's P1)."""
+    from test_control_controller_page import _acted
+
+    from claude_vm.control.service import passkeys
+
+    async with _control(tmp_path) as (page, more):
+        phone = Soft()
+        await page.enrol(phone)
+        await page.store.write(_owed("laptop1"))
+        revoked = await _acted(page, more, phone, passkeys.REVOKE, {"device": "laptop1"}, "v9")
+        after = await page.admission.attach(_attach("laptop1"), _Connection(), ME)
+        left = await page.rows("SELECT value FROM settings WHERE name = ?", restore.REVIEW)
+    assert _code(revoked) == passkeys.REVIEWER and left == [("laptop1",)]
+    assert after is not None and after.review == admission.REVIEWING
+
+
+class Host:
+    """A stand-in administrator with one VM at VMID 9001: its notes, its state, and a state the second look reads."""
+
+    def __init__(self, notes: str, status: str, later: str = "stopped") -> None:
+        self.notes, self.states, self.configured = notes, [status, later], list[Mapping[str, object]]()
+
+    def resources(self, _kind: str) -> list[object]:
+        from types import SimpleNamespace
+
+        return [SimpleNamespace(vmid=9001, type="qemu", node="pve")]
+
+    def config(self, _node: str, _vmid: int) -> object:
+        from types import SimpleNamespace
+
+        return SimpleNamespace(description=self.notes, values={"onboot": "1"}, digest="d" * 40)
+
+    def current(self, _node: str, _vmid: int) -> object:
+        from types import SimpleNamespace
+
+        return SimpleNamespace(status=self.states.pop(0))
+
+
+def test_the_old_vm_is_left_where_its_vmid_holds_another_and_looked_at_again_after_the_yes(monkeypatch) -> None:
+    """A VM at the old VMID whose notes lack the mark, even running, is said as another's and never changed; the old
+    VM, stopped at the plan and started before the yes, is refused with nothing written; a write refused is said as
+    unwritten (review 620's L3, L4, L5)."""
+    from claude_vm.pve import outside
+    from claude_vm.pve.answers import ProxmoxError
+
+    old = rebuilt.Old(9001, "abcdef0123456789", "x")
+    other = Host("notes edited by hand", "running")
+    found = rebuilt.standing(other, old, "x")  # type: ignore[arg-type]
+    rebuilt.unbooted(other, old, found)  # type: ignore[arg-type]
+    assert rebuilt.old_said(old, found, "x") == rebuilt.OLD_OTHER.format(vmid=9001)
+    assert other.states == ["running", "stopped"]
+    written: list[Mapping[str, object]] = []
+    monkeypatch.setattr(outside, "configure", lambda _a, _n, _v, changes, _d: written.append(changes))
+    started = Host(f"made {outside.MARK}{old.mark}", "stopped", "running")
+    found = rebuilt.standing(started, old, "x")  # type: ignore[arg-type]
+    with pytest.raises(rebuilt.Refused) as refused:
+        rebuilt.unbooted(started, old, found)  # type: ignore[arg-type]
+    assert str(refused.value) == rebuilt.OLD_RUNS.format(vmid=9001, node="pve") and written == []
+
+    def stale(*_given: object) -> None:
+        raise ProxmoxError("the config changed")
+
+    monkeypatch.setattr(outside, "configure", stale)
+    with pytest.raises(rebuilt.Refused, match="was not set not to start at boot .the config changed."):
+        rebuilt.unbooted(Host("", "stopped"), old, found)  # type: ignore[arg-type]

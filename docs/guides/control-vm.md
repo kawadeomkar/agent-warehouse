@@ -102,16 +102,17 @@ and says where the export is. An export that cannot be written stops the run bef
 
 A run that stops anywhere is run again with the same options: each step reads what is there first and goes on from
 where the last run got to. A run whose output is no terminal is refused before anything is made, until a run at the
-terminal has reached the last step. A fleet of more than one host is refused before anything is made: `aw control`
-hands over a fleet of one host, and its VMs, so far.
+terminal has reached the last step. A fleet of several hosts is handed over whole: the control VM is made on the
+current host, and you sign in as each other host's administrator too, at the start and again at the last step, which
+names the control VM in every host's pool mark.
 
 ## The hand-over
 
 The last step hands the fleet over. Before it is sent, the fleet's record (`fleet.json`) says the fleet is being
 handed over to the control VM. On the control VM, the key the bootstrap logged in with is taken off and its account
 closed (expired); the control VM's updater does both again at each start where a run was cut short between them. Once
-the control VM answers, the pool's mark on Proxmox names it, then the record names it as the fleet's controller, and
-only then is the bootstrap key removed on this computer. A last step whose login Proxmox refuses, or that you leave,
+the control VM answers, each host's pool mark on Proxmox names it, then the record names it as the fleet's
+controller, and only then is the bootstrap key removed on this computer. A last step whose login Proxmox refuses, or that you leave,
 keeps what was made and says so. A run cut short before the record is run again and finishes; one cut short between
 the mark and the record leaves every other command at this computer refused, saying that `aw control` run again
 finishes the hand-over;
@@ -262,7 +263,7 @@ and the size measured under twenty whole deploys with the key holder unsealed me
 | The phone that holds a passkey is lost | Nobody approves at the page from it | The second passkey, this computer's, which the making of the control VM required; failing both, the administrator's console on the control VM |
 | The passphrase is forgotten | The key holder's store opens nowhere, the export's copy included; the machines and their Claude logins are untouched | Make the fleet's secrets again: new tokens, the GitHub App and the Tailscale client again, a new fleet key on each VM |
 | The control VM hangs | The page and every command asked of it are gone; the fleet's token cannot restart a VM outside the pool | The administrator restarts it in Proxmox. Keep the scheduled exports collected here for the day it cannot be: never make a second control VM beside one that runs |
-| The control VM is lost or broken for good | The controller answers nothing; the machines run on | Stop it, remove its device from the tailnet, then `aw control --rebuild <export>`, with the export `aw control sync` collected and the store's passphrase: refused while the old one still answers. Every device then comes back as it was at the export, so review them at the page (revoke one you revoked since) and sign in to GitHub there again |
+| The control VM is lost or broken for good | The controller answers nothing; the machines run on | Stop it, remove its device from the tailnet, then, at the computer that made the controller, `aw control --rebuild <export>`, with the export `aw control sync` collected and the store's passphrase: refused while the old one still answers or its VM runs, and the old VM is set not to start at boot (remove it yourself); where the fleet's host is no longer the old VM's, that VM is not checked, and the plan asks you to keep it down there: delete it, or never start it again. Every device then comes back as it was at the export and is answered for its review alone: at the page revoke each device you revoked since and remove each passkey you removed (the computer that rebuilt it cannot be revoked until the review ends), then run `aw control reviewed` at that computer, and sign in to GitHub at the page again. On every other computer of the fleet, copy that computer's `state/controller/known_hosts` over its own, and its agents', for the new host key |
 | The control VM's name changes | Every passkey dies with the name | Free the old name in the tailnet before a control VM takes it again; else enrol each passkey again |
 
 You can be locked out of the page; while the Proxmox administrator's login exists, outside the product, you are

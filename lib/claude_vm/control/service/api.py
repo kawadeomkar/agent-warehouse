@@ -107,8 +107,8 @@ ERRORS: Final[Mapping[str, Error]] = {
     "store.sealed": Error(SEALED, "the store is sealed"),
     REVIEW: Error(
         LIVE,
-        "the controller was rebuilt from an export: a person reviews every device at its page before a device's request"
-        " is taken",
+        "the controller was rebuilt from an export: until the computer that rebuilt it ends the review of every device,"
+        " a device is answered only for that review",
     ),
     "internal": Error(INTERNAL, "the service failed to answer"),
 }
@@ -174,7 +174,7 @@ class Caller:
     """Who sent a request, as admission states it: the methods it is admitted to, the peer's uid and role where it came
     on the socket, the device it is where one was stated, its connection's notifications where it has one, whether
     the device is an agent's, which no option an agent's tool refuses is taken from, the save a bulk channel collects,
-    which no request is admitted beside, and whether a review of every device is owed (§16.11, card L24b)."""
+    which no request is admitted beside, and the methods a rebuild's review owed narrows them to (§16.11)."""
 
     methods: frozenset[str]
     uid: int | None = None
@@ -183,7 +183,7 @@ class Caller:
     notices: Notices | None = field(default=None, compare=False, repr=False)
     agent: bool = False
     save: str | None = None
-    reviewing: bool = False
+    review: frozenset[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -288,7 +288,8 @@ class Api:
             if operation.method not in caller.methods:
                 await self.not_admitted(caller, operation.method)
                 return {"error": self.error("method.not_admitted")}
-            if caller.reviewing and operation.method != HELLO:
+            if caller.review is not None and operation.method not in caller.review:
+                await self.not_admitted(caller, operation.method, REVIEW)
                 return {"error": self.error(REVIEW)}
             decoded = _decode(operation, request.params)
             if caller.agent:
@@ -330,14 +331,14 @@ class Api:
             if self.fault is not None:
                 self.fault(method, error)
 
-    async def not_admitted(self, caller: Caller, method: str) -> None:
-        """A refusal of admission's, method.not_admitted, given to audit: an agent's once a minute for its device and
-        method, at most KEPT_MOST kept, so its asks cannot fill the page's trail."""
+    async def not_admitted(self, caller: Caller, method: str, code: str = NOT_ADMITTED) -> None:
+        """A refusal of admission's, method.not_admitted or a rebuild's review's (REVIEW), given to audit: an agent's
+        once a minute for its device and method, at most KEPT_MOST kept, so its asks cannot fill the page's trail."""
         if self.audit is None:
             return
         if caller.agent and self._quiet(caller, method):
             return
-        await self.audit(caller, method, NOT_ADMITTED)
+        await self.audit(caller, method, code)
 
     async def answer(self, line: bytes, caller: Caller) -> bytes | None:
         """The line that answers one line read off the socket: its reply, with the request's ID where it has one of

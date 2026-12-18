@@ -20,6 +20,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names, restore
+from claude_vm.control.job.status_read import SHOWN
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
@@ -101,7 +102,7 @@ ROLES: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE},
+            | {VAULT, HOST, REPLACE, REVIEWED},
             persons=True,
         ),
     }
@@ -112,7 +113,7 @@ KINDS: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE},
+            | {VAULT, HOST, REPLACE, REVIEWED},
             persons=True,
         ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST}), persons=True),
@@ -126,10 +127,10 @@ PAGE: Final = Methods(
         | {TASKS, ANSWER, names.CHECK_API_KEY, SUBSCRIBE}
         | {REPLACE, FREE}
         | {KEPT, UNKEEP}
-        | {REVIEWED}
     ),
     persons=True,
 )
+REVIEWING: Final = frozenset({HELLO, DEVICES, REVOKE, REMOVE, GET, APPROVE, REVIEWED, SHOWN})
 
 Seat = tuple[Role, Kind | None]
 
@@ -289,7 +290,7 @@ class Admission:
         if stated is not None:
             device = stated.device
             self.hold(device, connection)
-            row, reviewing = await self.store.read(functools.partial(_attached, device))
+            row, owed = await self.store.read(functools.partial(_attached, device))
             if row is not None and row[1] == stated.key and row[2] is None and not connection.is_closing():
                 kind = Kind(row[0])
                 if stated.save is not None and kind is Kind.COMPUTER:
@@ -297,7 +298,8 @@ class Admission:
                 if stated.save is None:
                     methods = self.table[Role.BRIDGE, kind]
                     agent = kind is Kind.AGENT
-                    return Caller(methods, uid, Role.BRIDGE, device, agent=agent, reviewing=reviewing)
+                    review = None if owed is None else REVIEWING
+                    return Caller(methods, uid, Role.BRIDGE, device, agent=agent, review=review)
             self.drop(device, connection)
         await self.api.not_admitted(Caller(frozenset(), uid, Role.BRIDGE), ATTACH)
         return None
@@ -318,9 +320,12 @@ class Admission:
     async def page(self, session: bytes, node: str) -> Caller | None:
         """The caller of a request of the page from the tailnet node node whose session's digest is session: its
         device's, admitted to the page's set; None where no such session is current, it was made from another node,
-        or its device is revoked or is not that node's."""
-        row = await self.store.read(functools.partial(_session, session, node, self.clock()))
-        return None if row is None else Caller(self.table[Role.SERVICE, None], None, Role.SERVICE, row[0])
+        or its device is revoked or is not that node's; while a rebuild's review is owed, the review's alone."""
+        row, owed = await self.store.read(functools.partial(_paged, session, node, self.clock()))
+        if row is None:
+            return None
+        review = None if owed is None else REVIEWING
+        return Caller(self.table[Role.SERVICE, None], None, Role.SERVICE, row[0], review=review)
 
     async def node(self, node: str) -> str | None:
         """The name of the device not revoked whose tailnet node's stable ID is node; None where there is none."""
@@ -352,8 +357,12 @@ def _device(name: str, connection: sqlite3.Connection) -> tuple[str, str, int | 
     return connection.execute("SELECT kind, fingerprint, revoked_at FROM devices WHERE name = ?", (name,)).fetchone()
 
 
-def _attached(name: str, connection: sqlite3.Connection) -> tuple[tuple[str, str, int | None] | None, bool]:
+def _attached(name: str, connection: sqlite3.Connection) -> tuple[tuple[str, str, int | None] | None, str | None]:
     return _device(name, connection), restore.reviewing(connection)
+
+
+def _paged(digest: bytes, node: str, now: int, connection: sqlite3.Connection) -> tuple[tuple[str] | None, str | None]:
+    return _session(digest, node, now, connection), restore.reviewing(connection)
 
 
 def _kind(name: str, connection: sqlite3.Connection) -> tuple[str] | None:
