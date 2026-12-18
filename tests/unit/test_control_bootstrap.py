@@ -53,13 +53,14 @@ from harness import (
 from pki import proxmox_pki
 
 from claude_vm.control import bootstrap as control
-from claude_vm.control import handover, machines, names, rebuilt, restore
+from claude_vm.control import handover, machines, names, on, rebuilt, restore
 from claude_vm.control.client import control as later
 from claude_vm.control.client import saves as client_saves
 from claude_vm.control.client import state as client_state
 from claude_vm.control.job import backup as exporting
 from claude_vm.engine import fleet, init_api, report, routes, template
 from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
+from claude_vm.fleet import machines as fleet_machines
 from claude_vm.hosts import model
 from claude_vm.pve import access, client, outside, ownership, pin, privileges
 from claude_vm.pve import record as pve_record
@@ -719,7 +720,7 @@ def test_the_row_and_its_calls() -> None:
         False,
         "L22",
     )
-    making = {"address", "gateway", "nameserver", "name", "no_tpm", "export"}
+    making = {"address", "gateway", "nameserver", "name", "no_tpm", "export", "on"}
     assert {option.field for option in check.options_of(row) if option.until is None} == {
         *making,
         "add_device",
@@ -983,7 +984,8 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
 ) -> None:
     """The route settled before the yes; a no makes and files nothing; a yes files the VMID and the plan before the
     clone's call, makes the control VM, installs over the route's words once the login is closed, and ends with the
-    fleet's record naming the controller controller.json names, which its last line says (card L18j)."""
+    fleet's record naming the controller controller.json names, which its last line says (card L18j). The plan says
+    plainly what is weaker on the machines machines.yml lists (card L20c)."""
     base, _ = host
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD)}
     given = {"address": "192.0.2.30/24", "gateway": "192.0.2.1", "nameserver": "192.0.2.53", "name": "control-asked"}
@@ -998,11 +1000,19 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
         order.append((name, fields, values, machine))
         return own
 
+    def listed(home, *, vms):
+        assert tuple(vms) == ()
+        return [fleet_machines.Machine("pi", "192.0.2.40", "me")]
+
     monkeypatch.setattr(access.Administrator, "close", close)
     monkeypatch.setattr(routes, "way", way)
+    monkeypatch.setattr(fleet_machines, "load", listed)
     status, asked = _control(
         host, pki, tmp_path / "no", monkeypatch, {**login, "(yes/no)": "no"}, engine_guard, **given, no_tpm=True
     )
+    question = asked[-1].splitlines()
+    at = question.index(on.SECOND)
+    assert question[at : at + 4] == on.said_plainly(["pi"])
     assert (status, capsys.readouterr().err.strip()) == (1, control.LEFT)
     # The route is settled before the yes, as a run settles it before anything else (review 563's L3).
     machine = ("the control VM control-asked", "192.0.2.30", names.BOOTSTRAP, control.SSH, control.PORT)

@@ -453,11 +453,20 @@ def given(values: Mapping[str, object]) -> tuple[str, str, str, str, bool]:
 
 
 def lines(
-    plan: Plan, vmid: int | None, built: str = "", vms: Sequence[str] = (), hosts: Sequence[str] = ()
+    plan: Plan,
+    vmid: int | None,
+    built: str = "",
+    vms: Sequence[str] = (),
+    hosts: Sequence[str] = (),
+    adopted: Sequence[str] = (),
+    behind: str = "",
 ) -> list[str]:
     """The plan as the yes is asked of it: built first, where the base template is built first, vmid None where it is
     asked once the template is built, the fleet's other hosts (OTHER_HOSTS) and its VMs vms on every host handed over at
-    the last step (HANDING_VMS)."""
+    the last step (HANDING_VMS), the hosts left behind (behind), then what it says plainly (on.said_plainly), of the
+    adopted machines too."""
+    from . import on
+
     tpm = (
         f"  a virtual TPM's state volume on {plan.storage}, which the store's machine slot is sealed to"
         if plan.tpm
@@ -477,6 +486,8 @@ def lines(
         "  started, and once its first boot has finished, its host key read through its guest agent and pinned here",
         *([OTHER_HOSTS.format(hosts=", ".join(hosts))] if hosts else []),
         *([HANDING_VMS.format(names=", ".join(vms))] if vms else []),
+        *([f"  {behind}"] if behind else []),
+        *on.said_plainly(adopted),
     ]
 
 
@@ -1590,6 +1601,10 @@ def control(run: Any, **values: object) -> int:
         return later.computer(run, **values)
     if values.get("retire") is True:
         return _refused(UNBUILT)
+    if values.get("on") not in (None, ""):
+        from . import on
+
+        return on.control(values, os.environ, PROGRAM_ROOT)
     try:
         address, gateway, nameserver, name, tpm = given(values)
     except Refused as refusal:
@@ -1656,6 +1671,7 @@ def control(run: Any, **values: object) -> int:
 
         from ..engine import fleet, init_api, report, routes, template
         from ..engine import init as engine_init
+        from ..fleet import machines as listed_machines
         from ..fleet import mark as marks
         from ..fleet.secrets import KINDS
         from ..pve import outside
@@ -2049,8 +2065,9 @@ def control(run: Any, **values: object) -> int:
                 if restoring is None:
                     listed = await asyncio.to_thread(machines.every, engines, "nothing was made", done_ids)
                 vms = [each.name for one in listed for each in one]
-            except machines.Refused as refusal:
-                said.append(str(refusal))
+                adopted = [each.name for each in await asyncio.to_thread(listed_machines.load, place.home, vms=vms)]
+            except (machines.Refused, listed_machines.Refused) as refusal:
+                said.append(f"error: {one_line(str(refusal), None).removeprefix('error: ')}")
                 return EXITS["refused"]
             fresh = kept is None
             built = "" if at is None else building(engine, found, at)
@@ -2058,9 +2075,8 @@ def control(run: Any, **values: object) -> int:
             vmid = int(kept["vmid"]) if kept is not None else None
             if vmid is None and at is None:
                 vmid = await asyncio.to_thread(login.admin.next_id)
-            planned = lines(based_on, vmid, built, vms, [each.host for each in others])
-            if behind := _left_behind(moved):
-                planned.append(f"  {behind}")
+            hosts = [each.host for each in others]
+            planned = lines(based_on, vmid, built, vms, hosts, adopted, _left_behind(moved))
             question = "\n".join([*planned, export_said, "Make it? (yes/no)"])
             if await ask.ask(ctx, question, "no", ("yes", "no")) != "yes":
                 said.append(LEFT)

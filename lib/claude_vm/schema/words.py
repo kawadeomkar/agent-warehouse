@@ -1103,6 +1103,15 @@ _VERBS: tuple[Verb, ...] = (
                 example="~/fleet.age",
             ),
             _value(
+                "on",
+                "machine_address",
+                "machine",
+                "Put the controller on that machine, always on, in place of a control VM: never a machine of the "
+                "fleet's or its Proxmox host",
+                refused(NO_TOOL_CONTROL),
+                example="ctl.example.net",
+            ),
+            _value(
                 "add-device",
                 "device_kind",
                 "kind",
