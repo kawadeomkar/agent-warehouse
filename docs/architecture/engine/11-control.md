@@ -1391,11 +1391,12 @@ registered, resident and with user verification required, and the link spent in 
 the device's session made after, so the link enrols once. A person who sees another code ends the link from the
 page. A prompt the browser refuses or the person cancels leaves the link as it was, and the page offers *Start again*,
 which opens the same link again, an attempt counted. Every other path answers a device still pending 403 with why and
-what to do (`ceremony.PENDING`); a fresh one-time link of a phone's or a computer's, above, admits its node to that
+what to do, a fresh link first (`ceremony.PENDING`); a fresh one-time link of a phone's or a computer's, above, admits its node to that
 link's paths while the link lives, and its open from that node with the right token ends the pending device (a device
 of that node with no SSH key, passkey or session) and its links in the transaction that writes the new one, audited
-`join.replaced` with the new device and the node, so a cancelled prompt is mended by a fresh link with nothing swept by
-hand; another node's pending device is untouched (card L35e, `tests/unit/test_control_join.py`). A sign-in begins a ceremony of the node's own device: a 32-byte challenge held in the process five minutes,
+`join.replaced` with the new device and the node on the row of the device that asked for the link, so a cancelled
+prompt is mended by a fresh link with nothing swept by hand; another node's pending device is untouched. A device's ID
+is never taken again (`devices.id` is `AUTOINCREMENT`), so an ended device's audit rows never read as another's (card L35e, `tests/unit/test_control_join.py`). A sign-in begins a ceremony of the node's own device: a 32-byte challenge held in the process five minutes,
 never stored, bound to its purpose, device and node and spent at its first answer, at most four held a device, the
 options naming that device's passkeys alone, its assertion verified, its counter kept and the session made in one
 transaction; each outcome is audited, a ceremony unknown or a device with no passkey too. The unlock asks the passkey again in the same way, then hands the passphrase to the key holder's `unlock` for
