@@ -110,6 +110,18 @@ def _file(found: Path) -> bytes | None:
     return data
 
 
+def _hostless(where: paths.Home) -> bool:
+    """Whether fleet/hosts/ holds no folder that is no dot-file, a link counted as one: what each name is, and a file
+    in its place, are the write's to refuse (_host_folders)."""
+    try:
+        entries = list(os.scandir(paths.fleet_dir(where) / overrides.HOSTS))
+    except FileNotFoundError:
+        return True
+    except NotADirectoryError:
+        return False
+    return not any(not entry.name.startswith(".") and (entry.is_dir() or entry.is_symlink()) for entry in entries)
+
+
 def _host_folders(where: paths.Home) -> list[str]:
     """The names of the folders of fleet/hosts/ that are no dot-file, as hosts.Layout reads them; Refused for a link
     there or a folder whose name is no host's."""
@@ -293,7 +305,7 @@ def checked(where: paths.Home, target: Path) -> record.FleetRecord:
     found = record.read(where)
     if found is None:
         raise Refused(f"error: {_said(record.path(where))} is not there: there is no fleet here to export")
-    if not _host_folders(where):
+    if _hostless(where):
         raise Refused(HOSTLESS)
     if os.path.lexists(target):
         raise Refused(f"error: {_said(target)} is there already, and an export never writes over a file")
