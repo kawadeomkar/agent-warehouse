@@ -20,6 +20,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names, restore
+from claude_vm.control.job.status_read import SHOWN
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
@@ -129,7 +130,7 @@ PAGE: Final = Methods(
     ),
     persons=True,
 )
-REVIEWING: Final = frozenset({HELLO, DEVICES, REVOKE, REMOVE, GET, APPROVE, REVIEWED})
+REVIEWING: Final = frozenset({HELLO, DEVICES, REVOKE, REMOVE, GET, APPROVE, REVIEWED, SHOWN})
 
 Seat = tuple[Role, Kind | None]
 

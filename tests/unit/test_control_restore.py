@@ -427,7 +427,7 @@ def test_the_old_controller_answers_where_it_greets_refuses_or_is_of_another_sch
 
 
 REVIEWING = {"hello", "device.list", "device.revoke", "passkey.remove", "approval.get", "approval.approve"}
-REVIEWING |= {"devices.reviewed"}
+REVIEWING |= {"devices.reviewed", "status"}
 
 
 def _owed(device: str):
@@ -473,7 +473,10 @@ async def test_the_review_is_ended_by_the_computer_that_rebuilt_it_and_never_at_
         await page.store.write(_owed("laptop1"))
         listed = (await page.post(f"/call/{controls.DEVICES}", {})).json()["result"]
         trail = (await page.post(f"/call/{controls.TRAIL}", {})).json()
+        refusals = "SELECT count(*) FROM audit WHERE outcome = ?"
+        before = await page.rows(refusals, api.REVIEW)
         drawn = " ".join((await page.get("/control")).text.split())
+        drawn_again = await page.rows(refusals, api.REVIEW)
         at_page = (await page.post(f"/call/{controls.REVIEWED}", {})).json()
 
         def bridged(device: str) -> api.Caller:
@@ -484,7 +487,7 @@ async def test_the_review_is_ended_by_the_computer_that_rebuilt_it_and_never_at_
         again = await page.api.dispatch(api.Request(controls.REVIEWED, {}), bridged("laptop1"))
         left = await page.rows("SELECT name FROM settings WHERE name = ?", restore.REVIEW)
         said = await page.rows("SELECT outcome FROM audit WHERE operation = ?", controls.REVIEWED)
-    assert listed["review"] is True and _code(trail) == api.REVIEW
+    assert listed["review"] is True and _code(trail) == api.REVIEW and before == drawn_again == [(1,)]
     note = printer.said(page_control.REVIEW_NOTE, {"reviewed": page_control.REVIEWED}).replace("'", "&#39;")
     assert note in drawn and "devices.reviewed" not in drawn
     assert _code(at_page) == api.NOT_ADMITTED
@@ -562,13 +565,86 @@ def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: 
     folder = tmp_path / "state"
     folder.mkdir()
     with pytest.raises(rebuilt.Refused, match="names no control VM"):
-        bootstrap._rebuilding(None, None, folder, "x")
+        bootstrap._rebuilding(None, None, folder, "x", "x")
     kept = {"format": bootstrap.FORMAT, "vmid": 9001, "tpm": False, "mark": "0a1b", "rebuild": "f" * 64}
     kept |= {field: "x" for field in ("host", "node", "name", "address", "gateway", "nameserver")}
     (folder / bootstrap.RECORD).write_text(json.dumps(kept))
     (folder / bootstrap.KEY).write_text("a bootstrap key")
     with pytest.raises(rebuilt.Refused, match="rebuilds the controller from another export"):
-        bootstrap._rebuilding(None, None, folder, "x")
+        bootstrap._rebuilding(None, None, folder, "x", "x")
+    (folder / bootstrap.RECORD).write_text(json.dumps({**kept, "rebuild": ""}))
+    with pytest.raises(rebuilt.Refused, match="VMID 9001.* on the host x, and this fleet's host is pve2"):
+        bootstrap._rebuilding(None, None, folder, "x", "pve2")
     monkeypatch.setattr(rebuilt, "controller_of", lambda _home, _record: state.Controller("c0", "a", "other", folder))
     with pytest.raises(rebuilt.Refused, match="no computer other not revoked"):
-        bootstrap._rebuilding(None, None, folder, "x")
+        bootstrap._rebuilding(None, None, folder, "x", "x")
+
+
+@pytest.mark.anyio
+async def test_the_computer_that_rebuilt_the_controller_is_not_revoked_while_its_review_is_owed(tmp_path: Path) -> None:
+    """A restored passkey at the page asks the revoke of the computer the review is owed to, which alone ends it, and
+    approves it: refused device.reviewer, and that computer still attaches for the review (review 620's P1)."""
+    from test_control_controller_page import _acted
+
+    from claude_vm.control.service import passkeys
+
+    async with _control(tmp_path) as (page, more):
+        phone = Soft()
+        await page.enrol(phone)
+        await page.store.write(_owed("laptop1"))
+        revoked = await _acted(page, more, phone, passkeys.REVOKE, {"device": "laptop1"}, "v9")
+        after = await page.admission.attach(_attach("laptop1"), _Connection(), ME)
+        left = await page.rows("SELECT value FROM settings WHERE name = ?", restore.REVIEW)
+    assert _code(revoked) == passkeys.REVIEWER and left == [("laptop1",)]
+    assert after is not None and after.review == admission.REVIEWING
+
+
+class Host:
+    """A stand-in administrator with one VM at VMID 9001: its notes, its state, and a state the second look reads."""
+
+    def __init__(self, notes: str, status: str, later: str = "stopped") -> None:
+        self.notes, self.states, self.configured = notes, [status, later], list[Mapping[str, object]]()
+
+    def resources(self, _kind: str) -> list[object]:
+        from types import SimpleNamespace
+
+        return [SimpleNamespace(vmid=9001, type="qemu", node="pve")]
+
+    def config(self, _node: str, _vmid: int) -> object:
+        from types import SimpleNamespace
+
+        return SimpleNamespace(description=self.notes, values={"onboot": "1"}, digest="d" * 40)
+
+    def current(self, _node: str, _vmid: int) -> object:
+        from types import SimpleNamespace
+
+        return SimpleNamespace(status=self.states.pop(0))
+
+
+def test_the_old_vm_is_left_where_its_vmid_holds_another_and_looked_at_again_after_the_yes(monkeypatch) -> None:
+    """A VM at the old VMID whose notes lack the mark, even running, is said as another's and never changed; the old
+    VM, stopped at the plan and started before the yes, is refused with nothing written; a write refused is said as
+    unwritten (review 620's L3, L4, L5)."""
+    from claude_vm.pve import outside
+    from claude_vm.pve.answers import ProxmoxError
+
+    old = rebuilt.Old(9001, "abcdef0123456789", "x")
+    other = Host("notes edited by hand", "running")
+    found = rebuilt.standing(other, old)  # type: ignore[arg-type]
+    rebuilt.unbooted(other, old, found)  # type: ignore[arg-type]
+    assert rebuilt.old_said(old, found) == rebuilt.OLD_OTHER.format(vmid=9001)
+    assert other.states == ["running", "stopped"]
+    written: list[Mapping[str, object]] = []
+    monkeypatch.setattr(outside, "configure", lambda _a, _n, _v, changes, _d: written.append(changes))
+    started = Host(f"made {outside.MARK}{old.mark}", "stopped", "running")
+    found = rebuilt.standing(started, old)  # type: ignore[arg-type]
+    with pytest.raises(rebuilt.Refused) as refused:
+        rebuilt.unbooted(started, old, found)  # type: ignore[arg-type]
+    assert str(refused.value) == rebuilt.OLD_RUNS.format(vmid=9001, node="pve") and written == []
+
+    def stale(*_given: object) -> None:
+        raise ProxmoxError("the config changed")
+
+    monkeypatch.setattr(outside, "configure", stale)
+    with pytest.raises(rebuilt.Refused, match="was not set not to start at boot .the config changed."):
+        rebuilt.unbooted(Host("", "stopped"), old, found)  # type: ignore[arg-type]
