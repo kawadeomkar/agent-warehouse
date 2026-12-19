@@ -1110,8 +1110,8 @@ the machine is the job's `Reach` by its identity, so until a reach is given it r
 The App itself is made by GitHub's manifest flow (X15's case 1) as two jobs, so that nothing of it is put by hand and no
 job waits on a person, as a sign-in is split: the start, `credentials.app`, and the complete,
 `credentials.app.complete`, both `lib/claude_vm/control/job/github_manifest.py`. Each reads the fleet's settings first
-and opens the client of the App's API before anything else, so that a setting it cannot use (`tls_ca_file`) ends it
-before GitHub makes anything. The start takes `digest`, the SHA-256 of a state the computer that asks makes and keeps,
+and opens the client of the App's API before anything else, so that a setting it cannot use (`tls_ca_file`) ends the
+start before GitHub makes anything. The start takes `digest`, the SHA-256 of a state the computer that asks makes and keeps,
 `port`, that computer's loopback port GitHub's redirect comes back to, and `replace`; with no App kept, or `replace`
 true, it keeps `github_app_started` in the key holder (the digest, its time and `replace`; a transient name, never
 exported) and says in a `github.app` event GitHub's form, `<web>/settings/apps/new`, and the App's manifest, a private
@@ -1120,12 +1120,15 @@ then it ends. The state itself never reaches the controller but as the complete'
 `lib/claude_vm/control/client/app.py`: served on that computer's loopback at a path of its own, said to the person, its
 one form posts the manifest to GitHub with the state, and a request not read within 10 s is answered as unread. The
 owner makes the App at GitHub's page, and GitHub's redirect brings a one-time code back to the page; a redirect of
-another state is refused there, its code never handed on, the first said and the rest counted, and the client waits,
-fifteen minutes at most, then says where an App made since is left. The first redirect of its state starts the
-complete and puts the state and the code at the key holder as its inputs, as an API key's check is handed its key, so
-neither is a job's argument or in its row; the complete takes the two within 10 s, and refuses, converting nothing:
-no start, or one spent; a state whose digest is not the start's, leaving that start waiting; and a start more than an
-hour old, the life of GitHub's code. It spends the start in the key holder before it converts, so that no code
+another state is refused there, its code never handed on, the first said and the rest counted, and the client waits
+an hour at most, the life of GitHub's code, then says where an App made since is left. The first redirect of its state
+starts the complete and puts the state with the code at the key holder as its one input (`redirect`, the two joined,
+so that a code put by any other device is taken only with the state), as an API key's check is handed its key, so
+neither is a job's argument or in its row; the complete takes it within 10 s, one deadline, and refuses, converting
+nothing: no start, or one spent; a state whose digest is not the start's, leaving that start waiting; a start more than
+an hour old; and a spend the key holder refuses. The client waits for the complete it started to its end, past its own
+hour, and answers the browser and the person whatever ends it, any failure of its own call to the controller said by its
+kind alone with the App to delete. It spends the start in the key holder before it converts, so that no code
 completes it twice. The code is converted at the App's API, `github_app_api_url` (GitHub's web address is github.com's
 for api.github.com, an Enterprise server's without its `/api/v3`, else the API's own), with no other credential, within
 8 s, so that the conversion and the two puts after it end inside a stop's grace, shielded from it; the App's key, then
@@ -1140,7 +1143,8 @@ replace it, and says so: an App deleted at GitHub, or whose key is lost, is repl
 as a make is, which puts the new App's key and ID over the kept ones on the same grant, never by a device's put of the
 two, which the key holder refuses; a complete whose start was not asked to replace, an App kept since, puts nothing.
 Once the code is in hand, every failure ends the complete naming the App to delete at `<web>/settings/apps`, and the
-browser is answered so: a code GitHub refuses, a conversion that fails in any way, a key the key holder does not take;
+browser is answered so: each refusal above, an App kept since, an API it cannot use, no input in time, a code GitHub
+refuses, a conversion that fails in any way, a key the key holder does not take;
 where it takes the key and refuses the ID, the key is left, never read without an ID, and the next make puts its own
 over it (where an App was kept and the complete replaces it, the new key is left beside the kept App's ID, so no mint
 works until a make replaces it again, and a failure of either put says to make it again with `replace`). Each job holds

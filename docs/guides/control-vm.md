@@ -48,7 +48,7 @@ The GitHub App of row 7 is made by GitHub's own manifest flow, and no job of the
 make it: a short job says the App's manifest and ends; the computer you ask from shows a page on its own loopback whose
 one button posts the manifest to GitHub; once you have made the App there, GitHub sends your browser back to that page,
 which hands what GitHub brought to a second short job, which keeps the App's ID and key in the key holder alone. Make
-the App within an hour of the first job, or start again.
+the App within an hour of the first job, while that page is open, or start again.
 
 What a control VM asks of you in return: a tailnet, a phone, two passkeys (this computer's and the phone's), a
 passphrase, and a recovery key written down.

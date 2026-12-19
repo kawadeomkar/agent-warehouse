@@ -64,8 +64,9 @@ APP_KEY: Final = ValueRule(
     "a GitHub App's private key as GitHub gives it, an RSA key in PEM",
 )
 SPENT: Final = "spent"
+START: Final = r"([0-9a-f]{64}) ([0-9]{1,20}) ([01])"
 STARTED: Final = ValueRule(
-    rf"[0-9a-f]{{64}} [0-9]{{1,20}} [01]|{SPENT}",
+    rf"{START}|{SPENT}",
     "a start of the App's making: its state's SHA-256, its time and whether it replaces one; or spent",
 )
 DELIVERED: Final = ValueRule(
