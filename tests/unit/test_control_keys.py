@@ -108,17 +108,18 @@ TABLE = {
     "bridge": ["input.put", "secret.put", "unlock"],
     "job": ["grant.redeem"],
     "root": ["keys.make", "rekey", "secret.put", "slot.add", "slot.remove", "status", "unlock"],
-    "on a grant": ["input.take", "secret.get", "secret.put", "sign.jwt", "store.export"],
+    "on a grant": ["host.file", "input.take", "secret.get", "secret.put", "sign.jwt", "store.export"],
 }
 DEVICE_TABLE = {"computer": ["input.put", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
 GRANTS = {
     "status.read": {
-        "get": ["audit_token", "probe_key"],
+        "get": ["audit_token", "hop_key", "probe_key"],
         "put": [],
         "sign": [],
         "export": False,
         "every_host": True,
         "agent": False,
+        "file": False,
     },
     "apikey.check": {
         "get": [],
@@ -127,6 +128,7 @@ GRANTS = {
         "export": False,
         "every_host": False,
         "agent": False,
+        "file": False,
     },
     "signin.start": {
         "get": [],
@@ -135,6 +137,7 @@ GRANTS = {
         "export": False,
         "every_host": False,
         "agent": True,
+        "file": False,
     },
     "signin.complete": {
         "get": [],
@@ -143,6 +146,7 @@ GRANTS = {
         "export": False,
         "every_host": False,
         "agent": True,
+        "file": False,
     },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused"],
@@ -151,6 +155,7 @@ GRANTS = {
         "export": False,
         "every_host": False,
         "agent": True,
+        "file": False,
     },
     "image.build": {
         "get": ["token"],
@@ -159,6 +164,7 @@ GRANTS = {
         "export": False,
         "every_host": False,
         "agent": True,
+        "file": True,
     },
     "image.collect": {
         "get": ["token"],
@@ -167,6 +173,7 @@ GRANTS = {
         "export": False,
         "every_host": True,
         "agent": False,
+        "file": False,
     },
     "backup.export": {
         "get": [],
@@ -175,6 +182,7 @@ GRANTS = {
         "export": True,
         "every_host": False,
         "agent": False,
+        "file": False,
     },
     "credentials.mint": {
         "get": ["github_app_id"],
@@ -183,6 +191,7 @@ GRANTS = {
         "export": False,
         "every_host": False,
         "agent": True,
+        "file": False,
     },
     "credentials.app": {
         "get": ["github_app_id"],
@@ -191,6 +200,7 @@ GRANTS = {
         "export": False,
         "every_host": False,
         "agent": False,
+        "file": False,
     },
     "credentials.app.complete": {
         "get": ["github_app_id", "github_app_started"],
@@ -199,6 +209,7 @@ GRANTS = {
         "export": False,
         "every_host": False,
         "agent": False,
+        "file": False,
     },
     "deploy": {
         "get": [
@@ -213,6 +224,7 @@ GRANTS = {
         "export": False,
         "every_host": False,
         "agent": True,
+        "file": True,
     },
     "destroy": {
         "get": [
@@ -228,6 +240,7 @@ GRANTS = {
         "export": False,
         "every_host": False,
         "agent": True,
+        "file": False,
     },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
@@ -436,6 +449,7 @@ async def test_the_service_takes_the_api_key_out_sealed_or_not_and_no_other_secr
 OWN = {
     "fleet_ssh_key": PROBE,
     "probe_key": PROBE,
+    "hop_key": PROBE,
     "audit_token@lab": AUDIT,
     "github_login": "github.com:\n    oauth_token: l9-canned-login\n",
     "github_access": CODE,
@@ -963,12 +977,12 @@ async def test_root_adds_and_removes_slots_and_a_rekey_keeps_every_secret(tmp_pa
 
 
 @pytest.mark.anyio
-async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_only_while_unsealed(
+async def test_root_s_keys_make_makes_the_fleet_key_the_probe_key_and_the_hop_s_key_once_and_only_while_unsealed(
     tmp_path: Path, quick: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The hand-over's (card L18c): both keys made in the key holder alone, once, their secrets never said; each key
-    put is a line of the release log, though the run is then refused (an agent that takes no key, a store full at the
-    second key: card L21i)."""
+    """The hand-over's (card L18c; the hop's, L46b): the three keys made in the key holder alone, once, their secrets
+    never said; each key put is a line of the release log, though the run is then refused (an agent that takes no key,
+    a store full at the second key: card L21i)."""
     folder = tmp_path / "keys"
     holder = Holder({}, folder)
     assert _code(await _call(holder, ROOT, "keys.make")) == "store.none"
@@ -977,12 +991,13 @@ async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_o
     unmade = store.Store.load(folder)
     assert unmade is not None and unmade.names() == {}
     first = await _ok(holder, ROOT, "keys.make")
-    assert first["made"] == [store.FLEET_KEY, store.PROBE_KEY]
+    assert first["made"] == [store.FLEET_KEY, store.PROBE_KEY, store.HOP_KEY]
     public = first["public"]
     assert isinstance(public, dict) and all(line.startswith("ssh-ed25519 ") for line in public.values())
     assert store.ARMOR not in json.dumps(first)
     assert await _ok(holder, ROOT, "keys.make") == {"made": [], "public": public}
-    assert holder.store is not None and holder.store.names() == {store.FLEET_KEY: 1, store.PROBE_KEY: 1}
+    made = {store.FLEET_KEY: 1, store.PROBE_KEY: 1, store.HOP_KEY: 1}
+    assert holder.store is not None and holder.store.names() == made
     assert _code(await _call(Holder({}, folder), ROOT, "keys.make")) == "store.sealed"
     assert _code(await _call(holder, SERVICE, "keys.make")) == "method.not_admitted"
     members = ("role", "verb", "name", "version", "refused")
@@ -991,6 +1006,7 @@ async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_o
         ("root", "keys.make", None, None, "store.sealed"),
         ("root", "keys.make", store.FLEET_KEY, 1, None),
         ("root", "keys.make", store.PROBE_KEY, 1, None),
+        ("root", "keys.make", store.HOP_KEY, 1, None),
         ("root", "keys.make", None, None, "store.sealed"),
         ("service", "keys.make", None, None, "method.not_admitted"),
     ]
@@ -1000,7 +1016,7 @@ async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_o
     monkeypatch.setattr(full.store, "put", functools.partial(_full_at_the_probe_key, full.store.put))
     codes = [_code(await _call(holder, ROOT, "keys.make")) for holder in (unloaded, full)]
     assert codes == ["agent.unloaded", "store.full"]
-    assert unloaded.store is not None and unloaded.store.names() == {store.FLEET_KEY: 1, store.PROBE_KEY: 1}
+    assert unloaded.store is not None and unloaded.store.names() == made
     assert full.store.names() == {store.FLEET_KEY: 1}
     lines = {
         name: [tuple(line.get(member) for member in members) for line in _log(tmp_path / name)]
@@ -1010,6 +1026,7 @@ async def test_root_s_keys_make_makes_the_fleet_key_and_the_probe_key_once_and_o
         "unloaded": [
             ("root", "keys.make", store.FLEET_KEY, 1, None),
             ("root", "keys.make", store.PROBE_KEY, 1, None),
+            ("root", "keys.make", store.HOP_KEY, 1, None),
             ("root", "keys.make", None, None, "agent.unloaded"),
         ],
         "full": [("root", "keys.make", store.FLEET_KEY, 1, None), ("root", "keys.make", None, None, "store.full")],

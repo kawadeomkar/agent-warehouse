@@ -35,6 +35,7 @@ MEMBERS: Final = frozenset({"format", "recipient", "slots", "secrets"})
 EXPORTED: Final = MEMBERS - {"recipient"}
 AUDIT_TOKEN: Final = "audit_token"
 PROBE_KEY: Final = "probe_key"
+HOP_KEY: Final = "hop_key"
 FLEET_KEY: Final = "fleet_ssh_key"
 GITHUB_LOGIN: Final = "github_login"
 GITHUB_ACCESS: Final = "github_access"
@@ -77,6 +78,7 @@ ADDED: Final[Mapping[str, tuple[str, ValueRule]]] = MappingProxyType(
     {
         AUDIT_TOKEN: ("host", secrets.KINDS["uuid"]),
         PROBE_KEY: ("global", OPENSSH_KEY),
+        HOP_KEY: ("global", OPENSSH_KEY),
         FLEET_KEY: ("global", OPENSSH_KEY),
         GITHUB_LOGIN: ("global", GH_HOSTS),
         GITHUB_ACCESS: ("global", secrets.KINDS["word"]),
@@ -118,6 +120,15 @@ def rule(entry: object) -> ValueRule:
     if (scope == "host") != bool(at) or (at and not patterns.full("current_host", owner)):
         raise Refused("secret.unknown")
     return held
+
+
+def public(key: Secret) -> str:
+    """The public line, "<type> <base64>", of key, an OpenSSH private key of ADDED's (OPENSSH_KEY)."""
+    from cryptography.hazmat.primitives import serialization
+
+    private = serialization.load_ssh_private_key(key.reveal().encode(), password=None)
+    said = private.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH)
+    return said.decode("ascii")
 
 
 class Store:

@@ -431,7 +431,7 @@ async def test_hosts_say_each_host_s_machines_cpu_and_memory_with_the_age_of_the
         assert (await shown.get("/hosts")).status_code == 503
 
 
-OWN_ENTRIES = ("fleet_ssh_key", "probe_key", "github_app_key", "audit_token@pve", "vault_key", "token@pve")
+OWN_ENTRIES = ("fleet_ssh_key", "probe_key", "hop_key", "github_app_key", "audit_token@pve", "vault_key", "token@pve")
 
 
 @pytest.mark.anyio

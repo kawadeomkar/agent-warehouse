@@ -10,7 +10,7 @@ import functools
 import hashlib
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from claude_vm.control import names
 from claude_vm.control.service import api, jobs
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from claude_vm.control.job.main import Context
     from claude_vm.control.service.attention import Item
     from claude_vm.control.service.schedule import Scheduler
+    from claude_vm.engine.routes import Route
     from claude_vm.pve.template import Compared
 
 HOUR: Final = 3600
@@ -81,6 +82,33 @@ class Opened:
 
 
 Hosts = Callable[["Context", str | None], Awaitable[Sequence[Opened]]]
+
+
+@dataclasses.dataclass(frozen=True)
+class Filing:
+    """route, an engine/routes.py Route, as a job's: a first use's login that failed with the machine's key taken into
+    its scratch file has that key filed (file, Context.file) and is made again, so the fleet key, held to the hosts
+    filed, signs for it through the relay; all else route's own."""
+
+    route: Any
+    file: Callable[[str, str], Awaitable[bool]]
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.route, name)
+
+    async def take(self, target: Any, alone: bool = False) -> Any:
+        from claude_vm.ssh import hostkeys
+
+        taken = await self.route.take(target, alone)
+        if taken.ok or not target.first_use or target.known_hosts is None:
+            return taken
+        try:
+            key = hostkeys.taken(target.known_hosts, str(target.identity))
+        except hostkeys.Refused:
+            return taken
+        if await self.file(str(target.identity), key.text):
+            return await self.route.take(target, alone)
+        return taken
 
 
 async def unwired(ctx: Context, host: str | None) -> Sequence[Opened]:
@@ -233,7 +261,8 @@ async def built(ctx: Context, each: Opened) -> bool:
     if want is None:
         ctx.emit(SAID, host.name, choice.said or f"The golden template {choice.golden_name} is fresh.")
         return True
-    made = await golden.build(each.run, host, each.route, dataclasses.replace(want, vms=()), keys=each.keys)
+    route = None if each.route is None else cast("Route", Filing(each.route, ctx.file))
+    made = await golden.build(each.run, host, route, dataclasses.replace(want, vms=()), keys=each.keys)
     for text in made.said:
         ctx.emit(SAID, host.name, text)
     return not made.failed
