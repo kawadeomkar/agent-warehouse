@@ -537,9 +537,14 @@ and the guide say. The record is marked (`handing`) before the last step, so tha
 alone by a run again, and once that step is answered `rebuild`, `handing` and `old` are dropped, so that a later
 rebuild asks the controller again. While `devices.review` is owed, every caller, the page and the bridge alike, is
 answered only for the review (`admission.REVIEWING`: the devices' list, a revoke, a passkey's removal and their
-approvals, and `devices.reviewed`), every other request refused `devices.review` and given to audit; the attention
-list and the page say so. `devices.reviewed` is the bridge's, and ends the review only for the computer the setting
-names, by its own key (`aw control reviewed`), never at the page by a restored passkey. GitHub's sign-in is asked
+approvals, `devices.reviewed`, and `status`, which reads the attention list), every other request refused
+`devices.review` and given to audit; the attention list and the page say so, and the page asks nothing else meanwhile,
+so that a load writes no refusal. `devices.reviewed` is the bridge's, and ends the review only for the computer the
+setting names, by its own key (`aw control reviewed`), never at the page by a restored passkey; that computer is not
+revoked while the review is owed (`device.reviewer`), so that the review can always end. The old control VM is looked
+for on the host the record keeps it on: a rebuild onto another host is refused, naming that host; a VM at its VMID
+without its mark is said as another's and left as it is; it is set not to start at boot before anything is made, so
+that a refusal there leaves nothing made. GitHub's sign-in is asked
 again at the page, as no export carries it (`tests/unit/test_control_restore.py`,
 `tests/unit/test_control_bootstrap.py`).
 

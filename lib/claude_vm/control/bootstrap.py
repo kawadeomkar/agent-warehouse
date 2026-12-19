@@ -12,7 +12,7 @@ import os
 import time
 import urllib.parse
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -517,7 +517,7 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("export", ""), str)
         and isinstance(said.get("rebuild", ""), str)
         and isinstance(said.get("handing", False), bool)
-        and _replaced(said.get("old", {"vmid": 0, "mark": "0"}))
+        and _replaced(said.get("old", {"vmid": 0, "mark": "0", "host": ""}))
         and isinstance(said.get("fleet_key", ""), str)
         and isinstance(said.get("handed", []), list)
         and all(isinstance(each, str) for each in said.get("handed", []))
@@ -532,10 +532,11 @@ def recorded(folder: Path) -> dict[str, Any] | None:
 def _replaced(old: object) -> bool:
     return (
         isinstance(old, dict)
-        and old.keys() == {"vmid", "mark"}
+        and old.keys() == {"vmid", "mark", "host"}
         and type(old["vmid"]) is int
         and isinstance(old["mark"], str)
         and old["mark"].isalnum()
+        and isinstance(old["host"], str)
     )
 
 
@@ -1384,11 +1385,11 @@ def exported(
     return said
 
 
-def _rebuilding(home: Any, record: Any, folder: Path, given: object) -> Rebuilding:
+def _rebuilding(home: Any, record: Any, folder: Path, given: object, host: str) -> Rebuilding:
     """The rebuild's export at given, read and checked (rebuilt.read), with whether folder's record is of a rebuild
-    from it already, a run again; rebuilt.Refused where the record names no controller or no control VM, the export
-    is not read or holds no computer of this one's device, an unfinished rebuild is from another, or, on a first run,
-    the old controller still answers or is not known not to (card L24b)."""
+    from it already, a run again; rebuilt.Refused where the record names no controller or no control VM or keeps it on
+    another host than host, the export is not read or holds no computer of this one's device, an unfinished rebuild
+    is from another, or, on a first run, the old controller still answers or is not known not to (card L24b)."""
     from ..fleet import paths
     from . import rebuilt, restore
 
@@ -1403,12 +1404,15 @@ def _rebuilding(home: Any, record: Any, folder: Path, given: object) -> Rebuildi
     again = rebuild == found.digest
     if not again and rebuild and (folder / KEY).exists():
         raise rebuilt.Refused(rebuilt.OTHER.format(record=folder / RECORD, kept=rebuild[:16]))
-    old = (kept or {}).get("old") if again else kept and {"vmid": kept["vmid"], "mark": kept["mark"]}
+    old = (kept or {}).get("old") if again else kept and {field: kept[field] for field in ("vmid", "mark", "host")}
     if not old:
         raise rebuilt.Refused(rebuilt.UNRECORDED.format(record=folder / RECORD))
+    if old["host"] != host:
+        named = {"record": folder / RECORD, "vmid": old["vmid"], "old": old["host"], "host": host}
+        raise rebuilt.Refused(rebuilt.OLD_HOST.format(**named))
     if not again and rebuilt.answering(client, paths.control_dir(os.environ)):
         raise rebuilt.Refused(rebuilt.ANSWERS.format(controller=client.controller, address=client.address))
-    return Rebuilding(found, again, kept_name(folder), client.device, rebuilt.Old(int(old["vmid"]), str(old["mark"])))
+    return Rebuilding(found, again, kept_name(folder), client.device, rebuilt.Old(old["vmid"], old["mark"], host))
 
 
 def _refused(sentence: str) -> int:
@@ -1518,7 +1522,7 @@ def control(run: Any, **values: object) -> int:
     restoring, again_run, freed, rebuild_of = None, False, None, cast("Rebuilding | None", None)
     if rebuilding:
         try:
-            rebuild_of = _rebuilding(place.home, fleet_record, folder, values[rebuilt.REBUILD])
+            rebuild_of = _rebuilding(place.home, fleet_record, folder, values[rebuilt.REBUILD], place.host)
         except (rebuilt.Refused, Refused) as refusal:
             return _refused(str(refusal))
         restoring, again_run, freed = rebuild_of.found, rebuild_of.again, rebuild_of.freed
@@ -1897,6 +1901,12 @@ def control(run: Any, **values: object) -> int:
             if await ask.ask(ctx, question, "no", ("yes", "no")) != "yes":
                 said.append(LEFT)
                 return EXITS["refused"]
+            if rebuild_of is not None:
+                try:
+                    await asyncio.to_thread(rebuilt.unbooted, login.admin, rebuild_of.old, standing)
+                except rebuilt.Refused as refusal:
+                    said.append(str(refusal))
+                    return EXITS["refused"]
             if target is not None and vault is not None:
                 sealing = await _passphrase(ctx, EXPORT_ASK, EXPORT_AGAIN, (EXPORT_UNTYPED, EXPORT_UNMATCHED))
                 if isinstance(sealing, str):
@@ -1922,16 +1932,10 @@ def control(run: Any, **values: object) -> int:
                 based_on = replace(plan, template=found.template_id or plan.template)
             if vmid is None:
                 vmid = await asyncio.to_thread(login.admin.next_id)
-            if rebuild_of is not None:
-                try:
-                    await asyncio.to_thread(rebuilt.unbooted, login.admin, rebuild_of.old, standing)
-                except rebuilt.Refused as refusal:
-                    said.append(str(refusal))
-                    return EXITS["refused"]
             if kept is None:
                 digest, old = "", None
                 if rebuild_of is not None:
-                    digest, old = rebuild_of.found.digest, {"vmid": rebuild_of.old.vmid, "mark": rebuild_of.old.mark}
+                    digest, old = rebuild_of.found.digest, asdict(rebuild_of.old)
                     await asyncio.to_thread(unpinned, folder, plan.ip)
                 kept = await asyncio.to_thread(_record, folder, plan, vmid, target, digest, old)
             waits = _Waits(stop=ctx.stopping)
