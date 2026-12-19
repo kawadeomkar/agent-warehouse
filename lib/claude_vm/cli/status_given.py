@@ -27,6 +27,7 @@ OPTS: Final = "opts"
 CONTROL: Final = "cp"
 JOB_CONTROL: Final = "control"
 JOB_CONTROL_REFUSED: Final = "control_refused"
+JOB_HOP_KEY: Final = "hop_key"
 NO_CONFIG: Final = "-F none"
 BASE: Final = ("proxmox_template_vmid", "proxmox_template_name", "proxmox_node", "proxmox_template_rebuild")
 STDIN_MOST: Final = 1 << 22
@@ -185,11 +186,11 @@ def known(digests: Mapping[str, str]) -> Callable[[str], str]:
     return desired
 
 
-def own_hop(config: dict[str, Any], opts: status_inputs.Opts, control: str, refused: str = "") -> None:
+def own_hop(config: dict[str, Any], opts: status_inputs.Opts, control: str, refused: str = "", key: str = "") -> None:
     """config's hop made the read job's, where its host's VMs may be reached through it (vm_ssh_route host or auto) and
-    the run reads them: its socket in control, the job's control folder, the host's key checked in its known-hosts file
-    alone, no ssh configuration, no key file (the job's agent's); else taken out. Refused in one line (NO_CONTROL),
-    refused its why, where control is "" or no known-hosts file is named."""
+    the run reads them: its socket in control, the host's key checked in its known-hosts file alone, no ssh
+    configuration, and the hop's key alone (key, its public half, the private in the job's agent); else taken out.
+    Refused in one line (NO_CONTROL), refused its why, where control or key is "" or no known-hosts file is named."""
     from claude_vm.status import inputs, model
 
     hop = config.pop("hop", None) or {}
@@ -197,12 +198,18 @@ def own_hop(config: dict[str, Any], opts: status_inputs.Opts, control: str, refu
     if not hop or setting == "direct" or not model.status_needs_ssh(inputs.sections(opts.only)):
         return
     name = str(hop.get("name") or "the Proxmox host")
-    if not control or not hop.get("known_hosts"):
-        why = refused or ("no control folder was given" if not control else "its settings name no known-hosts file")
+    if not control or not hop.get("known_hosts") or not key:
+        why = refused or (
+            "no control folder was given"
+            if not control
+            else "its settings name no known-hosts file"
+            if not hop.get("known_hosts")
+            else "it holds no key for the hop"
+        )
         flag = str((config.get("pool") or {}).get("host_flag") or "")
         command = said("{status}", {"status": Line("status", {}, host_flag=flag)})
         raise Refused(NO_CONTROL.format(host=name, route=setting, why=why), command)
-    config["hop"] = {**hop, "key": "", "control_dir": control, "known_hosts": str(hop["known_hosts"])}
+    config["hop"] = {**hop, "key": key, "control_dir": control, "known_hosts": str(hop["known_hosts"])}
 
 
 def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
@@ -218,7 +225,7 @@ def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
         opts = _opts(given.pop(OPTS))
         control, refused = str(given.pop(JOB_CONTROL, "") or ""), str(given.pop(JOB_CONTROL_REFUSED, "") or "")
         readers(given, environ.get("HOME", "/nonexistent"))
-        own_hop(given, opts, control, refused)
+        own_hop(given, opts, control, refused, str(given.pop(JOB_HOP_KEY, "") or ""))
         reader = _pool(given, secret)
     except (Refused, vaultkey.Failed, KeyError, TypeError, ValueError) as error:
         print(json.dumps({SAID: str(error), COMMAND: getattr(error, "command", "")}), flush=True)

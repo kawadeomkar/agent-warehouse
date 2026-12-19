@@ -227,7 +227,7 @@ async def test_a_build_alone_may_sign_through_the_relay_and_is_granted_its_own_h
     through the relay, which forwards to a build's unit and refuses a collection's. The job's table runs both kinds:
     a build takes its host alone and a collection nothing, and until the controller's fleet is opened from a job each
     ends with that sentence."""
-    assert service.GRANTS[BUILD] == service.Allowed(frozenset({store.CHANGE_TOKEN}), agent=True)
+    assert service.GRANTS[BUILD] == service.Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True)
     assert service.GRANTS[COLLECT] == service.Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True)
     holder = service.Holder({os.getuid(): Role.JOB}, tmp_path, group=lambda pid: "", kinds=service.GRANTS)
     holder.store = store.Store.create(tmp_path, {})

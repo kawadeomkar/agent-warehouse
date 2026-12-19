@@ -263,7 +263,7 @@ def hop_settings(
     ssh is run with pin ForwardX11=no and PermitLocalCommand=no first (_common), as the new engine pins them for a
     machine, kept as ``pinned`` in the settings, so that the hop's command a machine is given and the one it is held to
     are the same. ``known_hosts``, where given, makes every line of the hop's read no ssh configuration (``-F none``)
-    and check the host's key in that file alone: a job's hop (§16.11)."""
+    and check the host's key in that file alone, and offer ``key`` alone where one is given: a job's hop (§16.11)."""
     account = "" if user is None else str(user)
     if account and not _USER.fullmatch(account):
         raise _refused(f"the hop's user {account!r} is not an account name", "user")
@@ -370,7 +370,8 @@ def _unconfigured(hop: Fact) -> list[str]:
 
 
 def _place(hop: Fact) -> list[str]:
-    return [*(["-p", str(hop["port"])] if hop["port"] else []), *(["-i", hop["key"]] if hop["key"] else [])]
+    alone = ["-o", "IdentitiesOnly=yes"] if hop["key"] and hop.get("known_hosts") else []  # §16.11
+    return [*(["-p", str(hop["port"])] if hop["port"] else []), *(["-i", hop["key"]] if hop["key"] else []), *alone]
 
 
 def _shared(hop: Fact, master: str = "auto") -> list[str]:

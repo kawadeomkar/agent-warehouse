@@ -1,21 +1,21 @@
 """The status read job, lib/claude_vm/control/job/status_read.py, and its child, lib/claude_vm/cli/status_given.py
 (cards L14, L14a; docs/architecture/engine/11-control.md §16.11).
 
-The job asks the key holder for the probe key and each host's audit token alone, puts the key in an ssh-agent that is
-its own child and gone with its socket once the job ends, and reads each host through a child whose standard input
-carries the host's settings and token: the child's document is status --json's report, read from the fake through GET
-alone, each VM's unapplied change and the attention list's todos as status --json says them, since each VM of the pool
-is given its desired digest and one given none is not known; a host whose VMs are reached through it is read through the
-job's own hop (lib/claude_vm/route.py): its control folder the job's, no ssh configuration, the host's key checked in
-its known-hosts file alone, no key file, every connection to a VM a forward of it, and a hop that cannot be used one
-line with no VM dialled; a hop the job has no control folder for is refused in one line; a read past its deadline is
-killed with its whole session, and a host refused, or read with no report, is its document's one unread line, each said
-by an event; the job succeeds where one host landed a read and fails where none did. Its work writes no file of the
-job's own. Each read compares against the settings as they are when it starts: its operation works them out afresh,
-never from its row or its asker, and a Proxmox API that does not answer leaves the pool's names out. The service's side:
-the row put only where it is missing or changed, a second read job refused by its lock while one runs, its grant the
-read's kind whatever its arguments, and the documents read from the job's folder as regular files whose host is their
-name's.
+The job asks the key holder for the probe key, the hop's key and each host's audit token alone, puts the keys in an
+ssh-agent that is its own child, the hop's held to the hops' hosts (card L46b), and gone with its socket once the job
+ends, and reads each host through a child whose standard input carries the host's settings and token: the child's
+document is status --json's report, read from the fake through GET alone, each VM's unapplied change and the attention
+list's todos as status --json says them, since each VM of the pool is given its desired digest and one given none is not
+known; a host whose VMs are reached through it is read through the job's own hop (lib/claude_vm/route.py): its control
+folder the job's, no ssh configuration, the host's key checked in its known-hosts file alone, the hop's key offered
+alone, every connection to a VM a forward of it, and a hop that cannot be used one line with no VM dialled; a hop the
+job has no control folder for is refused in one line; a read past its deadline is killed with its whole session, and a
+host refused, or read with no report, is its document's one unread line, each said by an event; the job succeeds where
+one host landed a read and fails where none did. Its work writes no file of the job's own. Each read compares against
+the settings as they are when it starts: its operation works them out afresh, never from its row or its asker, and a
+Proxmox API that does not answer leaves the pool's names out. The service's side: the row put only where it is missing
+or changed, a second read job refused by its lock while one runs, its grant the read's kind whatever its arguments, and
+the documents read from the job's folder as regular files whose host is their name's.
 """
 
 from __future__ import annotations
@@ -90,13 +90,14 @@ def held(home, tmp_path, pki, engine_guard, worker_fleet):
 
 @pytest.fixture
 def short() -> Iterator[Path]:
-    """A folder short enough for the agent's socket on macOS, with the probe key's pair made in it."""
+    """A folder short enough for the agent's socket on macOS, with the probe key's pair and the hop key's made in it."""
     with tempfile.TemporaryDirectory(prefix="l14-", dir="/tmp") as folder:
-        made = subprocess.run(
-            ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "reader", "-f", f"{folder}/probe"],
-            capture_output=True, timeout=30,
-        )  # fmt: skip
-        assert made.returncode == 0, made.stderr
+        for name in ("probe", "hop"):
+            made = subprocess.run(
+                ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", f"{folder}/{name}"],
+                capture_output=True, timeout=30,
+            )  # fmt: skip
+            assert made.returncode == 0, made.stderr
         yield Path(folder)
 
 
@@ -118,6 +119,12 @@ class Holder:
         assert method == "secret.get"
         self.asked.append(str(params["name"]))
         return {"value": self.values.get(str(params["name"]), "a-token-of-the-test")}
+
+
+def _holder(short: Path, host: str, token: Secret) -> Holder:
+    """The key holder as a read of host reaches it: the probe key, the hop's key and host's audit token."""
+    keys = {store.PROBE_KEY: (short / "probe").read_text(), store.HOP_KEY: (short / "hop").read_text()}
+    return Holder({**keys, f"audit_token@{host}": token.reveal()})
 
 
 def _context(
@@ -200,12 +207,13 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     token = _audited(held, pki)
     log = tmp_path / "fake" / "pve" / "decided.log"
     made = len(log.read_text().splitlines())
-    holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), f"audit_token@{held.host}": token.reveal()})
+    holder = _holder(short, held.host, token)
     given = status_read.arguments({held.host: settings, "routed": routed})
     job, ctx = _context(tmp_path / "jobs", short, given, holder)
     assert await status_read.work(_child(short))(ctx) == "succeeded"
     _ended(job, short)
-    assert sorted(holder.asked) == sorted([store.PROBE_KEY, f"audit_token@{held.host}", "audit_token@routed"])
+    asked = [store.PROBE_KEY, store.HOP_KEY, f"audit_token@{held.host}", "audit_token@routed"]
+    assert sorted(holder.asked) == sorted(asked)
     refusal = status_given.Refused("its options are the run's names, only and cache, each text")
     assert sorted((kind, text, data["host"], data.get("command")) for kind, text, data in job.said) == [
         (status_read.LANDED, "", held.host, None),
@@ -258,7 +266,7 @@ async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_
     settings["fleet"]["route"] = "host"
     settings["opts"] = status_given.opts(str(tmp_path / "cache"), only="sign-ins,system", names="alpha")
     token = _audited(held, pki)
-    holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), f"audit_token@{held.host}": token.reveal()})
+    holder = _holder(short, held.host, token)
     # The hop opens: alpha is reached by a forward of the job's own hop, and by nothing else.
     job, ctx = _context(tmp_path / "jobs", short, status_read.arguments({held.host: settings}), holder, "o")
     assert await status_read.work(_child(short))(ctx) == "succeeded"
@@ -268,9 +276,14 @@ async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_
     assert isinstance(report, dict)
     outcomes = [call["outcome"] for call in pve.calls()]
     assert f"forward {alpha.address}:22" in outcomes, json.dumps([outcomes, report["attention"]])
+    # The hop signs with the hop's key alone (L46b), held to the host's key in the job's agent.
+    public = short / status_read.HOP_PUBLIC
+    assert public.read_text().split()[:2] == (short / "hop.pub").read_text().split()[:2]
+    assert (short / status_read.HOPS).read_text() == f"hop-0 {pve.key}\n"
     for call in pve.calls():
         argv, options = call["argv"], _options(call["argv"])
-        assert argv[:2] == ["-F", "none"] and "-i" not in argv, argv
+        assert argv[:2] == ["-F", "none"] and argv[argv.index("-i") + 1] == str(public), argv
+        assert "IdentitiesOnly=yes" in options, argv
         assert f"UserKnownHostsFile={known}" in options and "GlobalKnownHostsFile=none" in options, argv
         assert any(option.startswith(f"ControlPath={short / 'o'}/awh-") for option in options), argv
     assert alpha.calls(), job.said
@@ -311,7 +324,7 @@ async def test_each_read_compares_against_the_settings_as_they_are_when_it_start
     key = vaultkey.open(where, key_file="", key_command=())
     alpha, _, _ = FLEET_VMS
     token = _audited(held, pki)
-    holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), f"audit_token@{held.host}": token.reveal()})
+    holder = _holder(short, held.host, token)
 
     def settings() -> dict[str, Any]:
         return status_given.settings(where, held.host, environ=os.environ, key=key)
@@ -367,23 +380,26 @@ async def test_each_read_compares_against_the_settings_as_they_are_when_it_start
     assert set(given["pool"]["desired"]) == set(given["per_vm"])
 
 
-def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_not_known(monkeypatch) -> None:
+def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_not_known(
+    monkeypatch, tmp_path, short
+) -> None:
     every = status_inputs.Opts(emit=True, json=True)
     api_only = status_inputs.Opts(only=API_ONLY, emit=True, json=True)
     given = {"name": "lab", "host": "192.0.2.10", "key": "/k", "control_dir": "/s", "known_hosts": "/h", "pinned": True}
     for setting in ("host", "auto"):
         config = {"fleet": {"route": setting}, "hop": dict(given)}
-        status_given.own_hop(config, every, "/tmp/cp")
-        assert config["hop"] == {**given, "key": "", "control_dir": "/tmp/cp", "known_hosts": "/h"}
-        # Either reason in one sentence that fits it: no control folder, or no known-hosts file.
-        for control, unkept, why, words in [
-            ("", given, "off Linux", "off Linux"),
-            ("", given, "", "no control folder was given"),
-            ("/tmp/cp", {**given, "known_hosts": ""}, "", "its settings name no known-hosts file"),
+        status_given.own_hop(config, every, "/tmp/cp", key="/j/hop.pub")
+        assert config["hop"] == {**given, "key": "/j/hop.pub", "control_dir": "/tmp/cp", "known_hosts": "/h"}
+        # Each reason in one sentence that fits it: no control folder, no known-hosts file, or no hop's key (L46b).
+        for control, unkept, why, key, words in [
+            ("", given, "off Linux", "/j/hop.pub", "off Linux"),
+            ("", given, "", "/j/hop.pub", "no control folder was given"),
+            ("/tmp/cp", {**given, "known_hosts": ""}, "", "/j/hop.pub", "its settings name no known-hosts file"),
+            ("/tmp/cp", given, "", "", "it holds no key for the hop"),
         ]:
             config = {"fleet": {"route": setting}, "hop": unkept}
             with pytest.raises(status_given.Refused) as refused:
-                status_given.own_hop(config, every, control, why)
+                status_given.own_hop(config, every, control, why, key)
             said = (
                 f"not read: lab's VMs may be reached through it (vm_ssh_route: {setting}), and the read job cannot make"
                 f" the hop its own: {words}"
@@ -393,13 +409,31 @@ def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_
         config = {"fleet": {"route": setting}, "hop": dict(given)}
         status_given.own_hop(config, opts, "")
         assert config == {"fleet": {"route": setting}}
-    # The job's hop reads no ssh configuration and checks the host's key in its own file alone, in every line of its.
-    made = route.hop_settings(host="192.0.2.10", control_dir="/tmp/cp", pinned=True, known_hosts="/h")
+    # The job's hop reads no ssh configuration, checks the host's key in its own file alone and offers its key alone, in
+    # every line of its; a person's hop given a key file offers the agent's keys too, as before.
+    made = route.hop_settings(host="192.0.2.10", key="/j/hop.pub", control_dir="/tmp/cp", pinned=True, known_hosts="/h")
     own = ["-o", "UserKnownHostsFile=/h", "-o", "GlobalKnownHostsFile=none"]
+    alone = ["-i", "/j/hop.pub", "-o", "IdentitiesOnly=yes"]
     for argv in (route.hop_argv(made, "192.0.2.20", "yes"), route.hop_open_argv(made, "yes")):
         assert argv[1:3] == ["-F", "none"] and " ".join(own) in " ".join(argv), argv
-    plain = route.hop_settings(host="192.0.2.10", control_dir="/tmp/cp", pinned=True)
-    assert "known_hosts" not in plain and "-F" not in route.hop_argv(plain, "192.0.2.20", "yes")
+        assert " ".join(alone) in " ".join(argv), argv
+    plain = route.hop_settings(host="192.0.2.10", key="/j/hop", control_dir="/tmp/cp", pinned=True)
+    plainly = route.hop_argv(plain, "192.0.2.20", "yes")
+    assert "known_hosts" not in plain and "-F" not in plainly and "IdentitiesOnly=yes" not in plainly
+    # The hop's key is held in the job's agent to each hop's host key, found by the name ssh looks that host up by in
+    # its file (a port of its own in brackets), each key once; a hop with no file, or one not there, holds it to none.
+    first, second = (" ".join((short / name).read_text().split()[:2]) for name in ("probe.pub", "hop.pub"))
+    (tmp_path / "known").write_text(f"192.0.2.10 {first}\n[192.0.2.11]:2222 {second}\n192.0.2.12 {second}\n")
+    hops = {
+        "a": {"hop": {"host": "192.0.2.10", "port": None, "known_hosts": str(tmp_path / "known")}},
+        "b": {"hop": {"host": "192.0.2.11", "port": 2222, "known_hosts": str(tmp_path / "known")}},
+        "c": {"hop": {"host": "192.0.2.10", "port": 22, "known_hosts": str(tmp_path / "known")}},
+        "d": {"hop": {"host": "192.0.2.12"}},
+        "e": {"hop": {"host": "192.0.2.12", "known_hosts": str(tmp_path / "gone")}},
+        "f": {"hop": {}},
+    }
+    assert status_read.hop_keys(hops) == [first, second]
+    assert status_read.hop_words(2, "/x") == ["-q", "-h", "hop-0", "-h", "hop-1", "-H", "/x", "-"]
     with pytest.raises(route.HopRefused, match="known-hosts file"):
         route.hop_settings(host="192.0.2.10", known_hosts="/a b")
     asked: list[list[str]] = []
@@ -416,9 +450,10 @@ def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_
     assert pool._unapplied("alpha", "a" * 64) == "no"
     assert pool._unapplied("delta", "b" * 64) == status_pool.NOT_KNOWN and pool.said == []
     assert (status_read.REFUSED, status_read.COMMAND) == (status_given.SAID, status_given.COMMAND)
-    assert (status_read.JOB_CONTROL, status_read.JOB_CONTROL_REFUSED) == (
+    assert (status_read.JOB_CONTROL, status_read.JOB_CONTROL_REFUSED, status_read.JOB_HOP_KEY) == (
         status_given.JOB_CONTROL,
         status_given.JOB_CONTROL_REFUSED,
+        status_given.JOB_HOP_KEY,
     )
     # A host not read is one unread line, as status says a Proxmox host whose API did not answer.
     said = status_read.unread("not read: why", "aw status")
@@ -431,7 +466,7 @@ async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_re
     tmp_path, short
 ) -> None:
     hosts = {"hung": {"opts": {}, STAND_IN: "hang"}, "mute": {"opts": {}, STAND_IN: "mute"}}
-    holder = Holder({store.PROBE_KEY: (short / "probe").read_text()})
+    holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), store.HOP_KEY: (short / "hop").read_text()})
     job, ctx = _context(tmp_path / "jobs", short, status_read.arguments(hosts, deadline=1), holder)
     started = time.monotonic()
     assert await status_read.work(_child(short))(ctx) == "failed"
@@ -527,7 +562,7 @@ async def test_the_row_is_put_where_changed_a_second_read_is_refused_by_the_lock
     assert (_code(second), _code(second, "holder")) == ("lock.held", first)
     assert status_read.grant(names.READ_STATUS, {"anything": 1}) == (names.READ_STATUS, status_read.TARGET)
     assert status_read.grant("deploy", {}) is None and patterns.full("vm_name", status_read.TARGET)
-    assert keys_service.GRANTS[names.READ_STATUS].get == {store.AUDIT_TOKEN, store.PROBE_KEY}
+    assert keys_service.GRANTS[names.READ_STATUS].get == {store.AUDIT_TOKEN, store.PROBE_KEY, store.HOP_KEY}
     report = {"vms": [], "exit": 0}
     body = {"format": status_read.FORMAT, "host": "lab", "report": report}
     (folder / status_read.document("lab")).write_text(json.dumps(body))
