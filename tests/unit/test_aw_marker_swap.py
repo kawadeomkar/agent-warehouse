@@ -421,11 +421,13 @@ def test_swapped_and_dropped_through_the_helper_and_a_typed_name_says_what_root_
 # ---------------------------------------------------------------- the controller writes no marker ----
 
 CONTROL = Path(__file__).resolve().parents[2] / "lib" / "claude_vm" / "control"
-# Modules of control/ that run at the person's computer, where its hand-over's compare-and-write may stand: none yet.
+# Modules of control/ that run at the person's computer, where its hand-over's compare-and-write may stand (card L20b).
 AT_THE_COMPUTER: frozenset[str] = frozenset({"control/adopted.py"})
+# Modules of control/ that may import the hand-over, and so reach its swap (review 617's M3): none until card L20f.
+ADOPTED_BY: frozenset[str] = frozenset()
 
 
-MARKER_MODULE, HELPER = "claude_vm.guest.marker", "claude_vm.guest.helper"
+MARKER_MODULE, HELPER, ADOPTED = "claude_vm.guest.marker", "claude_vm.guest.helper", "claude_vm.control.adopted"
 REACHING = frozenset(
     {"write", "remove", "swap", "drop", "look", "read_outcome", "read_line", "_changed", "_compared"}
     | {"WRITE", "REMOVE", "SWAP", "DROP", "LOOK", "PATH"}
@@ -449,8 +451,8 @@ def _dotted(node: ast.expr) -> list[str] | None:
 
 def _marker_uses(tree: ast.AST, module: str = "claude_vm.control.planted") -> set[str]:
     """Each way a module (its dotted name, __init__ kept) reaches the marker but by guest/marker.py's read: a name of
-    REACHING by any name an import binds, an import of the helper's files, a verb of the helper's or the path by its
-    words, as J6's and J18's scans resolve imports and aliases."""
+    REACHING by any name an import binds, an import of the helper's files or of the hand-over (ADOPTED), a verb of the
+    helper's or the path by its words, as J6's and J18's scans resolve imports and aliases."""
     found, bound = set(), {"marker": MARKER_MODULE}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -459,12 +461,16 @@ def _marker_uses(tree: ast.AST, module: str = "claude_vm.control.planted") -> se
                 bound[alias.asname or head] = alias.name if alias.asname else head
                 if f"{alias.name}.".startswith(f"{HELPER}."):
                     found.add(f"import {alias.name}")
+                if f"{alias.name}.".startswith(f"{ADOPTED}."):
+                    found.add(f"import {ADOPTED}")
         elif isinstance(node, ast.ImportFrom):
             whole = _absolute(node, module)
             for alias in node.names:
                 bound[alias.asname or alias.name] = f"{whole}.{alias.name}"
                 if f"{whole}.{alias.name}.".startswith(f"{HELPER}."):
                     found.add(f"import {whole}.{alias.name}")
+                if f"{whole}.{alias.name}.".startswith(f"{ADOPTED}."):
+                    found.add(f"import {ADOPTED}")
                 if whole == MARKER_MODULE and (alias.name in REACHING or alias.name == "*"):
                     found.add(f"marker.{alias.name}")
     for node in ast.walk(tree):
@@ -473,6 +479,8 @@ def _marker_uses(tree: ast.AST, module: str = "claude_vm.control.planted") -> se
             whole = ".".join([bound[names[0]], *names[1:]])
             if whole.startswith(f"{MARKER_MODULE}.") and whole.split(".")[3] in REACHING:
                 found.add(f"marker.{whole.split('.')[3]}")
+            if f"{whole}.".startswith(f"{ADOPTED}."):
+                found.add(f"import {ADOPTED}")
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             text = node.value
             words = "agent-warehouse" in text and "adopted" in text
@@ -483,14 +491,17 @@ def _marker_uses(tree: ast.AST, module: str = "claude_vm.control.planted") -> se
 
 def test_no_module_of_the_controller_writes_or_removes_a_marker_or_reads_it_but_by_j5_s_read() -> None:
     """card L20: the controller's step is a read of the marker by guest/marker.py's read and sudo -n true; the person's
-    computer rewrites it, through swap alone, from a module of AT_THE_COMPUTER."""
+    computer rewrites it, through swap alone, from a module of AT_THE_COMPUTER, which no module of control/ but those of
+    ADOPTED_BY imports."""
     found = {}
     for path in sorted(CONTROL.rglob("*.py")):
         name = str(path.relative_to(CONTROL.parent))
         module = ".".join(path.relative_to(CONTROL.parents[1]).with_suffix("").parts)
         uses = _marker_uses(ast.parse(path.read_text(), name), module)
         if name in AT_THE_COMPUTER:
-            uses -= {"marker.swap", "marker.drop"}
+            uses -= {"marker.swap"}
+        if name in ADOPTED_BY:
+            uses -= {f"import {ADOPTED}"}
         if uses:
             found[name] = sorted(uses)
     assert found == {}, found
@@ -520,6 +531,12 @@ def test_no_module_of_the_controller_writes_or_removes_a_marker_or_reads_it_but_
             "'marker-remove'",
         },
         "from claude_vm.guest import marker\nmarker.read(job, at)\nmarker.Fields\n": set(),
+        "async def f(over):\n    from . import adopted\n\n    await adopted.Over.swap(over, b'', 'absent', None)\n": {
+            f"import {ADOPTED}"
+        },
+        "from claude_vm.control.adopted import handed\n": {f"import {ADOPTED}"},
+        "import claude_vm.control.adopted\n": {f"import {ADOPTED}"},
+        "from .. import control\ncontrol.adopted.one\n": {f"import {ADOPTED}"},
     }
     for code, uses in planted.items():
         assert _marker_uses(ast.parse(code), "claude_vm.control.planted") == uses, code

@@ -11,17 +11,22 @@ proof that fails.
 - The whole hand-over of two machines with one off: named before the yes, untouched, finished by a run again on a
   record that already names the controller; a stale computer then refused on a handed-over machine with both values.
 - A stop after the export, after each of the three steps on each machine, and before the record (M-4's eight stops,
-  sixteen there with the controller as a second writer, which point 11 took out): each finished by a run again with the
-  line once on each machine and no finished marker rewritten, and at every stop each machine changeable by exactly one
-  party, the computer (a stale one alike) or the controller (M-4's table, carried as data).
+  sixteen there with the controller as a second writer, which point 11 took out), and as each swap begins (review
+  617): each finished by a run again with the line once on each machine and no finished marker rewritten, at every
+  stop each machine changeable by exactly one party, the computer (a stale one alike) or the controller (M-4's table,
+  carried as data), and the record's list the machines whose marker still says none.
 - Named before the yes and changed by nobody: a controller that cannot reach a machine, an address that reaches
-  another machine (the host key under the machine's name), a marker naming another controller; a record naming
-  another controller refused before anything.
+  another machine (the host key under the machine's name), a machine this computer holds no host key of, a marker
+  naming another controller; a record naming another controller refused before anything; a machine off after a
+  finished hand-over not put back on the list.
 - After the yes: a proof that fails (AuthorizedKeysFile elsewhere, an owner's from=) takes the hand-over's own line out,
-  the file as before, and keeps a line the owner edited; a line edited with options in front found and left; a copy
-  commented out the owner's no, left and said.
+  the file as before, and keeps a line the owner edited; a checked machine's proof that fails keeps its line; a line
+  edited with options in front found and left; a copy commented out the owner's no, left, said and off the list, so
+  the hand-over finishes; a marker changed after the plan left unwritten, the line added taken out unless it names the
+  controller now; a hand-over that handed nothing over dropped.
 - A typed name at a client meeting a machine on the record's list: that machine's hand-over in this card's order, its
-  marker written once by the computer (any after a read root alone may make, root's token said first).
+  marker written once by the computer (any after a read root alone may make, root's token said first), with the days
+  of this fleet's marker alone.
 - A mixed fleet: the pool's mark named first, then the record's copy by J18's mark_copied, and no other write names
   the controller in the record. The exit statuses are J6's for the same meanings.
 """
@@ -55,6 +60,7 @@ from claude_vm.ssh import runner
 FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 OTHER = "2b3c4d5e-6f70-4b8c-9d0e-1f2a3b4c5d6e"
+OTHER_FLEET = "3c4d5e6f-7081-4c9d-8e0f-1a2b3c4d5e6f"
 DAY = datetime.date(2026, 11, 19)
 WORD = ".ssh/authorized_keys"
 PRODUCT = keylines.PRODUCT.format(fleet=FLEET, controller=CONTROLLER)
@@ -95,7 +101,7 @@ class Killed(BaseException):
 class Box:
     """A machine of the test's own: its account's key lines, its marker, whether this computer and the controller
     reach it, the host key the controller sees at its address, why the controller's login fails, the step after which
-    the run is killed, its marker's writes and the acts on it in order."""
+    the run is killed, its marker's writes, the acts on it in order, and whether this computer holds its host key."""
 
     name: str
     lines: list[str]
@@ -107,6 +113,7 @@ class Box:
     stop: str = ""
     writes: int = 0
     acts: list[str] = dataclasses.field(default_factory=list)
+    filed: bool = True
 
     def after(self, step: str) -> None:
         self.acts.append(step)
@@ -174,6 +181,9 @@ def _stand_in(monkeypatch, boxes: dict[str, Box]) -> None:
 
     async def swap(job, at, data, expect, *, shown, said=None, **_):
         box = boxes[at.identity]
+        if box.stop == "swapping":
+            box.stop = ""
+            raise Killed(f"{box.name} swapping")
         now = marker.token(box.read())
         if expect == marker.ANY:
             assert said is not None
@@ -230,7 +240,7 @@ def _home(tmp_path: Path, record: records.FleetRecord | None = None) -> paths.Ho
 
 def _overs(tmp_path: Path, boxes: dict[str, Box]) -> list[adopted.Over]:
     known = tmp_path / "known_hosts"
-    known.write_text("".join(f"{identity} {HOST}\n" for identity in boxes))
+    known.write_text("".join(f"{identity} {HOST}\n" for identity, box in boxes.items() if box.filed))
     return [
         adopted.Over(
             box.name,
@@ -296,14 +306,17 @@ def test_two_machines_one_off_named_before_the_yes_untouched_and_finished_by_a_r
 # ---------------------------------------------------------------- the eight stops ----
 
 # M-4's table, "The state after each stop": a's marker and lines, b's, what the computer (and a stale one) may change,
-# what the controller may change.
+# what the controller may change; and a stop as each swap begins, the state of the proof's (review 617's M2). The
+# record's list is the machines whose marker says none, and the one a stop after its swap left before it is taken off.
 STOPS = {
     "export": ("none", 0, "none", 0, {"a", "b"}, set()),
     "a add": ("none", 1, "none", 0, {"a", "b"}, set()),
     "a prove": ("none", 1, "none", 0, {"a", "b"}, set()),
+    "a swapping": ("none", 1, "none", 0, {"a", "b"}, set()),
     "a swap": ("C", 1, "none", 0, {"b"}, {"a"}),
     "b add": ("C", 1, "none", 1, {"b"}, {"a"}),
     "b prove": ("C", 1, "none", 1, {"b"}, {"a"}),
+    "b swapping": ("C", 1, "none", 1, {"b"}, {"a"}),
     "b swap": ("C", 1, "C", 1, set(), {"a", "b"}),
     "record": ("C", 1, "C", 1, set(), {"a", "b"}),
 }
@@ -327,7 +340,7 @@ def test_a_stop_anywhere_leaves_each_machine_to_one_party_and_a_run_again_finish
     home, ctl, overs = _home(tmp_path), Ctl(boxes), _overs(tmp_path, boxes)
     if stop == "record":
 
-        def killed(home, mark):
+        def killed(home, mark, *_):
             raise Killed("record")
 
         monkeypatch.setattr(engine_init, "mark_copied", killed)
@@ -343,6 +356,10 @@ def test_a_stop_anywhere_leaves_each_machine_to_one_party_and_a_run_again_finish
     computer, controller = STOPS[stop][4:]
     assert state == STOPS[stop][:4], state
     assert held.controller == records.NONE
+    listed = set(held.handing_over.machines) if held.handing_over is not None else set()
+    swapped = {stop.split()[0]} if stop.endswith(" swap") else set()
+    unnamed = {box.name for box in (a, b) if said(box) == "none"}
+    assert listed == (set() if stop == "export" else unnamed | swapped), held
     assert _may(held, [a, b]) == computer == _may(records.first(FLEET), [a, b])
     controller_s = dataclasses.replace(records.first(FLEET), controller=CONTROLLER)
     assert _may(controller_s, [a, b], own=CONTROLLER) == controller
@@ -361,26 +378,44 @@ def test_a_stop_anywhere_leaves_each_machine_to_one_party_and_a_run_again_finish
 
 def test_what_the_plan_names_before_the_yes_is_changed_by_nobody(tmp_path, monkeypatch) -> None:
     unseen, elsewhere = _box("unseen", seen=False), _box("elsewhere", host=ELSE)
+    unfiled = _box("unfiled", filed=False)
     held = _box("held", data=_marked("held", OTHER))
     fine = _box("fine")
-    boxes = _boxes(unseen, elsewhere, held, fine)
+    boxes = _boxes(unseen, elsewhere, unfiled, held, fine)
     _stand_in(monkeypatch, boxes)
     home, ctl, overs = _home(tmp_path), Ctl(boxes), _overs(tmp_path, boxes)
     plan, ended = _run(home, ctl, overs)
     assert _ways(plan) == {
         "unseen": adopted.UNREACHED,
         "elsewhere": adopted.UNREACHED,
+        "unfiled": adopted.UNREACHED,
         "held": adopted.LEFT,
         "fine": adopted.HAND,
     }
     lines = dict(zip(_ways(plan), plan.lines(), strict=True))
     assert "the controller cannot reach it" in lines["unseen"] and "Temporary failure" in lines["unseen"]
     assert "another host key" in lines["elsewhere"] and ssh_keys.parsed(ELSE).fingerprint in lines["elsewhere"]
+    assert "holds no host key under its name" in lines["unfiled"] and "aw deploy unfiled files" in lines["unfiled"]
     assert OTHER in lines["held"]
-    for box in (unseen, elsewhere, held):
+    for box in (unseen, elsewhere, unfiled, held):
         assert (box.acts, box.writes, box.lines) == ([], 0, [PERSON]), box
     assert fine.acts == ["add", "prove", "swap"] and ended.status == EXITS["failed"]
-    assert _record(home).handing_over == records.HandingOver(CONTROLLER, ("unseen", "elsewhere"))
+    assert _record(home).handing_over == records.HandingOver(CONTROLLER, ("unseen", "elsewhere", "unfiled"))
+
+
+def test_a_machine_off_after_a_finished_hand_over_is_not_put_back_on_the_list(tmp_path, monkeypatch) -> None:
+    a, b = _box("a"), _box("b")
+    boxes = _boxes(a, b)
+    _stand_in(monkeypatch, boxes)
+    home, ctl, overs = _home(tmp_path), Ctl(boxes), _overs(tmp_path, boxes)
+    plan, ended = _run(home, ctl, overs)
+    assert ended.status == EXITS["done"] and _record(home).handing_over is None
+    b.on = b.seen = False
+    plan, again = _run(home, ctl, overs)
+    assert _ways(plan)["b"] == adopted.UNREACHED and "is not put back on the hand-over's list" in plan.lines()[1]
+    assert again.status == EXITS["failed"] and b.read() == marker.Fields(FLEET, CONTROLLER)
+    assert (_record(home).controller, _record(home).handing_over) == (CONTROLLER, None)
+    assert not [each for each in again.said if each.startswith("Still to hand over")]
 
 
 def test_a_record_naming_another_controller_is_refused_before_anything(tmp_path, monkeypatch) -> None:
@@ -418,7 +453,74 @@ def test_a_failed_proof_takes_out_the_hand_over_s_own_line_and_keeps_an_owner_s_
     assert edited.acts == ["add", "prove", "swap"] and "found as it stands" in said["edited"]
     assert edited.lines == [PERSON, _line(1, "renamed by the owner", "no-pty")]
     assert [box.writes for box in (elsewhere, shut, no)] == [0, 0, 0] and ended.status == EXITS["failed"]
-    assert _record(home).handing_over == records.HandingOver(CONTROLLER, ("elsewhere", "shut", "no"))
+    assert _record(home).handing_over == records.HandingOver(CONTROLLER, ("elsewhere", "shut"))
+
+
+def test_the_owner_s_no_is_left_off_the_list_so_the_hand_over_finishes(tmp_path, monkeypatch) -> None:
+    a, no = _box("a"), _box("no", lines=[PERSON, f"# {OURS}"])
+    alone = _box("alone", lines=[PERSON, f"# {OURS}"])
+    boxes = _boxes(a, no, alone)
+    _stand_in(monkeypatch, boxes)
+    ctl = Ctl(boxes)
+    (tmp_path / "two").mkdir()
+    home, overs = _home(tmp_path / "two"), _overs(tmp_path / "two", _boxes(a, no))
+    for _ in range(2):
+        plan, ended = _run(home, ctl, overs)
+        said = dict(zip(_ways(plan), ended.said, strict=False))
+        assert ended.status == EXITS["machine_refused"], ended
+        assert "the owner's no, so it is left" in said["no"] and "it is off the hand-over's list" in said["no"]
+        assert (_record(home).controller, _record(home).handing_over) == (CONTROLLER, None)
+        assert not [each for each in ended.said if each.startswith("Still to hand over")]
+    assert (no.lines, no.writes, no.acts) == ([PERSON, f"# {OURS}"], 0, [])
+    client = adoption.decide_party(adoption.party_of(_record(home)), no.read(), adoption.Asked.PLAIN, machine="no")
+    assert "finish the hand-over" not in client.sentence, client
+    (tmp_path / "one").mkdir()
+    home = _home(tmp_path / "one")
+    plan, ended = _run(home, ctl, _overs(tmp_path / "one", _boxes(alone)))
+    assert ended.status == EXITS["machine_refused"]
+    assert (_record(home).controller, _record(home).handing_over) == (records.NONE, None)
+
+
+def test_a_checked_machine_s_failed_proof_keeps_its_line_and_the_record_names_the_controller_with_its_key(
+    tmp_path, monkeypatch
+) -> None:
+    kept = _box("kept", lines=[PERSON, OURS], data=_marked("kept", CONTROLLER), shut="Permission denied (publickey).")
+    proved = _box("proved", lines=[PERSON, OURS], data=_marked("proved", CONTROLLER))
+    boxes = _boxes(kept, proved)
+    _stand_in(monkeypatch, boxes)
+    home = _home(tmp_path)
+    plan, ended = _run(home, Ctl(boxes), _overs(tmp_path, boxes))
+    assert _ways(plan) == {"kept": adopted.CHECK, "proved": adopted.CHECK}
+    assert ended.status == EXITS["failed"] and adopted.KEPT in ended.said[0]
+    assert (kept.lines, kept.acts, kept.writes, proved.writes) == ([PERSON, OURS], ["add"], 0, 0)
+    found = _record(home)
+    assert (found.controller, found.handing_over) == (CONTROLLER, None)
+    assert [(each.controller, each.key) for each in found.controllers] == [(CONTROLLER, f"{KEY.type} {KEY.data}")]
+    assert ended.said[-1].endswith(f"(its controller, {CONTROLLER}, {adopted.WHENCE})"), ended.said
+
+
+def test_a_marker_changed_after_the_plan_is_left_unwritten_and_the_line_added_taken_out(tmp_path, monkeypatch):
+    moved, raced = _box("moved"), _box("raced")
+    boxes = _boxes(moved, raced)
+    _stand_in(monkeypatch, boxes)
+    ctl = Ctl(boxes)
+    for box in (moved, raced):
+        (tmp_path / box.name).mkdir()
+        home, overs = _home(tmp_path / box.name), _overs(tmp_path / box.name, _boxes(box))
+        plan = asyncio.run(adopted.planned(home, ctl, overs))
+        box.data = _marked(box.name, fleet=OTHER_FLEET) if box is moved else _marked(box.name, CONTROLLER)
+        said: list[str] = []
+        ended = asyncio.run(adopted.handed(home, plan, KEY, ctl, overs, say=said.append))
+        assert ended.status == EXITS["machine_refused"] and "its marker changed since it was read" in said[0]
+        assert box.writes == 0 and _record(home).handing_over == records.HandingOver(CONTROLLER, (box.name,))
+        if box is moved:
+            assert (moved.lines, moved.acts, adopted.UNDONE in said[0]) == ([PERSON], ["add", "prove", "undo"], True)
+            plan, ended = _run(home, ctl, overs)
+            assert _ways(plan) == {"moved": adopted.LEFT} and ended.status == EXITS["machine_refused"]
+            assert (_record(home).controller, _record(home).handing_over) == (records.NONE, None)
+            assert moved.read().fleet == OTHER_FLEET
+        else:
+            assert raced.holding() == [OURS] and adopted.NAMED_NOW in said[0]
 
 
 # ---------------------------------------------------------------- a typed name at a client ----
@@ -446,6 +548,23 @@ def test_a_typed_name_at_a_client_hands_that_machine_over_in_order_and_writes_it
         asyncio.run(adopted.one(home, plain, listed.read(), ctl, overs[0], say=said.append))
 
 
+def test_a_typed_name_writes_the_days_of_this_fleet_s_marker_alone(tmp_path, monkeypatch) -> None:
+    days = (datetime.date(2020, 1, 2), datetime.date(2020, 1, 3))
+    other = _box("other", data=marker.render("other", days[0], OTHER_FLEET, days[1]))
+    ours = _box("ours", data=marker.render("ours", days[0], FLEET, days[1]))
+    boxes = _boxes(other, ours)
+    _stand_in(monkeypatch, boxes)
+    client = dataclasses.replace(records.first(FLEET), controller=CONTROLLER)
+    home, ctl, overs = _home(tmp_path, client), Ctl(boxes), _overs(tmp_path, boxes)
+    for box, over in zip((other, ours), overs, strict=True):
+        read = box.read()
+        decision = adoption.decide_party(adoption.party_of(client), read, adoption.Asked.TYPED, machine=box.name)
+        assert asyncio.run(adopted.one(home, decision, read, ctl, over, say=print)).status == EXITS["done"]
+    written = [marker.parse(box.data or b"") for box in (other, ours)]
+    assert [(each.fleet, each.controller) for each in written] == [(FLEET, CONTROLLER)] * 2
+    assert [(each.adopted, each.configured) for each in written] == [(datetime.date.today(), None), days]
+
+
 # ---------------------------------------------------------------- a mixed fleet ----
 
 
@@ -458,11 +577,11 @@ def test_a_mixed_fleet_s_record_names_the_controller_by_j18_s_copy_after_the_poo
     copying = []
     real_copied, real_write = engine_init.mark_copied, records.write
 
-    def copied(where, mark):
+    def copied(where, mark, *more):
         order.append("record")
         copying.append(True)
         try:
-            return real_copied(where, mark)
+            return real_copied(where, mark, *more)
         finally:
             copying.pop()
 

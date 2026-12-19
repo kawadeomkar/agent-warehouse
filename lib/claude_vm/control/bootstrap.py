@@ -747,6 +747,22 @@ def _off(where: Any, controller: str, name: str) -> None:
         raise Refused(f"{one_line(str(refusal), None).rstrip('.')}: what was made stays") from None
 
 
+def _dropped(where: Any, controller: str) -> None:
+    """The fleet's record's hand-over to controller dropped where it lists no machine and the record names no
+    controller: a hand-over that handed nothing over (§16.11); Refused, what was made staying, where it cannot."""
+    from ..fleet import record as records
+
+    try:
+        found = records.read(where)
+        held = found.handing_over if found is not None else None
+        if found is None or held is None or held.controller != controller or held.machines:
+            return
+        if found.controller == records.NONE:
+            records.write(where, replace(found, handing_over=None))
+    except (records.Refused, ValueError) as refusal:
+        raise Refused(f"{one_line(str(refusal), None).rstrip('.')}: what was made stays") from None
+
+
 def kept_name(folder: Path) -> str | None:
     """The controller's tailnet name controller.json keeps (client_name's), None where it keeps none."""
     try:
