@@ -152,8 +152,22 @@ LOGIN_LOST: Final = (
 HOSTS_CHANGED: Final = (
     "error: the fleet's hosts are not those the plan named, whose tokens the key holder was given ({kept}): {changed};"
     " the hand-over finishes over the hosts it began with, so take each host added out of the fleet and give each host"
-    " gone back to it, then run control again, and add a host once the controller has the fleet: what was made stays,"
-    " and nothing was marked or sent"
+    " changed the API and certificate it had, then run control again, and add or change a host once the controller has"
+    " the fleet: what was made stays, and nothing was marked or sent"
+)
+# §16.11
+HOST_ADDED: Final = "added"
+HOST_MOVED: Final = "changed (its API or certificate is not the one the plan named)"
+HOST_GONE: Final = "gone"
+# §16.11
+LEFT_BEHIND: Final = (
+    "The hosts {hosts}, which an earlier plan named, are out of the fleet now: the hand-over goes on without them,"
+    " their pools' marks left as they are and their two tokens left in the key holder."
+)
+# §16.11
+EXPORT_STALE: Final = (
+    "The fleet's export an earlier run of control wrote at {earlier} is of other hosts than the fleet's now"
+    " ({changed}), so it is written again."
 )
 # §16.11
 OTHER_HOSTS: Final = (
@@ -540,7 +554,7 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("handed", []), list)
         and all(isinstance(each, str) for each in said.get("handed", []))
         and isinstance(said.get("hosts", []), list)
-        and all(isinstance(each, str) for each in said.get("hosts", []))
+        and all(_kept_host(each) for each in said.get("hosts", []))
         and all(
             isinstance(said.get(field), str) for field in ("host", "node", "name", "address", "gateway", "nameserver")
         )
@@ -607,24 +621,54 @@ def _last_sent(folder: Path) -> None:
         atomic.replace(folder / RECORD, json.dumps({**said, "handing": True}, indent=2) + "\n", 0o600)
 
 
-def _hosts_given(folder: Path, hosts: Sequence[str]) -> dict[str, Any]:
-    """The fleet's hosts hosts, those the yes named and whose tokens the store step gives, kept in folder's record, so
-    that the last step finishes over them alone (HOSTS_CHANGED, _hosts_changed): the record."""
+def _kept_host(each: object) -> bool:
+    return isinstance(each, dict) and set(each) == {"name", "at"} and all(isinstance(v, str) for v in each.values())
+
+
+def _host_at(place: _Place) -> str:
+    """Which Proxmox place is, as the hosts kept hold it: the SHA-256 fingerprint its folder records for its
+    certificate, or its API's URL where it records none."""
+    return place.fields.fingerprint or place.url
+
+
+def _hosts_of(every: Sequence[_Place]) -> dict[str, str]:
+    return {each.host: _host_at(each) for each in every}
+
+
+def _hosts_kept(said: Mapping[str, Any] | None) -> dict[str, str]:
+    """The hosts the yes named, as the record said keeps them (_hosts_given); none where it keeps none."""
+    return {each["name"]: each["at"] for each in (said or {}).get("hosts", [])}
+
+
+def _hosts_given(folder: Path, hosts: Mapping[str, str]) -> dict[str, Any]:
+    """The fleet's hosts hosts (_hosts_of), those the yes named and whose tokens the store step gives, kept in folder's
+    record, so that the last step finishes over them alone (HOSTS_CHANGED, _hosts_changed): the record."""
     from .. import store as atomic
 
     said = recorded(folder) or {}
-    if said.get("hosts") != list(hosts):
-        said = {**said, "hosts": list(hosts)}
+    given = [{"name": name, "at": at} for name, at in hosts.items()]
+    if said.get("hosts") != given:
+        said = {**said, "hosts": given}
         atomic.replace(folder / RECORD, json.dumps(said, indent=2) + "\n", 0o600)
     return said
 
 
-def _hosts_changed(kept: Sequence[str], now: Sequence[str]) -> str:
-    """How the fleet's hosts now differ from those kept, the hosts added then those gone, each named; "" where they
-    are the same."""
-    added = [f"{name} added" for name in now if name not in kept]
-    gone = [f"{name} gone" for name in kept if name not in now]
-    return ", ".join([*added, *gone])
+def _hosts_changed(kept: Mapping[str, str], now: Mapping[str, str]) -> dict[str, str]:
+    """How the fleet's hosts now differ from those kept, by name: each added (HOST_ADDED), each under a kept name at
+    another Proxmox (HOST_MOVED), then each gone (HOST_GONE); empty where they are the same."""
+    changed = {name: HOST_ADDED if name not in kept else HOST_MOVED for name in now if kept.get(name) != now[name]}
+    return {**changed, **{name: HOST_GONE for name in kept if name not in now}}
+
+
+def _left_behind(changed: Mapping[str, str]) -> str:
+    """LEFT_BEHIND naming each host changed gives as gone; "" where it gives none."""
+    gone = [name for name, how in changed.items() if how == HOST_GONE]
+    return LEFT_BEHIND.format(hosts=", ".join(gone)) if gone else ""
+
+
+def _changes_said(changed: Mapping[str, str], but: str = "") -> str:
+    """Each host changed gives, named with how it changed, but those changed as but."""
+    return ", ".join(f"{name} {how}" for name, how in changed.items() if how != but)
 
 
 def _keyed(folder: Path, public: object) -> str:
@@ -1759,10 +1803,11 @@ def control(run: Any, **values: object) -> int:
             return " ".join(told)
 
         async def last(at: str, full: str, controller: str, before: bool) -> str:
-            kept_hosts = (await asyncio.to_thread(recorded, folder) or {}).get("hosts", [place.host])
-            changed = _hosts_changed(kept_hosts, [each.host for each in every])
-            if changed:
-                raise Refused(HOSTS_CHANGED.format(kept=", ".join(kept_hosts), changed=changed))
+            kept_hosts = _hosts_kept(await asyncio.to_thread(recorded, folder))
+            changed = _hosts_changed(kept_hosts, _hosts_of(every))
+            if refused := _changes_said(changed, HOST_GONE):
+                raise Refused(HOSTS_CHANGED.format(kept=", ".join(kept_hosts), changed=refused))
+            left = _left_behind(changed)
             if before:
                 await asyncio.to_thread(held_key, folder)
             say("Signing in as the host's administrator again: the last step names the controller in the pool's mark.")
@@ -1791,7 +1836,7 @@ def control(run: Any, **values: object) -> int:
                     admin.close()
             await asyncio.to_thread(_marked, place.home, controller, True)
             await asyncio.to_thread(forget_key, folder)
-            return " ".join(part for part in (vms_said, one_line(str(answer["said"]), 300), FORGOTTEN) if part)
+            return " ".join(part for part in (left, vms_said, one_line(str(answer["said"]), 300), FORGOTTEN) if part)
 
         def recorded_said(controller: str) -> str:
             sync = Line("control", {"word": "sync"}, host_flag="")
@@ -1949,6 +1994,9 @@ def control(run: Any, **values: object) -> int:
                 said.append(UNSETTLED.format(why=refusal.sentence.removeprefix("error: ").rstrip(".")))
                 return EXITS["refused"]
             earlier, target = (kept or {}).get("export"), cast("Path | None", None)
+            moved = _hosts_changed(_hosts_kept(kept), _hosts_of(every)) if kept is not None else {}
+            there = isinstance(earlier, str) and os.path.lexists(earlier)
+            stale = EXPORT_STALE.format(earlier=earlier, changed=_changes_said(moved)) if there and moved else ""
             standing = None
             if rebuild_of is not None:
                 try:
@@ -1958,7 +2006,7 @@ def control(run: Any, **values: object) -> int:
                     return EXITS["refused"]
                 asked_of = rebuilt.asked(fleet_record.controller, values[rebuilt.REBUILD], rebuild_of.found)
                 export_said = f"{asked_of} {rebuilt.old_said(rebuild_of.old, standing, place.host)}"
-            elif isinstance(earlier, str) and os.path.lexists(earlier):
+            elif there and not moved:
                 export_said = EXPORT_KEPT.format(target=earlier)
             else:
                 target = export_target(fleet_record.fleet, values.get("export"))
@@ -1967,7 +2015,7 @@ def control(run: Any, **values: object) -> int:
                 except exports.Refused as refusal:
                     said.append(UNEXPORTED.format(why=one_line(str(refusal), None).removeprefix("error: ")))
                     return EXITS["refused"]
-                export_said = EXPORTING.format(target=target)
+                export_said = " ".join(part for part in (stale, EXPORTING.format(target=target)) if part)
             try:
                 done_ids = (kept or {}).get("handed", [])
                 listed: tuple[tuple[Any, ...], ...] = ()
@@ -1984,6 +2032,8 @@ def control(run: Any, **values: object) -> int:
             if vmid is None and at is None:
                 vmid = await asyncio.to_thread(login.admin.next_id)
             planned = lines(based_on, vmid, built, vms, [each.host for each in others])
+            if behind := _left_behind(moved):
+                planned.append(f"  {behind}")
             question = "\n".join([*planned, export_said, "Make it? (yes/no)"])
             if await ask.ask(ctx, question, "no", ("yes", "no")) != "yes":
                 said.append(LEFT)
@@ -2025,7 +2075,7 @@ def control(run: Any, **values: object) -> int:
                     digest, old = rebuild_of.found.digest, asdict(rebuild_of.old)
                     await asyncio.to_thread(unpinned, folder, plan.ip)
                 kept = await asyncio.to_thread(_record, folder, plan, vmid, target, digest, old)
-            kept = await asyncio.to_thread(_hosts_given, folder, [each.host for each in every])
+            kept = await asyncio.to_thread(_hosts_given, folder, _hosts_of(every))
             waits = _Waits(stop=ctx.stopping)
             done = await asyncio.to_thread(
                 made,

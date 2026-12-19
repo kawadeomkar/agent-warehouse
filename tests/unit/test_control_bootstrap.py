@@ -1455,6 +1455,44 @@ def test_a_moved_export_is_written_again_and_export_names_the_place_where_the_ho
     assert export.read(again.read_bytes(), [], lambda: Secret(SEALED_WITH))[export.MANIFEST]
 
 
+# The second host at the first run and at the run again before the last step: added, or gone.
+BEFORE_THE_LAST = {"added": (False, True), "gone": (True, False)}
+
+
+@pytest.mark.parametrize("case", BEFORE_THE_LAST)
+def test_hosts_changed_before_the_hand_over_write_the_export_again_and_are_kept_anew(
+    host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
+) -> None:
+    """Review 618's M3, M1 and L1: a run again before the last step whose fleet's hosts are not those the first run's
+    plan named says the export kept is of other hosts, asks its passphrase again and writes it again, names a host gone
+    in the plan as left behind (LEFT_BEHIND), and keeps the hosts anew in the bootstrap's record with the export's
+    place."""
+    at_first, at_again = BEFORE_THE_LAST[case]
+    given = {"address": "192.0.2.95/24", "gateway": "192.0.2.1", "name": f"control-{case}"}
+    first, again = tmp_path / "first", tmp_path / "again"
+    refused = {"steps": {"hand": [DENIED]}, "two": two if at_first else None}
+    made = _control(host, pki, first, monkeypatch, YES, engine_guard, **refused, **given)
+    capsys.readouterr()
+    [name] = _person(first)
+    kept = _unhanded(first, again)
+    rerun = _control(host, pki, again, monkeypatch, YES, engine_guard, two=two if at_again else None, **given)
+    out = capsys.readouterr().out
+    [written] = _person(again)
+    [question] = [each for each in rerun[1] if each.endswith("Make it? (yes/no)")]
+    how = control.HOST_ADDED if at_again else control.HOST_GONE
+    stale = control.EXPORT_STALE.format(earlier=first / "person" / name, changed=f"{TWO} {how}")
+    said = json.loads(kept.read_text())
+    assert made[0] == control.EXITS["failed"] and rerun[0] == 0, out
+    assert f"{stale} {control.EXPORTING.format(target=again / 'person' / written)}" in question
+    assert (f"  {control.LEFT_BEHIND.format(hosts=TWO)}" in question.splitlines()) is at_first
+    assert [each for each in rerun[1] if each.endswith((control.EXPORT_ASK, control.EXPORT_AGAIN))] == [
+        control.EXPORT_ASK,
+        control.EXPORT_AGAIN,
+    ]
+    assert said["export"] == str(again / "person" / written)
+    assert [each["name"] for each in said["hosts"]] == ["pve", *([TWO] if at_again else [])]
+
+
 @pytest.mark.parametrize("road", ["differ", "work tree", "unwritten"])
 def test_an_export_refused_stops_before_anything_changes_and_writes_nothing(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, road: str
@@ -1906,41 +1944,55 @@ def test_a_run_stopped_between_two_hosts_marks_is_finished_by_a_run_again(
     assert [text.split()[-1] for text in asked] == ["Administrator:", "Password:"] * 2
 
 
-# The fleet's hosts at the run again: the second host added after a stop in the last step, or gone.
-CHANGED = {"added": (False, True), "gone": (True, False)}
+# The fleet's hosts at the run again, after a stop in the last step: the second host added, under its name at another
+# Proxmox (its certificate's fingerprint another), or gone; each case's second host at the first run and at the run
+# again, by the fingerprint its folder records.
+PROXMOX_A, PROXMOX_B = ":".join(["A1"] * 32), ":".join(["B2"] * 32)
+CHANGED = {"added": (None, PROXMOX_A), "changed": (PROXMOX_A, PROXMOX_B), "gone": (PROXMOX_A, None)}
 
 
 @pytest.mark.parametrize("case", CHANGED)
-def test_the_last_step_refuses_hosts_other_than_those_the_yes_named_and_finishes_over_those(
+def test_the_last_step_refuses_a_host_added_or_changed_and_leaves_one_gone_behind(
     host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
 ) -> None:
-    """Review 614's H1: the hosts the yes named, whose tokens the key holder was given, are kept in the bootstrap's
-    record; a run again of the last step whose hosts differ (one added, or gone) is refused HOSTS_CHANGED, naming it,
-    before any login, VM or mark; with the same hosts again it finishes, every mark named."""
+    """Review 614's H1, review 618's M1 and M2: the hosts the yes named are kept in the bootstrap's record, each with
+    which Proxmox it is; a run again of the last step with a host added, or one under its name at another Proxmox, is
+    refused HOSTS_CHANGED, naming it, before any login, VM or mark, and with the same hosts again it finishes; one with
+    a host gone finishes without it, its mark as it was, saying so (LEFT_BEHIND)."""
     at_first, at_again = CHANGED[case]
     first, again, back = tmp_path / "first", tmp_path / "again", tmp_path / "back"
     _handing(monkeypatch, host[0], first, {"after": "alpha"})
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.94/24", "gateway": "192.0.2.1", "name": f"control-{case}"}
-    hosts_first = {"two": two if at_first else None, "vms": ("alpha", "beta")}
-    status = _control(host, pki, first, monkeypatch, login, engine_guard, **hosts_first, **given)[0]
+
+    def hosts(fingerprint: str | None) -> dict:
+        fields = dataclasses.replace(FIELDS, fingerprint=fingerprint or "")
+        return {"two": two if fingerprint else None, "fields_two": fields, "vms": ("alpha", "beta")}
+
+    status = _control(host, pki, first, monkeypatch, login, engine_guard, **hosts(at_first), **given)[0]
     err = capsys.readouterr().err.strip()
     named = _fleet(first)[1]
     kept = control.recorded(first / "state" / "controller")
     assert status == control.EXITS["failed"] and machines.STOPPED in err, err
-    assert kept["hosts"] == (["pve", TWO] if at_first else ["pve"])
+    assert kept["hosts"] == [{"name": "pve", "at": host[0]}, *([{"name": TWO, "at": at_first}] if at_first else [])]
     _copied(first, again)
     met = _handing(monkeypatch, host[0], again, {})
-    hosts_again = {"two": two if at_again else None, "vms": ("alpha", "beta")}
-    status, asked = _control(host, pki, again, monkeypatch, {}, engine_guard, **hosts_again, **given)
-    err = capsys.readouterr().err.strip()
-    changed = control.HOSTS_CHANGED.format(kept=", ".join(kept["hosts"]), changed=f"{TWO} {case}")
-    assert (status, err, asked, met) == (control.EXITS["failed"], changed, [], [])
+    status, asked = _control(host, pki, again, monkeypatch, {}, engine_guard, **hosts(at_again), **given)
+    out, err = capsys.readouterr()
+    if case == "gone":
+        left = control.LEFT_BEHIND.format(hosts=TWO)
+        assert status == 0 and left in out and [name for name, *_ in met] == ["beta"], out
+        assert _fleet(again) == (named, None) and _marks(host, two) == (named, mark.NONE)
+        return
+    how = control.HOST_ADDED if case == "added" else control.HOST_MOVED
+    names_kept = ", ".join(each["name"] for each in kept["hosts"])
+    changed = control.HOSTS_CHANGED.format(kept=names_kept, changed=f"{TWO} {how}")
+    assert (status, err.strip(), asked, met) == (control.EXITS["failed"], changed, [], [])
     assert _marks(host, two) == (mark.NONE, mark.NONE) and _fleet(again) == (record.NONE, named)
     assert _calls(again / "ssh", "hand") == []
     _copied(first, back)
     met = _handing(monkeypatch, host[0], back, {})
-    status = _control(host, pki, back, monkeypatch, {}, engine_guard, **hosts_first, **given)[0]
+    status = _control(host, pki, back, monkeypatch, {}, engine_guard, **hosts(at_first), **given)[0]
     out = capsys.readouterr().out
     assert status == 0 and _fleet(back) == (named, None) and [name for name, *_ in met] == ["beta"], out
     assert _marks(host, two) == ((named, named) if at_first else (named, mark.NONE))
