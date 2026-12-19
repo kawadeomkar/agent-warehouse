@@ -847,11 +847,17 @@ hand-over hands over the fleet `aw init` made. A fleet of several hosts is hande
 M3): the control VM is made on the current host, and every other host (`reached.others`, each read as `--host` reads
 it: `_place`) is signed in to as its administrator before the yes, again at the last step, its privileges checked
 against the calls control sends there alone (`ELSEWHERE_CALLS`: the read-only token, the pool's mark, the VMs' keys);
-the plan names them (`OTHER_HOSTS`). The hosts the yes names are kept in the bootstrap's record (`hosts`), after the
-yes each host's read-only token is made, and the store step gives the key holder each host's two tokens (the vault's
-and the read-only one, by the host's name). A last step whose hosts are not those kept (one added by `aw init --host`
-after a stop, or one removed) is refused `HOSTS_CHANGED`, naming each, before any login, VM or mark: the hand-over
-finishes over the hosts whose tokens the key holder has (review 614's H1). Each refusal names its host
+the plan names them (`OTHER_HOSTS`). The hosts the yes names are kept in the bootstrap's record (`hosts`), each by
+its name and which Proxmox it is (the SHA-256 fingerprint its folder records for its certificate, else its API's URL),
+after the yes each host's read-only token is made, and the store step gives the key holder each host's two tokens (the
+vault's and the read-only one, by the host's name). A last step whose hosts are not those kept (one added by
+`aw init --host` after a stop, or one under a kept name at another Proxmox) is refused `HOSTS_CHANGED`, naming each,
+before any login, VM or mark: the hand-over finishes over the hosts whose tokens the key holder has (review 614's
+H1, review 618's M2). A host taken out of the fleet after it was kept is left behind (`LEFT_BEHIND`, said): the
+hand-over goes on without it, its pool's mark as it is and its two tokens left in the key holder (review 618's M1). A
+run again before the hand-over whose hosts differ from those kept writes the fleet's export again (`EXPORT_STALE`, its
+passphrase asked as for a moved one; refused as any export is where it cannot be written), so that the export holds
+the hosts handed over, and the plan names a host left behind (review 618's M3). Each refusal names its host
 (`LACKING`, `UNMARKED`, `LACKING_MARK`, `LOGIN_LOST`, `MARK_REFUSED`, `machines.GONE`), and `LACKING` the calls asked
 there. At the last step each
 host's pool mark is checked, the VMs of every host handed over (below), and, once the ssh answers, each host's mark
