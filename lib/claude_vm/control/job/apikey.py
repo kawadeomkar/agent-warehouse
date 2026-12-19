@@ -141,18 +141,25 @@ class Check:
 
     async def taken(self, ctx: Context) -> Secret | None:
         """The key put for this job, taken once; None where none is put within wait or a stop is asked first."""
-        import asyncio
+        return await taken(ctx, INPUT, self.wait, self.step)
 
-        until, step = time.monotonic() + self.wait, self.step
-        while not ctx.stopping.is_set():
-            try:
-                return await ctx.take(INPUT)
-            except Answered as error:
-                if error.code != NONE or time.monotonic() >= until:
-                    return None
-            await asyncio.sleep(step)
-            step = min(step * 2, LONGEST)
-        return None
+
+async def taken(ctx: Context, name: str, wait: float, step: float) -> Secret | None:
+    """The input name put for ctx's job, taken once; None where none is put within wait seconds, a last look at its
+    end included, or a stop is asked first. Looked for again after step, then twice as long each time, up to LONGEST."""
+    import asyncio
+
+    until = time.monotonic() + wait
+    while not ctx.stopping.is_set():
+        try:
+            return await ctx.take(name)
+        except Answered as error:
+            left = until - time.monotonic()
+            if error.code != NONE or left <= 0:
+                return None
+        await asyncio.sleep(min(step, left))
+        step = min(step * 2, LONGEST)
+    return None
 
 
 def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:

@@ -41,10 +41,11 @@ import subprocess
 import threading
 import time
 import urllib.parse
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
@@ -155,6 +156,8 @@ class Keys:
         self.signed: list[str] = []
         self.allowed = service.GRANTS[kind]
         self.inputs: dict[str, str] = {}
+        self.watch: Callable[[], int] | None = None
+        self.shields: list[int] = []
 
     async def ask(self, method: str, params: Mapping[str, object]) -> Mapping[str, object]:
         name = params["name"]
@@ -169,6 +172,8 @@ class Keys:
             value = params["value"]
             if not isinstance(value, str) or not store.rule(name).allows(value):
                 raise api.Refused("secret.value")
+            if self.watch is not None:
+                self.shields.append(self.watch())
             if name in self.refused:
                 raise api.Refused("internal")
             self.kept[name] = value
@@ -716,7 +721,7 @@ def _data(event: Mapping[str, object]) -> dict[str, object]:
 
 class Asking:
     """The computer that asks, stood in: the start and the complete each a job of its own kind on settings in a
-    context under folder, on keys held to that kind's grant, the complete's inputs the state and code it is handed;
+    context under folder, on keys held to that kind's grant, the complete's input the state with the code it is handed;
     what the client says kept in said."""
 
     def __init__(self, folder: Path, keys: Keys, settings: github_manifest.Settings) -> None:
@@ -733,9 +738,9 @@ class Asking:
         data = _data(_told(self.folder / "start")[-1])
         return str(data["form"]), str(data["manifest"])
 
-    async def complete(self, state: Secret, code: Secret) -> str:
+    async def complete(self, handed: Secret) -> str:
         self.keys.allowed = service.GRANTS[names.COMPLETE_GITHUB_APP]
-        self.keys.inputs.update({github_manifest.STATE: state.reveal(), github_manifest.CODE: code.reveal()})
+        self.keys.inputs.update({github_manifest.HANDED: handed.reveal()})
         async with _context(self.folder / "complete", self.keys, self.ran) as ctx:
             await self.completing(ctx)
         return str(_data(_told(self.folder / "complete")[-1])["install"])
@@ -816,8 +821,7 @@ async def test_the_owner_s_browser_makes_the_app_by_a_start_and_a_complete_and_a
     assert keys.asked == [
         ("secret.get", store.GITHUB_APP_ID),
         ("secret.put", store.GITHUB_APP_STARTED),
-        ("input.take", github_manifest.STATE),
-        ("input.take", github_manifest.CODE),
+        ("input.take", github_manifest.HANDED),
         ("secret.get", store.GITHUB_APP_STARTED),
         ("secret.put", store.GITHUB_APP_STARTED),
         ("secret.get", store.GITHUB_APP_ID),
@@ -867,7 +871,7 @@ async def test_a_start_keeps_its_state_s_digest_alone_says_the_manifest_and_ends
     (told,) = _told(tmp_path)
     assert _data(told)["state"] == "started" and _data(told)["form"] == "https://github.com/settings/apps/new"
     assert json.loads(str(_data(told)["manifest"]))["redirect_url"] == "http://127.0.0.1:43210/made"
-    assert f"({names.COMPLETE_GITHUB_APP}) within 60 minutes" in str(told["text"])
+    assert f"within 60 minutes, which completes it ({names.COMPLETE_GITHUB_APP})" in str(told["text"])
     held = Keys({store.GITHUB_APP_ID: APP}, names.MAKE_GITHUB_APP)
     async with _context(tmp_path / "kept", held, digest=digest, port=43210) as ctx:
         with pytest.raises(github.Failed, match="kept on the controller already") as kept:
@@ -887,7 +891,8 @@ async def _completing(
     keys.allowed = service.GRANTS[names.COMPLETE_GITHUB_APP]
     keys.inputs.update(inputs)
     stopped = arguments.pop("stopped", False)
-    async with _context(folder, keys, **arguments) as ctx:
+    ran = cast(list[main.Job] | None, arguments.pop("ran", None))
+    async with _context(folder, keys, ran, **arguments) as ctx:
         if stopped:
             ctx.stopping.set()
         try:
@@ -901,19 +906,23 @@ async def test_a_complete_of_no_start_a_spent_one_another_state_or_a_stale_one_i
     tmp_path: Path,
 ) -> None:
     """A complete converts a code only for the last start, unspent, of its state's digest, and FRESH seconds old at
-    most; it takes no argument, ends when no state and code are handed in time or a stop is asked, and leaves a start
-    another state or a stale one met unspent. Its first conversion spends the start, so a second hand of the same state
-    and code is no start. The App is said made under the account GitHub made it under, not github_username's."""
+    most; it takes no argument, ends when no state with a code is handed within its one deadline or a stop is asked,
+    and leaves a start another state or a stale one met unspent; a spend refused converts nothing. Each refusal names
+    the App GitHub made. Its first conversion spends the start, so a second hand is no start; the conversion and its
+    puts are shielded. The App is said made under the account GitHub made it under, not github_username's."""
     stub, now = Converting(PEM, owner="octo"), [AT]
     work = github_manifest.Complete(settings=_someone, client=stub, clock=lambda: now[0], take=0.05, step=0.01)
     record = {store.GITHUB_APP_STARTED: f"{_digest(STATE)} {AT} 0"}
-    given = {github_manifest.STATE: STATE, github_manifest.CODE: "c0de5"}
+    given = {github_manifest.HANDED: f"{STATE}:c0de5"}
     kind = names.COMPLETE_GITHUB_APP
+    unspendable = frozenset({store.GITHUB_APP_STARTED})
     cases: dict[str, tuple[Keys, Mapping[str, str], dict[str, object]]] = {
         "none": (Keys({}, kind), given, {}),
         "spent": (Keys({store.GITHUB_APP_STARTED: store.SPENT}, kind), given, {}),
-        "another": (Keys(record, kind), {**given, github_manifest.STATE: "another"}, {}),
+        "another": (Keys(record, kind), {github_manifest.HANDED: "another:c0de5"}, {}),
         "unhanded": (Keys(record, kind), {}, {}),
+        "codeless": (Keys(record, kind), {github_manifest.HANDED: STATE}, {}),
+        "unspent": (Keys(record, kind, refused=unspendable), given, {}),
         "argued": (Keys(record, kind), given, {"replace": True}),
         "stopped": (Keys(record, kind), {}, {"stopped": True}),
     }
@@ -925,21 +934,37 @@ async def test_a_complete_of_no_start_a_spent_one_another_state_or_a_stale_one_i
     stale = Keys(record, kind)
     said["stale"] = await _completing(tmp_path / "stale", stale, work, given)
     assert {name: str(outcome) for name, outcome in said.items()} == {
-        "none": github_manifest.NO_START,
-        "spent": github_manifest.NO_START,
-        "another": github_manifest.ANOTHER,
-        "unhanded": github_manifest.UNHANDED.format(seconds=0),
+        "none": github_manifest.NO_START.format(web="https://github.com"),
+        "spent": github_manifest.NO_START.format(web="https://github.com"),
+        "another": github_manifest.ANOTHER.format(web="https://github.com"),
+        "unhanded": github_manifest.UNHANDED.format(seconds=0, web="https://github.com"),
+        "codeless": github_manifest.UNHANDED.format(seconds=0, web="https://github.com"),
+        "unspent": github_manifest.UNSPENT.format(web="https://github.com"),
         "argued": github_manifest.UNARGUED,
         "stopped": "cancelled",
-        "stale": github_manifest.STALE.format(minutes=60),
+        "stale": github_manifest.STALE.format(minutes=60, web="https://github.com"),
     }
+    named = [name for name in cases if "https://github.com/settings/apps" in str(said[name])]
+    assert named == [name for name in cases if name not in ("argued", "stopped")]
     assert stub.codes == [] and cases["another"][0].kept == stale.kept == record
     now[0] = AT + github_manifest.FRESH
-    keys = Keys(record, kind)
-    first = await _completing(tmp_path / "first", keys, work, given)
+    keys, ran = Keys(record, kind), []
+    stub.watch = keys.watch = lambda: ran[-1].shielded
+    first = await _completing(tmp_path / "first", keys, work, given, ran=ran)
     again = await _completing(tmp_path / "again", keys, work, given)
-    assert first == "succeeded" and str(again) == github_manifest.NO_START and stub.codes == ["c0de5"]
+    assert first == "succeeded" and str(again) == github_manifest.NO_START.format(web="https://github.com")
+    assert stub.codes == ["c0de5"] and stub.shields == [1] and keys.shields[:3] == [0, 1, 1]
     assert stub.deadlines == [github_manifest.CONVERT]
+    waited = time.monotonic()
+    late = github_manifest.Complete(settings=_someone, client=stub, take=0.2, step=5.0)
+    assert "within 0 s" in str(await _completing(tmp_path / "late", Keys(record, kind), late, {}))
+    assert time.monotonic() - waited < 2
+
+    async def unusable(ctx: main.Context) -> Mapping[str, object]:
+        return {"github_app_api_url": "https://127.0.0.1:1", "tls_ca_file": str(tmp_path / "absent-ca.crt")}
+
+    bad = await _completing(tmp_path / "bad", Keys(record, kind), github_manifest.Complete(settings=unusable), given)
+    assert str(bad).endswith(github_manifest.LEFT.format(web="https://127.0.0.1:1"))
     assert keys.kept == {store.GITHUB_APP_STARTED: store.SPENT, store.GITHUB_APP_KEY: PEM, store.GITHUB_APP_ID: APP}
     made_said = str(_told(tmp_path / "first")[-1]["text"])
     assert " on octo's account, " in made_said
@@ -956,7 +981,7 @@ async def _replaced(
     async with _context(folder / "start", keys, digest=_digest(STATE), port=1, replace=replace) as ctx:
         assert await github_manifest.Start(settings=_none, client=stub)(ctx) == "succeeded"
     keys.kept.update(since or {})
-    given = {github_manifest.STATE: STATE, github_manifest.CODE: "c0de4"}
+    given = {github_manifest.HANDED: f"{STATE}:c0de4"}
     return await _completing(folder / "complete", keys, github_manifest.Complete(settings=_none, client=stub), given)
 
 
@@ -989,7 +1014,8 @@ async def test_a_start_asked_to_replace_has_its_complete_put_a_new_app_over_the_
     assert unkept.kept == {**spent, store.GITHUB_APP_KEY: PEM}
     assert keyless.kept == {**kept, **spent}
     since = Keys({}, names.MAKE_GITHUB_APP)
-    assert str(await _replaced(tmp_path / "since", since, False, {store.GITHUB_APP_ID: APP})) == github_manifest.KEPT
+    since_said = str(await _replaced(tmp_path / "since", since, False, {store.GITHUB_APP_ID: APP}))
+    assert since_said == github_manifest.KEPT_SINCE.format(web="https://github.com")
     assert since.kept == {**spent, store.GITHUB_APP_ID: APP}
 
 
@@ -1035,6 +1061,8 @@ class Converting:
         self.pem, self.owner, self.failing = pem, owner, failing
         self.codes: list[str] = []
         self.deadlines: list[float] = []
+        self.watch: Callable[[], int] | None = None
+        self.shields: list[int] = []
 
     def __call__(self, settings: Mapping[str, object]) -> Converting:
         return self
@@ -1048,6 +1076,8 @@ class Converting:
     def converted(self, code: Secret, deadline: float = vendor.DEADLINE) -> Made:
         self.codes.append(code.reveal())
         self.deadlines.append(deadline)
+        if self.watch is not None:
+            self.shields.append(self.watch())
         if self.failing is not None:
             raise self.failing
         return Made(int(APP), "agent-warehouse-x", Secret(self.pem), self.owner)
@@ -1108,6 +1138,10 @@ def test_the_two_kinds_grants_locks_and_what_each_reads_and_answers() -> None:
     assert main.WORK[names.COMPLETE_GITHUB_APP] is github_manifest.complete
     assert vendor.PEM.pattern == store.APP_KEY.pattern
     assert github_manifest.CONVERT + 2 * keys_client.WAIT < units.GRACE
+    assert github_manifest.TAKE <= 10 and github_manifest.Complete().take == github_manifest.TAKE
+    assert client_app.SERVED == github_manifest.FRESH
+    assert github_manifest._STARTED.pattern == store.START
+    assert store.rule(store.GITHUB_APP_STARTED).allows(_digest(STATE) + " 1 1")
     assert {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP} <= set(names.JOB_KINDS)
     started, completing = service.GRANTS[names.MAKE_GITHUB_APP], service.GRANTS[names.COMPLETE_GITHUB_APP]
     assert (started.get, started.put) == ({store.GITHUB_APP_ID}, {store.GITHUB_APP_STARTED})
@@ -1125,11 +1159,12 @@ def test_the_two_kinds_grants_locks_and_what_each_reads_and_answers() -> None:
     assert github_manifest.PLAN.locks({}) == github_manifest.COMPLETE_PLAN.locks({}) == locks
     assert github_manifest.LOCK not in {github.LOCK, github_app.lock("m"), jobs.machine("m")}
     digest = _digest(STATE)
-    asked = github_manifest.asked({"digest": digest, "port": 1, "replace": True, jobs.REQUEST_ID: "r"})
+    asked = github_manifest.asked({"digest": digest, "port": 1, "replace": True})
     assert asked == github_manifest.Asked(digest, 1, True)
     assert github_manifest.asked({"digest": digest, "port": 65535}) == github_manifest.Asked(digest, 65535, False)
     wrong = ({}, {"digest": digest}, {"digest": digest.upper(), "port": 1}, {"digest": digest, "port": 0})
     wrong += ({"digest": digest, "port": True}, {"digest": digest, "port": 1, "replace": 1})
+    wrong += ({"digest": digest, "port": 1, jobs.REQUEST_ID: "r"},)
     for given in (*wrong, {"digest": digest, "port": 65536}, {"digest": digest, "port": 1, "code": "c"}):
         with pytest.raises(github.Failed, match="takes digest, a SHA-256 in hexadecimal, port"):
             github_manifest.asked(given)
@@ -1166,11 +1201,11 @@ async def test_the_client_s_page_answers_its_own_address_and_hands_one_redirect_
     and said once; one with no code is refused; the first of the page's state is handed on with the code and sends
     the browser to the install page; a second is refused, nothing handed again. The start is handed the state's
     digest alone, and a target that is no URL is answered as unread."""
-    handed: list[tuple[str, str]] = []
+    handed: list[str] = []
     install = "https://github.com/apps/agent-warehouse-x/installations/new"
 
-    async def complete(state: Secret, code: Secret) -> str:
-        handed.append((state.reveal(), code.reveal()))
+    async def complete(given: Secret) -> str:
+        handed.append(given.reveal())
         return install
 
     said: list[str] = []
@@ -1197,7 +1232,7 @@ async def test_the_client_s_page_answers_its_own_address_and_hands_one_redirect_
     assert [answer.status for answer in answered] == [405, 404, 404, 200, 400, 400, 400, 400, 303, 409, 400]
     assert answered[8].location == install and page.done.result() == install
     assert f"state={state}" in answered[3].body and 'method="post"' in answered[3].body
-    assert handed == [(state, "c0de1")] and page.refused == 3 and said == [client_app.OTHER]
+    assert handed == [f"{state}:c0de1"] and page.refused == 3 and said == [client_app.OTHER]
     assert page.digest == _digest(state) and answered[10].body == client_app.shown(client_app.UNREAD)
     encoded = answered[8].encoded("https://github.com").decode()
     assert encoded.startswith("HTTP/1.1 303 See Other\r\n") and f"\r\nLocation: {install}\r\n" in encoded
@@ -1230,7 +1265,7 @@ async def test_the_client_s_port_taken_no_redirect_and_a_failed_complete_each_en
         started.append((digest, port))
         return form, "{}"
 
-    async def complete(state: Secret, code: Secret) -> str:
+    async def complete(given: Secret) -> str:
         raise failed
 
     said: list[str] = []
@@ -1260,3 +1295,44 @@ async def test_the_client_s_port_taken_no_redirect_and_a_failed_complete_each_en
     assert said.count(client_app.OTHER) == 1 and said[-1] == client_app.MORE.format(more=2)
     assert idle.startswith(b"HTTP/1.1 400 ") and idle.endswith(client_app.shown(client_app.UNREAD).encode())
     assert [port for _, port in started[1:]] == [urllib.parse.urlsplit(page).port]
+
+
+def _redirected(said: list[str]) -> tuple[int, str]:
+    """The owner's browser back from GitHub to the client's page with its state: what the page answers."""
+    page = _page(said)
+    action, _ = _form(_get(page)[2])
+    state = urllib.parse.parse_qs(urllib.parse.urlsplit(action).query)["state"][0]
+    status, _, body = _get(f"{page.rsplit('/', 1)[0]}{client_app.BACK}?code=c&state={state}")
+    return status, html.unescape(body)
+
+
+@pytest.mark.anyio
+async def test_a_complete_that_raises_anything_else_is_said_by_its_kind_and_one_outlasting_the_page_awaited() -> None:
+    """A complete that raises other than Failed is answered 502 and ends the client with a Failed of its kind alone,
+    naming the App to delete; one still under way when the page's wait ends is awaited to its end, its install page
+    answered and returned."""
+    install = "https://github.com/apps/agent-warehouse-x/installations/new"
+
+    async def start(digest: str, port: int) -> tuple[str, str]:
+        return "https://github.com/settings/apps/new", "{}"
+
+    def completing(raised: Exception | None) -> client_app.Complete:
+        async def complete(given: Secret) -> str:
+            if raised is not None:
+                raise raised
+            await asyncio.sleep(0.8)
+            return install
+
+        return complete
+
+    outcomes = []
+    for raised in (RuntimeError("the code c0de"), ConnectionResetError(), None):
+        said: list[str] = []
+        run = client_app.made(start, completing(raised), said.append, served=0.5)
+        both = asyncio.gather(run, asyncio.to_thread(_redirected, said), return_exceptions=True)
+        ended, browsed = await asyncio.wait_for(both, 10)
+        outcomes.append((str(ended), browsed))
+    for (ended, (status, body)), kind in zip(outcomes[:2], ("RuntimeError", "ConnectionResetError"), strict=True):
+        assert ended == client_app.BROKEN.format(kind=kind, web="https://github.com") and status == 502
+        assert ended in body and "c0de" not in ended
+    assert outcomes[2] == (install, (303, client_app.shown(install)))

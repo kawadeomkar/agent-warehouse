@@ -16,13 +16,13 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.job import github
-from claude_vm.control.job.github_manifest import BACK, LOOPBACK
+from claude_vm.control.job.github_manifest import BACK, FRESH, LOOPBACK, handed
 from claude_vm.secret import Secret
 
 if TYPE_CHECKING:
     import asyncio
 
-SERVED: Final = 900.0
+SERVED: Final = float(FRESH)
 READ: Final = 10.0
 LINE_MOST: Final = 8192
 HEADERS_MOST: Final = 64
@@ -42,9 +42,14 @@ UNANSWERED: Final = (
     "GitHub's redirect did not come back within {minutes} minutes, so the controller completed no App: an App made at"
     " GitHub's page since is left at {web}/settings/apps, to delete there; make it again, the owner at GitHub's page"
 )
+BROKEN: Final = (
+    "the controller's complete of the App ended in {kind}, so its key may not be kept: unless a mint works, delete the"
+    " App GitHub made at {web}/settings/apps, then make it again"
+)
+FORM: Final = "/settings/apps/new"
 
 Start = Callable[[str, int], Awaitable[tuple[str, str]]]
-Complete = Callable[[Secret, Secret], Awaitable[str]]
+Complete = Callable[[Secret], Awaitable[str]]
 Say = Callable[[str], None]
 
 
@@ -78,9 +83,9 @@ class Answer:
 
 
 class Page:
-    """One making's page and GitHub's redirect to it: complete hands the state and the code to the controller and
+    """One making's page and GitHub's redirect to it: complete hands the state with the code to the controller and
     answers the App's install page, say tells the person; the form and manifest are the start's, the state and the
-    page's path this page's own; done once the controller has the code."""
+    page's path this page's own; done once the controller's complete has ended."""
 
     def __init__(self, complete: Complete, say: Say, done: asyncio.Future[str]) -> None:
         self.complete, self.say, self.done = complete, say, done
@@ -140,10 +145,14 @@ class Page:
             return Answer(HTTPStatus.CONFLICT, shown(TAKEN))
         self.taken = True
         try:
-            install = await self.complete(Secret(self.state), Secret(code[0]))
+            install = await self.complete(handed(self.state, code[0]))
         except github.Failed as failed:
             self.done.set_exception(failed)
             return Answer(HTTPStatus.BAD_GATEWAY, shown(str(failed)))
+        except Exception as error:
+            broken = github.Failed(BROKEN.format(kind=type(error).__name__, web=website(self.form)))
+            self.done.set_exception(broken)
+            return Answer(HTTPStatus.BAD_GATEWAY, shown(str(broken)))
         self.done.set_result(install)
         return Answer(HTTPStatus.SEE_OTHER, shown(install), install)
 
@@ -163,8 +172,8 @@ class Page:
 async def made(start: Start, complete: Complete, say: Say, port: int = 0, served: float = SERVED) -> str:
     """The App made: the page served on port of this computer's loopback (any free one for 0), the controller's start
     handed the state's digest and that port, the page said, and GitHub's redirect awaited for served seconds, then
-    handed on to complete: the App's install page. Failed where the port is taken, the start or the complete fails, or
-    no redirect comes."""
+    handed on to complete, awaited to its end: the App's install page. Failed where the port is taken, the start or the
+    complete fails, or no redirect comes."""
     import asyncio
 
     page = Page(complete, say, asyncio.get_running_loop().create_future())
@@ -180,8 +189,9 @@ async def made(start: Start, complete: Complete, say: Say, port: int = 0, served
         try:
             return await asyncio.wait_for(asyncio.shield(page.done), served)
         except TimeoutError:
-            web = urllib.parse.urlunsplit(urllib.parse.urlsplit(page.form)[:2] + ("", "", ""))
-            raise github.Failed(UNANSWERED.format(minutes=round(served / 60), web=web)) from None
+            if page.taken:
+                return await page.done
+            raise github.Failed(UNANSWERED.format(minutes=round(served / 60), web=website(page.form))) from None
         finally:
             if page.refused > 1:
                 say(MORE.format(more=page.refused - 1))
@@ -196,6 +206,11 @@ async def request(reader: asyncio.StreamReader) -> tuple[str, str]:
         if await reader.readline() in (b"\r\n", b"\n", b""):
             return method, target
     raise ValueError(target)
+
+
+def website(form: str) -> str:
+    """GitHub's web address the start's form is at."""
+    return form.removesuffix(FORM)
 
 
 def shown(sentence: str) -> str:

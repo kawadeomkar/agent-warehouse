@@ -19,7 +19,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
-from claude_vm.control.job import github, github_app
+from claude_vm.control.job import apikey, github, github_app
 from claude_vm.control.keys import store
 from claude_vm.control.service import jobs
 from claude_vm.control.service.api import Refused as Answered
@@ -41,21 +41,18 @@ PERMISSIONS: Final = MappingProxyType({"contents": "write", "metadata": "read"})
 REPLACE: Final = "replace"
 DIGEST: Final = "digest"
 PORT: Final = "port"
-STATE: Final = "state"
-CODE: Final = "code"
+HANDED: Final = "redirect"
 FRESH: Final = 3600
 TAKE: Final = 10.0
 STEP: Final = 0.1
-LONGEST: Final = 1.0
-NONE: Final = "input.none"
 CONVERT: Final = 8.0
 DIGESTED: Final = re.compile(r"[0-9a-f]{64}")
-_STARTED: Final = re.compile(r"([0-9a-f]{64}) ([0-9]{1,20}) ([01])")
+_STARTED: Final = re.compile(store.START)
 PLAN: Final = jobs.Plan(lambda arguments: {LOCK: jobs.Mode.EXCLUSIVE}, lambda arguments: ["start"])
 COMPLETE_PLAN: Final = jobs.Plan(lambda arguments: {LOCK: jobs.Mode.EXCLUSIVE}, lambda arguments: ["make", "keep"])
 STARTED: Final = (
     "the GitHub App's making is started: the computer that asked serves the page that posts its manifest to {form},"
-    " and GitHub sends the browser back to it, which completes it ({complete}) within {minutes} minutes"
+    " and GitHub sends the browser back to it within {minutes} minutes, which completes it ({complete})"
 )
 KEPT: Final = (
     "a GitHub App is kept on the controller already, and no other is made unless asked: an App deleted at GitHub, or"
@@ -66,16 +63,22 @@ ARGUMENTS: Final = (
     f"{names.MAKE_GITHUB_APP} takes {DIGEST}, a SHA-256 in hexadecimal, {PORT}, a port from 1 to 65535, and {REPLACE},"
     " true or false"
 )
-UNARGUED: Final = f"{names.COMPLETE_GITHUB_APP} takes no argument: its state and GitHub's code are its inputs"
-UNHANDED: Final = "no state and code were handed to this run within {seconds} s, so nothing is made of it"
-NO_START: Final = f"no start of the App's making waits for its complete: start it again ({names.MAKE_GITHUB_APP})"
-ANOTHER: Final = "the state handed is not the last start's: nothing is made of it, and that start still waits"
-STALE: Final = (
-    "the last start is more than {minutes} minutes old, past the life of GitHub's code: nothing is made of it; start"
-    f" it again ({names.MAKE_GITHUB_APP})"
+UNARGUED: Final = f"{names.COMPLETE_GITHUB_APP} takes no argument: its state with GitHub's code is its one input"
+LEFT: Final = (
+    ", so the App GitHub made is not kept: delete it at {web}/settings/apps, then start it again"
+    f" ({names.MAKE_GITHUB_APP})"
 )
-UNSPENT: Final = "the start could not be spent in the key holder, so its code is not converted: complete it again"
-UNUSABLE: Final = "GitHub's API at {api} cannot be used from the controller ({why}): no App is made"
+UNHANDED: Final = "no state with GitHub's code was handed to this run within {seconds} s" + LEFT
+NO_START: Final = "no start of the App's making waits for its complete" + LEFT
+ANOTHER: Final = (
+    "the state handed is not the last start's, so its code is not converted and that start still waits: an App GitHub"
+    " made for this state is left at {web}/settings/apps, to delete there"
+)
+STALE: Final = "the last start is more than {minutes} minutes old, past the life of GitHub's code" + LEFT
+UNSPENT: Final = "the start could not be spent in the key holder and its code is not converted" + LEFT
+KEPT_SINCE: Final = "a GitHub App is kept on the controller, and the start did not ask to replace it" + LEFT
+UNUSABLE: Final = "GitHub's API at {api} cannot be used from the controller ({why})"
+UNSTARTED: Final = ": no App is made"
 REFUSED: Final = (
     "GitHub refused the code its redirect brought ({status}), so no key of the App is kept: delete the App GitHub made"
     " at {web}/settings/apps, then make it again"
@@ -165,7 +168,7 @@ class Start:
 @dataclass(frozen=True)
 class Complete:
     """The complete's work: the settings and client as the start's, the clock the start's age is read by, and how long
-    the asking computer has to hand the state and code (TAKE), polled from step seconds."""
+    the asking computer has to hand the state with the code (TAKE), looked for from step seconds."""
 
     settings: Settings = unsettled
     client: Client = opened
@@ -176,23 +179,24 @@ class Complete:
     async def __call__(self, ctx: Context) -> str:
         import asyncio
 
-        if set(ctx.arguments) - {jobs.REQUEST_ID}:
+        if ctx.arguments:
             raise github.Failed(UNARGUED)
         settings = await self.settings(ctx)
-        web, hub = usable(settings, self.client)
+        web, hub = usable(settings, self.client, LEFT)
         with hub:
-            state, code = await self.taken(ctx, STATE), await self.taken(ctx, CODE)
+            given = await apikey.taken(ctx, HANDED, self.take, self.step)
             if ctx.stopping.is_set():
                 return "cancelled"
-            if state is None or code is None:
-                raise github.Failed(UNHANDED.format(seconds=round(self.take)))
-            replace = await self.spent(ctx, state)
+            state, _, code = ("" if given is None else given.reveal()).partition(":")
+            if not state or not code:
+                raise github.Failed(UNHANDED.format(seconds=round(self.take), web=web))
+            replace = await self.spent(ctx, ctx.hold(state), web)
             app = await kept(ctx)
             if app and not replace:
-                raise github.Failed(KEPT)
+                raise github.Failed(KEPT_SINCE.format(web=web))
             with ctx.shielded():
                 try:
-                    made = await asyncio.to_thread(self.converted, hub, code, web)
+                    made = await asyncio.to_thread(self.converted, hub, ctx.hold(code), web)
                     await kept_as(ctx, made, web, app)
                 except github.Failed:
                     raise
@@ -209,42 +213,28 @@ class Complete:
         ctx.emit(EVENT, github.CONTROLLER, said, slug=made.slug, install=install, state="made")
         return "succeeded"
 
-    async def taken(self, ctx: Context, name: str) -> Secret | None:
-        """The input name put for this job, taken once; None where none is put within take or a stop is asked."""
-        import asyncio
-
-        until, step = time.monotonic() + self.take, self.step
-        while not ctx.stopping.is_set():
-            try:
-                return await ctx.take(name)
-            except Answered as error:
-                if error.code != NONE or time.monotonic() >= until:
-                    return None
-            await asyncio.sleep(step)
-            step = min(step * 2, LONGEST)
-        return None
-
-    async def spent(self, ctx: Context, state: Secret) -> bool:
+    async def spent(self, ctx: Context, state: Secret, web: str) -> bool:
         """The last start, its state's digest state's and FRESH seconds old at most, spent in the key holder, so that
-        no code completes it twice: whether it replaces an App kept. Failed where there is none, another, or a stale."""
+        no code completes it twice: whether it replaces an App kept. Failed, naming the App left at web, where there
+        is none, another, a stale one, or the spend is refused."""
         try:
             left = (await ctx.secret(store.GITHUB_APP_STARTED)).reveal()
         except Answered as refused:
             if refused.code == "secret.unset":
-                raise github.Failed(NO_START) from None
+                raise github.Failed(NO_START.format(web=web)) from None
             raise
         found = _STARTED.fullmatch(left)
         if found is None:
-            raise github.Failed(NO_START)
+            raise github.Failed(NO_START.format(web=web))
         digest = hashlib.sha256(state.reveal().encode()).hexdigest()
         if not hmac.compare_digest(digest, found[1]):
-            raise github.Failed(ANOTHER)
+            raise github.Failed(ANOTHER.format(web=web))
         if self.clock() - int(found[2]) > FRESH:
-            raise github.Failed(STALE.format(minutes=FRESH // 60))
+            raise github.Failed(STALE.format(minutes=FRESH // 60, web=web))
         try:
             await ctx.put(store.GITHUB_APP_STARTED, Secret(store.SPENT))
         except Exception:
-            raise github.Failed(UNSPENT) from None
+            raise github.Failed(UNSPENT.format(web=web)) from None
         return found[3] == "1"
 
     def converted(self, hub: GitHub, code: Secret, web: str) -> Made:
@@ -277,16 +267,17 @@ async def kept_as(ctx: Context, made: Made, web: str, over: bool) -> None:
         raise github.Failed(unkept.format(slug=made.slug, web=web)) from None
 
 
-def usable(settings: Mapping[str, object], client: Client) -> tuple[str, GitHub]:
-    """GitHub's web address for the settings' API, and the client of that API opened; Failed where it cannot be."""
+def usable(settings: Mapping[str, object], client: Client, after: str = UNSTARTED) -> tuple[str, GitHub]:
+    """GitHub's web address for the settings' API, and the client of that API opened; Failed where it cannot be, after
+    said of the App's making (formatted with the web address)."""
     api = str(settings.get("github_app_api_url") or github_app.API)
     web = website(api)
     try:
         return web, client(settings)
-    except github.Failed:
-        raise
+    except github.Failed as failed:
+        raise github.Failed(str(failed) + after.format(web=web)) from None
     except Exception as error:
-        raise github.Failed(UNUSABLE.format(api=api, why=error)) from None
+        raise github.Failed(UNUSABLE.format(api=api, why=error) + after.format(web=web)) from None
 
 
 async def kept(ctx: Context) -> bool:
@@ -304,7 +295,7 @@ def asked(arguments: Mapping[str, object]) -> Asked:
     """A start's arguments as Asked; Failed for any other."""
     digest, port, replace = arguments.get(DIGEST), arguments.get(PORT), arguments.get(REPLACE, False)
     if (
-        not set(arguments) <= {DIGEST, PORT, REPLACE, jobs.REQUEST_ID}
+        not set(arguments) <= {DIGEST, PORT, REPLACE}
         or not isinstance(digest, str)
         or not DIGESTED.fullmatch(digest)
         or not isinstance(port, int)
@@ -314,6 +305,12 @@ def asked(arguments: Mapping[str, object]) -> Asked:
     ):
         raise github.Failed(ARGUMENTS)
     return Asked(digest, port, replace)
+
+
+def handed(state: str, code: str) -> Secret:
+    """The complete's one input: the asking computer's state and GitHub's code together, so that no code is taken but
+    with its state."""
+    return Secret(f"{state}:{code}")
 
 
 def website(api: str) -> str:
