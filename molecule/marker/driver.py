@@ -96,8 +96,20 @@ def compared(container: str, held: Callable[[str, object, bool], None]) -> None:
     lib = sh(container, "stat -c %a /var/lib")
     for name, made_by, undone_by, reason in (
         ("/var/lib others may write", "chmod 0775 /var/lib", f"chmod {lib} /var/lib", "unsafe-path"),
+        ("/var/lib only others may write", "chmod 0757 /var/lib", f"chmod {lib} /var/lib", "unsafe-path"),
+        (
+            "/var/lib a link",
+            "mv /var/lib /var/lib.kept && ln -s /var/lib.kept /var/lib",
+            "rm /var/lib && mv /var/lib.kept /var/lib",
+            "linked-folder",
+        ),
         ("the folder another account's", f"mkdir {FOLDER} && chown {ACCOUNT} {FOLDER}", "true", "unsafe-path"),
-        ("the folder a link", f"mkdir {ELSEWHERE} && ln -s {ELSEWHERE} {FOLDER}", f"rm -rf {ELSEWHERE}", "link"),
+        (
+            "the folder a link",
+            f"mkdir {ELSEWHERE} && ln -s {ELSEWHERE} {FOLDER}",
+            f"rm -rf {ELSEWHERE}",
+            "linked-folder",
+        ),
         ("the folder a file", f"touch {FOLDER}", "true", "not-a-directory"),
     ):
         sh(container, f"rm -rf {FOLDER} && {made_by}")
