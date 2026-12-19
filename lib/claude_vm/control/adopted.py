@@ -43,6 +43,10 @@ NOT_READ: Final = (
     "{name}: it cannot be reached now from this computer ({why}), so nothing is changed on it; it stays on the"
     " hand-over's list, and {control} run again hands it over."
 )
+NOT_RELISTED: Final = (
+    "{name}: it cannot be reached now from this computer ({why}), so nothing is changed on it; this computer's record"
+    " names the controller and does not list it, so it is not put back on the hand-over's list."
+)
 UNSCANNED: Final = (
     "{name}: the controller cannot reach it at the address it will use ({why}), so nothing is changed on it; it stays"
     " on the hand-over's list, and {control} run again hands it over."
@@ -50,6 +54,10 @@ UNSCANNED: Final = (
 OTHER_KEY: Final = (
     "{name}: the controller reaches another host key at the address it will use than this computer holds under its"
     " name ({seen}), so nothing is changed on it: that address is no way to {name}."
+)
+UNFILED: Final = (
+    "{name}: this computer holds no host key under its name, so the controller's scan of its address has nothing to be"
+    " compared with and nothing is changed on it: {deploy} files its key, and {control} run again hands it over."
 )
 PLANNED: Final = {
     HAND: "{name}: its marker says this fleet, controller none: it is handed over to {controller}: your key adds the"
@@ -70,9 +78,13 @@ UNKEYED: Final = (
     "{name}: the controller's key line was not added ({why}), so nothing was changed on it; it stays on the"
     " hand-over's list."
 )
+DECLINED: Final = (
+    "{name}: {file} holds a copy of the controller's line commented out, which is taken as the owner's no, so it is"
+    " left: nothing was changed on it, it is off the hand-over's list, and {control} run again leaves it alike while"
+    " that copy stands."
+)
 FILE_SAID: Final = {
     "absent": "{file}'s folder is not there",
-    "declined": "{file} holds a copy of the controller's line commented out, which is taken as the owner's no",
     "refused": "{file} was not changed ({why})",
     "failed": "{file} was not written ({why})",
 }
@@ -86,15 +98,18 @@ UNLINED: Final = "no line of the controller's key stands there"
 NOT_UNDONE: Final = "the controller's key line could not be taken out again ({why})"
 KEPT: Final = "its key line stays, as its marker names the controller already"
 DIFFERS: Final = (
-    "{name}: its marker changed since it was read (root sees {now}), so it was not written; {control} run again reads"
-    " it again."
+    "{name}: its marker changed since it was read (root sees {now}), so it was not written: {undone}; {control} run"
+    " again reads it again."
 )
+NAMED_NOW: Final = "its key line stays, as its marker names the controller now"
+UNREAD_NOW: Final = "its key line stays, as its marker could not be read again ({why})"
 UNWRITTEN: Final = (
     "{name}: its marker was not written ({why}); it stays on the hand-over's list, and {control} run again finishes it."
 )
 STILL: Final = "Still to hand over, on this computer's record's list: {names}. {control} run again goes on from them."
 ROOT_SEES: Final = "{name}: root sees {now} at its marker's name, which this computer's typed name replaces."
 UNTYPED: Final = "a machine's typed name at a client is handed over when its decision is an adopt by that controller"
+WHENCE: Final = "the adopted machines' hand-over's"
 
 
 class Refused(Exception):
@@ -166,18 +181,20 @@ def unlocked(name: str) -> AbstractAsyncContextManager[object]:
 
 @dataclasses.dataclass(frozen=True)
 class Judged:
-    """One machine as the plan found it: its name, its way (WAYS), the marker read (None where none was), and what the
-    plan says of it."""
+    """One machine as the plan found it: its name, its way (WAYS), the marker read (None where none was), what the
+    plan says of it, and whether one unread may go on the record's list (listing)."""
 
     name: str
     way: str
     read: Read | None
     said: str
+    listing: bool = True
 
     @property
     def listed(self) -> bool:
         """Whether it goes on, or stays on, the record's list of machines still to hand over."""
-        unread = self.read is None or (isinstance(self.read, marker.Fields) and self.read.controller == marker.NONE)
+        unread = self.read is None and self.listing
+        unread = unread or (isinstance(self.read, marker.Fields) and self.read.controller == marker.NONE)
         return self.way == HAND or (self.way == UNREACHED and unread)
 
 
@@ -234,13 +251,14 @@ def _said(sentence: str, **filled: object) -> str:
     return printer.said(sentence, {"control": CONTROL, **filled})
 
 
-async def _judged(party: adoption.Party, controller: Controller, reach: Reach) -> Judged:
+async def _judged(party: adoption.Party, controller: Controller, reach: Reach, listing: bool) -> Judged:
     from ..engine import adoption
 
     name = reach.name
     read = await reach.read()
     if isinstance(read, marker.NotReached):
-        return Judged(name, UNREACHED, None, _said(NOT_READ, name=name, why=one_line(read.why, 300)))
+        said = _said(NOT_READ if listing else NOT_RELISTED, name=name, why=one_line(read.why, 300))
+        return Judged(name, UNREACHED, None, said, listing)
     ours = isinstance(read, marker.Fields) and read.fleet == party.fleet
     if not (ours and isinstance(read, marker.Fields) and read.controller in (marker.NONE, controller.id)):
         sentence = adoption.decide_party(party, read, adoption.Asked.PLAIN, machine=name).sentence
@@ -248,6 +266,9 @@ async def _judged(party: adoption.Party, controller: Controller, reach: Reach) -
     seen = await controller.scanned(name)
     if isinstance(seen, Unseen):
         return Judged(name, UNREACHED, read, _said(UNSCANNED, name=name, why=one_line(seen.why, 300)))
+    if not reach.held:
+        deploy = Line("deploy", {"names": [name]}, host_flag="")
+        return Judged(name, UNREACHED, read, _said(UNFILED, name=name, deploy=deploy))
     if not set(seen) & set(reach.held):
         shown = ", ".join(ssh_keys.fingerprint_of(blob) if (blob := _blob(each)) else "a key unread" for each in seen)
         shown = shown or "no key"
@@ -272,13 +293,16 @@ async def planned(home: Home, controller: Controller, reaches: Sequence[Reach]) 
     holds under its name; a machine unreached, showing another key, or of another marker named and changed by nobody.
     Refused, nothing asked of any machine, where the record names, or hands the fleet over to, another controller."""
     from ..engine import adoption
+    from ..fleet import record as records
 
     record = await _recorded(home, controller.id)
     try:
         party = adoption.party_of(record)
     except adoption.Fault as fault:
         raise Refused(str(fault)) from None
-    judged = [await _judged(party, controller, each) for each in reaches]
+    held = {each.casefold() for each in (record.handing_over.machines if record.handing_over is not None else ())}
+    unnamed = record.controller == records.NONE
+    judged = [await _judged(party, controller, each, unnamed or each.name.casefold() in held) for each in reaches]
     return Plan(record.fleet, controller.id, tuple(judged))
 
 
@@ -295,7 +319,7 @@ def _file_said(found: keylines.File) -> str:
 
 
 def _rendered(name: str, fleet: str, controller: str, read: Read) -> bytes:
-    if isinstance(read, marker.Fields) and read.adopted is not None:
+    if isinstance(read, marker.Fields) and read.fleet == fleet and read.adopted is not None:
         return marker.render(name, read.adopted, fleet, read.configured, controller=controller)
     return marker.render(name, datetime.datetime.now().date(), fleet, controller=controller)
 
@@ -312,9 +336,9 @@ async def _machine(
     listed: bool = True,
     said: Callable[[str], None] | None = None,
 ) -> _Outcome:
-    """One machine handed over: (a) the controller's key line by this computer, (b) the controller's proof, (c) the
-    marker compared and written by this computer (said: root's token, where expect is any), then, where listed, taken
-    off the record's list; checking, (a) and (b) alone."""
+    """One machine handed over: (a) the controller's key line by this computer (the owner's no left, taken off the
+    list), (b) the controller's proof, (c) the marker compared and written by this computer (said: root's token, where
+    expect is any), then, where listed, taken off the record's list; checking, (a) and (b) alone."""
     import asyncio
 
     from . import bootstrap
@@ -323,9 +347,15 @@ async def _machine(
     added = await reach.add()
     if isinstance(added, keylines.NotReached):
         return _Outcome(name, failed, UNKEYED.format(name=name, why=one_line(added.why, 300)), False)
+    if isinstance(added, keylines.File) and added.state != "declined":
+        return _Outcome(name, failed, UNKEYED.format(name=name, why=_file_said(added)), False)
     if isinstance(added, keylines.File):
-        status = left if added.state == "declined" else failed
-        return _Outcome(name, status, UNKEYED.format(name=name, why=_file_said(added)), False)
+        try:
+            if listed and not checking:
+                await asyncio.to_thread(bootstrap._off, home, controller.id, name)
+        except bootstrap.Refused as refusal:
+            return _Outcome(name, failed, str(refusal), False)
+        return _Outcome(name, left, _said(DECLINED, name=name, file=added.file), False)
     state = STATES[added.state]
     proof = await controller.proved(name)
     if not proof.proved:
@@ -337,7 +367,14 @@ async def _machine(
     data = _rendered(name, fleet, controller.id, read)
     swapped = await reach.swap(data, expect, read, said)
     if isinstance(swapped, marker.Differs):
-        return _Outcome(name, left, _said(DIFFERS, name=name, now=marker.described(swapped.now)), False)
+        now = await reach.read()
+        if isinstance(now, marker.NotReached | marker.Unreadable):
+            undone = UNREAD_NOW.format(why=one_line(getattr(now, "why", "") or getattr(now, "reason", ""), 300))
+        elif isinstance(now, marker.Fields) and now.controller == controller.id:
+            undone = NAMED_NOW
+        else:
+            undone = await reach.undo()
+        return _Outcome(name, left, _said(DIFFERS, name=name, now=marker.described(swapped.now), undone=undone), False)
     if not isinstance(swapped, marker.Done):
         why = getattr(swapped, "reason", "") or getattr(swapped, "said", "") or getattr(swapped, "why", "")
         return _Outcome(name, failed, _said(UNWRITTEN, name=name, why=one_line(str(why), 300)), False)
@@ -382,8 +419,9 @@ async def handed(
 ) -> Ended:
     """After the yes (points 11, 12 and 14): the record listing every machine still to hand over and the controller's
     key, then each machine handed over (or checked) under lock, then, where one names the controller or the record does,
-    or the pool's mark was named (pool, a mixed fleet's, run first), the record naming it by J18's copy alone. Each
-    machine said as it ends; the status J6's, done only once the list is empty. Refused as planned."""
+    or the pool's mark was named (pool, a mixed fleet's, run first), the record naming it by J18's copy alone, and
+    else a hand-over left with no list dropped. Each machine said as it ends; the status J6's, done only once the list
+    is empty. Refused as planned."""
     import asyncio
 
     from ..engine import init
@@ -394,7 +432,8 @@ async def handed(
     record = await _recorded(home, plan.controller)
     by_name = {each.name: each for each in reaches}
     names = _listed(record, plan)
-    if names or record.handing_over is not None:
+    touched = any(each.way in (HAND, CHECK) for each in plan.judged)
+    if names or touched or pool is not None or record.controller == plan.controller or record.handing_over is not None:
         try:
             await asyncio.to_thread(bootstrap._marked, home, plan.controller, False, names, f"{key.type} {key.data}")
         except bootstrap.Refused as refusal:
@@ -415,10 +454,17 @@ async def handed(
     if pool is not None or record.controller == plan.controller or any(each.named for each in outcomes):
         if pool is not None:
             await pool()
+        whence = init.POOL_S if pool is not None else WHENCE
         try:
-            said += await asyncio.to_thread(init.mark_copied, home, marks.Mark(plan.fleet, plan.controller))
+            said += await asyncio.to_thread(init.mark_copied, home, marks.Mark(plan.fleet, plan.controller), whence)
         except (records.Refused, ValueError) as refusal:
             said.append(one_line(str(refusal), None))
+            statuses.append(EXITS["failed"])
+    else:
+        try:
+            await asyncio.to_thread(bootstrap._dropped, home, plan.controller)
+        except bootstrap.Refused as refusal:
+            said.append(str(refusal))
             statuses.append(EXITS["failed"])
     held = await asyncio.to_thread(records.read, home)
     left = held.handing_over.machines if held is not None and held.handing_over is not None else ()
