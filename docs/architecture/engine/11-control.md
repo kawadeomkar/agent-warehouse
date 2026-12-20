@@ -542,9 +542,10 @@ approvals, `devices.reviewed`, and `status`, which reads the attention list), ev
 so that a load writes no refusal. `devices.reviewed` is the bridge's, and ends the review only for the computer the
 setting names, by its own key (`aw control reviewed`), never at the page by a restored passkey; that computer is not
 revoked while the review is owed (`device.reviewer`), so that the review can always end. The old control VM is looked
-for on the host the record keeps it on: a rebuild onto another host is refused, naming that host; a VM at its VMID
-without its mark is said as another's and left as it is; it is set not to start at boot before anything is made, so
-that a refusal there leaves nothing made. GitHub's sign-in is asked
+for on the host the record keeps it on: a rebuild onto another host goes on, that VM neither looked at nor changed, and
+the plan before the yes names that host and VMID and asks the person to keep it down, deleted or never started; a VM at
+its VMID without its mark is said as another's and left as it is; it is set not to start at boot before anything is
+made, so that a refusal there leaves nothing made. GitHub's sign-in is asked
 again at the page, as no export carries it (`tests/unit/test_control_restore.py`,
 `tests/unit/test_control_bootstrap.py`).
 

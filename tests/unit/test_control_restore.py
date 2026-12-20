@@ -530,7 +530,8 @@ def test_control_reviewed_asks_devices_reviewed_by_this_computer_s_own_key(capsy
 def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: Path, exported, monkeypatch, capsys):
     """--rebuild beside another word, a record that hands the fleet over or names no controller, no key to the saves,
     an export that is no plain file or is not there, a computer the export holds none of, an unfinished rebuild from
-    another export, and a record that names no control VM: each refused, the old controller never asked."""
+    another export, and a record that names no control VM: each refused, the old controller never asked. An old VM of
+    another host goes on, never looked at, said in the plan."""
     from types import SimpleNamespace
 
     from claude_vm.control import bootstrap
@@ -565,19 +566,24 @@ def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: 
     folder = tmp_path / "state"
     folder.mkdir()
     with pytest.raises(rebuilt.Refused, match="names no control VM"):
-        bootstrap._rebuilding(None, None, folder, "x", "x")
+        bootstrap._rebuilding(None, None, folder, "x")
     kept = {"format": bootstrap.FORMAT, "vmid": 9001, "tpm": False, "mark": "0a1b", "rebuild": "f" * 64}
     kept |= {field: "x" for field in ("host", "node", "name", "address", "gateway", "nameserver")}
     (folder / bootstrap.RECORD).write_text(json.dumps(kept))
     (folder / bootstrap.KEY).write_text("a bootstrap key")
     with pytest.raises(rebuilt.Refused, match="rebuilds the controller from another export"):
-        bootstrap._rebuilding(None, None, folder, "x", "x")
+        bootstrap._rebuilding(None, None, folder, "x")
     (folder / bootstrap.RECORD).write_text(json.dumps({**kept, "rebuild": ""}))
-    with pytest.raises(rebuilt.Refused, match="VMID 9001.* on the host x, and this fleet's host is pve2"):
-        bootstrap._rebuilding(None, None, folder, "x", "pve2")
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    elsewhere = bootstrap._rebuilding(None, None, folder, "x").old
+    unlooked = Host("", "running")
+    assert rebuilt.standing(unlooked, elsewhere, "pve2") is None  # type: ignore[arg-type]
+    assert unlooked.states == ["running", "stopped"]
+    assert rebuilt.old_said(elsewhere, None, "pve2") == rebuilt.OLD_HOST.format(vmid=9001, old="x")
+    monkeypatch.setattr(rebuilt, "answering", never)
     monkeypatch.setattr(rebuilt, "controller_of", lambda _home, _record: state.Controller("c0", "a", "other", folder))
     with pytest.raises(rebuilt.Refused, match="no computer other not revoked"):
-        bootstrap._rebuilding(None, None, folder, "x", "x")
+        bootstrap._rebuilding(None, None, folder, "x")
 
 
 @pytest.mark.anyio
@@ -630,14 +636,14 @@ def test_the_old_vm_is_left_where_its_vmid_holds_another_and_looked_at_again_aft
 
     old = rebuilt.Old(9001, "abcdef0123456789", "x")
     other = Host("notes edited by hand", "running")
-    found = rebuilt.standing(other, old)  # type: ignore[arg-type]
+    found = rebuilt.standing(other, old, "x")  # type: ignore[arg-type]
     rebuilt.unbooted(other, old, found)  # type: ignore[arg-type]
-    assert rebuilt.old_said(old, found) == rebuilt.OLD_OTHER.format(vmid=9001)
+    assert rebuilt.old_said(old, found, "x") == rebuilt.OLD_OTHER.format(vmid=9001)
     assert other.states == ["running", "stopped"]
     written: list[Mapping[str, object]] = []
     monkeypatch.setattr(outside, "configure", lambda _a, _n, _v, changes, _d: written.append(changes))
     started = Host(f"made {outside.MARK}{old.mark}", "stopped", "running")
-    found = rebuilt.standing(started, old)  # type: ignore[arg-type]
+    found = rebuilt.standing(started, old, "x")  # type: ignore[arg-type]
     with pytest.raises(rebuilt.Refused) as refused:
         rebuilt.unbooted(started, old, found)  # type: ignore[arg-type]
     assert str(refused.value) == rebuilt.OLD_RUNS.format(vmid=9001, node="pve") and written == []
