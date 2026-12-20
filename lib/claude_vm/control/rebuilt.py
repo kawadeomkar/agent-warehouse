@@ -66,9 +66,8 @@ OLD_UNWRITTEN: Final = (
     " was made; run control --rebuild again"
 )
 OLD_HOST: Final = (
-    "error: {record} keeps the old control VM (VMID {vmid}) on the host {old}, and this fleet's host is {host}, where"
-    " that VM is never looked for: rebuild with {old} the fleet's host again, so that its VM is checked stopped and set"
-    " not to start at boot, so nothing was made"
+    "Its old control VM (VMID {vmid}) is on the host {old}, not this fleet's host, so it is not checked or changed:"
+    " keep it down there yourself, deleting it or never starting it again."
 )
 OLD_KEPT: Final = (
     "Its old control VM (VMID {vmid}) is stopped: it is set not to start at boot, its one change, and stays protected;"
@@ -228,13 +227,15 @@ def asked(controller: str, file: object, found: restore.Restored) -> str:
     return ASKED.format(controller=controller, file=file, made=made, seq=found.seq, broken=broken)
 
 
-def standing(admin: Administrator, old: Old) -> Standing | None:
-    """The VM at the old control VM's VMID as the host has it: None where there is none, unmarked where its notes lack
-    the mark; Refused where the old VM does not stand stopped, or cannot be read."""
+def standing(admin: Administrator, old: Old, host: str) -> Standing | None:
+    """The VM at the old control VM's VMID as host, admin's, has it: None where there is none or the old VM is on
+    another host, unmarked where its notes lack the mark; Refused where it does not stand stopped, or is not read."""
     from claude_vm.pve import outside
     from claude_vm.pve.answers import ProxmoxError
     from claude_vm.vendors.transport import TransportError
 
+    if old.host != host:
+        return None
     try:
         listed = _vms(admin, old.vmid)
         if not listed:
@@ -277,8 +278,10 @@ def unbooted(admin: Administrator, old: Old, found: Standing | None) -> None:
             raise Refused(OLD_UNWRITTEN.format(vmid=old.vmid, why=error)) from None
 
 
-def old_said(old: Old, found: Standing | None) -> str:
-    """What the question says of the old control VM."""
+def old_said(old: Old, found: Standing | None, host: str) -> str:
+    """What the question says of the old control VM, host the fleet's."""
+    if old.host != host:
+        return OLD_HOST.format(vmid=old.vmid, old=old.host)
     return (OLD_GONE if found is None else OLD_KEPT if found.marked else OLD_OTHER).format(vmid=old.vmid)
 
 
