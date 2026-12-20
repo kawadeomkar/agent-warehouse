@@ -529,9 +529,10 @@ def test_control_reviewed_asks_devices_reviewed_by_this_computer_s_own_key(capsy
 
 def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: Path, exported, monkeypatch, capsys):
     """--rebuild beside another word, a record that hands the fleet over or names no controller, no key to the saves,
-    an export that is no plain file or is not there, a computer the export holds none of, an unfinished rebuild from
-    another export, and a record that names no control VM: each refused, the old controller never asked. An old VM of
-    another host goes on, never looked at, said in the plan."""
+    an export that is no plain file or is not there, a computer the export holds none of, a fleet of more hosts than
+    one (SEVERAL, until card L24d), an unfinished rebuild from another export, and a record that names no control VM:
+    each refused, the old controller never asked. An old VM of another host goes on, never looked at, said in the
+    plan."""
     from types import SimpleNamespace
 
     from claude_vm.control import bootstrap
@@ -565,6 +566,9 @@ def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: 
     monkeypatch.setattr(rebuilt, "answering", never)
     folder = tmp_path / "state"
     folder.mkdir()
+    with pytest.raises(bootstrap.Refused) as several:
+        bootstrap._rebuilding(None, None, folder, "x", ["pve", "pve2"])
+    assert str(several.value) == bootstrap.SEVERAL.format(hosts="pve, pve2")
     with pytest.raises(rebuilt.Refused, match="names no control VM"):
         bootstrap._rebuilding(None, None, folder, "x")
     kept = {"format": bootstrap.FORMAT, "vmid": 9001, "tpm": False, "mark": "0a1b", "rebuild": "f" * 64}

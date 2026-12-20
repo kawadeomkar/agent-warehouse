@@ -61,7 +61,8 @@ from claude_vm.control.job import backup as exporting
 from claude_vm.engine import fleet, init_api, report, routes, template
 from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.hosts import model
-from claude_vm.pve import access, client, outside, pin, privileges
+from claude_vm.pve import access, client, outside, ownership, pin, privileges
+from claude_vm.pve import record as pve_record
 from claude_vm.pve.answers import Malformed, ProxmoxError
 from claude_vm.pve.client import Token
 from claude_vm.pve.storage import Files
@@ -903,6 +904,8 @@ def _control(
     vms: tuple[str, ...] = (),
     two=None,
     vms_two: tuple[str, ...] = (),
+    fields_two=FIELDS,
+    vault_tokens=None,
     **values,
 ) -> tuple[int, list[str]]:
     """control's handler run in this process with the real run, at a terminal stood in, against the fake, in a home of
@@ -914,7 +917,8 @@ def _control(
     the fleet's record made where missing and the pool marked (_pooled) unless fleet is false, an answer that is an
     exception raised, the place's reached host (its others) reached, the export sealed to KEPT_BY unless sealing, and
     vms the names of the fleet's VMs its pool lists (machines.owned), each of identity id-<name>; with two, the fleet's
-    second host TWO the fake two (its pool marked too), whose pool lists vms_two (card L19b)."""
+    second host TWO the fake two (its pool marked too), whose pool lists vms_two and whose host.yml is fields_two; and
+    each host's token in the vault vault_tokens' by its name, HOST_UUID where it names none (card L19b)."""
     tmp_path.mkdir(parents=True, exist_ok=True)
     root = _released(tmp_path / "release") if release else tmp_path
     monkeypatch.setattr(control, "PROGRAM_ROOT", root)
@@ -936,9 +940,11 @@ def _control(
     place = control._Place(home, "pve", "pve", host[0], pin.kept(pki["ca"]), None, SETTINGS, fields, VALUES, reached)
     places = {"": place}
     if two:
-        places[TWO] = control._Place(home, TWO, TWO, two[0], pin.kept(pki["ca"]), None, SETTINGS, fields, VALUES, None)
+        kept = pin.kept(pki["ca"])
+        places[TWO] = control._Place(home, TWO, TWO, two[0], kept, None, SETTINGS, fields_two, VALUES, None)
     monkeypatch.setattr(control, "_place", lambda _environ, name="": places[name])
-    monkeypatch.setattr(control, "fleet_token", lambda _place, _environ: Secret(HOST_UUID))
+    tokens = vault_tokens or {}
+    monkeypatch.setattr(control, "fleet_token", lambda at, _key: Secret(tokens.get(at.host, HOST_UUID)))
     monkeypatch.setattr(ask, "terminal", lambda: 0)
     monkeypatch.setattr(ask, "shows", lambda: not piped)
     found, found_two = (
@@ -1059,9 +1065,8 @@ def test_a_refused_login_another_plan_a_privilege_lacking_and_an_unusable_route_
     monkeypatch.setattr(control, "lacking", lambda _admin: ["VM.PowerMgmt"])
     status, asked = _control(host, pki, tmp_path / "unheld", monkeypatch, right, engine_guard, **given)
     err = capsys.readouterr().err
-    assert (
-        status == 1 and err.startswith(f"error: the administrator {ADMIN} lacks VM.PowerMgmt on /") and len(asked) == 2
-    )
+    lacks = f"error: the administrator {ADMIN} lacks VM.PowerMgmt on the host pve's /"
+    assert status == 1 and err.startswith(lacks) and len(asked) == 2
     # A route that cannot be used, a host that refuses to forward, is the route's sentence before the yes (review 563's
     # M2 and L3), never step 4's lost answer.
     monkeypatch.setattr(control, "lacking", lambda _admin: [])
@@ -1181,10 +1186,11 @@ def _unhanded(first: Path, into: Path) -> Path:
     return _before_the_last_step(first, into, handing=False)
 
 
-def _handing(monkeypatch, base: str, at: Path, refused: dict[str, str]) -> list[tuple]:
+def _handing(monkeypatch, base: str, at: Path, refused: dict[str, str], urls: dict | None = None) -> list[tuple]:
     """Each VM's hand-over (machines._one) stood in, its route too: each one met, with the list of the record at at
-    and the controller it and the pool POOL's mark at base name then, what it was given and its host's name;
-    refused["name"]'s refused, and the run stopped (ctx.stopping) once refused["after"]'s is handed over."""
+    and the controller it and the pool POOL's mark at base name then, what it was given, its host's name and the URL
+    its administrator signed in at (urls', _signing); refused["name"]'s refused, and the run stopped (ctx.stopping) once
+    refused["after"]'s is handed over."""
     met: list[tuple] = []
 
     async def settle(_ctx, _host) -> object:
@@ -1195,7 +1201,8 @@ def _handing(monkeypatch, base: str, at: Path, refused: dict[str, str]) -> list[
         assert found is not None and found.handing_over is not None
         named = mark.parse(_comment(base)).controller
         said_key = f"{key.type} {key.data}"
-        met.append((name, found.handing_over.machines, found.controller, named, said_key, ids, _host.name))
+        url = (urls or {}).get(id(_admin), "")
+        met.append((name, found.handing_over.machines, found.controller, named, said_key, ids, _host.name, url))
         if name == refused.get("name"):
             raise machines.Refused(machines.UNKEYED.format(name=name, why="refused here"))
         if name == refused.get("after"):
@@ -1448,6 +1455,44 @@ def test_a_moved_export_is_written_again_and_export_names_the_place_where_the_ho
     assert export.read(again.read_bytes(), [], lambda: Secret(SEALED_WITH))[export.MANIFEST]
 
 
+# The second host at the first run and at the run again before the last step: added, or gone.
+BEFORE_THE_LAST = {"added": (False, True), "gone": (True, False)}
+
+
+@pytest.mark.parametrize("case", BEFORE_THE_LAST)
+def test_hosts_changed_before_the_hand_over_write_the_export_again_and_are_kept_anew(
+    host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
+) -> None:
+    """Review 618's M3, M1 and L1: a run again before the last step whose fleet's hosts are not those the first run's
+    plan named says the export kept is of other hosts, asks its passphrase again and writes it again, names a host gone
+    in the plan as left behind (LEFT_BEHIND), and keeps the hosts anew in the bootstrap's record with the export's
+    place."""
+    at_first, at_again = BEFORE_THE_LAST[case]
+    given = {"address": "192.0.2.95/24", "gateway": "192.0.2.1", "name": f"control-{case}"}
+    first, again = tmp_path / "first", tmp_path / "again"
+    refused = {"steps": {"hand": [DENIED]}, "two": two if at_first else None}
+    made = _control(host, pki, first, monkeypatch, YES, engine_guard, **refused, **given)
+    capsys.readouterr()
+    [name] = _person(first)
+    kept = _unhanded(first, again)
+    rerun = _control(host, pki, again, monkeypatch, YES, engine_guard, two=two if at_again else None, **given)
+    out = capsys.readouterr().out
+    [written] = _person(again)
+    [question] = [each for each in rerun[1] if each.endswith("Make it? (yes/no)")]
+    how = control.HOST_ADDED if at_again else control.HOST_GONE
+    stale = control.EXPORT_STALE.format(earlier=first / "person" / name, changed=f"{TWO} {how}")
+    said = json.loads(kept.read_text())
+    assert made[0] == control.EXITS["failed"] and rerun[0] == 0, out
+    assert f"{stale} {control.EXPORTING.format(target=again / 'person' / written)}" in question
+    assert (f"  {control.LEFT_BEHIND.format(hosts=TWO)}" in question.splitlines()) is at_first
+    assert [each for each in rerun[1] if each.endswith((control.EXPORT_ASK, control.EXPORT_AGAIN))] == [
+        control.EXPORT_ASK,
+        control.EXPORT_AGAIN,
+    ]
+    assert said["export"] == str(again / "person" / written)
+    assert [each["name"] for each in said["hosts"]] == ["pve", *([TWO] if at_again else [])]
+
+
 @pytest.mark.parametrize("road", ["differ", "work tree", "unwritten"])
 def test_an_export_refused_stops_before_anything_changes_and_writes_nothing(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, road: str
@@ -1594,7 +1639,7 @@ def test_a_run_stopped_between_the_pool_s_mark_and_the_record_is_finished_and_an
     assert finishing, "review 606's M1: the computer is told that control run again finishes the hand-over"
     why = f"this fleet has a control VM ({another}): change it there, or retire it"
     assert refused[0] == control.EXITS["failed"] and err == control.MARK_REFUSED.format(
-        pool=POOL, controller=named, why=why
+        pool=POOL, host="pve", controller=named, why=why
     )
     assert _calls(tmp_path / "another" / "ssh", "hand") == [] and _fleet(tmp_path / "another") == (record.NONE, named)
     assert again[0] == 0 and control.KEY_GONE in out and _fleet(tmp_path / "again") == (named, None)
@@ -1702,9 +1747,11 @@ def test_the_last_step_s_login_refused_left_or_lacking_keeps_what_was_made_and_s
     fleet_id = record.read(_home(tmp_path / case))
     assert fleet_id is not None
     said = {
-        "refused": control.LOGIN_LOST.format(why="authentication failure (test)", name=given["name"]),
-        "left": control.UNMARKED,
-        "lacking": control.LACKING_MARK.format(who=ADMIN, privileges="Pool.Allocate"),
+        "refused": control.LOGIN_LOST.format(host="pve", why="authentication failure (test)", name=given["name"]),
+        "left": control.UNMARKED.format(host="pve"),
+        "lacking": control.LACKING_MARK.format(
+            who=ADMIN, privileges="Pool.Allocate", host="pve", calls=control.CALLS_HERE
+        ),
     }[case]
     assert (status, err) == (control.EXITS["failed"], said)
     assert _fleet(tmp_path / case) == (record.NONE, None) and _halves(kept) == HALVES
@@ -1718,20 +1765,92 @@ def _marks(host, two) -> tuple[str, str]:
     return mark.parse(_comment(host[0])).controller, mark.parse(_comment(two[0])).controller
 
 
-def test_a_fleet_of_two_hosts_is_handed_over_whole_each_host_s_tokens_given_and_both_marks_named(
+def _signing(monkeypatch) -> dict[int, str]:
+    """The URL each administrator's login signed_in gives was signed in at, by the login's id (review 614's probes)."""
+    urls: dict[int, str] = {}
+    signed = init_api.signed_in
+
+    async def signing(asking, url, *rest, **kwargs):
+        login = await signed(asking, url, *rest, **kwargs)
+        if login is not None:
+            urls[id(login.admin)] = url
+        return login
+
+    monkeypatch.setattr(init_api, "signed_in", signing)
+    return urls
+
+
+def _held_back(monkeypatch, urls: dict[int, str], base: str, privilege: str) -> None:
+    """Each administrator signed in at base holding every privilege on / but privilege."""
+    real = access.Administrator.permissions
+
+    def permissions(admin, path):
+        got = real(admin, path)
+        if urls.get(id(admin)) != base:
+            return got
+        return dataclasses.replace(got, privileges={k: v for k, v in got.privileges.items() if k != privilege})
+
+    monkeypatch.setattr(access.Administrator, "permissions", permissions)
+
+
+# The second host's VM whose cloud-init keys the hand-over writes through its own administrator (review 614's L2).
+KEYED_ON_TWO = 9011
+
+
+def _keying(monkeypatch, two) -> None:
+    """machines._one as stood in already, then, for a VM of TWO's, the fleet key written as its cloud-init keys by
+    outside.machine_keys, with the administrator the hand-over gave, on the fake two's VM KEYED_ON_TWO, held to its
+    SMBIOS UUID: its notes first given a record of its own, so that ownership owns it."""
+    config = _pve(two[0], "GET", f"nodes/{NODE}/qemu/{KEYED_ON_TWO}/config")["data"]
+    uuid = config["smbios1"].split("uuid=")[1].split(",")[0]
+    notes = pve_record.render("", {"kind": "vm", "uuid": uuid, "stage": "finished"})
+    _pve(two[0], "PUT", f"nodes/{NODE}/qemu/{KEYED_ON_TWO}/config", description=notes)
+    stood = machines._one
+
+    async def one(ctx, on, route, admin, name, key, ids):
+        said = await stood(ctx, on, route, admin, name, key, ids)
+        if on.name == TWO:
+            member = ownership.Member.read(admin.config(NODE, KEYED_ON_TWO), twins=())
+            outside.machine_keys(admin, ownership.owned(member), f"{key.type} {key.data}")
+        return said
+
+    monkeypatch.setattr(machines, "_one", one)
+
+
+def _sshkeys(base: str) -> str:
+    return urllib.parse.unquote(str(_config(base, KEYED_ON_TWO).get("sshkeys", ""))).strip()
+
+
+def test_a_fleet_of_two_hosts_is_handed_over_whole_each_host_s_tokens_its_own_and_both_marks_named(
     host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
-    """Card L19b (review 606's M3): both hosts' administrators signed in before the yes, the plan naming the other
-    host; each host's read-only token made on it as its administrator; the store given both hosts' two tokens; each
-    host's VMs handed over as its administrator; both marks then the record naming the controller; every login, four,
-    closed."""
-    met = _handing(monkeypatch, host[0], tmp_path, {})
+    """Card L19b (review 606's M3, review 614's P2 and L2): both administrators signed in before the yes, the second
+    held to ELSEWHERE_CALLS alone (VM.Clone not held there, passed); the plan naming the other host; each host's
+    read-only token made by its own administrator, one held there already; the store given each host's own two
+    tokens; each host's VMs handed over by its own administrator, the second's cloud-init keys written on the second
+    fake; both marks then the record naming the controller; every login, four, closed."""
+    token = f"{FIELDS.token_user}!{outside.AUDIT}"
+    with _admin(two, pki) as admin:
+        if token not in {each.id for user in admin.users() for each in user.tokens}:
+            admin.token_make(FIELDS.token_user, outside.AUDIT, "an earlier run's", True)
+    urls = _signing(monkeypatch)
+    _held_back(monkeypatch, urls, two[0], "VM.Clone")
+    met = _handing(monkeypatch, host[0], tmp_path, {}, urls)
+    _keying(monkeypatch, two)
     logins, closed = _logins(monkeypatch)
+    made, audit = [], outside.audit_token
+
+    def auditing(admin, user, fleet_id):
+        secret = audit(admin, user, fleet_id)
+        made.append((urls.get(id(admin)), secret.reveal()))
+        return secret
+
+    monkeypatch.setattr(outside, "audit_token", auditing)
+    vault = {"pve": HOST_UUID, TWO: "fedcba98-7654-3210-fedc-ba9876543210"}
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.87/24", "gateway": "192.0.2.1", "name": "control-two"}
-    status, asked = _control(
-        host, pki, tmp_path, monkeypatch, login, engine_guard, two=two, vms=("alpha",), vms_two=("delta",), **given
-    )
+    sent = {"two": two, "vms": ("alpha",), "vms_two": ("beta",), "vault_tokens": vault}
+    status, asked = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, **sent, **given)
     out = capsys.readouterr().out
     named = json.loads((tmp_path / "state" / "controller" / client_state.FILE).read_text())["controller"]
     found = record.read(_home(tmp_path))
@@ -1739,24 +1858,61 @@ def test_a_fleet_of_two_hosts_is_handed_over_whole_each_host_s_tokens_given_and_
     assert _marks(host, two) == (named, named)
     yes = asked.index(next(text for text in asked if text.startswith("control makes")))
     assert [text.split()[-1] for text in asked[:yes]] == ["Administrator:", "Password:"] * 2
-    assert control.OTHER_HOSTS.format(hosts=TWO) in asked[yes] and "alpha, delta" in asked[yes]
+    assert control.OTHER_HOSTS.format(hosts=TWO) in asked[yes] and "alpha, beta" in asked[yes]
     [request] = _store_requests(tmp_path / "ssh")
-    tokens = request["secrets"]
-    assert sorted(tokens) == ["audit_token@pve", f"audit_token@{TWO}", "token@pve", f"token@{TWO}"]
+    by_url = dict(made)
+    assert len(made) == 2 and request["secrets"] == {
+        "token@pve": vault["pve"],
+        "audit_token@pve": by_url[host[0]],
+        f"token@{TWO}": vault[TWO],
+        f"audit_token@{TWO}": by_url[two[0]],
+    }
     for each in (host, two):
         with _admin(each, pki) as admin:
             [user] = [one for one in admin.users() if one.userid == FIELDS.token_user]
-            assert [token.id for token in user.tokens] == [f"{FIELDS.token_user}!{outside.AUDIT}"]
-    assert len({tokens["audit_token@pve"], tokens[f"audit_token@{TWO}"], HOST_UUID}) == 3
-    assert [(name, on) for name, *_, on in met] == [("alpha", "pve"), ("delta", TWO)]
+            assert [one.id for one in user.tokens] == [token]
+    assert [(name, on, url) for name, *_, on, url in met] == [("alpha", "pve", host[0]), ("beta", TWO, two[0])]
+    assert _sshkeys(two[0]) == FLEET_KEY and _sshkeys(host[0]) != FLEET_KEY
     assert len(logins) == 4 and _all_closed(logins, closed)
+
+
+def test_a_run_stopped_in_the_first_host_s_hand_over_lists_every_host_again(
+    host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 614's P1 (review 611's H1 on every host): a stop after the first host's VM leaves the second's listed;
+    a run again lists every host again, so a VM made on the second host meanwhile is handed over too, each of the
+    second's by its own administrator, before either mark names the controller."""
+    first, again = tmp_path / "first", tmp_path / "again"
+    urls = _signing(monkeypatch)
+    met = _handing(monkeypatch, host[0], first, {"after": "alpha"}, urls)
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.91/24", "gateway": "192.0.2.1", "name": "control-listed"}
+    sent = {"two": two, "vms": ("alpha",), "vms_two": ("delta",)}
+    status = _control(host, pki, first, monkeypatch, login, engine_guard, **sent, **given)[0]
+    err = capsys.readouterr().err.strip()
+    named = _fleet(first)[1]
+    stopped = (status, [(name, on) for name, *_, on, _url in met], record.read(_home(first)).handing_over.machines)
+    _copied(first, again)
+    met = _handing(monkeypatch, host[0], again, {}, urls)
+    sent["vms_two"] = ("delta", "echo")
+    status = _control(host, pki, again, monkeypatch, {}, engine_guard, **sent, **given)[0]
+    out = capsys.readouterr().out
+    assert stopped == (control.EXITS["failed"], [("alpha", "pve")], ("delta",)) and machines.STOPPED in err, err
+    assert status == 0 and _fleet(again) == (named, None) and _marks(host, two) == (named, named), out
+    assert [(name, on, url, controller) for name, _, _, controller, *_, on, url in met] == [
+        ("delta", TWO, two[0], mark.NONE),
+        ("echo", TWO, two[0], mark.NONE),
+    ]
 
 
 def test_a_run_stopped_between_two_hosts_marks_is_finished_by_a_run_again(
     host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
-    """Card L19b: a stop after the first host's mark is named leaves the second's none and the record handing over; a
-    run again (KEY_GONE) takes the first's as named, names the second's, then the record."""
+    """Card L19b and review 614's P1b and M1: a stop after the first host's mark is named leaves the second's none and
+    the record handing over: the first host refuses a change at this computer (FINISHING), the second still takes one;
+    a run again (KEY_GONE) hands over a VM made on the second host meanwhile, by its administrator, takes the first
+    mark as named, names the second's, then the record."""
+    urls = _signing(monkeypatch)
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.88/24", "gateway": "192.0.2.1", "name": "control-stopped"}
     real, written = outside.pool_marked, []
@@ -1772,29 +1928,86 @@ def test_a_run_stopped_between_two_hosts_marks_is_finished_by_a_run_again(
     monkeypatch.setattr(outside, "pool_marked", real)
     err = capsys.readouterr().err.strip()
     named = _fleet(tmp_path / "first")[1]
+    held = record.read(_home(tmp_path / "first"))
     stopped = (status, err, _fleet(tmp_path / "first"), _marks(host, two))
+    changes = [mark.may_change(mark.parse(_comment(each[0])), held) for each in (host, two)]
     kept = _copied(tmp_path / "first", tmp_path / "again")
-    status, asked = _control(
-        host, pki, tmp_path / "again", monkeypatch, {}, engine_guard, steps={"hand": [DENIED]}, two=two, **given
-    )
+    met = _handing(monkeypatch, host[0], tmp_path / "again", {}, urls)
+    sent = {"steps": {"hand": [DENIED]}, "two": two, "vms_two": ("echo",)}
+    status, asked = _control(host, pki, tmp_path / "again", monkeypatch, {}, engine_guard, **sent, **given)
     out = capsys.readouterr().out
     assert stopped == (control.EXITS["failed"], "error: the run stopped", (record.NONE, named), (named, mark.NONE))
+    assert changes == [mark.FINISHING.format(controller=named), None]
     assert status == 0 and control.KEY_GONE in out and _fleet(tmp_path / "again") == (named, None)
     assert _marks(host, two) == (named, named) and _halves(kept) == []
+    assert [(name, on, url) for name, *_, on, url in met] == [("echo", TWO, two[0])]
     assert [text.split()[-1] for text in asked] == ["Administrator:", "Password:"] * 2
 
 
-# The second host refusing: its mark naming another controller at the last step's check, its login refused at the
-# last step, and its administrator lacking a privilege of the calls sent to it, before anything is made.
-REFUSING = ("mark", "login", "lacking")
+# The fleet's hosts at the run again, after a stop in the last step: the second host added, under its name at another
+# Proxmox (its certificate's fingerprint another), or gone; each case's second host at the first run and at the run
+# again, by the fingerprint its folder records.
+PROXMOX_A, PROXMOX_B = ":".join(["A1"] * 32), ":".join(["B2"] * 32)
+CHANGED = {"added": (None, PROXMOX_A), "changed": (PROXMOX_A, PROXMOX_B), "gone": (PROXMOX_A, None)}
 
 
-@pytest.mark.parametrize("case", REFUSING)
-def test_one_host_refusing_leaves_every_mark_unnamed(
+@pytest.mark.parametrize("case", CHANGED)
+def test_the_last_step_refuses_a_host_added_or_changed_and_leaves_one_gone_behind(
     host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
 ) -> None:
-    """Card L19b: the second host refusing leaves both pools' marks naming none and the last step unsent (MARK_REFUSED,
-    LOGIN_LOST), or nothing made (LACKING, its calls alone asked: ELSEWHERE_CALLS)."""
+    """Review 614's H1, review 618's M1 and M2: the hosts the yes named are kept in the bootstrap's record, each with
+    which Proxmox it is; a run again of the last step with a host added, or one under its name at another Proxmox, is
+    refused HOSTS_CHANGED, naming it, before any login, VM or mark, and with the same hosts again it finishes; one with
+    a host gone finishes without it, its mark as it was, saying so (LEFT_BEHIND)."""
+    at_first, at_again = CHANGED[case]
+    first, again, back = tmp_path / "first", tmp_path / "again", tmp_path / "back"
+    _handing(monkeypatch, host[0], first, {"after": "alpha"})
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.94/24", "gateway": "192.0.2.1", "name": f"control-{case}"}
+
+    def hosts(fingerprint: str | None) -> dict:
+        fields = dataclasses.replace(FIELDS, fingerprint=fingerprint or "")
+        return {"two": two if fingerprint else None, "fields_two": fields, "vms": ("alpha", "beta")}
+
+    status = _control(host, pki, first, monkeypatch, login, engine_guard, **hosts(at_first), **given)[0]
+    err = capsys.readouterr().err.strip()
+    named = _fleet(first)[1]
+    kept = control.recorded(first / "state" / "controller")
+    assert status == control.EXITS["failed"] and machines.STOPPED in err, err
+    assert kept["hosts"] == [{"name": "pve", "at": host[0]}, *([{"name": TWO, "at": at_first}] if at_first else [])]
+    _copied(first, again)
+    met = _handing(monkeypatch, host[0], again, {})
+    status, asked = _control(host, pki, again, monkeypatch, {}, engine_guard, **hosts(at_again), **given)
+    out, err = capsys.readouterr()
+    if case == "gone":
+        left = control.LEFT_BEHIND.format(hosts=TWO)
+        assert status == 0 and left in out and [name for name, *_ in met] == ["beta"], out
+        assert _fleet(again) == (named, None) and _marks(host, two) == (named, mark.NONE)
+        return
+    how = control.HOST_ADDED if case == "added" else control.HOST_MOVED
+    names_kept = ", ".join(each["name"] for each in kept["hosts"])
+    changed = control.HOSTS_CHANGED.format(kept=names_kept, changed=f"{TWO} {how}")
+    assert (status, err.strip(), asked, met) == (control.EXITS["failed"], changed, [], [])
+    assert _marks(host, two) == (mark.NONE, mark.NONE) and _fleet(again) == (record.NONE, named)
+    assert _calls(again / "ssh", "hand") == []
+    _copied(first, back)
+    met = _handing(monkeypatch, host[0], back, {})
+    status = _control(host, pki, back, monkeypatch, {}, engine_guard, **hosts(at_first), **given)[0]
+    out = capsys.readouterr().out
+    assert status == 0 and _fleet(back) == (named, None) and [name for name, *_ in met] == ["beta"], out
+    assert _marks(host, two) == ((named, named) if at_first else (named, mark.NONE))
+
+
+# The second host refusing at the last step: its mark naming another controller at the check, or its login refused.
+LAST_REFUSALS = ("mark", "login")
+
+
+@pytest.mark.parametrize("case", LAST_REFUSALS)
+def test_one_host_refusing_at_the_last_step_leaves_every_mark_unnamed(
+    host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
+) -> None:
+    """Card L19b: the second host refusing at the last step leaves both pools' marks naming none and the step unsent
+    (MARK_REFUSED, LOGIN_LOST, each naming that host), every login closed."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.89/24", "gateway": "192.0.2.1", "name": f"control-{case}"}
     fleet_id, another = record.new_id(), record.new_id()
@@ -1802,7 +2015,7 @@ def test_one_host_refusing_leaves_every_mark_unnamed(
     pools = {each["poolid"] for each in _pve(two[0], "GET", "pools")["data"]}
     marked = mark.Mark(fleet_id, another if case == "mark" else mark.NONE).line
     _pve(two[0], "PUT" if POOL in pools else "POST", "pools", poolid=POOL, comment=marked)
-    logged, lacking, tried, asked_calls = init_api._logged_in, control.lacking, [], []
+    logged, tried = init_api._logged_in, []
 
     async def logged_in(url, *rest):
         tried.append(url)
@@ -1810,34 +2023,64 @@ def test_one_host_refusing_leaves_every_mark_unnamed(
             raise ProxmoxError("authentication failure (test)")
         return await logged(url, *rest)
 
-    def lacks(admin: access.Administrator, calls=None) -> list[str]:
-        asked_calls.append(calls)
-        return ["Pool.Allocate"] if case == "lacking" and calls is not None else lacking(admin, calls)
-
     monkeypatch.setattr(init_api, "_logged_in", logged_in)
-    monkeypatch.setattr(control, "lacking", lacks)
     logins, closed = _logins(monkeypatch)
     status, _ = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, two=two, **given)
     err = capsys.readouterr().err.strip()
     folder = tmp_path / "state" / "controller"
-    named = json.loads((folder / client_state.FILE).read_text())["controller"] if case == "mark" else ""
+    named = json.loads((folder / client_state.FILE).read_text())["controller"]
+    why = f"this fleet has a control VM ({another}): change it there, or retire it"
     said = {
-        "mark": control.MARK_REFUSED.format(pool=POOL, controller=named, why=OTHER_S.format(another)),
-        "login": control.LOGIN_LOST.format(why="authentication failure (test)", name=given["name"]),
-        "lacking": control.LACKING.format(who=ADMIN, privileges="Pool.Allocate"),
+        "mark": control.MARK_REFUSED.format(pool=POOL, host=TWO, controller=named, why=why),
+        "login": control.LOGIN_LOST.format(host=TWO, why="authentication failure (test)", name=given["name"]),
     }[case]
-    assert err == said and status == control.EXITS["failed" if case != "lacking" else "refused"]
+    assert (status, err) == (control.EXITS["failed"], said)
     assert _marks(host, two) == (mark.NONE, another if case == "mark" else mark.NONE)
     assert _calls(tmp_path / "ssh", "hand") == [] and _all_closed(logins, closed)
     assert _fleet(tmp_path) == (record.NONE, None)
-    assert ELSEWHERE_CALLS_ASKED[case] == asked_calls.count(control.ELSEWHERE_CALLS)
-    assert (case == "lacking") is not folder.exists()
 
 
-OTHER_S = "this fleet has a control VM ({}): change it there, or retire it"
-# How often the second host's privileges are checked against ELSEWHERE_CALLS: before the yes, and again at the last
-# step unless its login there is refused.
-ELSEWHERE_CALLS_ASKED = {"mark": 2, "login": 1, "lacking": 1}
+# The second host refused before the yes: its administrator lacking a privilege of ELSEWHERE_CALLS, its login left,
+# and its token named as the read-only one (AUDIT_TAKEN).
+FIRST_REFUSALS = ("lacking", "left", "audit")
+
+
+@pytest.mark.parametrize("case", FIRST_REFUSALS)
+def test_another_host_refused_before_the_yes_makes_nothing(
+    host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
+) -> None:
+    """Review 614's H2: the second host's administrator lacking Pool.Allocate, which ELSEWHERE_CALLS asks (LACKING,
+    naming that host and those calls), its login left (LEFT), or its token's ID the read-only token's (AUDIT_TAKEN,
+    nothing asked): nothing made, both marks as they were, every login closed."""
+    urls = _signing(monkeypatch)
+    _held_back(monkeypatch, urls, two[0], "Pool.Allocate")
+    if case == "left":
+        signing = init_api.signed_in
+
+        async def leaving(asking, url, *rest, **kwargs):
+            return None if url == two[0] else await signing(asking, url, *rest, **kwargs)
+
+        monkeypatch.setattr(init_api, "signed_in", leaving)
+    logins, closed = _logins(monkeypatch)
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.95/24", "gateway": "192.0.2.1", "name": f"control-{case}"}
+    fields_two = dataclasses.replace(FIELDS, token_id=outside.AUDIT) if case == "audit" else FIELDS
+    sent = {"two": two, "fields_two": fields_two}
+    status, asked = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, **sent, **given)
+    err = capsys.readouterr().err.strip()
+    said = {
+        "lacking": control.LACKING.format(
+            who=ADMIN, privileges="Pool.Allocate", host=TWO, calls=control.CALLS_ELSEWHERE
+        ),
+        "left": control.LEFT,
+        "audit": control.AUDIT_TAKEN.format(host=TWO, token=f"{FIELDS.token_user}!{outside.AUDIT}"),
+    }[case]
+    prompts = {"lacking": 2, "left": 1, "audit": 0}[case]
+    assert (status, err) == (control.EXITS["refused"], said)
+    assert not (tmp_path / "state" / "controller" / control.RECORD).exists()
+    assert [text.split()[-1] for text in asked] == ["Administrator:", "Password:"] * prompts
+    assert _marks(host, two) == (mark.NONE, mark.NONE)
+    assert _all_closed(logins, closed) if case != "audit" else logins == []
 
 
 def test_the_name_the_last_step_dials_again_is_a_full_tailnet_name_alone(tmp_path: Path) -> None:
