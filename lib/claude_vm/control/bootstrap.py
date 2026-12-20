@@ -156,6 +156,11 @@ HOSTS_CHANGED: Final = (
     " the fleet: what was made stays, and nothing was marked or sent"
 )
 # §16.11
+SEVERAL: Final = (
+    "error: the fleet has more than one host ({hosts}), and control --rebuild rebuilds the controller of a fleet of one"
+    " host alone: nothing was made"
+)
+# §16.11
 HOST_ADDED: Final = "added"
 HOST_MOVED: Final = "changed (its API or certificate is not the one the plan named)"
 HOST_GONE: Final = "gone"
@@ -1470,14 +1475,17 @@ def exported(
     return said
 
 
-def _rebuilding(home: Any, record: Any, folder: Path, given: object) -> Rebuilding:
+def _rebuilding(home: Any, record: Any, folder: Path, given: object, hosts: Sequence[str] = ()) -> Rebuilding:
     """The rebuild's export at given, read and checked (rebuilt.read), with whether folder's record is of a rebuild
-    from it already, a run again; rebuilt.Refused where the record names no controller or no control VM, the export
-    is not read or holds no computer of this one's device, an unfinished rebuild is from another, or, on a first run,
-    the old controller still answers or is not known not to (card L24b)."""
+    from it already, a run again; Refused (SEVERAL) where the fleet has more hosts than one, and rebuilt.Refused where
+    the record names no controller or no control VM, the export is not read or holds no computer of this one's device,
+    an unfinished rebuild is from another, or, on a first run, the old controller still answers or is not known not to
+    (card L24b)."""
     from ..fleet import paths
     from . import rebuilt, restore
 
+    if len(hosts) > 1:
+        raise Refused(SEVERAL.format(hosts=", ".join(hosts)))
     client = rebuilt.controller_of(home, record)
     found = rebuilt.read(rebuilt.shown(given), client)
     try:
@@ -1611,7 +1619,8 @@ def control(run: Any, **values: object) -> int:
     restoring, again_run, freed, rebuild_of = None, False, None, cast("Rebuilding | None", None)
     if rebuilding:
         try:
-            rebuild_of = _rebuilding(place.home, fleet_record, folder, values[rebuilt.REBUILD])
+            export = values[rebuilt.REBUILD]
+            rebuild_of = _rebuilding(place.home, fleet_record, folder, export, list(_hosts_of(every)))
         except (rebuilt.Refused, Refused) as refusal:
             return _refused(str(refusal))
         restoring, again_run, freed = rebuild_of.found, rebuild_of.again, rebuild_of.freed

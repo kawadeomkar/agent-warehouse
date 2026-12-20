@@ -503,8 +503,9 @@ from it is the rebuild's, below.
 
 **A controller rebuilt from its export** (card L24b). `aw control --rebuild <file>` makes a lost or broken control VM
 again from an export collected here, never a second copy beside one that runs. `remote.py` hands it to
-`bootstrap.py`'s `control` at a computer whose fleet's record names the controller; `rebuilt.py` refuses it where the
-record names none or hands the fleet to another, or where `bootstrap.json` names no control VM (it runs at the computer
+`bootstrap.py`'s `control` at a computer whose fleet's record names the controller, which refuses it for a fleet of
+more hosts than one (`SEVERAL`, until card L24d builds it); `rebuilt.py` refuses it where the record names none or
+hands the fleet to another, or where `bootstrap.json` names no control VM (it runs at the computer
 that made or last rebuilt the controller); opens the file, a plain file alone, by `restore.py`'s `opened` with the
 computer's `saves_key` alone (the base's reader, mode `controller`: the store unpacked within its bound and checked by
 `quick_check`, its schema this program's, its trail's last row and hash the head `audit.json` carries, and `keys.json`
