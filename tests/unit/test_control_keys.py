@@ -108,7 +108,7 @@ TABLE = {
     "bridge": ["input.put", "secret.put", "unlock"],
     "job": ["grant.redeem"],
     "root": ["keys.make", "rekey", "secret.put", "slot.add", "slot.remove", "status", "unlock"],
-    "on a grant": ["host.file", "input.take", "secret.get", "secret.put", "sign.jwt", "store.export"],
+    "on a grant": ["host.file", "host.unfile", "input.take", "secret.get", "secret.put", "sign.jwt", "store.export"],
 }
 DEVICE_TABLE = {"computer": ["input.put", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
 GRANTS = {
@@ -120,6 +120,7 @@ GRANTS = {
         "every_host": True,
         "agent": False,
         "file": False,
+        "unfile": False,
     },
     "apikey.check": {
         "get": [],
@@ -129,6 +130,7 @@ GRANTS = {
         "every_host": False,
         "agent": False,
         "file": False,
+        "unfile": False,
     },
     "signin.start": {
         "get": [],
@@ -138,6 +140,7 @@ GRANTS = {
         "every_host": False,
         "agent": True,
         "file": False,
+        "unfile": False,
     },
     "signin.complete": {
         "get": [],
@@ -147,6 +150,7 @@ GRANTS = {
         "every_host": False,
         "agent": True,
         "file": False,
+        "unfile": False,
     },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused"],
@@ -156,6 +160,7 @@ GRANTS = {
         "every_host": False,
         "agent": True,
         "file": False,
+        "unfile": False,
     },
     "image.build": {
         "get": ["token"],
@@ -165,6 +170,7 @@ GRANTS = {
         "every_host": False,
         "agent": True,
         "file": True,
+        "unfile": True,
     },
     "image.collect": {
         "get": ["token"],
@@ -174,6 +180,7 @@ GRANTS = {
         "every_host": True,
         "agent": False,
         "file": False,
+        "unfile": False,
     },
     "backup.export": {
         "get": [],
@@ -183,6 +190,7 @@ GRANTS = {
         "every_host": False,
         "agent": False,
         "file": False,
+        "unfile": False,
     },
     "credentials.mint": {
         "get": ["github_app_id"],
@@ -192,6 +200,7 @@ GRANTS = {
         "every_host": False,
         "agent": True,
         "file": False,
+        "unfile": False,
     },
     "credentials.app": {
         "get": ["github_app_id"],
@@ -201,6 +210,7 @@ GRANTS = {
         "every_host": False,
         "agent": False,
         "file": False,
+        "unfile": False,
     },
     "credentials.app.complete": {
         "get": ["github_app_id", "github_app_started"],
@@ -210,6 +220,7 @@ GRANTS = {
         "every_host": False,
         "agent": False,
         "file": False,
+        "unfile": False,
     },
     "deploy": {
         "get": [
@@ -225,6 +236,7 @@ GRANTS = {
         "every_host": False,
         "agent": True,
         "file": True,
+        "unfile": True,
     },
     "destroy": {
         "get": [
@@ -241,6 +253,7 @@ GRANTS = {
         "every_host": False,
         "agent": True,
         "file": False,
+        "unfile": True,
     },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}

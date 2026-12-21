@@ -63,6 +63,7 @@ JOB_CONTROL: Final = "control"
 SHELL: Final = "/bin/sh"  # §16.11
 JOB_CONTROL_REFUSED: Final = "control_refused"
 JOB_HOP_KEY: Final = "hop_key"
+OPTS: Final = "opts"
 HOP_PUBLIC: Final = "hop.pub"
 HOPS: Final = "hops"
 HOP_LABEL: Final = "hop-{}"
@@ -196,6 +197,21 @@ def _hop(settings: Mapping[str, Any]) -> Mapping[str, Any] | None:
     return hop if isinstance(hop, Mapping) and hop else None
 
 
+def takes_hop(settings: Mapping[str, Any]) -> Mapping[str, Any] | None:
+    """settings' hop, where its host's VMs are reached through it (vm_ssh_route host or auto) and the read reads them,
+    as status_given.own_hop judges it; else None."""
+    from claude_vm.status import model
+
+    opts, fleet = settings.get(OPTS), settings.get("fleet")
+    only = str(opts.get("only") or "") if isinstance(opts, Mapping) else ""
+    route = str(fleet.get("route") or "auto") if isinstance(fleet, Mapping) else "auto"
+    try:
+        reads = model.status_needs_ssh(model.status_sections(only or None))
+    except ValueError:
+        return None
+    return _hop(settings) if route != "direct" and reads else None
+
+
 def hop_keys(hosts: Mapping[str, Mapping[str, Any]]) -> list[str]:
     """Each host key, "<type> <base64>", that the hops of hosts' settings find in their known-hosts files under the
     name ssh looks their host up by, once: the hosts the hop's key is held to in the job's agent (hop_words)."""
@@ -203,7 +219,7 @@ def hop_keys(hosts: Mapping[str, Mapping[str, Any]]) -> list[str]:
 
     found: list[str] = []
     for settings in hosts.values():
-        hop = _hop(settings)
+        hop = takes_hop(settings)
         if hop is None or not hop.get("known_hosts"):
             continue
         address, port = str(hop.get("host") or ""), hop.get("port")
@@ -242,7 +258,7 @@ async def _read(
     import asyncio
 
     said = {**settings, **({"token": token} if token is not None else {}), **_control(ctx, settings)}
-    said |= {JOB_HOP_KEY: hop_key} if hop_key and _hop(settings) else {}
+    said |= {JOB_HOP_KEY: hop_key} if hop_key and takes_hop(settings) else {}
     env = {**os.environ, "SSH_AUTH_SOCK": ctx.home + "/" + AGENT, "SHELL": SHELL}
     process = await ctx.start(list(child), piped=True, env=env)
     assert process.stdin is not None and process.stdout is not None
@@ -294,7 +310,7 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
 
         hosts, deadline = _hosts(ctx.arguments)
         key = await ctx.secret(store.PROBE_KEY)
-        hop = await ctx.secret(store.HOP_KEY) if any(_hop(settings) for settings in hosts.values()) else None
+        hop = await _hop_key(ctx) if any(takes_hop(settings) for settings in hosts.values()) else None
         tokens = {host: await ctx.secret(f"{store.AUDIT_TOKEN}{secrets.AT}{host}") for host in hosts if host != LISTED}
         socket = os.path.join(ctx.home, AGENT)
         agent = await ctx.start([SSH_AGENT, "-D", "-a", socket])
@@ -317,6 +333,15 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
         return "succeeded" if any(landed) else "failed"
 
     return read
+
+
+async def _hop_key(ctx: Context) -> Secret | None:
+    """The hop's key, or None where the key holder keeps none (a store made before L46b's keys.make) or refuses it:
+    each host it would hop then refused in own_hop's one line, never the job."""
+    try:
+        return await ctx.secret(store.HOP_KEY)
+    except api.Refused:
+        return None
 
 
 async def _hop_added(ctx: Context, hop: Secret, hosts: Mapping[str, Mapping[str, Any]], socket: str) -> str:

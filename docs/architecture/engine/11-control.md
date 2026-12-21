@@ -1155,8 +1155,10 @@ that operation (a start made again after a tick that failed, its settings change
 digest may need. Its plan holds one resource exclusive, so a second read is refused `lock.held` while one runs; and its
 grant
 (`grant`, starter's `grants`) is its kind whatever its arguments, which the key holder's table allows the probe key,
-the hop's key and each host's audit token alone. The work asks for those (the hop's key only where a host's settings
-hold a hop), adds the keys to an `ssh-agent -D` that is its own child, its socket in the job's home, the hop's key held
+the hop's key and each host's audit token alone. The work asks for those (the hop's key only where a host's route takes
+its hop, `status_read.takes_hop`, as `own_hop` judges it below; a store that keeps none, one made before card L46b,
+which gets it at the hand-over's next store step, refuses the get, and each such host is then `own_hop`'s one line,
+never the job's end), adds the keys to an `ssh-agent -D` that is its own child, its socket in the job's home, the hop's key held
 there to each hop's host key (`ssh-add -h`, `status_read.hop_keys` and `hop_words`: each key the hop's known-hosts file
 holds under the name ssh looks the host up by), so the agent never signs with it at a VM, and none where none is filed, and reads each host at once through a child (`status_given`), undumpable, whose standard input
 carries that host's settings and token and whose stdout is the engine's `--emit`; each machine is reached as the read
@@ -1348,7 +1350,9 @@ a collection every host's, so the controller never holds root on the hypervisor;
 no row, so a fleet that could not be read is never taken for every host gone. A build alone may sign through the relay
 (`Allowed.agent`), its bake's SSH to its build VM, which takes the fleet key beside the person's keys; its route
 (`images.Filing`) files the build VM's host key, taken at its first login into the run's scratch file, through the key
-holder's `host.file` and logs in again, so the fleet key, held to the hosts filed, signs for it. A build works
+holder's `host.file` and logs in again, so the fleet key, held to the hosts filed, signs for it; once the build
+has ended, its build VM deleted or made the template, which no login reaches, each VM it filed is taken out again
+(`host.unfile`), so the file never grows with the builds. A build works
 its own host alone: a host its hook opens that is not its argument fails the job, said, before anything is done. It
 holds its host's base template while it runs, exclusively where that host takes the seed route, on which it may
 rebuild it, and shared otherwise, as a clone holds it. It judges the template first by `engine/template.py`'s
@@ -2154,9 +2158,9 @@ compared whole with that unit's path under the jobs slice as the system manager 
 user manager's unit of the same name, is refused.
 A grant is redeemed once, on the job's own connection, never a socket the service opens and passes on, since a socket's
 peer is the account that connected; the service ends one never redeemed. On that connection the job gets the names its
-kind and target allow (the status read job's kind: the audit token of any host and the probe key, a table of data in the
-module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
-ciphertext, or files a VM's host key (`host.file`, below). The grant ends with the connection, and what is left on the input shelf for its job (held in memory, each
+kind and target allow (the status read job's kind: the audit token of any host, the probe key and the hop's key, a table of
+data in the module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
+ciphertext, or files a VM's host key or takes one out (`host.file` and `host.unfile`, below). The grant ends with the connection, and what is left on the input shelf for its job (held in memory, each
 input with a life of ten minutes) is dropped. Every release, every refusal on a grant (an unknown verb too, logged
 without its name), each grant's open, redeem and close and each write of no grant's is a line of the release log, an
 append-only file of JSON lines in the key holder's state directory, a regular file at 0600 opened without following a
@@ -2230,10 +2234,21 @@ job's account can write, read without blocking or following a link and only as a
 root's (a wildcard loads nothing, and a second add replaces the first's hosts), and is not loaded while no host is
 filed. A host is filed there by the key holder's `host.file`, never a job's write: on
 the grant of a kind that files (`Allowed.file`: a build and a deploy), a VM's host key under its identity
-(`checks.HOST_KEY_ALIAS_RE`) at the file's end (`relay.file`), once, the same key again no change, another refused
-`host.differs` with nothing written, so no key is ever replaced; a name of any other form, a Proxmox host's above all,
-is refused, so the fleet key never signs at the hop. A key filed gives the agent the fleet key again for it before the
-answer, and the filing is a line of the release log naming the host and the key's fingerprint. A lock empties the agent
+(`checks.HOST_KEY_ALIAS_RE`) at the file's end (`relay.file`), once, the same key again no change, another key for
+that identity refused `host.differs` and that key under another identity `host.elsewhere`, nothing written, so one
+key is one VM's and no key is ever replaced; a name of any other form, a Proxmox host's above all, is refused, which
+keeps a host's name out of the file. That name is not what keeps the fleet key off a Proxmox host: OpenSSH's agent
+matches a destination by its host key alone (`ssh-add -h` turns each name into the keys filed under it), so the
+agent would sign wherever a filed key answers, whatever name it was filed under. The fleet key is kept off a Proxmox
+host because no host's account takes it: the host's forward-only line names the hop's key alone, never the fleet
+key, a rule for every card that writes it (L18, L46c, L46d). Every filing that is not refused, the key filed now or
+before, gives the agent the fleet key again before the answer, so a filing whose load failed loads on its next try,
+and is a line of the release log naming the host and the key's fingerprint. `host.unfile`, on the grant of a kind
+that may (`Allowed.unfile`: a build, a deploy and a destroy), takes an identity out (`relay.unfile`, the file
+written whole in its place at 0600) and gives the agent the key again for the hosts left, a line of the release log
+too; OpenSSH's agent takes at most 1,024 hosts for a key, so a VM gone is taken out. A VM whose host key changes
+under the same identity is refused `host.differs` here: the card that reaches it (L46d) files the new key after a
+person's yes, as `hostkeys.replace` does at a computer. A lock empties the agent
 with `ssh-add -D` (SIGUSR1 kills OpenSSH 9.6's agent), and so does every start that comes up sealed, since the agent
 outlives a key holder that failed; a lock that cannot empty it still seals the store and answers `agent.kept`, and an
 unlock whose agent did not take the key answers `unlock.unloaded` (`tests/unit/test_control_relay.py`).
