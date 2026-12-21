@@ -29,9 +29,10 @@ may be set under its own name in the fleet's `settings.yml` or with `--set`, hel
 
 With a control VM, the fleet-wide settings the controller keeps (`aw settings <name> --value` asked of it) are read
 over the fleet's `settings.yml` as its layer, each one the controller takes now and held to its row's type; each host's
-`settings.yml` stays the host's own, and every job the controller runs works its settings out from them, this
-computer's rows at their defaults. `aw settings --json` there says, under `stale`, each kept setting a kind of job last
-ran with another value of ([§16.11](../architecture/engine/11-control.md)).
+`settings.yml` stays the host's own, and every job the controller runs works its settings out from them, with the
+controller's own `network_proxy` and `tls_ca_file` and this computer's other rows at their defaults. `aw settings
+--json` there says, under `stale`, each setting it takes whose value a kind of job last ran with is another now, a
+reset one too ([§16.11](../architecture/engine/11-control.md)).
 
 ## Every setting
 

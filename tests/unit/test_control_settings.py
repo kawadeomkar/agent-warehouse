@@ -292,6 +292,9 @@ def test_a_client_shows_the_controller_s_settings_in_the_base_s_forms(tmp_path: 
     assert got == EXITS["done"] and "the last job of deploy ran with another value" in " ".join(out.split())
     got, out, _ = _asked(tmp_path, {"name": "vm_cores", "json": True}, stale)
     assert got == EXITS["done"] and '"stale": [' in out and '"deploy"' in out
+    raw = _Session(settings=[{"settings": {"vm_cores": 6}, "stale": {"vm_cores": ["de\x1b[2Jploy\n" + "x" * 99]}}])
+    got, out, _ = _asked(tmp_path, {"name": "vm_cores", "json": True}, raw)
+    assert got == EXITS["done"] and "\\u001b" not in out and "x" * 63 not in out and "x" * 50 in out
 
 
 def test_a_client_asks_a_listed_change_through_its_approval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

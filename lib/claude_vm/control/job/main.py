@@ -193,12 +193,13 @@ class Context:
         return self._job.agent
 
     def values(self, host: str | None = None, machine: str | None = None) -> Mapping[str, overrides.Value]:
-        """Every setting's value for a run against host (and machine), with its layer, from the fleet's layer the
-        service handed the job (control/layer.py); Refused where it handed none or it cannot be read."""
+        """Every setting's value for a run against host (and machine), with its layer, from the fleet's layer and the
+        controller's own rows the service handed the job (control/layer.py); Refused where it handed no layer or either
+        cannot be read."""
         if self._job.layer is None:
             raise Refused("The service handed the job no fleet's settings.")
         try:
-            return layer.resolved(self._job.layer, host, machine)
+            return layer.resolved(self._job.layer, host, machine, controller=self._job.controller)
         except layer.Unread as unread:
             raise Refused(f"{str(unread)[:1].upper()}{str(unread)[1:]}.") from None
 
@@ -324,6 +325,10 @@ class Context:
             raise Refused("The key holder answered no store.")
         return document
 
+    def input(self, name: str) -> object:
+        """The entry name of the job's inputs, as the service wrote them (jobs.Jobs.launch); None where none."""
+        return self._job.inputs.get(name)
+
     def handed(self, most: int) -> bytes:
         """What the service handed the job in its folder (HANDED_IN): a plain file the service's, never a link, of most
         bytes at most; Refused where there is none or it is no such file, Longer by its size before a byte is read."""
@@ -430,6 +435,8 @@ class Job:
         self.machines: tuple[Approved, ...] = ()
         self.agent = False
         self.layer: Mapping[str, object] | None = None
+        self.controller: Mapping[str, object] = {}
+        self.inputs: Mapping[str, object] = {}
         self.record: dict[str, object] = {}
         self.children: list[Child] = []
         self.runs: list[runs.Job] = []
@@ -519,14 +526,15 @@ class Job:
         method, arguments = inputs.get("method"), inputs.get("arguments")
         if not isinstance(method, str) or not isinstance(arguments, dict):
             raise Refused(f"Job {job}'s inputs name no method and its arguments.")
-        self.id, self.method, self.arguments = job, method, arguments
+        self.id, self.method, self.arguments, self.inputs = job, method, arguments, inputs
         machines = inputs.get("machines")
         listed = machines if isinstance(machines, list) else []
         self.approved = tuple(str(one["name"]) for one in listed if isinstance(one, dict) and "name" in one)
         self.machines = _whole(listed)
         self.agent = inputs.get(AGENT) is True
-        layered = inputs.get(layer.INPUT)
+        layered, own = inputs.get(layer.INPUT), inputs.get(layer.OWN)
         self.layer = layered if isinstance(layered, dict) else None
+        self.controller = own if isinstance(own, dict) else {}
 
     def _result(self) -> int:
         flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC

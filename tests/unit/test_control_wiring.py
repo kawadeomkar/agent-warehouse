@@ -178,10 +178,13 @@ class Fleet:
         return self.minting
 
     async def renewing(self) -> github.Facts:
-        return github.Facts((("alpha", IDENTITY),), ("repo",), True)
+        return github.Facts((("alpha", IDENTITY),))
 
     async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]:
         return layer.of(None, kept)
+
+    async def own(self) -> Mapping[str, object]:
+        return {}
 
     def seeded(self, host: str) -> bool:
         return host == "lab"
@@ -440,7 +443,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     reach = Reach()
     reaching = job.works(reach)
     opted = [getattr(reaching[kind], "opted", None) for kind in (names.RENEW_GITHUB, names.MINT_GITHUB)]
-    assert opted == [github.fleet_opted, reach.opted]
+    assert opted == [github.opted_in, reach.opted]
     with pytest.raises(job.Refused, match="No machine is reached from a job yet"):
         asyncio.run(job.unreached(Ctx(signins.START), IDENTITY, "alpha"))  # type: ignore[arg-type]
 

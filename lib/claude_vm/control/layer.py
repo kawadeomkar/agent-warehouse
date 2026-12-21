@@ -1,12 +1,12 @@
 """The fleet's layer a job is handed (docs/architecture/engine/11-control.md §16.11): the fleet's settings.yml with the
-rows the controller keeps over it and each host's settings.yml beside it, no value that may be a secret in it; and a
-job's settings worked out from it as a computer works them out from its files."""
+rows the controller keeps over it and each host's settings.yml beside it, no value that may be a secret in it; the
+controller's own rows a job reads beside it; and a job's settings worked out from both as a computer's are."""
 
 from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -16,6 +16,8 @@ if TYPE_CHECKING:
     from claude_vm.fleet import overrides, paths
 
 INPUT: Final = "layer"
+OWN: Final = "controller"
+ROWS: Final = ("network_proxy", "tls_ca_file")
 MOST: Final = 1 << 18
 FLEET: Final = "fleet"
 MACHINES: Final = "machines"
@@ -27,11 +29,17 @@ class Unread(Exception):
     """A layer that cannot be read or handed, said in one sentence."""
 
 
-def of(home: paths.Home | None, kept: Mapping[str, object], environ: Mapping[str, str] = os.environ) -> dict[str, Any]:
+def of(
+    home: paths.Home | None,
+    kept: Mapping[str, object],
+    environ: Mapping[str, str] = os.environ,
+    hosts: Collection[str] | None = None,
+) -> dict[str, Any]:
     """The layer of the fleet at home (none: kept alone), kept read over its settings.yml, each of kept its row refuses
-    left out, a host whose settings.yml cannot be read None; Unread where the fleet's cannot be, or the layer is past
-    MOST as JSON."""
-    from claude_vm.fleet import hosts, overrides
+    left out, each host's (of hosts alone where given) None where its settings.yml cannot be read; Unread where the
+    fleet's cannot be, or the layer is past MOST as JSON."""
+    from claude_vm.fleet import hosts as layout
+    from claude_vm.fleet import overrides
 
     fleet: Mapping[str, object] = {}
     machines: Mapping[str, Mapping[str, object]] = {}
@@ -40,8 +48,8 @@ def of(home: paths.Home | None, kept: Mapping[str, object], environ: Mapping[str
         if home is not None:
             files = overrides.read(home, None, environ=environ).fleet
             fleet, machines = files.settings, files.machines
-            own = _hosts(home, environ)
-    except (overrides.Refused, hosts.Refused, OSError) as error:
+            own = _hosts(home, environ, hosts)
+    except (overrides.Refused, layout.Refused, OSError) as error:
         raise Unread(f"the fleet's settings cannot be read ({error})") from None
     layer = {
         FLEET: _plain({**fleet, **_taken(kept, environ)}),
@@ -57,23 +65,40 @@ def of(home: paths.Home | None, kept: Mapping[str, object], environ: Mapping[str
     return layer
 
 
-def _hosts(home: paths.Home, environ: Mapping[str, str]) -> dict[str, Mapping[str, object] | None]:
-    """Each host's settings.yml at home by its folder's name, a folder no host's name left out."""
+def _hosts(
+    home: paths.Home, environ: Mapping[str, str], only: Collection[str] | None
+) -> dict[str, Mapping[str, object] | None]:
+    """Each host's settings.yml at home (of only where given) by its folder's name, a folder no host's name left out."""
     from claude_vm.fleet import hosts
     from claude_vm.hosts import model
 
     folders = [name for name in hosts.Layout(home, environ).folders() if not model.name_refusal(name)]
-    return {host: _own(home, host, environ) for host in folders}
+    return {host: _host(home, host, environ) for host in folders if only is None or host in only}
 
 
-def _own(home: paths.Home, host: str, environ: Mapping[str, str]) -> dict[str, object] | None:
+def _host(home: paths.Home, host: str, environ: Mapping[str, str]) -> dict[str, object] | None:
     from claude_vm.fleet import overrides
 
+    path = overrides.files(home, host)[1]
     try:
-        found = overrides.read(home, host, environ=environ).host
+        raw = overrides.literals(path)[0] if path is not None else {}
+        return _plain(overrides.mapped(path or NAMED, raw, overrides.HOST, environ).settings)
     except (overrides.Refused, OSError):
         return None
-    return {} if found is None else _plain(found.settings)
+
+
+def own(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, object]:
+    """The controller's own values of ROWS, this computer's rows a job reads beside the layer, from the client.yml at
+    home (none: none); Unread where it cannot be read."""
+    from claude_vm.fleet import overrides, registry
+
+    if home is None:
+        return {}
+    try:
+        client = overrides.read(home, None, environ=environ).client.settings
+    except (overrides.Refused, OSError) as error:
+        raise Unread(f"the controller's own settings cannot be read ({error})") from None
+    return {name: registry.plain(client[name]) for name in ROWS if name in client}
 
 
 def text(layer: Mapping[str, object]) -> str:
@@ -81,18 +106,25 @@ def text(layer: Mapping[str, object]) -> str:
     return json.dumps(layer, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def layers(layer: Mapping[str, Any], host: str | None, environ: Mapping[str, str] = os.environ) -> overrides.Layers:
-    """The three layers a run against host reads (overrides.Layers), from layer: no client.yml, so this computer's
-    rows at their defaults; Unread where layer is not one of_ makes, or holds host's settings unread."""
+def layers(
+    layer: Mapping[str, Any],
+    host: str | None,
+    environ: Mapping[str, str] = os.environ,
+    controller: Mapping[str, Any] | None = None,
+) -> overrides.Layers:
+    """The three layers a run against host reads (overrides.Layers), from layer, its client.yml controller's ROWS alone
+    (own's), every other row of this computer's at its default; Unread where either is not what of_ and own make, or
+    layer holds host's settings unread."""
     from claude_vm.fleet import overrides
 
+    rows = {name: value for name, value in (controller or {}).items() if name in ROWS}
     try:
         given = None if host is None else layer[HOSTS].get(host, {})
         if host is not None and given is None:
             raise Unread(f"the settings of host {host} cannot be read")
         fleet = _file(NAMED, {**layer[FLEET], MACHINES: layer[MACHINES]}, overrides.FLEET, environ)
         own = None if host is None else _file(NAMED / host, given or {}, overrides.HOST, environ)
-        return overrides.Layers(fleet, own, _file(NAMED / "client", {}, overrides.CLIENT, environ))
+        return overrides.Layers(fleet, own, _file(NAMED / "client", rows, overrides.CLIENT, environ))
     except (overrides.Refused, KeyError, TypeError, AttributeError, ValueError) as error:
         raise Unread(f"the fleet's settings a job was handed cannot be read ({error})") from None
 
@@ -102,13 +134,16 @@ def resolved(
     host: str | None,
     machine: str | None = None,
     environ: Mapping[str, str] = os.environ,
+    controller: Mapping[str, Any] | None = None,
 ) -> dict[str, overrides.Value]:
-    """Every row's value for a run against host (and machine) from layer, as overrides.resolve gives it."""
+    """Every row's value for a run against host (and machine) from layer and controller's ROWS, as overrides.resolve
+    gives it."""
     from claude_vm.fleet import overrides, paths
 
     home = paths.held(names.SERVICE_STATE)
     try:
-        return overrides.resolve(home, host, {}, machine=machine, environ=environ, layers=layers(layer, host, environ))
+        given = layers(layer, host, environ, controller)
+        return overrides.resolve(home, host, {}, machine=machine, environ=environ, layers=given)
     except (overrides.Refused, ValueError) as error:
         raise Unread(f"the fleet's settings a job was handed cannot be worked out ({error})") from None
 
@@ -116,7 +151,7 @@ def resolved(
 def _file(path: Path, values: Mapping[str, object], kind: str, environ: Mapping[str, str]) -> overrides.File:
     from claude_vm.fleet import overrides
 
-    return overrides._file(path, text(values).encode(), kind, environ)[0]
+    return overrides.mapped(path, dict(values), kind, environ)
 
 
 def _taken(kept: Mapping[str, object], environ: Mapping[str, str]) -> dict[str, object]:
