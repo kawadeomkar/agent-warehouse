@@ -350,6 +350,7 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   store, sealed to the saves' keys and collected by control sync (L24);
                                   service/retention.py, the daily sweep that keeps the service's store to a size,
                                   its audit trail folded behind a checkpoint (L24c);
+                                  service/retiring.py, the retire's hold: no job but an export admitted (L25a);
                                   service/page/, the page: its guard, session, stream, templates and screens, a new VM's and the runs';
                                   service/setup.py, the first run's task list the page draws at /setup (L40);
                                   service/credentials.py, a fleet secret replaced at the page behind its approval (L39);
@@ -377,7 +378,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   follow.py, a job followed; state.py, the controller's folder; status.py, status drawn
                                   from the controller's documents (L21b); app.py, the GitHub App's page on this
                                   computer's loopback, its redirect handed to the complete (L49); released.py, a
-                                  listed machine released at this computer, then the controller told (L44)
+                                  listed machine released at this computer, then the controller told (L44);
+                                  hold.py, the retire's hold asked until the controller's jobs end (L25a)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 

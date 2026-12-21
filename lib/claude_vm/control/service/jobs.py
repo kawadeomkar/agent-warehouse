@@ -50,6 +50,7 @@ EVENTS: Final = "events.jsonl"
 INPUTS: Final = "inputs.json"
 HANDED_IN: Final = "handed.sqlite"
 AGENT: Final = "agent"
+HOLD: Final = "retire.held"
 DEPLOYS_MOST: Final = 20  # §16.11
 FOLDER_MODE: Final = 0o770
 INPUTS_MODE: Final = 0o640
@@ -933,6 +934,8 @@ def _admit(
         return _Taken(made[0], made[3], False) if made[1:3] == (method, arguments) else refused("request.reused")
     if busy is not None and busy():
         return refused(api.BUSY)
+    if method != names.EXPORT_BACKUP and holder(connection) is not None:
+        return refused(api.HELD)
     creates = _creates(capped, device, connection)
     if creates is None:
         return refused(CAP)
@@ -952,6 +955,13 @@ def _admit(
     )
     audit(connection, Act(device, role, method, job, "admitted", approval))
     return _Taken(job, "admitted", True)
+
+
+def holder(connection: sqlite3.Connection) -> str | None:
+    """The computer device that holds the controller for its retire (HOLD), as the store connection reads it; None
+    where none does."""
+    found = connection.execute("SELECT value FROM settings WHERE name = ?", (HOLD,)).fetchone()
+    return None if found is None else str(found[0])
 
 
 def _close(

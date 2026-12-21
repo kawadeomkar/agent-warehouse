@@ -918,6 +918,7 @@ class Holder:
             "slots": [] if held is None else sorted(held.slots),
             "refused": [] if held is None else held.refused(),
             "grants": len(self.grants),
+            "exported": None if held is None else store.digest(held.exported()),
         }
 
     async def _lock_store(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:

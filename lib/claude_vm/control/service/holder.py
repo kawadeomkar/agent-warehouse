@@ -6,6 +6,7 @@ posted handed on or taken out, a device's put approved, and a machine a client r
 from __future__ import annotations
 
 import contextlib
+import re
 import sqlite3
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
 
 WAIT: Final = 10.0
 UNFILED: Final = "host.unfiled"
+DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 STEP: Final = 5.0
 
 
@@ -119,6 +121,14 @@ class Holder:
         if not isinstance(secrets, Mapping) or not isinstance(refused, list):
             raise ValueError("the key holder's status lists no names")
         return Names(frozenset(str(name) for name in secrets), frozenset(str(name) for name in refused))
+
+    async def digest(self) -> str:
+        """The digest of the document the key holder's store would export (keys/store.py's digest), by its own word;
+        ValueError where it says none."""
+        said = (await self._ask(STATUS, {})).get("exported")
+        if not isinstance(said, str) or not DIGEST.fullmatch(said):
+            raise ValueError("the key holder's status gives no digest of its store")
+        return said
 
     async def remove(self, name: str) -> None:
         """The secret name taken out of the key holder's store; Refused with the key holder's code."""

@@ -445,6 +445,7 @@ def parts(
         passkeys,
         push,
         retention,
+        retiring,
         road,
         saves,
         schedule,
@@ -584,6 +585,7 @@ def parts(
         *waiting.operations(),
         *tasks.operations(),
         *told.operations(),
+        *retiring.operations(opened, trail.act, keys.digest),
     )
     served = api.Api(release, operations, _fault("operation"), trail.refused)
     admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)
