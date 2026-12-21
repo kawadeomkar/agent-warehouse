@@ -544,7 +544,7 @@ replaced: one that runs refuses the rebuild, and one stopped is set not to start
 stays protected, the person's to remove), which the plan before the yes says with the export and where its trail breaks.
 After the yes the old pin for the address is dropped, the record keeps the export's digest (`rebuild`) and the old VM
 (`old`), and a run again with the same export goes on from it, the old controller never asked again. The control VM is
-made, its release installed, as for the first; the host's token, the fleet key and every device, passkey and recovery
+made, its release installed, as for the first; each host's token, the fleet key and every device, passkey and recovery
 key are the export's, so there is no store, computer, passkey, approvers or saves step and no VM is handed over. The
 `restore` step (`handover.py`'s `restored`) takes its JSON line, then exactly the document's and the packed store's
 bytes it names, and orders review 609's M2: the key holder first, its `keys.json` written where it keeps no store (a
@@ -569,14 +569,24 @@ meanwhile, so that a load writes no refusal. `devices.reviewed` is the bridge's,
 computer the setting names, by its own key (`aw control reviewed`), never at the page by a restored passkey; that
 computer is not revoked while the review is owed (`device.reviewer`), so that the review can always end. The old control
 VM is looked for on the host the record keeps it on, by that host's administrator, whichever of the fleet's hosts is
-current; one on none of the fleet's hosts goes on, that VM neither looked at nor changed, and the plan before the yes
-names that host and VMID and asks the person to keep it down, deleted or never started; a VM at its VMID without its
-mark is said as another's and left as it is; it is set not to start at boot before anything is made, so that a refusal
-there leaves nothing made. Over several hosts each host is signed in to before the yes, gets its own new status token in
-the restore step (`audit_token@<host>`, its `token@<host>` the export's), and has its pool's mark named at the last
-step, the current host's first, as the hand-over's; a stop between two hosts' marks is finished by a run again, the old
-controller never asked again. GitHub's sign-in is asked again at the page, as no export carries it
-(`tests/unit/test_control_restore.py`, `tests/unit/test_control_bootstrap.py`).
+current, that administrator checked before the yes for `configure`'s rows for `onboot` too (`OLD_WRITE`,
+`VM.Config.Options`, `CALLS_OLD`) where it is another host's; one on a host the rebuild does not reach goes on, that VM
+neither looked at nor changed, and the plan before the yes names that host and VMID and asks the person to keep it down,
+deleted or never started; a VM at its VMID without its mark is said as another's and left as it is; it is set not to
+start at boot before anything is made, so that a refusal there leaves nothing made. Over several hosts each host is
+signed in to before the yes, gets its own new status token in the restore step (`audit_token@<host>`, its `token@<host>`
+the export's), and has its pool's mark named at the last step, the current host's first, as the hand-over's; a stop
+between two hosts' marks is finished by a run again, the old controller never asked again. A host that does not answer
+at its sign-in before the yes (`engine/init.py`'s `Unanswered`: no connection, or none in time) is said (`UNANSWERED`)
+and left behind only on the person typing its name (`LEAVE`, else `KEPT_BACK`): nothing is made or named there, its mark
+and tokens stay as they are, the old VM there is said as `OLD_HOST`, the plan names it (`BEHIND`), and the record keeps
+it (`behind`), so that a run again leaves it too, never signing in there; once the controller answers, the person takes
+it out of the fleet there, never at a client. The hosts read now are compared before anything is asked with those the
+old record kept (`old.hosts`, as `HOSTS_CHANGED` compares): a host under a kept name at another Proxmox refuses the
+rebuild by name (`REBUILD_MOVED`); a host added since is said (`REBUILD_ADDED`) and named for the rebuilt controller
+only with its own `token@<host>` from the vault, given in the restore step, the rebuild refused `UNTOKENED` where the
+vault holds none; a host gone is said as `LEFT_BEHIND`. GitHub's sign-in is asked again at the page, as no export
+carries it (`tests/unit/test_control_restore.py`, `tests/unit/test_control_bootstrap.py`).
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
 verb's row (`schema/words.py`, with the fleet's lock, one row with L18's bootstrap below) gives `unlock` and the
@@ -881,8 +891,9 @@ fleet's folder copied from a computer that has it, or an `init` here that reads 
 step's `MARK_REFUSED` after a control VM was made. A fleet of several hosts is handed over whole (card L19b, review 606's
 M3): the control VM is made on the current host, and every other host (`reached.others`, each read as `--host` reads
 it: `_place`) is signed in to as its administrator before the yes, again at the last step, its privileges checked
-against the calls control sends there alone (`ELSEWHERE_CALLS`: the read-only token, the pool's mark, the VMs' keys);
-the plan names them (`OTHER_HOSTS`). The hosts the yes names are kept in the bootstrap's record (`hosts`), each by
+against the calls control sends there alone (`ELSEWHERE_CALLS`: the read-only token, the pool's mark, the VMs' keys; at
+a rebuild, the old control VM's host for its `onboot` write too, `CALLS_OLD`); the plan names them (`OTHER_HOSTS`). The
+hosts the yes names are kept in the bootstrap's record (`hosts`), each by
 its name and which Proxmox it is (the SHA-256 fingerprint its folder records for its certificate, else its API's URL),
 after the yes each host's read-only token is made, and the store step gives the key holder each host's two tokens (the
 vault's and the read-only one, by the host's name). A last step whose hosts are not those kept (one added by

@@ -353,6 +353,10 @@ class Refused(Exception):
         self.sentence = sentence if sentence.startswith("error: ") else f"error: {sentence}"
 
 
+class Unanswered(Refused):
+    """init refuses because the host did not answer: no connection to it was made, or none in time (card L24d)."""
+
+
 @dataclasses.dataclass(frozen=True)
 class Given:
     """What init was given, each value held to its kind, "" where it was not given: the host's address and name, the
