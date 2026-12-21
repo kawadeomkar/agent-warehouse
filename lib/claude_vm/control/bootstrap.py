@@ -9,6 +9,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import shlex
 import time
 import urllib.parse
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -418,6 +419,13 @@ HTTPS_ASKED: Final = (
 UNSERVED: Final = (
     "error: the page, and with it every passkey and approver, needs HTTPS: nothing more was done, and control run"
     " again asks again"
+)
+# test: tests/unit/test_control_bootstrap.py::test_a_pin_refused_names_one_line_whose_removal_keeps_the_folder
+UNPIN: Final = "ssh-keygen -R {ip} -f {file}"
+PIN_DIFFERS: Final = (
+    "error: the control VM's host key, {fingerprint}, is not the one {file} pins for {ip}: nothing was changed. Where"
+    " the control VM at {ip} was made again outside control, remove that address's line alone ({unpin}), and run"
+    " control again: the file's other lines are how this computer reaches the controller"
 )
 TAILNET_KEY: Final = (
     "A Tailscale auth key for the control VM, single-use, tagged and pre-authorised (pasted; never kept or shown):"
@@ -1064,7 +1072,7 @@ def unpinned(folder: Path, ip: str) -> None:
 def pinned(folder: Path, ip: str, said: str) -> str:
     """The host key said, an ed25519 key line, filed for ip in folder's known_hosts, whose line for ip alone is read
     (review 552's L6: the controller's own line beside it); Refused where it is no such line, or another key is filed
-    for ip already."""
+    for ip already, naming that line's removal alone (PIN_DIFFERS)."""
     from .. import store as atomic
     from ..guest import keys
 
@@ -1077,10 +1085,8 @@ def pinned(folder: Path, ip: str, said: str) -> str:
     held = _filed(folder)
     own = [row for row in held if row.split(" ", 1)[0] == ip]
     if own and own != [entry]:
-        raise Refused(
-            f"error: the control VM's host key, {key.fingerprint}, is not the one {filed} pins: nothing was changed."
-            " Remove that file only where the control VM was made again"
-        )
+        unpin = UNPIN.format(ip=ip, file=shlex.quote(os.fspath(filed)))
+        raise Refused(PIN_DIFFERS.format(fingerprint=key.fingerprint, file=filed, ip=ip, unpin=unpin))
     if not own:
         atomic.replace(filed, "".join(f"{row}\n" for row in [*held, entry]), 0o600)
     return key.fingerprint
@@ -1335,13 +1341,15 @@ def _judged(plan: Plan, folder: Path, vmid: int, found: Any, mark: str, fresh: b
 def _cloned(
     admin: Administrator, plan: Plan, folder: Path, vmid: int, mark: str, fresh: bool, waits: _Waits, say: Any
 ) -> Any:
-    """The VM at vmid as found, or cloned where none is; None where this run cloned it."""
+    """The VM at vmid as found, or cloned where none is; None where this run cloned it, its address's pin dropped before
+    the clone is sent, so that its new host key is pinned afresh (card L46t), every other line of known_hosts kept."""
     from ..pve import outside
     from ..pve.client import Exists
 
     found = _found(admin, plan, vmid, 0.0, waits, say)
     if found is not None:
         return _judged(plan, folder, vmid, found, mark, fresh)
+    unpinned(folder, plan.ip)
     say(f"Cloning the base template {plan.template} onto VMID {vmid} as {plan.name}, in no pool.")
     try:
         admin.follow(outside.clone(admin, plan.node, plan.template, vmid, plan.name, mark), stop=waits.stop)

@@ -847,7 +847,10 @@ memory, X17's trial size of 2 cores and 4 GiB, where it has fewer); its disk `pr
 waited on); and only then is its
 ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's
 `known_hosts` by its address, another key filed for that address refused (the file's line for the address alone is
-read, review 552's L6: step 7 files the controller's own line beside it). The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
+read, review 552's L6: step 7 files the controller's own line beside it). A clone this run sends drops that address's
+line first, so a kept plan whose VM was deleted pins its clone's new key, every other line kept (card L46t, from X19);
+a VM the run did not clone keeps the refusal, which names that address's line alone and `ssh-keygen -R` to remove it,
+never the file: `client/state.py` refuses every later run without it once the fleet names a controller. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
 folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed once the VM is made, and the last step
 signs in again for the pool's mark alone (below). Then step 4 installs
