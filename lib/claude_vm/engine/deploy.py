@@ -539,11 +539,11 @@ def _asked(asked: Asked) -> adoption.Asked:
 
 
 async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | None:
-    """Each listed machine the run names read for its marker, decided (adoption.decide_party) and its run lock taken
-    (runlocks.Held) before anything changes; one with no key filed, or a key ssh refused (_rekeyed), by a first use at a
-    terminal alone (_first), whose key a question shows and a yes files; layer 1's base read first; at a terminal no as
-    Enter's answer, or the name's (_typed); a y, --adopt or the name writes its marker, not beside a short --tags,
-    nor an unfinished one, nor unmarking (WHOLE_FIRST, UNFINISHED, MARKED_AT_THE_COMPUTER); one unreached is skipped."""
+    """Each listed machine the run names, walked in identity order (its run locks' one order), read for its marker,
+    decided (adoption.decide_party) and its run lock taken (runlocks.Held) before anything changes; one with no key
+    filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone (_first); layer 1's base read first; at a
+    terminal no as Enter's answer, or the name's (_typed); a y, --adopt or the name writes its marker, not beside a
+    short --tags, nor an unfinished one, nor unmarking; one unreached skipped. Its decisions in the order named."""
     import asyncio
 
     if not asked.machines:
@@ -556,13 +556,18 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     reached = await route.targets(found.targets)
     reads: dict[str, marker.Absent | marker.Fields | marker.Unreadable] = {}
     how: dict[str, adoption.Asked] = {}
-    decisions: list[adoption.PartyDecision] = []
     held = runlocks.Held(ctx, host)
+    each: dict[str, list[adoption.PartyDecision]] = {}
+    failed = 0
     try:
-        failed = await _adopted(ctx, host, asked, (route, found.targets, reached), held, reads, how, decisions)
+        for target, at in sorted(zip(found.targets, reached, strict=True), key=lambda pair: pair[0].identity):
+            walked = (route, [target], [at])
+            failed += await _adopted(ctx, host, asked, walked, held, reads, how, each.setdefault(target.identity, []))
     except BaseException:
         await held.ended()
         raise
+    decisions = [one for target in found.targets for one in each[target.identity]]
+    reads = {target.name: reads[target.name] for target in found.targets if target.name in reads}
     return Adopting(adoption.Decided(host.fleet, reads, how), tuple(decisions), failed, route, held)
 
 
