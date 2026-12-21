@@ -18,10 +18,11 @@ site that Zensical builds from the same files, with navigation and search, publi
 The root `README.md` stays a short getting-started page that links here. `CONTRIBUTING.md` and
 `SECURITY.md` stay at the root, where GitHub looks for them.
 
-`CLAUDE.md`, also at the root, is for the agents that work on the repository: the tooling, every
-security line and the conventions, in about 430 lines. Each area's rules are a file of `.claude/rules/`,
-which Claude Code loads when a file its `paths:` globs name is read or edited, and every group that is
-no security line is there, behind globs that name the files it rests on as well as they can. A rule
+`CLAUDE.md`, also at the root, is for the agents that work on the repository: the tooling, the
+security lines that cross areas and the conventions, in at most 220 lines. Each area's rules are a file
+of `.claude/rules/`, which Claude Code loads when a file its `paths:` globs name is read or edited, and
+every group that names one area's files alone, a security line among them, is there, behind globs that
+name every file it names and the files it rests on as well as they can. A rule
 group in either, under one of its sections of rule groups, is the rule, a link to the section of this
 wiki that says why and the test that holds it, in at most 8 lines: the mechanism is written here. The
 rest of either, its head and a section's opening words, says how the repository is worked on, held by

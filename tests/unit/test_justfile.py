@@ -380,7 +380,7 @@ def _pinned_core() -> str:
 
 
 def test_ansible_core_is_pinned_to_the_2_22_that_claude_md_s_layer_1_rules_are_written_for() -> None:
-    # CLAUDE.md's "Inside layer 1" says what 2.22 does (a non-boolean conditional is fatal, a registered secret is
+    # guest.md's "Inside layer 1" says what 2.22 does (a non-boolean conditional is fatal, a registered secret is
     # masked): a new minor is read against those groups, and they are changed with this line.
     assert _pinned_core() == "2.22"
 
