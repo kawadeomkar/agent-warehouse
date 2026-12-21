@@ -213,14 +213,24 @@ the fleet only through the control VM.
 
 ### Machines of your own, and what the plan says plainly
 
-Machines of your own ([Machines of your own](machines.md)) are not handed over by `aw control` yet: each keeps its
-marker of the fleet with no controller. Where the fleet lists any, the plan names them and says plainly what that
-leaves: they are held by their markers, which their own root can write, so a root that writes the fleet's fields on one
-gets it changed with no yes, and a marker rolled back lets a computer that never learnt of the controller in; and until
-each is handed over (a later version), a computer of the fleet's that never learnt of the controller still changes it,
-and nothing that computer holds can tell it so. Its record is brought up by copying the fleet's folder to it from a
-computer that has it, or by an `aw init` there that reads the pool's mark, which copies the controller in. Never run `aw
-control` there: it refuses, before it asks anything, where the pool's mark names a controller its record does not.
+Machines of your own ([Machines of your own](machines.md)) are handed over at the last step too, after the VMs, one
+at a time. For each, the controller reads its SSH host key at the address its copy of `machines.yml` gives and this
+computer compares it with the key it holds for the machine: a machine the controller cannot reach, one that shows
+another key, or one whose marker names another controller or fleet is named and left as it is. Then your key adds the
+controller's line to the machine's `authorized_keys` (a line you edited is found by its key and left; a copy of it
+commented out is your no, and the machine is left), the controller proves a login with the fleet key, reads the
+marker and runs `sudo -n true`, and only then this computer writes the marker naming the controller. A machine whose
+proof fails has the line taken out again, its file as it was, and stays on the fleet's record's list with the reason
+said; so does each machine not begun when you stop the run (Ctrl-C); the run ends with status 2, and `aw control`
+run again goes on from them.
+
+Where the fleet lists any, the plan says plainly what that leaves: they are held by their markers, which their own
+root can write, so a root that writes the fleet's fields on one gets it changed with no yes, and a marker rolled back
+lets a computer that never learnt of the controller in; and until each is handed over, a computer of the fleet's that
+never learnt of the controller still changes it, and nothing that computer holds can tell it so. Its record is brought
+up by copying the fleet's folder to it from a computer that has it, or by an `aw init` there that reads the pool's
+mark, which copies the controller in. Never run `aw control` there: it refuses, before it asks anything, where the
+pool's mark names a controller its record does not.
 
 Every plan also says never to start a second copy of the controller beside one that runs, from a backup or another
 control VM on Proxmox (no marker tells two copies apart, so each machine would have two drivers); a lost control VM is

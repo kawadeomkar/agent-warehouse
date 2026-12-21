@@ -1,0 +1,206 @@
+"""The kinds names.SCAN_MACHINE and names.PROVE_MACHINE, the controller's two acts on an adopted machine in its
+hand-over (card L20f, docs/architecture/engine/11-control.md §16.11): the scan of its host keys at the address the
+controller's machines.yml gives, and the proof, its host key filed for the fleet key, a login as the account listed
+signing through the relay, J5's read of its marker and sudo -n true, nothing else."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from claude_vm.control import names
+from claude_vm.control.service import jobs
+from claude_vm.control.service.signins import PLACE
+
+if TYPE_CHECKING:
+    from claude_vm.control.job.main import Context
+    from claude_vm.runs.job import Job
+    from claude_vm.ssh import runner
+
+MACHINE: Final = "machine"
+KEY: Final = "key"
+SCAN_ASKED: Final = (MACHINE, PLACE)
+PROVE_ASKED: Final = (MACHINE, KEY, PLACE)
+PLACE_FIELDS: Final = ("name", "address", "user", "port")
+SCANNED: Final = "adopted.scanned"
+PROVED: Final = "adopted.proved"
+KEYS: Final = "host_keys"
+SCAN_MOST: Final = 15.0
+SCAN_WAIT: Final = 5
+SUDO_MOST: Final = 30.0
+SSH_KEYSCAN: Final = "ssh-keyscan"
+UNASKED: Final = "{kind} takes machine, a listed machine's identity{key}, and its place alone"
+UNPLACED: Final = "The job was given no place for its machine: the controller's machines.yml lists none of it."
+UNSCANNED: Final = "ssh-keyscan answered no host key of {name} at {address} port {port}"
+SCAN_SAID: Final = "{name} answers at {address} port {port} with {count} host keys"
+UNRELAYED: Final = "The job's unit names no relay for the fleet key (SSH_AUTH_SOCK)."
+OTHER_FILED: Final = "the controller files another host key for {name} than this computer holds ({code})"
+UNREACHED: Final = "{name} was not reached as {user} with the fleet key ({why})"
+UNSUDO: Final = "{user} on {name} may not run sudo -n true ({why})"
+SAID: Final = "{name} answered to the fleet key as {user}, its marker read and sudo -n true run"
+
+
+@dataclass(frozen=True)
+class Listed:
+    """A listed machine as the controller's machines.yml gives it (opened.Opened.listed): name, address, user, port."""
+
+    name: str
+    address: str
+    user: str
+    port: int
+
+
+def asked(arguments: Mapping[str, object], fields: tuple[str, ...] = SCAN_ASKED) -> str:
+    """The listed machine's identity a scan or a proof names (with its key, a proof's); Refused for any other
+    arguments."""
+    from claude_vm.control.job.main import Refused
+    from claude_vm.ssh import runner
+
+    identity, proving = arguments.get(MACHINE), KEY in fields
+    shaped = {MACHINE, KEY} & set(fields) <= set(arguments) <= set(fields) and isinstance(identity, str)
+    if not shaped or not runner.LISTED_IDENTITY.fullmatch(str(identity)):
+        kind = names.PROVE_MACHINE if proving else names.SCAN_MACHINE
+        raise Refused(UNASKED.format(kind=kind, key=", its host key" if proving else ""))
+    return str(identity)
+
+
+def keyed(arguments: Mapping[str, object]) -> str:
+    """The host key a proof files, "<type> <base64>"; Refused where it is none of that form."""
+    from claude_vm.control.job.main import Refused
+    from claude_vm.ssh import hostkeys
+
+    given = arguments.get(KEY)
+    unasked = Refused(UNASKED.format(kind=names.PROVE_MACHINE, key=", its host key"))
+    if not isinstance(given, str):
+        raise unasked
+    try:
+        return hostkeys.parse(given).text
+    except ValueError:
+        raise unasked from None
+
+
+def placed(given: object) -> Listed:
+    """The place given, the job's PLACE argument; Refused where it is none of its form."""
+    from claude_vm.control.job.main import Refused
+
+    held = given if isinstance(given, Mapping) else {}
+    words = [held.get(each) for each in PLACE_FIELDS[:3]]
+    port = held.get("port")
+    if not all(isinstance(each, str) and each for each in words) or type(port) is not int:
+        raise Refused(UNPLACED)
+    name, address, user = map(str, words)
+    return Listed(name, address, user, int(str(port)))
+
+
+def _locks(arguments: Mapping[str, object]) -> jobs.Locks:
+    identity = arguments.get(MACHINE)
+    return {jobs.machine(str(identity)): jobs.Mode.EXCLUSIVE}
+
+
+SCAN_PLAN: Final = jobs.Plan(_locks, lambda arguments: ["scan"])
+PROVE_PLAN: Final = jobs.Plan(_locks, lambda arguments: ["prove"])
+
+
+def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
+    """The grant a scan's or a proof's job is opened with (starter.Grants): its kind, for the machine it names."""
+    if method == names.SCAN_MACHINE:
+        return method, asked(arguments)
+    if method == names.PROVE_MACHINE:
+        return method, asked(arguments, PROVE_ASKED)
+    return None
+
+
+async def scan(ctx: Context) -> str:
+    """The work of a scan: ssh-keyscan of the machine's address and port as the controller's machines.yml gives them,
+    the keys said in the event SCANNED ("<type> <base64>" each); Refused where none answered in SCAN_MOST."""
+    import asyncio
+
+    from claude_vm.control.job.main import Refused
+    from claude_vm.ssh import hostkeys
+
+    identity, place = asked(ctx.arguments), placed(ctx.arguments.get(PLACE))
+    words = [SSH_KEYSCAN, "-T", str(SCAN_WAIT), "-p", str(place.port), "--", place.address]
+    scanning = await ctx.start(words, piped=True)
+    try:
+        out, _ = await asyncio.wait_for(scanning.communicate(b""), SCAN_MOST)
+    except TimeoutError:
+        scanning.kill()
+        await scanning.wait()
+        out = b""
+    found: dict[str, None] = {}
+    for line in out.decode("utf-8", "replace").splitlines():
+        fields = line.split()
+        if len(fields) >= 3 and not fields[0].startswith("#"):
+            try:
+                found[hostkeys.parse(" ".join(fields[1:3])).text] = None
+            except ValueError:
+                continue
+    filled = {"name": place.name, "address": place.address, "port": place.port}
+    if not found:
+        raise Refused(UNSCANNED.format(**filled))
+    ctx.emit(SCANNED, identity, SCAN_SAID.format(**filled, count=len(found)), **{KEYS: list(found)})
+    return "succeeded"
+
+
+type Reached = tuple[Job, runner.Target, Mapping[str, str]]
+
+
+async def reached(ctx: Context, identity: str, place: Listed, key: str) -> Reached:
+    """The listed machine as a job reaches it: straight to its address as its user, its key checked strictly against
+    key under its identity, the fleet key signing through the relay alone; Refused where the job names no relay."""
+    from pathlib import Path
+
+    from claude_vm.control.job import reach, status_read
+    from claude_vm.control.job.main import Refused
+    from claude_vm.engine import routes
+    from claude_vm.fleet import overrides
+    from claude_vm.ssh import runner
+
+    relay = os.environ.get(reach.RELAY, "")
+    if not relay:
+        raise Refused(UNRELAYED)
+    known = os.path.join(ctx.home, reach.KNOWN.format(identity=identity))
+    Path(known).write_text(f"{identity} {key}\n")
+    control = os.path.dirname(ctx.control(place.user, place.port))
+    env = {**os.environ, "SHELL": status_read.SHELL}
+    run = reach.run_of(ctx, identity, place.name, overrides.ADOPTED)
+    target = await routes.controller_target(
+        run, identity, place.address, place.user, control, port=place.port, known_hosts=known,
+        ssh=runner.SSH_PROGRAM, settled={"route": "direct", "hop": {}, "policy": "yes"},
+        given={reach.AGENT_OPTION: relay}, environ=env,
+    )  # fmt: skip
+    return run, target, env
+
+
+@dataclass(frozen=True)
+class Prove:
+    """The work of a proof: reach gives the machine as the job reaches it (reached)."""
+
+    reach: Callable[[Context, str, Listed, str], Awaitable[Reached]] = reached
+
+    async def __call__(self, ctx: Context) -> str:
+        from claude_vm.control.job.main import Refused
+        from claude_vm.control.service.api import Refused as Answered
+        from claude_vm.guest import marker, remote
+        from claude_vm.ssh import runner
+        from claude_vm.text import one_line
+
+        identity, key = asked(ctx.arguments, PROVE_ASKED), keyed(ctx.arguments)
+        place = placed(ctx.arguments.get(PLACE))
+        try:
+            await ctx.file(identity, key)
+        except Answered as refused:
+            raise Refused(OTHER_FILED.format(name=place.name, code=refused.code)) from None
+        run, target, env = await self.reach(ctx, identity, place, key)
+        read = await marker.read(run, target, env=env)
+        if isinstance(read, marker.NotReached):
+            raise Refused(UNREACHED.format(name=place.name, user=place.user, why=one_line(read.why, 300)))
+        words = [remote.SUDO, "-n", "true"]
+        found = await runner.run(run, target, words, b"", runner.Limits(seconds=SUDO_MOST), dict(env))
+        if not (isinstance(found, runner.Done) and found.status == 0):
+            why = one_line(getattr(found, "said", "") or getattr(found, "why", "") or type(found).__name__, 300)
+            raise Refused(UNSUDO.format(name=place.name, user=place.user, why=why))
+        ctx.emit(PROVED, identity, SAID.format(name=place.name, user=place.user))
+        return "succeeded"

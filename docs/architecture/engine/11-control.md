@@ -1158,16 +1158,14 @@ before anything: first with any of the control VM's options, `--rebuild` too (`A
 computer, which is `localhost`, `localhost.localdomain`, a loopback or unspecified IPv4 address in any form the resolver
 takes, or its own host name, whole or its first label (`here`); a machine `machines.yml` lists by its name or address; a
 Proxmox host of the fleet's by its folder's name or address; a controller never goes on a member of the fleet it
-drives); and otherwise as `UNBUILT`, since its installer (an enrolment in place of the clone) is card L20g's, and the
-controller's real scan and proof of each adopted machine behind `adopted.Controller`, a job over the key holder's relay
-after card L19c's proof with the fleet key, card L20f's, which also wires `planned` and `handed` into `control`. Every
-plan of `control`'s says plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never a second copy
-of a controller beside one that runs, a control VM on Proxmox included, a lost one rebuilt from its export once it is
+drives); and otherwise as `UNBUILT`, since its installer (an enrolment in place of the clone) is card L20g's. Every plan
+of `control`'s says plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never a second copy of a
+controller beside one that runs, a control VM on Proxmox included, a lost one rebuilt from its export once it is
 stopped, which a rebuild's own plan leaves to its own words; "only a person" is a person at a terminal, where an agent
-can type what is asked but give no passkey) and, where `machines.yml` lists machines, which `control` does not hand over
-yet, what point 10 leaves on them: their root writes their marker, and a computer that never learnt of the controller
-still changes them until card L20f hands each over, nothing it holds telling it so (the plan names the ways its record
-is brought up, never `control`).
+can type what is asked but give no passkey) and, where `machines.yml` lists machines, what point 10 leaves on them:
+their root writes their marker; the last step hands each over (below), one not reached staying on the list for a run
+again; and a computer that never learnt of the controller still changes one until it is handed over, nothing it holds
+telling it so (the plan names the ways its record is brought up, never `control`).
 
 The fleet's VMs on every host are handed over at the last step, before its ssh, at the computer and by the person's
 key (card L19). The fleet key's public line the store step answers (`handover.stored`'s `public`) is kept in the
@@ -1259,8 +1257,24 @@ turn, a stop after each VM and a run again among them.
 The fleet's adopted machines are handed over at the computer too, each by the person's key, in an order safe to stop
 anywhere (card L20b, `control/adopted.py`, from experiment M-4 and `N-23` section 13's points 8, 11 to 14 and 16): the
 controller's two acts on a machine (`Controller`: a scan of its host key at the address it will use, and a proof) and
-the computer's (`Reach`, `Over` the real one) are handed in, so `planned` and `handed` are driven by a test before
-card L20f gives the controller's real acts, as card L19c's job proves the fleet key. `planned`, before the yes, refuses
+the computer's (`Reach`, `Over` the real one) are handed in. `control`'s last step (card L20f) runs them for every
+machine `machines.yml` lists, after the VMs and the bootstrap key's closing, with the pools' marks named as the `pool`
+hook (a rebuild's last step names them alone): each machine reached by the person's key as `aw init --check` reaches
+it (`client/handing.py`'s `reaches`, the fleet opened with no Proxmox host, sudo's password the vault's), and the
+controller's two acts as jobs this computer starts as its client (`Relayed`), the record naming the controller with
+the machines left on its list (`bootstrap._marked`), a stop leaving each machine not yet begun as it was (`handed`'s
+`lock`, `ADOPTED_STOPPED`), its exit status J6's, and a run again going on from them: the
+bootstrap key forgotten all the same, the bootstrap record marked `closed` so that the run again sends no last step
+(the VMs' list keeps no adopted name, `vms_handed`). The
+scan is a job of `machine.scan` (`job/prove.py`: `ssh-keyscan` of the address and port the controller's own
+`machines.yml` gives, the service's `Opened.listed`, its keys said in one event); the proof a job of `machine.prove`:
+the host key this computer holds under the machine's name that the scan showed, filed for the fleet key under the
+machine's listed identity (`host.file`, its grant's `Allowed.file`), then a login as the account listed through the
+relay, J5's read of its marker and `sudo -n true`, nothing else; each locks the machine exclusively. Neither is a
+hand-over step: the bootstrap account is closed at the last step, and a run again, or a client's typed name, has no
+other way in than the API. `tests/unit/test_control_prove.py` holds the two works, their arguments and the computer's
+side; `test_control_bootstrap.py`'s adopted case the last step through `control` and a run again. `planned`, before
+the yes, refuses
 a record that names, or hands the fleet over to, another controller (`ELSEWHERE`, exit 1, nothing asked of any
 machine) and judges each machine by its marker, read by J5's `marker.read` as the account: this fleet's with controller
 none is handed over, one naming this controller is checked, and anything else is left and said in `decide_party`'s
@@ -1294,7 +1308,8 @@ client, a machine's typed name, which `decide_party` answers with an adopt carri
 machine's hand-over in the same order (`one`): its marker written once, with the decision's token (`any` after a read
 root alone may make, root's token said first), a marker of another fleet's written with the day of the write and no
 `configured` as deploy's adopt does, and the machine taken off the list where it stands there. No module of
-`control/` but `adopted.py` swaps a marker, none imports `adopted.py` but those its scan names (none until card L20f),
+`control/` but `adopted.py` swaps a marker, none imports `adopted.py` but those its scan names (`bootstrap.py` and
+`client/handing.py`),
 and none writes or removes one by the base's verbs (`tests/unit/test_aw_marker_swap.py`'s scan); J6's scan
 (`tests/unit/test_aw_adoption.py`) pins each call of `_machine`, `handed` and `one` that reaches a write of
 `fleet.json` with what it hands; `tests/unit/test_control_adopted.py` holds the order, M-4's table of who may change
@@ -2736,8 +2751,9 @@ one `-h` for each host filed in the key holder's own known-hosts file, `known_ho
 job's account can write, read without blocking or following a link and only as a regular file of the key holder's or
 root's (a wildcard loads nothing, and a second add replaces the first's hosts), and is not loaded while no host is
 filed. A host is filed there by the key holder's `host.file`, never a job's write: on
-the grant of a kind that files (`Allowed.file`: a build and a deploy), a VM's host key under its identity
-(`checks.HOST_KEY_ALIAS_RE`) at the file's end (`relay.file`), once, the same key again no change, another key for
+the grant of a kind that files (`Allowed.file`: a build, a deploy and an adopted machine's proof), a machine's host key
+under its identity (a VM's, `checks.HOST_KEY_ALIAS_RE`, or a listed machine's, `runner.LISTED_IDENTITY`: card L20f) at
+the file's end (`relay.file`), once, the same key again no change, another key for
 that identity refused `host.differs` and that key under another identity `host.elsewhere`, nothing written, so one
 key is one VM's and no key is ever replaced; a name of any other form, a Proxmox host's above all, is refused, which
 keeps a host's name out of the file. That name is not what keeps the fleet key off a Proxmox host: OpenSSH's agent

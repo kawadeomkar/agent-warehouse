@@ -258,6 +258,8 @@ BUILD_IMAGES: Final = "image.build"
 COLLECT_IMAGES: Final = "image.collect"
 EXPORT_BACKUP: Final = "backup.export"
 TAKE_MACHINE: Final = "machine.take"
+SCAN_MACHINE: Final = "machine.scan"
+PROVE_MACHINE: Final = "machine.prove"
 JOB_KINDS: Final = (
     RENEW_GITHUB,
     MINT_GITHUB,
@@ -274,4 +276,6 @@ JOB_KINDS: Final = (
     DEPLOY,
     DESTROY,
     TAKE_MACHINE,
+    SCAN_MACHINE,
+    PROVE_MACHINE,
 )

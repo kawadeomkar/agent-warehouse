@@ -12,7 +12,7 @@ import os
 import shlex
 import time
 import urllib.parse
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -192,6 +192,12 @@ UNKEYED_FLEET: Final = (
     " goes on"
 )
 UNFLEETED: Final = "error: the control VM's store answer named no fleet key: what was made stays"
+HANDING_ADOPTED: Final = "Handing the adopted machines over, one at a time: {names}."
+ADOPTED_UNHANDED: Final = (
+    "The adopted machines {names} were not handed over ({why}): each stays on the hand-over's list, and {control} run"
+    " again goes on from them."
+)
+ADOPTED_STOPPED: Final = "{name}: the run stopped before it, so it stays on the hand-over's list as it was."
 KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
 UNMARKED: Final = (
     "error: the login of the host {host}'s administrator was left, and the last step names the controller in each"
@@ -781,6 +787,16 @@ def _last_sent(folder: Path) -> None:
         atomic.replace(folder / RECORD, json.dumps({**said, "handing": True}, indent=2) + "\n", 0o600)
 
 
+def _closed(folder: Path) -> None:
+    """folder's record marked as one whose last step was sent with adopted machines left (closed), which a run again
+    does not send, the bootstrap key forgotten (card L20f)."""
+    from .. import store as atomic
+
+    said = recorded(folder)
+    if said is not None and said.get("closed") is not True:
+        atomic.replace(folder / RECORD, json.dumps({**said, "closed": True}, indent=2) + "\n", 0o600)
+
+
 def _kept_host(each: object) -> bool:
     return isinstance(each, dict) and set(each) == {"name", "at"} and all(isinstance(v, str) for v in each.values())
 
@@ -860,7 +876,8 @@ def _keyed(folder: Path, public: object) -> str:
 def _marked(where: Any, controller: str, handed: bool, machines: Sequence[str] | None = None, key: str = "") -> None:
     """The fleet's record at where, read again, written handing the fleet over to controller (card J15's field), its
     machines those given, else those it lists already (none once it names controller with none), and key kept as that
-    controller's (J13a); or, where handed, naming it (§16.11). Refused, what was made staying, where it cannot."""
+    controller's (J13a); or, where handed, naming it with the machines still listed (§16.11). Refused, what was made
+    staying, where it cannot."""
     from ..fleet import record as records
 
     try:
@@ -870,7 +887,7 @@ def _marked(where: Any, controller: str, handed: bool, machines: Sequence[str] |
         named = controller if handed else found.controller
         held = found.handing_over
         left = tuple(machines) if machines is not None else held.machines if held is not None else ()
-        over = None if handed or (named == controller and not left) else records.HandingOver(controller, left)
+        over = None if (handed or named == controller) and not left else records.HandingOver(controller, left)
         known = {each.controller for each in found.controllers}
         added = (records.Controller(controller, key),) if key and controller not in known else ()
         form = max(found.format, records.CONTROLLED)
@@ -2110,6 +2127,7 @@ def control(run: Any, **values: object) -> int:
         counted = getattr(run, "verbosity", 0)
         drawn = Declared("control", template.DECLARED.stages)
         live.Live(ctx.job, drawn, sys.stdout, verbosity=counted if type(counted) is int else 0, cancelled=ctx.cancelled)
+        adopted_ends: list[int] = []
 
         def say(text: str) -> None:
             loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
@@ -2327,6 +2345,8 @@ def control(run: Any, **values: object) -> int:
                 raise Refused(UNKEYED_FLEET.format(record=folder / RECORD))
             held = await asyncio.to_thread(records.read, place.home)
             left = held.handing_over.machines if before and held and held.handing_over else ()
+            adopted_names = {each.name for each in await asyncio.to_thread(listed_machines.load, place.home, vms=())}
+            left = tuple(name for name in left if name not in adopted_names)
             told: list[str] = []
             here: set[str] = set()
             try:
@@ -2363,15 +2383,74 @@ def control(run: Any, **values: object) -> int:
                 raise Refused(MARK_LOST.format(why=one_line(str(error), 300).removeprefix("error: "))) from None
             return " ".join(told)
 
+        async def adopted_handed(controller: str, pool: Callable[[], Awaitable[None]]) -> str:
+            from ..fleet import vaultkey
+            from ..guest import keys
+            from . import adopted
+            from .client import handing
+
+            listed = [each.name for each in await asyncio.to_thread(listed_machines.load, place.home, vms=())]
+            if not listed:
+                await pool()
+                return ""
+            pooled: list[bool] = []
+
+            async def named() -> None:
+                pooled.append(True)
+                await pool()
+
+            public_line = (await asyncio.to_thread(recorded, folder) or {}).get("fleet_key")
+            key = keys.parsed(public_line) if isinstance(public_line, str) else None
+            if key is None:
+                raise Refused(UNKEYED_FLEET.format(record=folder / RECORD))
+            say(HANDING_ADOPTED.format(names=", ".join(listed)))
+            fleet_id = fleet_record.fleet
+            try:
+                client = await asyncio.to_thread(state.read, folder, controller)
+                opened_key = await asyncio.to_thread(vault_key, place, environ)
+                async with handing.reaches(
+                    ctx, place.home, listed, key=key, fleet=fleet_id, controller=controller, vault_key=opened_key,
+                    environ=environ,
+                ) as overs:  # fmt: skip
+                    held = {each.name: each.held for each in overs}
+                    relayed = handing.Relayed(controller, client, paths.control_dir(environ), held)
+                    plan = await adopted.planned(place.home, relayed, overs)
+                    taking = adopted.locked(overs)
+
+                    @contextlib.asynccontextmanager
+                    async def lock(name: str) -> AsyncGenerator[object]:
+                        if ctx.stopping.is_set():
+                            raise adopted.NotLocked(ADOPTED_STOPPED.format(name=name), EXITS["failed"])
+                        async with taking(name) as got:
+                            yield got
+
+                    ended = await adopted.handed(place.home, plan, key, relayed, overs, say=say, pool=named, lock=lock)
+            except (adopted.Refused, handing.Unreached, state.Unenrolled, vaultkey.Refused, paths.Refused) as error:
+                if not pooled:
+                    await pool()
+                adopted_ends.append(EXITS["failed"])
+                why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
+                filled = {"names": ", ".join(listed), "why": why, "control": Line("control", {}, host_flag="")}
+                return printer.said(ADOPTED_UNHANDED, filled)
+            adopted_ends.append(ended.status)
+            return " ".join(ended.said)
+
+        def ended_as() -> int:
+            failing = (EXITS["failed"], EXITS["machine_refused"])
+            return next((each for each in failing if each in adopted_ends), EXITS["done"])
+
         async def last(at: str, full: str, controller: str, before: bool) -> str:
             kept_hosts = _hosts_kept(await asyncio.to_thread(recorded, folder))
             changed = _hosts_changed(kept_hosts, _hosts_of(every))
             if refused := _changes_said(changed, HOST_GONE):
                 raise Refused(HOSTS_CHANGED.format(kept=", ".join(kept_hosts), changed=refused))
             left = _left_behind(changed)
-            if before:
+            sent = (await asyncio.to_thread(recorded, folder) or {}).get("closed") is True
+            closed = before and restoring is None and sent
+            if before and not closed:
                 await asyncio.to_thread(held_key, folder)
             imported_said = "" if restoring is not None or before else await imported(at)
+            adopted_said = ""
             if not logins:
                 say("Signing in as the host's administrator: the last step names the controller in the pool's mark.")
             admins: list[Administrator] = []
@@ -2383,15 +2462,25 @@ def control(run: Any, **values: object) -> int:
                 vms_said = "" if restoring is not None else await vms_handed(admins, controller, before)
                 say("Handing the controller over in this last ssh: the agents' bridge named, the bootstrap key closed.")
                 try:
-                    answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
+                    hand = {"name": full, "address": plan.ip}
+                    answer = {"said": KEY_GONE} if closed else await over(at, handover.HAND, hand, INSTALL_MOST)
                 except Unanswered as refusal:
                     if not (before and DENIED in str(refusal)):
                         raise
                     answer = {"said": KEY_GONE}
-                for each, admin in zip(every, admins, strict=True):
-                    pool = each.settings["proxmox_pool"]
-                    say(f"Naming the controller {controller} in {each.host}'s pool {pool}'s mark.")
-                    await pool_marked(admin, each, controller, True)
+
+                async def pools_named() -> None:
+                    for each, admin in zip(every, admins, strict=True):
+                        pool = each.settings["proxmox_pool"]
+                        say(f"Naming the controller {controller} in {each.host}'s pool {pool}'s mark.")
+                        await pool_marked(admin, each, controller, True)
+
+                if restoring is None:
+                    adopted_said = await adopted_handed(controller, pools_named)
+                    if ended_as() != EXITS["done"]:
+                        await asyncio.to_thread(_closed, folder)
+                else:
+                    await pools_named()
             except (ProxmoxError, TransportError) as error:
                 raise Refused(MARK_LOST.format(why=one_line(str(error), 300))) from None
             finally:
@@ -2400,7 +2489,8 @@ def control(run: Any, **values: object) -> int:
             await asyncio.to_thread(_marked, place.home, controller, True)
             await asyncio.to_thread(forget_key, folder)
             taken_said = "" if restoring is not None else await took(controller)
-            told = (left, imported_said, vms_said, one_line(str(answer["said"]), 300), FORGOTTEN, taken_said)
+            told = (left, imported_said, vms_said, one_line(str(answer["said"]), 300), adopted_said, FORGOTTEN)
+            told = (*told, taken_said)
             return " ".join(part for part in told if part)
 
         def recorded_said(controller: str) -> str:
@@ -2432,7 +2522,7 @@ def control(run: Any, **values: object) -> int:
             filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "recorded": recorded_said(handing)}
             filled["exported"] = f"{EXPORT_KEPT.format(target=earlier)} " if there else ""
             said.append(printer.said(REHANDED if KEY_GONE in handed_said else NOW_HANDED, filled))
-            return EXITS["done"]
+            return ended_as()
 
         async def kept_plan(admin: Administrator) -> dict[str, Any] | None:
             try:
@@ -2837,7 +2927,7 @@ def control(run: Any, **values: object) -> int:
             "recorded": recorded_said(controller),
         }
         said.append(printer.said(HANDED, filled))
-        return EXITS["done"]
+        return ended_as()
 
     draft = runs.Draft(
         paths.jobs_dir(place.home),
