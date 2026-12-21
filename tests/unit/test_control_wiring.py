@@ -55,6 +55,7 @@ from claude_vm.control.service import (
     notices,
     passkeys,
     retention,
+    retiring,
     road,
     saves,
     schedule,
@@ -147,6 +148,8 @@ OPERATIONS = sorted(
         setup.ANSWER,
         credentials.REPLACE,
         notices.SUBSCRIBE,
+        retiring.HOLD,
+        retiring.DRAINED,
         *names.JOB_KINDS,
     }
 )

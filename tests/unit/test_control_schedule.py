@@ -397,17 +397,32 @@ async def test_a_start_answered_with_an_error_records_the_job_its_request_made(t
         assert await service.rows("SELECT id FROM jobs") == made
 
 
+def _held(connection: sqlite3.Connection) -> None:
+    connection.execute("INSERT INTO settings (name, value, changed_at) VALUES (?, 'laptop1', 0)", (jobs.HOLD,))
+
+
+def _unheld(connection: sqlite3.Connection) -> None:
+    connection.execute("DELETE FROM settings WHERE name = ?", (jobs.HOLD,))
+
+
 @pytest.mark.anyio
-async def test_a_start_refused_as_a_busy_controller_writes_nothing_and_its_row_stays_due(tmp_path: Path) -> None:
+@pytest.mark.parametrize("held", [False, True], ids=["busy", "held"])
+async def test_a_start_refused_as_a_busy_controller_writes_nothing_and_its_row_stays_due(
+    tmp_path: Path, held: bool
+) -> None:
     """Review 551's M1: while the updater's switch has the job socket stopped, a row's start is refused controller.busy
     before its admission: no job, so no lost one the attention list names and no request_id bound, and the row is not
-    recorded, its due time unmoved, so a tick once the socket is back starts it under the same request_id."""
+    recorded, its due time unmoved, so a tick once the socket is back starts it under the same request_id. A
+    controller held for its retire (card L25a) refuses it controller.held and leaves the row due the same way."""
     async with _service(tmp_path) as service:
         await service.scheduler.put("status", names.READ_STATUS, due_at=1000, period=3600)
-        service.units.stopped = True
+        if held:
+            await service.store.write(_held)
+        service.units.stopped = not held
         assert await service.scheduler.tick(service.api) == []
         row, made = await service.row("status"), await service.rows("SELECT id FROM jobs")
         items = [item.kind for item in await attention.Attention(service.store, Read(), service.seal).items()]
+        await service.store.write(_unheld)
         service.units.stopped = False
         service.clock.at = 1060
         assert await service.scheduler.tick(service.api) == ["status"]

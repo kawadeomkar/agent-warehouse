@@ -531,6 +531,8 @@ async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path)
     assert await _ok(Holder({}, folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE) == {}
     holder = _holder(folder)
     sealed = {"made": True, "sealed": True, "secrets": {}, "slots": ["passphrase"], "refused": [], "grants": 0}
+    assert holder.store is not None
+    sealed["exported"] = store.digest(holder.store.exported())
     assert await _ok(holder, SERVICE, "status") == sealed
     assert await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token") == {}
     assert await _ok(holder, BRIDGE, "secret.put", name="github_token", value=CODE) == {"version": 1}
@@ -1765,4 +1767,5 @@ async def test_an_unlock_whose_device_is_revoked_while_its_passphrase_opens_leav
         "slots": ["passphrase"],
         "refused": [],
         "grants": 0,
+        "exported": store.digest(holder.store.exported()),
     }
