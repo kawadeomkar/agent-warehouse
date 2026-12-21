@@ -603,7 +603,10 @@ the status reads' new token as the store step's; only then the service's store, 
 and cleared (`restore.cleared`: page sessions, enrolments, push subscriptions and approvals no job spent removed, the
 setting `devices.review` owed to this computer's device, the digest kept as `import.digest`, a trail row
 `controller.import`), written whole where the service opens it (`store.PATH`) by a rename with the service stopped; a
-store that keeps that digest already is not written again, and one that cannot be read refuses the step. The tailnet
+store that keeps that digest already is not written again, and one that cannot be read refuses the step. A new control
+VM's service has never started, so its unit's `StateDirectory=` has not made the service's folder: the step makes it as
+the unit does, 0700 and the service account's, in the folder the role makes, and leaves an existing one as it is; the
+store written there is the service account's, 0600, so that the service starts on it (card L46o). The tailnet
 step is given the old full name (`name`): a node joined under another, the old device still holding it, is logged out
 and refused, its removal in the tailnet's console said; under it, the service is started. The controller's new host key
 is pinned again here and in each of this computer's agents' folders; every other computer copies it, as the run and the
