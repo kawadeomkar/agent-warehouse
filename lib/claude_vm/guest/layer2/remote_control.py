@@ -393,7 +393,7 @@ class RemoteControl:
         return Found(False, service, path, actions, report, {"remote_control": ""})
 
     async def _on(self, ctx: Context, service: Unit, path: Unit, lines: Mapping[str, str]) -> Found:
-        account = _one_line("the machine's account", ctx.target.account)
+        account = _one_line("the machine's account", ctx.account)
         home = await ctx.run(_sh(HOME), limits=QUICK)
         if not (isinstance(home, runner.Done) and home.status == 0 and len(home.lines) == 1 and home.lines[0]):
             raise Failed(f"the account's home could not be read on the machine: {_failure(home)}")

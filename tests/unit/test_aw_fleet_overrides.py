@@ -45,6 +45,8 @@ TYPED = "swordfish-0000"
 # Each module of fleet/ that replaces a file through store.replace, with what it writes. A card whose module writes a
 # file of its own (the vault, fleet.json) adds its line here, with why, in the same commit.
 REPLACES = {
+    "lib/claude_vm/fleet/hopkeys.py": "hop_keys, the Proxmox hosts' SSH host keys a controller keeps, by keep alone,"
+    " whole at 0600 under a lock of its own (card L46d)",
     "lib/claude_vm/fleet/overrides.py": "the three files of overrides, by set and unset, and client.yml's current_host"
     " by set_current",
     "lib/claude_vm/fleet/files.py": "fleet.json, by record.write through files.write, its one writer of a file, which"

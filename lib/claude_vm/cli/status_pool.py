@@ -257,6 +257,7 @@ class Listed:
             "user": one["user"],
             "port": one["port"],
             "key_alias": one["identity"],
+            "automation": "",
             "alias": one.get("alias"),
             "own_repos": one["repos"],
             "read": True,

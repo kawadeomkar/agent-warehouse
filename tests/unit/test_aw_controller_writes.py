@@ -45,6 +45,8 @@ WRITES = re.compile(
 )
 # A file of the new engine that writes nothing on this computer though WRITES finds it, and why.
 NOT_HERE: dict[str, str] = {
+    "lib/claude_vm/fleet/hopkeys.py": "the Proxmox hosts' SSH host keys in the controller's fleet folder, by keep"
+    " alone, on the control VM alone (L46d; L19c's round is its writer)",
     "lib/claude_vm/control/service/store.py": "the service's store and its backups, on the control VM alone (L3)",
     "lib/claude_vm/control/service/jobs.py": "a job's folder and its inputs, on the control VM alone (L5)",
     "lib/claude_vm/control/updater/updater.py": "a release's folder, the link to it, the mark of an update under way,"

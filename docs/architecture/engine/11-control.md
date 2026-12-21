@@ -1732,14 +1732,18 @@ rows its own), port 22, a pool VM's, and the account it logs in as, the one the 
 hand-over's one function (`control/machines.py`'s `fleet_account`): the automation account the machine's record names
 (status's row `automation`, carried in the place), else `vm_user`, a job handed no layer refused in its own words. Where
 that is the automation account, the steps are `vm_user`'s (the step context's `person`): each command not as root goes
-through the machine's `sudo -n -u <vm_user> -H`, a root one through sudo as before, a sign-in's helper as root alone, in
+through the machine's `sudo -n -u <vm_user> -H`, a root one through root's sudo of the command as given, never of the
+`-u` form (review 647's H1-R: `step.Context.run`), and a step names the account it acts as (`Context.account`), never the
+one logged in as; a sign-in's helper as root alone, in
 its unit as `vm_user`, and the reach asks the machine once, before any step, that the account may (`sudo -n -u <vm_user>
-true`), refusing it where it may not and naming what is missing: card L20d's account (`aw-auto`) is granted it, as a
-VM's `vm_automation_user` is root without a password. The controller's jobs run the system's `ssh`, never a
+true`), refusing it where sudo says it may not and naming what is missing: card L20d's account (`aw-auto`) is granted
+it, as a VM's `vm_automation_user` is root without a password; where ssh did not reach the machine, the refusal says
+so in ssh's words and names no card (`reach.UNREACHED`, review 647's L1). The controller's jobs run the system's `ssh`, never a
 `ssh_executable` of a computer's own. The hop's host keys are the place's lines (`hop_keys`), never a path: the
 controller keeps the Proxmox hosts' SSH host keys in its fleet's folder (`fleet/hopkeys.py`, `hop_keys`, one line a key
-under the host's fleet name, never an address), which L19c's import writes from the export, and the service hands a
-place its host's alone; the job writes them in its own `hop-hosts` file, which the hop's ssh checks the host against and
+under the host's fleet name, never an address, read back from the lines whose first field is that name alone, never
+a pattern's or a list's), which L19c's round is to write from the export: nothing writes it before then, so every
+hopped reach at a controller is refused until it does; the service hands a place its host's alone; the job writes them in its own `hop-hosts` file, which the hop's ssh checks the host against and
 the agent holds the hop's key to, and the key holder's known-hosts file, a VM's identities alone (L46b), is never read
 for a host. The hop's key, which the sign-in, mint and renewal kinds now get, is given to an `ssh-agent -D` of the job's
 own, held to the

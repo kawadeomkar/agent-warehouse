@@ -401,6 +401,39 @@ def test_a_step_of_another_account_s_runs_as_it_through_sudo_n_and_a_root_step_a
 
 
 @pytest.mark.anyio
+async def test_a_step_s_run_with_a_person_is_root_s_sudo_alone_as_root_and_the_person_s_sudo_alone_else(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 647's H1-R: the words Context.run hands the SSH runner, as its probe P1 recorded them: a root step with a
+    person given is root's sudo of the command as given, never root's sudo of the person's (which ran it as vm_user);
+    one not as root the person's sudo; with no person, root's alone and the command alone."""
+    identity = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
+    made = runner.machine(identity, "192.0.2.5", "aw-auto", Path("/nowhere/cp"), known_hosts=Path("/nowhere/known"))
+    ran: list[list[str]] = []
+
+    async def recorded(job: object, target: object, command: list[str], *args: object) -> runner.Result:
+        ran.append(list(command))
+        return runner.Done(0, (), "")
+
+    monkeypatch.setattr(runner, "run", recorded)
+    for person in ("dev", ""):
+        ctx = step.Context(None, made, identity, {}, {}, threading.Event(), person=person)  # type: ignore[arg-type]
+        await ctx.run(["id", "-un"], as_root=True, limits=QUICK)
+        await ctx.run(["id", "-un"], limits=QUICK)
+    root = remote.root_command(["id", "-un"])
+    assert ran == [root, [remote.SUDO, "-n", "-u", "dev", "-H", "--", "id", "-un"], root, ["id", "-un"]]
+    assert root[root.index("--") :] == ["--", "id", "-un"]
+    # Review 647's M1: a step names the account it acts as (Context.account), never the one logged in as.
+    layer2 = REPO / "lib" / "claude_vm" / "guest" / "layer2"
+    named = [
+        path.name
+        for path in sorted(layer2.glob("*.py"))
+        if path.name != "step.py" and "target.account" in path.read_text()
+    ]
+    assert named == []
+
+
+@pytest.mark.anyio
 async def test_a_sign_in_s_helper_and_its_login_s_read_are_vm_user_s_as_root_alone_from_the_automation_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
