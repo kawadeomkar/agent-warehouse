@@ -179,9 +179,11 @@ def test_a_vault_or_a_known_hosts_file_that_cannot_be_read_is_said_and_ends_noth
     assert "does not open with this key" in fleet_keys.keep(shut, IDENTITY)
     assert "were not taken from its vault" in (said := fleet_keys.taken(shut, [OTHER]))
     assert "does not open with this key" in said
-    # A host opened without the vault's key keeps and takes none, and says nothing of it.
-    none = SimpleNamespace(home=opened.home, vault_key=None)
+    # A host opened without the vault's key keeps and takes none, and says nothing of it; one opened in a controller's
+    # job, which holds no vault's key, says why it keeps none (card L46k).
+    none = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="")
     assert fleet_keys.keep(none, IDENTITY) == ""
+    assert fleet_keys.keep(SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why"), IDENTITY) == "why"
     assert fleet_keys.taken(none, [OTHER]) == ""
     assert sealed.host_keys(opened.home, opened.vault_key) == {}
     runner.KNOWN_HOSTS.expanduser().chmod(0)

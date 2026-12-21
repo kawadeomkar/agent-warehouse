@@ -81,7 +81,9 @@ async def test_a_kept_row_outranks_the_fleet_s_file_and_one_the_list_s_rule_or_i
     runs alone; the layer a job is handed resolves as the service's does, and one past MOST is refused. The service's
     own settings (the agents' cap) are read through it. No row that may hold a secret (claude_code_settings) and no
     token's shape, in the fleet's file, its machines or a host's file, is in the layer; nor is a reach key or a row of
-    this computer's, whose network_proxy and tls_ca_file the controller's own rows give apart (review 630)."""
+    this computer's, whose network_proxy and tls_ca_file the controller's own rows give apart (review 630). Beside them
+    each job is handed the fleet's record and each host's host.yml and anchor, a host opened from (card L46k), no secret
+    among them, a host whose files cannot be read None."""
     root = tmp_path / "fleet"
     where = _home(root)
     async with await store.Store.open(tmp_path / "s.sqlite") as kept:
@@ -106,7 +108,12 @@ async def test_a_kept_row_outranks_the_fleet_s_file_and_one_the_list_s_rule_or_i
     assert set(given) == {layer.FLEET, layer.MACHINES, layer.HOSTS}
     own = layer.own(where, ENV)
     assert own == {"network_proxy": PROXY, "tls_ca_file": str(root / "ca.crt")} == controller and route == "api"
-    assert inputs == {layer.INPUT: given, layer.OWN: own}
+    files = layer.files(where, ENV)
+    assert inputs == {layer.INPUT: given, layer.OWN: own, layer.FILES: files}
+    assert record.handed(files[layer.RECORD]) == record.read(where) and TOKEN not in layer.text(files)
+    fields = {"address": "192.0.2.20", "token_user": "aw@pve", "token_id": "aw"}
+    assert files[layer.HOSTS]["lab"] == {layer.FIELDS: fields, layer.ANCHOR: None} and files[layer.HOSTS]["bad"] is None
+    assert layer.files(None, ENV) == {layer.RECORD: None, layer.HOSTS: {}}
     assert layer.own(None, ENV) == {} and layer.of(where, held, ENV, ("lab",))[layer.HOSTS] == {"lab": lab}
     reached = layer.resolved(json.loads(text), "lab", environ=ENV, controller={**own, "ssh_executable": "/x"})
     assert (reached["network_proxy"].value, reached["network_proxy"].layer) == (PROXY, overrides.CLIENT)

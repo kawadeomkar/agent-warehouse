@@ -523,8 +523,9 @@ nothing is drawn as `-v` draws a run, a line an event. A `lock.held` on a host's
 image's build on that host holding it, which ends by itself, where the holder is one, and else as a run of the holder's
 kind. Under the GitHub App's opt-in, a job asked with `--repos` refuses a VM the fleet holds by the time
 it runs, unless the approval that admitted it named that VM (the job's `approved` machines, from its inputs), since a
-first list was admitted on a fleet read at the ask. Until the controller's fleet opens a host for a job (L46a) the kind
-fails saying no host is opened (`tests/unit/test_control_verbs.py`).
+first list was admitted on a fleet read at the ask. The host is the one the job opens (`opening.Fleet`, card L46k, below);
+what the run does at a controller beyond the host's opening is cards L46q's (deploy) and L46r's (destroy)
+(`tests/unit/test_control_verbs.py`).
 
 `destroy` is a kind of job on the same frame (`names.DESTROY`, `verbs.py`'s `Destroy`): `engine/destroy.py`'s own
 reading (`listed_of`, `confirm_refusal`, `how_of`, `title_of`, split out of `destroy()`, which calls the same) and
@@ -1624,9 +1625,10 @@ template`, left to a computer and no failure. Then the golden of the key is buil
 goldens past their age and the build VMs runs left, by `engine/golden.py`'s `leftovers` and `collect`, and holds no
 lock: the images' ages and records keep it apart from a build and a clone, as they keep two computers' runs apart
 ([§4.14](../lifecycle.md#414-the-golden-template-new-vms-clone)). An error on one host of a collection is that host's
-line, and the job goes on to the next and fails at its end. Until the controller's fleet is opened from a job, each
-kind ends with a sentence that says so; the build VM's host key, filed with the key holder before `agent.load`, comes
-with that wiring (`tests/unit/test_control_images.py`).
+line, and the job goes on to the next and fails at its end. Each kind's hosts are the ones the job opens
+(`opening.Fleet`'s `hosts`, card L46k, below), each with the engine's run it works under; no route to the build VM is
+given yet, so a golden that is to be built fails its job, said, until the VMs' route at a controller comes with the
+deploy's (L46q) (`tests/unit/test_control_images.py`, `tests/unit/test_control_opening.py`).
 
 The attention list is `lib/claude_vm/control/service/attention.py`, a view and never text kept: it is derived each time
 it is asked from the newest succeeded status read job's documents (a read that failed or still runs is not read), each
@@ -1692,7 +1694,7 @@ waits for nothing and goes on to the list's other rows, each name taken exactly 
 one naming a machine in another state, one not found or none waits as a start, as does every start while the states are
 unread; a name found on
 two hosts in two states is no running one. A machine stopped since that read is started with no approval: the
-deploy's own check at its run comes with its reach (L46k).
+deploy's own check at its run comes with its reach (L46q).
 Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
 holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
@@ -1911,8 +1913,34 @@ hop (`route.hop_settings` with its known-hosts file, `-F none`), the machine's o
 rule on the hop's address, and a direct one takes no hop and asks no hop's key; the place's `network_proxy` and
 `tls_ca_file` are the step's; the hop is the machine's `ProxyCommand` (`Connections.target_for`), and root on it is
 `sudo -n` alone, no password granted. A sign-in's grant names the machine's identity, as a mint's does. The rest is each
-kind's own refusal until cards L46j (status from the controller) and L46k (deploy and destroy) build it
-(`tests/unit/test_control_reach.py`). The App's making (`credentials.app` and `credentials.app.complete`) is wired as
+kind's own refusal until cards L46q (deploy) and L46r (destroy) build it on the host a job opens
+(`tests/unit/test_control_reach.py`).
+
+**A host opened in a job** (card L46k, `lib/claude_vm/control/job/opening.py`'s `Fleet`, the production reach's
+`opened` and `hosts`): a deploy's, a destroy's and the images' kinds' Proxmox host is opened as a computer's run opens it
+(`engine/fleet.py`'s `open_for_run`, the same `connect`), from what the service hands every job beside the layer and from
+the key holder, never a vault: no `vault.age` and no vault's key is read at a controller. The service hands the
+fleet's files a host is opened from (`control/layer.py`'s `files`, the job's input `fleet_files`): `fleet.json`'s record,
+and each host's `host.yml` as its reader takes it (address, API port, the token's user and ID, the SSH account, port
+and jump, `made`) with its anchor's certificates, a host whose files cannot be read none; none of them is a secret, and
+they are past the layer's bound refused as it is. The job writes them, each by its own writer (`record.write`,
+`hosts.write`), into a fleet's home of its own in its home (`fleet`), which goes with the job; a run's files go there
+(its jobs, its locks, the known-hosts files under the job's `HOME`, a template's `made` in `host.yml`), never to the
+controller's fleet folder, but for what a service verb keeps: a VM's host key the key holder files (`host.file`) and
+the identities the hand-over keeps (`taken`). The run's settings are the layer's (`Context.values`, the run's own
+values over them): its `--set` words are each held to the secrets of the job's map first, as at a computer
+(`overrides.run_values`), so none reaches the run's record. The vault's map holds the rows of the vault's list
+(`fleet/secrets.py`) the kind's grant allows alone, a host's own of the host opened, each the key holder's
+(`secret.get`); one it keeps no value of is left out, and one it refuses fails the opening, naming the entry. No
+vault's key is opened at a controller, so a write of the engine's that needs one keeps nothing and says why in a line of
+its own (`fleet.Host`'s `unvaulted`): `engine/fleet_keys.py`'s `keep` (a VM's key kept in the vault, `create.py` and
+`deploy.py`) and `replace` (a listed machine's, `deploy.py`); its reads (`fleet_keys.taken`, `deploy.py`'s and
+`init_machines.py`'s `_vaulted`) find none. The host is the one the job's grant names (the verbs' `hosted`, a build's
+`host`), any of the fleet's for a grant of every host's (a collection, which opens each); another is refused before
+anything is asked. The engine's run it works under is a base run of the job's own in its home (`runs/attached.py`'s
+`held`: a run's `Context` whose end is the job's ladder's), registered by the kind; it has no run directory, and the
+route to the VMs (`images.Opened.route`) is none yet: both come with the deploy's reach (L46q)
+(`tests/unit/test_control_opening.py`). The App's making (`credentials.app` and `credentials.app.complete`) is wired as
 two jobs, each its grant, work and plan, their settings the fleet's layer the job was handed; a computer is admitted to
 both and a replace waits for a secret's approval (card L46f). The word that asks them from a computer is `aw control app
 [--replace]` (`client/app.py`'s `asked`, card L46h): it asks the start with its page's port and its state's digest,

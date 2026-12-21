@@ -42,7 +42,7 @@ from test_control_keys import AUDIT, HOST_UUID, _call, _code, _kept, _ok, _redee
 
 from claude_vm.control import names
 from claude_vm.control.client import remote, transport
-from claude_vm.control.job import drawn, images, verbs
+from claude_vm.control.job import drawn, images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, jobs
@@ -642,11 +642,10 @@ def test_a_job_whose_run_s_record_lacks_a_word_of_its_clones_writes_none_of_them
         assert jobs.cloned(named) is None
 
 
-def test_with_no_reach_a_deploy_job_runs_on_no_host() -> None:
-    ctx = Ctx({"names": ["alpha"]})
-    with pytest.raises(verbs.Failed, match="no host is opened for a run from a job yet"):
-        asyncio.run(job_main.WORK[names.DEPLOY](ctx))  # type: ignore[arg-type]
-    assert [event["kind"] for event in ctx.events] == []
+def test_with_no_reach_a_deploy_job_opens_its_host_from_what_the_service_handed() -> None:
+    """Card L46k: the kind's host is opening.Fleet's (tests/unit/test_control_opening.py), never verbs.unopened."""
+    worked = job_main.WORK[names.DEPLOY]
+    assert isinstance(worked, verbs.Deploy) and isinstance(getattr(worked.opened, "__self__", None), opening.Fleet)
 
 
 HELD = verbs.HELD.format(name="alpha")

@@ -202,6 +202,8 @@ class Fleet(Protocol):
 
     async def own(self) -> Mapping[str, object]: ...
 
+    async def files(self) -> Mapping[str, object]: ...
+
     def seeded(self, host: str) -> bool: ...
 
     def address(self, machine: str) -> str | None: ...
@@ -266,6 +268,11 @@ class Unopened:
 
     async def own(self) -> Mapping[str, object]:
         return {}
+
+    async def files(self) -> Mapping[str, object]:
+        from claude_vm.control import layer
+
+        return layer.files(None)
 
     def seeded(self, host: str) -> bool:
         return False
@@ -573,13 +580,15 @@ def parts(
 
 
 async def handed(read: Fleet, opened: Store) -> Mapping[str, object] | None:
-    """What each job's inputs hold beside its own: the fleet's layer, kept read over it, and the controller's own rows
-    (control/layer.py); None, said, where either cannot be read."""
+    """What each job's inputs hold beside its own: the fleet's layer, kept read over it, the controller's own rows and
+    the fleet's record and hosts' files a host is opened from (control/layer.py); None, said, where one cannot be
+    read."""
     from claude_vm.control import layer
     from claude_vm.control.service import settings
 
     try:
-        return {layer.INPUT: await read.layer(await opened.read(settings.kept)), layer.OWN: await read.own()}
+        given = await read.layer(await opened.read(settings.kept))
+        return {layer.INPUT: given, layer.OWN: await read.own(), layer.FILES: await read.files()}
     except layer.Unread as unread:
         print(f"{names.SERVICE}: fleet: {unread}", file=sys.stderr)
         return None
