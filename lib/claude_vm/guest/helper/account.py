@@ -1,8 +1,8 @@
 """The helper's verbs account-make, -keys, -end and -drop, each as root: the automation account aw-auto of an adopted
 machine made, its password field `*` and its sudo rule checked by visudo; its keys exact over every file sshd -T names;
-its sessions of other keys ended and read back; removed whole, its processes first, its uid's files swept (card L20d,
-X73; §16.10). Each prints one JSON line and exits DONE, IN_THE_WAY, FAILED or BAD; LATE past DEADLINE. Python 3.10.
-"""
+its sessions of other keys ended with their logind sessions and read back; removed whole, its rule and keys first,
+then its processes and its uid's files (card L20d, X73; §16.10). Each prints one JSON line and exits DONE, IN_THE_WAY,
+FAILED or BAD; LATE past DEADLINE. Python 3.10."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import signal
 import stat
 import sys
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from ansible.module_utils.keylines_read import (  # pyrefly: ignore[missing-import]
     SSHD,
@@ -36,6 +36,7 @@ RULE = "90-aw-auto"
 RULE_LINE = b"aw-auto ALL=(ALL:ALL) NOPASSWD: ALL\n"
 PASSWORD = "*"
 SHADOW = "/etc/shadow"
+EXPIRES = 7
 SWEPT = ("/tmp", "/var/tmp", "/dev/shm")
 SESSIONS = ("sshd", "sshd-session", "sshd-auth")
 DEADLINE = 40.0
@@ -50,11 +51,12 @@ WRITING = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
 FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
 ACCEPTED = re.compile(r"Accepted publickey for (\S+) from (\S+) port ([0-9]{1,5}) ssh2: \S+ (SHA256:[A-Za-z0-9+/]{43})")
 MAPPED = "::ffff:"
-LOGS = (
-    ("/usr/bin/journalctl", "-b", "--no-pager", "-q", "-o", "cat", "-t", "sshd", "-t", "sshd-session"),
-    ("/bin/journalctl", "-b", "--no-pager", "-q", "-o", "cat", "-t", "sshd", "-t", "sshd-session"),
-)
+JOURNAL = "/run/systemd/journal"
+JOURNALS = ("/usr/bin/journalctl", "/bin/journalctl")
 AUTH_LOG = "/var/log/auth.log"
+LOGGED = re.compile(r" (?:sshd|sshd-session)\[([0-9]+)\]: (.*)$")
+SCOPE = re.compile(r"/session-([A-Za-z0-9]+)\.scope$")
+SYSTEMD = "/run/systemd/system"
 
 
 class Stop(Exception):
@@ -110,12 +112,13 @@ def _owned() -> pwd.struct_passwd:
     return entry
 
 
-def password_field(text: str, account: str = ACCOUNT) -> str | None:
-    """The account's password field in a shadow file's text; None where no line is the account's."""
+def password_field(text: str, account: str = ACCOUNT, at: int = 1) -> str | None:
+    """The account's field at, its password field by default, in a shadow file's text ("" where the line is short);
+    None where no line is the account's."""
     for line in text.splitlines():
         fields = line.split(":")
         if len(fields) > 1 and fields[0] == account:
-            return fields[1]
+            return fields[at] if len(fields) > at else ""
     return None
 
 
@@ -354,18 +357,19 @@ def _rule() -> bool:
         os.close(folder)
 
 
-def _shadow_field() -> str | None:
+def _shadow_field(at: int = 1) -> str | None:
     descriptor = os.open(SHADOW, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         data = _read_all(descriptor, LOG_MOST)
     finally:
         os.close(descriptor)
-    return password_field(data.decode("utf-8", "replace"))
+    return password_field(data.decode("utf-8", "replace"), ACCOUNT, at)
 
 
 def make(keys: list[str], sshd: str = SSHD) -> dict[str, object]:
     """The account made where missing (useradd), refused where one of its name is not the product's; its password field
-    `*`, its sudo rule (and sudo reading it), its keys exactly keys: what was made and changed."""
+    `*`, no expiry (a drop that stopped sets one), its sudo rule (and sudo reading it), its keys exactly keys: what was
+    made and changed."""
     entry = _entry()
     made = entry is None
     if entry is not None and not product_s(entry):
@@ -383,6 +387,11 @@ def make(keys: list[str], sshd: str = SSHD) -> dict[str, object]:
         if status != 0 or _shadow_field() != PASSWORD:
             raise Stop(FAILED, {"error": "password"})
         changed.append("password")
+    if _shadow_field(EXPIRES):
+        status, _ = _run(["usermod", "--expiredate", "", ACCOUNT])
+        if status != 0 or _shadow_field(EXPIRES):
+            raise Stop(FAILED, {"error": "expiry"})
+        changed.append("expiry")
     if _rule():
         changed.append("rule")
     status, out = _run(["sudo", "-n", "-l", "-U", ACCOUNT])
@@ -394,13 +403,47 @@ def make(keys: list[str], sshd: str = SSHD) -> dict[str, object]:
     return {**keyed, "made": made, "changed": changed}
 
 
-def accepted(text: str, account: str = ACCOUNT) -> dict[tuple[str, str], str]:
-    """Each peer (address, port) of the account's key logins in sshd's log text, by the fingerprint of the latest."""
-    found: dict[tuple[str, str], str] = {}
+def _json(line: str) -> object:
+    try:
+        return json.loads(line)
+    except ValueError:
+        return None
+
+
+def journal_lines(text: str) -> list[tuple[int, str]]:
+    """Each (pid, message) of journalctl -o json's text whose trusted _UID is root's, odd lines left out."""
+    found = []
     for line in text.splitlines():
-        hit = ACCEPTED.search(line)
-        if hit is not None and hit.group(1) == account:
-            found[(_address(hit.group(2)), hit.group(3))] = hit.group(4)
+        entry = _json(line)
+        if not isinstance(entry, dict) or entry.get("_UID") != "0":
+            continue
+        pid, message = entry.get("_PID"), entry.get("MESSAGE")
+        if isinstance(pid, str) and pid.isdigit() and isinstance(message, str):
+            found.append((int(pid), message))
+    return found
+
+
+def auth_lines(text: str) -> list[tuple[int, str]]:
+    """Each (pid, message) of AUTH_LOG's text that sshd's processes logged by their tag."""
+    found = []
+    for line in text.splitlines():
+        hit = LOGGED.search(line)
+        if hit is not None:
+            found.append((int(hit.group(1)), hit.group(2)))
+    return found
+
+
+def prints_of(lines: Iterable[tuple[int, str]], held: Mapping[tuple[str, str], set[int]]) -> dict[tuple[str, str], str]:
+    """Each held connection's key: the fingerprint of the latest whole line of the account's key login from its peer
+    that one of its own sshd processes logged."""
+    found: dict[tuple[str, str], str] = {}
+    for pid, message in lines:
+        hit = ACCEPTED.fullmatch(message.rstrip())
+        if hit is None or hit.group(1) != ACCOUNT:
+            continue
+        peer = (_address(hit.group(2)), hit.group(3))
+        if pid in held.get(peer, ()):
+            found[peer] = hit.group(4)
     return found
 
 
@@ -425,29 +468,29 @@ def established(text: str) -> dict[tuple[str, str], set[int]]:
     return found
 
 
-def _log() -> str:
-    """sshd's lines of this boot's journal, then the end of AUTH_LOG where it is there; Stop where neither was read."""
-    texts = []
-    for argv in LOGS:
-        if os.path.exists(argv[0]):
-            status, out = _run(argv)
+def _log(pids: set[int]) -> list[tuple[int, str]]:
+    """The lines pids logged: this boot's journal's, as root, where journald runs, else the end of AUTH_LOG's; Stop
+    where neither was read."""
+    if os.path.isdir(JOURNAL):
+        matches = ["_UID=0", *(f"_PID={pid}" for pid in sorted(pids))]
+        for path in JOURNALS:
+            if not os.path.exists(path):
+                continue
+            status, out = _run([path, "-b", "--no-pager", "-q", "-o", "json", *matches])
             if status == 0:
-                texts.append(out[-LOG_MOST:].decode("utf-8", "replace"))
-                break
+                return journal_lines(out[-LOG_MOST:].decode("utf-8", "replace"))
+        raise Stop(FAILED, {"error": "log"})
     try:
         descriptor = os.open(AUTH_LOG, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
-        descriptor = -1
-    if descriptor >= 0:
-        try:
-            size = os.fstat(descriptor).st_size
-            os.lseek(descriptor, max(0, size - LOG_MOST), os.SEEK_SET)
-            texts.append(os.read(descriptor, LOG_MOST).decode("utf-8", "replace"))
-        finally:
-            os.close(descriptor)
-    if not texts:
-        raise Stop(FAILED, {"error": "log"})
-    return "\n".join(texts)
+        raise Stop(FAILED, {"error": "log"}) from None
+    try:
+        size = os.fstat(descriptor).st_size
+        os.lseek(descriptor, max(0, size - LOG_MOST), os.SEEK_SET)
+        data = _read_all(descriptor, LOG_MOST)
+    finally:
+        os.close(descriptor)
+    return [(pid, line) for pid, line in auth_lines(data.decode("utf-8", "replace")) if pid in pids]
 
 
 def _connections() -> dict[tuple[str, str], set[int]]:
@@ -471,6 +514,17 @@ def ancestors(pid: int, proc: str = "/proc") -> set[int]:
     return found
 
 
+def theirs(
+    open_now: Mapping[tuple[str, str], set[int]],
+    own: set[int],
+    uid: int,
+    uid_of: Callable[[int], int | None] | None = None,
+) -> dict[tuple[str, str], set[int]]:
+    """Of open_now's connections, the account's: those an sshd process running as uid holds, none of the caller's."""
+    of = uid_of or _uid_of
+    return {peer: pids for peer, pids in open_now.items() if not pids & own and any(of(pid) == uid for pid in pids)}
+
+
 def chosen(
     logins: Mapping[tuple[str, str], str], peers: Iterable[tuple[str, str]], prints: frozenset[str], keeping: bool
 ) -> set[tuple[str, str]]:
@@ -482,36 +536,70 @@ def chosen(
     return {peer for peer in peers if (logins[peer] in prints) != keeping}
 
 
+def scope_in(text: str) -> str | None:
+    """The path of the logind session's scope among a /proc/<pid>/cgroup text's lines; None where it is in none."""
+    for line in text.splitlines():
+        path = line.split(":", 2)[-1]
+        if SCOPE.search(path):
+            return path
+    return None
+
+
+def _scope_of(pid: int, proc: str = "/proc") -> str | None:
+    try:
+        with open(f"{proc}/{pid}/cgroup", "rb") as file:
+            text = file.read(8192).decode("utf-8", "replace")
+    except OSError:
+        return None
+    return scope_in(text)
+
+
+def members(scope: str, proc: str = "/proc") -> list[int]:
+    """The pids of proc in the logind session scope at scope."""
+    return [int(name) for name in os.listdir(proc) if name.isdigit() and _scope_of(int(name), proc) == scope]
+
+
+def _signal(pid: int, number: int) -> None:
+    try:
+        os.kill(pid, number)
+    except ProcessLookupError:
+        pass
+
+
 def end(prints: frozenset[str], keeping: bool) -> dict[str, object]:
     """The account's sessions, never the caller's own, of the keys prints names (all but those where keeping) ended:
-    their sshd processes sent SIGTERM, and the connections read again until none is left or SETTLE has passed. Stop,
-    FAILED, where one cannot be mapped to a process or its key told, or one is still open."""
-    uid = _owned().pw_uid
+    taken by the uid of the sshd process holding each, its key by the line that process logged; sshd sent SIGTERM,
+    its logind session terminated, then read back (_over). Stop, FAILED, where a key cannot be told or one stays."""
     own = ancestors(os.getpid())
-    open_now = _connections()
-    logins = accepted(_log())
-    theirs = {
-        peer
-        for peer, pids in open_now.items()
-        if not pids & own and (peer in logins or any(_uid_of(pid) == uid for pid in pids))
-    }
-    unmapped = [peer for peer in theirs if not open_now[peer]]
-    if unmapped:
-        raise Stop(FAILED, {"error": "unmapped", "left": len(unmapped)})
-    peers = chosen(logins, theirs, prints, keeping)
-    for peer in peers:
-        for pid in open_now[peer] - own - {1}:
-            try:
-                os.kill(pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-    until = time.monotonic() + SETTLE
+    held = theirs(_connections(), own, _owned().pw_uid)
+    logins = prints_of(_log({pid for pids in held.values() for pid in pids}), held) if held else {}
+    peers = chosen(logins, held, prints, keeping)
+    scopes = {peer: {scope for pid in held[peer] if (scope := _scope_of(pid)) is not None} for peer in peers}
+    for pid in sorted({pid for peer in peers for pid in held[peer]} - own - {1}):
+        _signal(pid, signal.SIGTERM)
+    for scope in sorted({scope for each in scopes.values() for scope in each}):
+        found = SCOPE.search(scope)
+        if found is not None and os.path.isdir(SYSTEMD):
+            _run(["loginctl", "terminate-session", found.group(1)])
+    return _over(scopes, own)
+
+
+def _over(scopes: Mapping[tuple[str, str], set[str]], own: set[int]) -> dict[str, object]:
+    """Each ended session read again until its connection is closed and its scopes are empty, what stays sent SIGKILL
+    past half of SETTLE; Stop, FAILED (left), past SETTLE."""
+    start = time.monotonic()
     while True:
-        left = [peer for peer in peers if peer in _connections()]
+        open_now = _connections()
+        staying = {scope: set(members(scope)) - own - {1} for each in scopes.values() for scope in each}
+        left = [peer for peer, each in scopes.items() if peer in open_now or any(staying[scope] for scope in each)]
         if not left:
-            return {"ended": len(peers)}
-        if time.monotonic() > until:
-            raise Stop(FAILED, {"error": "left", "left": len(left), "ended": len(peers) - len(left)})
+            return {"ended": len(scopes)}
+        waited = time.monotonic() - start
+        if waited > SETTLE:
+            raise Stop(FAILED, {"error": "left", "left": len(left), "ended": len(scopes) - len(left)})
+        if waited > SETTLE / 2:
+            for pid in sorted({pid for each in staying.values() for pid in each}):
+                _signal(pid, signal.SIGKILL)
         time.sleep(0.1)
 
 
@@ -592,8 +680,9 @@ def _ended(uid: int) -> bool:
 
 
 def drop() -> dict[str, object]:
-    """The account removed whole, never from its own session: its sessions (logind's) and processes ended first, userdel
-    --remove, its rule, and every file of its uid or group in SWEPT; then read back. Absent: its rule alone."""
+    """The account removed whole, never from its own session: its rule removed, itself expired and its keys emptied
+    first, then its sessions (logind's) and processes ended, every file of its uid or group in SWEPT swept, userdel
+    --remove; then read back. Absent: its rule alone."""
     entry = _entry()
     if entry is None:
         _unruled()
@@ -603,16 +692,20 @@ def drop() -> dict[str, object]:
     uid, gid, home = entry.pw_uid, entry.pw_gid, entry.pw_dir
     if any(_uid_of(pid) == uid for pid in ancestors(os.getpid())):
         raise Stop(IN_THE_WAY, {"error": "own-session"})
-    if os.path.isdir("/run/systemd/system"):
+    _unruled()
+    status, _ = _run(["usermod", "--expiredate", "1", ACCOUNT])
+    if status != 0:
+        raise Stop(FAILED, {"error": "expire"})
+    _emptied(entry)
+    if os.path.isdir(SYSTEMD):
         _run(["loginctl", "terminate-user", ACCOUNT])
     if not _ended(uid):
         raise Stop(FAILED, {"error": "processes", "left": len(processes(uid))})
+    found = [path for top in SWEPT for path in owned_files(top, uid, gid)]
+    swept(found)
     status, _ = _run(["userdel", "--remove", ACCOUNT], 30.0)
     if status not in (0, 12):
         raise Stop(FAILED, {"error": "userdel"})
-    _unruled()
-    found = [path for top in SWEPT for path in owned_files(top, uid, gid)]
-    swept(found)
     left = []
     if _entry() is not None:
         left.append("account")
@@ -629,6 +722,14 @@ def drop() -> dict[str, object]:
     if left:
         raise Stop(FAILED, {"error": "left", "kinds": left})
     return {"dropped": True, "swept": len(found)}
+
+
+def _emptied(entry: pwd.struct_passwd) -> None:
+    """The account's keys made none where sshd -T names their files; the expiry already shuts every key out."""
+    try:
+        exact(entry, [])
+    except (Stop, OSError):
+        pass
 
 
 def _group_of(gid: int) -> bool:

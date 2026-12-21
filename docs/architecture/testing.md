@@ -738,22 +738,25 @@ each, no unit loaded, no folder and no process of the account. It runs on the on
 Ubuntu 22.04's (systemd 249) or 26.04's (259).
 
 The `account` scenario runs no play on its container either: `molecule/account/driver.py`, run here with Molecule's
-Python, installs `sshd`, `sudo` and `logind` in its prepare, with three keys of root's (the person's, a controller's,
-an old one's) and two accounts of the owner's that take the person's key, one with `sudo` and one without; its converge
+Python, installs `sshd`, `sudo` and `logind` in its prepare, with three keys of root's (the person's, a controller's, an
+old one's) and two accounts of the owner's that take the person's key, one with `sudo` and one without; its converge
 runs `account-make` as root with the person's key, changed exactly when the verb changed anything, so that the
 idempotence stage holds the second to none. Its `verify.yml` runs X73's items, each answer read as
-`lib/claude_vm/guest/account.py` reads it: the account's entry, its password field `*`, its rule `0440` passing
-`visudo -c` and read by `sudo -l`; item 1, a copy of the person's key planted in `authorized_keys2` removed when the
-keys are made the controller's over every file `sshd -T` names, the person then refused; item 2, the person's
-connection opened before ended by `account-end` run from the controller's own session, which stays, and a session
-whose `sshd` is stopped told loudly as left; item 3, the person's keys put back beside the controller's and the
-person's login proved, then the person's alone and the controller's sessions ended; item 4, an owner's account without
-`sudo` changing nothing and one with it taking the account over; item 5, `account-drop` refused from the account's own
-session, then, through the owner's `sudo`, its processes ended first, the account, group, home and rule removed and its
-files swept from `/tmp`, `/var/tmp` and `/dev/shm`, nothing of its uid left anywhere, and the next account made taking
-the freed uid with nothing of it; last, an account of the name the product did not make refused by name by
-`account-make` and `account-drop` alike, nothing of it changed. It runs on the one image; `MOLECULE_IMAGE` runs it on
-another systemd.
+`lib/claude_vm/guest/account.py` reads it: the account's entry, its password field `*`, its rule `0440` passing `visudo
+-c` and read by `sudo -l`; item 1, a copy of the person's key planted in `authorized_keys2` removed when the keys are
+made the controller's over every file `sshd -T` names, the person then refused; item 2, the person's connection opened
+before ended by `account-end` run from the controller's own session, which stays, with what that session started (in the
+background, through `setsid`, as root through `sudo`, and one ignoring SIGTERM), and then, after the account logged in
+from two fixed client ports and out, the controller's session ended as root while the owner's own login from the first
+port and another service's connection from the second stay; item 3, the person's keys put back beside the controller's
+and the person's login proved, then the person's alone and the controller's sessions ended; item 4, an owner's account
+without `sudo` changing nothing and one with it taking the account over; item 5, a drop stopped by a unit that starts
+the account's processes again leaving it expired with no rule and no key, which `account-make` then makes whole, then
+`account-drop` refused from the account's own session, then, through the owner's `sudo`, its processes ended, the
+account, group, home and rule removed and its files swept from `/tmp`, `/var/tmp` and `/dev/shm`, nothing of its uid
+left anywhere, and the next account made taking the freed uid with nothing of it; last, an account of the name the
+product did not make refused by name by `account-make` and `account-drop` alike, nothing of it changed. It runs on the
+one image; `MOLECULE_IMAGE` runs it on another systemd.
 
 The `job` scenario runs no play on its container either. `molecule/job/driver.py`'s setup makes the service's and the
 jobs' accounts, the jobs' folder theirs at the mode the starter asks (`aw-service:aw-job` 2700), uv's own CPython of
