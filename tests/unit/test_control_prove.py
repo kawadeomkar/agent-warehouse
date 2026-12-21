@@ -102,7 +102,7 @@ async def test_the_proof_files_the_key_held_logs_in_reads_the_marker_and_runs_su
 
     reached: list[tuple[str, str, str]] = []
 
-    async def reach(ctx: object, identity: str, place: prove.Listed, key: str) -> prove.Reached:
+    async def reach(ctx: object, identity: str, place: prove.Listed, key: str) -> tuple[object, object, dict[str, str]]:
         reached.append((identity, place.user, key))
         return None, SimpleNamespace(identity=identity), {}  # type: ignore[return-value]
 
