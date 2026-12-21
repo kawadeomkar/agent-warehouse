@@ -62,6 +62,14 @@ def test_what_the_shape_takes_beside_the_example(home):
     ]
 
 
+def test_automation_opts_a_machine_in_to_the_product_s_account_and_none_is_false(home):
+    """Card L20d: automation true or false beside the rest; a machine that gives none is not opted in."""
+    text = "pi:\n  address: 192.0.2.40\n  user: me\n  automation: true\nnas:\n  address: NAS\n  user: me\n"
+    text += "box:\n  address: 192.0.2.41\n  user: me\n  automation: false\n"
+    found = [(each.name, each.automation) for each in _listed(home, text)]
+    assert found == [("pi", True), ("nas", False), ("box", False)]
+
+
 ENTRY = "pi:\n  address: 192.0.2.40\n  user: me\n"
 
 FAULTS = [
@@ -112,6 +120,10 @@ FAULTS = [
     (ENTRY + "  repos: [.odd]\n", 4, "repos takes a list of GitHub repositories"),
     (ENTRY + "  repos: odd-app\n", 4, "repos takes a list of GitHub repositories"),
     (ENTRY + "  repos: ['odd-a,odd-b']\n", 4, "repos takes a list of GitHub repositories"),
+    # Card L20d: the opt-in to the automation account is true or false, never a word that reads as one.
+    (ENTRY + "  automation: odd\n", 4, "automation takes true or false"),
+    (ENTRY + "  automation: 'true'\n", 4, "automation takes true or false"),
+    (ENTRY + "  automation: 1\n", 4, "automation takes true or false"),
     ("pi:\n  address: '{{ odd }}'\n  user: me\n", 2, "a machine takes a value, never an expression"),
     ("pi: &odd\n  address: 192.0.2.40\n  user: me\n", 1, "found an anchor or an alias"),
 ]

@@ -301,6 +301,9 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
                                   keylines.py, an account's key
                                   lines on a machine, listed by fingerprint and removed by key, by the helper's
                                   verbs in helper/keylines.py and helper/keylines_read.py, its reading half;
+                                  account.py, the add-on's: an adopted machine's automation account aw-auto, made,
+                                  its keys made exact, its sessions ended and removed whole, by the helper's
+                                  verbs in helper/account.py (L20d);
                                   bundle.py, the helper of helper/ (below) as one script for a machine's standard
                                   input;
                                   ansible/filter_plugins/aw_filters.py, the system play's
@@ -310,9 +313,10 @@ lib/claude_vm/guest/              inside a machine: the helper, the system layer
 lib/claude_vm/guest/helper/       the helper's files, programs for a machine that the engine never imports (§16.10):
                                   main.py, its dispatcher, and its verbs present.py, held.py (the probe as the
                                   reader's key runs it, its input held), clones.py, export.py,
-                                  signin.py, marker.py, keylines.py and runlock.py (the add-on's run lock);
+                                  signin.py, marker.py, keylines.py, runlock.py (the add-on's run lock) and
+                                  account.py (the add-on's automation account, as root);
                                   keylines_read.py, the key lines' reading
-                                  half, which the keylines verbs and status's probe carry; marker_read.py, the
+                                  half, which the keylines verbs, the account's and status's probe carry; marker_read.py, the
                                   marker's read, which the marker verbs and status's probe carry; walk.py, the
                                   walk from / to a folder of root's, which the marker's verbs and run-hold carry;
                                   basic.py, its stand-in of Ansible's AnsibleModule, by which aw code's modules
@@ -407,6 +411,9 @@ molecule/
   keeper/                         the add-on's keeper of Claude's sign-in in a transient unit, as root in a container
                                   that boots systemd: driver.py, the helper's signin verbs and keeper.py's writer run
                                   there through docker exec against the engine's stand-in claude
+  account/                        the add-on's automation account aw-auto as root in a container that boots systemd,
+                                  against a real sshd, sudo and userdel: driver.py, the helper's account verbs run
+                                  there through docker exec and the container's own ssh, X73's five items
   job/                            the add-on's job unit in a container that boots systemd: driver.py, the card's units,
                                   two jobs started by service.py through the service's starter, work.py, each job's
                                   work there, one of them trying the other's folder

@@ -1,8 +1,8 @@
 """A machine released from Claude Code, gh and Tailscale: a VM before destroy deletes it (card G14), each step caught
 and said, none stopping the deletion, its Tailscale device deleted here by the node ID held to NODE_ID under its own
 name alone; and a listed machine by `aw release` (card J13, run_machine), its marker decided first, then only the logins
-its markers record, Remote Control's units, its alias and the marker, nothing uninstalled, and the key lines of the
-controllers this fleet's record names, whatever its marker says (card J13a; §16.4)."""
+its markers record, Remote Control's units, its alias and the marker, nothing uninstalled, the automation account of
+a machine opted in after them (card L20d), and the key lines of this fleet's record's controllers (card J13a; §16.4)."""
 
 from __future__ import annotations
 
@@ -471,7 +471,9 @@ STAGE = "release"
 FIND, MARKER_READ, UNITS_STEP, ALIAS_STEP, UNMARK = "find", "marker", "remote-control", "alias", "unmark"
 CLAUDE_STEP, KEY_STEP, GITHUB_STEP, TAILSCALE_STEP = "claude", "claude-key", "github", "tailscale"
 LINES_STEP = "key-lines"
+ACCOUNT_STEP = "automation-account"
 CONTROLLERS = "This fleet's control VMs' key lines"
+AUTOMATION = "The automation account aw-auto"
 API_KEY = "Claude Code's API key"
 SUDO = remote.SUDO
 UNITS = "/etc/systemd/system"
@@ -543,6 +545,14 @@ ASK = (
     " Control's units, and removes its SSH alias and its adoption marker, {path}{lines}: nothing is uninstalled.\nType"
     " {name} to release it, or press Enter to leave it:"
 )
+ASK_ACCOUNT = (
+    ", and then, through {user}'s sudo, the automation account aw-auto, its processes ended first, with its home, its"
+    " sudo rule and every file of it in /tmp, /var/tmp and /dev/shm"
+)
+DROPPED = "removed, with its home and its sudo rule ({swept} of its files swept from /tmp, /var/tmp and /dev/shm)"
+NO_ACCOUNT = "none was on it"
+ACCOUNT_KEPT = "kept, as the release stopped before it: running it again removes it"
+ACCOUNT_LEFT = "not removed ({why}): {line} tries again"
 ASK_LINES = (
     ", and then the key lines of this fleet's {count} control VM(s) from every file its sshd reads for the account"
 )
@@ -826,6 +836,7 @@ DECLARED = Declared(
                 Step(TAILSCALE_STEP, "Tailscale"),
                 Step(ALIAS_STEP, "SSH alias"),
                 Step(UNMARK, "marker removed"),
+                Step(ACCOUNT_STEP, "automation account removed"),
                 Step(LINES_STEP, "control VMs' key lines"),
             ),
         ),
@@ -842,6 +853,21 @@ class Asking:
     confirmed: bool
     terminal: bool
     agent: bool
+
+
+async def account_dropped(machine: Machine, again: Line) -> Released:
+    """The automation account removed through the person's account and its sudo (account.drop, card L20d): its
+    processes ended first, userdel, its rule, its uid's files swept, all read back; failed where any is left."""
+    from ..guest import account
+
+    found = await account.drop(
+        machine.job, machine.target, env=machine.env, password=machine.password, become_exe=machine.become_exe
+    )
+    if isinstance(found, account.Dropped):
+        return Released(AUTOMATION, DROPPED.format(swept=found.swept) if found.dropped else NO_ACCOUNT)
+    assert isinstance(found, (account.Refused, account.SudoRefused, account.NotReached))
+    why = text.one_line(account.sentence(found), 300).rstrip(".")
+    return Released(AUTOMATION, ACCOUNT_LEFT.format(why=why, line=again), True, True)
 
 
 def _held(fleet_id: str, read: marker.Absent | marker.Fields | marker.Unreadable, name: str) -> str:
@@ -952,7 +978,8 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
     first, given = letting(fleet_id, read, way, machine=name, party=party), way
     finishing = adoption.finishing(party, read, machine=name)
     if asking.terminal and not asking.agent and not finishing and not (asking.confirmed and first.go):
-        lines = ASK_LINES.format(count=len(mine)) if mine else ""
+        lines = ASK_ACCOUNT.format(user=target.user) if target.automation else ""
+        lines += ASK_LINES.format(count=len(mine)) if mine else ""
         question = ASK.format(held=_held(fleet_id, read, name), name=name, path=marker.PATH, lines=lines)
         answer = str(await ask.ask(ctx, question, "", machine=key)).strip(" \t")
         if answer and not confirm.names(answer, [name]):
@@ -1036,6 +1063,11 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
     _step(ctx, key, UNMARK, "failed" if failed else "done")
     if ctx.cancelled.is_set():
         return _halted(ctx, key, name, again, after[2:], bool(held.lost))
+    if target.automation and failed:
+        done.append(Released(AUTOMATION, ACCOUNT_KEPT, True))
+    elif target.automation:
+        done += await _stepped(ctx, key, [(ACCOUNT_STEP, AUTOMATION, lambda: account_dropped(machine, again))])
+        failed += [each.part for each in done[-1:] if each.failed]
     if mine:
         done += await _stepped(ctx, key, [lines_step])
         failed += [each.part for each in done[-1:] if each.failed]

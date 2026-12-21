@@ -354,14 +354,14 @@ def test_every_scenario_runs_the_one_image_pinned_by_digest():
 
 def test_every_molecule_scenario_the_justfile_orders_is_a_job_of_ci_s_and_none_that_is_gone():
     # The justfile's molecule_order names every scenario (test_justfile.py holds that), and CI runs each: a role's in
-    # the molecule job's matrix, by --role, and the new engine's five scenarios of molecule/, its system play, its
-    # adoption marker, the add-on's keeper, its job unit and its controller role, in the system job's matrix, by the
-    # part of just test that runs each. No job runs a scenario that is gone.
+    # the molecule job's matrix, by --role, and the new engine's six scenarios of molecule/, its system play, its
+    # adoption marker, the add-on's keeper, automation account, job unit and controller role, in the system job's
+    # matrix, by the part of just test that runs each. No job runs a scenario that is gone.
     order = re.search(r"^molecule_order := '([^']*)'$", (REPO / "justfile").read_text(), re.M)[1].split()
     roles = JOBS["molecule"]["strategy"]["matrix"]["role"]
     runs = [step["run"] for step in JOBS["molecule"]["steps"] if "run" in step]
     assert runs == ["just test --role ${{ matrix.role }}"]
-    parts = {"system": "system", "marker": "marker", "keeper": "keeper", "job": "job", "controller": "controller"}
+    parts = {name: name for name in ("system", "marker", "keeper", "account", "job", "controller")}
     assert sorted(order) == sorted([*roles, *parts])
     assert sorted(path.parent.name for path in REPO.glob("molecule/*/molecule.yml")) == sorted(parts)
     assert {entry["type"] for entry in JOBS["system"]["strategy"]["matrix"]["include"]} == set(parts.values())

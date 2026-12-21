@@ -61,7 +61,8 @@ build-box:
 
 Each name is the machine's SSH alias: letters, digits and hyphens, with no dot and no underscore, and never a VM's
 name, a host's or `localhost`. `address` is one IPv4 address or one host name, `user` the account alone, `port` 22 where
-it is left out, and `repos` the repositories cloned there in place of `github_projects` (a machine takes no `--repos`).
+it is left out, `repos` the repositories cloned there in place of `github_projects` (a machine takes no `--repos`),
+and `automation: true` works on it through an account of the product's ([below](#the-automation-account)).
 A key file is this computer's own and never goes in this file. A run refuses a file it cannot hold to this shape, by
 its line and why.
 
@@ -127,6 +128,33 @@ machines:
   machines/pi:
     common_harden_ssh: true
 ```
+
+## The automation account
+
+`automation: true` under a machine in `machines.yml` opts it in to an account of the product's on it, `aw-auto`:
+
+```yaml
+pi:
+  address: 192.0.2.40
+  user: me
+  automation: true
+```
+
+Its next deploy that adopts or changes it makes the account through your account's `sudo`, asking your password where
+sudo asks for one: `aw-auto`, whose password field is `*`, so that no password opens it; root with no password by its
+own rule, `/etc/sudoers.d/90-aw-auto`, which `visudo` checks first; and opened by the keys `vm_ssh_public_keys` lists
+alone, made exact in every file sshd reads for it, so a key put there by hand is taken out again. The plan says so
+before the `y`. From then on a deploy works there as `aw-auto`, asking no password: the system layer, the marker, the
+key lines and whatever the rest does as root; what it does in your home (Claude Code's settings, the clones) and the
+alias stay your account's, and `aw login`'s sign-ins still go through your account. A deploy makes it whole
+again each time, so a missing rule or an added key is put right. A machine on which it cannot be made whole is said,
+and nothing else is changed on it.
+
+An account named `aw-auto` the product did not make is refused by name, and left as it is.
+
+It spares this computer your password, never you. Where a controller that holds its keys is lost, the account is taken
+over through your own account `user` and its sudo, your password asked where sudo asks for one; where `user` has no
+sudo, only the machine's console is left. Keep `user` an account with sudo.
 
 ## The marker
 
@@ -201,7 +229,10 @@ aw release pi --confirm pi      # with no terminal to ask at
 At a terminal it asks you to type the machine's name. Then it reads the marker, takes off Remote Control's units, ends
 each login this project made there (Claude's, gh's and Tailscale's, each only where the product's marker of it
 records the login it made), takes the vault's API key out of `~/.claude/settings.json` where the product wrote it, and
-removes the alias and the marker. Over the tailnet the product joined it to, Tailscale's sign-out comes last, after
+removes the alias and the marker. A machine opted in to the automation account then has it removed, through your
+account's sudo again: its processes ended first, the account, its home and its sudo rule, and every file of it in
+`/tmp`, `/var/tmp` and `/dev/shm`, so that an account made later with its number finds nothing of it; where anything
+before it failed, it is kept, and a release run again removes it. Over the tailnet the product joined it to, Tailscale's sign-out comes last, after
 the marker, so that the connection it cuts ends nothing undone. A login of your own is left, and said. What it installed stays, and the run lists
 it: the packages, Docker and containerd running among them, the apt sources with their keys, the sshd drop-ins, the
 sysctl, the files under `/etc` and `/usr/local/bin`, Claude Code, `~/.gitconfig`, the checkouts, and

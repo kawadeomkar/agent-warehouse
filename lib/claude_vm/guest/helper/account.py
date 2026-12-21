@@ -1,0 +1,711 @@
+"""The helper's verbs account-make, -keys, -end and -drop, each as root: the automation account aw-auto of an adopted
+machine made, its password field `*` and its sudo rule checked by visudo; its keys exact over every file sshd -T names;
+its sessions of other keys ended and read back; removed whole, its processes first, its uid's files swept (card L20d,
+X73; §16.10). Each prints one JSON line and exits DONE, IN_THE_WAY, FAILED or BAD; LATE past DEADLINE. Python 3.10.
+"""
+
+from __future__ import annotations
+
+import errno
+import json
+import os
+import pwd
+import re
+import shutil
+import signal
+import stat
+import sys
+import time
+from collections.abc import Iterable, Mapping
+
+from ansible.module_utils.keylines_read import (  # pyrefly: ignore[missing-import]
+    SSHD,
+    SSHD_PATH,
+    SSHD_SECONDS,
+    expanded,
+    fingerprint,
+    parsed,
+    said_files,
+    spec_for,
+)
+
+ACCOUNT = "aw-auto"
+COMMENT = "agent-warehouse automation"
+SUDOERS = "/etc/sudoers.d"
+RULE = "90-aw-auto"
+RULE_LINE = b"aw-auto ALL=(ALL:ALL) NOPASSWD: ALL\n"
+PASSWORD = "*"
+SHADOW = "/etc/shadow"
+SWEPT = ("/tmp", "/var/tmp", "/dev/shm")
+SESSIONS = ("sshd", "sshd-session", "sshd-auth")
+DEADLINE = 40.0
+SETTLE = 5.0
+DONE, IN_THE_WAY, FAILED, BAD, LATE = 0, 4, 5, 6, 9
+KEYS_MOST = 64
+LINE_MOST = 16384
+LOG_MOST = 1 << 24
+SECONDS = 15.0
+OPENING = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+WRITING = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
+ACCEPTED = re.compile(r"Accepted publickey for (\S+) from (\S+) port ([0-9]{1,5}) ssh2: \S+ (SHA256:[A-Za-z0-9+/]{43})")
+MAPPED = "::ffff:"
+LOGS = (
+    ("/usr/bin/journalctl", "-b", "--no-pager", "-q", "-o", "cat", "-t", "sshd", "-t", "sshd-session"),
+    ("/bin/journalctl", "-b", "--no-pager", "-q", "-o", "cat", "-t", "sshd", "-t", "sshd-session"),
+)
+AUTH_LOG = "/var/log/auth.log"
+
+
+class Stop(Exception):
+    """The verb stops here with its status and its one line."""
+
+    def __init__(self, status: int, line: Mapping[str, object]) -> None:
+        super().__init__(status)
+        self.status, self.line = status, dict(line)
+
+
+def _named(error: OSError) -> str:
+    return errno.errorcode.get(error.errno or errno.EIO, "EIO")
+
+
+def _run(argv: Iterable[str], seconds: float = SECONDS) -> tuple[int, bytes]:
+    """argv run with the fixed PATH and C's locale, no input: its status and its output, -1 where it did not run."""
+    import subprocess
+
+    try:
+        ran = subprocess.run(
+            list(argv),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=seconds,
+            env={"PATH": SSHD_PATH, "LC_ALL": "C"},
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return -1, b""
+    return ran.returncode, ran.stdout
+
+
+def product_s(entry: object) -> bool:
+    """Whether a passwd entry is the account this product makes: its comment the product's, word for word."""
+    return getattr(entry, "pw_gecos", None) == COMMENT
+
+
+def _entry() -> pwd.struct_passwd | None:
+    try:
+        return pwd.getpwnam(ACCOUNT)
+    except KeyError:
+        return None
+
+
+def _owned() -> pwd.struct_passwd:
+    """The account's entry where it is the product's; Stop otherwise (absent, or not-the-product-s)."""
+    entry = _entry()
+    if entry is None:
+        raise Stop(IN_THE_WAY, {"error": "absent"})
+    if not product_s(entry):
+        raise Stop(IN_THE_WAY, {"error": "not-the-product-s"})
+    return entry
+
+
+def password_field(text: str, account: str = ACCOUNT) -> str | None:
+    """The account's password field in a shadow file's text; None where no line is the account's."""
+    for line in text.splitlines():
+        fields = line.split(":")
+        if len(fields) > 1 and fields[0] == account:
+            return fields[1]
+    return None
+
+
+def held_keys(given: object) -> list[str] | None:
+    """given where it is one to KEYS_MOST key lines, each one line sshd reads as a key's, every key once."""
+    if not isinstance(given, list) or not 0 < len(given) <= KEYS_MOST:
+        return None
+    seen: set[str] = set()
+    for line in given:
+        if not isinstance(line, str) or len(line) > LINE_MOST or "\n" in line or "\r" in line or "\0" in line:
+            return None
+        found = parsed(line)
+        if found is None or fingerprint(found[0]) in seen:
+            return None
+        seen.add(fingerprint(found[0]))
+    return list(given)
+
+
+def _folder(home: int, parts: list[str], uid: int, gid: int, make: bool) -> int | None:
+    """The folder of parts under home, each opened with no link followed; made 0700 the account's where make and it is
+    missing, None where not; the account's 0700 kept where make."""
+    at = os.dup(home)
+    try:
+        for part in parts:
+            at = _below(at, part, uid, gid, make)
+        found, at = at, -1
+        return found
+    except FileNotFoundError:
+        if make:
+            raise
+        return None
+    finally:
+        if at >= 0:
+            os.close(at)
+
+
+def _below(at: int, part: str, uid: int, gid: int, make: bool) -> int:
+    """part in the folder at, opened with no link followed, at closed once it is; made 0700 the account's where make
+    and it is missing, FileNotFoundError where not; the account's 0700 kept where make."""
+    try:
+        below = os.open(part, OPENING, dir_fd=at)
+    except FileNotFoundError:
+        if not make:
+            raise
+        os.mkdir(part, 0o700, dir_fd=at)
+        below = os.open(part, OPENING, dir_fd=at)
+    kept = not make
+    try:
+        if make:
+            seen = os.fstat(below)
+            if (seen.st_uid, seen.st_gid) != (uid, gid):
+                os.fchown(below, uid, gid)
+            if stat.S_IMODE(seen.st_mode) != 0o700:
+                os.fchmod(below, 0o700)
+        kept = True
+    finally:
+        if not kept:
+            os.close(below)
+    os.close(at)
+    return below
+
+
+def _replaced(folder: int, base: str, data: bytes, mode: int, owner: tuple[int, int]) -> bool:
+    """base in folder made to hold data alone at mode and owner, through a temporary file renamed over it: whether it
+    changed (False where it held them already)."""
+    try:
+        seen = os.stat(base, dir_fd=folder, follow_symlinks=False)
+    except FileNotFoundError:
+        seen = None
+    if seen is not None and stat.S_ISREG(seen.st_mode) and seen.st_nlink == 1:
+        same = (stat.S_IMODE(seen.st_mode), seen.st_uid, seen.st_gid) == (mode, *owner)
+        if same and seen.st_size == len(data) and _read(folder, base) == data:
+            return False
+    made, renamed = f".{base}.{os.getpid()}.{os.urandom(8).hex()}", False
+    descriptor = os.open(made, WRITING, 0o600, dir_fd=folder)
+    try:
+        try:
+            os.fchown(descriptor, *owner)
+            os.fchmod(descriptor, mode)
+            _write_all(descriptor, data)
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        os.rename(made, base, src_dir_fd=folder, dst_dir_fd=folder)
+        renamed = True
+        os.fsync(folder)
+    finally:
+        if not renamed:
+            try:
+                os.unlink(made, dir_fd=folder)
+            except OSError:
+                pass
+    return True
+
+
+def _write_all(descriptor: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(descriptor, view) :]
+
+
+def _read_all(descriptor: int, most: int) -> bytes:
+    """descriptor read to its end, or just past most bytes."""
+    data = b""
+    while len(data) <= most:
+        chunk = os.read(descriptor, 65536)
+        if not chunk:
+            break
+        data += chunk
+    return data
+
+
+def _read(folder: int, base: str) -> bytes | None:
+    try:
+        descriptor = os.open(base, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=folder)
+    except OSError:
+        return None
+    try:
+        return os.read(descriptor, LINE_MOST * KEYS_MOST + 1)
+    finally:
+        os.close(descriptor)
+
+
+def key_files(entry: pwd.struct_passwd, sshd: str = SSHD) -> list[str]:
+    """Each path sshd -T names for the account's keys, expanded as sshd expands them, once each in its order; Stop
+    where sshd says none, an AuthorizedKeysCommand, a token it cannot expand, or nothing."""
+    status, out = _run([sshd, "-T", "-C", spec_for(ACCOUNT, None)], SSHD_SECONDS)
+    said = said_files(out.decode("utf-8", "replace")) if status == 0 else {"error": "sshd"}
+    if "error" in said:
+        raise Stop(FAILED, {"error": "sshd"})
+    if said.get("command"):
+        raise Stop(IN_THE_WAY, {"error": "command"})
+    words = said.get("files")
+    if not isinstance(words, list) or not words:
+        raise Stop(IN_THE_WAY, {"error": "no-file"})
+    paths: list[str] = []
+    for word in words:
+        path = expanded(str(word), entry.pw_dir, ACCOUNT, entry.pw_uid)
+        if path is None:
+            raise Stop(IN_THE_WAY, {"error": "token"})
+        path = os.path.normpath(path)
+        if path not in paths:
+            paths.append(path)
+    return paths
+
+
+def _inside(path: str, home: str) -> list[str] | None:
+    """path's parts below home where it lies in it, None where not."""
+    home = os.path.normpath(home)
+    if home == "/" or not path.startswith(home + "/"):
+        return None
+    parts = path[len(home) + 1 :].split("/")
+    return parts if all(part not in ("", ".", "..") for part in parts) else None
+
+
+def exact(entry: pwd.struct_passwd, keys: list[str], sshd: str = SSHD) -> dict[str, object]:
+    """The account's keys made exactly keys: the first file sshd -T names holds them, 0600 in a 0700 folder, the
+    account's; every other it names in the account's home removed; one outside it named and left (Stop where the
+    first lies outside). What changed, removed and left, by their count."""
+    paths = key_files(entry, sshd)
+    first = _inside(paths[0], entry.pw_dir)
+    if first is None:
+        raise Stop(IN_THE_WAY, {"error": "first-outside-home"})
+    owner = (entry.pw_uid, entry.pw_gid)
+    data = "".join(f"{line}\n" for line in keys).encode("utf-8")
+    home = os.open(entry.pw_dir, OPENING)
+    removed = left = 0
+    try:
+        folder = _folder(home, first[:-1], *owner, make=True)
+        assert folder is not None
+        try:
+            changed = _replaced(folder, first[-1], data, 0o600, owner)
+        finally:
+            os.close(folder)
+        for path in paths[1:]:
+            parts = _inside(path, entry.pw_dir)
+            if parts is None:
+                left += os.path.lexists(path)
+                continue
+            folder = _folder(home, parts[:-1], *owner, make=False)
+            if folder is None:
+                continue
+            try:
+                seen = os.stat(parts[-1], dir_fd=folder, follow_symlinks=False)
+                if stat.S_ISDIR(seen.st_mode):
+                    left += 1
+                else:
+                    os.unlink(parts[-1], dir_fd=folder)
+                    removed += 1
+            except FileNotFoundError:
+                pass
+            finally:
+                os.close(folder)
+    finally:
+        os.close(home)
+    return {"changed": changed, "removed": removed, "left": left}
+
+
+def _rule() -> bool:
+    """The account's sudo rule, RULE_LINE alone, 0440 root's, made through a temporary file visudo -cf passed: whether
+    it changed. Stop where visudo refused it."""
+    folder = os.open(SUDOERS, OPENING)
+    try:
+        try:
+            seen = os.stat(RULE, dir_fd=folder, follow_symlinks=False)
+        except FileNotFoundError:
+            seen = None
+        if seen is not None and stat.S_ISREG(seen.st_mode) and seen.st_nlink == 1:
+            same = (stat.S_IMODE(seen.st_mode), seen.st_uid, seen.st_gid) == (0o440, 0, 0)
+            if same and _read(folder, RULE) == RULE_LINE:
+                return False
+        made, renamed = f".{RULE}.{os.getpid()}.{os.urandom(8).hex()}", False
+        descriptor = os.open(made, WRITING, 0o440, dir_fd=folder)
+        try:
+            try:
+                os.fchown(descriptor, 0, 0)
+                os.fchmod(descriptor, 0o440)
+                os.write(descriptor, RULE_LINE)
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+            status, _ = _run(["visudo", "-cf", f"{SUDOERS}/{made}"])
+            if status != 0:
+                raise Stop(FAILED, {"error": "visudo"})
+            os.rename(made, RULE, src_dir_fd=folder, dst_dir_fd=folder)
+            renamed = True
+            os.fsync(folder)
+        finally:
+            if not renamed:
+                try:
+                    os.unlink(made, dir_fd=folder)
+                except OSError:
+                    pass
+        return True
+    finally:
+        os.close(folder)
+
+
+def _shadow_field() -> str | None:
+    descriptor = os.open(SHADOW, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        data = _read_all(descriptor, LOG_MOST)
+    finally:
+        os.close(descriptor)
+    return password_field(data.decode("utf-8", "replace"))
+
+
+def make(keys: list[str], sshd: str = SSHD) -> dict[str, object]:
+    """The account made where missing (useradd), refused where one of its name is not the product's; its password field
+    `*`, its sudo rule (and sudo reading it), its keys exactly keys: what was made and changed."""
+    entry = _entry()
+    made = entry is None
+    if entry is not None and not product_s(entry):
+        raise Stop(IN_THE_WAY, {"error": "not-the-product-s"})
+    if entry is None:
+        status, _ = _run(
+            ["useradd", "--create-home", "--user-group", "--shell", "/bin/bash", "--comment", COMMENT, ACCOUNT]
+        )
+        entry = _entry()
+        if status != 0 or entry is None:
+            raise Stop(FAILED, {"error": "useradd"})
+    changed = ["account"] if made else []
+    if _shadow_field() != PASSWORD:
+        status, _ = _run(["usermod", "--password", PASSWORD, ACCOUNT])
+        if status != 0 or _shadow_field() != PASSWORD:
+            raise Stop(FAILED, {"error": "password"})
+        changed.append("password")
+    if _rule():
+        changed.append("rule")
+    status, out = _run(["sudo", "-n", "-l", "-U", ACCOUNT])
+    if status != 0 or b"NOPASSWD: ALL" not in out:
+        raise Stop(FAILED, {"error": "rule-unread"})
+    keyed = exact(entry, keys, sshd)
+    if keyed["changed"]:
+        changed.append("keys")
+    return {**keyed, "made": made, "changed": changed}
+
+
+def accepted(text: str, account: str = ACCOUNT) -> dict[tuple[str, str], str]:
+    """Each peer (address, port) of the account's key logins in sshd's log text, by the fingerprint of the latest."""
+    found: dict[tuple[str, str], str] = {}
+    for line in text.splitlines():
+        hit = ACCEPTED.search(line)
+        if hit is not None and hit.group(1) == account:
+            found[(_address(hit.group(2)), hit.group(3))] = hit.group(4)
+    return found
+
+
+def _address(text: str) -> str:
+    text = text.strip("[]")
+    return text[len(MAPPED) :] if text.startswith(MAPPED) and "." in text else text
+
+
+def established(text: str) -> dict[tuple[str, str], set[int]]:
+    """Each peer (address, port) of an established TCP connection in ss -Htnp's text, by the pids of sshd's processes
+    that hold it (none where ss shows none)."""
+    found: dict[tuple[str, str], set[int]] = {}
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) < 5 or fields[0] != "ESTAB":
+            continue
+        host, _, port = fields[4].rpartition(":")
+        pids = found.setdefault((_address(host), port), set())
+        for name, pid in re.findall(r'\("([^"]*)",pid=([0-9]+)', " ".join(fields[5:])):
+            if name in SESSIONS:
+                pids.add(int(pid))
+    return found
+
+
+def _log() -> str:
+    """sshd's lines of this boot's journal, then the end of AUTH_LOG where it is there; Stop where neither was read."""
+    texts = []
+    for argv in LOGS:
+        if os.path.exists(argv[0]):
+            status, out = _run(argv)
+            if status == 0:
+                texts.append(out[-LOG_MOST:].decode("utf-8", "replace"))
+                break
+    try:
+        descriptor = os.open(AUTH_LOG, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        descriptor = -1
+    if descriptor >= 0:
+        try:
+            size = os.fstat(descriptor).st_size
+            os.lseek(descriptor, max(0, size - LOG_MOST), os.SEEK_SET)
+            texts.append(os.read(descriptor, LOG_MOST).decode("utf-8", "replace"))
+        finally:
+            os.close(descriptor)
+    if not texts:
+        raise Stop(FAILED, {"error": "log"})
+    return "\n".join(texts)
+
+
+def _connections() -> dict[tuple[str, str], set[int]]:
+    status, out = _run(["ss", "-Htnp"])
+    if status != 0:
+        raise Stop(FAILED, {"error": "ss"})
+    return established(out.decode("utf-8", "replace"))
+
+
+def ancestors(pid: int, proc: str = "/proc") -> set[int]:
+    """pid and every process above it, read from proc's stat files."""
+    found: set[int] = set()
+    while pid > 0 and pid not in found:
+        found.add(pid)
+        try:
+            with open(f"{proc}/{pid}/stat", "rb") as file:
+                text = file.read(4096).decode("utf-8", "replace")
+            pid = int(text.rpartition(")")[2].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return found
+
+
+def chosen(
+    logins: Mapping[tuple[str, str], str], peers: Iterable[tuple[str, str]], prints: frozenset[str], keeping: bool
+) -> set[tuple[str, str]]:
+    """Of peers, those to end by their login's fingerprint in logins: one prints names where not keeping, one it does
+    not name where keeping. Stop, FAILED (unlogged), where a peer has no login there."""
+    unlogged = [peer for peer in peers if peer not in logins]
+    if unlogged:
+        raise Stop(FAILED, {"error": "unlogged", "left": len(unlogged)})
+    return {peer for peer in peers if (logins[peer] in prints) != keeping}
+
+
+def end(prints: frozenset[str], keeping: bool) -> dict[str, object]:
+    """The account's sessions, never the caller's own, of the keys prints names (all but those where keeping) ended:
+    their sshd processes sent SIGTERM, and the connections read again until none is left or SETTLE has passed. Stop,
+    FAILED, where one cannot be mapped to a process or its key told, or one is still open."""
+    uid = _owned().pw_uid
+    own = ancestors(os.getpid())
+    open_now = _connections()
+    logins = accepted(_log())
+    theirs = {
+        peer
+        for peer, pids in open_now.items()
+        if not pids & own and (peer in logins or any(_uid_of(pid) == uid for pid in pids))
+    }
+    unmapped = [peer for peer in theirs if not open_now[peer]]
+    if unmapped:
+        raise Stop(FAILED, {"error": "unmapped", "left": len(unmapped)})
+    peers = chosen(logins, theirs, prints, keeping)
+    for peer in peers:
+        for pid in open_now[peer] - own - {1}:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+    until = time.monotonic() + SETTLE
+    while True:
+        left = [peer for peer in peers if peer in _connections()]
+        if not left:
+            return {"ended": len(peers)}
+        if time.monotonic() > until:
+            raise Stop(FAILED, {"error": "left", "left": len(left), "ended": len(peers) - len(left)})
+        time.sleep(0.1)
+
+
+def processes(uid: int, proc: str = "/proc") -> list[int]:
+    """The pids of proc whose real, effective, saved or file-system uid is uid."""
+    found = []
+    for name in os.listdir(proc):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"{proc}/{name}/status", "rb") as file:
+                text = file.read(8192).decode("utf-8", "replace")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            if line.startswith("Uid:"):
+                if str(uid) in line.split()[1:]:
+                    found.append(int(name))
+                break
+    return found
+
+
+def owned_files(top: str, uid: int, gid: int) -> list[str]:
+    """Each path under top, on top's own file system, whose owner is uid or whose group is gid, a folder's below it
+    left out; no link followed."""
+    found: list[str] = []
+    try:
+        device = os.lstat(top).st_dev
+    except OSError:
+        return found
+    folders = [top]
+    while folders:
+        folder = folders.pop()
+        try:
+            entries = list(os.scandir(folder))
+        except OSError:
+            continue
+        for each in entries:
+            try:
+                seen = each.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if seen.st_uid == uid or seen.st_gid == gid:
+                found.append(each.path)
+            elif stat.S_ISDIR(seen.st_mode) and seen.st_dev == device:
+                folders.append(each.path)
+    return sorted(found)
+
+
+def swept(paths: list[str]) -> None:
+    for path in paths:
+        try:
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            else:
+                os.unlink(path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+
+
+def _ended(uid: int) -> bool:
+    """Every process of uid sent SIGKILL until none is left or SETTLE has passed: whether none is."""
+    until = time.monotonic() + SETTLE
+    while True:
+        left = processes(uid)
+        if not left:
+            return True
+        if time.monotonic() > until:
+            return False
+        for pid in left:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        time.sleep(0.1)
+
+
+def drop() -> dict[str, object]:
+    """The account removed whole, never from its own session: its sessions (logind's) and processes ended first, userdel
+    --remove, its rule, and every file of its uid or group in SWEPT; then read back. Absent: its rule alone."""
+    entry = _entry()
+    if entry is None:
+        _unruled()
+        return {"dropped": False}
+    if not product_s(entry):
+        raise Stop(IN_THE_WAY, {"error": "not-the-product-s"})
+    uid, gid, home = entry.pw_uid, entry.pw_gid, entry.pw_dir
+    if any(_uid_of(pid) == uid for pid in ancestors(os.getpid())):
+        raise Stop(IN_THE_WAY, {"error": "own-session"})
+    if os.path.isdir("/run/systemd/system"):
+        _run(["loginctl", "terminate-user", ACCOUNT])
+    if not _ended(uid):
+        raise Stop(FAILED, {"error": "processes", "left": len(processes(uid))})
+    status, _ = _run(["userdel", "--remove", ACCOUNT], 30.0)
+    if status not in (0, 12):
+        raise Stop(FAILED, {"error": "userdel"})
+    _unruled()
+    found = [path for top in SWEPT for path in owned_files(top, uid, gid)]
+    swept(found)
+    left = []
+    if _entry() is not None:
+        left.append("account")
+    if _group_of(gid):
+        left.append("group")
+    if os.path.lexists(home):
+        left.append("home")
+    if os.path.lexists(f"{SUDOERS}/{RULE}"):
+        left.append("rule")
+    if processes(uid):
+        left.append("processes")
+    if any(owned_files(top, uid, gid) for top in SWEPT):
+        left.append("files")
+    if left:
+        raise Stop(FAILED, {"error": "left", "kinds": left})
+    return {"dropped": True, "swept": len(found)}
+
+
+def _group_of(gid: int) -> bool:
+    import grp
+
+    try:
+        return grp.getgrgid(gid).gr_name == ACCOUNT
+    except KeyError:
+        return False
+
+
+def _uid_of(pid: int) -> int | None:
+    try:
+        with open(f"/proc/{pid}/status", "rb") as file:
+            text = file.read(8192).decode("utf-8", "replace")
+    except OSError:
+        return None
+    return _real_uid(text)
+
+
+def _real_uid(text: str) -> int | None:
+    for line in text.splitlines():
+        words = line.split()
+        if words[:1] == ["Uid:"] and len(words) > 1 and words[1].isdigit():
+            return int(words[1])
+    return None
+
+
+def _unruled() -> None:
+    try:
+        os.unlink(f"{SUDOERS}/{RULE}")
+    except FileNotFoundError:
+        pass
+
+
+def _prints(given: object) -> frozenset[str] | None:
+    if not isinstance(given, list) or len(given) > KEYS_MOST:
+        return None
+    if not all(isinstance(each, str) and FINGERPRINT.fullmatch(each) for each in given):
+        return None
+    return frozenset(given)
+
+
+def _late(signum: int, frame: object) -> None:
+    os._exit(LATE)
+
+
+def _answered(status: int, line: Mapping[str, object]) -> int:
+    sys.stdout.write(json.dumps(line, sort_keys=True) + "\n")
+    sys.stdout.flush()
+    return status
+
+
+def main(verb: str, asked: object) -> int:
+    """verb, make, keys, end or drop, run as root under DEADLINE with what it was asked: make's and keys' {"keys":
+    [lines]}, end's {"keep": [fingerprints]} or {"end": [...]}, drop's {}: its exit status, after its one line."""
+    signal.signal(signal.SIGALRM, _late)
+    signal.setitimer(signal.ITIMER_REAL, DEADLINE)
+    if not isinstance(asked, dict):
+        return _answered(BAD, {"error": "bad-request"})
+    if os.geteuid() != 0:
+        return _answered(BAD, {"error": "not-root"})
+    try:
+        if verb in ("make", "keys"):
+            keys = held_keys(asked.get("keys")) if set(asked) == {"keys"} else None
+            if keys is None:
+                return _answered(BAD, {"error": "bad-request"})
+            return _answered(DONE, make(keys) if verb == "make" else exact(_owned(), keys))
+        if verb == "end" and len(asked) == 1 and set(asked) <= {"keep", "end"}:
+            prints = _prints(next(iter(asked.values())))
+            if prints is None:
+                return _answered(BAD, {"error": "bad-request"})
+            return _answered(DONE, end(prints, "keep" in asked))
+        if verb == "drop" and asked == {}:
+            return _answered(DONE, drop())
+    except Stop as stop:
+        return _answered(stop.status, stop.line)
+    except OSError as error:
+        return _answered(FAILED, {"error": _named(error)})
+    return _answered(BAD, {"error": "bad-request"})
