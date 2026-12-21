@@ -365,8 +365,9 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   job: its work, row, lock, grant and documents (L14), and the operation status, which
                                   answers a client from them (L21b); images.py, the golden image built and collected by
                                   jobs of their own on the scheduler's rows; verbs.py, the base's deploy and destroy run
-                                  as jobs by the engine's own code (L21a, L21c); and drawn.py, a run's drawing carried
-                                  to the client as events; install.py, the whole install the controller's role applies,
+                                  as jobs by the engine's own code (L21a, L21c); opening.py, their host and the images'
+                                  opened from what the service hands a job and the key holder, never a vault (L46k);
+                                  and drawn.py, a run's drawing carried to the client as events; install.py, the whole install the controller's role applies,
                                   as data; keys/main.py, the key holder's process on its two sockets; service/kick.py,
                                   the kick unit's one call; client/, the command line as the controller's client (L21):
                                   remote.py, a verb asked and followed; transport.py, the one ssh connection a call;

@@ -384,7 +384,7 @@ globs that name the files it rests on as well as they can, and its test holds it
   runs no job's step.** Read [§16.11](docs/architecture/engine/11-control.md) first (`test_control_keys.py`,
   `test_control_page.py`, `test_control_push.py`, `test_control_service_runs_no_step.py`).
 - **A job gets only what its kind allows, on a grant it redeems itself** (narrowed to one machine: card L46a). Read
-  [§16.11](docs/architecture/engine/11-control.md) first (`test_control_wiring.py`, `test_control_keys.py`).
+  [§16.11](docs/architecture/engine/11-control.md) first (`test_control_wiring.py`, `test_control_keys.py`, `test_control_opening.py`).
 - **An approval is verified by one check, on the assertion as it arrived and the approval's stored row**, or under
   `approvals_cli typed:<device>` by that computer's terminal, for its own listed requests but `ALWAYS` and that
   setting. Read [§16.11](docs/architecture/engine/11-control.md) first (`test_control_approvals.py`).

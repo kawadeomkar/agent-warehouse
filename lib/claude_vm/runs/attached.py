@@ -1234,6 +1234,16 @@ def _never_began(job: jobs.Job, error: BaseException) -> None:
         error.add_note(left)
 
 
+def held(job: jobs.Job) -> Context:
+    """The Context a body is given for job, whose end is another ladder's: a controller's job's (control/job/main.py,
+    §16.11), whose stop is the run's first Ctrl-C, cancelled and stopping set, a shield waited out. No loop of this
+    module's runs it and no signal's handler is set; its directory is the one this process made for job, None for
+    none."""
+    ladder = _Ladder(job)
+    ladder.loop.close()
+    return ladder.ctx
+
+
 def run(
     job: jobs.Job,
     body: Body,

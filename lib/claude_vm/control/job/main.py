@@ -21,7 +21,7 @@ from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping, S
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import IO, TYPE_CHECKING, Final, Protocol
+from typing import IO, TYPE_CHECKING, Any, Final, Protocol
 
 from claude_vm.control import layer, names
 from claude_vm.control.job import (
@@ -37,6 +37,7 @@ from claude_vm.control.job import (
     verbs,
 )
 from claude_vm.control.job import take as taking
+from claude_vm.control.job.opening import Fleet
 from claude_vm.control.job.reach import Machines
 from claude_vm.control.service.jobs import AGENT, CLONING, EVENTS, HANDED_IN, INPUTS, RECORD_MOST, SENT
 from claude_vm.runs import children
@@ -194,16 +195,24 @@ class Context:
         """Whether an agent's device asked for the job (the service's AGENT in its inputs)."""
         return self._job.agent
 
-    def values(self, host: str | None = None, machine: str | None = None) -> Mapping[str, overrides.Value]:
+    def values(
+        self, host: str | None = None, machine: str | None = None, run: Mapping[str, object] | None = None
+    ) -> Mapping[str, overrides.Value]:
         """Every setting's value for a run against host (and machine), with its layer, from the fleet's layer and the
-        controller's own rows the service handed the job (control/layer.py); Refused where it handed no layer or either
-        cannot be read."""
+        controller's own rows the service handed the job (control/layer.py), the run's own values (run) over them;
+        Refused where it handed no layer or either cannot be read."""
         if self._job.layer is None:
             raise Refused("The service handed the job no fleet's settings.")
         try:
-            return layer.resolved(self._job.layer, host, machine, controller=self._job.controller)
+            return layer.resolved(self._job.layer, host, machine, controller=self._job.controller, run=run)
         except layer.Unread as unread:
             raise Refused(f"{str(unread)[:1].upper()}{str(unread)[1:]}.") from None
+
+    @property
+    def files(self) -> Mapping[str, Any] | None:
+        """The fleet's record and its hosts' files the service handed the job (control/layer.py's files), a host opened
+        from (control/job/opening.py); None where it handed none."""
+        return self._job.files
 
     def settings(self, host: str | None = None, machine: str | None = None) -> dict[str, object]:
         """values' values alone."""
@@ -478,6 +487,7 @@ class Job:
         self.agent = False
         self.layer: Mapping[str, object] | None = None
         self.controller: Mapping[str, object] = {}
+        self.files: Mapping[str, Any] | None = None
         self.inputs: Mapping[str, object] = {}
         self.record: dict[str, object] = {}
         self.children: list[Child] = []
@@ -574,9 +584,10 @@ class Job:
         self.approved = tuple(str(one["name"]) for one in listed if isinstance(one, dict) and "name" in one)
         self.machines = _whole(listed)
         self.agent = inputs.get(AGENT) is True
-        layered, own = inputs.get(layer.INPUT), inputs.get(layer.OWN)
+        layered, own, files = inputs.get(layer.INPUT), inputs.get(layer.OWN), inputs.get(layer.FILES)
         self.layer = layered if isinstance(layered, dict) else None
         self.controller = own if isinstance(own, dict) else {}
+        self.files = files if isinstance(files, dict) else None
 
     def _result(self) -> int:
         flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -1017,10 +1028,11 @@ class Reach(Protocol):
 def works(reach: Reach | None = None) -> Mapping[str, Work]:
     """Each kind of job's work by its method, each reaching its machines and hosts through reach, the one reach every
     kind shares; with none, the sign-ins', the renewal's and the mint's machines reached at their places by their
-    identities (reach.Machines), the mint's opt-in asked of the service again before it delivers, and each other kind
-    its own defaults."""
+    identities (reach.Machines), the mint's opt-in asked of the service again before it delivers, the hosts of a
+    verb's run and of the images' kinds opened from what the service handed the job (opening.Fleet), and each other
+    kind its own defaults."""
     if reach is None:
-        found = Machines()
+        found, fleet = Machines(), Fleet()
 
         async def placed(ctx: Context) -> Step:
             return await found.machine(ctx, github_app.asked(ctx.arguments))
@@ -1034,11 +1046,11 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.COMPLETE_GITHUB_APP: github_manifest.complete,
                 names.READ_STATUS: status_read.work(),
                 names.CHECK_API_KEY: apikey.work,
-                names.BUILD_IMAGES: images.Build(),
-                names.COLLECT_IMAGES: images.Collect(),
+                names.BUILD_IMAGES: images.Build(hosts=fleet.hosts),
+                names.COLLECT_IMAGES: images.Collect(hosts=fleet.hosts),
                 names.EXPORT_BACKUP: backup.work,
-                names.DEPLOY: verbs.Deploy(),
-                names.DESTROY: verbs.Destroy(),
+                names.DEPLOY: verbs.Deploy(opened=fleet.opened),
+                names.DESTROY: verbs.Destroy(opened=fleet.opened),
                 names.TAKE_MACHINE: taking.Take(machine=found.machine),
             }
         )

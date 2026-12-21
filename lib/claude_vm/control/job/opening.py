@@ -1,0 +1,205 @@
+"""A host opened in a job (card L46k, docs/architecture/engine/11-control.md §16.11), as a computer's run opens it but
+with no vault: from the fleet's record and its hosts' host.yml and anchors the service handed (control/layer.py's
+files), written into a fleet's home of the job's own, the layer's settings with the run's --set words over them, the
+vault's map the rows the job's grant allows from the key holder, no vault's key, and a base run of the job's own."""
+
+from __future__ import annotations
+
+import dataclasses
+import os
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Final
+
+from claude_vm.control import layer
+
+if TYPE_CHECKING:
+    from claude_vm.control.job.images import Opened
+    from claude_vm.control.job.main import Context
+    from claude_vm.fleet import hosts, paths
+    from claude_vm.runs import attached
+    from claude_vm.secret import Secret
+
+HOME: Final = "fleet"
+RUNS: Final = "runs"
+UNSET: Final = "secret.unset"
+# §16.11
+UNVAULTED: Final = "no vault is opened at a controller, and a job's machine's key is the key holder's to file"
+UNHANDED: Final = "The service handed the job no fleet's record (fleet.json), so no host is opened from it."
+UNNAMED: Final = "{host} is not the host the job's grant names ({target}), so it is not opened"
+UNREAD: Final = "{host}'s host.yml was not handed to the job: the service could not read it"
+UNGIVEN: Final = "the key holder gave the job no {entry} ({code}), so {host} is not opened"
+
+
+@dataclasses.dataclass(frozen=True)
+class Fleet:
+    """The hosts a job opens (main.Reach's opened and hosts): a verb's run's, and the images' kinds'."""
+
+    async def opened(self, ctx: Context, host: str, words: Sequence[str]) -> Opened:
+        """host opened for one run with its --set words, and the engine's run it works under: see the module's
+        docstring. fleet.Refused, in one sentence, where it is not opened."""
+        import asyncio
+
+        from claude_vm.control.job import images
+        from claude_vm.fleet import overrides
+        from claude_vm.fleet.opened import Refused, connect, sentence
+
+        target = _target(ctx)
+        if target is not None and host != target:
+            raise Refused(UNNAMED.format(host=host, target=target))
+        where = await asyncio.to_thread(home, ctx)
+        reached = await asyncio.to_thread(_reached, where, host)
+        vault = await vaulted(ctx, host)
+        try:
+            run = overrides.run_values(words, secrets=tuple(vault.values()), environ=os.environ)
+            values = _values(ctx, host, run)
+        except overrides.Refused as refused:
+            raise Refused(sentence(refused)) from None
+        opened = await asyncio.to_thread(connect, where, reached, values, environ=os.environ, vault=vault)
+        return images.Opened(dataclasses.replace(opened, unvaulted=UNVAULTED), _run(ctx, host), None)
+
+    async def hosts(self, ctx: Context, host: str | None) -> Sequence[Opened]:
+        """host opened for an image's job (images.Hosts), or every host the service handed where None: images.Failed,
+        naming the host, where one is not opened."""
+        from claude_vm.control.job import images
+        from claude_vm.fleet.opened import Refused, sentence
+
+        given = ctx.files
+        handed = given.get(layer.HOSTS) if given is not None else None
+        named = [host] if host is not None else sorted(handed) if isinstance(handed, Mapping) else []
+        found = []
+        for name in named:
+            try:
+                found.append(await self.opened(ctx, name, ()))
+            except Refused as refused:
+                raise images.Failed(f"{name} was not opened: {sentence(refused)}") from None
+        return found
+
+
+def _target(ctx: Context) -> str | None:
+    """The host the job's grant names (verbs' hosted, the images' host), None where the grant is every host's."""
+    from claude_vm.control.job import images, verbs
+    from claude_vm.control.keys.service import GRANTS
+
+    allowed = GRANTS.get(ctx.method)
+    if allowed is not None and allowed.every_host:
+        return None
+    named = ctx.arguments.get(verbs.HOSTED, ctx.arguments.get(images.HOST))
+    return named if isinstance(named, str) else ""
+
+
+def home(ctx: Context) -> paths.Home:
+    """The fleet's home of the job's own (HOME, in its home), made once from the files the service handed: fleet.json
+    by its one writer (record.write), each host's host.yml and anchor by theirs (hosts.write), a host whose files the
+    service could not read left out; fleet.Refused where it handed no record or one is refused."""
+    from claude_vm.fleet import hosts, paths, record
+    from claude_vm.fleet.opened import Refused, sentence
+
+    where = paths.held(os.path.join(ctx.home, HOME))
+    if record.path(where).exists():
+        return where
+    given = ctx.files
+    text = given.get(layer.RECORD) if given is not None else None
+    handed = given.get(layer.HOSTS) if given is not None else None
+    if not isinstance(text, str) or not isinstance(handed, Mapping):
+        raise Refused(UNHANDED)
+    try:
+        record.write(where, record.handed(text))
+        layout = hosts.Layout(where, os.environ)
+    except (record.Refused, hosts.Refused, paths.Refused, OSError) as error:
+        raise Refused(sentence(error)) from None
+    for name, each in sorted(handed.items()):
+        if isinstance(each, Mapping):
+            _written(layout, str(name), each)
+    return where
+
+
+def _written(layout: hosts.Layout, name: str, given: Mapping[str, Any]) -> None:
+    """name's host.yml and anchor as the service handed them, by host.yml's one writer; fleet.Refused where they are
+    not what the reader takes or cannot be written."""
+    from claude_vm.fleet import hosts, paths
+    from claude_vm.fleet.opened import Refused, sentence
+
+    fields, pem = given.get(layer.FIELDS), given.get(layer.ANCHOR)
+    if not isinstance(fields, Mapping):
+        raise Refused(UNREAD.format(host=name))
+    kept = {key: value for key, value in fields.items() if key not in ("trust_kind", "fingerprint")}
+    kind, printed = fields.get("trust_kind"), fields.get("fingerprint") or ""
+    anchor = hosts.Anchor(pem, str(kind), str(printed)) if isinstance(pem, str) else None
+
+    def change(raw: dict[object, object]) -> None:
+        raw.update(kept)
+
+    try:
+        hosts.write(layout, name, hosts.MISSING, change=change, anchor=anchor)
+    except (hosts.Refused, paths.Refused, OSError) as error:
+        raise Refused(sentence(error)) from None
+
+
+def _reached(where: paths.Home, name: str) -> hosts.Reached:
+    """name, a host of the job's fleet's home, as a run reaches it by --host: its host.yml, its anchor and the fleet's
+    other hosts by their addresses; fleet.Refused where it is none of the home's."""
+    from claude_vm.fleet import hosts
+    from claude_vm.fleet.opened import Refused, sentence
+    from claude_vm.hosts import model
+
+    layout = hosts.Layout(where, os.environ)
+    try:
+        folders = layout.folders()
+        if name not in folders:
+            raise Refused(UNREAD.format(host=name))
+        fields = layout.fields(name)
+        anchor = layout.anchor(name, fields)
+        folder, first = f"{hosts.HOSTS_REL}/{name}", folders == [name]
+        host = model.Host(name=name, folder=folder, first=first, address=fields.address)
+        others = layout.others_of(host) if len(folders) > 1 else ()
+    except hosts.Refused as refused:
+        raise Refused(sentence(refused)) from None
+    choice = model.Choice(host=host, many=len(folders) > 1, routed=False, current="")
+    return hosts.Reached(choice=choice, host=host, fields=fields, anchor=anchor, others=others, notes=())
+
+
+async def vaulted(ctx: Context, host: str) -> dict[str, Secret]:
+    """The vault's map for a run against host: each row of the vault's (fleet/secrets.py's) the job's grant allows, the
+    host's own for a row of a host's, from the key holder; one it keeps no value of left out; fleet.Refused, naming the
+    entry, where it refuses another."""
+    from claude_vm.control.keys.service import GRANTS
+    from claude_vm.control.service.api import Refused as Answered
+    from claude_vm.fleet import secrets
+    from claude_vm.fleet.opened import Refused
+
+    allowed = GRANTS.get(ctx.method)
+    rows = frozenset() if allowed is None else allowed.get
+    vault: dict[str, Secret] = {}
+    for row in secrets.ROWS:
+        if row.name not in rows:
+            continue
+        entry = secrets.entry(row.name, host=host if row.scope == "host" else None)
+        try:
+            vault[entry] = await ctx.secret(entry)
+        except Answered as refused:
+            if refused.code != UNSET:
+                raise Refused(UNGIVEN.format(entry=entry, code=refused.code, host=host)) from None
+    return vault
+
+
+def _values(ctx: Context, host: str, run: Mapping[str, object]) -> Mapping[str, Any]:
+    """Every setting's value for the run against host, the run's own over the layer's; fleet.Refused where the job was
+    handed no layer or it cannot be read."""
+    from claude_vm.control.job.main import Refused as Unhanded
+    from claude_vm.fleet.opened import Refused
+
+    try:
+        return ctx.values(host, run=run)
+    except Unhanded as refused:
+        raise Refused(str(refused)) from None
+
+
+def _run(ctx: Context, host: str) -> attached.Context:
+    """The engine's run a host opened for a job works under: a base run of the job's own, in its home, its end the
+    job's ladder's (attached.held); registered by the kind."""
+    from claude_vm.runs import attached
+    from claude_vm.runs import job as base
+
+    folder = os.path.join(ctx.home, RUNS)
+    made = base.create(folder, ctx.method, f"{ctx.method} {host}", host, [], {"kind": "detach"}, False)
+    return attached.held(made)

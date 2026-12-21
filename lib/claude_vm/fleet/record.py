@@ -53,6 +53,8 @@ from claude_vm.text import plain_text
 
 # The record's file, in the fleet's folder, which a person copies to a second computer.
 FILE = "fleet.json"
+# §16.11
+HANDED = "the fleet's record the job was handed"
 # The format of fleet.json that this program reads and writes.
 FORMAT = 2
 # The stores this computer keeps of a fleet, each with a format number in the record, in the order a sentence names
@@ -309,6 +311,17 @@ def refuse_newer(record: FleetRecord, known: Mapping[str, int]) -> str | None:
         if record.stores[name] > most:
             found.append((f"its {name}", record.stores[name], most))
     return _newer(found) if found else None
+
+
+def text(record: FleetRecord) -> str:
+    """record as fleet.json holds it: what a controller's service hands each job beside the fleet's layer
+    (control/layer.py's files)."""
+    return _text(record)
+
+
+def handed(given: str) -> FleetRecord:
+    """given, the fleet.json a controller's job was handed, as a record; Unreadable or Newer as read refuses one."""
+    return _parsed(Path(HANDED), given)
 
 
 def _parsed(where: Path, text: str) -> FleetRecord:

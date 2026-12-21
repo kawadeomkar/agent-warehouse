@@ -67,8 +67,9 @@ class Host:
     was read (fields: its address, ssh_user, ssh_port and jump), and every setting's value for the run
     against it (values, overrides.resolve's, read-only), vm_ssh_route, ssh_identity_file, ssh_executable and
     vm_ssh_options among them. The environment, the layout that holds it, the run's values (a path among them is
-    expanded from HOME, and vm_ssh_options is what a person wrote) and the secrets are kept out of its repr. A context
-    manager that closes the client."""
+    expanded from HOME, and vm_ssh_options is what a person wrote) and the secrets are kept out of its repr. unvaulted
+    is why a write that needs the vault's key keeps nothing where none is opened: a controller's job's (§16.11), ""
+    at a computer. A context manager that closes the client."""
 
     name: str
     client: Proxmox
@@ -96,6 +97,8 @@ class Host:
     vault_key: Secret | None = dataclasses.field(default=None, repr=False)
     # §16.9
     proxmox: bool = True
+    # §16.11
+    unvaulted: str = ""
 
     def __enter__(self) -> Host:
         return self

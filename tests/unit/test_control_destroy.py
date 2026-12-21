@@ -40,6 +40,7 @@ from claude_vm.control import names
 from claude_vm.control.client import remote
 from claude_vm.control.job import drawn, images, verbs
 from claude_vm.control.job import main as job_main
+from claude_vm.control.job.opening import Fleet as Opening
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, jobs
 from claude_vm.engine import aliases, destroy, fleet, routes
@@ -452,8 +453,8 @@ def test_with_the_save_on_and_no_key_to_seal_to_a_destroy_job_refuses_before_its
         assert asyncio.run(verbs.Destroy(opening)(ctx)) == "failed"  # type: ignore[arg-type]
     assert _sentences(ctx) == [UNSEALED] and closed == [True] and ctx.registered == [run.job]
     assert [event["kind"] for event in ctx.events] == [drawn.SAID, "end"]
-    with pytest.raises(verbs.Failed, match="no host is opened for a run from a job yet"):
-        asyncio.run(job_main.WORK[names.DESTROY](Ctx(ASKED, (ALPHA_OK,))))  # type: ignore[arg-type]
+    worked = job_main.WORK[names.DESTROY]
+    assert isinstance(worked, verbs.Destroy) and isinstance(getattr(worked.opened, "__self__", None), Opening)
 
 
 def test_each_vm_read_is_held_to_the_identity_and_vmid_approved_under_its_name() -> None:

@@ -1,6 +1,7 @@
 """The fleet's layer a job is handed (docs/architecture/engine/11-control.md §16.11): the fleet's settings.yml with the
 rows the controller keeps over it and each host's settings.yml beside it, no value that may be a secret in it; the
-controller's own rows a job reads beside it; and a job's settings worked out from both as a computer's are."""
+controller's own rows a job reads beside it; the fleet's record and each host's host.yml and anchor, which a job opens a
+host from (files); and a job's settings worked out from both as a computer's are."""
 
 from __future__ import annotations
 
@@ -13,10 +14,14 @@ from typing import TYPE_CHECKING, Any, Final
 from claude_vm.control import names
 
 if TYPE_CHECKING:
-    from claude_vm.fleet import overrides, paths
+    from claude_vm.fleet import hosts, overrides, paths
 
 INPUT: Final = "layer"
 OWN: Final = "controller"
+FILES: Final = "fleet_files"
+RECORD: Final = "record"
+FIELDS: Final = "fields"
+ANCHOR: Final = "anchor"
 ROWS: Final = ("network_proxy", "tls_ca_file")
 MOST: Final = 1 << 18
 FLEET: Final = "fleet"
@@ -87,6 +92,53 @@ def _host(home: paths.Home, host: str, environ: Mapping[str, str]) -> dict[str, 
         return None
 
 
+def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, Any]:
+    """The fleet's files a job opens a host from beside the layer (card L46k), none a secret: its record (fleet.json,
+    None where there is none or it cannot be read) and each host's host.yml as its reader takes it, with its anchor's
+    certificates (None for none), by the host's folder's name, a host whose files cannot be read None; nothing at no
+    home. Unread where they are past MOST as JSON."""
+    from claude_vm.fleet import hosts as layout
+    from claude_vm.fleet import record
+    from claude_vm.hosts import model
+
+    found: dict[str, Any] = {RECORD: None, HOSTS: {}}
+    if home is None:
+        return found
+    try:
+        kept = record.read(home)
+        found[RECORD] = None if kept is None else record.text(kept)
+    except (record.Refused, OSError):
+        found[RECORD] = None
+    held = layout.Layout(home, environ)
+    try:
+        folders = held.folders()
+    except (layout.Refused, OSError):
+        folders = list[str]()
+    found[HOSTS] = {name: _fields(held, name) for name in folders if not model.name_refusal(name)}
+    try:
+        size = len(text(found))
+    except (TypeError, ValueError) as error:
+        raise Unread(f"the fleet's hosts' files cannot be handed as JSON ({error})") from None
+    if size > MOST:
+        raise Unread(f"the fleet's hosts' files are past {MOST} bytes, more than a job is handed")
+    return found
+
+
+def _fields(held: hosts.Layout, name: str) -> dict[str, object] | None:
+    """name's host.yml as held reads it, its fields as the file holds them, and its anchor; None where either cannot be
+    read."""
+    from claude_vm.fleet import hosts as layout
+    from claude_vm.fleet import overrides
+
+    try:
+        fields = held.fields(name)
+        anchor = held.anchor(name, fields)
+        raw = overrides.literals(held.hosts_dir / name / layout.HOST_FILE, layout.HOST_FIELDS)[0]
+    except (layout.Refused, overrides.Refused, OSError):
+        return None
+    return {FIELDS: {str(key): value for key, value in raw.items()}, ANCHOR: anchor}
+
+
 def own(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, object]:
     """The controller's own values of ROWS, this computer's rows a job reads beside the layer, from the client.yml at
     home (none: none); Unread where it cannot be read."""
@@ -135,15 +187,16 @@ def resolved(
     machine: str | None = None,
     environ: Mapping[str, str] = os.environ,
     controller: Mapping[str, Any] | None = None,
+    run: Mapping[str, object] | None = None,
 ) -> dict[str, overrides.Value]:
-    """Every row's value for a run against host (and machine) from layer and controller's ROWS, as overrides.resolve
-    gives it."""
+    """Every row's value for a run against host (and machine) from layer and controller's ROWS, and the run's own
+    values (run: overrides.run_values', its --set words) over them, as overrides.resolve gives it."""
     from claude_vm.fleet import overrides, paths
 
     home = paths.held(names.SERVICE_STATE)
     try:
         given = layers(layer, host, environ, controller)
-        return overrides.resolve(home, host, {}, machine=machine, environ=environ, layers=given)
+        return overrides.resolve(home, host, dict(run or {}), machine=machine, environ=environ, layers=given)
     except (overrides.Refused, ValueError) as error:
         raise Unread(f"the fleet's settings a job was handed cannot be worked out ({error})") from None
 

@@ -546,7 +546,7 @@ def _touched(rig: Rig, monkeypatch, where: str, mode: str) -> str:
         return ""
     machine = SimpleNamespace(name="delta", identity=rig.identity, address=ADDRESS)
     state = SimpleNamespace(state=rig.folder)
-    host = SimpleNamespace(environ=env, home=state, host_flag="", vault_key=None, values={})
+    host = SimpleNamespace(environ=env, home=state, host_flag="", vault_key=None, unvaulted="", values={})
     try:
         if where == "configure":
             reach = _Reach(rig, env)
