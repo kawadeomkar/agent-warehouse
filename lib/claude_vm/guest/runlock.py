@@ -60,23 +60,28 @@ def _word(word: object) -> bool:
 
 
 def holder_of(named: object) -> Holder | None:
-    """The Holder named names, held to run-hold's words (each word printable, 1 to WORD_MOST characters; since no
-    later than SINCE_AHEAD past now); None for anything else."""
+    """The Holder named names, held to run-hold's words (each word printable, 1 to WORD_MOST characters; since a whole
+    number of seconds, none negative); None for anything else. A machine's clock ahead of this one's is no refusal: run
+    -hold's own held line carries the machine's time (review 627's L1)."""
     if not isinstance(named, Mapping):
         return None
     fleet, run, since = named.get("fleet"), named.get("run"), named.get("since")
-    if not (_word(fleet) and _word(run) and type(since) is int and 0 <= since <= time.time() + SINCE_AHEAD):
+    if not (_word(fleet) and _word(run) and type(since) is int and since >= 0):
         return None
     assert isinstance(fleet, str) and isinstance(run, str)
     return Holder(fleet, run, since)
 
 
 def whose(holder: Holder | None) -> str:
-    """holder said as a sentence names it: fleet F's run R (since HH:MM:SS UTC), or another run."""
+    """holder said as a sentence names it: fleet F's run R (since HH:MM:SS UTC), or another run; its time left out
+    where it is more than SINCE_AHEAD past now, as a clock far ahead, or a year past 9999, would say it."""
     if holder is None:
         return "another run"
+    named = f"fleet {holder.fleet}'s run {holder.run}"
+    if holder.since > time.time() + SINCE_AHEAD:
+        return named
     since = datetime.datetime.fromtimestamp(holder.since, datetime.UTC).strftime("%H:%M:%S")
-    return f"fleet {holder.fleet}'s run {holder.run} (since {since} UTC)"
+    return f"{named} (since {since} UTC)"
 
 
 class Lease:

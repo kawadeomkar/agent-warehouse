@@ -32,7 +32,7 @@ from ..vendors import proxy, trust
 from ..vendors.tailscale import NODE_ID, Denied, NotANodeId, Refused, Tailscale, TailscaleError
 from ..vendors.transport import TransportError, Unknown
 from ..vpn.tailscale import tailscale_sibling_labels
-from . import adoption, aliases, confirm, fleet, fleet_keys, report, routes
+from . import adoption, aliases, confirm, fleet, fleet_keys, report, routes, runlocks
 
 if TYPE_CHECKING:
     from ..fleet import record
@@ -898,10 +898,20 @@ async def _units(ctx: Context, host: fleet.Host, at: runner.Target, password: re
 
 async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
     """The listed machine asking names released (§16.4): its marker read and decided first (letting), at a terminal
-    the typed name asked for unless --confirm confirmed this fleet's; then Remote Control's units, the logins and the
-    API key their markers record, its alias, its marker (kept where a step failed) and this fleet's controllers' key
-    lines (own_lines, alone where refused unattended); Tailscale last over its tailnet; what stays said. Not reached:
-    its alias alone removed. The exit status: done, refused (declined), machine_refused or failed."""
+    the typed name asked for unless --confirm confirmed this fleet's; then, under its run lock (runlocks.Held), Remote
+    Control's units, the logins and the API key their markers record, its alias, its marker (kept where a step failed)
+    and this fleet's controllers' key lines (own_lines, alone where refused unattended); Tailscale last over its
+    tailnet; what stays said. Not reached: its alias alone removed. Its exit status."""
+    held = runlocks.Held(ctx, host)
+    try:
+        status = await _released(ctx, host, asking, held)
+    finally:
+        await held.ended()
+    return EXITS["failed"] if held.lost else status
+
+
+async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runlocks.Held) -> int:
+    """run_machine's work, each change of the machine under its run lock (held)."""
     import asyncio
 
     from ..runs import ask
@@ -958,9 +968,14 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
     password = remote.Password(lambda: host.password)
     machine = Machine(ctx.job, at, env, name, hostname_of(host, name), password, SUDO, "machine")
     lines_step = (LINES_STEP, CONTROLLERS, lambda: own_lines(machine, mine))
+    waits = asking.terminal and not asking.agent
     if not decided.go:
         _step(ctx, key, MARKER_READ, "failed", decided.sentence)
         if mine and (asking.agent or not asking.terminal):
+            if busy := await held.take(key, name, at, read, wait=False, line=again):
+                report.say(ctx, key, MATTER, busy, "")
+                _ended(ctx, key, f"{decided.sentence} {busy}", False)
+                return EXITS["machine_refused"]
             [taken] = await _stepped(ctx, key, [lines_step])
             report.say(ctx, key, MATTER, OWN_ONLY.format(name=name, clause=taken.said), "")
             if taken.failed:
@@ -968,6 +983,11 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
                 return EXITS["failed"]
         _ended(ctx, key, decided.sentence, False)
         return decided.exit
+    if busy := await held.take(key, name, at, read, wait=waits, line=again):
+        _step(ctx, key, MARKER_READ, "failed", busy)
+        report.say(ctx, key, MATTER, busy, "")
+        _ended(ctx, key, busy, False)
+        return EXITS["machine_refused"]
     _step(ctx, key, MARKER_READ, "done")
     reached = await machine.run(_sh(CONNECTION))
     cut_off = over_tailnet(" ".join(reached.lines) if _done(reached) else "")

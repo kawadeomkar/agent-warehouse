@@ -46,13 +46,14 @@ import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
 from test_aw_marker import OWNER
 from test_aw_marker import job as job
+from test_aw_run_lock import FreeLease, stood_lock
 
 from claude_vm.control import adopted
 from claude_vm.engine import adoption
 from claude_vm.engine import init as engine_init
 from claude_vm.fleet import paths
 from claude_vm.fleet import record as records
-from claude_vm.guest import keylines, marker
+from claude_vm.guest import keylines, marker, runlock
 from claude_vm.guest import keys as ssh_keys
 from claude_vm.schema.words import EXITS
 from claude_vm.ssh import runner
@@ -204,6 +205,11 @@ def _stand_in(monkeypatch, boxes: dict[str, Box]) -> None:
     ):
         monkeypatch.setattr(module, name, function)
 
+    async def take(over, lost):
+        return FreeLease(runlock.Holder(FLEET, "hand-over", 0))
+
+    monkeypatch.setattr(adopted.Over, "take", take)
+
 
 @dataclasses.dataclass
 class Ctl:
@@ -301,6 +307,65 @@ def test_two_machines_one_off_named_before_the_yes_untouched_and_finished_by_a_r
     assert (found.controller, found.handing_over) == (CONTROLLER, None)
     stale = adoption.decide_party(adoption.party_of(records.first(FLEET)), a.read(), adoption.Asked.PLAIN, machine="a")
     assert stale.outcome is adoption.Outcome.REFUSE and FLEET in stale.sentence and CONTROLLER in stale.sentence
+
+
+# ---------------------------------------------------------------- the run lock (card L20e) ----
+
+
+def test_a_machine_whose_run_lock_another_run_holds_is_not_handed_over_and_the_next_one_is(tmp_path, monkeypatch):
+    """§16.11 under L20a's lock: each machine's lock taken before its first change, never waited for; a held at once by
+    another run is left untouched, said naming whose run, and refused (3), and b is handed over."""
+    a, b = _box("a"), _box("b")
+    boxes = _boxes(a, b)
+    _stand_in(monkeypatch, boxes)
+    asked: list[tuple[str, bool]] = []
+
+    async def take(over, lost):
+        asked.append((over.name, callable(lost)))
+        if over.name == "a":
+            return runlock.Busy(runlock.Holder(FLEET, "deploy-9", 0))
+        return FreeLease(runlock.Holder(FLEET, "hand-over", 0))
+
+    monkeypatch.setattr(adopted.Over, "take", take)
+    home, ctl, overs = _home(tmp_path), Ctl(boxes), _overs(tmp_path, boxes)
+    _plan, ended = _run(home, ctl, overs)
+    held = adopted.LOCK_HELD.format(name="a", whose=runlock.whose(runlock.Holder(FLEET, "deploy-9", 0)), control="\0")
+    before, after = held.split("\0")
+    assert asked == [("a", True), ("b", True)] and ended.status == EXITS["machine_refused"], ended
+    assert any(each.startswith(before) and each.endswith(after) for each in ended.said), ended.said
+    assert (a.acts, a.writes, b.acts) == ([], 0, ["add", "prove", "swap"]), (a.acts, b.acts)
+
+
+def test_a_lease_lost_during_a_machine_s_hand_over_stops_that_machine_alone(tmp_path, monkeypatch):
+    """The coordinator's ruling on L20e's Q5: a's lease lost as its key line is added (its session ended) stops a's
+    hand-over there, its failure said and recorded as a's, its lease given up; b is handed over whole."""
+    a, b = _box("a"), _box("b")
+    boxes = _boxes(a, b)
+    _stand_in(monkeypatch, boxes)
+    leases: dict[str, FreeLease] = {}
+    losing: dict[str, object] = {}
+
+    async def take(over, lost):
+        leases[over.name], losing[over.name] = FreeLease(runlock.Holder(FLEET, "hand-over", 0)), lost
+        return leases[over.name]
+
+    adding = keylines.add
+
+    async def add(job, at, key, **more):
+        found = await adding(job, at, key, **more)
+        if boxes[at.identity] is a:
+            losing["a"]("its session ended")  # type: ignore[operator]
+            await asyncio.sleep(0)
+        return found
+
+    monkeypatch.setattr(adopted.Over, "take", take)
+    monkeypatch.setattr(keylines, "add", add)
+    home, ctl, overs = _home(tmp_path), Ctl(boxes), _overs(tmp_path, boxes)
+    _plan, ended = _run(home, ctl, overs)
+    lost = adopted.LOCK_LOST.format(name="a", why="its session ended", control="\0").split("\0")[0]
+    assert ended.status == EXITS["failed"] and any(each.startswith(lost) for each in ended.said), ended.said
+    assert (a.acts, a.writes, b.acts, b.writes) == (["add"], 0, ["add", "prove", "swap"], 1), (a.acts, b.acts)
+    assert leases["a"].released and leases["b"].released
 
 
 # ---------------------------------------------------------------- the eight stops ----
@@ -672,6 +737,7 @@ def _on_stand_ins(monkeypatch, made: dict[str, Machine]) -> None:
             return await _real(job, at, *args, **more)
 
         monkeypatch.setattr(marker, verb, stood)
+    stood_lock(monkeypatch, roots)
     monkeypatch.setattr(adopted, "PYTHON", "python3")
     monkeypatch.setattr(adopted, "SUDO", "sudo")
 

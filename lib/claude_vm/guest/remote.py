@@ -904,7 +904,7 @@ async def held(
     after the script for the caller's lines (card L20a): returned once the bootstrap's line came within seconds, under
     sudo -n, or where that is refused for want of a password and password gives one, a second session sent it once by
     helper's _admitted, sudo ended where it asks again. The Outcome where it never ran. Refused (runner's) where asked
-    is not JSON."""
+    is not JSON. Each session ended wherever none is returned, cancelled too."""
     try:
         script = bundle.script([verb], asked).encode("utf-8")
     except ValueError as error:
@@ -912,9 +912,13 @@ async def held(
     limits = runner.Limits(seconds=seconds, silent=None, lines=LINES)
     until = time.monotonic() + seconds
     first = await runner.hold(job, target, command(python, become_exe, verb=verb), env, started, None, limits)
-    if await _begun(first, script, until):
-        return first
-    result = await _result(first, until)
+    try:
+        if await _begun(first, script, until):
+            return first
+        result = await _result(first, until)
+    except BaseException:
+        await first.end()
+        raise
     forms = () if password is None else password.forms()
     if not (_wants_a_password(result) and password is not None and password.secret() is not None):
         return _outcome(result, limits, True, until, forms)
@@ -933,11 +937,15 @@ async def held(
             job, target, words, password, secret, limits, until, env, started, _started, True, None
         )
         second = admitted.held
-        if admitted.let_in:
-            with contextlib.suppress(runner.Ended):
-                await second.write(script)
-                return second
-        ended = await _result(second, until)
+        try:
+            if admitted.let_in:
+                with contextlib.suppress(runner.Ended):
+                    await second.write(script)
+                    return second
+            ended = await _result(second, until)
+        except BaseException:
+            await second.end()
+            raise
         await second.end()
         session = _Session(ended, admitted.given, admitted.let_in, admitted.wait, admitted.again, admitted.ended)
         return _decided(session, password, limits, until)

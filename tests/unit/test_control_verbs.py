@@ -546,16 +546,17 @@ def test_a_deploy_job_naming_a_listed_machine_the_computer_would_take_refuses_it
 
 
 def test_a_deploy_job_s_walk_is_asked_to_write_no_machine_s_marker(monkeypatch: pytest.MonkeyPatch) -> None:
-    marking: list[bool] = []
+    # Card L20e: and with no terminal, so the walk's adopting takes each machine's run lock without waiting for it.
+    marking: list[tuple[bool, bool]] = []
 
     async def walked(run: object, host: object, asked: deploy.Asked) -> int:
-        marking.append(asked.marking)
+        marking.append((asked.marking, asked.terminal))
         return EXITS["done"]
 
     monkeypatch.setattr(deploy, "walk", walked)
     ctx = Ctx({"names": ["alpha"]})
     assert asyncio.run(verbs.Deploy(_opening(_host(), Run("/marking-job")))(ctx)) == "succeeded"
-    assert marking == [False] and deploy.Asked.marking is True
+    assert marking == [(False, False)] and deploy.Asked.marking is True
 
 
 def test_the_job_s_events_are_numbered_one_writer_at_a_time_whichever_thread_writes(tmp_path: Path) -> None:

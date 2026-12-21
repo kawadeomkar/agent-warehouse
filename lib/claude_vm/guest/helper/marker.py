@@ -1,8 +1,8 @@
 """The helper's marker verbs: marker-read, -write and -remove, the marker read by its name as the account, written and
-removed as root through a temporary file and a rename; the add-on's marker-look, -swap and -drop, root's token of it,
-its compare-and-write and compare-and-remove under the folder's lock; base-read (docs/architecture/engine/10-guest.md
-§16.10). Each prints one JSON line and is its exit status, DONE, DIFFERS, IN_THE_WAY, FAILED or BAD, or LATE with no
-line once DEADLINE has passed. Python 3.10 and the standard library alone."""
+removed as root through a temporary file and a rename under the folder's lock; the add-on's marker-look, -swap and
+-drop, root's token of it, its compare-and-write and compare-and-remove under the same lock; base-read
+(docs/architecture/engine/10-guest.md §16.10). Each prints one JSON line and is its exit status, DONE, DIFFERS,
+IN_THE_WAY, FAILED or BAD, or LATE with no line once DEADLINE has passed. Python 3.10 and the standard library alone."""
 
 from __future__ import annotations
 
@@ -112,10 +112,13 @@ def _same(folder: int, content: bytes, owner: tuple[int, int]) -> bool:
 
 def write(content: bytes, root: str = "/", owner: tuple[int, int] = (0, 0)) -> tuple[int, dict[str, object]]:
     """content made the marker under root, whole, owner's at MARKER_MODE, through a temporary file renamed over the
-    name, never through a link: the status and the line to answer."""
+    name, never through a link, under the folder's lock, so a swap's comparison and change are never split by it
+    (review 616's L1): the status and the line to answer."""
     if not content.endswith(b"\n") or len(content) > MOST or not set(content) <= PRINTABLE:
         return BAD, {"error": "bad-request"}
     folder = _folder(root, owner, make=True)
+    if not isinstance(folder, tuple):
+        folder = _held(folder)
     if isinstance(folder, tuple):
         return folder
     try:
@@ -165,8 +168,11 @@ def _put(folder: int, content: bytes, owner: tuple[int, int]) -> tuple[int, dict
 
 
 def remove(root: str = "/", owner: tuple[int, int] = (0, 0)) -> tuple[int, dict[str, object]]:
-    """The marker under root unlinked where it is a regular file, and nothing else: the status and the line."""
+    """The marker under root unlinked where it is a regular file, and nothing else, under the folder's lock as write
+    takes it: the status and the line."""
     folder = _folder(root, owner, make=False)
+    if not isinstance(folder, tuple):
+        folder = _held(folder)
     if isinstance(folder, tuple):
         return folder
     try:
@@ -198,17 +204,22 @@ def _walked(root: str, owner: tuple[int, int], make: bool) -> int | tuple[int, d
     return walked(root, owner, FOLDER, make)
 
 
-def _locked(root: str, owner: tuple[int, int], make: bool) -> int | tuple[int, dict[str, object]] | None:
-    """_walked's folder under its flock, held until the descriptor closes, or what _walked gives."""
-    folder = _walked(root, owner, make)
-    if folder is None or isinstance(folder, tuple):
-        return folder
+def _held(folder: int) -> int | tuple[int, dict[str, object]]:
+    """folder under its flock, held until the descriptor closes; or, closed, what to answer."""
     try:
         fcntl.flock(folder, fcntl.LOCK_EX)
     except OSError as error:
         os.close(folder)
         return FAILED, {"error": _named(error)}
     return folder
+
+
+def _locked(root: str, owner: tuple[int, int], make: bool) -> int | tuple[int, dict[str, object]] | None:
+    """_walked's folder under its flock, held until the descriptor closes, or what _walked gives."""
+    folder = _walked(root, owner, make)
+    if folder is None or isinstance(folder, tuple):
+        return folder
+    return _held(folder)
 
 
 def _token(folder: int, owner: tuple[int, int]) -> str:

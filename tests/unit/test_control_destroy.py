@@ -45,7 +45,7 @@ from claude_vm.control.service import api, jobs
 from claude_vm.engine import aliases, destroy, fleet, routes
 from claude_vm.fleet import hosts, paths
 from claude_vm.fleet import machines as listing
-from claude_vm.guest import marker
+from claude_vm.guest import marker, runlock
 from claude_vm.hosts.model import Request
 from claude_vm.pve.ownership import IDENTITY
 from claude_vm.runs import job as runs
@@ -227,6 +227,11 @@ async def _unmarked(*given: object, **more: object) -> object:
     raise AssertionError("a destroy removed a machine's marker")
 
 
+async def _unlocked(*given: object, **more: object) -> object:
+    # Card L20e (§16.10): a destroy refuses every machine machines.yml lists, so it never takes a run lock.
+    raise AssertionError("a destroy took a machine's run lock")
+
+
 @pytest.mark.parametrize("case", ["deleted", "kept-unreleased", "confirm-differs"])
 def test_a_destroy_job_drawn_at_its_client_says_and_exits_what_destroy_says_at_a_computer(
     fake: Fake, monkeypatch: pytest.MonkeyPatch, case: str
@@ -236,6 +241,7 @@ def test_a_destroy_job_drawn_at_its_client_says_and_exits_what_destroy_says_at_a
     if case == "kept-unreleased":
         monkeypatch.setattr(routes, "settle", _unreached)
     monkeypatch.setattr(marker, "remove", _unmarked)
+    monkeypatch.setattr(runlock, "take", _unlocked)
     here = _at_a_computer(monkeypatch, values, words)
     if case == "deleted":
         assert ALPHA not in fake.listed()
@@ -260,6 +266,7 @@ def test_a_destroy_job_naming_a_listed_machine_beside_a_vm_is_refused_as_at_a_co
 ) -> None:
     (paths.fleet_dir(paths.home(REPO)) / listing.FILE).write_text("pi:\n  address: pi.example.net\n  user: pi\n")
     monkeypatch.setattr(marker, "remove", _unmarked)
+    monkeypatch.setattr(runlock, "take", _unlocked)
     values = {"names": ["alpha", "pi"], "confirm": "alpha,pi"}
     here = _at_a_computer(monkeypatch, values, OFF)
     pi = {"name": "pi", "identity": f"{IDENTITY}{'0' * 32}", "vmid": 1}

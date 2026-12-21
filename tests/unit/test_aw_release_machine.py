@@ -39,12 +39,30 @@ from aw_kit import Layer1, run_aw
 from aw_machine import SSH_FOLDER, Machine, layer1_host, machine, reached_over, ssh_stand_in
 from fleet_fixture import Template
 from harness import REPO
-from test_aw_adopt import KNOWN, OTHER, OWNER, _fleet_id, _marker, _planted, _play, _slash, _three, job, made, pki
+from test_aw_adopt import (
+    KNOWN,
+    OTHER,
+    OWNER,
+    _fleet_id,
+    _four,
+    _marker,
+    _planted,
+    _play,
+    _slash,
+    _three,
+    job,
+    made,
+    pki,
+)
+from test_aw_adopt import _stood as _adopt_stood
 from test_aw_create import _open
 from test_aw_destroy_save import _remote_control
+from test_aw_run_lock import stood_lock
+from test_aw_run_lock_wired import _asked, _ctx
+from test_aw_run_lock_wired import other as other
 from test_status_vms import RUNNING
 
-from claude_vm.engine import adoption, aliases, fleet, release, signin_claude
+from claude_vm.engine import adoption, aliases, deploy, fleet, release, signin_claude
 from claude_vm.fleet import hosts, overrides, paths
 from claude_vm.guest import desired, marker
 from claude_vm.guest.layer2 import claude_settings, remote_control, step
@@ -70,7 +88,8 @@ def worker_fleet(tmp_path_factory) -> Template:
     return Template(tmp_path_factory.mktemp("worker-fleet"))
 
 
-LOGS = {"calls.log", "sudo.log", "systemctl.log"}
+LOGS = {"calls.log", "sudo.log", "lock-sudo.log", "systemctl.log"}
+RUN = ("slash", "run")
 ASKED = adoption.Asked
 
 
@@ -107,6 +126,7 @@ def _stood(monkeypatch, machines: dict[str, Machine]) -> None:
             return await _real(job, target, *args, **more)
 
         monkeypatch.setattr(marker, verb, stood)
+    stood_lock(monkeypatch, roots)
 
 
 def _seams(monkeypatch, one: Machine) -> None:
@@ -179,10 +199,11 @@ def _releasing(
 
 
 def _tree(one: Machine) -> dict[str, str]:
-    """Every file of one's folder by its path in it, a link by where it points, a log left out: its digest."""
+    """Every file of one's folder by its path in it, a link by where it points, a log and the run lock's file in /run
+    (card L20e: a tmpfs, emptied at each start) left out: its digest."""
     found = {}
     for path in sorted(one.directory.rglob("*")):
-        if path.name in LOGS or path.parent.name == "fake":
+        if path.name in LOGS or path.parent.name == "fake" or path.relative_to(one.directory).parts[:2] == RUN:
             continue
         if path.is_symlink():
             found[str(path.relative_to(one.directory))] = f"-> {os.readlink(path)}"
@@ -578,6 +599,42 @@ def test_a_product_login_not_read_or_ended_or_its_program_gone_fails_its_step() 
     assert node_left == release.Released(release.TAILSCALE, down, True), node_left
     nothing = {sh(release.CLAUDE_AUTH, "npm", "status"): done(0, ("absent",), "")}
     assert asyncio.run(release.claude_made(_Answers(nothing), "npm")) == release.Released(release.CLAUDE, "")
+
+
+def test_a_release_leaves_a_machine_whose_run_lock_another_run_holds(made, job, other, engine_guard, monkeypatch):
+    """Q1 of card L20e: a release takes box's run lock at its decision, before its first change; with no terminal,
+    box held by a deploy's run is refused (3) naming that run, and nothing of it changes, its marker kept."""
+    machines = _listed(made, box={})
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _adopt_stood(monkeypatch, machines)
+    _stood(monkeypatch, machines)
+    _seams(monkeypatch, machines["box"])
+    mine = _fleet_id()
+    _planted(machines, box=_four("box", mine))
+    before = _tree(machines["box"])
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+
+    async def body() -> int:
+        where = paths.home(REPO)
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=mine))
+            holder = await deploy.adopting(_ctx(other), host, _asked("box"))
+            assert holder is not None
+            try:
+                ctx = _ctx(job)
+                ctx.decline = lambda *_: None
+                return await release.run_machine(ctx, host, release.Asking("box", True, False, False))
+            finally:
+                await holder.held.ended()
+
+    status = asyncio.run(body())
+    said = _reports(heard)
+    assert status == EXITS["machine_refused"], said[-3000:]
+    holds = rf"box: fleet {mine}'s run {other.id} \(since \d\d:\d\d:\d\d UTC\) holds its run lock, so this run changes"
+    assert re.search(holds + r" nothing there\. Run \S*aw release box again once that run ends\.", said), said
+    assert _changed(before, _tree(machines["box"])) == set(), said
+    assert _marker(machines["box"]).read_bytes() == _four("box", mine)
 
 
 def test_a_machine_with_no_key_filed_is_said_and_only_its_alias_is_removed(made, job, engine_guard, monkeypatch):
