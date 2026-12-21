@@ -1,0 +1,262 @@
+"""The fleet's layer (docs/architecture/engine/11-control.md §16.11, card L46e): the settings the controller keeps,
+read over the fleet's settings.yml as its layer through the list's rule, each host's settings.yml beside them, handed to
+every job, which works its settings out from it; the service's own settings read through it; a kept row a kind's last
+job read otherwise said stale; and the mint's push from a machine's own settings over the layer."""
+
+from __future__ import annotations
+
+import contextlib
+import functools
+import json
+import os
+import socket
+import sqlite3
+from collections.abc import AsyncIterator, Mapping
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from claude_vm.control import layer, names
+from claude_vm.control.job import apikey, github, github_app, github_manifest, status_read
+from claude_vm.control.job import main as job_main
+from claude_vm.control.service import api, audit, jobs, main, opened, settings, store
+from claude_vm.engine import configure, fleet
+from claude_vm.engine import record as engine_record
+from claude_vm.fleet import overrides, paths, record
+from claude_vm.secret import Secret
+
+ENV = {"HOME": "/nonexistent"}
+TOKEN = "ghp_" + "a1" * 18
+JOB = "0123456789abcdef"
+UUID = "5b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
+KEPT = {
+    "vm_cores": 4,
+    "claude_code_version": "2.0.1",
+    "agents_vm_cap": "many",
+    "git_user_name": TOKEN,
+    "ssh_executable": "/tmp/ssh",
+    "proxmox_node": "pve9",
+    "no_such_setting": 1,
+    "github_projects": ["a"],
+}
+
+
+def _home(root: Path) -> paths.Home:
+    where = opened.home(root)
+    hosts = paths.fleet_dir(where) / paths.HOSTS
+    for host in ("lab", "Upper", "bad"):
+        (hosts / host).mkdir(parents=True)
+    record.write(where, record.first(record.new_id()))
+    fleet_file = "vm_cores: 2\nagents_vm_cap: 3\nclaude_code_version: 1.0.0\ngithub_app: true\ngithub_username: o\n"
+    (paths.fleet_dir(where) / "settings.yml").write_text(fleet_file)
+    (hosts / "lab" / "settings.yml").write_text("proxmox_template_route: api\n")
+    (hosts / "bad" / "settings.yml").write_text("proxmox_template_route: [\n")
+    return where
+
+
+def _keep(rows: Mapping[str, object], connection: sqlite3.Connection) -> None:
+    for name, value in rows.items():
+        query = "INSERT OR REPLACE INTO settings (name, value, changed_at) VALUES (?, ?, 0)"
+        connection.execute(query, (name, json.dumps(value)))
+
+
+@pytest.mark.anyio
+async def test_a_kept_row_outranks_the_fleet_s_file_and_one_the_list_s_rule_or_its_row_refuses_is_never_read(
+    tmp_path: Path,
+) -> None:
+    """A row the controller keeps is read over the fleet's settings.yml; a host's own row stays its settings.yml's; a
+    row settings.set would refuse now (a program on the job's machine, each host's, no setting), a value its row does
+    not take and one with a secret's shape are never read; a host whose settings.yml cannot be read refuses its own
+    runs alone; the layer a job is handed resolves as the service's does, and one past MOST is refused. The service's
+    own settings (the agents' cap) are read through it."""
+    root = tmp_path / "fleet"
+    where = _home(root)
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        await kept.write(functools.partial(_keep, KEPT))
+        held = await kept.read(settings.kept)
+        made = await opened.at(kept, status_read.Documents(tmp_path / "jobs"), root, environ=ENV)
+        cap = await made.agents_cap()
+        await kept.write(functools.partial(_keep, {"agents_vm_cap": 5}))
+        capped = await made.agents_cap()
+    assert set(held) == {"vm_cores", "claude_code_version", "agents_vm_cap", "git_user_name", "github_projects"}
+    given = layer.of(where, held, ENV)
+    assert given[layer.FLEET]["vm_cores"] == 4 and "git_user_name" not in given[layer.FLEET]
+    assert sorted(given[layer.HOSTS]) == ["bad", "lab"] and given[layer.HOSTS]["bad"] is None
+    handed = json.loads(layer.text(given))
+    for each in (given, handed):
+        values = layer.resolved(each, "lab", environ=ENV)
+        assert (values["vm_cores"].value, values["vm_cores"].layer) == (4, overrides.FLEET)
+        assert values["claude_code_version"].value == "2.0.1" and values["agents_vm_cap"].value == 3
+        assert (values["proxmox_template_route"].value, values["proxmox_template_route"].layer) == ("api", "host")
+        assert values["git_user_name"].value != TOKEN and values["ssh_executable"].layer == overrides.DEFAULT
+    with pytest.raises(layer.Unread, match="host bad"):
+        layer.resolved(handed, "bad", environ=ENV)
+    assert layer.resolved(handed, None, environ=ENV)["vm_cores"].value == 4
+    assert layer.of(None, held, ENV) == {
+        layer.FLEET: {"claude_code_version": "2.0.1", "github_projects": ["a"], "vm_cores": 4},
+        layer.MACHINES: {},
+        layer.HOSTS: {},
+    }
+    with pytest.raises(layer.Unread, match="bytes"):
+        layer.of(None, {"vm_extra_packages": ["p" * 1000] * (layer.MOST // 1000)}, ENV)
+    assert (cap, capped) == (3, 5)
+
+
+class Unit:
+    """The job's unit stood in: started, alive until the test ends."""
+
+    def __init__(self) -> None:
+        self.living: set[str] = set()
+
+    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+        self.living.add(job)
+
+    def busy(self) -> bool:
+        return False
+
+    async def alive(self, job: str) -> bool:
+        return job in self.living
+
+
+LAPTOP = api.Caller(frozenset({"deploy", "destroy"}), 1000, names.Role.BRIDGE, "laptop1")
+
+
+def _device(connection: sqlite3.Connection) -> None:
+    connection.execute(
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES ('laptop1', 'computer',"
+        " 'ssh-ed25519 laptop1', 'SHA256:laptop1', 0)"
+    )
+
+
+@contextlib.asynccontextmanager
+async def _jobs(tmp_path: Path, kept: store.Store, where: paths.Home | None) -> AsyncIterator[api.Api]:
+    async def layered() -> Mapping[str, object] | None:
+        try:
+            return layer.of(where, await kept.read(settings.kept), ENV)
+        except layer.Unread:
+            return None
+
+    (tmp_path / "jobs").mkdir()
+    trail = await audit.Trail.open(kept, str(tmp_path / "journal"), lambda: 100, lambda fault: None)
+    made = jobs.Jobs(kept, Unit(), trail.job, tmp_path / "jobs", 0.01, lambda: 100, layer=layered)
+    plan = jobs.Plan(lambda arguments: {}, lambda arguments: ["run"])
+    operations = (made.operation("deploy", "deploy", plan), made.operation("destroy", "destroy", plan))
+    try:
+        yield api.Api("3.1.0", operations)
+    finally:
+        await made.aclose()
+        await trail.aclose()
+
+
+async def _started(served: api.Api, method: str, request: str) -> str:
+    reply = await served.dispatch(api.Request(method, {"request_id": request}), LAPTOP)
+    assert "result" in reply, reply
+    return str(cast("dict[str, object]", reply["result"])["id"])
+
+
+@pytest.mark.anyio
+async def test_every_job_is_handed_the_layer_and_a_kept_row_a_kind_last_read_otherwise_is_said_stale(
+    tmp_path: Path,
+) -> None:
+    """Each job's inputs hold the fleet's layer, which its context reads its settings from (none handed refused); each
+    kind's last is kept, never a secret; settings says each kept row with the kinds whose last job was handed another
+    value of it or none (a row kept after both ran), and none once each kind has run again since its change. The key
+    check's and the App's making's settings are the layer's."""
+    where = _home(tmp_path / "fleet")
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        await kept.write(_device)
+        await kept.write(functools.partial(_keep, {"vm_cores": 4, "git_user_name": TOKEN}))
+        async with _jobs(tmp_path, kept, where) as served:
+            first = await _started(served, "deploy", "1" * 32)
+            await kept.write(functools.partial(_keep, {"vm_cores": 6}))
+            await _started(served, "destroy", "2" * 32)
+            shown = await settings._shown(kept, {}, LAPTOP)
+            await kept.write(functools.partial(_keep, {"claude_code_version": "2.0.1", "git_user_name": "dev"}))
+            later = await settings._shown(kept, {}, LAPTOP)
+            await _started(served, "deploy", "3" * 32)
+            await _started(served, "destroy", "4" * 32)
+            settled = await settings._shown(kept, {}, LAPTOP)
+        rows = await kept.read(lambda connection: connection.execute("SELECT fleet FROM settings_handed").fetchall())
+    inputs = json.loads((tmp_path / "jobs" / first / jobs.INPUTS).read_text())
+    assert inputs[layer.INPUT][layer.FLEET]["vm_cores"] == 4 and inputs["arguments"] == {}
+    assert cast("dict[str, Any]", shown)["stale"] == {"vm_cores": ["deploy"]}
+    both = ["deploy", "destroy"]
+    stale = {"claude_code_version": both, "git_user_name": both, "vm_cores": ["deploy"]}
+    assert cast("dict[str, Any]", later)["stale"] == stale
+    assert cast("dict[str, Any]", settled)["stale"] == {}
+    assert len(rows) == 2 and not any(TOKEN in fleet for (fleet,) in rows)
+    ctx = job_main.Context(cast("Any", SimpleNamespace(layer=inputs[layer.INPUT])))
+    assert ctx.settings("lab")["vm_cores"] == 4 and ctx.values("lab")["proxmox_template_route"].value == "api"
+    assert await github_manifest.fleet(ctx) == ctx.settings() == await apikey.fleet(ctx)
+    assert apikey.Check().settings is apikey.fleet and await github.opted_in(ctx) is True
+    with pytest.raises(job_main.Refused, match="no fleet's settings"):
+        job_main.Context(cast("Any", SimpleNamespace(layer=None))).settings()
+    with pytest.raises(job_main.Refused, match="host bad"):
+        ctx.settings("bad")
+
+
+def test_a_job_takes_the_layer_from_its_inputs(tmp_path: Path) -> None:
+    """The layer the service writes into a job's inputs is the one its context reads; inputs with none give none."""
+    for given in ({layer.FLEET: {}, layer.MACHINES: {}, layer.HOSTS: {}}, None):
+        folder = tmp_path / str(given is None) / JOB
+        folder.mkdir(parents=True)
+        inputs = {"method": "deploy", "arguments": {}, **({} if given is None else {layer.INPUT: given})}
+        (folder / jobs.INPUTS).write_text(json.dumps(inputs))
+        here, there = socket.socketpair()
+        handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+        with here, there:
+            made = job_main.Job(here, "unit", invocation="0f" * 16, runtime=tmp_path, account=os.getuid() + 1)
+            made._named({"id": JOB}, [handle])
+            os.close(handle)
+        assert made.layer == given
+
+
+class Hub:
+    """The App's API stood in: one installation, every repository, contents: write granted; each mint's push kept."""
+
+    def __init__(self) -> None:
+        self.asked: list[bool] = []
+
+    def __enter__(self) -> Hub:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def installation(self, owner: str, jwt: Secret) -> int:
+        return 7
+
+    def minted(self, jwt: Secret, installation: int, repositories: tuple[str, ...], push: bool) -> object:
+        self.asked.append(push)
+        return SimpleNamespace(token=Secret("ghs_" + "b" * 36), push=push)
+
+
+def test_a_machine_given_push_is_minted_contents_write_from_its_own_settings_over_the_layer(tmp_path: Path) -> None:
+    """A stand-in reach builds a machine's settings with configure.settings_of over the layer's values for its host:
+    its repositories the kept row's, its owner the fleet file's, and push its record's, so a machine given push is
+    minted contents: write and one not given it contents: read."""
+    where = _home(tmp_path / "fleet")
+    given = json.loads(layer.text(layer.of(where, {"github_projects": ["a"]}, ENV)))
+    ctx = job_main.Context(cast("Any", SimpleNamespace(layer=given)))
+    host = SimpleNamespace(secrets={}, host_flag="", values=ctx.values("lab"), fleet=SimpleNamespace(controller="c"))
+    for pushed in (True, False):
+        held = engine_record.Record(kind="vm", uuid=UUID, stage="finished", push=pushed)
+        vm = fleet.Target("vm", "alpha", "id", "lab", "pve", 4013, "dev", "192.0.2.51", record=held)
+        found = configure.settings_of(cast("Any", host), vm)
+        owner, repositories = github_app.listed("id", found)
+        hub = Hub()
+        mint = github_app.Mint(client=lambda _, stood_in=hub: stood_in)  # type: ignore[arg-type,misc,return-value]
+        reached = SimpleNamespace(machine="id", settings=found)
+        mint._minted(cast("Any", reached), Secret("jwt"), owner, repositories, github_app.pushes(found))
+        assert (owner, repositories, hub.asked) == ("o", ("a",), [pushed])
+        assert found["github_app"] is True
+
+
+def test_the_service_hands_no_layer_with_no_fleet_but_the_kept_rows() -> None:
+    """With no fleet opened the layer is the kept rows alone."""
+    import asyncio
+
+    found = asyncio.run(main.Unopened().layer({"vm_cores": 4}))
+    assert found == {layer.FLEET: {"vm_cores": 4}, layer.MACHINES: {}, layer.HOSTS: {}}

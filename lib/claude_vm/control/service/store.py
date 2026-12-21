@@ -53,6 +53,11 @@ CREATE TABLE settings (
     value TEXT NOT NULL,
     changed_at INTEGER NOT NULL
 ) STRICT;
+CREATE TABLE settings_handed (
+    kind TEXT PRIMARY KEY,
+    fleet TEXT NOT NULL,
+    handed_at INTEGER NOT NULL
+) STRICT;
 CREATE TABLE passkeys (
     id BLOB PRIMARY KEY,
     device INTEGER NOT NULL REFERENCES devices (id),

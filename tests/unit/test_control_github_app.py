@@ -849,8 +849,8 @@ async def test_a_start_keeps_its_state_s_digest_alone_says_the_manifest_and_ends
     tmp_path: Path,
 ) -> None:
     """The start keeps in the key holder its state's digest, its time and whether it replaces an App, says GitHub's
-    form and the manifest whose redirect is the asking computer's port, and ends leaving no task. Until the settings
-    reach a job it asks nothing; an API it cannot use ends it before anything is asked; with an App kept and no
+    form and the manifest whose redirect is the asking computer's port, and ends leaving no task. Handed no fleet's
+    layer it asks nothing; an API it cannot use ends it before anything is asked; with an App kept and no
     replace, it keeps no start and says what replaces one."""
     digest, keys = _digest(STATE), Keys({}, names.MAKE_GITHUB_APP)
     work = github_manifest.Start(settings=_none, client=Converting(PEM), clock=lambda: AT)
@@ -859,7 +859,7 @@ async def test_a_start_keeps_its_state_s_digest_alone_says_the_manifest_and_ends
         return {"github_app_api_url": "https://127.0.0.1:1", "tls_ca_file": str(tmp_path / "absent-ca.crt")}
 
     async with _context(tmp_path, keys, digest=digest, port=43210) as ctx:
-        with pytest.raises(github.Failed, match="do not reach a job yet"):
+        with pytest.raises(main.Refused, match="no fleet's settings"):
             await github_manifest.Start()(ctx)
         with pytest.raises(github.Failed, match="cannot be used from the controller") as bad:
             await github_manifest.Start(settings=unusable)(ctx)
@@ -1168,8 +1168,10 @@ def test_the_two_kinds_grants_locks_and_what_each_reads_and_answers() -> None:
     for given in (*wrong, {"digest": digest, "port": 65536}, {"digest": digest, "port": 1, "code": "c"}):
         with pytest.raises(github.Failed, match="takes digest, a SHA-256 in hexadecimal, port"):
             github_manifest.asked(given)
-    with pytest.raises(github.Failed, match="do not reach a job yet"):
-        asyncio.run(github_manifest.unsettled(None))  # type: ignore[arg-type]
+    layered = SimpleNamespace(settings=lambda: {"github_app_api_url": "https://ghe.example/api/v3"})
+    assert asyncio.run(github_manifest.fleet(layered)) == layered.settings()  # type: ignore[arg-type]
+    assert github_manifest.Start().settings is github_manifest.fleet is github_manifest.Complete().settings
+    assert github_app.Mint().opted is github.opted_in
     for api_url, expected in WEBSITES:
         if expected is None:
             with pytest.raises(github.Failed, match="no https:// address"):

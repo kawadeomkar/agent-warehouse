@@ -109,7 +109,7 @@ class Mint:
 
     machine: Reached = unwired
     client: Client = opened
-    opted: github.Opted = github.unopted
+    opted: github.Opted = github.opted_in
 
     async def __call__(self, ctx: Context) -> str:
         import asyncio

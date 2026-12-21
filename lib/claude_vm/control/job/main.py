@@ -23,7 +23,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Final, Protocol
 
-from claude_vm.control import names
+from claude_vm.control import layer, names
 from claude_vm.control.job import (
     apikey,
     backup,
@@ -47,6 +47,7 @@ if TYPE_CHECKING:
     import asyncio
 
     from claude_vm.control.keys.client import Keys
+    from claude_vm.fleet import overrides
     from claude_vm.guest.layer2.step import Context as Step
 
 FIRST: Final = 3
@@ -190,6 +191,20 @@ class Context:
     def agent(self) -> bool:
         """Whether an agent's device asked for the job (the service's AGENT in its inputs)."""
         return self._job.agent
+
+    def values(self, host: str | None = None, machine: str | None = None) -> Mapping[str, overrides.Value]:
+        """Every setting's value for a run against host (and machine), with its layer, from the fleet's layer the
+        service handed the job (control/layer.py); Refused where it handed none or it cannot be read."""
+        if self._job.layer is None:
+            raise Refused("The service handed the job no fleet's settings.")
+        try:
+            return layer.resolved(self._job.layer, host, machine)
+        except layer.Unread as unread:
+            raise Refused(f"{str(unread)[:1].upper()}{str(unread)[1:]}.") from None
+
+    def settings(self, host: str | None = None, machine: str | None = None) -> dict[str, object]:
+        """values' values alone."""
+        return {name: value.value for name, value in self.values(host, machine).items()}
 
     @property
     def home(self) -> str:
@@ -414,6 +429,7 @@ class Job:
         self.approved: tuple[str, ...] = ()
         self.machines: tuple[Approved, ...] = ()
         self.agent = False
+        self.layer: Mapping[str, object] | None = None
         self.record: dict[str, object] = {}
         self.children: list[Child] = []
         self.runs: list[runs.Job] = []
@@ -509,6 +525,8 @@ class Job:
         self.approved = tuple(str(one["name"]) for one in listed if isinstance(one, dict) and "name" in one)
         self.machines = _whole(listed)
         self.agent = inputs.get(AGENT) is True
+        layered = inputs.get(layer.INPUT)
+        self.layer = layered if isinstance(layered, dict) else None
 
     def _result(self) -> int:
         flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC

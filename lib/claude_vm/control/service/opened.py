@@ -182,6 +182,7 @@ class Opened:
     ) -> None:
         self.home, self.store, self.documents, self.environ, self.poll = home, store, documents, environ, poll
         self.held: dict[str, tuple[Found, ...]] = {}
+        self.kept: Mapping[str, object] = {}
         self._seen: tuple[object, ...] | None = None
         self.open, self._seeded, self._refused = False, False, ""
 
@@ -208,6 +209,14 @@ class Opened:
         from claude_vm.control.service import main
 
         raise api.Refused(UNVAULTED if await asyncio.to_thread(self._opened) else main.UNOPENED)
+
+    async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]:
+        import asyncio
+
+        from claude_vm.control import layer
+
+        opened = await asyncio.to_thread(self._opened)
+        return await asyncio.to_thread(layer.of, self.home if opened else None, kept, self.environ)
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         from claude_vm.control.service import approvals
@@ -270,7 +279,7 @@ class Opened:
     def seeded(self, host: str) -> bool:
         """Whether host takes the seed route; so too where its settings cannot be read, the base template then held
         exclusively; none while no fleet is opened."""
-        return self._opened() and self._read(ROUTE, host) in (SEED, None)
+        return self._opened() and self._read(ROUTE, host, self.kept) in (SEED, None)
 
     def address(self, machine: str) -> str | None:
         found = [one.address for host in sorted(self.held) for one in self.held[host] if one.name == machine]
@@ -292,7 +301,9 @@ class Opened:
         of the LOOKBACK newest reads that landed it (folded), so each keeps the last address any of them gave, and one
         none of them landed is gone; none where no fleet is opened, kept where the home's hosts cannot be read."""
         from claude_vm.control.job import status_read
+        from claude_vm.control.service import settings
 
+        self.kept = await self.store.read(settings.kept)
         hosts = await self.hosts()
         if hosts is None and not self.open:
             self.held.clear()
@@ -341,14 +352,19 @@ class Opened:
     async def _setting(self, name: str, host: str | None = None) -> object:
         import asyncio
 
-        return await asyncio.to_thread(self._read, name, host)
+        from claude_vm.control.service import settings
 
-    def _read(self, name: str, host: str | None = None) -> object:
-        from claude_vm.fleet import overrides
+        self.kept = await self.store.read(settings.kept)
+        return await asyncio.to_thread(self._read, name, host, self.kept)
+
+    def _read(self, name: str, host: str | None, kept: Mapping[str, object]) -> object:
+        """name's value for host from the fleet's layer (control/layer.py), kept over the home's files; None where it
+        cannot be read."""
+        from claude_vm.control import layer
 
         try:
-            return overrides.resolve(self.home, host, {}, environ=self.environ)[name].value
-        except (overrides.Refused, OSError, KeyError):
+            return layer.resolved(layer.of(self.home, kept, self.environ), host, environ=self.environ)[name].value
+        except (layer.Unread, KeyError):
             return None
 
     async def _whole(self, name: str) -> int:

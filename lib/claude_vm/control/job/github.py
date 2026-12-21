@@ -114,9 +114,9 @@ async def unwired(ctx: Context) -> Sequence[Machine]:
     raise Failed("no running machine is reached from a job yet, so nothing is refreshed that could not be delivered")
 
 
-async def unopted(ctx: Context) -> bool:
-    """No opt-in read: what the job's table is given until the fleet's github_app reaches a job."""
-    raise Failed("the fleet's github_app does not reach a job yet, so no machine's GitHub token is chosen")
+async def opted_in(ctx: Context) -> bool:
+    """Whether the fleet's github_app is on, from the fleet's layer the job was handed (Context.settings)."""
+    return ctx.settings().get("github_app") is True
 
 
 @dataclass(frozen=True)
