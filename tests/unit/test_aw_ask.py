@@ -133,6 +133,7 @@ QUESTIONS = {
     "opens-typed": [USE, USE, USE],
     "held-ctrl-c": [ADDRESS],
     "held-term": [ADDRESS],
+    "queued": [ADDRESS],
 }
 # Ways that say lines while their question is up: a report, standard error's lines, or all of them.
 HOLDING = ("report", "stderr", "held-ctrl-c", "held-term")
@@ -249,6 +250,8 @@ async def body(ctx):
                 (folder / "reported").write_text("")
 
             reporting = asyncio.ensure_future(report())
+        if way == "queued":
+            asyncio.get_running_loop().call_soon_threadsafe(ctx.emit, "report", "alpha", "alpha is up at 192.0.2.61")
         await asked(*question)
         if way in HOLDING:
             await reporting
@@ -472,6 +475,16 @@ def test_a_report_said_while_a_question_is_up_is_shown_after_it_and_not_on_its_l
     answered = re.search(rb"Proxmox host address: 192\.0\.2\.10\r\n", raw)
     assert answered is not None, ran.text
     assert raw.find(b"alpha is up at 192.0.2.61") > answered.end(), ran.text
+
+
+def test_a_report_queued_on_the_loop_just_before_a_question_is_said_before_it(home, tmp_path) -> None:
+    # Card L53 (review 659's P3): a report a thread put on the loop just before the question is said above it first.
+    ran = _at_a_terminal(home, tmp_path, "queued", [(b"Proxmox host address: ", [b"192.0.2.10\n"], False)])
+    _done(ran)
+    [(begun, _)] = ran.asked()
+    [report] = [event for event in ran.events if event["kind"] == "report"]
+    said, question = ran.raw.find(b"alpha is up at 192.0.2.61"), ran.raw.find(b"Proxmox host address: ")
+    assert report["at"] < begun and 0 <= said < question, ran.text
 
 
 def test_standard_errors_lines_while_a_question_is_up_are_shown_after_it_and_not_on_its_line(home, tmp_path) -> None:

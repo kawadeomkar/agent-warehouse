@@ -73,6 +73,7 @@ LASTS_MOST: Final = 86_400
 WAIT: Final = 10.0
 _ATTEMPT: Final = re.compile(r"[0-9a-f]{32}")
 CODE_FORM: Final = re.compile(r"[!-\"$-~]{1,2047}#[!-\"$-~]{1,2047}")
+RETURN_FORM: Final = re.compile(r"http://localhost:[1-9][0-9]{0,4}/callback\?[!-~]{1,4094}")
 _INVOCATION: Final = re.compile(r"(?:[0-9a-f]{32})?")
 _UNIT: Final = re.compile(r"[A-Za-z0-9@_.:-]{0,255}")
 _PAGE: Final = re.compile(PAGE_PATTERN)
@@ -177,6 +178,10 @@ _HELD: Final[Mapping[str, Callable[[object], bool]]] = {
 }
 
 
+def _whole(held: Mapping[str, object]) -> dict[str, object]:
+    return {"full_page": held.get("full_page", ""), "port": held.get("port")}
+
+
 @dataclass(frozen=True)
 class Attempt:
     """An attempt as the service's record holds it: its ID, machine and identity, state, the job acting on it, the
@@ -193,10 +198,10 @@ class Attempt:
     expires_at: int | None
     ended_at: int | None
 
-    def shown(self, now: int) -> dict[str, object]:
+    def shown(self, now: int, whole: bool = False) -> dict[str, object]:
         """What every device shows: the link claude printed, the expiry, the state (expired once the service's own
         deadline has passed), claude's words, whether it asks for the whole code again, and the start offered again
-        once it ended unsigned."""
+        once it ended unsigned; whole, a waiting attempt's full page and its callback's port besides (card L21k)."""
         state = self.state
         if state == "waiting" and self.expires_at is not None and now >= self.expires_at:
             state = "expired"
@@ -211,7 +216,7 @@ class Attempt:
             "said": self.said,
             "again": again,
             "offered": offered,
-        }
+        } | (_whole(self.held) if whole and state == "waiting" else {})
 
 
 class Signins:
@@ -323,10 +328,11 @@ class Signins:
         await self._launched(attempt, job, CANCEL, cast("Mapping[str, object]", answer))
         return {ATTEMPT: attempt, JOB: job, "state": "waiting"}
 
-    async def read(self, attempt: str) -> dict[str, object] | None:
-        """The attempt as every device shows it (Attempt.shown), by the service's clock; None where there is none."""
+    async def read(self, attempt: str, whole: bool = False) -> dict[str, object] | None:
+        """The attempt as every device shows it (Attempt.shown), whole as its own computer sees it, by the service's
+        clock; None where there is none."""
         found = await self.store.read(functools.partial(_attempt, attempt))
-        return None if found is None else found.shown(self.clock())
+        return None if found is None else found.shown(self.clock(), whole)
 
     async def of_job(self, job: str) -> list[dict[str, object]]:
         """The attempts job acted on, or its create started (then: signin), each the newest attempt of its machine begun
@@ -366,7 +372,8 @@ class Signins:
     async def _read(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         attempt = str(arguments[ATTEMPT])
         readable = await self.store.read(functools.partial(_readable, attempt, caller))
-        found = await self.read(attempt) if readable else None
+        whole = readable and await self.store.read(functools.partial(_begun_by, attempt, caller, "computer"))
+        found = await self.read(attempt, whole) if readable else None
         if found is None:
             raise api.Refused(UNKNOWN)
         return found
@@ -568,9 +575,10 @@ class Signins:
 
 
 def coded(value: str) -> bool:
-    """Whether value has the form of the code claude.ai shows, `<code>#<state>`, and is one word: a paste of anything
-    else is refused before it reaches claude, which ends an attempt at the first code it refuses."""
-    return KINDS["word"].allows(value) and CODE_FORM.fullmatch(value) is not None
+    """Whether value has the form of the code claude.ai shows, `<code>#<state>`, or of the address the browser came back
+    to at a computer (card L21k), and is one word: anything else is refused before it reaches claude, which ends an
+    attempt at the first code it refuses."""
+    return KINDS["word"].allows(value) and (CODE_FORM.fullmatch(value) or RETURN_FORM.fullmatch(value)) is not None
 
 
 def _asked(value: str) -> bool:
@@ -591,6 +599,15 @@ def _readable(attempt: str, caller: api.Caller, connection: sqlite3.Connection) 
     asker = connection.execute(query, (caller.device,)).fetchone()
     if asker is None or not asker[1]:
         return asker is not None
+    return _begun_by(attempt, caller, "agent", connection)
+
+
+def _begun_by(attempt: str, caller: api.Caller, kind: str, connection: sqlite3.Connection) -> bool:
+    """Whether caller is a device of kind, not revoked, whose own start began attempt."""
+    query = "SELECT id FROM devices WHERE name = ? AND kind = ? AND revoked_at IS NULL"
+    asker = connection.execute(query, (caller.device, kind)).fetchone() if caller.device is not None else None
+    if asker is None:
+        return False
     rows = connection.execute(
         "SELECT arguments FROM jobs WHERE kind = ? AND device = ? AND instr(arguments, ?) > 0",
         (START, asker[0], attempt),

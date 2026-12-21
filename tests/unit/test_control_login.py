@@ -9,6 +9,9 @@ a client, which is no failure; --only either of them, no name, or an option a cl
 Review 652's round: a cancel that misses said, a Ctrl-C during a job stopping the run, a code of another form asked
 again and any other failure cancelling the attempt, NEXT STEPS and the VMs not begun, nothing started with nobody to
 ask, a failed job's why and log, an unreachable controller said once, --detach refused, a read before the job's end.
+Review 657's round (card L21o): a Ctrl-C anywhere after the start cancels the attempt, a start's or complete's job let
+end first and a cancel's never asked to stop; the attempt read after a cancel and its state said; one connection that
+fails later is that VM's; a Ctrl-C then a lost follow stops the run; a job's line only where the attempt says nothing.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ import hashlib
 import io
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -48,11 +52,15 @@ class Controller:
         jobs: Mapping[str, str] | None = None,
         interrupts: Mapping[str, int] | None = None,
         events: Mapping[str, list[dict[str, object]]] | None = None,
+        losses: Mapping[str, int] | None = None,
+        unopened: tuple[int, ...] = (),
     ) -> None:
         self.hello = transport.Hello("3.1.0", 1, frozenset({follow.CANCEL}))
         self.answers = {method: list(each) for method, each in answers.items()}
         self.jobs = dict(jobs or {})
         self.interrupts = dict(interrupts or {})
+        self.losses = dict(losses or {})
+        self.unopened = unopened
         self.events = {job: list(each) for job, each in (events or {}).items()}
         self.seq = 0
         self.calls: list[tuple[str, dict[str, object]]] = []
@@ -83,6 +91,9 @@ class Controller:
         if self.interrupts.get(self.following, 0) > 0:
             self.interrupts[self.following] -= 1
             raise KeyboardInterrupt
+        if self.losses.get(self.following, 0) > 0:
+            self.losses[self.following] -= 1
+            raise transport.Lost("the stand-in ended")
         if self.events.get(self.following):
             self.seq += 1
             event = self.events[self.following].pop(0)
@@ -98,6 +109,9 @@ class Controller:
 
     def connect(self, controller: state.Controller, folder: Path) -> Controller:
         self.opened += 1
+        if self.opened in self.unopened:
+            self.closed += 1
+            raise transport.Lost("connection refused")
         return self
 
     def methods(self) -> list[str]:
@@ -117,6 +131,7 @@ def _login(
     agent: bool = False,
     answers: bool | None = True,
     detach: bool = False,
+    folder: Path | None = None,
 ) -> tuple[int, str, str, list[str]]:
     out, err, prompts, given = io.StringIO(), io.StringIO(), [], list(typed or [])
 
@@ -127,7 +142,7 @@ def _login(
             raise each
         return each
 
-    where = state.Controller(CONTROLLER, "ctl.example", "laptop1", tmp_path)
+    where = state.Controller(CONTROLLER, "ctl.example", "laptop1", folder or tmp_path)
     asked = {"connect": controller.connect, "out": out, "err": err, "read": read, "agent": agent, "detach": detach}
     status = login.asked(where, tmp_path, values, answers=answers, **asked)
     assert controller.closed >= controller.opened
@@ -140,9 +155,11 @@ def test_each_vm_is_signed_in_in_turn_its_code_sent_only_to_the_complete_and_a_r
     taken = transport.Answered("signin.taken", "an attempt to sign this machine in is under way", {})
     again = _attempt("alpha", "waiting", again=True, said="paste the whole code")
     reads = [_attempt("alpha", "waiting"), again, _attempt("alpha", "signed_in")]
+    refused = _job(COMPLETE, "alpha")
     controller = Controller(
-        {START: [_job(START, "alpha"), taken], COMPLETE: [_job(COMPLETE, "alpha"), _job(COMPLETE, "alpha", 2)]}
-        | {"signin.read": reads}
+        {START: [_job(START, "alpha"), taken], COMPLETE: [refused, _job(COMPLETE, "alpha", 2)]}
+        | {"signin.read": reads},
+        jobs={str(refused["job_id"]): "failed"},
     )
     got, out, err, prompts = _login(tmp_path, {"names": ["alpha", "beta"]}, controller, ["  part  ", CODE])
     assert got == EXITS["failed"] and prompts == [login.CODE_PROMPT] * 2
@@ -168,7 +185,8 @@ def test_enter_alone_cancels_the_attempt_and_skips_the_vm_and_a_refused_code_fai
     reads = [_attempt("beta", "waiting"), refused, _attempt("alpha", "waiting")]
     controller = Controller(
         {START: [_job(START, "beta"), _job(START, "alpha")], CANCEL: [_job(CANCEL, "alpha")]}
-        | {COMPLETE: [_job(COMPLETE, "beta")], "signin.read": reads}
+        | {COMPLETE: [_job(COMPLETE, "beta")], "signin.read": reads},
+        jobs={str(_job(COMPLETE, "beta")["job_id"]): "failed"},
     )
     got, out, err, _ = _login(tmp_path, {"names": ["beta", "alpha"], "sign_in": "claude"}, controller, [CODE, None])
     assert got == EXITS["failed"] and "not built yet" not in out
@@ -253,7 +271,7 @@ def test_a_cancel_that_misses_is_said_at_enter_and_at_a_ctrl_c_alike(
     """Review 652's H1: a cancel whose job ends failed, or which the controller refuses, is said in UNCANCELLED's
     words, with the job's why and its log's line, at Enter alone and at a Ctrl-C; the VM keeps its NEXT STEPS line."""
     job = _job(CANCEL, "alpha")
-    answers = {START: [_job(START, "alpha")], "signin.read": [_attempt("alpha", "waiting")], CANCEL: [job]}
+    answers = {START: [_job(START, "alpha")], "signin.read": [_attempt("alpha", "waiting")] * 2, CANCEL: [job]}
     given = answers if cancel == "failed" else answers | {CANCEL: [cancel]}
     controller = Controller(given, jobs={str(job["job_id"]): "failed"}, events=_failed(str(job["job_id"])))
     got, out, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, [typed])
@@ -262,25 +280,23 @@ def test_a_cancel_that_misses_is_said_at_enter_and_at_a_ctrl_c_alike(
     assert ("aw logs" in why) == (cancel == "failed") and out.rstrip().endswith("aw login alpha --only claude")
 
 
-@pytest.mark.parametrize(
-    ("method", "times", "said"), [(START, 1, login.STOPPED), (COMPLETE, 1, login.STOPPED), (START, 2, login.LEFT)]
-)
+@pytest.mark.parametrize(("method", "times"), [(START, 1), (COMPLETE, 1), (START, 2)])
 def test_a_ctrl_c_during_a_job_stops_the_run_once_the_job_ends_and_next_steps_keep_the_vm(
-    tmp_path: Path, method: str, times: int, said: str
+    tmp_path: Path, method: str, times: int
 ) -> None:
-    """Review 652's H2, M1 and L1: one Ctrl-C during the start's or the complete's job cancels that job and, once it
-    has ended, the attempt, stopping the run (130); a second stops following; no next VM is begun, and each is
-    named."""
+    """Review 652's H2, M1 and L1, and 657's L4: one Ctrl-C during the start's or the complete's job asks no job.cancel
+    of it but waits for its end, then cancels the attempt and stops the run (130); a second stops following and
+    cancels the attempt all the same; no next VM is begun, and each is named."""
     started, completed = _job(START, "alpha"), _job(COMPLETE, "alpha")
     job = str((started if method == START else completed)["job_id"])
     answers = {START: [started], COMPLETE: [completed], CANCEL: [_job(CANCEL, "alpha")]}
     reads = {"signin.read": [_attempt("alpha", "waiting")]}
-    controller = Controller(answers | reads, jobs={job: "cancelled"}, interrupts={job: times})
+    controller = Controller(answers | reads, interrupts={job: times})
     got, out, err, _ = _login(tmp_path, {"names": ["alpha", "beta", "gamma"], "sign_in": "claude"}, controller, [CODE])
     methods = controller.methods()
-    assert got == EXITS["cancelled"] and methods.count(START) == 1 and follow.CANCEL in methods
-    assert (CANCEL in controller.methods()) == (times == 1)
-    assert printer.said(said, {"name": "alpha", "why": ""}) in err
+    assert got == EXITS["cancelled"] and methods.count(START) == 1 and follow.CANCEL not in methods
+    assert methods[-1] == CANCEL and follow.WAITING.format(job=job) in err
+    assert printer.said(login.STOPPED, {"name": "alpha", "why": ""}) in err
     assert login.NOT_BEGUN.format(names="beta, gamma") in err
     assert out.rstrip().endswith("aw login alpha --only claude")
 
@@ -316,7 +332,7 @@ def test_nobody_to_ask_starts_nothing_a_failed_job_says_why_an_unreachable_contr
     assert (got, nobody.calls, err) == (EXITS["done"], [], "")
     assert printer.said(login.NOBODY, {"name": "beta"}) in out and out.rstrip().endswith("aw login beta --only claude")
     started = _job(START, "alpha")
-    gone = _attempt("alpha", "failed", said="its job ended failed before claude answered")
+    gone = _attempt("alpha", "failed")
     jobs = {str(started["job_id"]): "failed"}
     failing = Controller({START: [started], "signin.read": [gone]}, jobs=jobs, events=_failed(str(started["job_id"])))
     got, _, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, failing)
@@ -329,11 +345,273 @@ def test_nobody_to_ask_starts_nothing_a_failed_job_says_why_an_unreachable_contr
     down = Unreachable({})
     got, out, err, _ = _login(tmp_path, {"names": ["alpha", "beta"], "sign_in": "claude"}, down)
     assert got == EXITS["refused"] and err.count(CONTROLLER) == 1 and login.NOT_BEGUN.format(names="beta") in err
+    assert out.rstrip().endswith("aw login alpha --only claude")
     monkeypatch.setattr(login, "PAUSE", 0)
     reads = [_attempt("alpha", state_) for state_ in ("starting", "waiting", "completing", "signed_in")]
     moving = Controller({START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads})
     got, out, _, prompts = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, moving, [CODE])
     assert (got, prompts, moving.methods().count("signin.read")) == (EXITS["done"], [login.CODE_PROMPT], 4)
+
+
+NOT_WAITING = transport.Answered(names.NOT_WAITING_SIGNIN, "the attempt is not waiting", {})
+
+
+@pytest.mark.parametrize("where", ["the read after the start", "the complete's call", "the read after the complete"])
+def test_a_ctrl_c_anywhere_after_the_start_cancels_the_attempt_and_stops_the_run(tmp_path: Path, where: str) -> None:
+    """Review 657's M1 (its probes P3 and P4): once a start has answered an attempt, a Ctrl-C at a read or at the
+    complete's call cancels it and stops the run, as one at the code does; no next VM is begun."""
+    waiting: list[object] = [_attempt("alpha", "waiting")]
+    reads: list[object] = [KeyboardInterrupt()] if where == "the read after the start" else waiting
+    reads += [KeyboardInterrupt()] if where == "the read after the complete" else []
+    complete: list[object] = [KeyboardInterrupt()] if where == "the complete's call" else [_job(COMPLETE, "alpha")]
+    answers = {START: [_job(START, "alpha")], COMPLETE: complete, CANCEL: [_job(CANCEL, "alpha")]}
+    controller = Controller(answers | {"signin.read": reads})
+    got, out, err, _ = _login(tmp_path, {"names": ["alpha", "beta"], "sign_in": "claude"}, controller, [CODE])
+    assert (got, controller.methods()[-1]) == (EXITS["cancelled"], CANCEL)
+    assert err == login.STOPPED.format(name="alpha") + "\n" + login.NOT_BEGUN.format(names="beta") + "\n"
+    assert out.rstrip().endswith("aw login alpha --only claude")
+
+
+@pytest.mark.parametrize("first", ["a Ctrl-C at the code", "Enter alone", "a refused complete"])
+def test_a_ctrl_c_during_a_cancel_stops_following_it_and_the_run_the_cancel_going_on(
+    tmp_path: Path, first: str
+) -> None:
+    """Review 657's M1 (probe P5) and L3's F4 and F5: a Ctrl-C while an attempt is cancelled, at the cancel's call or
+    during its job, asks no job.cancel of the cancel's own job: it stops following, says the cancel goes on there, and
+    stops the run (130), whatever began the cancel."""
+    cancel = _job(CANCEL, "alpha")
+    typed = {"a Ctrl-C at the code": KeyboardInterrupt(), "Enter alone": None, "a refused complete": CODE}[first]
+    asked: list[object] = [KeyboardInterrupt()] if first == "Enter alone" else [cancel]
+    answers = {START: [_job(START, "alpha")], COMPLETE: [HELD], CANCEL: asked}
+    reads = {"signin.read": [_attempt("alpha", "waiting")]}
+    controller = Controller(answers | reads, interrupts={str(cancel["job_id"]): 1})
+    got, out, err, _ = _login(tmp_path, {"names": ["alpha", "beta"], "sign_in": "claude"}, controller, [typed])
+    assert got == EXITS["cancelled"] and follow.CANCEL not in controller.methods()
+    assert printer.said(login.LEFT, {"name": "alpha"}) in err and login.NOT_BEGUN.format(names="beta") in err
+    assert login.STOPPED.format(name="alpha") not in err and out.rstrip().endswith("aw login alpha --only claude")
+
+
+@pytest.mark.parametrize(
+    ("case", "reads", "cancels", "said", "exit_"),
+    [
+        # P1: a Ctrl-C during the complete, whose job signed the VM in all the same.
+        ("ctrl-c", ["signed_in"], [NOT_WAITING], login.STOPPED_SIGNED, EXITS["cancelled"]),
+        # P2: a Ctrl-C during the start, its attempt still starting: read until it waits, then cancelled again.
+        ("ctrl-c at the start", ["starting", "waiting"], [NOT_WAITING, "succeeded"], login.STOPPED, EXITS["cancelled"]),
+        # The keeper's end found claude signed in: the cancel's job failed, the attempt signed in.
+        ("enter", ["signed_in"], ["failed"], claude.SIGNED, EXITS["done"]),
+        # The attempt ended before the cancel reached it.
+        ("enter", ["cancelled"], [NOT_WAITING], claude.SKIPPED, EXITS["done"]),
+        # The cancel's job failed and the attempt still waits: a miss.
+        ("enter", ["waiting"], ["failed"], login.UNCANCELLED, EXITS["failed"]),
+        # An attempt whose job's end never reaches it is cancelled, not said ended.
+        ("moving", ["starting"] * login.READS, ["succeeded"], login.MOVED, EXITS["failed"]),
+    ],
+)
+def test_after_a_cancel_the_attempt_is_read_and_what_it_came_to_said(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    reads: list[str],
+    cancels: list[object],
+    said: str,
+    exit_: int,
+) -> None:
+    """Review 657's M2: a cancel whose job did not end the attempt, or that the controller refused not_waiting, is
+    followed by a read of the attempt: signed in is said so with no NEXT STEPS line, ended is the cancel made, still
+    waiting after a refusal is cancelled again, and anything else is a miss; an attempt still moving is cancelled."""
+    monkeypatch.setattr(login, "PAUSE", 0)
+    started, completed = _job(START, "alpha"), _job(COMPLETE, "alpha")
+    jobs: dict[str, str] = {}
+    asked: list[object] = []
+    interrupts: dict[str, int] = {}
+    for n, each in enumerate(cancels, 1):
+        job = _job(CANCEL, "alpha", n)
+        asked.append(each if isinstance(each, BaseException) else job)
+        jobs[str(job["job_id"])] = each if isinstance(each, str) else "succeeded"
+    if case == "ctrl-c":
+        interrupts = {str(completed["job_id"]): 1}
+    elif case == "ctrl-c at the start":
+        interrupts = {str(started["job_id"]): 1}
+    first = [] if case == "ctrl-c at the start" else [_attempt("alpha", "waiting")]
+    if case == "moving":
+        first = [_attempt("alpha", "starting")] * login.READS
+    later = [_attempt("alpha", each) for each in reads]
+    answers = {START: [started], COMPLETE: [completed], CANCEL: asked, "signin.read": first + later}
+    controller = Controller(answers, jobs=jobs, interrupts=interrupts)
+    typed = [CODE] if case == "ctrl-c" else [None]
+    got, out, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, typed)
+    named = {"name": "alpha", "login": "aw login alpha --only claude", "line": "aw login alpha --only claude"}
+    named |= {"state": "starting", "why": login._job_said(str(_job(CANCEL, "alpha")["job_id"]), "failed", "")}
+    assert got == exit_ and printer.said(said, named) in out + err, out + err
+    assert controller.methods().count(CANCEL) == len(cancels) and follow.CANCEL not in controller.methods()
+    signed = said in (login.STOPPED_SIGNED, claude.SIGNED)
+    assert ("aw login alpha --only claude" in out) != signed and (claude.SIGNED.format(name="alpha") in out) == signed
+
+
+def test_one_connection_that_fails_after_the_first_is_that_vm_s_and_a_ctrl_c_then_a_lost_follow_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 657's M3 (probes P6a and P6b), L1 (P7) and L3's F3: a connection that fails to open once the run has
+    reached the controller fails that VM alone in LOST's words, its attempt cancelled, the next going on; a job's ID
+    off its pattern is no job's; a Ctrl-C during a follow then lost past its tries stops the run."""
+    monkeypatch.setattr(follow, "BACKOFF", 0)
+    reads = [_attempt("alpha", "waiting"), _attempt("alpha", "signed_in"), _attempt("gamma", "waiting")]
+    answers = {START: [_job(START, "alpha"), _job(START, "gamma")], COMPLETE: [_job(COMPLETE, "alpha")]}
+    # Opened in turn: alpha's start, its follow, read, complete, follow, read; beta's start (refused); gamma's start,
+    # its follow, read (refused), then the cancel and its follow.
+    controller = Controller(answers | {"signin.read": reads, CANCEL: [_job(CANCEL, "gamma")]}, unopened=(7, 10))
+    got, out, err, _ = _login(tmp_path, {"names": ["alpha", "beta", "gamma"], "sign_in": "claude"}, controller, [CODE])
+    assert got == EXITS["failed"] and claude.SIGNED.format(name="alpha") in out and CONTROLLER not in err
+    assert err.count("the connection to the controller ended during its Claude sign-in (connection refused)") == 2
+    assert controller.methods() == [START, "signin.read", COMPLETE, "signin.read", START, CANCEL]
+    assert "aw login beta --only claude" in out and "aw login gamma --only claude" in out
+    unnamed = Controller({START: [{"attempt": "a" * 32, "job_id": "../job"}], CANCEL: [_job(CANCEL, "alpha")]})
+    got, _, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, unnamed)
+    assert (got, unnamed.methods()) == (EXITS["failed"], [START, CANCEL]) and "no job's ID" in err
+    started = str(_job(START, "alpha")["job_id"])
+    lost = Controller(
+        {START: [_job(START, "alpha")], CANCEL: [_job(CANCEL, "alpha")]},
+        interrupts={started: 1},
+        losses={started: follow.TRIES + 1},
+    )
+    got, _, err, _ = _login(tmp_path, {"names": ["alpha", "beta"], "sign_in": "claude"}, lost)
+    assert (got, lost.methods()) == (EXITS["cancelled"], [START, CANCEL])
+    assert login.NOT_BEGUN.format(names="beta") in err
+
+
+def test_an_agent_s_start_held_for_approval_says_the_approval_and_the_parser_s_values_sign_in_at_a_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 657's L5 and its probe P8: an agent device's start a person must approve says the approval's ID and
+    link, never the bare refusal; and `aw login alpha` as the parser reads it signs alpha in through remote.asked."""
+    from claude_vm.cli import parse
+    from claude_vm.control.client import control
+
+    approval = "b" * 32
+    link = f"https://ctl.example/approvals/{approval}"
+    facts = {control.APPROVAL: approval, "link": link}
+    held = Controller({START: [transport.Answered(control.REQUIRED, "ask approval.read with its ID", facts)]})
+    agents = tmp_path / state.AGENTS / "agent1"
+    got, _, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, held, agent=True, folder=agents)
+    assert got == EXITS["failed"] and approval in err and link in err and "approval_read" in err
+    reads = [_attempt("alpha", "waiting"), _attempt("alpha", "signed_in")]
+    whole = Controller({START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads})
+    monkeypatch.setattr(ask, "terminal", lambda: object())
+    monkeypatch.setattr(control, "_hidden", lambda prompt: CODE)
+    reading = parse.read(["login", "alpha"])
+    run = type("Run", (), {"detach": False, "detached_run": False, "set": (), "verbosity": 0})()
+    where = state.Controller(CONTROLLER, "ctl.example", "laptop1", tmp_path)
+    out, err_ = io.StringIO(), io.StringIO()
+    got = remote.asked(where, tmp_path, VERBS["login"], run, reading.values, connect=whole.connect, out=out, err=err_)
+    assert (got, err_.getvalue()) == (EXITS["done"], "") and claude.SIGNED.format(name="alpha") in out.getvalue()
+
+
+def _free() -> int:
+    import socket
+
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", 0))
+        return int(held.getsockname()[1])
+
+
+def _whole(port: int, state_: str = "waiting") -> dict[str, object]:
+    full = f"{PAGE}&redirect_uri=http%3A%2F%2Flocalhost%3A{port}%2Fcallback".replace("&state=s", "") + "&state=s"
+    return _attempt("alpha", state_, full_page=full, port=port)
+
+
+def _browser(port: int, seen: list[tuple[str, int, str]]) -> None:
+    """A browser stood in: a stray request first, then the return to the attempt's own callback, each tried until the
+    client listens."""
+    import time
+    import urllib.error
+    import urllib.request
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for path in ("/favicon.ico", "/callback?code=c1&state=s"):
+        for _ in range(250):
+            try:
+                with opener.open(f"http://127.0.0.1:{port}{path}", timeout=5) as answered:
+                    seen.append((path, answered.status, answered.read().decode()))
+                break
+            except urllib.error.HTTPError as refused:
+                seen.append((path, refused.code, ""))
+                break
+            except OSError:
+                time.sleep(0.02)
+
+
+@pytest.mark.parametrize("case", ["the browser comes back", "the port is held here", "nothing comes back"])
+def test_a_computer_s_own_attempt_completes_by_the_browser_s_return_here_else_by_the_paste(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Card L21k: where the controller shows the attempt's full page, the client listens on this computer's loopback
+    at its port, answers a stray request 404, and posts the browser's return to the attempt's own callback as the
+    complete's value, asking no code; a port held here, or no return within RETURN_SECONDS, falls back to the paste."""
+    import socket
+    import threading
+
+    port = _free()
+    reads = [_whole(port), _attempt("alpha", "signed_in")]
+    controller = Controller({START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads})
+    seen: list[tuple[str, int, str]] = []
+    held = socket.socket()
+    if case == "the port is held here":
+        held.bind(("127.0.0.1", port))
+        held.listen()
+    elif case == "nothing comes back":
+        monkeypatch.setattr(login, "RETURN_SECONDS", 0)
+    browser = threading.Thread(target=_browser, args=(port, seen), daemon=True)
+    if case == "the browser comes back":
+        browser.start()
+    try:
+        got, out, err, prompts = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, [CODE])
+    finally:
+        held.close()
+        if browser.is_alive():
+            browser.join(10)
+    sent = [params["code"] for method, params in controller.calls if method == COMPLETE]
+    assert (got, err, controller.methods()) == (EXITS["done"], "", [START, "signin.read", COMPLETE, "signin.read"])
+    assert claude.SIGNED.format(name="alpha") in out
+    if case == "the browser comes back":
+        assert sent == [f"http://localhost:{port}/callback?code=c1&state=s"] and prompts == []
+        assert seen == [("/favicon.ico", 404, ""), ("/callback?code=c1&state=s", 200, login.BACK)]
+        assert "this run carries on by itself once your browser comes back" in out and "paste the code" not in out
+        return
+    assert sent == [CODE] and prompts == [login.CODE_PROMPT]
+    fell = login.HELD_HERE if case == "the port is held here" else login.NOT_BACK
+    assert printer.said(fell, {"name": "alpha", "port": port, "wait": login._wait()}) in out
+    assert claude.PASTE.format(name="alpha", page=PAGE, opens="") in out
+
+
+def test_a_ctrl_c_while_the_browser_is_awaited_cancels_the_attempt_and_frees_the_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L21k with L21o's M1: a Ctrl-C while the client listens for the browser's return cancels the attempt and
+    stops the run (130), and the port listened on is free again."""
+    import socket
+
+    def interrupted(servers: object, seconds: float) -> str:
+        raise KeyboardInterrupt
+
+    made: list[list[Any]] = []
+    listened = login._listened
+
+    def kept(port: int, ours: Callable[[str], object]) -> list[Any]:
+        made.append(listened(port, ours))
+        return made[-1]
+
+    monkeypatch.setattr(login, "_came", interrupted)
+    monkeypatch.setattr(login, "_listened", kept)
+    port = _free()
+    answers = {START: [_job(START, "alpha")], CANCEL: [_job(CANCEL, "alpha")], "signin.read": [_whole(port)]}
+    controller = Controller(answers)
+    got, _, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, [CODE])
+    assert (got, controller.methods()) == (EXITS["cancelled"], [START, "signin.read", CANCEL])
+    assert printer.said(login.STOPPED, {"name": "alpha"}) in err
+    assert made and made[0] and all(server.socket.fileno() == -1 for server in made[0])
+    with socket.socket() as again:
+        again.bind(("127.0.0.1", port))
 
 
 def _unused(*_: object) -> Callable[[], None]:

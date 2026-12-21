@@ -284,32 +284,47 @@ is not current, and `--json`'s top keys are the first host's); `--only` and name
 of every host, where a computer reads only those sections and names on the current host; and the attention list is
 kept whole under `--only`.
 
-**`login` at a client (card L21e).** `login` is no job of its own, since a job for the whole queue would wait on a
-person: the client (`lib/claude_vm/control/client/login.py`) signs each VM it names in to Claude, one after another,
-through the sign-in's operations below. With nobody to ask (no terminal the run holds) it starts nothing and says each
-VM skipped in the base's words, as a computer does; an agent's device needs no terminal. For each VM it asks
+**`login` at a client (cards L21e, L21o).** `login` is no job of its own, since a job for the whole queue would wait
+on a person: the client (`lib/claude_vm/control/client/login.py`) signs each VM it names in to Claude, one after
+another, through the sign-in's operations below. With nobody to ask (no terminal the run holds) it starts nothing and
+says each VM skipped in the base's words, as a computer does; an agent's device needs no terminal. For each VM it asks
 `signin.start`, follows its job to its end, and reads the attempt (`signin.read`), again for a while where the job's end
-has not reached it yet. A job that ended other than succeeded is said with its last failed step's words (else its end's)
-and the `aw logs <job>` line. A waiting attempt's page is said in the base's words, never opened here, and the code is
-read hidden at the terminal and sent only as `signin.complete`'s argument; that job is followed and the attempt read
-again, claude asking the whole code again where it does. A code the controller refuses for its form
-(`signin.complete.code:value`) is said and asked again, the attempt still waiting. Enter alone or a blank code cancels
-the attempt (`signin.cancel`, its job followed) and skips the VM; a Ctrl-C at the code cancels it and stops the run
-(130). One Ctrl-C while a job is followed asks `job.cancel` of it, as `follow` does, and once that job has ended stops
-the run too, the attempt cancelled; a second stops following. A cancel that misses (its job ended other than succeeded,
-or the controller refused it or could not be reached) is said in `UNCANCELLED`'s words, at Enter and at a Ctrl-C alike:
-claude then waits on the VM until its deadline. A refusal, a lost connection, a refused code or an attempt that ended
-unsigned fails that VM alone, in claude's words where it gave some, the attempt cancelled where it still could wait, and
-the next VM goes on; a controller that cannot be reached at all is said once, in every verb's words at a client, and the
-run stops (1). An agent's device starts the attempt and says its link and that a person completes it on the page, asking
-no code. Each VM left signed out, a VM stopped at among them, keeps its `aw login <name> --only claude` line, said under
-NEXT STEPS at the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0. With no
-`--only`, GitHub's and Tailscale's sign-ins are said, on lines of their own, not built yet at a client (cards L21l and
-L21m), which is no failure; `--only github` or `--only tailscale`, no name (`aw status --only sign-ins` reads every
-VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
-computer in these: its page opens in no browser here, as `login_desktop` is the controller's setting; no forward brings
-the browser back (card L21k); the run is no declared run with a live view; and the marker of a login made and Remote
-Control's start after it are not the client's (`tests/unit/test_control_login.py`).
+has not reached it yet; an attempt that still reads `starting` or `completing` then is cancelled and the VM fails. A
+job that ended other than succeeded is said with its last failed step's words (else its end's) and the `aw logs <job>`
+line, where the attempt gives no words of its own. A waiting attempt's page is said in the base's words, never opened
+here, and the code is read hidden at the terminal and sent only as `signin.complete`'s argument; that job is followed
+and the attempt read again, claude asking the whole code again where it does. A code the controller refuses for its
+form (`signin.complete.code:value`) is said and asked again, the attempt still waiting. Enter alone or a blank code
+cancels the attempt (`signin.cancel`) and skips the VM. Once a start has answered an attempt, a Ctrl-C anywhere (at the
+code, at a read, at the complete's call, during a followed job) cancels it and stops the run (130). During the start's
+or the complete's job a first Ctrl-C asks no `job.cancel`: the client waits for that job's end, so that the attempt it
+leaves is ended by the keeper's own end; a second stops following. The cancel's own job is followed with no
+`job.cancel` either: a Ctrl-C there, or at the cancel's call, stops following, says the cancel goes on there, and stops
+the run. A cancel's job that ended it is the cancel made; else the attempt is read: one signed in meanwhile is said
+signed in, with no NEXT STEPS line; one `cancelled`, `failed` or `expired` was ended; one still waiting after a refusal
+is cancelled once more. Any other end is a miss, said in `UNCANCELLED`'s words at Enter, at a failure and at a Ctrl-C
+alike: claude then waits on the VM until its deadline. A refusal, a lost connection, a refused code or an attempt that
+ended unsigned fails that VM alone, in claude's words where it gave some, the attempt cancelled where it still could
+wait, and the next VM goes on; a start an agent's device must have approved is said with the approval's ID, its link
+and the tool that reads it (`remote.awaits`). A controller that cannot be reached at the run's first call is said once,
+in every verb's words at a client, and the run stops (1); a connection that fails to open after that is that VM's lost
+connection. An agent's device starts the attempt and says its link and that a person completes it on the page, asking
+no code. Each VM left signed out, a VM stopped at among them, keeps its `aw login <name> --only claude` line, said
+under NEXT STEPS at the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0.
+With no `--only`, GitHub's and Tailscale's sign-ins are said, on lines of their own, not built yet at a client (cards
+L21l and L21m), which is no failure; `--only github` or `--only tailscale`, no name (`aw status --only sign-ins` reads
+every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
+computer in these: its page opens in no browser here, as `login_desktop` is the controller's setting; the browser comes
+back to the client itself, not over a forward: where the read gives the full page (card L21k), the client listens on
+this computer's loopback at its port, `127.0.0.1` and `::1` where there is one, says the full page in `COMES_BACK`'s
+words, answers any request but the attempt's own return 404, and posts that return, a `Secret`, as the complete's value,
+the code asked of nobody; a port held here, or no return within `RETURN_SECONDS` (5 minutes), falls back to the paste,
+and a Ctrl-C there cancels the attempt as anywhere else; the run is no declared run with a live view; the marker of a
+login made and Remote Control's start after it are not the client's; and no VM's Claude state is read before its start.
+A computer reads it first and asks only a VM that wants a sign-in; a client starts one on each VM named: a VM signed in
+already shows its page again (Enter keeps its login), one the vault's API key signs is asked too, and one with no claude
+fails in the keeper's words. The controller's status read is no stand-in for that read, since it may be older than the
+VM's state and a client has no way past a skip it would make (`tests/unit/test_control_login.py`).
 
 **`release` at a client (card L44).** The controller holds no command that writes or removes a marker, so the person's
 computer releases a listed machine itself: `release` is one of `cli/dispatch.py`'s `AT_THE_COMPUTER`, and its handler,
@@ -807,16 +822,23 @@ terminal asks nothing, and `control` offers no `--detach` (`Verb.detach`: a job 
 typed at), its row a job's (`changes`) for the bootstrap's run. Under the fleet's lock the administrator
 logs in as `init` asks one (`engine/init_api.py`'s `signed_in`, its refusal said), its privileges are checked on `/`
 against `CONTROL_CALLS`, the plan is said with the VMID it takes (where the template is built first, that it is
-asked once it is built), and only a `yes` goes on. Each step reads what is
+asked once it is built), and only a `yes` goes on. The run is drawn by a live view of its own, as `init`'s is
+(`runs/live.py`, [§16.8](8-runs.md)): the template's stage, passed over where the template is usable; each report
+said above its region as it comes, the second approver's way among them; a run's sentence, where it ends short, said
+above it too, before the summary, a `no` as the person's answer (`Context.decline`) and never as a failure; what a
+hand-over leaves to do NEXT STEPS' lines as well, and its last words after the summary (card L53,
+`test_control_bootstrap.py`). Each step reads what is
 there first, so a run that stopped anywhere is run again, and each is said as it is done: after the `yes` and before the
 clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
 state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its
 notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
 run again giving another plan, at another host too, is refused before anything is written (`prepared`'s `Differs`),
 unless the person drops the kept plan for it: asked with both plans said (`REPLAN_ASKED`), or given `--replan`, and
-refused naming `--replan` otherwise (card L46y, from X19). `replanned` drops it only where nothing of it is made: no
+refused naming `--replan` otherwise (card L46y, from X19). `replanned` lets it go only where nothing of it is made: no
 store, no VM handed, no hand-over under way (`UNDROPPED`), and no guest at its VMID that carries its mark or cannot be
-read (`MADE_FROM`); then the run plans afresh, a new VMID and a new mark.
+read (`MADE_FROM`); then the run plans afresh, a new VMID and a new mark, and deletes nothing before its `yes`:
+`_record` replaces the record then, carrying its `keyed_export` mark and a rebuild's digest and old control VM, so a
+run that ends before its `yes` leaves every later `--rebuild` as it was (review 664's H1 and M1).
 
 Every hand-over is exported first (card L19a; review 607's M1: a fleet with no VM too, since card L19c's controller
 imports it), so that a hand-over stopped anywhere leaves a fleet the person rebuilds. The vault's key is opened once,
@@ -852,8 +874,9 @@ waited on); and only then is its
 ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's
 `known_hosts` by its address, another key filed for that address refused (the file's line for the address alone is
 read, review 552's L6: step 7 files the controller's own line beside it). A clone this run sends drops that address's
-line first, so a kept plan whose VM was deleted pins its clone's new key, every other line kept (card L46t, from X19);
-a VM the run did not clone keeps the refusal, which names that address's line alone and `ssh-keygen -R` to remove it,
+line first, so a kept plan whose VM was deleted pins its clone's new key, every other line kept (card L46t, from X19),
+and files it again where the clone finds a VM there after all (`Exists`, review 664's L1); a VM the run did not clone
+keeps the refusal, which names that address's line alone and `ssh-keygen -R` to remove it,
 never the file: `client/state.py` refuses every later run without it once the fleet names a controller. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
 folder holds it (`tests/unit/test_control_bootstrap.py`); each host's login is kept for the run, in memory alone,
@@ -909,9 +932,11 @@ single-use, tagged and pre-authorised, which the person pastes, hidden, asked on
 no `HaveNodeKey`, as the guest's own step takes it: a node with a login (`Stopped`, `NeedsMachineAuth`, an ended login),
 a `NoState` or `Starting` still there at the bound, and a status naming no state are each refused by name and never
 given one (tailscale#19501). A hidden answer of the wrong shape, the key or either passphrase's first (`_hidden`), is
-asked again in the same run, `ASKS` times at most, each time saying its shape (`shape`: its length, the prefix an auth
-key begins with, and each character its kind refuses by place, kind and code point, never the text: X19 saw five pasted
-keys refused, unexplained); then it ends as before (`UNKEYED` with the last shape, `UNTYPED`). `runs/ask.py` takes a
+asked in the same run `ASKS` times in all, each refusal's shape shown before it is asked again (`shape`: its length
+but a passphrase's, the prefix an auth key begins with, and each character its kind refuses by place, kind and code
+point, never the text: X19 saw five pasted keys refused, unexplained), at the terminal alone, through `ask`'s `shown`,
+in no event, record or log, since a passphrase pasted at the key's prompt would be kept by its shape (review 664's M2);
+then it ends as before (`UNKEYED`, `UNTYPED`). `runs/ask.py` takes a
 hidden answer without a bracketed paste's markers (`tui/choose.py`'s `PASTED`), which a terminal left in that mode adds around a paste;
 a key typed before the question, as after a menu, is flushed by the question's change of mode. The key is sent to `tailscale up --auth-key=file:/dev/stdin` and never put on a command
 line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
@@ -1870,7 +1895,14 @@ code claude refuses ends claude at once, and the attempt `failed` in claude's wo
 code posted to an attempt that is not waiting is refused `signin.not_waiting` with its state, unsent, and no job waits
 on a person. A computer and the page start and complete an attempt; an agent starts one and never completes it.
 `signin.read` answers an attempt by its ID as every device shows it (`signin.unknown` for none), to whoever may start
-one, an agent only an attempt its own start began, as it follows only its own jobs; `signin.cancel` ends a waiting
+one, an agent only an attempt its own start began, as it follows only its own jobs; to the computer whose own start
+began a waiting attempt it adds the full page and its callback's port, which no other device and no agent reads (card
+L21k). `signin.complete` takes, beside a code, the address a client's browser came back to,
+`http://localhost:<port>/callback?` and a query, one word: its job holds it to the attempt's own callback
+(`keeper.callback`, the port and the full page's `state`), refusing any other before the machine is touched, and the
+keeper sends it from the machine to claude's callback on its loopback (`keeper.returned`: `RETURNER`, the address on
+standard input alone, claude's redirect not followed), then watches claude end as a computer's forward does; an attempt
+waiting on the pipe, not in a unit, is sent nothing. `signin.cancel` ends a waiting
 attempt's claude by a job of its own, `signin.cancel` the kind, granted the hop key
 alone as the start's and the complete's are, which the keeper's end runs ([§16.10](10-guest.md)): the attempt stays
 `waiting` under that job, whose `signin` event alone moves it on from `waiting` (`cancelled`, or `failed` with why), and

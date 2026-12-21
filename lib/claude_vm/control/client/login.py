@@ -1,7 +1,8 @@
-"""aw login at a controller's client (card L21e; §16.11): Claude's sign-in of each VM named, one after another, by the
-controller's attempts (started, read, completed and cancelled through its operations), the code pasted here and sent
-only as the complete's argument; GitHub's and Tailscale's sign-ins said not built at a client, which is no failure.
-A failed sign-in never ends the run: the next VM is signed in, and the exit is the one a computer's run gives."""
+"""aw login at a controller's client (cards L21e, L21o, L21k; §16.11): Claude's sign-in of each VM named in turn, by
+the controller's attempts (started, read, completed, cancelled), completed by the browser's return to this computer's
+loopback or a pasted code, sent only as the complete's argument; GitHub's and Tailscale's said not built at a client.
+A failed sign-in never ends the run; a Ctrl-C does, its attempt cancelled first, and so does a controller never reached.
+The exit is the one a computer's run gives."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import IO, Final, NoReturn
+from typing import IO, Any, Final, NoReturn, override
 
 from claude_vm.control import names as methods
 from claude_vm.control.client import follow, remote, state, transport
@@ -33,8 +34,14 @@ NOT_WAITING: Final = methods.NOT_WAITING_SIGNIN
 READ: Final = methods.READ_SIGNIN
 FORM: Final = f"{methods.COMPLETE_SIGNIN}.{CODE}:value"
 MOVING: Final = frozenset({"starting", "completing"})
+ENDS: Final = frozenset({"cancelled", "failed", "expired"})
 READS: Final = 20
 PAUSE: Final = 0.25
+RETURN_SECONDS: Final = 300
+STEP: Final = 0.25
+QUIET: Final = 2.0
+BACK: Final = "Claude Code's sign-in goes on in the terminal that asked for it. This page can be closed."
+NOT_OURS: Final = "Not this sign-in's address."
 TAKEN: Final = frozenset({NAMES, ONLY, "verbosity"})
 LATER_CARDS: Final = {"github": ("GitHub", "L21l"), "tailscale": ("Tailscale", "L21m")}
 NOT_BUILT: Final = (
@@ -57,6 +64,10 @@ LOST: Final = (
     "{name}: the connection to the controller ended during its Claude sign-in ({why}). {line} signs it in later."
 )
 ENDED: Final = "{name}: the Claude sign-in ended {state} before a code was given. {line} signs it in later."
+MOVED: Final = (
+    "{name}: the controller still shows its Claude sign-in {state}, so it is cancelled. {line} signs it in later."
+)
+READS_AS: Final = "the attempt reads {state} there"
 AGENT: Final = (
     "{name}: Claude Code's sign-in waits at {page}: a person completes it on the controller {controller}'s page, which"
     " an agent cannot. {line} starts another once it has ended."
@@ -71,11 +82,16 @@ MISSED: Final = (
 UNCANCELLED: Final = f"{{name}}: {MISSED}."
 STOPPED: Final = "Stopped: the Claude sign-in of {name} was cancelled on the controller."
 STOPPED_UNCANCELLED: Final = f"Stopped at {{name}}: {MISSED}."
+STOPPED_SIGNED: Final = "Stopped after {name}: its Claude sign-in completed before the cancel reached it."
 LEFT: Final = (
     "Stopped at {name}: what was asked of the controller for it goes on there, and an attempt left waiting ends by"
     " itself at its deadline."
 )
 NOT_BEGUN: Final = "{names}: not begun: the run is stopping."
+HELD_HERE: Final = (
+    "{name}: port {port} is held on this computer, so the browser cannot come back here: paste the code below instead."
+)
+NOT_BACK: Final = "{name}: the browser did not come back within {wait}: paste the code below instead."
 CODE_PROMPT: Final = f"{claude.CODE} "
 
 Connect = Callable[[state.Controller, Path], transport.Session]
@@ -86,12 +102,16 @@ class _Stopped(Exception):
     """The run stops after this VM: a Ctrl-C at its code or during a job of its, said and its line kept."""
 
 
+class _Left(Exception):
+    """A Ctrl-C while an attempt was being cancelled: the cancel goes on on the controller, and the run stops."""
+
+
 class _Interrupted(Exception):
     """A first Ctrl-C during a followed job, which has ended since."""
 
 
 class _Unreached(Exception):
-    """No connection to the controller opened: said once, and the run stops."""
+    """No connection to the controller opened before any did: said once, and the run stops."""
 
     def __init__(self, lost: transport.Lost) -> None:
         super().__init__(lost.why)
@@ -185,7 +205,7 @@ class _Queue:
     ) -> None:
         self.controller, self.control_dir, self.connect = controller, control_dir, connect
         self.out, self.err, self.read = out, err, read
-        self.agent, self.answers, self.interrupted = False, True, False
+        self.agent, self.answers, self.interrupted, self.reached = False, True, False, False
         self.left: list[str] = []
         self.made: list[transport.Session] = []
 
@@ -202,7 +222,7 @@ class _Queue:
                 failed = not self._one(name) or failed
             except _Stopped:
                 stopped = True
-            except KeyboardInterrupt:
+            except (KeyboardInterrupt, _Left):
                 print(printer.said(LEFT, {"name": name}), file=self.err)
                 self.left.append(_again(name))
                 stopped = True
@@ -224,7 +244,7 @@ class _Queue:
 
     def _one(self, name: str) -> bool:
         """name's sign-in: whether it ended without a failure (signed in, skipped, or left waiting for a person); any
-        failure after its start cancels its attempt."""
+        failure after its start cancels its attempt, and so does a Ctrl-C, which stops the run."""
         line = _again(name)
         if not (self.agent or self.answers):
             print(printer.said(NOBODY, {"name": name}), file=self.out)
@@ -236,37 +256,54 @@ class _Queue:
             return self._failed(name, "", line, error)
         attempt = str(begun.get(ATTEMPT, "")) if isinstance(begun, Mapping) else ""
         try:
-            self._after(name, begun)
+            noted = self._after(begun)
             found = self._read(attempt)
-            return self._attended(name, attempt, found, line)
-        except _Interrupted:
+            return self._attended(name, attempt, found, line, noted)
+        except (_Interrupted, KeyboardInterrupt):
             self._stop(name, attempt, line)
         except (transport.Answered, transport.Lost, transport.Skewed) as error:
             return self._failed(name, attempt, line, error)
 
     def _failed(self, name: str, attempt: str, line: str, error: Exception) -> bool:
-        """A refusal or a lost connection at name said, and its attempt, where one began, cancelled: False."""
+        """A refusal or a lost connection at name said, and its attempt, where one began, cancelled: whether it signed
+        in all the same."""
         if isinstance(error, transport.Answered):
             command = Line(LOGIN, {NAMES: [name]}, host_flag="")
             message = one_line(error.message, 400)
-            print(printer.said(remote.REFUSED, {"command": command, "message": message}), file=self.err)
+            refused = printer.said(remote.REFUSED, {"command": command, "message": message})
+            print(remote.awaits(error, command, self.controller) or refused, file=self.err)
         else:
-            why = one_line(error.why if isinstance(error, transport.Lost) else str(error), 400)
-            print(printer.said(LOST, {"name": name, "why": why, "line": line}), file=self.err)
-        missed = self._cancelled(attempt) if attempt else ""
+            print(printer.said(LOST, {"name": name, "why": _why(error), "line": line}), file=self.err)
+        signed = self._given_up(name, attempt, line)
+        if self.interrupted:
+            raise _Stopped
+        return signed
+
+    def _given_up(self, name: str, attempt: str, line: str) -> bool:
+        """name's attempt, where one began, cancelled: True where it signed in meanwhile, said so; else a miss said and
+        name's line kept."""
+        signed, missed = self._cancelled(attempt) if attempt else (False, "")
+        if signed:
+            print(claude.SIGNED.format(name=name), file=self.out)
+            return True
         if missed:
             print(printer.said(UNCANCELLED, {"name": name, "why": missed}), file=self.err)
         self.left.append(line)
-        if self.interrupted:
-            raise _Stopped
         return False
 
-    def _attended(self, name: str, attempt: str, found: Mapping[str, object], line: str) -> bool:
+    def _attended(self, name: str, attempt: str, found: Mapping[str, object], line: str, noted: str) -> bool:
+        tried = False
         while True:
             state_, page = str(found.get("state", "")), str(found.get("page", ""))
+            if noted and not one_line(found.get("said"), 400):
+                print(printer.said(JOB_ENDED, {"name": name, "ended": noted}), file=self.err)
             if state_ == "signed_in":
                 print(claude.SIGNED.format(name=name), file=self.out)
                 return True
+            if state_ in MOVING:
+                print(printer.said(MOVED, {"name": name, "state": state_, "line": line}), file=self.err)
+                self._given_up(name, attempt, line)
+                return False
             if state_ != "waiting":
                 return self._ended(name, found, line)
             if self.agent:
@@ -274,6 +311,19 @@ class _Queue:
                 print(printer.said(AGENT, said), file=self.out)
                 self.left.append(line)
                 return True
+            if not (found.get("again") or tried):
+                tried, back = True, self._returned(name, found)
+                if back is not None:
+                    try:
+                        given = {ATTEMPT: attempt, CODE: back.reveal(), **self._id()}
+                        sent = self._call(methods.COMPLETE_SIGNIN, given)
+                    except transport.Answered as answered:
+                        if answered.code != FORM:
+                            raise
+                    else:
+                        noted = self._after(sent)
+                        found = self._read(attempt)
+                        continue
             if not found.get("again"):
                 print(claude.PASTE.format(name=name, page=plain_text(page), opens=""), file=self.out)
             code = self._code(name, attempt, line)
@@ -285,23 +335,49 @@ class _Queue:
                 if answered.code != FORM:
                     raise
                 print(printer.said(UNFORMED, {"name": name}), file=self.out)
-                found = {**found, "again": True}
+                found, noted = {**found, "again": True}, ""
                 continue
-            self._after(name, sent)
+            noted = self._after(sent)
             found = self._read(attempt)
             if found.get("state") == "waiting" and found.get("again"):
                 said = one_line(found.get("said"), 400)
                 print(claude.AGAIN.format(name=name, said=said), file=self.out)
 
+    def _returned(self, name: str, found: Mapping[str, object]) -> Secret | None:
+        """Where the controller showed the attempt's full page, this computer's loopback listened on at its port for the
+        browser's one return to the attempt's own callback (keeper.callback): its address; None for the paste, where
+        the port is held here or nothing came back within RETURN_SECONDS."""
+        from claude_vm.guest.signin import keeper
+
+        full, port = found.get("full_page"), found.get("port")
+        if not (isinstance(full, str) and full and type(port) is int and 0 < port < 65536):
+            return None
+        signin = claude.Signin("", "", name, "waiting", full_page=full, port=port)
+        servers = _listened(port, lambda path: keeper.callback(signin, Secret(f"http://localhost:{port}{path}")))
+        if not servers:
+            print(printer.said(HELD_HERE, {"name": name, "port": port}), file=self.out)
+            return None
+        wait = _wait()
+        try:
+            print(claude.COMES_BACK.format(name=name, page=plain_text(full), opens="", wait=wait), file=self.out)
+            came = _awaited(servers, time.monotonic() + RETURN_SECONDS)
+        finally:
+            _closed(servers)
+        if came:
+            return Secret(f"http://localhost:{port}{came}")
+        print(printer.said(NOT_BACK, {"name": name, "wait": wait}), file=self.out)
+        return None
+
     def _skipped(self, name: str, attempt: str, line: str) -> bool:
-        """No code given: the attempt cancelled, a miss said; whether it was."""
-        missed = self._cancelled(attempt)
+        """No code given: the attempt cancelled, a miss said; whether it was (or signed in meanwhile)."""
+        signed, missed = self._cancelled(attempt)
+        if signed:
+            print(claude.SIGNED.format(name=name), file=self.out)
+            return True
         if missed:
             print(printer.said(UNCANCELLED, {"name": name, "why": missed}), file=self.err)
         print(printer.said(claude.SKIPPED, {"name": name, "login": line}), file=self.out)
         self.left.append(line)
-        if self.interrupted:
-            raise _Stopped
         return not missed
 
     def _ended(self, name: str, found: Mapping[str, object], line: str) -> bool:
@@ -325,53 +401,77 @@ class _Queue:
         return None if typed is None else pasted(Secret(typed))
 
     def _stop(self, name: str, attempt: str, line: str) -> NoReturn:
-        """A Ctrl-C at name: its attempt cancelled, what that came to said, its line kept, and the run stopped."""
-        missed = self._cancelled(attempt) if attempt else ""
+        """A Ctrl-C at name: its attempt cancelled, what that came to said, its line kept but where it signed in
+        meanwhile, and the run stopped."""
+        signed, missed = self._cancelled(attempt) if attempt else (False, "")
+        if signed:
+            print(claude.SIGNED.format(name=name), file=self.out)
+            print(printer.said(STOPPED_SIGNED, {"name": name}), file=self.err)
+            raise _Stopped from None
         sentence = STOPPED_UNCANCELLED if missed else STOPPED if attempt else LEFT
         print(printer.said(sentence, {"name": name, "why": missed}), file=self.err)
         self.left.append(line)
         raise _Stopped from None
 
-    def _cancelled(self, attempt: str) -> str:
-        """The attempt cancelled on the controller and its job followed to its end: "" where it ended so (or waited no
-        more), else why not."""
+    def _cancelled(self, attempt: str, again: bool = True) -> tuple[bool, str]:
+        """The attempt cancelled on the controller, its job followed with no job.cancel, and, where that job did not
+        end it, the attempt read: whether it signed in, and why it may still wait ("" where it ended). A waiting one
+        is cancelled once again; a Ctrl-C leaves the cancel going on (_Left)."""
+        missed = ""
         try:
-            job, ended, why = self._followed(self._call(methods.CANCEL_SIGNIN, {ATTEMPT: attempt, **self._id()}), True)
+            asked = self._call(methods.CANCEL_SIGNIN, {ATTEMPT: attempt, **self._id()})
+            job, ended, why = self._followed(asked, follow.STOPS)
+            if ended == "succeeded":
+                return False, ""
+            missed = _job_said(job, ended, why)
         except transport.Answered as answered:
-            return "" if answered.code == NOT_WAITING else one_line(answered.message, 400)
+            if answered.code != NOT_WAITING:
+                return False, one_line(answered.message, 400)
         except (transport.Lost, transport.Skewed) as lost:
-            return one_line(lost.why if isinstance(lost, transport.Lost) else str(lost), 400)
-        except _Unreached as gone:
-            return one_line(gone.lost.why, 400)
+            return False, _why(lost)
+        except KeyboardInterrupt:
+            raise _Left from None
+        try:
+            found = self._read(attempt)
+        except KeyboardInterrupt:
+            raise _Left from None
+        except (transport.Answered, transport.Lost, transport.Skewed) as error:
+            return False, missed or _why(error)
+        state_ = one_line(found.get("state"), 32) or "unread"
+        if state_ == "signed_in":
+            return True, ""
+        if state_ == "waiting" and again and not missed:
+            return self._cancelled(attempt, again=False)
+        if state_ in ENDS and not missed:
+            return False, ""
+        return False, missed or printer.said(READS_AS, {"state": state_})
+
+    def _after(self, answer: object) -> str:
+        """A start's or complete's job followed to its end, a first Ctrl-C waiting for it: "" where it succeeded, else
+        what to say of it, with its why and its log's line."""
+        job, ended, why = self._followed(answer, follow.WAITS)
         return "" if ended == "succeeded" else _job_said(job, ended, why)
 
-    def _after(self, name: str, answer: object) -> None:
-        """A start's or complete's job followed to its end: a failed one said, with its why and its log's line."""
-        job, ended, why = self._followed(answer)
-        if ended != "succeeded":
-            print(printer.said(JOB_ENDED, {"name": name, "ended": _job_said(job, ended, why)}), file=self.err)
-
-    def _followed(self, answer: object, cancelling: bool = False) -> tuple[str, str, str]:
-        """The job answer names followed to its end: its ID, how it ended and what its events said of a failure. A
-        second Ctrl-C stops following (KeyboardInterrupt); a first, once the job has ended, stops the run but where
-        the job was a cancel's."""
+    def _followed(self, answer: object, first: str) -> tuple[str, str, str]:
+        """The job answer names followed to its end, first saying what a first Ctrl-C does: its ID, how it ended and
+        what its events said of a failure. A Ctrl-C that stops following raises KeyboardInterrupt; one the job's end
+        waited for stops the run, raising _Interrupted where that end was read."""
         job = answer.get(JOB) if isinstance(answer, Mapping) else None
         if not isinstance(job, str) or not JOB_ID.fullmatch(job):
             raise transport.Lost("the controller answered with no job's ID")
         drawn = _Drawn()
         try:
-            ended = follow.follow(job, drawn.draw, self._opened, say=lambda line: print(line, file=self.err))
+            ended = follow.follow(job, drawn.draw, self._opened, say=self._said, first=first)
         finally:
             while self.made:
                 self.made.pop().close()
         if ended.stopped:
             raise KeyboardInterrupt
+        self.interrupted = self.interrupted or ended.interrupted
         if ended.lost or ended.skewed:
             raise transport.Lost(ended.lost or ended.skewed)
         if ended.interrupted:
-            self.interrupted = True
-            if not cancelling:
-                raise _Interrupted
+            raise _Interrupted
         return job, str(ended.state or ""), drawn.why
 
     def _read(self, attempt: str) -> Mapping[str, object]:
@@ -388,17 +488,26 @@ class _Queue:
         return found
 
     def _call(self, method: str, params: Mapping[str, object]) -> object:
+        """method asked on a session of its own; a connection that fails to open is the controller unreached
+        (_Unreached) only where none has opened this run, else Lost."""
         try:
             session = self._session()
         except transport.Lost as lost:
+            if self.reached:
+                raise
             raise _Unreached(lost) from None
         try:
             return session.call(method, params)
         finally:
             session.close()
 
+    def _said(self, line: str) -> None:
+        print(line, file=self.err)
+
     def _session(self) -> transport.Session:
-        return self.connect(self.controller, self.control_dir)
+        session = self.connect(self.controller, self.control_dir)
+        self.reached = True
+        return session
 
     def _opened(self) -> transport.Session:
         self.made.append(self._session())
@@ -409,8 +518,104 @@ class _Queue:
         return {remote.REQUEST_ID: secrets.token_hex(16)}
 
 
+def _why(error: Exception) -> str:
+    """A refusal's, a lost connection's or a skew's words, one line."""
+    if isinstance(error, transport.Answered):
+        return one_line(error.message, 400)
+    return one_line(error.why if isinstance(error, transport.Lost) else str(error), 400)
+
+
 def _job_said(job: str, ended: str, why: str) -> str:
     """A job's end other than succeeded, for a sentence: its ID, state, why and the line that shows its log."""
     logs = Line("logs", {remote.JOB: job}, host_flag="")
     said = {"id": job, "state": ended or "unread", "why": f": {why}" if why else "", "logs": logs}
     return printer.said(JOB_SAID, said)
+
+
+def _wait() -> str:
+    """RETURN_SECONDS, said."""
+    return f"{RETURN_SECONDS // 60} minutes" if RETURN_SECONDS >= 120 else f"{RETURN_SECONDS} seconds"
+
+
+def _listened(port: int, ours: Callable[[str], object]) -> list[Any]:
+    """HTTP servers on this computer's loopback at port, one a family (IPv6 where there is one), each taking a GET of
+    a path ours holds as the return, answered BACK, any other NOT_OURS; [] where port is held here on either."""
+    import errno
+    import http.server
+    import socket
+    import socketserver
+
+    class Server(http.server.HTTPServer):
+        allow_reuse_address = False
+        came = ""
+
+        @override
+        def server_bind(self) -> None:
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = str(self.server_address[0]), int(self.server_address[1])
+
+    class Return(http.server.BaseHTTPRequestHandler):
+        timeout = QUIET
+
+        def do_GET(self) -> None:
+            kept = ours(self.path) is not None
+            if kept and isinstance(self.server, Server):
+                self.server.came = self.path
+            body = (BACK if kept else NOT_OURS).encode()
+            self.send_response(200 if kept else 404)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            return None
+
+    made: list[Any] = []
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        server = type("Server", (Server,), {"address_family": family})
+        try:
+            made.append(server((host, port), Return))
+        except OSError as error:
+            if family == socket.AF_INET6 and error.errno in (errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT):
+                continue
+            _closed(made)
+            return []
+    return made
+
+
+def _came(servers: Sequence[Any], seconds: float) -> str:
+    """One request taken by each of servers that has one within seconds: the path of the browser's return, else ""."""
+    import selectors
+
+    with selectors.DefaultSelector() as chosen:
+        _served(chosen, servers, seconds)
+    return next((server.came for server in servers if server.came), "")
+
+
+def _served(chosen: Any, servers: Sequence[Any], seconds: float) -> None:
+    """servers registered with chosen, a selector, and one request taken by each that has one within seconds: a loop
+    of its own, out of _came's with (tests/unit/test_aw_back_edges.py)."""
+    import selectors
+
+    for server in servers:
+        chosen.register(server, selectors.EVENT_READ, server)
+    for key, _ in chosen.select(seconds):
+        key.data.handle_request()
+
+
+def _awaited(servers: Sequence[Any], until: float) -> str:
+    """The path of the browser's return to one of servers, taken a STEP at a time until the monotonic clock passes
+    until; "" where none came."""
+    while time.monotonic() < until:
+        came = _came(servers, STEP)
+        if came:
+            return came
+    return ""
+
+
+def _closed(servers: Sequence[Any]) -> None:
+    """Each of servers closed, its port free again."""
+    for server in servers:
+        server.server_close()

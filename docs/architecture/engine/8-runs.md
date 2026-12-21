@@ -1243,7 +1243,9 @@ and otherwise the line typed, the value of the choice picked, or for a hidden an
 standard input the command was given is a terminal whose foreground the run is (`terminal()`, which a verb that asks,
 `init`, decides by too before its run draws anything): anything else (`/dev/null`, a pipe, a file, a run sent to the
 background, a detached run, an agent's job) is nobody to ask, and the default is taken, with one line on standard error
-that says the question was not asked and what it took; `--attended` changes nothing here.
+that says the question was not asked and what it took; `--attended` changes nothing here. Either way the loop is
+given a turn first, so that a report already put on it (`call_soon_threadsafe`, from a thread or just before) is said
+before the question or that line, not after it (card L53).
 At the terminal, one question at a time (one asked while another is up, by two machines' work at once, waits till that
 one has ended), the live view steps aside (`Live.aside`, below), a `waiting` event says what the run waits for, the
 keys typed before the question was there are flushed, the question is written to standard output and the answer read,
