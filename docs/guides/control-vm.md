@@ -95,15 +95,20 @@ else):
 aw control --address 192.0.2.30/24 --gateway 192.0.2.1
 ```
 
-`--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator at the start, and again
-at the last step, which names the control VM in the pool's mark; the administrator's password reaches neither the
-control VM nor any file. The run says its plan and asks a yes, then clones the control VM
+`--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator once, at the start: the
+login is kept in memory for the run's last step, which names the control VM in the pool's mark, and asked again only
+where Proxmox no longer takes it (a login lasts two hours) or a run again begins at that step; the administrator's
+password reaches neither the control VM nor any file. A run keeps its plan until the control VM is made from it: run
+again with other options before that, it says both plans and asks whether to drop the kept one (`--replan` drops it
+without asking); once the control VM is made, it goes on only as it was planned. The run says its plan and asks a yes, then clones the control VM
 from the base template, installs a signed release on it, and asks along the way for a Tailscale auth key
 (single-use, tagged, pre-authorised), whether to serve the page over HTTPS on your tailnet, this computer's passkey
 (a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is
 written down. The page's Set up says while a second approver is missing, and its Add a phone opens the controller's
 Add a device with A phone chosen; once the phone's passkey is enrolled, Set up names the phone instead. Where the one
-approver left is a phone, it says a computer is missing, and its Add a computer chooses A computer.
+approver left is a phone, it says a computer is missing, and its Add a computer chooses A computer. A key or
+passphrase of the wrong shape is asked again, at most three times, the run saying its length, its prefix and each
+character refused by place and code point, never what was typed.
 
 The plan also names the fleet's export, a file in your home folder (`aw-fleet-…-….age`), or where `--export <file>`
 says (outside the fleet's folder and any git work tree: give it where your home folder is one). `aw control` writes
@@ -117,8 +122,8 @@ and says where the export is. An export that cannot be written stops the run bef
 A run that stops anywhere is run again with the same options: each step reads what is there first and goes on from
 where the last run got to. A run whose output is no terminal is refused before anything is made, until a run at the
 terminal has reached the last step. A fleet of several hosts is handed over whole: the control VM is made on the
-current host, and you sign in as each other host's administrator too, at the start and again at the last step, which
-names the control VM in every host's pool mark.
+current host, and you sign in as each other host's administrator too, at the start, that login kept for the last step,
+which names the control VM in every host's pool mark.
 
 ### A computer with no browser
 
@@ -347,6 +352,7 @@ and the size measured under twenty whole deploys with the key holder unsealed me
 | The passphrase is forgotten | The key holder's store opens nowhere, the export's copy included; the machines and their Claude logins are untouched | Make the fleet's secrets again: new tokens, the GitHub App and the Tailscale client again, a new fleet key on each VM |
 | The control VM hangs | The page and every command asked of it are gone; the fleet's token cannot restart a VM outside the pool | The administrator restarts it in Proxmox. Keep the scheduled exports collected here for the day it cannot be: never make a second control VM beside one that runs |
 | The control VM is lost or broken for good | The controller answers nothing; the machines run on | Stop it, remove its device from the tailnet, then, at the computer that made the controller, `aw control --rebuild <export>`, with the export `aw control sync` collected and the store's passphrase: refused while the old one still answers or its VM runs, and the old VM is set not to start at boot (remove it yourself); a fleet of several hosts is rebuilt whole, each host's administrator signed in to and its pool's mark named, the old VM looked for on its own host; where it is on a host the rebuild does not reach, it is not checked, and the plan asks you to keep it down there: delete it, or never start it again. A host that does not answer, lost for good, is left behind once you type its name at the question: nothing is made or named there; once the controller answers, take it out of the fleet there. A host added since the controller was handed the fleet needs its token in the vault, or the rebuild is refused before anything is asked; one whose API or certificate changed under its name refuses the rebuild until it has the ones it had. Every device then comes back as it was at the export and is answered for its review alone: at the page revoke each device you revoked since and remove each passkey you removed (the computer that rebuilt it cannot be revoked until the review ends), then run `aw control reviewed` at that computer, and sign in to GitHub at the page again. On every other computer of the fleet, copy that computer's `state/controller/known_hosts` over its own, and its agents', for the new host key |
+| A control VM not made by `aw control` answers at its address with another host key | `aw control` stops before it reaches the VM, and nothing is changed | Where you made it again yourself, remove that address's line alone from `state/controller/known_hosts`, as the refusal names it (`ssh-keygen -R <address> -f <that file>`), and run `aw control` again. Never remove the file: its other lines are how this computer reaches the controller, and every later command is refused without it. A control VM that `aw control` clones again itself is pinned afresh |
 | The control VM's name changes | Every passkey dies with the name | Free the old name in the tailnet before a control VM takes it again; else enrol each passkey again |
 
 You can be locked out of the page; while the Proxmox administrator's login exists, outside the product, you are

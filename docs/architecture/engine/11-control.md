@@ -812,7 +812,11 @@ there first, so a run that stopped anywhere is run again, and each is said as it
 clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
 state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its
 notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
-run again giving another plan, at another host too, is refused before anything is written.
+run again giving another plan, at another host too, is refused before anything is written (`prepared`'s `Differs`),
+unless the person drops the kept plan for it: asked with both plans said (`REPLAN_ASKED`), or given `--replan`, and
+refused naming `--replan` otherwise (card L46y, from X19). `replanned` drops it only where nothing of it is made: no
+store, no VM handed, no hand-over under way (`UNDROPPED`), and no guest at its VMID that carries its mark or cannot be
+read (`MADE_FROM`); then the run plans afresh, a new VMID and a new mark.
 
 Every hand-over is exported first (card L19a; review 607's M1: a fleet with no VM too, since card L19c's controller
 imports it), so that a hand-over stopped anywhere leaves a fleet the person rebuilds. The vault's key is opened once,
@@ -847,10 +851,14 @@ memory, X17's trial size of 2 cores and 4 GiB, where it has fewer); its disk `pr
 waited on); and only then is its
 ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's
 `known_hosts` by its address, another key filed for that address refused (the file's line for the address alone is
-read, review 552's L6: step 7 files the controller's own line beside it). The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
+read, review 552's L6: step 7 files the controller's own line beside it). A clone this run sends drops that address's
+line first, so a kept plan whose VM was deleted pins its clone's new key, every other line kept (card L46t, from X19);
+a VM the run did not clone keeps the refusal, which names that address's line alone and `ssh-keygen -R` to remove it,
+never the file: `client/state.py` refuses every later run without it once the fleet names a controller. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
-folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed once the VM is made, and the last step
-signs in again for the pool's mark alone (below). Then step 4 installs
+folder holds it (`tests/unit/test_control_bootstrap.py`); each host's login is kept for the run, in memory alone,
+and closed at its end, so the last step asks no administrator while Proxmox still takes the ticket (card L46v, from
+X19: `renewed`, below). Then step 4 installs
 the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
 a repository that is no `https://` address, which the control VM could not clone, are refused before anything is asked)
 by the updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, by the route a run settles for the host
@@ -900,7 +908,12 @@ needs it); then `tailscale status` read until it is neither `NoState` nor `Start
 single-use, tagged and pre-authorised, which the person pastes, hidden, asked only from a settled `NeedsLogin` with
 no `HaveNodeKey`, as the guest's own step takes it: a node with a login (`Stopped`, `NeedsMachineAuth`, an ended login),
 a `NoState` or `Starting` still there at the bound, and a status naming no state are each refused by name and never
-given one (tailscale#19501). The key is sent to `tailscale up --auth-key=file:/dev/stdin` and never put on a command
+given one (tailscale#19501). A hidden answer of the wrong shape, the key or either passphrase's first (`_hidden`), is
+asked again in the same run, `ASKS` times at most, each time saying its shape (`shape`: its length, the prefix an auth
+key begins with, and each character its kind refuses by place, kind and code point, never the text: X19 saw five pasted
+keys refused, unexplained); then it ends as before (`UNKEYED` with the last shape, `UNTYPED`). `runs/ask.py` takes a
+hidden answer without a bracketed paste's markers (`tui/choose.py`'s `PASTED`), which a terminal left in that mode adds around a paste;
+a key typed before the question, as after a menu, is flushed by the question's change of mode. The key is sent to `tailscale up --auth-key=file:/dev/stdin` and never put on a command
 line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
 `Running` is refused saying the key was given; a node joined with no tag is logged out again and refused; then Serve to the page's socket where `serve status` names none. Each step reads what is there before it acts, so a
 stop at either is finished by running again (`tests/unit/test_control_handover.py`,
@@ -988,7 +1001,7 @@ fleet's folder copied from a computer that has it, or an `init` here that reads 
 [§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), never at the last
 step's `MARK_REFUSED` after a control VM was made. A fleet of several hosts is handed over whole (card L19b, review 606's
 M3): the control VM is made on the current host, and every other host (`reached.others`, each read as `--host` reads
-it: `_place`) is signed in to as its administrator before the yes, again at the last step, its privileges checked
+it: `_place`) is signed in to as its administrator before the yes, that login kept for the last step, its privileges checked
 against the calls control sends there alone (`ELSEWHERE_CALLS`: the read-only token, the pool's mark, the VMs' keys; at
 a rebuild, the old control VM's host for its `onboot` write too, `CALLS_OLD`); the plan names them (`OTHER_HOSTS`). The
 hosts the yes names are kept in the bootstrap's record (`hosts`), each by
@@ -1039,7 +1052,9 @@ The fleet's record carries the hand-over (card L18j, format 2, `CONTROLLED`, whi
 `controller.json` names, with the fleet's VMs still to hand over (`handing_over`, below), and once the step answers, or its key is taken as removed,
 the pool's mark names the controller first (card L18j, review 605's H1), then the record names it, the hand-over done;
 the bootstrap's record keeps its VMID, plan and mark alone. The mark is the administrator's to write, so the last step
-signs in again (`init_api.signed_in`, `lacking` checked; a login Proxmox refuses `LOGIN_LOST`, one left `UNMARKED`, a
+takes each host's login of the run's start, its ticket renewed (`renewed`: a ticket lasts two hours, a token's login
+lasts), and signs in again only where Proxmox no longer takes it, saying so (`EXPIRED`), or where the run began at
+the last step, a run again (`init_api.signed_in`, `lacking` checked on every road; a login Proxmox refuses `LOGIN_LOST`, one left `UNMARKED`, a
 privilege lacking `LACKING_MARK`, each with the control VM made and the hand-over kept, which a run again finishes), reads
 the pool's comment and holds it to `mark.named` before the step is sent (this fleet's mark, of none or of this
 controller; another fleet's, another controller's or none at all refused `MARK_REFUSED`, nothing sent), and after the

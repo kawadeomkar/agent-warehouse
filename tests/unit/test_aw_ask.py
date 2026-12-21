@@ -1233,6 +1233,28 @@ def test_what_a_question_shows_is_written_just_before_it_at_the_terminal_and_in_
     assert b"SHOWN-ONCE" not in kept and not [event for event in heard if "SHOWN-ONCE" in repr(event)]
 
 
+@pytest.mark.parametrize("before", [b"", b"y"], ids=["pasted", "a key left after a menu"])
+def test_a_hidden_answer_drops_a_paste_s_markers_and_a_key_typed_before_it(before, home, monkeypatch) -> None:
+    """Card L46u (X19): a hidden answer that a terminal in bracketed paste mode wraps in its markers is taken without
+    them; a key typed before the question, as one left after a menu, is flushed by the question's change of mode."""
+    master, slave = pty.openpty()
+    given = os.fdopen(slave, "r")
+    monkeypatch.setattr(sys, "stdin", given)
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.setattr(os, "tcgetpgrp", lambda fd: os.getpgrp())
+    try:
+        os.write(master, before)
+        if before:
+            assert os.read(master, 16) == before, "the key's echo, read so that no change waits on it"
+        with _job() as made:
+            context = _Typing(made, master, [b"\x1b[200~" + HIDDEN.encode() + b"\x1b[201~\n"])
+            key = asyncio.run(asking.ask(context, "Tailscale auth key:", Secret(""), hidden=True))
+        assert isinstance(key, Secret) and key.reveal() == HIDDEN
+    finally:
+        given.close()
+        os.close(master)
+
+
 def test_a_question_puts_the_terminal_back_through_a_signal_that_interrupts_the_change(home, monkeypatch) -> None:
     # A hidden answer turns the echo off; a signal meanwhile is no reason to leave it off, or to fail the question.
     master, slave = pty.openpty()

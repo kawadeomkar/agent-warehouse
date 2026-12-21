@@ -52,6 +52,8 @@ SEQUENCES = {
 }
 # How long after Esc the rest of a sequence may come before it is Esc alone.
 SEQUENCE_SECONDS = 0.05
+# test: tests/unit/test_aw_ask.py::test_a_hidden_answer_drops_a_paste_s_markers_and_a_key_typed_before_it
+PASTED = ("\x1b[200~", "\x1b[201~")
 # How often, while nobody types, the terminal's size is read again: a resize redraws the menu for the new width.
 IDLE_SECONDS = 0.25
 
@@ -381,3 +383,11 @@ async def _answered_by(
             elif what in ("choose", "later"):
                 assert isinstance(then, str)
                 return then
+
+
+def unpasted(typed: str) -> str:
+    """A hidden answer runs/ask.py read, without a bracketed paste's markers (PASTED): a terminal left in that mode by
+    an earlier program adds them round a paste (card L46u). Anything else typed is kept."""
+    for marker in PASTED:
+        typed = typed.replace(marker, "")
+    return typed

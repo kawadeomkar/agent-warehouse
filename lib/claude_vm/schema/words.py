@@ -1103,6 +1103,12 @@ _VERBS: tuple[Verb, ...] = (
                 "restart",
                 refused(NO_TOOL_CONTROL),
             ),
+            _flag(
+                "replan",
+                "Drop the plan an earlier run of control kept, where nothing of it is made yet, and make the control "
+                "VM as this run gives it",
+                refused(NO_TOOL_CONTROL),
+            ),
             _value(
                 "export",
                 "secret_file",
