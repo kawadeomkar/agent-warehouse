@@ -53,7 +53,7 @@ NOW = 1_000_000
 STEP = 0.01
 WAITS = 20.0
 CANARY = "l27-canary-code"
-METHODS = frozenset({signins.START, signins.COMPLETE, "deploy", jobs.FOLLOW})
+METHODS = frozenset({signins.START, signins.COMPLETE, signins.READ, signins.CANCEL, "deploy", jobs.FOLLOW})
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
 AGENT = api.Caller(METHODS, 1000, Role.BRIDGE, "agent1")
 PAGE = api.Caller(frozenset({approvals.GET, approvals.APPROVE}), None, Role.SERVICE, "laptop1")
@@ -432,6 +432,34 @@ async def test_an_attempt_nobody_completes_is_expired_by_the_service_s_own_clock
         assert service.keys.puts == [] and await service.rows("SELECT state FROM signins") == [("expired",)]
 
 
+@pytest.mark.anyio
+async def test_an_attempt_is_read_by_its_id_and_a_waiting_one_cancelled_ends_its_claude_and_nothing_else(
+    tmp_path: Path, short: Path, alpha: Machine
+) -> None:
+    """Card L21e: signin.read answers the attempt as every device shows it, an ID no attempt has refused; signin.cancel
+    ends a waiting attempt's claude by a job of its own, and is refused once the attempt waits no more."""
+    async with _service(tmp_path, short, alpha) as service:
+        attempt, _ = await service.started()
+        waiting = await service.until(attempt, "waiting")
+        read = await service.ask(signins.READ, attempt=attempt)
+        assert read["result"] == waiting, read
+        unknown = await service.ask(signins.READ, attempt="c" * 32)
+        assert _code(unknown) == {"code": signins.UNKNOWN}
+        pid = _pid(alpha)
+        assert pid is not None and _claude(pid)
+        reply = await service.ask(signins.CANCEL, attempt=attempt, request_id="cancel-1")
+        cancelling = reply["result"]
+        assert isinstance(cancelling, dict) and cancelling["state"] == "waiting", reply
+        ended = await service.until(attempt, "cancelled", "failed")
+        assert (ended["state"], ended["offered"]) == ("cancelled", signins.START), ended
+        await asyncio.to_thread(_until, lambda: not _claude(pid), "claude's end", WAITS)
+        (row,) = await service.rows(f"SELECT kind, state FROM jobs WHERE id = '{cancelling[signins.JOB]}'")
+        assert row == (signins.CANCEL, "succeeded")
+        again = await service.ask(signins.CANCEL, attempt=attempt, request_id="cancel-2")
+        assert _code(again) == {"code": signins.NOT_WAITING, "state": "cancelled"}
+        assert service.keys.puts == [] and service.faults == []
+
+
 # ------------------------------------------------------------------ a code, the machine's lock and the key holder ----
 
 
@@ -778,6 +806,21 @@ def test_an_event_moves_an_attempt_only_from_the_states_its_job_acts_in(state: s
     assert connection.execute("SELECT state, expires_at FROM signins").fetchall() == [(becomes, expires)]
 
 
+def test_a_waiting_attempt_moves_on_only_by_its_cancel_s_job_and_that_job_is_watched_again_at_a_restart() -> None:
+    """Card L21e: a cancel's job holds a waiting attempt, whose own event alone moves it on from waiting; recover
+    watches it again as it does a start's or a complete's."""
+    connection = _kept("waiting")
+    assert signins._unsettled(connection) == []
+    signins._heard("a", "j", signins.Said("cancelled", HELD, "", 0), NOW, connection)
+    assert connection.execute("SELECT state FROM signins").fetchall() == [("waiting",)]
+    connection.execute("UPDATE jobs SET kind = ?", (signins.CANCEL,))
+    assert signins._unsettled(connection) == [("a", "j")]
+    signins._heard("a", "j", signins.Said("waiting", HELD, "", 60), NOW, connection)
+    signins._heard("a", "j", signins.Said("cancelled", HELD, "", 0), NOW, connection)
+    assert connection.execute("SELECT state, ended_at FROM signins").fetchall() == [("cancelled", NOW)]
+    assert signins._unsettled(connection) == []
+
+
 def _kept(state: str) -> sqlite3.Connection:
     connection = sqlite3.connect(":memory:")
     connection.executescript(store.SCHEMA_1)
@@ -836,12 +879,14 @@ def test_a_sign_in_is_started_by_a_computer_an_agent_or_the_page_and_completed_b
     None
 ):
     seats = admission.table({})
-    for seat, starts, completes in (
-        ((Role.BRIDGE, admission.Kind.COMPUTER), True, True),
-        ((Role.BRIDGE, admission.Kind.AGENT), True, False),
-        ((Role.BRIDGE, admission.Kind.EDITOR), False, False),
-        ((Role.SERVICE, None), True, True),
-        ((Role.JOB, None), False, False),
-        ((Role.ROOT, None), False, False),
+    for seat, starts, completes, reads in (
+        ((Role.BRIDGE, admission.Kind.COMPUTER), True, True, True),
+        ((Role.BRIDGE, admission.Kind.AGENT), True, False, True),
+        ((Role.BRIDGE, admission.Kind.EDITOR), False, False, False),
+        ((Role.SERVICE, None), True, True, True),
+        ((Role.JOB, None), False, False, False),
+        ((Role.ROOT, None), False, False, False),
     ):
         assert (signins.START in seats[seat], signins.COMPLETE in seats[seat]) == (starts, completes), seat
+        # card L21e: an attempt read by whoever may start one, and cancelled by whoever may complete one
+        assert (signins.READ in seats[seat], signins.CANCEL in seats[seat]) == (reads, completes), seat

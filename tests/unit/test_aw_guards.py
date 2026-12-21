@@ -196,6 +196,9 @@ REVEALS: dict[str, str] = {
     " input (card L46h): never in a call's arguments, an event or said",
     "lib/claude_vm/status/held.py": "the key holder's secrets a status read asks of, read in of alone for whether"
     " each is blank and the Tailscale key an OAuth client's, never sent on (card L46j)",
+    "lib/claude_vm/control/client/login.py": "Claude's code as pasted at the client, read in _attended alone into"
+    " signin.complete's argument, the one way the service takes a code (card L27), which puts it at the key holder as"
+    " that job's input and writes it nowhere (card L21e): never in another call, an event or said",
     "lib/claude_vm/vendors/github.py": "a GitHub App manifest's one-time code, read in GitHub.converted to hold it to"
     " GitHub's characters and in _convert alone into the conversion's path, where GitHub's API takes it (card L29b):"
     " never in an error, which names the call with <code>, or said",
