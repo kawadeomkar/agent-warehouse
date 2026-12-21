@@ -452,8 +452,16 @@ TAILNET_KEY: Final = (
     "A Tailscale auth key for the control VM, single-use, tagged and pre-authorised (pasted; never kept or shown):"
 )
 UNKEYED: Final = (
-    "error: that is no Tailscale auth key (tskey-auth-...): nothing was sent, and control run again asks it again"
+    "error: that is no Tailscale auth key (tskey-auth-...; {shape}): nothing was sent, and control run again asks it"
+    " again"
 )
+# §16.11
+ASKS: Final = 3
+SHAPED: Final = "{refused} ({shape}): asked again, {left} more {times} at most."
+KEY_REFUSED: Final = "That is no Tailscale auth key (tskey-auth-...)"
+PASSPHRASE_REFUSED: Final = "That is no passphrase of one line of text, at most 1024 characters"
+PREFIXES: Final = ("tskey-auth-", "tskey-client-", "tskey-api-")
+SAID_MOST: Final = 8
 STUB: Final = (
     "import json, os, shutil, subprocess, sys, tempfile\n"
     "given = json.loads(sys.stdin.buffer.read())\n"
@@ -1740,17 +1748,62 @@ def fleet_token(place: _Place, key: Secret) -> Secret:
     return found
 
 
-async def _passphrase(
-    ctx: Context, asked: str = PASSPHRASE, again: str = AGAIN, refusals: tuple[str, str] = (UNTYPED, UNMATCHED)
-) -> Secret | str:
-    """The store's passphrase, or asked's, asked hidden twice at the terminal: the passphrase, or the refusal to say."""
+def shape(plain: str, kind: str) -> str:
+    """What a hidden answer of fleet/secrets.py's kind was, never its text (card L46u): its length, the PREFIXES it
+    begins with (an auth key's), and each character the kind's class refuses by its place, kind and code point, the
+    first SAID_MOST."""
+    import re
+    import unicodedata
+
+    from ..fleet.secrets import KINDS
+
+    one = re.compile(re.findall(r"\[[^\]]*\]", KINDS[kind].pattern)[0])
+    said = [f"{len(plain)} characters"]
+    if kind == "auth_key":
+        begun = [prefix for prefix in PREFIXES if plain.startswith(prefix)]
+        said.append(f"beginning with {begun[0]}" if begun else "beginning with none of " + ", ".join(PREFIXES))
+    refused = [(at, char) for at, char in enumerate(plain, 1) if not one.fullmatch(char)]
+    for at, char in refused[:SAID_MOST]:
+        named = {" ": "a space", "\t": "a tab"}.get(char)
+        if named is None and unicodedata.category(char)[0] == "C":
+            named = "a control character"
+        if named is None:
+            named = "a character outside ASCII" if ord(char) > 127 else "a sign"
+        said.append(f"at {at} {named} U+{ord(char):04X}")
+    if len(refused) > SAID_MOST:
+        said.append(f"and {len(refused) - SAID_MOST} more refused")
+    return ", ".join(said) if refused else ", ".join([*said, "no character refused"])
+
+
+async def _hidden(ctx: Context, asked: str, kind: str, refused: str) -> tuple[str, str]:
+    """A hidden answer of kind, asked again where the kind refuses it, ASKS times at most, each refusal's shape said
+    with the question (SHAPED): the answer, "" for none given, and the last refusal's shape where none was taken."""
     from ..fleet.secrets import KINDS
     from ..runs import ask
     from ..secret import Secret
 
-    first = await ask.ask(ctx, asked, Secret(""), hidden=True)
-    plain = first if isinstance(first, str) else first.reveal()
-    if not KINDS["password"].allows(plain):
+    question, said = asked, ""
+    for left in range(ASKS - 1, -1, -1):
+        given = await ask.ask(ctx, question, Secret(""), hidden=True)
+        plain = given if isinstance(given, str) else given.reveal()
+        if not plain or KINDS[kind].allows(plain):
+            return plain, ""
+        said = shape(plain, kind)
+        times = "time" if left == 1 else "times"
+        question = f"{SHAPED.format(refused=refused, shape=said, left=left, times=times)} {asked}"
+    return "", said
+
+
+async def _passphrase(
+    ctx: Context, asked: str = PASSPHRASE, again: str = AGAIN, refusals: tuple[str, str] = (UNTYPED, UNMATCHED)
+) -> Secret | str:
+    """The store's passphrase, or asked's, asked hidden twice at the terminal, the first asked again where its shape
+    is refused (_hidden): the passphrase, or the refusal to say."""
+    from ..runs import ask
+    from ..secret import Secret
+
+    plain, _said = await _hidden(ctx, asked, "password", PASSPHRASE_REFUSED)
+    if not plain:
         return refusals[0]
     second = await ask.ask(ctx, again, Secret(""), hidden=True)
     if (second if isinstance(second, str) else second.reveal()) != plain:
@@ -2043,10 +2096,9 @@ def control(run: Any, **values: object) -> int:
             request |= {} if freed is None else {handover.FREED: freed}
             answer = await handed(ctx.job, folder, plan, handover.TAILNET, request, way, program)
             if answer.get("joined") is not True:
-                key = await ask.ask(ctx, TAILNET_KEY, Hidden(""), hidden=True)
-                plain = key if isinstance(key, str) else key.reveal()
-                if not KINDS["auth_key"].allows(plain):
-                    said.append(UNKEYED)
+                plain, shaped = await _hidden(ctx, TAILNET_KEY, "auth_key", KEY_REFUSED)
+                if not plain:
+                    said.append(UNKEYED.format(shape=shaped or "none given"))
                     return None
                 say(f"Joining the control VM to the tailnet as {hostname}, and serving its page there.")
                 answer = await handed(ctx.job, folder, plan, handover.TAILNET, {**request, "key": plain}, way, program)

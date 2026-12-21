@@ -106,7 +106,9 @@ from the base template, installs a signed release on it, and asks along the way 
 (a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is
 written down. The page's Set up says while a second approver is missing, and its Add a phone opens the controller's
 Add a device with A phone chosen; once the phone's passkey is enrolled, Set up names the phone instead. Where the one
-approver left is a phone, it says a computer is missing, and its Add a computer chooses A computer.
+approver left is a phone, it says a computer is missing, and its Add a computer chooses A computer. A key or
+passphrase of the wrong shape is asked again, at most three times, the run saying its length, its prefix and each
+character refused by place and code point, never what was typed.
 
 The plan also names the fleet's export, a file in your home folder (`aw-fleet-…-….age`), or where `--export <file>`
 says (outside the fleet's folder and any git work tree: give it where your home folder is one). `aw control` writes
