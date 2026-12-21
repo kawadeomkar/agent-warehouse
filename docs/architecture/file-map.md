@@ -310,7 +310,8 @@ lib/claude_vm/guest/helper/       the helper's files, programs for a machine tha
                                   signin.py, marker.py, keylines.py and runlock.py (the add-on's run lock);
                                   keylines_read.py, the key lines' reading
                                   half, which the keylines verbs and status's probe carry; marker_read.py, the
-                                  marker's read, which the marker verbs and status's probe carry;
+                                  marker's read, which the marker verbs and status's probe carry; walk.py, the
+                                  walk from / to a folder of root's, which the marker's verbs and run-hold carry;
                                   basic.py, its stand-in of Ansible's AnsibleModule, by which aw code's modules
                                   beside it run by their own main (§7.6): claude_sessions_info, git_checkouts_info
                                   (reads, here and on the VM), claude_sessions_copy (the VM's copies, their four

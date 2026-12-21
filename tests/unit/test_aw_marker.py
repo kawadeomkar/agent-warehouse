@@ -71,13 +71,18 @@ NEWER = marker.render("alpha", datetime.date(2026, 12, 7), FLEET)
 SECRET = b"canary-a-secret-the-reader-never-opens\n"
 VERB_FILE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "marker.py"
 READER_FILE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "marker_read.py"
-# What a Python of the test's own runs first: the verbs' reading half defined as the helper's script defines it, then
-# the verbs' file as marker, which imports it (verb).
+WALK_FILE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "walk.py"
+# What a Python of the test's own runs first: the verbs' reading half and the walk defined as the helper's script
+# defines them, then the verbs' file as marker, which imports them (verb).
 LOADED = f"""
 import importlib.util, sys
 for name in ("ansible", "ansible.module_utils"):
     sys.modules[name] = type(sys)(name)
-for name, path in (("ansible.module_utils.marker_read", {str(READER_FILE)!r}), ("marker", {str(VERB_FILE)!r})):
+for name, path in (
+    ("ansible.module_utils.marker_read", {str(READER_FILE)!r}),
+    ("ansible.module_utils.walk", {str(WALK_FILE)!r}),
+    ("marker", {str(VERB_FILE)!r}),
+):
     spec = importlib.util.spec_from_file_location(name, path)
     sys.modules[name] = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sys.modules[name])
@@ -517,9 +522,10 @@ def test_a_folder_that_stands_already_keeps_its_mode_and_owner(tmp_path, monkeyp
 def test_the_verbs_run_on_python_3_10(tmp_path) -> None:
     floor, env = _floor_python(tmp_path / "empty")
     packed = bundle.sources(marker.READ)
-    read_as = "ansible.module_utils.marker_read"
-    assert list(packed) == [read_as, "marker", bundle.DISPATCHER] and packed["marker"] == VERB_FILE.read_text()
-    assert packed[read_as] == READER_FILE.read_text()
+    read_as, walk_as = "ansible.module_utils.marker_read", "ansible.module_utils.walk"
+    assert list(packed) == [read_as, walk_as, "marker", bundle.DISPATCHER]
+    assert packed["marker"] == VERB_FILE.read_text() and packed[read_as] == READER_FILE.read_text()
+    assert packed[walk_as] == WALK_FILE.read_text()
     assert all(bundle.sources(each) == packed for each in (marker.WRITE, marker.REMOVE, marker.BASE))
     checked = _ran([*floor, "-I", "-B", "-c", FLOOR_CHECK], json.dumps(packed), env)
     assert (checked.returncode, checked.stderr) == (0, b""), checked.stderr.decode()[-3000:]
@@ -530,7 +536,7 @@ import json, os, sys, tempfile
 packed = json.loads(sys.stdin.read())
 for name in ("ansible", "ansible.module_utils"):
     sys.modules[name] = type(sys)(name)
-for name in ("ansible.module_utils.marker_read", "marker"):
+for name in ("ansible.module_utils.marker_read", "ansible.module_utils.walk", "marker"):
     sys.modules[name] = type(sys)(name)
     exec(compile(packed[name], name, "exec"), sys.modules[name].__dict__)
 verb = sys.modules["marker"]
