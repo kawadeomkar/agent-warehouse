@@ -462,10 +462,10 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     and the job's table runs its kind's work, which reaches through the one reach: a sign-in its machine by the
     identity resolved at admission and the name asked, a code taken from the key holder first, a renewal the running
     machines after the fleet's scopes, a mint its machine by identity once opted in, a build its own host and a
-    collection every host; a machine reached that is another fails the job; the App's making, of the controller
-    (asked to replace one kept), fails as its own work says until the fleet's settings reach a job. A status read is
-    given the settings the
-    fleet works out at the ask; the attention list's mark of an item gone is forgotten only after a read that succeeded
+    collection every host; a machine reached that is another fails the job; the App's making, of the controller,
+    fails as its own work says until the fleet's settings reach a job, and its replace waits for an approval, which
+    the service's own caller, of no device, is refused. A status read is given the settings the fleet works out at the
+    ask; the attention list's mark of an item gone is forgotten only after a read that succeeded
     with every host landed. Each ends with what its work says over the stand-ins."""
     held, reach, fleet = Keyholder(), Reach(), Fleet()
     outcomes = iter([("succeeded", True), ("failed", False), ("succeeded", False)])
@@ -492,13 +492,15 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             *((names.READ_STATUS, {jobs.REQUEST_ID: f"r-read-{each}"}) for each in range(3)),
             (names.RENEW_GITHUB, {"signin": True, jobs.REQUEST_ID: "r-renew"}),
             (names.MINT_GITHUB, {"machine": IDENTITY, jobs.REQUEST_ID: "r-mint"}),
-            (names.MAKE_GITHUB_APP, {**APP, github_manifest.REPLACE: True, jobs.REQUEST_ID: "r-app"}),
+            (names.MAKE_GITHUB_APP, {**APP, jobs.REQUEST_ID: "r-app"}),
             (names.COMPLETE_GITHUB_APP, {jobs.REQUEST_ID: "r-app-complete"}),
             (names.BUILD_IMAGES, {images.HOST: "lab", jobs.REQUEST_ID: "r-build"}),
             (names.COLLECT_IMAGES, {jobs.REQUEST_ID: "r-collect"}),
             (names.DEPLOY, {"names": ["alpha"], jobs.REQUEST_ID: "r-deploy"}),
         )
         attempt, marked, app_locks = "", list[int](), -1
+        replacing = {**APP, github_manifest.REPLACE: True, jobs.REQUEST_ID: "r-replace"}
+        unattended = await made.api.dispatch(api.Request(names.MAKE_GITHUB_APP, replacing), CALLER)
         for method, params in asked:
             sent = {**params, signins.ATTEMPT: attempt} if method == signins.COMPLETE else dict(params)
             reply = await made.api.dispatch(api.Request(method, sent), CALLER)
@@ -550,7 +552,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     another = {signins.START, signins.COMPLETE, names.MINT_GITHUB}
     said = {method: ("is not the one" if method in another else "the stand-in reaches no") for method in ended}
     said[names.MAKE_GITHUB_APP] = said[names.COMPLETE_GITHUB_APP] = "the fleet's settings do not reach a job yet"
-    assert app_locks == 0
+    assert app_locks == 0 and unattended["error"]["data"]["code"] == approvals.UNATTENDED
     assert all(why.startswith("failed:") and said[method] in why for method, why in ended.items()), ended
 
 
