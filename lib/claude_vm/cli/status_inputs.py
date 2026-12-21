@@ -350,11 +350,10 @@ def _vm(
     controller: str | None = None,
     controllers: Sequence[str] = (),
 ) -> dict[str, object]:
-    """What is known of the VM called name, whose tailnet name is hostname: status's VM block, made of the settings and
-    whether each secret is set (held; None: unfilled, worked out with none held and its inputs kept under UNFILLED for
-    filled), never a secret itself; its lines end --host <host> where host is not ""; listed, of a
-    machine machines.yml lists, which no Tailscale key joins (§16.10), alias its alias where it has one (§16.3);
-    controller, the one the fleet's record names (None: no record), on which the GitHub App's opt-in waits;
+    """What is known of the VM called name, whose tailnet name is hostname: status's VM block, from the settings and
+    what is held (None: its inputs kept under UNFILLED for filled), never a secret; its lines end --host <host> where
+    host is not ""; listed, of a machine machines.yml lists, which no Tailscale key joins (§16.10), alias its alias
+    (§16.3); controller, the one the fleet's record names (None: no record), on which the GitHub App's opt-in waits;
     controllers, the record's controllers' keys (J13a)."""
     value = {key: one.value for key, one in values.items()}
     lines = _commands(name, host, listed=listed)
@@ -780,12 +779,11 @@ def load(
     key: Secret | None = None,
     unvaulted: bool = False,
 ) -> dict[str, object]:
-    """{"fleet", "vm", "reach", "hop", "per_vm", "inventory", "run", "password"}, as status's engine takes them,
-    for a run against host (None: the one fleet/hosts.py's reach picks) of the fleet at fleet, with opts' --set values
-    on top; each note said on choosing the host handed to noted; key is the vault's where another run opened it;
-    unvaulted, a controller's service's (card L46j): no vault opened, no client, no digest, each VM's block unfilled.
-    Refused, in one sentence, before anything is sent: a --set word refused, the fleet's files not what they may be, no
-    host, the vault that does not open or holds no token for the host."""
+    """{"fleet", "vm", "reach", "hop", "per_vm", "inventory", "run", "password"}, as status's engine takes them, for a
+    run against host (None: fleet/hosts.py's reach picks) of the fleet at fleet, opts' --set values on top; each note
+    on choosing the host handed to noted; key the vault's where another run opened it; unvaulted (L46j): no vault, no
+    client, no digest, each VM's block unfilled. Refused in one sentence before anything is sent: a --set word refused,
+    the fleet's files not what they may be, no host, the vault that does not open or holds no token for the host."""
     # Typed before any file is read: a refused word is said first, and no value of it is said.
     run = _run_values(opts, (), environ)
     layout = hosts.Layout(fleet, environ)

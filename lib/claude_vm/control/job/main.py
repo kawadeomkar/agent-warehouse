@@ -261,6 +261,12 @@ class Context:
         key (status/held.py), never a value (card L46j)."""
         return await self._job.granted().ask("status.facts", {"host": host})
 
+    async def keyed(self, host: str) -> str:
+        """The VMs' password keyed with host's own token as configure keys it, the key holder's answer to a status read
+        of host, one of the hosts its grant was opened with: "" where either is not held; never the password (L46j)."""
+        said = await self._job.granted().ask("status.keyed", {"host": host})
+        return str(said.get("keyed") or "")
+
     async def unfile(self, host: str) -> bool:
         """host, a VM's identity, taken out of the hosts the fleet key signs for through the relay, where the grant's
         kind may take one out: whether it was filed."""
