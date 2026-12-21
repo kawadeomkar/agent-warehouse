@@ -838,11 +838,18 @@ state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark
 notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
 run again giving another plan, at another host too, is refused before anything is written (`prepared`'s `Differs`),
 unless the person drops the kept plan for it: asked with both plans said (`REPLAN_ASKED`), or given `--replan`, and
-refused naming `--replan` otherwise (card L46y, from X19). `replanned` lets it go only where nothing of it is made: no
-store, no VM handed, no hand-over under way (`UNDROPPED`), and no guest at its VMID that carries its mark or cannot be
-read (`MADE_FROM`); then the run plans afresh, a new VMID and a new mark, and deletes nothing before its `yes`:
-`_record` replaces the record then, carrying its `keyed_export` mark and a rebuild's digest and old control VM, so a
-run that ends before its `yes` leaves every later `--rebuild` as it was (review 664's H1 and M1).
+refused naming `--replan` otherwise (card L46y, from X19). `replanned` lets it go where nothing of it is made, and
+refuses, nothing changed, where its hand-over began: a store, a VM handed or a hand-over under way (`UNDROPPED`), or
+its store step sent to its control VM (`storing`, which the record takes before the store or restore step is sent:
+`MADE_FROM`). A guest at its VMID without its mark (another's) is never touched; one with it that is not the record's
+control VM by VMID, name and mark, on its node, in no pool and no template, or that cannot be read, is refused
+(`UNPROVEN`). The record's own control VM is removed only once the person confirms it (`REMOVE_ASKED`; a no, or no
+terminal, refused: `UNREMOVED`), and only after the run's `yes`, whose plan says it (`REMOVES`): `removed` turns its
+protection off, stops it where it runs and deletes it with its disks (`pve/outside.py`'s `stop` and `delete`, rows of
+`CONTROL_CALLS`), each call sent at a read that shows it the record's still and refused (`Changed`) where its
+configuration changed since (card L54). Then the run plans afresh, a new VMID and a new mark, and deletes nothing of
+the record before its `yes`: `_record` replaces it then, carrying its `keyed_export` mark and a rebuild's digest and old
+control VM, so a run that ends before its `yes` leaves every later `--rebuild` as it was (review 664's H1 and M1).
 
 Every hand-over is exported first (card L19a; review 607's M1: a fleet with no VM too, since card L19c's controller
 imports it), so that a hand-over stopped anywhere leaves a fleet the person rebuilds. The vault's key is opened once,

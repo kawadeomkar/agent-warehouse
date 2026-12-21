@@ -1105,8 +1105,8 @@ _VERBS: tuple[Verb, ...] = (
             ),
             _flag(
                 "replan",
-                "Drop the plan an earlier run of control kept, where nothing of it is made yet, and make the control "
-                "VM as this run gives it",
+                "Drop the plan an earlier run of control kept, removing the control VM it made once you confirm it, "
+                "and make the control VM as this run gives it",
                 refused(NO_TOOL_CONTROL),
             ),
             _value(
