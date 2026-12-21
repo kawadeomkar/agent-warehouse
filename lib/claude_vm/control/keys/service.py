@@ -1163,13 +1163,15 @@ class Holder:
     async def _host_key(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """The public key filed under given's host (relay.kept), where the grant's kind may sign through the relay and
         its target is that host, or one of the machines it was handed (Grant.hosts), or for the service, which asks it
-        only for a machine the asking editor device holds (control/service/road.py); host.unfiled where none is."""
+        only for a VM the asking editor device holds (control/service/road.py); host.unfiled where none is."""
         import asyncio
 
         from claude_vm.control.keys import relay
-        from claude_vm.ssh import hostkeys
+        from claude_vm.ssh import hostkeys, runner
 
         grant, host = None if peer.role is Role.SERVICE else self._grant(peer), given["host"]
+        if grant is None and not runner.is_vm(host):
+            raise Refused("arguments")
         if grant is not None and (not grant.allowed.agent or host not in {grant.target, *grant.hosts}):
             raise Refused("grant.refused")
         if self.agent is None:
