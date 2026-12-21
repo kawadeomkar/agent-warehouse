@@ -16,7 +16,7 @@ from ..text import one_line
 if TYPE_CHECKING:
     from ..fleet.paths import Home
 
-PROXMOX: Final = ("address", "gateway", "nameserver", "name", "no_tpm", "rebuild")
+PROXMOX: Final = ("address", "gateway", "nameserver", "name", "no_tpm", "replan", "rebuild")
 ALONE: Final = "error: --on takes none of {flags}, which make a control VM on a Proxmox host: nothing was asked"
 MEMBER: Final = (
     "error: {machine} is {how} the fleet's machine {name} in machines.yml: a controller goes on a machine that is no"

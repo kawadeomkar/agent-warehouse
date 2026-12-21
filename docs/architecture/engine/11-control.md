@@ -812,7 +812,11 @@ there first, so a run that stopped anywhere is run again, and each is said as it
 clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
 state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its
 notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
-run again giving another plan, at another host too, is refused before anything is written.
+run again giving another plan, at another host too, is refused before anything is written (`prepared`'s `Differs`),
+unless the person drops the kept plan for it: asked with both plans said (`REPLAN_ASKED`), or given `--replan`, and
+refused naming `--replan` otherwise (card L46y, from X19). `replanned` drops it only where nothing of it is made: no
+store, no VM handed, no hand-over under way (`UNDROPPED`), and no guest at its VMID that carries its mark or cannot be
+read (`MADE_FROM`); then the run plans afresh, a new VMID and a new mark.
 
 Every hand-over is exported first (card L19a; review 607's M1: a fleet with no VM too, since card L19c's controller
 imports it), so that a hand-over stopped anywhere leaves a fleet the person rebuilds. The vault's key is opened once,
