@@ -139,7 +139,8 @@ lib/claude_vm/status/             aw status's model and its run (§7.7): engine.
                                   it reads, lines.py what a VM's sign-ins leave to do, model.py its model, hosts.py
                                   every host's run at once, a child each; inputs.py, the run's words and each VM's view
                                   of the settings aw status works out; reach.py reads a machine as the read job's
-                                  key too, sending what its line takes alone (guest/reader.py)
+                                  key too, sending what its line takes alone (guest/reader.py); held.py, what is held
+                                  of the fleet's secrets, as a status read is told it, never a value (card L46j)
 lib/claude_vm/run/                next_steps.py, NEXT STEPS from the reports' records, by VM and matter, as a run says
                                   them (§7.25); tools/live's run (§7.8): parts.py, a run in parts, the driver the
                                   repository's drawn tasks share, a command drawn as a part, the state between parts,

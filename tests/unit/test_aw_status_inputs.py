@@ -34,6 +34,7 @@ from claude_vm.fleet import hosts, overrides, paths, registry, sealed, vaultkey
 from claude_vm.fleet import record as fleet_record
 from claude_vm.secret import Secret
 from claude_vm.status import engine, found, lines, model
+from claude_vm.status import held as status_held
 from claude_vm.status import inputs as engine_inputs
 from claude_vm.status.lines import checkouts_unnamed, github_app_refused
 
@@ -295,6 +296,39 @@ def test_a_setting_of_each_file_and_each_secret_set_gives_each_value_that_is_not
     differences.update(_aw_lines(f"per_vm.{MACHINE}.vm", MACHINE))
     differences.update(_keys_differences(new))
     _holds(new, differences, [MACHINE])
+
+
+def test_a_vm_s_block_worked_out_with_no_vault_and_filled_from_what_is_held_is_the_vaulted_one(made) -> None:
+    """Card L46j: load with no vault opened (unvaulted) leaves each VM's block unfilled; filled from what is held of the
+    fleet's secrets, as a key holder tells a status read (status/held.py's facts, read back from their said form),
+    it is the block the vault opened gives, the machine's own too: with E4's secrets and with each set (an OAuth
+    client's Tailscale key among them), for each method of GitHub's and Tailscale's and Remote Control on or off."""
+    where = paths.home(REPO)
+    asked = [
+        (),
+        ("github_auth_method=token",),
+        ("github_auth_method=auto",),
+        ("vpn=tailscale", "tailscale_auth_method=key"),
+        ("vpn=tailscale", "tailscale_auth_method=web"),
+        ("claude_code_remote_control=true",),
+        ("claude_code_remote_control=false",),
+    ]
+    for each in (False, True):
+        if each:
+            _set_each(where)
+        told = status_held.read(
+            status_inputs._held(status_inputs._secrets(sealed.read(where, _key(where)) or {})).said()
+        )
+        for given in asked:
+            opts = status_inputs.Opts(set=given)
+            vaulted = status_inputs.load(where, None, opts, environ=os.environ)
+            bare = status_inputs.load(where, None, opts, environ=os.environ, unvaulted=True)
+            blocks = [bare["vm"], *(one["vm"] for one in bare["per_vm"].values())]
+            assert all(status_inputs.UNFILLED in block for block in blocks), given
+            for block in blocks:
+                status_inputs.filled(block, told)
+            assert bare["vm"] == vaulted["vm"], given
+            assert [one["vm"] for one in bare["per_vm"].values()] == [one["vm"] for one in vaulted["per_vm"].values()]
 
 
 def test_the_placeholder_is_the_engine_s() -> None:

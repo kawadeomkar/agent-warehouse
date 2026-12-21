@@ -255,6 +255,12 @@ class Context:
         said = await self._job.granted().ask("host.key", {"host": host})
         return str(said.get("key"))
 
+    async def facts(self, host: str) -> Mapping[str, object]:
+        """What the key holder tells a status read of the fleet's secrets for host, one of the hosts its grant was
+        opened with: the names held, those held empty, the Tailscale key's kind and the identities filed for the fleet
+        key (status/held.py), never a value (card L46j)."""
+        return await self._job.granted().ask("status.facts", {"host": host})
+
     async def unfile(self, host: str) -> bool:
         """host, a VM's identity, taken out of the hosts the fleet key signs for through the relay, where the grant's
         kind may take one out: whether it was filed."""
