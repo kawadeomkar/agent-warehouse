@@ -41,7 +41,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from claude_vm.fleet.record import FleetRecord
+from claude_vm.fleet.record import RETIRED, FleetRecord
 from claude_vm.schema import patterns
 
 # The mark's first word, and the value of `controller=` of a fleet with no control VM.
@@ -204,6 +204,16 @@ def unnamed(mark: Mark, comment: str) -> str:
     return f"{comment[: where.start()]}{Mark(mark.fleet, NONE).line}{comment[where.end() :]}"
 
 
+def retires(record: FleetRecord, controller: str) -> bool:
+    """Whether record, naming no control VM, retires controller: its retire's, or one it keeps as retired (a retire
+    of a fleet with no VM keeps no list), so that a mark still naming it is a retire stopped before the mark."""
+    if record.controller != NONE or controller == NONE:
+        return False
+    retire = record.retiring
+    kept = {each.controller for each in record.controllers if each.state == RETIRED}
+    return (retire is not None and retire.controller == controller) or controller in kept
+
+
 def _unmarked(fleet: str) -> str:
     return (
         f"error: the pool's comment carries no mark of a fleet, where this computer's folder is the fleet"
@@ -227,8 +237,7 @@ def may_change(mark: Mark | None, record: FleetRecord) -> str | None:
         handing = record.handing_over
         if handing is not None and handing.controller == mark.controller and record.controller == NONE:
             return FINISHING.format(controller=mark.controller)
-        retire = record.retiring
-        if retire is not None and retire.controller == mark.controller and record.controller == NONE:
+        if retires(record, mark.controller):
             return RETIRING.format(controller=mark.controller)
         return _controlled(mark)
     return None

@@ -7,9 +7,13 @@ with mark.py and record.py; nothing of claude_vm.engine, so that status may call
 from __future__ import annotations
 
 import dataclasses
+from typing import TYPE_CHECKING
 
 from claude_vm.fleet import mark as marks
 from claude_vm.fleet import record as records
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
 
 ANOTHER = (
     "error: the pool's mark names the fleet {mark}, where this computer's record ({file}) is the fleet {record}'s:"
@@ -81,6 +85,8 @@ def copy_mark(record: records.FleetRecord, mark: marks.Mark) -> records.FleetRec
     retire = record.retiring
     if retire is not None and mark.controller != marks.NONE:
         raise Refused(RETIRING.format(mark=mark.controller, file=records.FILE, retiring=retire.controller))
+    if marks.retires(record, mark.controller):
+        raise Refused(RETIRING.format(mark=mark.controller, file=records.FILE, retiring=mark.controller))
     if mark.controller == marks.NONE:
         raise Refused(NAMED.format(file=records.FILE, record=record.controller))
     handing = record.handing_over
@@ -105,8 +111,7 @@ def behind(record: records.FleetRecord, mark: marks.Mark | None) -> str | None:
     _checked(record, mark)
     if mark.fleet != record.fleet or mark.controller == record.controller:
         return None
-    retire = record.retiring
-    if record.controller == marks.NONE and retire is not None and retire.controller == mark.controller:
+    if marks.retires(record, mark.controller):
         case, held, marked = "retiring", "no control VM", f"the control VM {mark.controller}"
     elif record.controller == marks.NONE:
         case, held, marked = "added", "no control VM", f"the control VM {mark.controller}"
@@ -117,12 +122,15 @@ def behind(record: records.FleetRecord, mark: marks.Mark | None) -> str | None:
     return BEHIND[case].format_map({"file": records.FILE, "held": held, "marked": marked})
 
 
-def left(record: records.FleetRecord) -> str | None:
-    """LEFT where record's retire has machines still to finish (card L25), naming the controller and each; None where
-    there is no retire under way."""
+def left(record: records.FleetRecord, among: Collection[str] | None = None) -> str | None:
+    """LEFT where record's retire has machines still to finish (card L25), naming the controller and each, or each of
+    among alone (one host's VMs, so that no line is said twice across hosts); None where none is left to name."""
     if not isinstance(record, records.FleetRecord):
         raise TypeError(f"a fleet's record is a FleetRecord, not a {type(record).__name__}")
     retire = record.retiring
-    if retire is None:
+    held = None if among is None else {name.casefold() for name in among}
+    listed: tuple[str, ...] = () if retire is None else retire.machines
+    names = [one for one in listed if held is None or one.casefold() in held]
+    if retire is None or not names:
         return None
-    return LEFT.format(controller=retire.controller, names=", ".join(retire.machines))
+    return LEFT.format(controller=retire.controller, names=", ".join(names))
