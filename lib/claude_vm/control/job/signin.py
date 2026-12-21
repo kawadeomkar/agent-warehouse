@@ -1,5 +1,6 @@
 """The work of a Claude sign-in's three jobs (cards L27, L21e): its start leaves claude waiting on its machine by the
-keeper, its complete takes the attempt's code from the key holder, once, and hands it on, and its cancel ends the
+keeper, its complete takes the attempt's code (or where a client's browser came back to, card L21k) from the key
+holder, once, and hands it on, and its cancel ends the
 waiting claude; each says the attempt in `signin` events, never its code
 (docs/architecture/engine/11-control.md §16.11)."""
 
@@ -12,7 +13,17 @@ from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from claude_vm.control.service.signins import ATTEMPT, CANCEL, CODE, COMPLETE, EVENT, HELD, IDENTITY, MACHINE, START
+from claude_vm.control.service.signins import (
+    ATTEMPT,
+    CANCEL,
+    CODE,
+    COMPLETE,
+    EVENT,
+    HELD,
+    IDENTITY,
+    MACHINE,
+    START,
+)
 from claude_vm.guest.layer2.step import Failed
 from claude_vm.guest.signin import claude, keeper
 
@@ -53,8 +64,16 @@ async def _complete(reach: Reach, ctx: main.Context) -> str:
     held = held_of(ctx.arguments.get(HELD))
     code = await ctx.take(CODE)
     on = await _reached(reach, ctx)
-    signin = await keeper.complete(on, held, code, told=functools.partial(_told, ctx, attempt, 0))
-    return "succeeded" if signin.state in KEPT else "failed"
+    told = functools.partial(_told, ctx, attempt, 0)
+    if not keeper.returning(code):
+        signin = await keeper.complete(on, held, code, told=told)
+        return "succeeded" if signin.state in KEPT else "failed"
+    if keeper.callback(held, code) is None:
+        from claude_vm.control.job import main
+
+        raise main.Refused("The address given is not the attempt's own callback.")
+    signin = await keeper.returned(on, held, code, told=told)
+    return "succeeded" if signin.state == "signed_in" else "failed"
 
 
 async def _cancel(reach: Reach, ctx: main.Context) -> str:

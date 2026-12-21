@@ -1,6 +1,6 @@
-"""aw login at a controller's client (cards L21e, L21o; §16.11): Claude's sign-in of each VM named, one after another,
-by the controller's attempts (started, read, completed and cancelled through its operations), the code pasted here and
-sent only as the complete's argument; GitHub's and Tailscale's sign-ins said not built at a client, which is no failure.
+"""aw login at a controller's client (cards L21e, L21o, L21k; §16.11): Claude's sign-in of each VM named in turn, by
+the controller's attempts (started, read, completed, cancelled), completed by the browser's return to this computer's
+loopback or a pasted code, sent only as the complete's argument; GitHub's and Tailscale's said not built at a client.
 A failed sign-in never ends the run; a Ctrl-C does, its attempt cancelled first, and so does a controller never reached.
 The exit is the one a computer's run gives."""
 
@@ -12,7 +12,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import IO, Final, NoReturn
+from typing import IO, Any, Final, NoReturn, override
 
 from claude_vm.control import names as methods
 from claude_vm.control.client import follow, remote, state, transport
@@ -37,6 +37,11 @@ MOVING: Final = frozenset({"starting", "completing"})
 ENDS: Final = frozenset({"cancelled", "failed", "expired"})
 READS: Final = 20
 PAUSE: Final = 0.25
+RETURN_SECONDS: Final = 300
+STEP: Final = 0.25
+QUIET: Final = 2.0
+BACK: Final = "Claude Code's sign-in goes on in the terminal that asked for it. This page can be closed."
+NOT_OURS: Final = "Not this sign-in's address."
 TAKEN: Final = frozenset({NAMES, ONLY, "verbosity"})
 LATER_CARDS: Final = {"github": ("GitHub", "L21l"), "tailscale": ("Tailscale", "L21m")}
 NOT_BUILT: Final = (
@@ -83,6 +88,10 @@ LEFT: Final = (
     " itself at its deadline."
 )
 NOT_BEGUN: Final = "{names}: not begun: the run is stopping."
+HELD_HERE: Final = (
+    "{name}: port {port} is held on this computer, so the browser cannot come back here: paste the code below instead."
+)
+NOT_BACK: Final = "{name}: the browser did not come back within {wait}: paste the code below instead."
 CODE_PROMPT: Final = f"{claude.CODE} "
 
 Connect = Callable[[state.Controller, Path], transport.Session]
@@ -283,6 +292,7 @@ class _Queue:
         return False
 
     def _attended(self, name: str, attempt: str, found: Mapping[str, object], line: str, noted: str) -> bool:
+        tried = False
         while True:
             state_, page = str(found.get("state", "")), str(found.get("page", ""))
             if noted and not one_line(found.get("said"), 400):
@@ -301,6 +311,19 @@ class _Queue:
                 print(printer.said(AGENT, said), file=self.out)
                 self.left.append(line)
                 return True
+            if not (found.get("again") or tried):
+                tried, back = True, self._returned(name, found)
+                if back is not None:
+                    try:
+                        given = {ATTEMPT: attempt, CODE: back.reveal(), **self._id()}
+                        sent = self._call(methods.COMPLETE_SIGNIN, given)
+                    except transport.Answered as answered:
+                        if answered.code != FORM:
+                            raise
+                    else:
+                        noted = self._after(sent)
+                        found = self._read(attempt)
+                        continue
             if not found.get("again"):
                 print(claude.PASTE.format(name=name, page=plain_text(page), opens=""), file=self.out)
             code = self._code(name, attempt, line)
@@ -319,6 +342,31 @@ class _Queue:
             if found.get("state") == "waiting" and found.get("again"):
                 said = one_line(found.get("said"), 400)
                 print(claude.AGAIN.format(name=name, said=said), file=self.out)
+
+    def _returned(self, name: str, found: Mapping[str, object]) -> Secret | None:
+        """Where the controller showed the attempt's full page, this computer's loopback listened on at its port for the
+        browser's one return to the attempt's own callback (keeper.callback): its address; None for the paste, where
+        the port is held here or nothing came back within RETURN_SECONDS."""
+        from claude_vm.guest.signin import keeper
+
+        full, port = found.get("full_page"), found.get("port")
+        if not (isinstance(full, str) and full and type(port) is int and 0 < port < 65536):
+            return None
+        signin = claude.Signin("", "", name, "waiting", full_page=full, port=port)
+        servers = _listened(port, lambda path: keeper.callback(signin, Secret(f"http://localhost:{port}{path}")))
+        if not servers:
+            print(printer.said(HELD_HERE, {"name": name, "port": port}), file=self.out)
+            return None
+        wait = _wait()
+        try:
+            print(claude.COMES_BACK.format(name=name, page=plain_text(full), opens="", wait=wait), file=self.out)
+            came = _awaited(servers, time.monotonic() + RETURN_SECONDS)
+        finally:
+            _closed(servers)
+        if came:
+            return Secret(f"http://localhost:{port}{came}")
+        print(printer.said(NOT_BACK, {"name": name, "wait": wait}), file=self.out)
+        return None
 
     def _skipped(self, name: str, attempt: str, line: str) -> bool:
         """No code given: the attempt cancelled, a miss said; whether it was (or signed in meanwhile)."""
@@ -482,3 +530,92 @@ def _job_said(job: str, ended: str, why: str) -> str:
     logs = Line("logs", {remote.JOB: job}, host_flag="")
     said = {"id": job, "state": ended or "unread", "why": f": {why}" if why else "", "logs": logs}
     return printer.said(JOB_SAID, said)
+
+
+def _wait() -> str:
+    """RETURN_SECONDS, said."""
+    return f"{RETURN_SECONDS // 60} minutes" if RETURN_SECONDS >= 120 else f"{RETURN_SECONDS} seconds"
+
+
+def _listened(port: int, ours: Callable[[str], object]) -> list[Any]:
+    """HTTP servers on this computer's loopback at port, one a family (IPv6 where there is one), each taking a GET of
+    a path ours holds as the return, answered BACK, any other NOT_OURS; [] where port is held here on either."""
+    import errno
+    import http.server
+    import socket
+    import socketserver
+
+    class Server(http.server.HTTPServer):
+        allow_reuse_address = False
+        came = ""
+
+        @override
+        def server_bind(self) -> None:
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = str(self.server_address[0]), int(self.server_address[1])
+
+    class Return(http.server.BaseHTTPRequestHandler):
+        timeout = QUIET
+
+        def do_GET(self) -> None:
+            kept = ours(self.path) is not None
+            if kept and isinstance(self.server, Server):
+                self.server.came = self.path
+            body = (BACK if kept else NOT_OURS).encode()
+            self.send_response(200 if kept else 404)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        @override
+        def log_message(self, format: str, *args: object) -> None:
+            return None
+
+    made: list[Any] = []
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        server = type("Server", (Server,), {"address_family": family})
+        try:
+            made.append(server((host, port), Return))
+        except OSError as error:
+            if family == socket.AF_INET6 and error.errno in (errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT):
+                continue
+            _closed(made)
+            return []
+    return made
+
+
+def _came(servers: Sequence[Any], seconds: float) -> str:
+    """One request taken by each of servers that has one within seconds: the path of the browser's return, else ""."""
+    import selectors
+
+    with selectors.DefaultSelector() as chosen:
+        _served(chosen, servers, seconds)
+    return next((server.came for server in servers if server.came), "")
+
+
+def _served(chosen: Any, servers: Sequence[Any], seconds: float) -> None:
+    """servers registered with chosen, a selector, and one request taken by each that has one within seconds: a loop
+    of its own, out of _came's with (tests/unit/test_aw_back_edges.py)."""
+    import selectors
+
+    for server in servers:
+        chosen.register(server, selectors.EVENT_READ, server)
+    for key, _ in chosen.select(seconds):
+        key.data.handle_request()
+
+
+def _awaited(servers: Sequence[Any], until: float) -> str:
+    """The path of the browser's return to one of servers, taken a STEP at a time until the monotonic clock passes
+    until; "" where none came."""
+    while time.monotonic() < until:
+        came = _came(servers, STEP)
+        if came:
+            return came
+    return ""
+
+
+def _closed(servers: Sequence[Any]) -> None:
+    """Each of servers closed, its port free again."""
+    for server in servers:
+        server.server_close()
