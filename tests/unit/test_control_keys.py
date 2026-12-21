@@ -108,7 +108,7 @@ TABLE = {
     ],
     "bridge": ["input.put", "secret.put", "unlock"],
     "job": ["grant.redeem"],
-    "root": ["keys.make", "rekey", "secret.put", "slot.add", "slot.remove", "status", "unlock"],
+    "root": ["host.file", "keys.make", "rekey", "secret.put", "slot.add", "slot.remove", "status", "unlock"],
     "on a grant": [
         "host.file",
         "host.key",
@@ -156,6 +156,17 @@ GRANTS = {
         "handed": False,
     },
     "signin.complete": {
+        "get": ["hop_key"],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": True,
+        "file": False,
+        "unfile": False,
+        "handed": False,
+    },
+    "machine.take": {
         "get": ["hop_key"],
         "put": [],
         "sign": [],

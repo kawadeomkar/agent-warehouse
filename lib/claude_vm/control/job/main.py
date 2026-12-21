@@ -36,6 +36,7 @@ from claude_vm.control.job import (
     units,
     verbs,
 )
+from claude_vm.control.job import take as taking
 from claude_vm.control.job.reach import Machines
 from claude_vm.control.service.jobs import AGENT, CLONING, EVENTS, HANDED_IN, INPUTS, RECORD_MOST, SENT
 from claude_vm.runs import children
@@ -1026,6 +1027,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.EXPORT_BACKUP: backup.work,
                 names.DEPLOY: verbs.Deploy(),
                 names.DESTROY: verbs.Destroy(),
+                names.TAKE_MACHINE: taking.Take(machine=found.machine),
             }
         )
 
@@ -1046,6 +1048,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.EXPORT_BACKUP: backup.work,
             names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted),
             names.DESTROY: verbs.Destroy(opened=reach.opened),
+            names.TAKE_MACHINE: taking.Take(machine=reach.machine),
         }
     )
 

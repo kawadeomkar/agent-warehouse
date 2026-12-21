@@ -1,4 +1,4 @@
-"""The hand-over's steps as root on the control VM (L18c, L18f, L18h, L18i; docs/architecture/engine/11-control.md
+"""The hand-over's steps as root on the control VM (L18c, L18f, L18h, L18i, L19c; docs/architecture/engine/11-control.md
 §16.11): one step a run, `python -I -m claude_vm.control.handover <step>` from the release current names, its request
 one JSON object on standard input, every secret in it, and its answer one JSON line, ok and said, on standard output.
 Each step reads what is there before it acts, so a run that stopped is run again; no secret it is given is written or
@@ -33,7 +33,8 @@ SAVES: Final = "saves"
 NAME: Final = "name"
 HAND: Final = "hand"
 RESTORE: Final = "restore"
-STEPS: Final = (STORE, TAILNET, COMPUTER, NAME, PASSKEY, APPROVERS, SAVES, HAND, RESTORE)
+IMPORT: Final = "import"
+STEPS: Final = (STORE, TAILNET, COMPUTER, NAME, PASSKEY, APPROVERS, SAVES, HAND, RESTORE, IMPORT)
 PEER: Final = '"${SSH_CONNECTION%% *}"'
 REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
@@ -52,6 +53,15 @@ SYSTEMCTL: Final = ("systemctl",)
 IMPORTED: Final = "imported"
 SERVICE_MOST: Final = 120.0
 UNRESTORED: Final = "The restore's request is not of its form: nothing was done."
+IMPORT_FIELDS: Final = frozenset({"digest", "export", "passphrase"})
+FLEET_IMPORTED: Final = "fleet-imported"
+STAGING: Final = ".fleet-importing"
+UNIMPORTED: Final = "The import's request is not of its form: nothing was done."
+UNSEALED: Final = "The controller has not imported the export yet, and no passphrase of the export's was given."
+OTHER_FLEET: Final = (
+    "The service's state folder holds the fleet {here}, and the export is the fleet {there}'s: nothing was imported."
+)
+UNFILED: Final = "The key holder keeps another host key for {machine} than the export's: nothing more was imported."
 OTHER_STORE: Final = (
     "The control VM's key holder keeps a store that is not this export's: nothing was imported. A controller is"
     " rebuilt on a control VM made for it."
@@ -223,6 +233,116 @@ def restored(
         " service starts once the tailnet gives the controller its old name."
     )
     return {"ok": True, "said": said, "made": False, "slot": key, "public": public, "imported": not taken}
+
+
+def imported(
+    request: Mapping[str, Any],
+    data: bytes,
+    ask: Ask = slots.asked,
+    root: Path = Path(names.SERVICE_STATE),
+    keys_folder: Path = Path(names.KEYS_STATE),
+    account: str | None = names.SERVICE,
+) -> dict[str, object]:
+    """The controller's import (card L19c): the export, data, opened by its passphrase through the base's reader
+    (fleet/importing.py); its vault's secrets put into the key holder's store and its VMs' host keys filed for the
+    fleet key, never written here; then its other files renamed into root's fleet folder, the service's, and its
+    digest kept (FLEET_IMPORTED), which a run again reads first. Answered asked, nothing done, where it needs the
+    passphrase and was given none."""
+    import hashlib
+    import shutil
+
+    from claude_vm import checks
+    from claude_vm.fleet import importing, paths, record, sealed
+    from claude_vm.secret import Secret
+
+    digest, passphrase = _import_request(request, data)
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise Unhanded(UNIMPORTED)
+    marker = keys_folder / FLEET_IMPORTED
+    if _read(marker) == digest:
+        return {"ok": True, "said": "The controller holds the export's fleet already.", "imported": False}
+    if passphrase is None:
+        return {"ok": True, "asked": True, "said": UNSEALED}
+    home, where = paths.held(root), paths.held(root / STAGING)
+    shutil.rmtree(where.root, ignore_errors=True)
+    try:
+        found = importing.opened(data, [], lambda: Secret(passphrase))
+        importing._members_written(where, _vaultless(found.members))
+        number = importing.held(where, found).stores["vault"]
+        carried, host_keys = sealed.carried(found.members.get(sealed.FILE, b""), found.key, number)
+        there = record.read(home) if paths.fleet_dir(home).exists() else None
+    except (importing.Refused, sealed.Refused, record.Refused, OSError) as error:
+        shutil.rmtree(where.root, ignore_errors=True)
+        why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
+        raise Unhanded(f"{why}: nothing was imported.") from None
+    if there is not None and there.fleet != found.fleet:
+        shutil.rmtree(where.root, ignore_errors=True)
+        raise Unhanded(OTHER_FLEET.format(here=there.fleet, there=found.fleet))
+    for entry, value in sorted(carried.items()):
+        _asked(ask, "secret.put", {"name": entry, "value": value.reveal()})
+    filed = sorted(machine for machine in host_keys if checks.HOST_KEY_ALIAS_RE.fullmatch(machine))
+    for machine in filed:
+        for key in host_keys[machine]:
+            _filed(ask, machine, key)
+    try:
+        _owned(where.root, account)
+        shutil.rmtree(paths.fleet_dir(home), ignore_errors=True)
+        paths.fleet_dir(where).rename(paths.fleet_dir(home))
+        shutil.rmtree(where.root, ignore_errors=True)
+    except (OSError, KeyError) as error:
+        raise Unhanded(f"The export's files were not put in {root}: {type(error).__name__}.") from None
+    _written(marker, f"{digest}\n".encode())
+    said = (
+        f"The controller imported the fleet {found.fleet}: its files in the service's state folder, {len(carried)}"
+        f" secrets in the key holder's store and {len(filed)} VMs' host keys filed for the fleet key."
+    )
+    return {"ok": True, "said": said, "imported": True}
+
+
+def _vaultless(members: Mapping[str, bytes]) -> dict[str, bytes]:
+    """members but the vault, which the controller never writes (a function of its own: test_aw_back_edges.py)."""
+    from claude_vm.fleet import sealed
+
+    return {name: kept for name, kept in members.items() if name != sealed.FILE}
+
+
+def _filed(ask: Ask, machine: str, key: str) -> None:
+    try:
+        ask("host.file", {"host": machine, "key": key})
+    except Refused as refused:
+        if refused.code == "host.differs":
+            raise Unhanded(UNFILED.format(machine=machine)) from None
+        raise Unhanded(_refusal("key holder", "host.file", refused)) from None
+    except (OSError, ValueError) as error:
+        raise Unhanded(f"The key holder was not reached ({type(error).__name__}).") from None
+
+
+def _owned(folder: Path, account: str | None) -> None:
+    """folder and everything in it given to account, where one is named and this is root."""
+    import os
+    import pwd
+
+    if account is None or os.geteuid() != 0:
+        return
+    owner = pwd.getpwnam(account)
+    for top, dirs, files in os.walk(folder):
+        for each in (top, *(os.path.join(top, name) for name in (*dirs, *files))):
+            os.lchown(each, owner.pw_uid, owner.pw_gid)
+
+
+def _import_request(request: Mapping[str, Any], data: bytes) -> tuple[str, str | None]:
+    import re
+
+    from claude_vm.fleet.secrets import KINDS
+
+    digest, passphrase = request.get("digest"), request.get("passphrase")
+    if set(request) != IMPORT_FIELDS or request.get("export") != len(data):
+        raise Unhanded(UNIMPORTED)
+    if not (isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)):
+        raise Unhanded(UNIMPORTED)
+    if passphrase is not None and not (isinstance(passphrase, str) and KINDS["password"].allows(passphrase)):
+        raise Unhanded(UNIMPORTED)
+    return digest, passphrase
 
 
 def _restore_request(request: Mapping[str, Any], document: bytes, packed: bytes) -> tuple[str, tuple[int, str], str]:
@@ -767,6 +887,22 @@ def _framed(given: Any) -> tuple[dict[str, Any] | None, bytes, bytes]:
     return request, document, packed
 
 
+def _export_framed(given: Any) -> tuple[dict[str, Any] | None, bytes]:
+    """The import's request on given, a binary stream: its JSON line, then the export of the size it names, and
+    nothing after; (None, b"") where it is not so."""
+    from claude_vm.fleet import importing
+
+    line = given.readline(REQUEST_MOST + 1)
+    request = json.loads(line) if len(line) <= REQUEST_MOST and line.endswith(b"\n") else None
+    size = request.get("export") if isinstance(request, dict) else None
+    if not (type(size) is int and 0 < size <= importing.MOST_IMPORTED):
+        return None, b""
+    data = given.read(size)
+    if len(data) != size or given.read(1):
+        return None, b""
+    return request, data
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """One step, its request read on standard input: 0 with its answer, 1 with a refusal's, a line each."""
     words = list(sys.argv[1:] if argv is None else argv)
@@ -778,6 +914,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             answer = restored(request, document, packed)
             print(json.dumps(answer), flush=True)
             return 0
+        if words[:1] == [IMPORT]:
+            request, data = _export_framed(sys.stdin.buffer)
+            if len(words) != 1 or request is None:
+                raise Unhanded(UNIMPORTED)
+            answer = imported(request, data)
+            print(json.dumps(answer), flush=True)
+            return 0 if answer["ok"] else 1
         raw = sys.stdin.buffer.read(REQUEST_MOST + 1)
         request = json.loads(raw) if len(raw) <= REQUEST_MOST else None
         if len(words) != 1 + (words[:1] == [COMPUTER]) or words[0] not in STEPS or not isinstance(request, dict):

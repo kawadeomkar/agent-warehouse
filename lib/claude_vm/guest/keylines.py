@@ -1,8 +1,8 @@
 """An account's key lines on a machine: each listed by its fingerprint (`list`), the lines of some keys taken out of
-every file sshd reads for the account (`remove`), and one key's line put on in the product's form (`add`), by the
-helper's verbs keylines-connection, keylines-files, keylines-list, keylines-remove and keylines-add through
-guest/remote.py's helper alone (docs/architecture/engine/10-guest.md §16.10). Never a line's text: a fingerprint, an ID
-held to its pattern, a fixed word, an errno's name, or remote.py's sentence."""
+every file sshd reads for the account (`remove`), one key's line put on in the product's form (`add`), and every key's
+line but one's taken out (`only`), by the helper's verbs keylines-connection, -files, -list, -remove, -add and -only
+through guest/remote.py's helper alone (docs/architecture/engine/10-guest.md §16.10). Never a line's text: a
+fingerprint, an ID held to its pattern, a fixed word, an errno's name, or remote.py's sentence."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from claude_vm.runs.job import Job
 
 CONNECTION, FILES, LIST, REMOVE = "keylines-connection", "keylines-files", "keylines-list", "keylines-remove"
-ADD = "keylines-add"
+ADD, ONLY = "keylines-add", "keylines-only"
 PRODUCT = "agent-warehouse:fleet={fleet}:controller={controller}"
 NO_FILE = "its sshd reads no file of keys for the account (AuthorizedKeysFile none)"
 DEFAULT = (".ssh/authorized_keys", ".ssh/authorized_keys2")
@@ -161,6 +161,11 @@ class Added:
     state: str
     source: str
     command: bool = False
+
+
+@dataclasses.dataclass(frozen=True)
+class Unkept:
+    """keylines-only changed nothing: no file sshd reads for the account holds a line of the key to keep."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -333,6 +338,19 @@ def added_outcome(
         return File(word, str(state))
     found = _file(word, line, frozenset({"refused", "failed"}))
     return NotReached(BAD_ANSWER) if found is None else found
+
+
+def only_outcome(
+    outcome: remote.Outcome, words: Sequence[str], source: str, command: bool = False
+) -> Removed | Unkept | NotReached:
+    """What keylines-only's outcome says of the files words name: Unkept where no file holds the key to keep, else each
+    file's state held to its shape as removed_outcome holds it; NotReached for anything the verb never answers."""
+    line = _answered_line(outcome)
+    if isinstance(line, NotReached):
+        return line
+    if line == {"unkept": True}:
+        return Unkept()
+    return removed_outcome(outcome, words, source, command)
 
 
 def files_outcome(outcome: remote.Outcome) -> tuple[tuple[str, ...], str, bool] | NotReached:
@@ -586,6 +604,40 @@ async def add(
         job, target, ADD, asked=request, as_root=False, limits=limits, env=env, python=python, started=started
     )
     return added_outcome(outcome, words, source, command)
+
+
+async def only(
+    job: Job,
+    target: runner.Target,
+    key: ssh_keys.Key,
+    *,
+    person: str,
+    env: Mapping[str, str],
+    password: remote.Password | None = None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: str | None = None,
+) -> Removed | Unkept | NotReached:
+    """Every line of a key but key's taken out of every file sshd reads for target's account (as list finds them) by
+    keylines-only as the account, once a line of key stands in one of them: only_outcome's answer. Refused before
+    anything is asked where key is no Key, or the account is person's (vm_user's), whose keys are the person's own."""
+    if not isinstance(key, ssh_keys.Key):
+        raise Refused("the key kept alone is given by its type and base64, a Key")
+    if target.account == person:
+        raise Refused(f"{person}'s keys are the person's own: only an automation account is left with one key")
+    found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in)
+    if isinstance(found, NotReached):
+        return found
+    words, source, command = found
+    if not words:
+        return NotReached(NO_FILE)
+    request = {"account": target.account, "files": [*words], "keep": key.fingerprint}
+    outcome = await remote.helper(
+        job, target, ONLY, asked=request, as_root=False, limits=limits, env=env, python=python, started=started
+    )
+    return only_outcome(outcome, words, source, command)
 
 
 async def holding(

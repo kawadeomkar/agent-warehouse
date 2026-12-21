@@ -160,8 +160,17 @@ over the VMs left and any VM of the fleet's made since (by `aw deploy`, say, whi
 off the list a VM no longer in the pool, and names the control VM only once a last reading of the pool finds every VM
 of the fleet handed over.
 
-Your key stays on every VM: a later step of `aw control` takes it off, once the control VM has proved the fleet's key
-on each, and this version does not.
+Then the control VM takes the fleet over. Before its last step, this computer sends it the fleet's export, which it
+opens with the export's passphrase (asked again where a run again needs it): the vault's secrets go into its key
+holder, and the fleet's other files into its own folder. Once the record names the control VM, each VM is proved in
+turn by a job on the control VM that logs in with the fleet's key alone, then takes every other key off the account
+the fleet logs in as, so the fleet's key is its only way in. Your own `vm_user` account is not changed.
+
+A VM whose proof fails keeps your key, and the run says which and why; `aw control take` runs the proofs again from
+the first VM left, once the control VM can reach it. Only once every VM is proved is this computer's copy of the
+fleet's vault removed, and its vault key too where nothing kept here is opened by it (the export the hand-over wrote
+is sealed with your passphrase); otherwise the key stays, and the run says why. From then on this computer changes
+the fleet only through the control VM.
 
 ### Machines of your own, and what the plan says plainly
 

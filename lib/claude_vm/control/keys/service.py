@@ -83,7 +83,7 @@ METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
         ),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
         Role.JOB: frozenset({REDEEM}),
-        Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY, STATUS, UNLOCK, PUT, KEYS_MAKE}),
+        Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY, STATUS, UNLOCK, PUT, KEYS_MAKE, HOST_FILE}),
     }
 )
 DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
@@ -224,6 +224,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.CHECK_API_KEY: Allowed(frozenset()),
         names.START_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.COMPLETE_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
+        names.TAKE_MACHINE: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.RENEW_GITHUB: Allowed(
             frozenset(
                 {store.GITHUB_LOGIN, store.GITHUB_ACCESS, store.GITHUB_REFUSED, store.GITHUB_DELIVERED, store.HOP_KEY}
@@ -1051,15 +1052,16 @@ class Holder:
         return {"made": made, "public": public}
 
     async def _host_file(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
-        """given's key filed under its host for the fleet key (relay.file), where the grant's kind may file, and the
-        agent given the key again for every host filed, this one now or before: whether it was filed now."""
+        """given's key filed under its host for the fleet key (relay.file), where the grant's kind may file or root
+        asks (the hand-over's import, card L19c), and the agent given the key again for every host filed, this one now
+        or before: whether it was filed now."""
         import asyncio
 
         from claude_vm.control.keys import relay
         from claude_vm.ssh import hostkeys
 
-        grant, host, key = self._grant(peer), given["host"], given["key"]
-        if not grant.allowed.file:
+        grant, host, key = None if peer.role is Role.ROOT else self._grant(peer), given["host"], given["key"]
+        if grant is not None and not grant.allowed.file:
             raise Refused("grant.refused")
         if self.agent is None:
             raise Refused("agent.unloaded")

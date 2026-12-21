@@ -121,6 +121,16 @@ UNHELD: Final = (
     "error: this computer's bootstrap key ({key}) is missing, is no ed25519 key, or is not the key {key}.pub names, so"
     " the last step can be neither sent nor confirmed: what was made stays; put that key back and run control again"
 )
+IMPORTING: Final = "Importing the fleet's export on the controller, its vault's secrets into the key holder alone."
+UNIMPORTED: Final = (
+    "No export of the hand-over's is kept here ({export}), so the controller imported no fleet: the fleet's VMs keep"
+    " the person's key, and this computer its vault."
+)
+IMPORT_UNOPENED: Final = (
+    "error: the controller did not open the export with the passphrase typed: what was made stays, and control run"
+    " again asks it again"
+)
+UNTAKEN: Final = "The fleet's VMs keep the person's key, and this computer its vault: {why}"
 FORGOTTEN: Final = (
     "This computer's copy of the bootstrap key is removed, so that a key the control VM's cloud-init writes back"
     " opens nothing."
@@ -580,8 +590,9 @@ def _made(private: Path, public: Path) -> None:
 def recorded(folder: Path) -> dict[str, Any] | None:
     """The bootstrap's record in folder: the VMID it took, the plan it is for (Plan.kept), the mark its clone's notes
     carry and, once written, where the fleet's export is, the fleet key's public line, the identities of the VMs
-    handed over (handed) and the fleet's hosts the yes named (hosts, _hosts_given), with those a rebuild left behind
-    (behind); None where there is none."""
+    handed over (handed) and of those taken (taken, client/taken.py), the export's digest the controller imported
+    (imported), and the fleet's hosts the yes named (hosts, _hosts_given), with those a rebuild left behind (behind);
+    None where there is none."""
     try:
         said = json.loads((folder / RECORD).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -602,6 +613,9 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("fleet_key", ""), str)
         and isinstance(said.get("handed", []), list)
         and all(isinstance(each, str) for each in said.get("handed", []))
+        and isinstance(said.get("imported", ""), str)
+        and isinstance(said.get("taken", []), list)
+        and all(isinstance(each, str) for each in said.get("taken", []))
         and isinstance(said.get("hosts", []), list)
         and all(_kept_host(each) for each in said.get("hosts", []))
         and isinstance(said.get("behind", []), list)
@@ -783,6 +797,16 @@ def _handed(folder: Path, where: Any, controller: str, name: str, identity: str)
         handed = [*said.get("handed", []), identity]
         atomic.replace(folder / RECORD, json.dumps({**said, "handed": handed}, indent=2) + "\n", 0o600)
     _off(where, controller, name)
+
+
+def _imported(folder: Path, digest: object) -> None:
+    """The export's digest the controller imported kept in folder's record (imported), which client/taken.py reads
+    before it removes the vault."""
+    from .. import store as atomic
+
+    said = recorded(folder)
+    if said is not None and said.get("imported") != digest:
+        atomic.replace(folder / RECORD, json.dumps({**said, "imported": digest}, indent=2) + "\n", 0o600)
 
 
 def _off(where: Any, controller: str, name: str) -> None:
@@ -1770,6 +1794,7 @@ def control(run: Any, **values: object) -> int:
         from .client import saves as client_saves
 
         loop = asyncio.get_running_loop()
+        sealed_with: list[Hidden] = []
 
         def say(text: str) -> None:
             loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
@@ -1839,10 +1864,56 @@ def control(run: Any, **values: object) -> int:
             return dialled, kept[0]
 
         async def over(
-            dialled: str, step: str, request: Mapping[str, object], most: float = HANDOVER_MOST
+            dialled: str, step: str, request: Mapping[str, object], most: float = HANDOVER_MOST, tail: bytes = b""
         ) -> dict[str, Any]:
             lost = UNTAILED.replace("{at}", dialled)
-            return await handed(ctx.job, folder, plan, step, request, None, program, most, at=dialled, lost=lost)
+            return await handed(
+                ctx.job, folder, plan, step, request, None, program, most, at=dialled, lost=lost, tail=tail
+            )
+
+        async def imported(at: str) -> str:
+            import hashlib
+
+            from ..fleet import importing
+
+            export = (await asyncio.to_thread(recorded, folder) or {}).get("export")
+            if not isinstance(export, str) or not os.path.isfile(export):
+                return UNIMPORTED.format(export=export or "none")
+            try:
+                data = await asyncio.to_thread(importing.source, Path(export))
+            except importing.Refused as refusal:
+                raise Refused(str(refusal)) from None
+            request = {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": None}
+            say(IMPORTING)
+            typed = sealed_with[0].reveal() if sealed_with else None
+            answer = await over(at, handover.IMPORT, {**request, "passphrase": typed}, INSTALL_MOST, tail=data)
+            if answer.get("asked") and typed is None:
+                asked_now = await ask.ask(ctx, EXPORT_ASK, Hidden(""), hidden=True)
+                plain = asked_now if isinstance(asked_now, str) else asked_now.reveal()
+                if not KINDS["password"].allows(plain):
+                    raise Refused(IMPORT_UNOPENED)
+                sealed_with.append(Hidden(plain))
+                answer = await over(at, handover.IMPORT, {**request, "passphrase": plain}, INSTALL_MOST, tail=data)
+            if answer.get("asked"):
+                raise Refused(IMPORT_UNOPENED)
+            await asyncio.to_thread(_imported, folder, request["digest"])
+            return one_line(str(answer["said"]), 300)
+
+        async def took(controller: str) -> str:
+            import sys
+
+            from .client import taken
+
+            try:
+                held = await asyncio.to_thread(records.read, place.home)
+                client = await asyncio.to_thread(state.switch, place.home, held)
+                if client is None:
+                    return UNTAKEN.format(why=f"the fleet's record names no controller {controller}.")
+                control_dir = paths.control_dir(environ)
+                _, lines = await asyncio.to_thread(taken.take, client, control_dir, place.home, environ, err=sys.stderr)
+            except (records.Refused, state.Unenrolled, OSError) as error:
+                return UNTAKEN.format(why=one_line(str(error), 300).removeprefix("error: "))
+            return " ".join(lines)
 
         async def renamed(dialled: str, tailnet: Mapping[str, Any]) -> tuple[str, str]:
             from .service.main import NAME as FULL_NAME
@@ -1941,6 +2012,7 @@ def control(run: Any, **values: object) -> int:
             left = _left_behind(changed)
             if before:
                 await asyncio.to_thread(held_key, folder)
+            imported_said = "" if restoring is not None or before else await imported(at)
             say("Signing in as the host's administrator again: the last step names the controller in the pool's mark.")
             admins: list[Administrator] = []
             try:
@@ -1967,7 +2039,9 @@ def control(run: Any, **values: object) -> int:
                     admin.close()
             await asyncio.to_thread(_marked, place.home, controller, True)
             await asyncio.to_thread(forget_key, folder)
-            return " ".join(part for part in (left, vms_said, one_line(str(answer["said"]), 300), FORGOTTEN) if part)
+            taken_said = "" if restoring is not None else await took(controller)
+            told = (left, imported_said, vms_said, one_line(str(answer["said"]), 300), FORGOTTEN, taken_said)
+            return " ".join(part for part in told if part)
 
         def recorded_said(controller: str) -> str:
             sync = Line("control", {"word": "sync"}, host_flag="")
@@ -2231,6 +2305,7 @@ def control(run: Any, **values: object) -> int:
                 say(f"Writing the fleet's export to {target}, before anything of the fleet or Proxmox changes.")
                 try:
                     kept = await asyncio.to_thread(exported, place.home, vault, target, sealing, folder, kept)
+                    sealed_with.append(sealing)
                 except Refused as refusal:
                     said.append(str(refusal))
                     return EXITS["refused"]

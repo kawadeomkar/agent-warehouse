@@ -796,7 +796,8 @@ async def test_a_job_that_signs_reads_the_key_filed_under_the_identity_its_grant
 async def test_a_renewal_reads_the_hop_s_key_and_the_keys_of_the_machines_handed_to_it_alone(tmp_path: Path) -> None:
     """Review 640's H1 (P1): the renewal's grant as the key holder serves it (service.GRANTS) gets the hop's key and
     host.key for each machine the service handed it at its open (its hosts), and grant.refused for one filed but not
-    handed; hosts on a kind handed no machines, out of form or twice, are refused arguments."""
+    handed; hosts on a kind handed no machines, out of form, twice or past HOSTS_MOST, are refused arguments, and
+    HOSTS_MOST of them taken."""
     from claude_vm.control.job import github
 
     folder, keys = tmp_path / "ssh", tmp_path / "keys"
@@ -818,12 +819,17 @@ async def test_a_renewal_reads_the_hop_s_key_and_the_keys_of_the_machines_handed
     unit = _unit("job-2")
     twice = f"{alias},{alias}"
     asked = [(names.MINT_GITHUB, alias, alias)]
-    asked += [(names.RENEW_GITHUB, github.CONTROLLER, each) for each in ("lab", twice)]
+    many = [_alias() for _ in range(service.HOSTS_MOST + 1)]
+    asked += [(names.RENEW_GITHUB, github.CONTROLLER, each) for each in ("lab", twice, ",".join(many))]
     refused = [
         await _call(holder, SERVICE, "grant.open", job_id="job-2", kind=kind, target=target, unit=unit, hosts=hosts)
         for kind, target, hosts in asked
     ]
-    assert [_code(each) for each in refused] == ["arguments"] * 3
+    assert [_code(each) for each in refused] == ["arguments"] * 4
+    # test: review 642's L1, the open's cap held, HOSTS_MOST identities taken
+    most = {"kind": names.RENEW_GITHUB, "target": github.CONTROLLER, "hosts": ",".join(many[:-1])}
+    held = await _ok(holder, SERVICE, "grant.open", job_id="job-3", unit=_unit("job-3"), **most)
+    assert len(holder.grants[str(held["grant"])].hosts) == service.HOSTS_MOST
 
 
 @pytest.mark.anyio

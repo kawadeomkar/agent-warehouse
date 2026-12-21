@@ -108,7 +108,10 @@ REVEALS: dict[str, str] = {
     " kind alone (_vm), never kept or said",
     "lib/claude_vm/control/bootstrap.py": "the store's passphrase, the host's two tokens and the tailnet's key, read"
     " when the hand-over sends them on the control VM's ssh's standard input alone (card L18c), and the passphrase"
-    " typed twice compared in _passphrase: never in a file, a command's words or said",
+    " typed twice compared in _passphrase, and the export's passphrase sent the same way to the import step (card"
+    " L19c): never in a file, a command's words or said",
+    "lib/claude_vm/control/handover.py": "each secret of the imported export's vault, read in imported alone into the"
+    " key holder's secret.put on its socket (card L19c): never written to the service's state or said",
     "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"
     " a write looks for none shorter than four characters in a value, as 2.x's settings tool did, and the key that"
     " opened it, read there for its data, which no value may hold: never sent on, written or said",

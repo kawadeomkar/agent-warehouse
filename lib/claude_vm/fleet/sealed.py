@@ -415,6 +415,14 @@ def read(where: paths.Home, key: Secret) -> dict[str, Secret] | None:
     return None if found is None else found.secrets
 
 
+def carried(data: bytes, key: Secret, number: int) -> tuple[dict[str, Secret], Mapping[str, tuple[str, ...]]]:
+    """The secrets and host keys of an export's vault, data, opened with key in memory alone and held to number,
+    its fleet.json's: what a controller's import puts into its key holder (card L19c). Refused as read refuses."""
+    found = Path(FILE)
+    held = _contents(found, _decrypted(found, data, _identity(key)), number)
+    return held.secrets, held.host_keys
+
+
 def host_keys(where: paths.Home, key: Secret) -> Mapping[str, tuple[str, ...]]:
     """Each machine's SSH host keys the vault holds (`<type> <base64>`), by its identity, read as `read` reads."""
     found = _opened(where, _identity(key))

@@ -97,7 +97,7 @@ STAND_IN = (
     "if sys.argv[1:2] == ['-G']:\n"
     "    sys.exit(0)\n"
     "given = sys.stdin.buffer.read()\n"
-    "words = ('store', 'restore', 'tailnet', 'computer', 'name', 'passkey', 'approvers', 'saves', 'hand')\n"
+    "words = ('store', 'restore', 'tailnet', 'computer', 'name', 'passkey', 'approvers', 'saves', 'hand', 'import')\n"
     "step = next((w for w in words if w in sys.argv[-1].split()), 'stub')\n"
     "text = given.decode(errors='replace')\n"
     "with open(here / 'calls.jsonl', 'a') as calls:\n"
@@ -147,6 +147,7 @@ COMPUTED = {
 }
 RENAMED = {"ok": True, "said": "The controller answers as aw-control.tail0000.ts.net: v1.0.0 is installed."}
 HANDED_OVER = {"ok": True, "handed": True, "said": "The controller aw-control.tail0000.ts.net is handed over."}
+IMPORTED = {"ok": True, "imported": True, "said": "The controller imported the fleet."}
 SIGNED = {"ok": True, "signed": True, "said": "The passkey of laptop is enrolled: it approves."}
 LINKED = {
     "ok": True,
@@ -842,6 +843,7 @@ def _released(root: Path) -> Path:
 
 
 HANDED = {"name": [RENAMED], "passkey": [SIGNED], "approvers": [APPROVED], "saves": [KEPT], "hand": [HANDED_OVER]}
+HANDED |= {"import": [IMPORTED]}
 
 
 def _ssh(folder: Path, guard, answer: object, status: int = 0, said: str = "", **steps: list[object]) -> Path:
@@ -1073,8 +1075,10 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
     assert out.startswith(f"The control VM control-asked (VMID {vmid}) runs at 192.0.2.30")
-    handed = [INSTALLED, STORED, JOINED, COMPUTED, RENAMED, SIGNED, APPROVED, KEPT, HANDED_OVER]
-    assert f"{' '.join(each['said'] for each in handed)} {control.FORGOTTEN} The fleet's record (" in out
+    handed = [INSTALLED, STORED, JOINED, COMPUTED, RENAMED, SIGNED, APPROVED, KEPT, IMPORTED, HANDED_OVER]
+    # test: card L19c, the export imported before the last ssh, and with no VM to take the vault gone at once
+    unvaulted = "Every VM the hand-over handed answers to the fleet key alone: this computer's vault"
+    assert f"{' '.join(each['said'] for each in handed)} {control.FORGOTTEN} {unvaulted}" in out
     # Step 4's ssh, once the login is closed, takes the words way gave, a jump of the person's own read with their
     # configuration (review 563's M1).
     sent = json.loads((tmp_path / "yes" / "ssh" / "argv.json").read_text())
@@ -1198,7 +1202,10 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
         access.Administrator, "resources", lambda self, kind: lagging.pop() if lagging else listed(self, kind)
     )
     status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
-    assert (status, control.recorded(folder), lagging) == (0, {**kept, "fleet_key": FLEET_KEY}, [])
+    imported = (control.recorded(folder) or {}).get("imported")
+    again = {**kept, "fleet_key": FLEET_KEY, "imported": imported}
+    assert (status, control.recorded(folder), lagging) == (0, again, [])
+    assert isinstance(imported, str) and len(imported) == 64
     named = [
         entry
         for entry in _pve(base, "GET", "cluster/resources", type="vm")["data"]
