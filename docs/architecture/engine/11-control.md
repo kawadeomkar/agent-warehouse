@@ -831,7 +831,8 @@ a pool, a template or unmarked, and one whose node does not give its configurati
 configuration is written only where it lacks
 the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account
 `names.BOOTSTRAP` with a key made here, `onboot`, `protection`, the guest agent, `backup=0` on every disk, since a
-backup would carry the store, a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`, and `SIZE`'s cores and
+backup would carry the store (Proxmox takes none on `tpmstate0` and `efidisk0`, so every backup holds those two, from
+which the machine slot, below, does not open without the disk), a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`, and `SIZE`'s cores and
 memory, X17's trial size of 2 cores and 4 GiB, where it has fewer); its disk `proxmox_vm_disk` is grown to `SIZE`'s
 16 GiB before its first start; it is started where it does not run; cloud-init's
 `/var/lib/cloud/instance/boot-finished` is read through the agent every 2 s for 300 s at most, as `pve/agent.py` waits
@@ -1622,8 +1623,9 @@ with that wiring (`tests/unit/test_control_images.py`).
 
 The attention list is `lib/claude_vm/control/service/attention.py`, a view and never text kept: it is derived each time
 it is asked from the newest succeeded status read job's documents (a read that failed or still runs is not read), each
-host's report as `status --json` prints it, and from the store, which says the controller sealed, or its seal unread,
-and the newest job that ended of each row that started jobs, and else of each kind, where it failed or was lost, with
+host's report as `status --json` prints it, and from the store, which says the controller sealed, or its seal unread
+(said as the key holder past its start limit, with where its remedy is, where systemd's `Result` for it is
+`start-limit-hit`: `starter.limited`), and the newest job that ended of each row that started jobs, and else of each kind, where it failed or was lost, with
 the command that shows its log: the service's own items, which name no VM; and from the events of the newest image build
 that succeeded or failed of each host a row still names, that host's base template where its repair waits for a
 computer, with the repair's command. A build's failure and repair are listed only while its host's row is, so a host
@@ -2519,15 +2521,27 @@ is unsealed: `systemd-creds encrypt` seals the secret to the host's key file and
 with a working TPM, and `auto` then seals to the host's key alone without a word (experiment X33). A TPM whose libraries
 are missing is refused, never sealed past; with no TPM the slot rests on the host's key file alone. The key is read back
 from the credential's header (its first 16 bytes name the key's type), and a credential on another key than the one
-named is refused. Then the slot goes into the store, the key is recorded in a root's file the health record reads
+named is refused, one on the TPM alone above all: the slot is never sealed to the TPM without the host's key file
+(`/var/lib/systemd/credential.secret`, on the control VM's disk), so the TPM's state alone opens nothing. That is what
+keeps the slot out of a backup: Proxmox takes no `backup=0` on `tpmstate0` (PVE 9.2, experiment X19's case 6), so every
+`vzdump` of the control VM holds its TPM's state and its EFI variables, and its disk, `backup=0`, is left out. Then the
+slot goes into the store, the key is recorded in a root's file the health record reads
 (`none` where no slot is made) and, last, a drop-in of the key holder's unit names the credential in
 `ImportCredential=`, which finds it by name in systemd's credential store, so the drop-in exists only while the slot and
-the credential do; a removal takes the drop-in out first and the credential last. A make that fails takes out what it
+the credential do; a removal takes the drop-in out first and the credential last. Where the slot rests on the TPM the
+drop-in also has `DeviceAllow=/dev/tpmrm0 rw`: systemd decrypts a credential in the unit's cgroup, under its device
+policy, which `PrivateDevices=yes` closes, so without it every start of the key holder after the slot is sealed fails
+(`/dev/tpmrm0: Operation not permitted`, status 243/CREDENTIALS: X19's fourth bug, on systemd 255), an update's restart
+and a reboot alike. The device policy is all it opens: the unit keeps `PrivateDevices=yes` and its whole sandbox, whose
+private `/dev` holds no TPM, so the key holder itself cannot open it (read on systemd 255 with a device the policy
+closes, 2026-12-21: refused at the credential's read with 243 alone, read with `DeviceAllow=`, and absent from the
+unit's `/dev`). `ImportCredential=` and `DeviceAllow=` are both systemd 254's and older, so no systemd that runs the
+slot lacks either (`tests/unit/test_control_slots.py`). A make that fails takes out what it
 wrote, the slot included, and tells systemd again once the drop-in is out; one where a slot is there is refused. A
-credential that no longer decrypts (the VM's TPM state or the host's key lost) is passed over by `ImportCredential=` and
-the key holder starts sealed, for the passphrase, where `LoadCredentialEncrypted=` would fail the unit's start (status
-243): so it was in a user's manager on systemd 259; 255's user manager searches no credential store of the user's, and
-the system manager's case is the add-on's scenario. The key holder refuses a re-key while the machine slot exists
+credential that no longer decrypts (the VM's TPM state or the host's key lost) was passed over by `ImportCredential=`
+in a user's manager on systemd 259, the key holder starting sealed, for the passphrase; under systemd 255's system
+manager it fails the unit's start (status 243/CREDENTIALS, read on a lane, 2026-12-21), as `LoadCredentialEncrypted=`
+would, until systemd's start limit, which the attention list says with the guide's way out. The key holder refuses a re-key while the machine slot exists
 (`slot.machine`), since a re-key keeps the passphrase's slot alone: root takes the slot out, re-keys and makes it again.
 At its start the key holder opens the store by the machine slot where the credential is in its credentials folder, and
 otherwise by the identity systemd hands back from the unit's descriptor store: under "ask me after every restart" (no

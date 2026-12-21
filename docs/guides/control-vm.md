@@ -242,11 +242,19 @@ themselves is another matter: taking a lost computer's key off each machine by a
 ## The machine slot's way out
 
 Where the control VM keeps a machine slot, its key holder opens its store at a start with no person, through a
-credential systemd sealed to that VM (its TPM, where it has one). A credential that no longer opens (the VM's TPM
-state lost, a disk moved to another VM) is passed over, and the key holder starts sealed. The way out: as root on the
-control VM, take the machine slot out (`remove` in `lib/claude_vm/control/keys/slots.py`, run by the installed
-release's own Python), then unlock the store with the passphrase (`aw control unlock`), as on a control VM with no
-machine slot.
+credential systemd sealed to that VM (its TPM, where it has one). The slot asks systemd 254 or later, which Ubuntu
+24.04's 255 is: on the TPM, the key holder's unit lets systemd open the TPM device for that credential alone, so the key
+holder starts again after an update and after a reboot. A credential that no longer opens (the VM's TPM state lost, a
+disk moved to another VM) fails the key holder's start, five times and then systemd's start limit, which `aw status`
+says. The way out: as root on the control VM, take the machine slot out (`remove` in
+`lib/claude_vm/control/keys/slots.py`, run by the installed release's own Python): it takes the unit's drop-in out and
+then stops where the key holder does not answer. Then `systemctl reset-failed aw-keys.service aw-keys.socket
+aw-keys-agent.socket` and `systemctl start aw-keys.socket aw-keys-agent.socket`, run `remove` again, and unlock the
+store with the passphrase (`aw control unlock`), as on a control VM with no machine slot.
+
+A backup of the control VM (Proxmox's `vzdump`) leaves its disk out, which holds the store, but always holds its TPM's
+state and its EFI variables, since Proxmox cannot leave those out. The machine slot needs the disk's host secret as
+well as the TPM, so that state alone opens nothing.
 
 ## The recovery key
 

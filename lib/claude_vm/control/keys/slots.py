@@ -104,10 +104,11 @@ def recorded(path: str | Path = names.SLOT_KEY) -> str:
     return said
 
 
-def drop_in(credential: str) -> str:
-    """The key holder's unit's drop-in that has systemd hand it the credential so named from its credential store,
-    passed over where it does not decrypt (LoadCredentialEncrypted= would fail the unit's start)."""
-    return f"[Service]\nImportCredential={credential}\n"
+def drop_in(credential: str, key: str) -> str:
+    """The key holder's unit's drop-in that has systemd hand it the credential so named from its credential store, and
+    where key rests on the TPM lets systemd open DEVICE for it under the unit's device policy, its private /dev kept."""
+    allowed = f"DeviceAllow={DEVICE} rw\n" if key != HOST else ""
+    return f"[Service]\nImportCredential={credential}\n{allowed}"
 
 
 def asked(method: str, params: Mapping[str, str], path: str | Path = names.KEYS_SOCKET) -> object:
@@ -160,7 +161,7 @@ def make(
         added = True
         atomic.replace(record, f"{key}\n", FILE_MODE)
         written = True
-        atomic.replace(unit, drop_in(names.SLOT_CREDENTIAL_NAME), FILE_MODE)
+        atomic.replace(unit, drop_in(names.SLOT_CREDENTIAL_NAME, key), FILE_MODE)
         _run("systemctl daemon-reload", [*systemctl, "daemon-reload"])
     except BaseException:
         for path in (unit, record):
