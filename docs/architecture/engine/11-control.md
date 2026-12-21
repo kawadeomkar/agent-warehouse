@@ -344,8 +344,9 @@ alone where no fleet is opened), with the controller's own values of `network_pr
 them the job works its settings out as a computer works them out from its files (`Context.values` and
 `Context.settings`, `overrides.resolve` given the layer's two files and a `client.yml` of the controller's two rows
 alone, every other row of this computer's at its default); the key check's and the App's making's settings are read
-so, and the renewal's scopes and the renewal's and the mint's opt-in where no `Reach` gives them
-(`github.fleet_scopes`, `github.opted_in`). A status read's settings are still the service's `fresh` (refused while
+so, and the renewal's scopes and opt-in and the mint's opt-in where no `Reach` gives it (`github.fleet_scopes`,
+`github.opted_in`). A job reads one inputs document: what a kind's plan gives beside its arguments (`Plan.inputs`, the
+renewal's running machines) is written in it with the layer. A status read's settings are still the service's `fresh` (refused while
 the vault is not on the service's side) until card L46d works them out in the job from the layer. The fleet-wide
 values each kind's last job was handed are kept (`settings_handed`), in the transaction that marks the job running,
 and `settings` answers `stale` beside the values: each row `settings.set` takes whose value in the layer now is
@@ -1179,11 +1180,11 @@ delivered token reaches is that login's scopes over every repository the owner r
 calls this is the add-on's wiring (L14, L46): the scheduler's row, every five minutes (`PERIOD`, half gh's
 ten, so that a tick's lateness never lets the window pass; never hourly, which left every machine without GitHub for up
 to fifty minutes in eight hours), the starter's grant, what the renewal reads of the controller's fleet, and status's
-lines and the attention list's items for a dead token. What it reads is handed into its folder as the job starts
-(`main.renewal`, the service's `Fleet.renewing`, `github.Facts`), since the fleet's home is the service's alone: each
-machine the newest reads that landed its host found running, by its name and identity, the fleet's
-`github_login_scopes` and its `github_app`, either of the two unread where the fleet gave none it read, and a
-renewal that needs it then fails naming it. Each running machine is reached by the job's `Reach.machine`, by its
+lines and the attention list's items for a dead token. What it reads of the fleet is written in its inputs as the job
+starts, since the fleet's home is the service's alone: each machine the newest reads that landed its host found
+running, by its name and identity (`main.renewal`'s `Plan.inputs`, the service's `Fleet.renewing`, `github.Facts`,
+under `renewal`), facts out of their form failing the run; the fleet's `github_login_scopes` and `github_app` are the
+fleet's layer's, beside them in the same inputs, as every job's settings are (L46e). Each running machine is reached by the job's `Reach.machine`, by its
 identity and name, and one reached that is another fails the run; until that reach is built (L46c) a renewal with a
 running machine refuses before gh runs, and one with none runs. The dead token's lines are not built
 (`tests/unit/test_control_github.py`, `tests/unit/test_control_opened.py`).
@@ -1651,8 +1652,8 @@ two hours at the read's period) that landed each host, whichever hosts the newes
 the last address any of them gave, and a host or machine none of them landed is gone after a restart. A request's
 machines are those it names, whole, and a change to the whole fleet's every machine found; the approvals list is given
 the opt-in and the machines unread, since its machines are a pool's at the ask, never a document read earlier, with
-each machine's state by its name; a renewal is handed each machine found running, the fleet's `github_login_scopes`
-and `github_app` (`Fleet.renewing`); the App mints for every machine found while the opt-in is on. A status read is refused `status.unvaulted`, since its settings
+each machine's state by its name; a renewal is handed each machine found running (`Fleet.renewing`), its scopes and
+opt-in the layer's; the App mints for every machine found while the opt-in is on. A status read is refused `status.unvaulted`, since its settings
 need the vault, which is not on the service's side. Its `changed` returns once the home's files or the newest read that
 succeeded differ from what it last saw, counted from the fleet's making, having held the machines again; what it saw
 is kept only once they are held, and a key files' fault after a change is said as the start says it

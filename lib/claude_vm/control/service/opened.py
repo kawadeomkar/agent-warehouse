@@ -30,7 +30,6 @@ UNVAULTED_ERROR: Final = api.Error(
     api.LIVE, "the controller's fleet is opened, but no vault is on the service's side, so no host's settings are read"
 )
 APP: Final = "github_app"
-SCOPES: Final = "github_login_scopes"
 CAP: Final = "agents_vm_cap"
 CODE_SECONDS: Final = "claude_signin_code_seconds"
 ROUTE: Final = "proxmox_template_route"
@@ -137,12 +136,6 @@ def folded(
         said = {host: unread(each[depth]) for host, each in landed.items() if depth < len(each)}
         made = kept(made, now, hosts, said)
     return made
-
-
-def _words(value: object) -> tuple[str, ...] | None:
-    if not isinstance(value, (list, tuple)) or not all(isinstance(one, str) for one in value):
-        return None
-    return tuple(value)
 
 
 def home(root: Path | str = names.SERVICE_STATE) -> paths.Home:
@@ -271,8 +264,8 @@ class Opened:
         return sorted({one.identity for host in held for one in held[host]})
 
     async def renewing(self) -> Facts:
-        """What a renewal reads of the fleet: each machine found running, by its name and identity, github_login_scopes
-        and github_app, each None where unread; the fleet unread while none is opened."""
+        """What a renewal reads of the fleet beyond its layer: each machine found running, by its name and identity;
+        none while no fleet is opened."""
         from claude_vm.control.job import github
         from claude_vm.control.service import approvals
 
@@ -280,9 +273,7 @@ class Opened:
             return github.UNREAD
         held = await self.refresh()
         every = [one for host in sorted(held) for one in held[host]]
-        running = tuple((one.name, one.identity) for one in every if one.state == approvals.RUNNING)
-        scopes, app = await self._setting(SCOPES), await self._setting(APP)
-        return github.Facts(running, _words(scopes), app if isinstance(app, bool) else None)
+        return github.Facts(tuple((one.name, one.identity) for one in every if one.state == approvals.RUNNING))
 
     def seeded(self, host: str) -> bool:
         """Whether host takes the seed route; so too where its settings cannot be read, the base template then held
