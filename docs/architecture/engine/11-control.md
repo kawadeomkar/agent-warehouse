@@ -939,7 +939,11 @@ seconds at most a call (the step reads `enrol.signers` a `PAUSE` apart; `WAIT_ST
 with one call's `API_MOST`, under the ssh's), until it signs. `enrol.signers` names each computer not revoked with a
 passkey not revoked once, never an agent. Step 9 waits the same way for a second signer beside this computer, the
 phone added by L35c's road (`device.add`, its QR code, approved by the first passkey), saying the way only where it
-is missing. A no (said as no wait) and waits that end in vain are refused, what was made staying; a run again makes a
+is missing. Where `guest/signin`'s opener finds no browser at this computer, step 8 says beside the link the road a
+person's own computer takes, `bootstrap.headless` (card L46x, `test_control_bootstrap.py`): an SSH forward of the
+page's port to that computer's loopback through this one, never a SOCKS proxy of everything, and a Chrome of its own
+that takes the page's name to it, so the page still sees this computer's node and its own name. A no (said as no wait)
+and waits that end in vain are refused, what was made staying; a run again makes a
 new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's identity file, 0600)
 is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient given to root's
 `saves.keep` (`service/saves.py`): where the controller keeps it, nothing changes, and the answer counts the recovery
