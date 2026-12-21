@@ -1072,7 +1072,9 @@ address, account, port, `ssh` program and options, and the hop it gave). The run
 machine's `Target` unmarked, nor of one marked through the hop that no longer has it, nor of one whose fields of
 `routed_from` changed since, by a `dataclasses.replace` or any other way: a `Target` made anywhere but here, or changed
 after `targets` but in a first use's known-hosts file (`connections.first_use`), dials nothing, and a step that needs
-another takes it again from `targets`. Only
+another takes it again from `targets`. `routes.controller_target` is the second maker, for a job at a controller
+(`control/job/reach.py`, [§16.11](11-control.md)): the machine's key checked strictly under its identity in the
+job's own known-hosts file, the route the job settled given to `target_for`, which marks it as it marks these. Only
 a Proxmox VM takes the hop. Before anything connects, each machine's own `ssh` is asked with its whole line and no
 configuration file which proxy it takes, and any other than the route's is refused (`held`): every machine first, then
 the hop's login, then the forward. Where any takes the hop, its login is made, once a run (one that fails is kept as the run's stop, as a forward's

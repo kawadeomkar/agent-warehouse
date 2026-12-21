@@ -167,6 +167,8 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/control/job/status_read.py": "the read job's probe key, read in read alone and written to its own"
     " ssh-agent's ssh-add, and each host's audit token, read there alone into that host's read's standard input (card"
     " L14): never in an argument, an event or a file",
+    "lib/claude_vm/control/job/reach.py": "the hop's key, read in _hopped alone onto the standard input of the ssh-add"
+    " that gives it to the job's own ssh-agent for the hop (card L46c): never in an argument, an event or a file",
     "lib/claude_vm/control/keys/relay.py": "the store's fleet_ssh_key, read in Agent._add alone onto ssh-add's"
     " standard input, which hands it to OpenSSH's agent, and in _public for the public half it carries in the clear"
     " (card L11): never in a command's words, a file, the release log or said",
@@ -1793,6 +1795,7 @@ FROM_NOTHING = {
     "test_control_github.py": (1, "the fake gh, and the fake standing as git: never git itself"),
     "test_control_install.py": (2, "the agent's start script: no git"),
     "test_control_jump.py": (1, "ssh -G: no git"),
+    "test_control_reach.py": (2, "the job's ssh-agent and ssh-add, and ssh to a stand-in: no git"),
     "test_control_relay.py": (2, "ssh-add -l, and ssh to a stand-in: no git"),
     "test_control_updater.py": (3, "the updater under the distribution's python, and uv's finder: no git"),
     "test_control_wiring.py": (1, "the job's program as its unit runs it: no git"),

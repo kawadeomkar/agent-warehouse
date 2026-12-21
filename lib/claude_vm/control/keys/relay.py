@@ -133,6 +133,17 @@ def file(path: Path, host: str, key: str) -> bool:
     return True
 
 
+def kept(path: Path, host: str) -> str | None:
+    """The key filed under host, a VM's identity, in the known-hosts file at path (_read), "<type> <base64>": None
+    where none is. ValueError for a host of no such form."""
+    from claude_vm.ssh import hostkeys
+
+    if not checks.HOST_KEY_ALIAS_RE.fullmatch(host):
+        raise ValueError("a host is filed by a VM's identity alone")
+    found = hostkeys.keys_in(_read(path), host)
+    return found[0].text if len(found) == 1 else None
+
+
 def unfile(path: Path, host: str) -> bool:
     """host, a VM's identity or a listed machine's (card L44), taken out of the known-hosts file at path (_read), the
     file written whole in its place at 0600: whether it was filed. ValueError for a host of neither form."""

@@ -23,7 +23,7 @@ from claude_vm.control import names, restore
 from claude_vm.control.job.status_read import SHOWN
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
-from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
+from claude_vm.control.service.api import ATTACH, FLEET_OPTED, HELLO, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
 from claude_vm.control.service.controller import ADD, ENROL, FIRST, REBOOT, SET, UPDATE
 from claude_vm.control.service.controls import DEVICES, FREE, MACHINES, RELEASED, REMOVE, REVIEWED, RUNNING, TRAIL
@@ -97,7 +97,7 @@ class Methods:
 ROLES: Final = MappingProxyType(
     {
         Role.ROOT: Methods(frozenset({HELLO, KICK, LINK, FIRST, SIGNERS, KEEP})),
-        Role.JOB: Methods(frozenset({HELLO})),
+        Role.JOB: Methods(frozenset({HELLO, FLEET_OPTED})),
         Role.BRIDGE: Methods(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}

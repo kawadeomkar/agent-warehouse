@@ -38,6 +38,15 @@ NAMES: Final = "names"
 LISTED: Final = "machine"
 UNREAD: Final = "unread"
 VMID: Final = "VMID {vmid}"
+HOST: Final = "host"
+NAME: Final = "name"
+ADDRESS: Final = "address"
+VMID_KEY: Final = "vmid"
+HOP_ADDRESS: Final = "hop_address"
+HOP_ACCOUNT: Final = "hop_account"
+HOP_PORT: Final = "hop_port"
+# §16.11
+OWN_ROWS: Final = ("vm_ssh_route", "vm_ssh_options", "network_proxy", "tls_ca_file")
 
 
 @dataclass(frozen=True)
@@ -158,6 +167,13 @@ async def at(
     return made
 
 
+def _own(value: object) -> object:
+    """A row's value as a job's arguments carry it: a mapping's each key and value a str, a path or None a str."""
+    if isinstance(value, Mapping):
+        return {str(key): str(each) for key, each in value.items()}
+    return "" if value is None else str(value)
+
+
 class Opened:
     """The service's Fleet (main.Fleet) over the fleet at home and the status reads store keeps, whose documents
     documents reads, answering as main.Unopened while home holds no fleet's record this program reads: a status read
@@ -264,8 +280,8 @@ class Opened:
         return sorted({one.identity for host in held for one in held[host]})
 
     async def renewing(self) -> Facts:
-        """What a renewal reads of the fleet beyond its layer: each machine found running, by its name and identity;
-        none while no fleet is opened."""
+        """What a renewal reads of the fleet beyond its layer: each machine found running, by its name and identity,
+        with its place (place, None where it has none); none while no fleet is opened."""
         from claude_vm.control.job import github
         from claude_vm.control.service import approvals
 
@@ -273,7 +289,8 @@ class Opened:
             return github.UNREAD
         held = await self.refresh()
         every = [one for host in sorted(held) for one in held[host]]
-        return github.Facts(tuple((one.name, one.identity) for one in every if one.state == approvals.RUNNING))
+        running = [one for one in every if one.state == approvals.RUNNING]
+        return github.Facts(tuple((one.name, one.identity, self.place(one.identity)) for one in running))
 
     def seeded(self, host: str) -> bool:
         """Whether host takes the seed route; so too where its settings cannot be read, the base template then held
@@ -283,6 +300,25 @@ class Opened:
     def address(self, machine: str) -> str | None:
         found = [one.address for host in sorted(self.held) for one in self.held[host] if one.name == machine]
         return found[0] if len(found) == 1 and found[0] else None
+
+    def place(self, identity: str) -> dict[str, object] | None:
+        """identity's machine where it was found, its host's hop from the host's host.yml (its address, its account,
+        vm_ssh_jump else the host's own, and port) and the controller's own OWN_ROWS for it; None where the machine is
+        not one with an address, or the host's host.yml or the controller's values cannot be read."""
+        from claude_vm.fleet import hosts, overrides
+
+        found = [one for host in sorted(self.held) for one in self.held[host] if one.identity == identity]
+        if len(found) != 1 or not found[0].address:
+            return None
+        one = found[0]
+        try:
+            fields = hosts.Layout(self.home, self.environ).fields(one.host)
+            values = overrides.resolve(self.home, one.host, machine=one.name, environ=self.environ)
+        except (hosts.Refused, ValueError):
+            return None
+        hop = {HOP_ADDRESS: fields.address, HOP_ACCOUNT: fields.jump or fields.ssh_user, HOP_PORT: fields.ssh_port}
+        own = {row: _own(values[row].value) for row in OWN_ROWS}
+        return {HOST: one.host, NAME: one.name, ADDRESS: one.address, VMID_KEY: one.vmid, **hop, **own}
 
     async def changed(self) -> None:
         import asyncio
