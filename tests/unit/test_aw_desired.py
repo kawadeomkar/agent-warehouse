@@ -271,7 +271,9 @@ def test_configure_lays_a_listed_machine_s_profile_over_its_own_settings_never_t
     made = object.__new__(configure.Configuring)
     object.__setattr__(made, "target", pi)
     for values in (_settings(where), _settings(where, "common_timezone=Asia/Tokyo")):
-        host = SimpleNamespace(home=where, environ=os.environ, values=values, name="pve", tokens={}, password=None)
+        host = SimpleNamespace(
+            home=where, environ=os.environ, values=values, name="pve", tokens={}, password=None, taken=frozenset()
+        )
         object.__setattr__(made, "host", host)
         laid = made._variables(system.PARTS)
         assert laid["common_harden_ssh"] is False and made._variables(system.PARTS, wait=False)[CLOUD_WAIT] is False
@@ -279,6 +281,28 @@ def test_configure_lays_a_listed_machine_s_profile_over_its_own_settings_never_t
     # Review 328's low 4: the digest is made of the machine's own settings too, never the host's.
     chosen = desired.choices("pi", host.values, password=None, key=None)
     assert made._wanted() != desired.digest(host.values, chosen, desired.version(), made._profile())
+
+
+def test_configure_lifts_the_automation_account_s_sudo_refusal_for_a_vm_the_controller_took_alone(where) -> None:
+    """Card L46q (Q9, review 649's L5): with sudo asking a password, an automation account is refused (H3) unless the
+    machine is one a controller's take job left with the fleet key alone, decided per machine by its identity among
+    the opened host's taken (Host.taken), never for the whole fleet."""
+    from claude_vm.engine import configure, fleet
+
+    identity = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
+    other = "agent-warehouse-1c7d2e3f-4051-4b6c-9d7e-8fa0b1c2d3e4"
+    values = _settings(where, "vm_automation_user=aw-auto", f"{system.PASSWORDLESS}=false")
+    vm = fleet.Target(kind=fleet.KIND, name="alpha", identity=identity, host="pve", node="pve", vmid=101, user="dev")
+    made = object.__new__(configure.Configuring)
+    object.__setattr__(made, "target", vm)
+    for taken, refused in ((frozenset({identity}), False), (frozenset({other}), True), (frozenset(), True)):
+        host = SimpleNamespace(home=where, environ=os.environ, values=values, name="pve", tokens={}, taken=taken)
+        object.__setattr__(made, "host", host)
+        if refused:
+            with pytest.raises(wiring.Refused):
+                made._variables(system.PARTS)
+        else:
+            assert made._variables(system.PARTS)["common_automation_user"] == "aw-auto"
 
 
 def _read_against(path: str, row: desired.Read) -> str:

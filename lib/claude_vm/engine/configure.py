@@ -1053,12 +1053,14 @@ class Configuring:
         return listed_settings(self.host, self.target)
 
     def _variables(self, parts: Sequence[str], *, wait: bool = True) -> dict[str, object]:
-        """The play's variables for parts on the machine (wiring.role_variables of _settings under _profile); with
-        wait false, the play's wait for cloud-init left out."""
+        """The play's variables for parts on the machine (wiring.role_variables of _settings under _profile, taken where
+        a controller's take job left it with the fleet key alone, Host.taken); with wait false, the play's wait for
+        cloud-init left out."""
         values = self._settings()
         if not wait:
             values = {**values, CLOUD_INIT_WAIT: overrides.Value(CLOUD_INIT_WAIT, False, overrides.RUN)}
-        return wiring.role_variables(values, self.name, parts, self._profile())
+        taken = bool(self.target.identity) and self.target.identity in self.host.taken
+        return wiring.role_variables(values, self.name, parts, self._profile(), taken)
 
     def _wanted(self) -> str:
         from ..guest import desired

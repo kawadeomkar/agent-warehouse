@@ -40,7 +40,7 @@ from test_control_job import INVOCATION, UNIT, _events, _handed, _opened, _said
 from test_control_job import _asked as _handshake
 from test_control_keys import AUDIT, HOST_UUID, _call, _code, _kept, _ok, _redeemed, _unsealed
 
-from claude_vm.control import names
+from claude_vm.control import layer, names
 from claude_vm.control.client import remote, transport
 from claude_vm.control.job import drawn, images, opening, verbs
 from claude_vm.control.job import main as job_main
@@ -103,6 +103,7 @@ class Ctx:
         self.method, self.id = names.DEPLOY, ID
         self.arguments = {**arguments, verbs.HOSTED: HOST}
         self.approved, self.agent = approved, agent
+        self.files: Mapping[str, object] | None = None
         self.stopping = asyncio.Event()
         self.runs: list[object] = []
         self.events: list[dict[str, object]] = []
@@ -543,6 +544,32 @@ def test_a_deploy_job_naming_a_listed_machine_the_computer_would_take_refuses_it
     said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
     assert said == [verbs.LISTED.format(names="pi, nas", be="are")], said
     assert [event["kind"] for event in ctx.events].count(drawn.DECLARED) == 0
+
+
+def test_at_a_controller_a_deploy_job_naming_a_machine_machines_yml_lists_is_refused_by_the_names_handed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card L46q (Q4): the job's home holds no machines.yml, so the names the service handed (layer.LISTED) say which
+    of the names a deploy chose are listed machines, in any case, which a job reaches none of; a deploy naming none of
+    them walks, and one where the service could not read the file is refused with the file's own sentence."""
+    walked: list[tuple[str, ...]] = []
+
+    async def walk(run: object, host: object, asked: deploy.Asked) -> int:
+        walked.append(tuple(asked.chosen))
+        return EXITS["done"]
+
+    monkeypatch.setattr(deploy, "walk", walk)
+    for names_given, handed, end, line in [
+        (["alpha", "PI"], ["pi", "nas"], "failed", verbs.LISTED.format(names="pi", be="is")),
+        (["alpha"], ["pi", "nas"], "succeeded", None),
+        (["alpha"], "machines.yml line 1: not a mapping", "failed", "error: machines.yml line 1: not a mapping"),
+    ]:
+        ctx = Ctx({"names": names_given})
+        ctx.files = {layer.LISTED: handed}
+        assert asyncio.run(verbs.Deploy(_opening(_host(), Run("/listed-job")))(ctx)) == end
+        said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
+        assert (line in said) if line else not any("machines.yml" in one for one in said), said
+    assert len(walked) == 1
 
 
 def test_a_deploy_job_s_walk_is_asked_to_write_no_machine_s_marker(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -2092,7 +2092,14 @@ refuses a deploy whose other hosts are unread); destroy's `_elsewhere` and the T
 (`release.tailscale_sibling_labels`; L46r); the host keys (`taken` finds none, and nothing files a new VM's key with the
 key holder; L46q); the settings files the engine reads at `host.home` (`overrides.resolve`: `routes.own_options`,
 configure's adopted machines, `fleet.listed_names`; L46q); and the GitHub App's opt-in, `unknown` to a deploy job
-(L46q). The App's making (`credentials.app` and `credentials.app.complete`) is wired as
+(L46q). Card L46q's first part: the service also hands the names
+`machines.yml` lists (`layer.LISTED`, its reader's sentence where it cannot be read), and a deploy job built on a reach
+refuses a chosen name among them by that name (`verbs.LISTED`), as a job reaches no listed machine (Q4); and the VMs a
+take job left with the fleet key alone (`layer.TAKEN`, `fleet/taken.py`), which the opened host carries (`Host.taken`,
+none at a computer): configure lifts the automation account's refusal while sudo asks a password
+(`wiring.automation`'s `taken`) for a machine whose identity is among them alone, decided per machine, never for the
+fleet (Q9; review 649's L5; `tests/unit/test_control_verbs.py`, `tests/unit/test_aw_desired.py`). The App's making
+(`credentials.app` and `credentials.app.complete`) is wired as
 two jobs, each its grant, work and plan, their settings the fleet's layer the job was handed; a computer is admitted to
 both and a replace waits for a secret's approval (card L46f). The word that asks them from a computer is `aw control app
 [--replace]` (`client/app.py`'s `asked`, card L46h): it asks the start with its page's port and its state's digest,
