@@ -225,6 +225,7 @@ def restored(
         del store
         _ran(run, [*SYSTEMCTL, "stop", names.SERVICE_UNIT], b"", SERVICE_MOST, "systemctl stop")
         path.with_name(f"{path.name}-journal").unlink(missing_ok=True)
+        _state_folder(path.parent, names.SERVICE)
         _written(path, cleared, names.SERVICE)
     slotted = f", its machine slot sealed to {key}" if key else ", with no machine slot"
     said = (
@@ -419,6 +420,30 @@ def _read(path: Path) -> str | None:
         return path.read_text(encoding="ascii").strip()
     except (OSError, UnicodeDecodeError):
         return None
+
+
+def _state_folder(folder: Path, account: str) -> None:
+    """folder made where it is not, as the unit's StateDirectory= makes it at the service's first start: 0700, owned by
+    account where this is root, in the folder the role made above it; Unhanded, nothing left, where it cannot be."""
+    import contextlib
+    import os
+    import pwd
+
+    try:
+        os.mkdir(folder, 0o700)
+    except FileExistsError:
+        return
+    except OSError as error:
+        raise Unhanded(f"{folder}, the service's state folder, was not made: {type(error).__name__}.") from None
+    try:
+        if os.geteuid() == 0:
+            owner = pwd.getpwnam(account)
+            os.chown(folder, owner.pw_uid, owner.pw_gid)
+        os.chmod(folder, 0o700)
+    except (OSError, KeyError) as error:
+        with contextlib.suppress(OSError):
+            folder.rmdir()
+        raise Unhanded(f"{folder}, the service's state folder, was not made: {type(error).__name__}.") from None
 
 
 def _written(path: Path, data: bytes, account: str | None = None) -> None:
