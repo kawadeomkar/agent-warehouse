@@ -123,7 +123,11 @@ class Service:
 
 @contextlib.asynccontextmanager
 async def _service(
-    tmp_path: Path, fleet: approvals.Read = approvals.unread, cap: jobs.Cap | None = None, signing: bool = False
+    tmp_path: Path,
+    fleet: approvals.Read = approvals.unread,
+    cap: jobs.Cap | None = None,
+    signing: bool = False,
+    machines: approvals.Machines = _machines,
 ) -> AsyncIterator[Service]:
     folder = tmp_path / "state"
     (folder / "jobs").mkdir(parents=True)
@@ -132,7 +136,7 @@ async def _service(
     async with await store.Store.open(folder / "store.sqlite") as opened:
         await opened.write(_put)
         trail = await audit.Trail.open(opened, str(folder / "journal"), lambda: clock[0], faults.append)
-        made = approvals.Approvals(opened, trail.job, _machines, RP, lambda: clock[0], fleet=fleet)
+        made = approvals.Approvals(opened, trail.job, machines, RP, lambda: clock[0], fleet=fleet)
         unit = Unit()
         work = jobs.Jobs(opened, unit, trail.job, folder / "jobs", 0.01, lambda: clock[0], gate=made.gate, cap=cap)
         operations = (
@@ -341,6 +345,41 @@ def test_under_the_github_app_opt_in_a_change_to_what_a_machine_s_token_reaches_
         unread, off = (approvals.listed(verb, given, fleet) for fleet in (approvals.UNREAD, approvals.OFF))
         assert unread == off or approvals.reads(verb, given), (verb, given)
     assert inspect.signature(approvals.listed).parameters["fleet"].default is inspect.Parameter.empty
+
+
+STATED = approvals.Fleet(
+    True, frozenset({"alpha", "beta"}), {"alpha": "running", "beta": "stopped", "Ga_mma": "running"}
+)
+STARTS = [
+    ({"names": ["alpha"], "start": True}, STATED, None),
+    ({"names": ["ga-mma"], "start": True}, STATED, None),
+    ({"names": ["beta"], "start": True}, STATED, START),
+    ({"names": ["alpha", "beta"], "start": True}, STATED, START),
+    ({"names": ["delta"], "start": True}, STATED, START),
+    ({"start": True}, STATED, START),
+    ({"names": [], "start": True}, STATED, START),
+    ({"names": ["alpha"], "start": True}, approvals.UNREAD, START),
+    ({"names": ["alpha"], "start": True}, approvals.OFF, START),
+    ({"names": ["alpha"], "start": True}, approvals.Fleet(False, None, {"alpha": "paused"}), START),
+    ({"names": ["alpha"], "start": True, "repos": "a"}, STATED, REPOSITORIES),
+    ({"names": ["alpha"], "start": True, "only": "configure"}, STATED, None),
+    ({"names": ["beta"], "start": True, "check": True}, STATED, None),
+    ({"names": ["beta"], "start": False}, STATED, None),
+]
+
+
+def test_a_start_waits_only_where_a_machine_it_names_is_not_running() -> None:
+    """X29: the list's start keys on the machine's state, never on --start given: a start of machines each found
+    running (- and _ and case alike) waits for nothing, and goes on to the list's other rows; one of a machine found
+    in another state, one not found, none named (the default VM) or with the states unread waits as a start. The list
+    reads the fleet for a start; a whole-fleet change is a nameless configure or roles."""
+    said = [approvals.listed("deploy", arguments, fleet) for arguments, fleet, _ in STARTS]
+    assert said == [why for *_, why in STARTS]
+    assert approvals.reads("deploy", {"names": ["alpha"], "start": True})
+    assert not approvals.reads("deploy", {"names": ["alpha"], "start": False})
+    assert approvals.whole("deploy", {"only": "configure"}) and approvals.whole("deploy", {"names": [], "tags": "x"})
+    assert not approvals.whole("deploy", {"names": ["alpha"], "only": "configure"})
+    assert not approvals.whole("deploy", {}) and not approvals.whole("destroy", {"only": "configure"})
 
 
 DIFFERS = [

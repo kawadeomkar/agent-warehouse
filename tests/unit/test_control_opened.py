@@ -18,7 +18,7 @@ import pytest
 
 from claude_vm import proxmox
 from claude_vm.control import names
-from claude_vm.control.job import status_read
+from claude_vm.control.job import github, status_read
 from claude_vm.control.service import admission, api, approvals, audit, jobs, keyfiles, main, opened, store
 from claude_vm.engine import fleet
 from claude_vm.fleet import paths, record
@@ -144,9 +144,9 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
 ) -> None:
     """A home with a fleet's record gives its hosts (a folder no host's name dropped), the fleet's settings and each
     host's route, one whose settings cannot be read seeded, refuses a status read (UNVAULTED), gives the approvals
-    list the opt-in with the machines unread, mints for each machine found under the opt-in and none without, names a
-    request's machines whole, and gives a machine's address from the newest read that landed its host, an older one
-    where the newest left that host unread."""
+    list the opt-in with the machines unread and each one's state, mints for each machine found under the opt-in and
+    none without, names a request's machines whole, and gives a machine's address from the newest read that landed
+    its host, an older one where the newest left that host unread."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", agents_vm_cap=3)
     lab, far = _report(_vm("alpha", ALPHA, 101, "10.0.0.5")), _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
@@ -167,7 +167,8 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
         off, approving_off = await made.minted(), await made.approving()
     assert hosts == ("bad", "far", "lab") and (cap, seconds) == (3, 120) and made.seeded("bad")
     assert minted == [f"agent-warehouse-{GAMMA}", f"agent-warehouse-{ALPHA}"] and off == ()
-    assert approving == approvals.Fleet(True, None) and approving_off == approvals.Fleet(False, None)
+    states = {"alpha": "running", "gamma": "running"}
+    assert approving == approvals.Fleet(True, None, states) and approving_off == approvals.Fleet(False, None, states)
     assert named == [
         approvals.Machine("alpha", f"agent-warehouse-{ALPHA}", 101),
         approvals.Machine("gamma", f"agent-warehouse-{GAMMA}", 201),
@@ -176,6 +177,78 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
     assert refused.value.code == opened.UNVAULTED and made.seeded("lab") and not made.seeded("far")
     assert opened.home().root == Path(names.SERVICE_STATE)
     assert (where.state, where.key_file) == (root / paths.STATE, root / paths.KEY)
+
+
+CASES = {
+    "fleet": {"only": "configure"},
+    "stopped": {"names": ["eps"], "start": True},
+    "running": {"names": ["alpha"], "start": True},
+    "named": {"names": ["gamma"], "only": "configure"},
+}
+
+
+@pytest.mark.anyio
+async def test_x29_s_cases_against_the_list_over_the_opened_fleet_every_machine_with_its_state(tmp_path: Path) -> None:
+    """X29 against the list over the opened fleet, from the page, a terminal and an agent's device alike: a nameless
+    configure waits for an approval that lists every machine the reads landed, and a start of a machine found stopped
+    waits as a start; a named configure and a start of a machine found running wait for none (admitted, then held by
+    the lock the first took). A machine named twice across hosts, in two states, is no running one."""
+    import test_control_approvals as listing
+
+    folder, root = tmp_path / "jobs", tmp_path / "fleet"
+    _home(root, github_app="false")
+    lab = _report(_vm("alpha", ALPHA, 101), {**_vm("eps", BETA, 102), "status": "stopped"}, _vm("twice", DELTA, 103))
+    far = _report(_vm("gamma", GAMMA, 201), {**_vm("twice", DELTA.replace("5", "6"), 202), "status": "stopped"})
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        await _read(kept, folder, NEWEST, 1000, lab=_body("lab", lab), far=_body("far", far))
+        fleet = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)})
+        said: dict[tuple[int, str], object] = {}
+        async with listing._service(tmp_path / "service", fleet.approving, machines=fleet.machines) as made:
+            for n, caller in enumerate((listing.PAGE, listing.LAPTOP, listing.AGENT)):
+                for case, asked in CASES.items():
+                    said[n, case] = listing._code(await made.ask("deploy", caller, request_id=f"{case}-{n}", **asked))
+            listed = await made.rows("SELECT request_id, operation FROM approvals ORDER BY request_id")
+            why = await made.rows("SELECT detail FROM audit WHERE outcome = ? ORDER BY seq", approvals.REQUIRED)
+        twice = (await fleet.approving()).stopped(["twice"])
+    waits = {(n, case): case in ("fleet", "stopped") for n in range(3) for case in CASES}
+    assert {key: code == approvals.REQUIRED for key, code in said.items()} == waits
+    assert said[0, "running"] is None and said[0, "named"] is None
+    machines = {request: [one["name"] for one in json.loads(operation)["machines"]] for request, operation in listed}
+    every = ["gamma", "twice", "alpha", "eps", "twice"]
+    assert machines == {**{f"fleet-{n}": every for n in range(3)}, **{f"stopped-{n}": ["eps"] for n in range(3)}}
+    assert [detail for (detail,) in why] == ["fleet", "start"] * 3 and twice
+
+
+@pytest.mark.anyio
+async def test_a_renewal_reads_the_fleet_s_running_machines_its_scopes_and_its_opt_in(tmp_path: Path) -> None:
+    """What a renewal reads of the opened fleet: each machine the reads found running, by name and identity (a stopped
+    one none), the fleet's github_login_scopes (none by default) and github_app; a settings file refused, scopes that
+    are no list of words and an opt-in that is no boolean unread; the fleet unread, no machine running, while no fleet
+    is opened."""
+    folder, root = tmp_path / "jobs", tmp_path / "fleet"
+    where = _home(root, github_app="true", github_login_scopes="[workflow]")
+    lab = _report(_vm("alpha", ALPHA, 101), {**_vm("eps", BETA, 102), "status": "stopped"})
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        await _read(
+            kept, folder, NEWEST, 1000, lab=_body("lab", lab), far=_body("far", _report(_vm("gamma", GAMMA, 201)))
+        )
+        fleet = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)})
+        given = await fleet.renewing()
+        (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\n")
+        unset = await fleet.renewing()
+        (paths.fleet_dir(where) / "settings.yml").write_text("github_app: 3\ngithub_login_scopes: 3\n")
+        unread = await fleet.renewing()
+        fleet._read = {opened.APP: "yes", opened.SCOPES: "workflow"}.get  # type: ignore[method-assign,assignment]
+        unformed = await fleet.renewing()
+        del fleet._read
+        record.path(where).unlink()
+        unopened, stood_in = await fleet.renewing(), await main.Unopened().renewing()
+    running = (("gamma", f"agent-warehouse-{GAMMA}"), ("alpha", f"agent-warehouse-{ALPHA}"))
+    assert given == github.Facts(running, ("workflow",), True)
+    assert unset == github.Facts(running, (), False)
+    assert unread.running == running and (unread.scopes, unread.opted) == (None, None)
+    assert unformed == github.Facts(running, None, None)
+    assert unopened == stood_in == github.UNREAD == github.Facts((), None, None)
 
 
 @pytest.mark.anyio

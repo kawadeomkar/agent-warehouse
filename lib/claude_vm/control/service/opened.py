@@ -17,6 +17,7 @@ from claude_vm.control import names
 from claude_vm.control.service import api
 
 if TYPE_CHECKING:
+    from claude_vm.control.job.github import Facts
     from claude_vm.control.job.status_read import Documents
     from claude_vm.control.service import approvals
     from claude_vm.control.service.approvals import Machine
@@ -29,6 +30,7 @@ UNVAULTED_ERROR: Final = api.Error(
     api.LIVE, "the controller's fleet is opened, but no vault is on the service's side, so no host's settings are read"
 )
 APP: Final = "github_app"
+SCOPES: Final = "github_login_scopes"
 CAP: Final = "agents_vm_cap"
 CODE_SECONDS: Final = "claude_signin_code_seconds"
 ROUTE: Final = "proxmox_template_route"
@@ -137,6 +139,12 @@ def folded(
     return made
 
 
+def _words(value: object) -> tuple[str, ...] | None:
+    if not isinstance(value, (list, tuple)) or not all(isinstance(one, str) for one in value):
+        return None
+    return tuple(value)
+
+
 def home(root: Path | str = names.SERVICE_STATE) -> paths.Home:
     """The fleet's home at root, as the controller keeps it, its fleet's files in root's fleet folder."""
     from claude_vm.fleet import paths
@@ -160,8 +168,9 @@ async def at(
 class Opened:
     """The service's Fleet (main.Fleet) over the fleet at home and the status reads store keeps, whose documents
     documents reads, answering as main.Unopened while home holds no fleet's record this program reads: a status read
-    refused (UNVAULTED); the approvals list given the opt-in and the machines unread; a machine's address None only
-    where it is gone; a change of the home's files or a new read that succeeded seen at each poll."""
+    refused (UNVAULTED); the approvals list given the opt-in, the machines unread and each one's state; a machine's
+    address None only where it is gone; a change of the home's files or a new read that succeeded seen at each
+    poll."""
 
     def __init__(
         self,
@@ -201,14 +210,18 @@ class Opened:
         raise api.Refused(UNVAULTED if await asyncio.to_thread(self._opened) else main.UNOPENED)
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
-        from claude_vm.control.service.approvals import Machine
+        from claude_vm.control.service import approvals
 
         held = await self.refresh()
         named = arguments.get(NAMES)
         every = [one for host in sorted(held) for one in held[host]]
+        if approvals.whole(verb, arguments):
+            return [approvals.Machine(one.name, one.identity, one.vmid) for one in every]
         if not isinstance(named, list):
             return ()
-        return [Machine(one.name, one.identity, one.vmid) for name in named for one in every if one.name == name]
+        return [
+            approvals.Machine(one.name, one.identity, one.vmid) for name in named for one in every if one.name == name
+        ]
 
     async def approving(self) -> approvals.Fleet:
         import asyncio
@@ -218,7 +231,13 @@ class Opened:
         if not await asyncio.to_thread(self._opened):
             return approvals.UNREAD
         app = await self._setting(APP)
-        return approvals.UNREAD if not isinstance(app, bool) else approvals.Fleet(app, None)
+        if not isinstance(app, bool):
+            return approvals.UNREAD
+        held = await self.refresh()
+        states: dict[str, str] = {}
+        for one in (one for host in sorted(held) for one in held[host]):
+            states[one.name] = one.state if states.get(one.name, one.state) == one.state else ""
+        return approvals.Fleet(app, None, states)
 
     async def agents_cap(self) -> int:
         return await self._whole(CAP)
@@ -233,6 +252,20 @@ class Opened:
         if await self._setting(APP) is not True:
             return ()
         return sorted({one.identity for host in held for one in held[host]})
+
+    async def renewing(self) -> Facts:
+        """What a renewal reads of the fleet: each machine found running, by its name and identity, github_login_scopes
+        and github_app, each None where unread; the fleet unread while none is opened."""
+        from claude_vm.control.job import github
+        from claude_vm.control.service import approvals
+
+        if await self.hosts() is None:
+            return github.UNREAD
+        held = await self.refresh()
+        every = [one for host in sorted(held) for one in held[host]]
+        running = tuple((one.name, one.identity) for one in every if one.state == approvals.RUNNING)
+        scopes, app = await self._setting(SCOPES), await self._setting(APP)
+        return github.Facts(running, _words(scopes), app if isinstance(app, bool) else None)
 
     def seeded(self, host: str) -> bool:
         """Whether host takes the seed route; so too where its settings cannot be read, the base template then held

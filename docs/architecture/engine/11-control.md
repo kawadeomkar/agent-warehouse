@@ -1133,11 +1133,12 @@ step's children, and each machine's event says what it did: took the token, kept
 with its next step. The store keeps a record of the machines whose delivery of the current token ended (its SHA-256,
 then their keys), and every renewal offers the token to each running machine not in it, refreshed or not, so a machine
 missed by a refresh's delivery has it at the next run. The renewal reads the fleet's GitHub App opt-in (`github_app`,
-below) once, through its port `opted`, just before it delivers, never a machine's own settings: while it is on, no
+below) once, through its port `opted`, just before it delivers, as the service read it of the controller's fleet at
+the job's start (below), never a machine's own settings: while it is on, no
 machine is offered the login's token, since each one's token is the App's narrowed mint and the login's would reach
 every repository the owner does, and the record forgets every machine, reached or not, so that once the opt-in is off
 the next renewal offers each the login's token again. Across a turn of it: once it is on, each machine keeps the
-login's token until its first mint, and a renewal that read it off just before can put the login's token over a
+login's token until its first mint, and a renewal handed it off at its start can put the login's token over a
 mint made since, until the next mint (`PERIOD`, twenty minutes); once it is off, a mint under way reads it again
 just before it delivers and, finding it off, delivers nothing and fails saying so, so no minted token is left over
 the login's that the renewal's record holds as given. A
@@ -1154,10 +1155,15 @@ brokered chain is another login than any the owner makes with gh by hand, and th
 delivered token reaches is that login's scopes over every repository the owner reaches, for at most eight hours. What
 calls this is the add-on's wiring (L14, L46): the scheduler's row, every five minutes (`PERIOD`, half gh's
 ten, so that a tick's lateness never lets the window pass; never hourly, which left every machine without GitHub for up
-to fifty minutes in eight hours), the starter's grant, the running machines and the fleet's scopes handed to the work,
-and status's lines and the attention list's items for a dead token; the running machines and the scopes are the job's
-`Reach`, and the dead token's lines are not built, so until a reach is given the kind refuses before anything is read
-(`tests/unit/test_control_github.py`).
+to fifty minutes in eight hours), the starter's grant, what the renewal reads of the controller's fleet, and status's
+lines and the attention list's items for a dead token. What it reads is handed into its folder as the job starts
+(`main.renewal`, the service's `Fleet.renewing`, `github.Facts`), since the fleet's home is the service's alone: each
+machine the newest reads that landed its host found running, by its name and identity, the fleet's
+`github_login_scopes` and its `github_app`, either of the two unread where the fleet gave none it read, and a
+renewal that needs it then fails naming it. Each running machine is reached by the job's `Reach.machine`, by its
+identity and name, and one reached that is another fails the run; until that reach is built (L46c) a renewal with a
+running machine refuses before gh runs, and one with none runs. The dead token's lines are not built
+(`tests/unit/test_control_github.py`, `tests/unit/test_control_opened.py`).
 
 A job's work may write a file of its own into its folder, `Context.write(name, text)`, by the same atomic replace, a
 name of `main.WRITTEN`'s form and never the job's record, events, inputs or unit file; and may start a child whose
@@ -1433,8 +1439,9 @@ run, a create and a configure of named VMs among them, a setting changed or rese
 names no reason, taken the reason `change`), and a sign-in's start (`signin.start`, held as an act, its
 asker's repeat running it once approved, and a repeat of a start that ran answered as anyone's is); one at
 `destructive_only`, the default, waits on the list alone. The list keys on the verb and its arguments: a destroy, a
-change to the whole fleet with no names (`deploy --only configure` or `--tags` with no name), the start of a stopped VM
-(`--start`), and, while the GitHub App opt-in is on, a change to the repositories a machine's token reaches: `deploy
+change to the whole fleet with no names (`deploy --only configure` or `--tags` with no name), whose approval names
+every machine the fleet holds, the start of a stopped VM (`--start` naming a machine that is not running, or none),
+and, while the GitHub App opt-in is on, a change to the repositories a machine's token reaches: `deploy
 --repos` naming a machine the fleet holds, `-`, `_` and case alike, wider than a run takes a name (a first list, for a
 machine it does not hold yet, is no change), or naming none, which reaches the default VM, whichever
 the fleet's `vm_default_name` or the request's own `--set` names, and is refused `approval.unnamed_list` at the ask,
@@ -1449,10 +1456,16 @@ included; a change to `github_username`, which moves every mint to another accou
 for every installation of the App's (each of the two also a setting of `approvals.LISTED`, waiting whatever the
 opt-in says); the opt-in turned off, which hands every machine the controller's login; and the settings opened to edit. The list reads the opt-in and
 the fleet's machines through the `fleet` port at the ask, and only for the rows that use them (a deploy that gives
-`repos`, and `settings`, the setting by the word's field `name`), any other row given the fleet unread, never one
-whose opt-in is off: the machines are every VM the fleet's pools hold at that ask, a half-made one included, never
-a document read earlier, since an unlisted request is admitted on that answer while its job acts later, and the
-job refuses a first list's `--repos` for a VM that exists by the time it runs (**The base's verbs as jobs**).
+`repos`, `push on` or `start`, and `settings`, the setting by the word's field `name`), any other row given the fleet
+unread, never one whose opt-in is off: the machines are every VM the fleet's pools hold at that ask, a half-made one
+included, never a document read earlier, since an unlisted request is admitted on that answer while its job acts
+later, and the job refuses a first list's `--repos` for a VM that exists by the time it runs (**The base's verbs as
+jobs**). Each machine's state, which a start alone reads, is the one the newest read that landed its host found
+(X29), the only one the service holds, since a status read is a job's: a start of machines each found running
+waits for nothing and goes on to the list's other rows, - and _ and case alike, and one naming a machine in another
+state, one not found or none waits as a start, as does every start while the states are unread; a name found on
+two hosts in two states is no running one. A machine stopped since that read is started with no approval: the
+deploy's own check at its run comes with its reach (L46d).
 Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
 holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
@@ -1613,14 +1626,15 @@ only where its machine is gone (a read that landed its host lists it no more, or
 are held before the service's start sends the key files, the first time from each of the LOOKBACK newest reads (eight,
 two hours at the read's period) that landed each host, whichever hosts the newest asked, the oldest first: a start keeps
 the last address any of them gave, and a host or machine none of them landed is gone after a restart. A request's
-machines are those it names, whole; the approvals list is given the opt-in and the machines unread, since its machines
-are a pool's at the ask, never a document read earlier; the App
-mints for every machine found while the opt-in is on. A status read is refused `status.unvaulted`, since its settings
+machines are those it names, whole, and a change to the whole fleet's every machine found; the approvals list is given
+the opt-in and the machines unread, since its machines are a pool's at the ask, never a document read earlier, with
+each machine's state by its name; a renewal is handed each machine found running, the fleet's `github_login_scopes`
+and `github_app` (`Fleet.renewing`); the App mints for every machine found while the opt-in is on. A status read is refused `status.unvaulted`, since its settings
 need the vault, which is not on the service's side. Its `changed` returns once the home's files or the newest read that
 succeeded differ from what it last saw, counted from the fleet's making, having held the machines again; what it saw
 is kept only once they are held, and a key files' fault after a change is said as the start says it
 (`tests/unit/test_control_opened.py`). The job's `Reach` (a machine by its identity, refused where the name asked is
-not its, as a layer-2 step context; the running machines; the fleet's scopes and `github_app`; the hosts opened) is
+not its, as a layer-2 step context; the fleet's `github_app` for a mint and a deploy; the hosts opened) is
 each kind's own refusal until cards L46c (the reach) and L46d (deploy, status and destroy from the controller) build it.
 The App's making (`credentials.app` and `credentials.app.complete`) is wired as two jobs, each its grant, work and plan,
 their settings their own `unsettled` until that reach gives them; a computer is admitted to both and a replace waits

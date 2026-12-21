@@ -574,11 +574,14 @@ def _made(folder: Path, inputs: bytes) -> None:
         os.close(handle)
 
 
-def handed(folder: Path, source: Path) -> None:
-    """source's bytes copied as folder's HANDED_IN, new, INPUTS_MODE and of the folder's group, as a job's inputs are
-    written, READ_MOST bytes at a time."""
+def handed(folder: Path, source: Path | bytes) -> None:
+    """source's bytes (source itself, where bytes) copied as folder's HANDED_IN, new, INPUTS_MODE and of the folder's
+    group, as a job's inputs are written, READ_MOST bytes at a time."""
     handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
+        if isinstance(source, bytes):
+            _new(handle, HANDED_IN, source, INPUTS_MODE, os.fstat(handle).st_gid)
+            return
         with open(source, "rb") as stream:
             parts = iter(functools.partial(stream.read, READ_MOST), b"")
             _new(handle, HANDED_IN, parts, INPUTS_MODE, os.fstat(handle).st_gid)

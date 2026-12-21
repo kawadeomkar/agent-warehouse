@@ -595,12 +595,67 @@ ASKED = (
 )
 
 
+class _Handed:
+    """A renewal's context, stood in: its method and what the service handed it."""
+
+    def __init__(self, said: bytes) -> None:
+        self.method, self.said = names.RENEW_GITHUB, said
+
+    def handed(self, most: int) -> bytes:
+        if len(self.said) > most:
+            raise main.Longer("longer")
+        return self.said
+
+
+def test_a_renewal_reads_the_fleet_s_facts_the_service_handed_it_and_reaches_each_running_machine_by_identity() -> None:
+    """The renewal's running machines, scopes and opt-in are the facts the service handed it (github.Facts, read of
+    the opened fleet at its start): each running machine reached by its identity and name, one reached that is another
+    failing the run; scopes or an opt-in the fleet gave unread fail it by name, as do facts out of their form or too
+    long; the job's table with no reach reaches no running machine, and none where none runs."""
+    facts = github.Facts((("alpha", "agent-warehouse-a"), ("beta", "agent-warehouse-b")), ("workflow",), False)
+    ctx, asked = _Handed(facts.said()), list[tuple[str, str | None]]()
+
+    def reach(elsewhere: str) -> github.Reached:
+        async def reaching(ctx: main.Context, identity: str, name: str | None = None) -> step.Context:
+            asked.append((identity, name))
+            return SimpleNamespace(machine=elsewhere if name == "beta" else identity)  # type: ignore[return-value]
+
+        return reaching
+
+    reached = asyncio.run(github.running(reach("agent-warehouse-b"))(ctx))  # type: ignore[arg-type]
+    scopes = asyncio.run(github.fleet_scopes(ctx))  # type: ignore[arg-type]
+    opted = asyncio.run(github.fleet_opted(ctx))  # type: ignore[arg-type]
+    assert github.facts(ctx) == facts and (scopes, opted) == (("workflow",), False)  # type: ignore[arg-type]
+    assert [each.machine for each in reached] == ["agent-warehouse-a", "agent-warehouse-b"]
+    with pytest.raises(github.Failed, match=github.ELSEWHERE):
+        asyncio.run(github.running(reach("agent-warehouse-x"))(ctx))  # type: ignore[arg-type]
+    assert asked == [("agent-warehouse-a", "alpha"), ("agent-warehouse-b", "beta")] * 2
+    unread = _Handed(github.UNREAD.said())
+    with pytest.raises(github.Failed, match=github.UNSCOPED):
+        asyncio.run(github.fleet_scopes(unread))  # type: ignore[arg-type]
+    with pytest.raises(github.Failed, match=github.UNOPTED):
+        asyncio.run(github.fleet_opted(unread))  # type: ignore[arg-type]
+    renewal = main.WORK[names.RENEW_GITHUB]
+    assert isinstance(renewal, github.Renew) and asyncio.run(renewal.machines(unread)) == []  # type: ignore[arg-type]
+    with pytest.raises(main.Refused, match="No machine is reached from a job yet, so .* reaches no alpha"):
+        asyncio.run(renewal.machines(ctx))  # type: ignore[arg-type]
+    wrong = (b"", b"[]", b'{"running": 1}', b'{"running": [{"name": "a"}]}', b'{"running": [], "scopes": "workflow"}')
+    for said in (*wrong, b'{"running": [], "scopes": [1]}', b'{"running": [], "opted": "yes"}'):
+        with pytest.raises(github.Failed, match=github.UNFACTED):
+            github.facts(_Handed(said))  # type: ignore[arg-type]
+    with pytest.raises(main.Longer):
+        github.facts(_Handed(b" " * (github.FACTS_MOST + 1)))  # type: ignore[arg-type]
+
+
 def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
     """The job's table holds the kind; its grant puts the five names and is opened for the controller; its lock is the
     login's, exclusive; its arguments are signin and deliver alone; the sign-in's scopes are a brokered login's and
     the fleet's; hosts.yml read for its token and expiry; the record of a delivery kept as the store allows; gh waits
-    within the ladder's grace; a renewal with no machine or scope reached refuses before anything is read."""
-    assert main.WORK[names.RENEW_GITHUB] is github.renew
+    within the ladder's grace; a renewal with no machine reached refuses before anything is read; its scopes and opt-in
+    are by default the fleet's as the service hands them."""
+    renewal = main.WORK[names.RENEW_GITHUB]
+    assert isinstance(renewal, github.Renew)
+    assert (renewal.scopes, renewal.opted) == (github.fleet_scopes, github.fleet_opted)
     assert github.grant(names.RENEW_GITHUB, {}) == (names.RENEW_GITHUB, "controller")
     assert github.grant(names.READ_STATUS, {}) is None
     assert github.PLAN.locks({}) == {"login:github.com": jobs.Mode.EXCLUSIVE}
@@ -634,8 +689,6 @@ def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
         github.expiry(login)
     with pytest.raises(github.Failed, match="no running machine"):
         asyncio.run(github.unwired(None))  # type: ignore[arg-type]
-    with pytest.raises(github.Failed, match="github_login_scopes does not reach a job"):
-        asyncio.run(github.unscoped(None))  # type: ignore[arg-type]
     with pytest.raises(github.Failed, match="github_app does not reach a job"):
         asyncio.run(github.unopted(None))  # type: ignore[arg-type]
     assert re.fullmatch(store.GH_EXPIRES.pattern, "2026-12-11T17:28:57.655501869Z")
