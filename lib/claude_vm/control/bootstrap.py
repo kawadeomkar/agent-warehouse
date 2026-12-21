@@ -2092,6 +2092,8 @@ def control(run: Any, **values: object) -> int:
         from ..guest import signin
         from ..pve import outside
         from ..pve.answers import ProxmoxError
+        from ..runs import live
+        from ..runs.stages import Declared
         from ..secret import Secret as Hidden
         from ..vendors.transport import TimedOut, TransportError, Unreachable, Untrusted
         from . import handover, machines
@@ -2099,6 +2101,10 @@ def control(run: Any, **values: object) -> int:
 
         loop = asyncio.get_running_loop()
         sealed_with: list[Hidden] = []
+        counted = getattr(run, "verbosity", 0)
+        signing = (replace(stage, quiet=True) for stage in engine_init.INIT.stages)
+        drawn = Declared("control", (*template.DECLARED.stages, *signing))
+        live.Live(ctx.job, drawn, sys.stdout, verbosity=counted if type(counted) is int else 0, cancelled=ctx.cancelled)
 
         def say(text: str) -> None:
             loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")

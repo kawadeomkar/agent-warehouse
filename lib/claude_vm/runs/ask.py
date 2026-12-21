@@ -253,6 +253,7 @@ async def ask(
     if shown is not None and not _at_terminal(sys.stdout):
         raise Unshown(UNSHOWN)
     async with _turn(context):
+        await asyncio.sleep(0)
         if context.cancelled.is_set():
             raise asyncio.CancelledError("the run is stopping: no question is asked")
         view = live.Live.of(context.job)

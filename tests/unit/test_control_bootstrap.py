@@ -20,9 +20,13 @@ import asyncio
 import base64
 import contextlib
 import dataclasses
+import fcntl
 import hashlib
 import inspect
+import io
 import json
+import os
+import pty
 import re
 import shlex
 import shutil
@@ -30,6 +34,7 @@ import socket
 import struct
 import subprocess
 import sys
+import termios
 import threading
 import types
 import urllib.parse
@@ -1489,7 +1494,7 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     assert sent_again[0] == 0 and _signed(sent_again[1]), err_sent
     [again] = [json.loads(each) for each in (tmp_path / "sent" / "ssh" / "calls.jsonl").read_text().splitlines()]
     assert again["step"] == "hand" and f"{names.BOOTSTRAP}@{JOINED['name']}" in again["argv"]
-    assert control.KEY_GONE in out_sent and out_sent.startswith("The control VM control-last (VMID ")
+    assert control.KEY_GONE in out_sent and _own(out_sent).startswith("The control VM control-last (VMID ")
     assert "by an earlier run of control" in out_sent and _halves(record_sent) == []
     assert handing == (record.NONE, named) and _fleet(tmp_path / "sent") == (named, None)
 
@@ -1523,7 +1528,7 @@ def test_a_refused_last_step_keeps_the_hand_over_under_way_and_a_run_again_refus
     assert control.KEY_GONE not in out_busy
     assert (_fleet(tmp_path / "busy"), _halves(record_busy)) == first
     assert [each["step"] for each in map(json.loads, (tmp_path / "busy" / "ssh" / "calls.jsonl").open())] == ["hand"]
-    assert done[0] == 0 and _signed(done[1]) and out_done.startswith("The control VM control-busy (VMID ")
+    assert done[0] == 0 and _signed(done[1]) and _own(out_done).startswith("The control VM control-busy (VMID ")
     assert mark.parse(_comment(host[0])) == mark.Mark(unnamed.fleet, named)
     assert "by this run of control" in out_done and f"{HANDED_OVER['said']} {control.FORGOTTEN}" in out_done
     assert _fleet(tmp_path / "done") == (named, None) and _halves(record_done) == []
@@ -2563,6 +2568,12 @@ def _sent(folder: Path, step: str) -> list[dict]:
     return [json.loads(each["stdin"]) for each in _calls(folder, step)]
 
 
+def _own(out: str) -> str:
+    """What control says on standard output once its run's view has ended: after the summary, whose last line is its
+    log's (runs/view.py)."""
+    return out[out.rindex("\nlog ") + 1 :].partition("\n")[2]
+
+
 def _reports(monkeypatch) -> list[str]:
     """The texts the runs from here on report, as the view shows them at the terminal."""
     said: list[str] = []
@@ -2574,6 +2585,55 @@ def _reports(monkeypatch) -> list[str]:
 
     monkeypatch.setattr(report, "say", say)
     return said
+
+
+class _Terminal(io.TextIOWrapper):
+    """Standard output at a pseudo-terminal of the test's own: what is written kept, its size the terminal's."""
+
+    def __init__(self, fd: int) -> None:
+        super().__init__(io.BytesIO(), encoding="utf-8", write_through=True)
+        self.fd = fd
+
+    def fileno(self) -> int:
+        return self.fd
+
+    def isatty(self) -> bool:
+        return True
+
+
+FRAMES = re.compile(r"\x1b\[\?2026h.*?\x1b\[\?2026l", re.DOTALL)
+ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
+
+
+def test_every_report_reaches_the_terminal_in_its_order_through_the_run_s_view_the_second_approver_s_way_among_them(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard
+) -> None:
+    """Card L53 (review 659's M2 and P4): at a terminal, control's view says each report above its region as it comes,
+    in the order reported, SECOND among them, where the log alone had them; its own words after the run's summary; its
+    frame the template's stage, the sign-in's at another host quiet."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.77/24", "gateway": "192.0.2.1", "name": "control-drawn"}
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    monkeypatch.setenv("TERM", "xterm-256color")
+    reported = _reports(monkeypatch)
+    master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
+    terminal = _Terminal(slave)
+    try:
+        with monkeypatch.context() as at:
+            at.setattr(sys, "stdout", terminal)
+            steps = {"approvers": [UNAPPROVED, APPROVED]}
+            status, _ = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, steps=steps, **given)
+    finally:
+        os.close(master)
+        os.close(slave)
+    raw = terminal.buffer.getvalue().decode()
+    drawn, frames = ESCAPES.sub("", FRAMES.sub("", raw)), ESCAPES.sub("", "".join(FRAMES.findall(raw)))
+    text = " ".join(drawn.split())
+    at = [text.find(" ".join(each.split())[:40]) for each in reported]
+    assert status == 0 and control.SECOND in reported and " ".join(control.SECOND.split()) in text, drawn
+    assert -1 not in at and at == sorted(at) and text.rindex(HANDED_OVER["said"]) > text.rindex(" log "), drawn
+    assert " template" in frames and " settings" not in frames, frames
 
 
 def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_is_gone_on_from(
@@ -3531,7 +3591,7 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     assert kept["vmid"] != old["vmid"] and not (folder / control.KEY).exists()
     assert _fleet(tmp_path / "again") == (controller, None)
     assert mark.parse(_comment(base)).controller == controller
-    assert out.startswith(f"The controller {controller} is rebuilt") and "GitHub" in out, out
+    assert _own(out).startswith(f"The controller {controller} is rebuilt") and "GitHub" in out, out
     assert "aw control reviewed" in out
     asked_old.clear()
     monkeypatch.setattr(rebuilt, "answering", lambda client, _dir: not asked_old.append(client.controller))
