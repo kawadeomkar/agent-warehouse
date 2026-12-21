@@ -807,7 +807,10 @@ terminal asks nothing, and `control` offers no `--detach` (`Verb.detach`: a job 
 typed at), its row a job's (`changes`) for the bootstrap's run. Under the fleet's lock the administrator
 logs in as `init` asks one (`engine/init_api.py`'s `signed_in`, its refusal said), its privileges are checked on `/`
 against `CONTROL_CALLS`, the plan is said with the VMID it takes (where the template is built first, that it is
-asked once it is built), and only a `yes` goes on. Each step reads what is
+asked once it is built), and only a `yes` goes on. The run is drawn by a live view of its own, as `init`'s is
+(`runs/live.py`, [§16.8](8-runs.md)): the template's stage, and the sign-in at another host quiet; each report said
+above its region as it comes, the second approver's way among them, and the run's own last words after its summary
+(card L53, `test_control_bootstrap.py`). Each step reads what is
 there first, so a run that stopped anywhere is run again, and each is said as it is done: after the `yes` and before the
 clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
 state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its
