@@ -134,7 +134,8 @@ at `EXTRA`. The file carries the service's `application_id` and its schema's ver
 another program's, or one newer than the code, is refused from its first 100 bytes, read before SQLite opens it, so
 that neither the file nor a journal or WAL beside it is written, by SQLite's own recovery either; a damaged file is
 refused too. Migrations run in order, each in a
-transaction of its own, after a backup of the file as the last release left it. Every table is `STRICT`, which needs
+transaction of its own, after a backup of the file as the last release left it: `SCHEMA_1`, then `SCHEMA_2`, which
+adds `devices.enrolled_by` (card L21n, the road's hold, below). Every table is `STRICT`, which needs
 SQLite 3.37.0, so the interpreter's own SQLite is read at open and an older one refused; a JSON document is `TEXT`,
 never queried into. Every write is a function run in one `BEGIN IMMEDIATE`, all of it or none, and a read refuses
 writes. A backup is the connection's own copy into a scratch file, synced, checked by `quick_check` and only then
@@ -459,9 +460,11 @@ refusing a session, another port of the machine and another host, and forwarding
 line. The service first checks that the editor device of that key, not revoked, holds the machine (`keyfiles.held`),
 and reads nothing before; a key that is no key is not held. A machine not held, or unknown in the newest status read
 (`Fleet.road`), is answered `road.unknown`, so the key learns of no machine it was not given. The hold is by the key
-given, not by the device asking: the store does not record which computer enrolled an editor device, so any computer
-device holding another editor's public line learns that editor's machines, though only the private key reaches them
-(review 650's L1). A held machine with no address, or not running, is answered `road.stopped` with its state, which
+given and by the device asking (card L21n): the store's second schema keeps, for each agent's and editor's device, the
+computer device that enrolled it (`devices.enrolled_by`, written by `device.enrol` as the asker), and the road answers
+an editor's key only to that computer, another computer's editor key `road.unknown` alike. An editor enrolled before
+that schema is held to no computer and answered `road.unbound`, which says its remedy: enrol it again as an editor at
+the computer (`tests/unit/test_control_code.py`, `test_control_store.py`). A held machine with no address, or not running, is answered `road.stopped` with its state, which
 the client says as the base's `code` says a stopped VM, or one with no address (L3).
 For a held machine it answers the identity,
 the address, the account (`vm_user`) and state, the machines the device holds, and the host key, which the service
@@ -507,8 +510,10 @@ with its reason (`REFUSED`, by verb too: a program, a file or ssh's options on t
 (`ROUTED`), the repositories, the host and its template, who reaches the VMs, what runs on them, and the guards).
 `deploy --only ssh-config` is refused: its whole effect is this computer's aliases, which a job would write into its
 own home on the controller. A machine machines.yml lists is refused as a computer refuses it
-(`fleet.listed_refusal`, read in the opened host's home before anything is declared), and any one left after that,
-which a job reaches none of. A job writes and removes no machine's marker, which at a fleet with a controller the person's
+(`fleet.listed_refusal`, read in the fleet's home before anything is declared), and any one left after that, which a
+job reaches none of; a controller's job's home holds no machines.yml yet, which is one reason the kind refuses at a
+controller until card L46q (below).
+A job writes and removes no machine's marker, which at a fleet with a controller the person's
 computer alone writes: `--adopt` is refused before the host is opened, and the walk, asked with `marking` false
 (`deploy.py`'s `Asked`), refuses at its start a machine it would adopt (the write at `adopting`) or whose unfinished
 adoption a whole configure would finish (`configure.py`'s `_finished`), changing nothing on it; a deploy reaches no
@@ -523,8 +528,9 @@ nothing is drawn as `-v` draws a run, a line an event. A `lock.held` on a host's
 image's build on that host holding it, which ends by itself, where the holder is one, and else as a run of the holder's
 kind. Under the GitHub App's opt-in, a job asked with `--repos` refuses a VM the fleet holds by the time
 it runs, unless the approval that admitted it named that VM (the job's `approved` machines, from its inputs), since a
-first list was admitted on a fleet read at the ask. Until the controller's fleet opens a host for a job (L46a) the kind
-fails saying no host is opened (`tests/unit/test_control_verbs.py`).
+first list was admitted on a fleet read at the ask. At a controller the kind refuses, before anything is declared
+(`verbs.unopened`), until card L46q switches it on the host a job opens (`opening.Fleet`, card L46k, below) with the
+fleet's name guards seeing (`tests/unit/test_control_verbs.py`).
 
 `destroy` is a kind of job on the same frame (`names.DESTROY`, `verbs.py`'s `Destroy`): `engine/destroy.py`'s own
 reading (`listed_of`, `confirm_refusal`, `how_of`, `title_of`, split out of `destroy()`, which calls the same) and
@@ -532,9 +538,10 @@ reading (`listed_of`, `confirm_refusal`, `how_of`, `title_of`, split out of `des
 `destroy.unhosted`, `destroy.host_unknown`). Every destroy waits for a person's approval, so the job runs only on what
 one approved: it refuses, before it opens anything, a job that names no VM, whose inputs give no approved machine whole
 (name, identity and VMID: `Context.machines`), that carries no typed names, whose typed names (`confirm`, the approved
-names) differ from the VMs given - in the base's own words - or that names a VM no approval named. In the opened host's
+names) differ from the VMs given - in the base's own words - or that names a VM no approval named. In the fleet's
 home and before anything is declared, a machine machines.yml lists is refused as a computer refuses it
-(`listed_of`), the VMs named beside it kept; so a destroy reaches no machine's marker, whose removal is `release.py`'s
+(`listed_of`), the VMs named beside it kept (at a controller the kind refuses, `verbs.unopened`, until card L46r hands
+it machines.yml and every host's read, below); so a destroy reaches no machine's marker, whose removal is `release.py`'s
 alone. Then `delete` reads each VM as at a computer and holds it to the identity and VMID approved under its name
 (`How.held`, `held_refusal`; names taken with case, `-` and `_` alike): a VM renamed or made again since the ask is
 refused by name and nothing is deleted, and the base's second look holds each VM to that read until its deletion. The
@@ -940,9 +947,12 @@ with one call's `API_MOST`, under the ssh's), until it signs. `enrol.signers` na
 passkey not revoked once, never an agent. Step 9 waits the same way for a second signer beside this computer, the
 phone added by L35c's road (`device.add`, its QR code, approved by the first passkey), saying the way only where it
 is missing. Where `guest/signin`'s opener finds no browser at this computer, step 8 says beside the link the road a
-person's own computer takes, `bootstrap.headless` (card L46x, `test_control_bootstrap.py`): an SSH forward of the
-page's port to that computer's loopback through this one, never a SOCKS proxy of everything, and a Chrome of its own
-that takes the page's name to it, so the page still sees this computer's node and its own name. A no (said as no wait)
+person's own computer takes, `bootstrap.headless` (card L46x, `test_control_bootstrap.py`), in the question's `shown`
+text, which the terminal alone shows: an SSH forward of the page's port to that computer's loopback through this one
+(`ExitOnForwardFailure`, its SSH end the person's to name), never a SOCKS proxy of everything, and a Chrome of its own
+that takes the page's name to it, so the page still sees this computer's node and its own name. The device the
+`computer` step answers is refused unless it is of a device's form (`computer_device`, `keyfiles.DEVICE`), as it goes
+into those lines. A no (said as no wait)
 and waits that end in vain are refused, what was made staying; a run again makes a
 new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's identity file, 0600)
 is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient given to root's
@@ -1621,9 +1631,10 @@ template`, left to a computer and no failure. Then the golden of the key is buil
 goldens past their age and the build VMs runs left, by `engine/golden.py`'s `leftovers` and `collect`, and holds no
 lock: the images' ages and records keep it apart from a build and a clone, as they keep two computers' runs apart
 ([§4.14](../lifecycle.md#414-the-golden-template-new-vms-clone)). An error on one host of a collection is that host's
-line, and the job goes on to the next and fails at its end. Until the controller's fleet is opened from a job, each
-kind ends with a sentence that says so; the build VM's host key, filed with the key holder before `agent.load`, comes
-with that wiring (`tests/unit/test_control_images.py`).
+line, and the job goes on to the next and fails at its end. Each kind's hosts are the ones the job opens
+(`opening.Fleet`'s `hosts`, card L46k, below), each with the engine's run it works under; no route to the build VM is
+given yet, so a golden that is to be built fails its job, said, until the VMs' route at a controller comes with the
+deploy's (L46q) (`tests/unit/test_control_images.py`, `tests/unit/test_control_opening.py`).
 
 The attention list is `lib/claude_vm/control/service/attention.py`, a view and never text kept: it is derived each time
 it is asked from the newest succeeded status read job's documents (a read that failed or still runs is not read), each
@@ -1689,7 +1700,7 @@ waits for nothing and goes on to the list's other rows, each name taken exactly 
 one naming a machine in another state, one not found or none waits as a start, as does every start while the states are
 unread; a name found on
 two hosts in two states is no running one. A machine stopped since that read is started with no approval: the
-deploy's own check at its run comes with its reach (L46k).
+deploy's own check at its run comes with its reach (L46q).
 Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
 holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
@@ -1908,8 +1919,45 @@ hop (`route.hop_settings` with its known-hosts file, `-F none`), the machine's o
 rule on the hop's address, and a direct one takes no hop and asks no hop's key; the place's `network_proxy` and
 `tls_ca_file` are the step's; the hop is the machine's `ProxyCommand` (`Connections.target_for`), and root on it is
 `sudo -n` alone, no password granted. A sign-in's grant names the machine's identity, as a mint's does. The rest is each
-kind's own refusal until cards L46j (status from the controller) and L46k (deploy and destroy) build it
-(`tests/unit/test_control_reach.py`). The App's making (`credentials.app` and `credentials.app.complete`) is wired as
+kind's own refusal until cards L46q (deploy) and L46r (destroy) build it on the host a job opens
+(`tests/unit/test_control_reach.py`).
+
+**A host opened in a job** (card L46k, `lib/claude_vm/control/job/opening.py`'s `Fleet`, the production reach's
+`opened` and `hosts`): a deploy's, a destroy's and the images' kinds' Proxmox host is opened as a computer's run opens it
+(`engine/fleet.py`'s `open_for_run`, the same `connect`), from what the service hands every job beside the layer and from
+the key holder, never a vault: no `vault.age` and no vault's key is read at a controller. The service hands the
+fleet's files a host is opened from (`control/layer.py`'s `files`, the job's input `fleet_files`): `fleet.json`'s record,
+and each host's `host.yml` as its reader takes it (address, API port, the token's user and ID, the SSH account, port
+and jump, `made`) with its anchor's certificates, a host whose files cannot be read none; none of them is a secret, and
+they are past the layer's bound refused as it is. The job writes them, each by its own writer (`record.write`,
+`hosts.write`), into a fleet's home of its own in its home (`fleet`), which goes with the job; a run's files go there
+(its jobs, its locks, the known-hosts files under the job's `HOME`, a template's `made` in `host.yml`), never to the
+controller's fleet folder, but for what a service verb keeps: the identities the hand-over keeps (`taken`), and a VM's
+host key the key holder files (`host.file`), which no deploy job files yet (card L46q): a new VM's is in the job's
+discarded known-hosts file alone. The run's settings are the layer's (`Context.values`, the run's own
+values over them): its `--set` words are each held to the secrets of the job's map first, as at a computer
+(`overrides.run_values`), so none reaches the run's record. The vault's map holds the rows of the vault's list
+(`fleet/secrets.py`) the kind's grant allows alone, a host's own of the host opened, each the key holder's
+(`secret.get`); one it keeps no value of is left out, and one it refuses fails the opening, naming the entry. No
+vault's key is opened at a controller, so a write of the engine's that needs one keeps nothing and says why in a line of
+its own (`fleet.Host`'s `unvaulted`): `engine/fleet_keys.py`'s `keep` (a VM's key kept in the vault, `create.py` and
+`deploy.py`) and `replace` (a listed machine's, `deploy.py`); its reads (`fleet_keys.taken`, `deploy.py`'s and
+`init_machines.py`'s `_vaulted`) find none. The host is the one the job's grant names (the verbs' `hosted`, a build's
+`host`), any of the fleet's for a grant of every host's (a collection, which opens each); another is refused before
+anything is asked. The engine's run it works under is a base run of the job's own in its home (`runs/attached.py`'s
+`held`: a run's `Context` whose end is the job's ladder's), registered by the kind; it has no run directory, and the
+route to the VMs (`images.Opened.route`) is none yet: both come with the deploy's reach (L46q)
+(`tests/unit/test_control_opening.py`). An unopened host of a collection is that host's line (`images.Unopened`), the
+hosts opened before an opening that raises closed. Production opens the images' kinds' hosts so; deploy and destroy keep
+their refusing default (`verbs.unopened`), since these reads find nothing in the job's home, each with the card that
+builds it (review 661): the listed-machine check (`fleet.listed_refusal`, `fleet.listed_names`, destroy's
+`listed_of`: no `machines.yml` is handed; L46q, L46r); the alias file `_hold` reads for the names another host's VMs
+hold (L46q); deploy's `_elsewhere` and `_hold` on every other host, whose token the grant does not give (L46q, which
+refuses a deploy whose other hosts are unread); destroy's `_elsewhere` and the Tailscale siblings it feeds
+(`release.tailscale_sibling_labels`; L46r); the host keys (`taken` finds none, and nothing files a new VM's key with the
+key holder; L46q); the settings files the engine reads at `host.home` (`overrides.resolve`: `routes.own_options`,
+configure's adopted machines, `fleet.listed_names`; L46q); and the GitHub App's opt-in, `unknown` to a deploy job
+(L46q). The App's making (`credentials.app` and `credentials.app.complete`) is wired as
 two jobs, each its grant, work and plan, their settings the fleet's layer the job was handed; a computer is admitted to
 both and a replace waits for a secret's approval (card L46f). The word that asks them from a computer is `aw control app
 [--replace]` (`client/app.py`'s `asked`, card L46h): it asks the start with its page's port and its state's digest,
@@ -2083,8 +2131,9 @@ end with that rewrite (`tests/unit/test_control_controller_page.py`).
 The first run's second leg is the hosting plan's task list, `lib/claude_vm/control/service/setup.py`, served at `/setup`
 by `page/tasks.py`: GitHub, how Claude signs in, the VM defaults, notifications and the first VM, each changeable later.
 Above them it reads `device.list`: while fewer than two devices hold a passkey it says a second approver is missing
-and links `/control?add=phone#add`, the controller's Add a device with A phone chosen; once there are two it names the
-phones among them (a device with no SSH key), else the others (L46w,
+and links `/control?add=phone#add`, the controller's Add a device with A phone chosen and its Devices drawn open, or,
+where the one is a phone (a device with no SSH key), a computer missing and `/control?add=computer#add`; once there are
+two it names the phones among them, else the others (L46w,
 `tests/unit/test_control_setup.py`).
 The VM defaults are the fleet's own settings (`vm_cores`, `vm_memory_mb`, `vm_disk_size`, `github_projects` and
 Remote Control's `claude_code_remote_control_permission_mode`, each field's default and choices the registry's), written

@@ -256,13 +256,16 @@ LINKED: Final = (
 )
 LINK_ASKED: Final = "Is your passkey enrolled there? (yes/no)"
 FORWARD: Final = 8443
+COMPUTER: Final = "<this-computer>"
 HEADLESS: Final = (
     "This computer has no browser, and the page admits its device {device} only from its own tailnet node. From your"
-    " own computer, forward the page's port to its loopback through this computer (as you reach it over SSH) and keep"
-    " it open:\n\n    {forward}\n\nthen open the link below in a Chrome of its own that takes {page} to that forward"
-    " (elsewhere than a Mac, google-chrome or chromium with the same two options):\n\n    {browser}\n\nThe passkey"
-    " made there is your own computer's (its keychain's, or a security key's), enrolled as {device}: the page as"
-    " {device} later, the phone's adding among it, takes this road again."
+    " own computer, forward the page's port to its loopback through this computer, {computer} being the name you"
+    " reach it by over SSH, and keep it open:\n\n    ssh -N -o ExitOnForwardFailure=yes -L"
+    " 127.0.0.1:{port}:{page}:443 {computer}\n\nthen open the link below in a Chrome of its own that takes {page} to"
+    " that forward (elsewhere than a Mac, google-chrome or chromium with the same two options):\n\n    open -na"
+    " 'Google Chrome' --args --user-data-dir=\"$HOME/.chrome-{device}-page\" {rules}\n\nThe passkey made there is your"
+    " own computer's, enrolled as {device}: its keychain, a security key or that Chrome's own folder holds it, so keep"
+    " the folder. The page as {device} later, the phone's adding among it, takes this road again.\n"
 )
 UNSHOWN: Final = (
     "error: {what} was not shown, as {why}: what was made stays, and control run again with its output at the"
@@ -1109,18 +1112,25 @@ def device_name(hostname: str | None = None) -> str:
     return "".join(ch for ch in label if ch in string.ascii_lowercase + string.digits)[:40] or "computer"
 
 
-def headless(link: str, device: str, computer: str | None = None) -> str:
-    """HEADLESS for link's page and device, computer (this one's host name by default) the SSH forward's end: a port
-    forward to the person's loopback alone, never a SOCKS proxy of everything (card L46x)."""
+def headless(link: str, device: str) -> str:
+    """HEADLESS for link's page and device (computer_device's), the SSH forward's end COMPUTER for the person to name:
+    a port forward to the person's loopback alone, never a SOCKS proxy of everything (card L46x)."""
     import shlex
-    import socket
 
-    page = urllib.parse.urlsplit(link).hostname or ""
-    forward = shlex.join(["ssh", "-N", "-L", f"127.0.0.1:{FORWARD}:{page}:443", computer or socket.gethostname()])
-    rules = shlex.quote(f"--host-resolver-rules=MAP {page} 127.0.0.1:{FORWARD}")
-    profile = f'--user-data-dir="$HOME/.aw-page-{device}"'
-    browser = f"open -na 'Google Chrome' --args {profile} {rules}"
-    return HEADLESS.format(device=device, page=page, forward=forward, browser=browser)
+    name = urllib.parse.urlsplit(link).hostname or ""
+    rules = shlex.quote(f"--host-resolver-rules=MAP {name} 127.0.0.1:{FORWARD}")
+    return HEADLESS.format(device=device, page=shlex.quote(name), port=FORWARD, computer=COMPUTER, rules=rules)
+
+
+def computer_device(answer: Mapping[str, Any]) -> tuple[str, str]:
+    """The device and node the hand-over's computer step answers; Refused where the device is not of a device's form
+    (keyfiles.DEVICE), as it goes into the lines HEADLESS has the person paste (review 659's M1)."""
+    from .service.keyfiles import DEVICE
+
+    device, node = answer.get("device"), answer.get("node")
+    if not (isinstance(device, str) and DEVICE.fullmatch(device) and isinstance(node, str)):
+        raise Refused(HANDOVER_LOST.format(why="its computer answer named no device"))
+    return device, node
 
 
 def client_key(folder: Path) -> str:
@@ -2243,10 +2253,9 @@ def control(run: Any, **values: object) -> int:
                 link, code = answer.get("link"), answer.get("code")
                 if not (isinstance(link, str) and isinstance(code, str)):
                     raise Refused(HANDOVER_LOST.format(why="its passkey answer named no link"))
-                shown = Hidden(LINKED.format(code=one_line(code, 20), link=one_line(link, 300)))
-                if not signin.opener(link, os.environ):
-                    say(headless(link, device))
-                if await asked(LINK_ASKED, "the passkey's link", shown, enter="yes") != "yes":
+                linked = LINKED.format(code=one_line(code, 20), link=one_line(link, 300))
+                road = "" if signin.opener(link, os.environ) else f"{headless(link, device)}\n"
+                if await asked(LINK_ASKED, "the passkey's link", Hidden(road + linked), enter="yes") != "yes":
                     raise Refused(UNLINKED)
                 unpasskeyed = UNPASSKEYED.format(device=device)
                 answer = {"said": await approved(dialled, device, 1, PASSKEY_WAITS, unpasskeyed)}
@@ -2573,9 +2582,7 @@ def control(run: Any, **values: object) -> int:
                 said.append(printer.said(rebuilt.REBUILT, {**filled, "recorded": recorded_said(controller)}))
                 return EXITS["done"]
             computer, dialled, controller = await enrolled(tailnet)
-            device, node = computer.get("device"), computer.get("node")
-            if not (isinstance(device, str) and isinstance(node, str)):
-                raise Refused(HANDOVER_LOST.format(why="its computer answer named no device"))
+            device, node = computer_device(computer)
             full, named_said = await renamed(dialled, tailnet)
             passkey_said, approvers_said = await passkeyed(dialled, device, node)
             saves_said = await recovered(dialled)

@@ -291,7 +291,11 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
         wrong = [await acts.ask(controller.ENROL, token=token, key=key) for key in (f"{KEY} me@here", "ssh-rsa AAAA")]
         enrolled = await acts.ask(controller.ENROL, token=token, key=KEY)
         again = await acts.ask(controller.ENROL, token=token, key=OTHER)
-        row = await acts.rows("SELECT kind, public_key, fingerprint FROM devices WHERE name = ?", device)
+        row = await acts.rows(
+            "SELECT kind, public_key, fingerprint, (SELECT name FROM devices AS d WHERE d.id = devices.enrolled_by) "
+            "FROM devices WHERE name = ?",
+            device,
+        )
         nodeless = await acts.ask(controller.ADD, kind="passkey", request_id="p0")
         await acts.store.write(lambda connection: connection.execute("UPDATE devices SET node = 'n1' WHERE id = 1"))
         live = _approval(await acts.ask(controller.ADD, kind="agent", request_id="a2"))
@@ -343,7 +347,7 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
     fingerprint = keyfiles.fingerprint(KEY)
     assert enrolled["result"] == {"device": device, "kind": "agent", "fingerprint": fingerprint, "pushed": True}
     assert _code(again) == controller.UNKNOWN
-    assert row == [("agent", KEY, keyfiles.fingerprint(KEY))]
+    assert row == [("agent", KEY, keyfiles.fingerprint(KEY), "laptop1")]
     assert keyfiles.bridge_line(device, KEY) in [line for lines in acts.sent[-1].values() for line in lines]
     assert acts.pushed == [1]
     assert _code(nodeless) == controller.NODELESS
@@ -367,8 +371,11 @@ async def test_a_device_enrolled_whose_key_file_is_not_written_or_key_holder_not
         minted = (await acts.ask(controller.ADD, kind="editor", request_id="e1"))["result"]
         assert isinstance(minted, dict)
         unwritten = await acts.ask(controller.ENROL, token=str(minted["token"]), key=KEY)
-        row = await acts.rows("SELECT kind FROM devices WHERE name = ?", minted["device"])
-    assert row == [("editor",)] and acts.pushed == []
+        row = await acts.rows(
+            "SELECT kind, (SELECT name FROM devices AS d WHERE d.id = devices.enrolled_by) FROM devices WHERE name = ?",
+            minted["device"],
+        )
+    assert row == [("editor", "laptop1")] and acts.pushed == []
     if fails == "push":
         result = unwritten["result"]
         assert isinstance(result, dict) and result["device"] == minted["device"] and result["pushed"] is False

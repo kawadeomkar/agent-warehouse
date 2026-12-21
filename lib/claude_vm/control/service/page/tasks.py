@@ -42,6 +42,10 @@ UNAPPROVED: Final = (
     "A second approver is still missing: a phone with a passkey of its own approves, and signs you in to this page,"
     " when this computer cannot."
 )
+UNCOMPUTED: Final = (
+    "A second approver is still missing: your phone approves alone, and a computer with a passkey of its own approves,"
+    " and signs you in to this page, when the phone cannot."
+)
 PHONES: Final = "Your phone approves too: {names}, with a passkey of its own."
 SECOND: Final = "A second approver approves too: {names}, with a passkey of its own."
 UNFIT: Final = "The controller's store did not take the key: {message}."
@@ -87,15 +91,16 @@ def wanted(given: Mapping[str, str]) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class Approvers:
-    """Set up's line on the approvers: what it says, and whether a second one is missing (its Add a phone)."""
+    """Set up's line on the approvers: what it says, and the kind of device a second one is missing as ("" where none
+    is), which its Add a phone or Add a computer adds."""
 
     said: str
-    missing: bool
+    missing: str
 
 
 def approvers(answer: Mapping[str, object]) -> Approvers | None:
-    """The line from what device.list answers: a second approver missing where fewer than two devices hold a passkey,
-    else the phones among them (those with no SSH key) or the others; None where unread."""
+    """The line from what device.list answers: a second approver missing where fewer than two devices hold a passkey (a
+    computer where the one is a phone: no SSH key), else the phones among them or the others; None where unread."""
     result = answer.get("result")
     if not isinstance(result, Mapping):
         return None
@@ -103,12 +108,12 @@ def approvers(answer: Mapping[str, object]) -> Approvers | None:
     keyed = {str(one.get("device")) for one in keys if isinstance(one, Mapping)} if isinstance(keys, list) else set()
     listed = [one for one in devices if isinstance(one, Mapping)] if isinstance(devices, list) else []
     named = [(str(one.get("name")), not one.get("fingerprint")) for one in listed if str(one.get("name")) in keyed]
-    if len(named) < 2:
-        return Approvers(UNAPPROVED, True)
     phones = [name for name, phone in named if phone]
+    if len(named) < 2:
+        return Approvers(UNCOMPUTED, "computer") if phones else Approvers(UNAPPROVED, "phone")
     if phones:
-        return Approvers(PHONES.format(names=", ".join(phones)), False)
-    return Approvers(SECOND.format(names=", ".join(name for name, _ in named)), False)
+        return Approvers(PHONES.format(names=", ".join(phones)), "")
+    return Approvers(SECOND.format(names=", ".join(name for name, _ in named)), "")
 
 
 def shown(answer: Mapping[str, object], problem: Mapping[str, str] | None = None) -> tuple[list[Shown], str, int]:
