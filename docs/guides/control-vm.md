@@ -125,7 +125,7 @@ forward:
 
 ```
 ssh -N -L 127.0.0.1:8443:<the control VM's name>:443 <this computer>
-open -na 'Google Chrome' --args --user-data-dir="$HOME/.aw-page-<device>" --host-resolver-rules='MAP <the control VM's name> 127.0.0.1:8443'
+open -na 'Google Chrome' --args --user-data-dir="$HOME/.chrome-<device>-page" --host-resolver-rules='MAP <the control VM's name> 127.0.0.1:8443'
 ```
 
 On Linux the second is `google-chrome` or `chromium` with the same two options. Keep the forward open, open the

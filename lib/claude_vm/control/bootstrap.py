@@ -259,10 +259,11 @@ FORWARD: Final = 8443
 HEADLESS: Final = (
     "This computer has no browser, and the page admits its device {device} only from its own tailnet node. From your"
     " own computer, forward the page's port to its loopback through this computer (as you reach it over SSH) and keep"
-    " it open:\n\n    {forward}\n\nthen open the link below in a Chrome of its own that takes {page} to that forward"
-    " (elsewhere than a Mac, google-chrome or chromium with the same two options):\n\n    {browser}\n\nThe passkey"
-    " made there is your own computer's (its keychain's, or a security key's), enrolled as {device}: the page as"
-    " {device} later, the phone's adding among it, takes this road again."
+    " it open:\n\n    ssh -N -L 127.0.0.1:{port}:{page}:443 {computer}\n\nthen open the link below in a Chrome of its"
+    " own that takes {page} to that forward (elsewhere than a Mac, google-chrome or chromium with the same two"
+    " options):\n\n    open -na 'Google Chrome' --args --user-data-dir=\"$HOME/.chrome-{device}-page\" {rules}\n\n"
+    "The passkey made there is your own computer's (its keychain's, or a security key's), enrolled as {device}: the"
+    " page as {device} later, the phone's adding among it, takes this road again."
 )
 UNSHOWN: Final = (
     "error: {what} was not shown, as {why}: what was made stays, and control run again with its output at the"
@@ -1115,12 +1116,10 @@ def headless(link: str, device: str, computer: str | None = None) -> str:
     import shlex
     import socket
 
-    page = urllib.parse.urlsplit(link).hostname or ""
-    forward = shlex.join(["ssh", "-N", "-L", f"127.0.0.1:{FORWARD}:{page}:443", computer or socket.gethostname()])
-    rules = shlex.quote(f"--host-resolver-rules=MAP {page} 127.0.0.1:{FORWARD}")
-    profile = f'--user-data-dir="$HOME/.aw-page-{device}"'
-    browser = f"open -na 'Google Chrome' --args {profile} {rules}"
-    return HEADLESS.format(device=device, page=page, forward=forward, browser=browser)
+    name = urllib.parse.urlsplit(link).hostname or ""
+    rules = shlex.quote(f"--host-resolver-rules=MAP {name} 127.0.0.1:{FORWARD}")
+    computer = shlex.quote(computer or socket.gethostname())
+    return HEADLESS.format(device=device, page=shlex.quote(name), port=FORWARD, computer=computer, rules=rules)
 
 
 def client_key(folder: Path) -> str:

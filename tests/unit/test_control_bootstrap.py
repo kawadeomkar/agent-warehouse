@@ -2427,7 +2427,7 @@ def test_a_computer_with_no_browser_is_told_a_port_forward_and_a_chrome_of_its_o
     forward, browser = (line.strip() for line in said.splitlines() if line.startswith("    "))
     assert shlex.split(forward) == ["ssh", "-N", "-L", f"127.0.0.1:{control.FORWARD}:{page}:443", "build-box"]
     words = shlex.split(browser)
-    assert words[:5] == ["open", "-na", "Google Chrome", "--args", "--user-data-dir=$HOME/.aw-page-laptop"]
+    assert words[:5] == ["open", "-na", "Google Chrome", "--args", "--user-data-dir=$HOME/.chrome-laptop-page"]
     assert words[5:] == [f"--host-resolver-rules=MAP {page} 127.0.0.1:{control.FORWARD}"]
     assert "-D" not in shlex.split(forward) and "SOCKS" not in said and LINKED["link"].split("#")[1] not in said
     assert "enrolled as laptop" in said and said.count("laptop") == 4
