@@ -257,6 +257,84 @@ def aw_home(tmp_path) -> Iterator[Path]:
         yield home
 
 
+class _Kept(dict):
+    """runs/job.py's _HELD, which keeps each lock's file by its identity as it is taken (made): a job's folder a test
+    moves, or its home renamed, leaves the descriptor its lock's all the same."""
+
+    def __init__(self, *args) -> None:
+        super().__init__(*args)
+        self.made: dict[str, tuple[int, int] | None] = {}
+
+    def __setitem__(self, key: str, held: int) -> None:
+        try:
+            found = os.fstat(held)
+            self.made[key] = found.st_dev, found.st_ino
+        except OSError:
+            self.made[key] = None
+        super().__setitem__(key, held)
+
+    def __delitem__(self, key: str) -> None:
+        self.made.pop(key, None)
+        super().__delitem__(key)
+
+
+def _locks_now() -> tuple[set[str], set[str], set[int]]:
+    from claude_vm.runs import job as jobs
+    from claude_vm.runs import locks
+
+    if not isinstance(jobs._HELD, _Kept):
+        jobs._HELD = _Kept(jobs._HELD)
+    return set(jobs._HELD), set(locks._TAKEN), set(locks._IN_BLOCKS)
+
+
+def _same(held: int, identity: tuple[int, int] | None) -> bool:
+    with contextlib.suppress(OSError):
+        found = os.fstat(held)
+        return identity == (found.st_dev, found.st_ino)
+    return False
+
+
+def _let_go(before: tuple[set[str], set[str], set[int]]) -> list[str]:
+    """Each lock held now that was not before, forgotten, and closed where its number is still that lock's file: the
+    name of each whose number the test closed, which may be another's now."""
+    from claude_vm.runs import job as jobs
+    from claude_vm.runs import locks
+
+    held, taken, blocks = _locks_now()
+    closed = []
+    for key in held - before[0]:
+        number, identity = jobs._HELD.pop(key), jobs._HELD.made.pop(key, None)
+        if _same(number, identity):
+            os.close(number)
+        else:
+            closed.append(f"job {os.path.basename(key)}'s lock, at {number}")
+    numbers = [(number, name) for key in taken - before[1] for name, number, _ in locks._TAKEN.pop(key)]
+    numbers += [(number, locks._IN_BLOCKS.pop(number)) for number in blocks - before[2]]
+    for number, name in numbers:
+        identity = next((key for key, (each, _) in locks._HOLDING.items() if each == number), None)
+        if _same(number, identity):
+            locks._close(number)
+        else:
+            locks._HOLDING.pop(identity, None)
+            closed.append(f"the lock of {name}, at {number}")
+    return closed
+
+
+@pytest.fixture(autouse=True)
+def no_lock_left(request) -> Iterator[None]:
+    """A job's or a run's lock a test's in-process run took and still holds, let go at the test's end as its process's
+    end would let it go: forgotten by runs/job.py's _HELD (or runs/locks.py's) and closed. Each later spawn of the
+    worker fstat's every descriptor those name (children._refuse_locks), so a number left there and closed by a later
+    test, by any spelling, failed every spawn after it "Bad file descriptor" (review 629, card A66). A lock whose number
+    the test closed itself, which another may hold by then, is forgotten and not closed, and fails the test. Function
+    scoped, as aw_home is."""
+    before = _locks_now()
+    yield
+    closed = _let_go(before)
+    if closed:
+        pytest.fail(f"closed under its holder, its number perhaps another's now: {'; '.join(closed)}", pytrace=False)
+
+
 # How long a draining change of a terminal's settings waits, in a test of this process's own, for another thread to read
 # what its pseudo-terminal's master holds unread (drainwatch).
 DRAIN_GRACE = 2.0
