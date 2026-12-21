@@ -170,12 +170,14 @@ def admits_typed(
 
 @dataclass(frozen=True)
 class Fleet:
-    """What the list reads of the fleet at the ask: whether the GitHub App opt-in, github_app, is on, and the names of
-    every VM its pools hold then, a half-made one included, never a document read earlier (§16.11); None where they
-    are not read, every name then taken as one it holds."""
+    """What the list reads of the fleet at the ask: whether the GitHub App opt-in, github_app, is on; the names of
+    every VM its pools hold then, a half-made one included, never a document read earlier (§16.11), None where they
+    are not read, every name then taken as one it holds; and each machine's state by its name, as the newest read that
+    landed its host found it, None where unread, every start then taken as a stopped machine's."""
 
     app: bool
     machines: frozenset[str] | None
+    states: Mapping[str, str] | None = None
 
     def holds(self, name: object) -> bool:
         """Whether the fleet holds a machine of that name, - and _ and case alike: a run takes a name exactly, so the
@@ -184,7 +186,16 @@ class Fleet:
             return True
         return _taken(str(name)) in {_taken(each) for each in self.machines}
 
+    def stopped(self, names: Sequence[object]) -> bool:
+        """Whether a start of names starts a machine not running: one whose state is another or unread, - and _ and
+        case alike, or none named (the default VM, which the list does not resolve)."""
+        if self.states is None or not names:
+            return True
+        running = {_taken(name) for name, state in self.states.items() if state == RUNNING}
+        return any(_taken(str(name)) not in running for name in names)
 
+
+RUNNING: Final = "running"
 OFF: Final = Fleet(False, frozenset())
 UNREAD: Final = Fleet(True, None)
 WIDENS: Final = frozenset(
@@ -307,10 +318,17 @@ async def unread() -> Fleet:
 
 
 def reads(verb: str | None, arguments: Mapping[str, object]) -> bool:
-    """Whether the list's answer for verb with arguments rests on the fleet: a deploy that gives repos or push on, or
-    settings."""
-    given = bool(arguments.get("repos")) or arguments.get("push") == ON
+    """Whether the list's answer for verb with arguments rests on the fleet: a deploy that gives repos, push on or
+    start, or settings."""
+    given = bool(arguments.get("repos")) or arguments.get("push") == ON or arguments.get("start") is True
     return verb in READS or (verb == "deploy" and given)
+
+
+def whole(verb: str | None, arguments: Mapping[str, object]) -> bool:
+    """Whether a request of verb changes every machine of the fleet: a deploy naming none that configures (only
+    configure) or runs roles (tags)."""
+    changes = arguments.get("only") == "configure" or arguments.get("tags") is not None
+    return verb == "deploy" and not arguments.get("names") and changes
 
 
 def _destroy(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
@@ -320,17 +338,15 @@ def _destroy(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
 def _deploy(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
     if arguments.get("check") is True:
         return None
-    if arguments.get("start") is True:
-        return Reason.START
     named = arguments.get("names")
     each = list(named) if isinstance(named, (list, tuple)) else [named] if named else []
+    if arguments.get("start") is True and fleet.stopped(each):
+        return Reason.START
     if fleet.app and arguments.get("repos") and (not each or any(fleet.holds(name) for name in each)):
         return Reason.REPOSITORIES
     if fleet.app and arguments.get("push") == ON:
         return Reason.PUSH
-    if named:
-        return None
-    return Reason.FLEET if arguments.get("only") == "configure" or arguments.get("tags") is not None else None
+    return Reason.FLEET if whole("deploy", arguments) else None
 
 
 def _settings(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:

@@ -928,14 +928,10 @@ def _private(path: str) -> None:
 class Reach(Protocol):
     """One reach for every kind of job that reaches a machine or a host (§16.11): a machine by its identity, refused
     where name is given and is not that machine's, as a layer-2 step context for the job and a base run of its own; the
-    running machines; the fleet's github_login_scopes and github_app; the hosts a job of the images opens, its own
-    (host) or every one (None); and the host a verb's run opens."""
+    fleet's github_app; the hosts a job of the images opens, its own (host) or every one (None); and the host a verb's
+    run opens."""
 
     async def machine(self, ctx: Context, identity: str, name: str | None = None) -> Step: ...
-
-    async def running(self, ctx: Context) -> Sequence[Step]: ...
-
-    async def scopes(self, ctx: Context) -> Sequence[str]: ...
 
     async def opted(self, ctx: Context) -> bool: ...
 
@@ -960,7 +956,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
         return MappingProxyType(
             {
                 **signin.works(unreached),
-                names.RENEW_GITHUB: github.renew,
+                names.RENEW_GITHUB: github.Renew(machines=github.running(unreached)),
                 names.MINT_GITHUB: github_app.mint,
                 names.MAKE_GITHUB_APP: github_manifest.start,
                 names.COMPLETE_GITHUB_APP: github_manifest.complete,
@@ -980,7 +976,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
     return MappingProxyType(
         {
             **signin.works(reach.machine),
-            names.RENEW_GITHUB: github.Renew(machines=reach.running, scopes=reach.scopes, opted=reach.opted),
+            names.RENEW_GITHUB: github.Renew(machines=github.running(reach.machine)),
             names.MINT_GITHUB: github_app.Mint(machine=named, opted=reach.opted),
             names.MAKE_GITHUB_APP: github_manifest.start,
             names.COMPLETE_GITHUB_APP: github_manifest.complete,
