@@ -187,6 +187,8 @@ GRANTS = {
         "file": False,
         "unfile": False,
         "handed": False,
+        "hosted": False,
+        "facts": False,
     },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
