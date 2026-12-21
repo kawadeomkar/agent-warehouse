@@ -286,16 +286,18 @@ process is gone, which a SIGKILL before the rename leaves for good and no reader
 `any`, the one token that names nothing, is taken only after `Unreadable(permission)` or `Unreadable(not-root-only)`,
 reads the account could not make that root may see otherwise: `marker-look` is asked first, the run says what root
 sees (`said`, in `described`'s words) before the write, and the write expects that token. The decision made from the
-outcomes is card J6's. Every write of the add-on's is to go through these, and only swaps are kept apart by the lock:
-the hand-over's at the person's computer swaps, with the token of the plan's own read (card L20b, `control/adopted.py`,
-the one module of `control/` that swaps a marker, [§16.11](11-control.md)); configure's `_finished`, deploy's adopt and
-`aw release` still write and remove the marker by `marker-write` and `marker-remove`, which take no lock, until cards
-L20e and L44 route them. Once a change is made, a failed `fsync` of the folder after it still answers that it was made.
+outcomes is card J6's. Every write of the add-on's is to go through these: the hand-over's at the person's computer
+swaps, with the token of the plan's own read (card L20b, `control/adopted.py`, the one module of `control/` that swaps a
+marker, [§16.11](11-control.md)); configure's `_finished`, deploy's adopt and `aw release` still write and remove the
+marker by `marker-write` and `marker-remove`, with no token to compare, until card L44 routes them, and since card L20e
+each takes the folder's lock too, so that a plain write waits out a swap's comparison and change and never lands
+between them (review 616's L1). Once a change is made, a failed `fsync` of the folder after it still answers that it
+was made.
 `tests/unit/test_aw_marker.py` and `tests/unit/test_aw_marker_swap.py` hold it on F30's stand-in machines and in their
 own process; the `marker` scenario holds root's half
 ([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
 
-**A machine's run lock** (card L20a, the add-on's: built, and no run takes it yet). A run that changes an adopted
+**A machine's run lock** (card L20a, the add-on's; taken by every run since card L20e). A run that changes an adopted
 machine for minutes holds it against another party's take by a second lock, never the marker folder's (one lock for both
 made a run's own marker write wait on itself, experiment X75's A5): `run-hold`, the helper's verb in
 `lib/claude_vm/guest/helper/runlock.py`, walks from `/` to `/run/agent-warehouse` by the marker's own walk
@@ -316,6 +318,27 @@ Lease, cancelled too, ends its session; what the machine says of whose run is he
 waited compares the marker again under the lock: its compare-and-write expects the token of its read before the wait
 (A3, E2). `tests/unit/test_aw_run_lock.py` holds it in its own process and on F30's stand-in machines, and
 `test_aw_marker_swap.py`'s table holds the walk for both verbs.
+
+Card L20e has every run that changes a listed machine take it, by `lib/claude_vm/engine/runlocks.py`'s `Held`, at its
+decision to change that machine and before its first change, and hold it to the run's end: deploy's `adopting` for
+each machine it neither refuses nor leaves (a controller's DEPLOY job runs the same walk, with no terminal), login's
+start for each machine it signs in (`deciding`), and `aw release` before the machine's first step (and before the
+controllers' key lines it takes out alone where a run with no terminal refuses the rest); card L44 carries the take
+where it routes the release. A take waits only for a person at a terminal (an agent's run never), saying whose run it
+waits for (`WAITING`); one that waited reads the marker again under the lock and leaves a machine whose marker is no
+longer the one it decided on (`MOVED`, X75's E2). One that does not wait leaves a machine another run holds (`BUSY`,
+naming that run by `whose` and the line to run again), as a machine refused (3). A lock lost while held (its session
+ended, or its lease passed) is said (`LOST`, "the run lock on <name> was lost: <why>") and stops the run as its first
+Ctrl-C does (`attached.Context.stop`): what it started has the stop's grace, and the run ends `failed` with that why,
+never `cancelled`, which is a person's. That stop is not at once: a step already sent - an Ansible task under way, a
+marker write - can finish on the machine between the loss and the stop, and that is X75's known gap, held by
+`tests/unit/test_aw_attached.py` and `tests/unit/test_aw_run_lock_wired.py` and not closed. At the run's end, before
+each lock is given up, each machine's marker is read once more where the run was not stopped, and a marker that names
+another fleet now is said (`TAKEN_DURING`): a check, X75's second comparison, that changes nothing. The hand-over takes
+each machine's lock with no wait at its `lock` seam ([§16.11](11-control.md)). A destroy takes none: it refuses every
+machine `machines.yml` lists, so it never changes one (`tests/unit/test_control_destroy.py` holds that it never calls
+`take`). `tests/unit/test_aw_run_lock_wired.py` holds a job and a run at a terminal taking turns, the wait's read again,
+the end's check, login's take and a lost lock; `test_aw_release_machine.py` release's take.
 
 **A machine's key lines** (card J17, the add-on's: built on base-next, and nothing of 3.0 calls it). A controller logs
 in to an adopted machine with a key line on the person's account, which the add-on's hand-over adds (card L20b,

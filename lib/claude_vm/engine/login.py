@@ -25,7 +25,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TransportError
-from . import adoption, claims, fleet, report, routes
+from . import adoption, claims, fleet, report, routes, runlocks
 from .configure import SUDO, flag_of, listed_settings, settings_of
 
 if TYPE_CHECKING:
@@ -466,33 +466,53 @@ class Asked:
 @dataclasses.dataclass(frozen=True)
 class Deciding:
     """What a login's start decided of the listed machines it names (§16.4): the decision the run's later read keeps
-    (adoption.kept), each machine's decision, and each one refused or not reached, by key: its name and its sentence."""
+    (adoption.kept), each machine's decision, each one refused or not reached, by key: its name and its sentence; and
+    the run locks of those it signs in, held to the run's end (runlocks.Held)."""
 
     decided: adoption.Decided
     decisions: tuple[adoption.PartyDecision, ...]
     left: Mapping[str, tuple[str, str]]
     unreached: int
+    held: runlocks.Held
 
 
 async def deciding(run: Context, host: fleet.Host, route: routes.Route, asked: Asked) -> Deciding | None:
     """Each listed machine asked read for its marker and decided (adoption.decide_party) before anything is read of its
     sign-ins: a login changes a machine, and adopts none, so only a marker of this fleet's lets one in, and an agent's
-    tool is asked as such; one not reached, or refused, said and left out. None where no listed machine is named."""
+    tool is asked as such; one not reached, or refused, said and left out. Each let in takes its run lock first, waiting
+    where the run is attended alone; one whose lock is not taken is left out too. None where no listed machine is
+    named."""
     import asyncio
-
-    from ..guest import marker
 
     if not asked.machines:
         return None
     found = await asyncio.to_thread(fleet.requested, host, asked.machines, change=False, addresses=False)
     reached = await route.targets(found.targets)
+    held = runlocks.Held(run, host)
+    try:
+        return await _decided(run, host, asked, list(zip(found.targets, reached, strict=True)), held)
+    except BaseException:
+        await held.ended()
+        raise
+
+
+async def _decided(
+    run: Context,
+    host: fleet.Host,
+    asked: Asked,
+    found: Sequence[tuple[fleet.Target, runner.Target]],
+    held: runlocks.Held,
+) -> Deciding:
+    """deciding's walk of each machine, each it lets in under its run lock (held)."""
+    from ..guest import marker
+
     way = adoption.Asked.AGENT if asked.agent else adoption.Asked.PLAIN
     party = adoption.party_of(host.fleet)
     reads: dict[str, marker.Absent | marker.Fields | marker.Unreadable] = {}
     decisions: list[adoption.PartyDecision] = []
     left: dict[str, tuple[str, str]] = {}
     unreached = 0
-    for target, at in zip(found.targets, reached, strict=True):
+    for target, at in found:
         read = await marker.read(run.job, at, env=dict(host.environ))
         if isinstance(read, marker.NotReached) and runner.key_changed(read.why) and at.known_hosts is not None:
             from . import deploy
@@ -514,10 +534,18 @@ async def deciding(run: Context, host: fleet.Host, route: routes.Route, asked: A
             deploy = printer.line("deploy", {"names": [target.name]}, refused=False, host_flag="")
             report.say(run, target.identity, "vm", decision.sentence, deploy)
             left[target.identity] = (target.name, decision.sentence)
+        else:
+            again = _again(target.name, asked.only, "")
+            waits = asked.attended and not asked.agent
+            busy = await held.take(target.identity, target.name, at, read, wait=waits, line=again)
+            if busy is not None:
+                report.say(run, target.identity, "vm", busy, "")
+                left[target.identity], unreached = (target.name, busy), unreached + 1
+                continue
         reads[target.name] = read
         decisions.append(decision)
     how = dict.fromkeys(reads, way)
-    return Deciding(adoption.Decided(host.fleet, reads, how), tuple(decisions), left, unreached)
+    return Deciding(adoption.Decided(host.fleet, reads, how), tuple(decisions), left, unreached, held)
 
 
 def _refused(sentence: str) -> int:
@@ -585,6 +613,23 @@ async def signed_in(run: Context, host: fleet.Host, asked: Asked) -> int:
     vms = not asked.names or len(asked.machines) < len(asked.names)
     route = await routes.settle(run, host, vms=vms)
     started = await deciding(run, host, route, asked)
+    try:
+        status = await _signing(run, host, route, asked, requested, started)
+    finally:
+        if started is not None:
+            await started.held.ended()
+    return EXITS["failed"] if started is not None and started.held.lost else status
+
+
+async def _signing(
+    run: Context,
+    host: fleet.Host,
+    route: routes.Route,
+    asked: Asked,
+    requested: fleet.Requested,
+    started: Deciding | None,
+) -> int:
+    """signed_in's work once its start decided (started), each machine let in under its run lock."""
     found = list(adoption.kept(None if started is None else started.decided, requested.targets))
     for line in requested.said:
         report.say(run, None, "fleet", line, "")

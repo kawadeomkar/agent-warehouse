@@ -23,6 +23,7 @@ import os
 import stat
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import cast
 
@@ -40,6 +41,49 @@ from claude_vm.ssh import runner
 OTHER = "0b7d3c1e-5f2a-4b6c-9d8e-7a1f2c3b4d5e"
 ASKED = {"fleet": FLEET, "run": "deploy-1", "lease": 5.0, "wait": False}
 BEAT_LEASE = 1.0
+
+
+# ---------------------------------------------------------------- the lock's stand-ins, for the runs' tests ----
+
+
+class FreeLease:
+    """A run lock a test's stand-in hands at once, nothing held on any machine: released when given up."""
+
+    def __init__(self, holder: runlock.Holder) -> None:
+        self.holder = holder
+        self.released = False
+        self.ended = asyncio.Event()
+
+    async def release(self) -> None:
+        self.released = True
+
+
+def free_lock(monkeypatch, taken: list | None = None) -> None:
+    """runlock.take stood in where a test's markers are no machine's: a FreeLease at once, each take kept in taken as
+    (identity, fleet, run, wait)."""
+
+    async def take(job, target, *, fleet, run, wait, **_more):
+        if taken is not None:
+            taken.append((target.identity, fleet, run, wait))
+        return FreeLease(runlock.Holder(fleet, run, 0))
+
+    monkeypatch.setattr(runlock, "take", take)
+
+
+def stood_lock(monkeypatch, roots: Mapping[str, tuple[str, int, int]]) -> None:
+    """runlock.take on F30's stand-in machines, each by the folder that stands for its / (roots, by identity, as the
+    marker's stand-ins have it), its run/ made the owner's alone, by the machine's sudo-for-lock (lock-sudo.log)."""
+    real = runlock.take
+
+    async def take(job, target, **more):
+        root = roots[target.identity]
+        for folder in (Path(root[0]), Path(root[0], "run")):
+            folder.mkdir(mode=0o755, parents=True, exist_ok=True)
+            folder.chmod(0o755)
+        more.update(stand_in=tuple(root), python="python3", become_exe="sudo-for-lock")
+        return await real(job, target, **more)
+
+    monkeypatch.setattr(runlock, "take", take)
 
 
 def _slash(tmp_path: Path) -> Path:
@@ -206,12 +250,15 @@ def test_whose_run_is_said_by_its_fleet_run_and_time_and_an_answer_held_to_its_w
     assert runlock.whose(held) == f"fleet {FLEET}'s run deploy-1 (since 00:00:00 UTC)"
     assert runlock.whose(None) == "another run"
     named = {"fleet": FLEET, "run": "r", "since": 0}
+    # Review 627's L1: a machine's clock far ahead is a holder all the same, said without its time.
+    ahead = runlock.holder_of({**named, "since": int(time.time()) + runlock.SINCE_AHEAD + 3600})
+    assert ahead is not None and runlock.whose(ahead) == f"fleet {FLEET}'s run r"
+    assert runlock.whose(runlock.holder_of({**named, "since": 10**12})) == f"fleet {FLEET}'s run r"
     for bad in (
         None,
         [],
         {"fleet": FLEET, "run": "r"},
         {**named, "since": -1},
-        {**named, "since": 10**12},
         {**named, "since": True},
         {**named, "fleet": "F\x1b[2J\nsecond line"},
         {**named, "run": "x" * 129},
@@ -375,6 +422,31 @@ def test_a_waiting_take_cancelled_leaves_no_session_to_take_the_lock(tmp_path, e
             await waiting
         await first.release()
         after = await runlock.take(job, target(alpha), fleet=FLEET, run="run-3", wait=False, **on)
+        if isinstance(after, runlock.Lease):
+            await after.release()
+        return after
+
+    after = asyncio.run(cancelled())
+    assert isinstance(after, runlock.Lease), after
+
+
+def test_a_take_cancelled_before_run_hold_answers_leaves_no_session_to_take_it(tmp_path, engine_guard, job) -> None:
+    """Review 627's L2: a take cancelled while remote.held waits for the bootstrap's line (a login shell slow to start)
+    ends that session, so run-hold never takes the lock as the cancelled run: the next take, not waiting, has it."""
+    alpha = _reached(tmp_path, engine_guard)
+    (alpha.home / ".bashrc").write_text("sleep 1\n")
+    on = _on_machine(tmp_path)
+
+    async def cancelled() -> object:
+        taking = asyncio.ensure_future(
+            runlock.take(job, target(alpha), fleet=FLEET, run="cancelled-1", wait=False, lease=3.0, **on)
+        )
+        await asyncio.sleep(0.4)
+        taking.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await taking
+        await asyncio.sleep(1.6)
+        after = await runlock.take(job, target(alpha), fleet=OTHER, run="next-1", wait=False, **on)
         if isinstance(after, runlock.Lease):
             await after.release()
         return after

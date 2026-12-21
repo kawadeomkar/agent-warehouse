@@ -1,0 +1,274 @@
+"""The run lock taken by the runs that change a listed machine (card L20e): lib/claude_vm/engine/runlocks.py, as
+engine/deploy.py's `adopting` and `walk` and engine/login.py's `deciding` hold it; docs/architecture/engine/10-guest.md
+§16.10, "A machine's run lock".
+
+Against the fake Proxmox on E4's fleet folder, F30's stand-in machines listed in machines.yml (test_aw_adopt.py's), each
+marker read and written by J5's helper and each run lock taken by run-hold, over the stand-in ssh in a folder of the
+test's own that stands for /. In this process, in one loop: a controller's DEPLOY job, which has no terminal, and a
+person's run at one take a machine's lock in turn, the run waiting and saying whose it waits for, the job refused naming
+the run; a run that waited reads the marker again and leaves a machine whose marker changed meanwhile, and a run's end
+says a marker another fleet wrote during it; a login's start leaves a machine another run holds. Through deploy's walk:
+a lock lost stops the run as its first Ctrl-C and fails it, the marker write already sent standing (X75's known gap).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import dataclasses
+import re
+import threading
+from collections.abc import AsyncIterator, Callable, Iterator
+from types import SimpleNamespace
+
+import pytest
+from aw_machine import SSH_FOLDER
+from harness import REPO
+from test_aw_adopt import OTHER, _fleet_id, _four, _listed, _marker, _planted, _reports, _stood, _three, _touched
+from test_aw_adopt import job as job
+from test_aw_adopt import made as made
+from test_aw_adopt import pki as pki
+from test_aw_adopt import worker_fleet as worker_fleet
+from test_aw_create import _open
+
+from claude_vm.engine import adoption, configure, create, deploy, fleet, login, routes, runlocks
+from claude_vm.fleet import hosts, paths
+from claude_vm.guest import marker, remote, runlock
+from claude_vm.hosts.model import Request
+from claude_vm.runs import job as jobs
+from claude_vm.runs import rundir
+from claude_vm.schema.words import EXITS
+from claude_vm.ssh import runner
+
+SINCE = r"\(since \d\d:\d\d:\d\d UTC\)"
+
+
+@pytest.fixture
+def other(made) -> Iterator[jobs.Job]:
+    """A second run of the fleet's: a controller's DEPLOY job, which has no terminal."""
+    made_job = jobs.create(
+        paths.jobs_dir(paths.home(REPO)), "deploy", "deploy box", fleet.LISTED, ["box"], {"kind": "detach"}, False
+    )
+    rundir.make(made_job)
+    yield made_job
+    rundir.remove(made_job)
+    jobs.drop(made_job)
+
+
+def _ctx(job: jobs.Job, stops: list[str] | None = None) -> SimpleNamespace:
+    """A run's context in this process, its stop (Context.stop) kept in stops and cancelling it as a first Ctrl-C."""
+    ctx = SimpleNamespace(job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit, shield=_open)
+
+    def stop(why: str) -> None:
+        if stops is not None:
+            stops.append(why)
+        ctx.cancelled.set()
+
+    ctx.stop = stop
+    return ctx
+
+
+@contextlib.asynccontextmanager
+async def _host(fleet_id: str) -> AsyncIterator[fleet.Host]:
+    where = paths.home(REPO)
+    with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+        yield dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=fleet_id))
+
+
+def _asked(*names: str, **asked: bool) -> deploy.Asked:
+    return deploy.Asked(None, names, create.Plan(), configure.Plan(), machines=names, **asked)
+
+
+def _waits(heard: list[jobs.Event]) -> bool:
+    return any("waiting for its run lock" in text for text in _reports(heard))
+
+
+async def _until(done: Callable[[], bool], what: str, seconds: float = 30) -> None:
+    for _ in range(int(seconds * 20)):
+        if done():
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"not within {seconds} s: {what}")
+
+
+def test_a_job_and_a_run_at_a_terminal_take_a_machine_s_run_lock_in_turn(
+    made, job, other, engine_guard, monkeypatch
+) -> None:
+    """The job takes box's lock at its decision and holds it to its end; the run, at a terminal, waits for it saying
+    whose run holds it, and takes it once the job ends; the job, with no terminal, is then refused box naming the run,
+    which machine_refused ends, box unchanged."""
+    machines = _listed(made, "box")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    planted = _four("box", mine)
+    _planted(machines, box=planted)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+
+    async def body() -> tuple[deploy.Adopting, deploy.Adopting, deploy.Adopting, bool]:
+        async with _host(mine) as host:
+            first = await deploy.adopting(_ctx(other), host, _asked("box"))
+            assert first is not None
+            waiting = asyncio.ensure_future(deploy.adopting(_ctx(job), host, _asked("box", terminal=True)))
+            await _until(lambda: waiting.done() or _waits(heard), "the wait said")
+            waited = not waiting.done()
+            await first.held.ended()
+            run = await asyncio.wait_for(waiting, 60)
+            assert run is not None
+            try:
+                # The job has no terminal, so it never waits: held, a wait would last the test out.
+                refused = await asyncio.wait_for(deploy.adopting(_ctx(other), host, _asked("box")), 60)
+                assert refused is not None
+                await refused.held.ended()
+            finally:
+                await run.held.ended()
+            return first, run, refused, waited
+
+    first, run, refused, waited = asyncio.run(body())
+    said = _reports(heard)
+    assert waited and [each.outcome for each in (*first.decisions, *run.decisions)] == [adoption.Outcome.CHANGE] * 2
+    waits = rf"box: waiting for its run lock, which fleet {mine}'s run {other.id} {SINCE} holds\."
+    assert any(re.fullmatch(waits, text) for text in said), said
+    [decision] = refused.decisions
+    assert decision.outcome is adoption.Outcome.REFUSE, decision
+    assert re.fullmatch(
+        rf"box: fleet {mine}'s run {job.id} {SINCE} holds its run lock, so this run changes nothing there\. Run \S*aw"
+        r" deploy box again once that run ends\.",
+        decision.sentence,
+    ), decision.sentence
+    assert adoption.run_exit(refused.decisions, failed=refused.failed) == EXITS["machine_refused"]
+    assert _marker(machines["box"]).read_bytes() == planted
+
+
+def test_a_run_that_waited_leaves_a_marker_changed_meanwhile_and_one_s_end_says_another_fleet_s(
+    made, job, other, engine_guard, monkeypatch
+) -> None:
+    """X75's E2: box's marker rewritten by another fleet while the job holds its lock and the run waits; the job's end
+    reads box again and says it (a check only: nas, unchanged, is not said), and the run, its lock taken, reads the
+    marker again and leaves box, which it decided on the marker before."""
+    machines = _listed(made, "box", "nas")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    _planted(machines, box=_four("box", mine), nas=_four("nas", mine))
+    heard: list[jobs.Event] = []
+    by_job: list[jobs.Event] = []
+    job.listen(heard.append)
+    other.listen(by_job.append)
+
+    async def body() -> deploy.Adopting:
+        async with _host(mine) as host:
+            first = await deploy.adopting(_ctx(other), host, _asked("box", "nas"))
+            assert first is not None
+            waiting = asyncio.ensure_future(deploy.adopting(_ctx(job), host, _asked("box", terminal=True)))
+            await _until(lambda: waiting.done() or _waits(heard), "the wait said")
+            assert not waiting.done(), _reports(heard)
+            _planted(machines, box=_four("box", OTHER))
+            await first.held.ended()
+            run = await asyncio.wait_for(waiting, 60)
+            assert run is not None
+            await run.held.ended()
+            return run
+
+    run = asyncio.run(body())
+    taken = [text for text in _reports(by_job) if "another fleet took" in text]
+    assert taken == [runlocks.TAKEN_DURING.format(name="box", other=OTHER)], _reports(by_job)
+    [decision] = run.decisions
+    assert decision.outcome is adoption.Outcome.REFUSE and decision.sentence.startswith(
+        "box: its marker changed while this run waited for its run lock, so this run changes nothing there. Run "
+    ), decision
+    assert _marker(machines["box"]).read_bytes() == _four("box", OTHER)
+
+
+def test_a_login_s_start_leaves_a_machine_whose_run_lock_another_run_holds(
+    made, job, other, engine_guard, monkeypatch
+) -> None:
+    """Q1 of card L20e: login's start takes the lock of each machine it signs in, at its decision; with no terminal a
+    machine another run holds is left, said and counted as not reached; once that run ends, it is taken."""
+    machines = _listed(made, "pi")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    _planted(machines, pi=_four("pi", mine))
+    asked = login.Asked(("pi",), None, False, (), False, False, machines=("pi",))
+
+    async def body() -> tuple[login.Deciding, login.Deciding, list[str]]:
+        async with _host(mine) as host:
+            holder = await deploy.adopting(_ctx(other), host, _asked("pi"))
+            assert holder is not None
+            ctx = _ctx(job)
+            try:
+                left = await login.deciding(ctx, host, await routes.settle(ctx, host, vms=False), asked)
+                assert left is not None
+                await left.held.ended()
+            finally:
+                await holder.held.ended()
+            taken = await login.deciding(ctx, host, await routes.settle(ctx, host, vms=False), asked)
+            assert taken is not None
+            held = sorted(taken.held.kept)
+            await taken.held.ended()
+            return left, taken, held
+
+    left, taken, held = asyncio.run(body())
+    identity = runner.listed_identity("pi")
+    assert left.unreached == 1 and list(left.left) == [identity] and "pi" not in left.decided.reads, left
+    assert re.fullmatch(
+        rf"pi: fleet {mine}'s run {other.id} {SINCE} holds its run lock, so this run changes nothing there\. Run \S*aw"
+        r" login pi again once that run ends\.",
+        left.left[identity][1],
+    ), left.left
+    assert (taken.unreached, dict(taken.left), held) == (0, {}, [identity]) and "pi" in taken.decided.reads, taken
+
+
+def test_a_lost_lock_stops_the_run_and_fails_it_and_the_write_already_sent_stands(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    """Q2 of card L20e and X75's known gap: pi's lock lost once its adoption's marker write was sent (its session
+    ended, as a dropped connection ends it): the run is stopped as a first Ctrl-C (Context.stop) with LOST, says it, and
+    fails; the write stands and nothing is configured; at the end the lock is free for another run."""
+    machines = _listed(made, "pi")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    leases: list[runlock.Lease] = []
+    at: list[runner.Target] = []
+    taking, writing = runlock.take, marker.write
+
+    async def kept(job, target, **more):
+        found = await taking(job, target, **more)
+        if isinstance(found, runlock.Lease):
+            leases.append(found)
+            at.append(target)
+        return found
+
+    async def written_then_lost(*args, **more):
+        found = await writing(*args, **more)
+        await leases[0].session.end()
+        await leases[0].ended.wait()
+        return found
+
+    monkeypatch.setattr(runlock, "take", kept)
+    monkeypatch.setattr(marker, "write", written_then_lost)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    stops: list[str] = []
+
+    async def body() -> tuple[int, object]:
+        async with _host(mine) as host:
+            status = await deploy.walk(_ctx(job, stops), host, _asked("pi", adopt=True))
+            assert len(leases) == 1, leases
+            password = remote.Password(lambda: host.password)
+            free = await runlock.take(
+                job, at[0], fleet=OTHER, run="after", wait=False, env=dict(host.environ), password=password
+            )
+            if isinstance(free, runlock.Lease):
+                await free.release()
+            return status, free
+
+    status, free = asyncio.run(body())
+    sentence = runlocks.LOST.format(name="pi", why="its session ended")
+    assert (status, stops) == (EXITS["failed"], [sentence]), _reports(heard)
+    assert sentence in _reports(heard) and isinstance(free, runlock.Lease), free
+    assert _marker(machines["pi"]).read_bytes() == _three("pi", mine)
+    assert not any(_touched(machines["pi"], part) for part in configure.SYSTEM_PARTS)

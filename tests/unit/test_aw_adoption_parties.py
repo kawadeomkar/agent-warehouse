@@ -841,9 +841,9 @@ def test_the_record_carries_a_hand_over_from_the_add_on_s_format_and_reads_it_ba
 
 # The workflows that decide a listed machine, by module under lib/claude_vm and its functions (review 605's L1).
 DECIDERS = {
-    "engine/deploy.py": ("adopting", "_checked"),
+    "engine/deploy.py": ("_adopted", "_checked"),
     "engine/adoption.py": ("kept",),
-    "engine/login.py": ("deciding",),
+    "engine/login.py": ("_decided",),
 }
 ROUTED = (
     "from the format that names a controller (record.CONTROLLED), every decision of a listed machine goes through"

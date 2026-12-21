@@ -388,7 +388,10 @@ def test_after_a_take_every_line_of_another_controller_s_keys_is_listed_kept_on_
             ours = dataclasses.replace(opened.fleet, format=record.CONTROLLED, controllers=NAMED)
             names = tuple(machines)
             plan = deploy.Asked(None, names, create.Plan(), configure.Plan(), machines=names, terminal=True)
-            return await deploy.adopting(ctx, dataclasses.replace(opened, fleet=ours), plan)
+            started = await deploy.adopting(ctx, dataclasses.replace(opened, fleet=ours), plan)
+            if started is not None:
+                await started.held.ended()
+            return started
 
     started = asyncio.run(body())
     assert started is not None and started.failed == 0

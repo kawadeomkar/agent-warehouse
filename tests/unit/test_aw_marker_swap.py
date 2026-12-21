@@ -291,6 +291,40 @@ def test_the_comparison_and_the_change_hold_the_folder_s_lock(tmp_path, monkeypa
     assert name.read_bytes() == NEWER and _left(name) == ["adopted"]
 
 
+@pytest.mark.parametrize("plain", ["write", "remove"])
+def test_a_plain_write_or_remove_waits_out_a_swap_s_comparison_and_change(tmp_path, monkeypatch, plain) -> None:
+    """Review 616's L1: marker-write and marker-remove take the folder's flock as a swap does, so neither lands
+    between a swap's comparison and its change, where the swap would write over it uncompared."""
+    root, name = _slash(tmp_path)
+    _marker(name)
+    compared, go = threading.Event(), threading.Event()
+    tokened = verb._token
+
+    def held(folder, owner):
+        now = tokened(folder, owner)
+        compared.set()
+        go.wait(10)
+        return now
+
+    monkeypatch.setattr(verb, "_token", held)
+    answers: dict[str, tuple[int, dict]] = {}
+    swapping = threading.Thread(target=lambda: answers.__setitem__("swap", _swap(root, NEWER, _digest(MARKER))))
+    doing = verb.write if plain == "write" else verb.remove
+    given = (HANDED,) if plain == "write" else ()
+    plainly = threading.Thread(target=lambda: answers.__setitem__(plain, doing(*given, str(root), OWNER)))
+    swapping.start()
+    assert compared.wait(10)
+    plainly.start()
+    plainly.join(0.3)
+    waited = plainly.is_alive()
+    go.set()
+    swapping.join(10)
+    plainly.join(10)
+    assert waited, f"a plain {plain} did not wait for the swap's lock"
+    assert answers == {"swap": (verb.DONE, {"changed": True}), plain: (verb.DONE, {"changed": True})}
+    assert (name.read_bytes() == HANDED) if plain == "write" else not name.exists()
+
+
 def test_a_dead_writer_s_temporary_file_is_swept_and_nothing_else(tmp_path) -> None:
     root, name = _slash(tmp_path)
     _marker(name)
@@ -624,6 +658,10 @@ def test_no_module_of_the_controller_writes_or_removes_a_marker_or_reads_it_but_
             "'marker-remove'",
         },
         "from claude_vm.guest import marker\nmarker.read(job, at)\nmarker.Fields\n": set(),
+        # Review 627's L3: the floor rule, marker.<REACHING> whatever binds marker: a parameter's, and a name another
+        # module's import binds, which no rule of the bindings reaches.
+        "def f(marker):\n    marker.write(b'')\n": {"marker.write"},
+        "from claude_vm.control import planted as marker\nmarker.remove(job, at)\n": {"marker.remove"},
         "async def f(over):\n    from . import adopted\n\n    await adopted.Over.swap(over, b'', 'absent', None)\n": {
             f"import {ADOPTED}"
         },

@@ -151,6 +151,24 @@ more: the next deploy asks again.
 Once adopted, a machine is run as a VM is, by name: `aw deploy pi`, `aw deploy pi --tags claude_code`,
 `aw login pi`, each asking nothing of the marker.
 
+## Its run lock
+
+Two runs never change one machine at once. A deploy, a login or a release takes the machine's run lock before its
+first change there and holds it until the run ends: a lock in `/run/agent-warehouse/run.lock`, held by a session of
+the run's own and given up when the run ends, or by the machine itself once half a minute passes with no word from
+the run. Where another run holds it, a run at your terminal waits, and says so:
+
+```text
+pi: waiting for its run lock, which fleet <the fleet's ID>'s run <its ID> (since 14:02:11 UTC) holds.
+```
+
+A run with no terminal, an agent's or a control VM's job, does not wait: it changes nothing on that machine, says which
+run holds the lock and the command to run again once that run ends. A run that waited reads the marker
+again, and where it changed meanwhile it leaves the machine and asks you to run the command again. Should the lock be
+lost while the run holds it (its connection to the machine dropped, say), the run says `the run lock on pi was lost`
+with why, stops as a first Ctrl-C stops it and fails; a step already under way on the machine may still finish there.
+At its end a run reads each machine's marker once more, and says so where another fleet's now names it.
+
 ## Its alias, and `aw code`
 
 A machine's configure ends by writing its SSH alias in the managed SSH config, as a VM's is: its address and port,
