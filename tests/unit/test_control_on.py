@@ -4,14 +4,18 @@ lib/claude_vm/control/on.py; docs/architecture/engine/11-control.md §16.11; N-2
 Every case runs in this process against a fleet in the test's own home (conftest.py's aw_home): one host, nuc, at a
 made-up name of its own, and machines.yml written by the test.
 
-- By name: this computer, a machine machines.yml lists (its name or its address, in any case and with a trailing dot)
-  and the fleet's Proxmox host (its folder's name or its address); a machine none of them names is refused as not
-  built, nothing asked or changed; a control VM's option given with --on; machines.yml that cannot be read.
-- The plan: the second copy and the person always, and, where the fleet has adopted machines, what is weaker on them;
-  L19's plan says them after the VMs it hands over.
+- By name: this computer (localhost, a loopback or unspecified address, its own host name), a machine machines.yml
+  lists (its name or its address, in any case and with a trailing dot) and the fleet's Proxmox host (its folder's name
+  or its address); a machine none of them names is refused as not built, nothing asked or changed; a control VM's
+  option (--rebuild too) given with --on; machines.yml that cannot be read.
+- The plan: the second copy (never beside one that runs; a rebuild's plan says its own words) and the person (a
+  passkey no agent gives) always, and, where the fleet has adopted machines, what is weaker on them, never pointing a
+  computer that never learnt of the controller at control (review 628); L19's plan says them after its VMs.
 """
 
 from __future__ import annotations
+
+import socket
 
 import pytest
 import yaml
@@ -41,6 +45,11 @@ def home() -> paths.Home:
     [
         ("localhost", on.HERE.format(machine="localhost")),
         ("127.0.0.1", on.HERE.format(machine="127.0.0.1")),
+        ("127.0.0.2", on.HERE.format(machine="127.0.0.2")),
+        ("127.1", on.HERE.format(machine="127.1")),
+        ("0.0.0.0", on.HERE.format(machine="0.0.0.0")),
+        ("LocalHost.LocalDomain.", on.HERE.format(machine="LocalHost.LocalDomain.")),
+        (socket.gethostname(), on.HERE.format(machine=socket.gethostname())),
         ("PI", on.MEMBER.format(machine="PI", how="the name of", name="pi")),
         ("build.example.net.", on.MEMBER.format(machine="build.example.net.", how="the address of", name="build-box")),
         ("192.0.2.40", on.MEMBER.format(machine="192.0.2.40", how="the address of", name="pi")),
@@ -60,6 +69,7 @@ def test_control_on_is_refused_before_anything_and_says_why_first(home, capsys) 
         ({"on": "pi"}, on.MEMBER.format(machine="pi", how="the name of", name="pi")),
         ({"on": "ctl.example.net"}, on.UNBUILT),
         ({"on": "pi", "address": "192.0.2.20/24", "no_tpm": True}, on.ALONE.format(flags="--address and --no-tpm")),
+        ({"on": "ctl.example.net", "rebuild": "~/controller.age"}, on.ALONE.format(flags="--rebuild")),
     ]
     for values, sentence in cases:
         assert bootstrap.control(None, **values) == bootstrap.EXITS["refused"]
@@ -75,8 +85,12 @@ def test_every_plan_says_the_second_copy_and_the_person_and_what_is_weaker_on_ad
     weaker = [on.WEAKER.format(names="pi, build-box"), on.UNREACHED]
     assert on.said_plainly(["pi", "build-box"]) == [on.SECOND, on.PERSON, *weaker]
     assert "control VM on Proxmox" in on.SECOND and "at a terminal" in on.PERSON and "never learnt" in on.UNREACHED
+    assert "beside one that runs" in on.SECOND and "control --rebuild" in on.SECOND and "take-over" not in on.SECOND
+    assert "passkey it cannot give" in on.PERSON and "control" not in on.UNREACHED.replace("controller", "")
+    assert on.said_plainly(["pi"], rebuilding=True) == [on.PERSON, on.WEAKER.format(names="pi"), weaker[1]]
     at = ("192.0.2.20/24", "192.0.2.1", "192.0.2.1")
     plan = bootstrap.Plan("nuc", "pve", 9000, "agents", "local-lvm", "scsi0", "aw-control", *at, False)
     told = bootstrap.lines(plan, 120, vms=("alpha",), adopted=("pi",))
     assert told[-5:] == [bootstrap.HANDING_VMS.format(names="alpha"), *on.said_plainly(["pi"])]
     assert bootstrap.lines(plan, 120)[-2:] == on.said_plainly()
+    assert on.SECOND not in bootstrap.lines(plan, 120, rebuilding=True)
