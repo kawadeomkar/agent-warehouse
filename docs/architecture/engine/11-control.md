@@ -1541,7 +1541,7 @@ waits for nothing and goes on to the list's other rows, each name taken exactly 
 one naming a machine in another state, one not found or none waits as a start, as does every start while the states are
 unread; a name found on
 two hosts in two states is no running one. A machine stopped since that read is started with no approval: the
-deploy's own check at its run comes with its reach (L46d).
+deploy's own check at its run comes with its reach (L46k).
 Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
 holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
@@ -1721,17 +1721,32 @@ succeeded differ from what it last saw, counted from the fleet's making, having 
 is kept only once they are held, and a key files' fault after a change is said as the start says it
 (`tests/unit/test_control_opened.py`). The job's `Reach` is a machine by its identity, refused where the name asked is
 not its, as a layer-2 step context; the fleet's `github_app` for a mint and a deploy; and the hosts opened.
-The machine, a sign-in's and a mint's, is `lib/claude_vm/control/job/reach.py`'s `Machines` (card L46c), with no
-setting to read: its place (host, name, address, VMID and hop) is the job's `place` argument, refused where there is
-none or the name asked is another; its key is the one `host.key` gives for its identity, written as the job's own
+The machine, a sign-in's and a mint's, is `lib/claude_vm/control/job/reach.py`'s `Machines` (card L46c): its place
+(host, name, address, VMID, its record's automation account and hop) is the job's `place` argument, refused where there
+is none or the name asked is another; its key is the one `host.key` gives for its identity, written as the job's own
 known-hosts line under the identity (`HostKeyAlias`), checked strictly and never taken at first use, so a machine made
 again at that address under its name is refused at ssh, nothing signed for it (review 512's M2), and one with no key
 filed is refused before anything is started; its host's settings (`reach.Hosted`) are `reach.layered`'s (card L46d): the
-machine's account (`vm_user`), its settings and the ssh program (`ssh_executable`, else `ssh`) from the fleet's layer
-the job was handed (`Context.values` of its host and name), port 22, a pool VM's, and the hop's known-hosts file the
-place names (`hop_known_hosts`: the service's own `~/.ssh/known_hosts`, as a status read's settings name it), a job
-handed no layer refused in its own words; the hop's
-key, which the sign-in, mint and renewal kinds now get, is given to an `ssh-agent -D` of the job's own, held to the
+machine's settings from the fleet's layer the job was handed (`Context.values` of its host and name, a machine's own
+rows its own), port 22, a pool VM's, and the account it logs in as, the one the fleet key is on, worked out by L19's
+hand-over's one function (`control/machines.py`'s `fleet_account`): the automation account the machine's record names
+(status's row `automation`, carried in the place), else `vm_user`, a job handed no layer refused in its own words. Where
+that is the automation account, the steps are `vm_user`'s (the step context's `person`): each command not as root goes
+through the machine's `sudo -n -u <vm_user> -H`, a root one through root's sudo of the command as given, never of the
+`-u` form (review 647's H1-R: `step.Context.run`), and a step names the account it acts as (`Context.account`), never the
+one logged in as; a sign-in's helper as root alone, in
+its unit as `vm_user`, and the reach asks the machine once, before any step, that the account may (`sudo -n -u <vm_user>
+true`), refusing it where sudo says it may not and naming what is missing: card L20d's account (`aw-auto`) is granted
+it, as a VM's `vm_automation_user` is root without a password; where ssh did not reach the machine, the refusal says
+so in ssh's words and names no card (`reach.UNREACHED`, review 647's L1). The controller's jobs run the system's `ssh`, never a
+`ssh_executable` of a computer's own. The hop's host keys are the place's lines (`hop_keys`), never a path: the
+controller keeps the Proxmox hosts' SSH host keys in its fleet's folder (`fleet/hopkeys.py`, `hop_keys`, one line a key
+under the host's fleet name, never an address, read back from the lines whose first field is that name alone, never
+a pattern's or a list's), which L19c's round is to write from the export: nothing writes it before then, so every
+hopped reach at a controller is refused until it does; the service hands a place its host's alone; the job writes them in its own `hop-hosts` file, which the hop's ssh checks the host against and
+the agent holds the hop's key to, and the key holder's known-hosts file, a VM's identities alone (L46b), is never read
+for a host. The hop's key, which the sign-in, mint and renewal kinds now get, is given to an `ssh-agent -D` of the job's
+own, held to the
 hop's host key (`ssh-add -h`, `status_read.hop_words`), and offered alone (`IdentitiesOnly=yes`) on every line of the
 hop (`route.hop_settings` with its known-hosts file, `-F none`), the machine's own line taking the relay through
 `IdentityAgent`, so the hop's agent never signs at the machine and the fleet key never at the host (a person's own
@@ -1739,7 +1754,7 @@ hop (`route.hop_settings` with its known-hosts file, `-F none`), the machine's o
 rule on the hop's address, and a direct one takes no hop and asks no hop's key; the place's `network_proxy` and
 `tls_ca_file` are the step's; the hop is the machine's `ProxyCommand` (`Connections.target_for`), and root on it is
 `sudo -n` alone, no password granted. A sign-in's grant names the machine's identity, as a mint's does. The rest is each
-kind's own refusal until card L46d (deploy, status and destroy from the controller) builds it
+kind's own refusal until cards L46j (status from the controller) and L46k (deploy and destroy) build it
 (`tests/unit/test_control_reach.py`). The App's making (`credentials.app` and `credentials.app.complete`) is wired as
 two jobs, each its grant, work and plan, their settings the fleet's layer the job was handed; a computer is admitted to
 both and a replace waits for a secret's approval (card L46f). The word that asks them from a computer is `aw control app
