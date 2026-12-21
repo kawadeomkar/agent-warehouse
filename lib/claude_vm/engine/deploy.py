@@ -539,7 +539,7 @@ def _asked(asked: Asked) -> adoption.Asked:
 
 
 async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | None:
-    """Each listed machine the run names, walked in identity order (its run locks' one order), read for its marker,
+    """Each listed machine the run names, walked in its run locks' one order (runlocks.ordered), read for its marker,
     decided (adoption.decide_party) and its run lock taken (runlocks.Held) before anything changes; one with no key
     filed, or a key ssh refused (_rekeyed), by a first use at a terminal alone (_first); layer 1's base read first; at a
     terminal no as Enter's answer, or the name's (_typed); a y, --adopt or the name writes its marker, not beside a
@@ -560,7 +560,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     each: dict[str, list[adoption.PartyDecision]] = {}
     failed = 0
     try:
-        for target, at in sorted(zip(found.targets, reached, strict=True), key=lambda pair: pair[0].identity):
+        for target, at in await asyncio.to_thread(runlocks.ordered, zip(found.targets, reached, strict=True)):
             walked = (route, [target], [at])
             failed += await _adopted(ctx, host, asked, walked, held, reads, how, each.setdefault(target.identity, []))
     except BaseException:

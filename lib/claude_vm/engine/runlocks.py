@@ -1,15 +1,18 @@
 """The run locks a run holds on the machines it changes (card L20e, docs/architecture/engine/10-guest.md §16.10): each
-taken at the run's decision to change a machine, waiting only at a terminal, the marker read again under it;
-held to the run's end; a lock lost stops the run as its first Ctrl-C does (Context.stop), and fails it; at the run's
-end each machine's marker is read once more, a check only (X75's second comparison), and every lock given up."""
+taken at the run's decision to change a machine, in one order (ordered), waiting only at a terminal, the marker read
+again under it; held to the run's end; a lock lost stops the run as its first Ctrl-C does (Context.stop), and fails
+it; at the run's end each machine's marker is read once more, a check only (X75's second comparison), and every lock
+given up."""
 
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Final
 
 from claude_vm.guest import marker, remote, runlock
 from claude_vm.schema.printer import said
+from claude_vm.text import one_line
 
 from . import adoption, report
 
@@ -28,11 +31,35 @@ MOVED: Final = (
     "{name}: its marker changed before this run held its run lock, so this run changes nothing there. Run {line}"
     " again to decide it anew."
 )
+UNREAD: Final = (
+    "{name}: its marker was not read again under its run lock ({why}), so this run changes nothing there. Run {line}"
+    " again once it answers."
+)
 LOST: Final = "the run lock on {name} was lost: {why}"
 TAKEN_DURING: Final = (
     "{name}: its marker names fleet {other} now, not this run's: another fleet took the machine during this run, and"
     " what this run changed there stands under that fleet's marker."
 )
+
+
+def ordered[T](pairs: Iterable[tuple[T, runner.Target]]) -> list[tuple[T, runner.Target]]:
+    """pairs in the one order every run takes its run locks in (§16.10): by the machine's own host key filed here,
+    which every fleet that reaches it reads alike; one with none filed after them, by its identity, an order within
+    one fleet alone. Reads the product's known-hosts file: a thread's to call."""
+    return sorted(pairs, key=lambda pair: _place(pair[1]))
+
+
+def _place(at: runner.Target) -> tuple[int, str]:
+    from claude_vm.ssh import hostkeys
+
+    if at.known_hosts is not None and at.identity is not None:
+        try:
+            keys = hostkeys.kept(at.known_hosts, at.identity)
+        except hostkeys.Refused:
+            keys = ()
+        if keys:
+            return 0, min(f"{key.type} {key.body}" for key in keys)
+    return 1, at.identity or ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -65,8 +92,8 @@ class Held:
         line: Line,
     ) -> str | None:
         """name's run lock taken for this run: None once held (or held already); else the sentence that leaves the
-        machine unchanged - BUSY naming whose run where it does not wait, UNTAKEN, or MOVED where the marker, read
-        again under the lock whether it waited or not, is no longer read's (X75's E2)."""
+        machine unchanged - BUSY naming whose run where it does not wait, UNTAKEN, MOVED where the marker, read again
+        under the lock whether it waited or not, is no longer read's (X75's E2), or UNREAD where that read failed."""
         if identity in self.kept:
             return None
 
@@ -96,7 +123,10 @@ class Held:
             return UNTAKEN.format(name=name, why=got.why.rstrip("."))
         self.kept[identity] = _Kept(name, at, got)
         now = await marker.read(self.ctx.job, at, env=self.env)
-        if isinstance(now, marker.NotReached) or adoption.token_of(now) != adoption.token_of(read):
+        if isinstance(now, marker.NotReached):
+            await self.give_up(identity)
+            return said(UNREAD, {"name": name, "why": one_line(now.why, 300).rstrip("."), "line": line})
+        if adoption.token_of(now) != adoption.token_of(read):
             await self.give_up(identity)
             return said(MOVED, {"name": name, "line": line})
         return None

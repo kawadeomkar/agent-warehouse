@@ -504,8 +504,10 @@ async def _decided(
     found: Sequence[tuple[fleet.Target, runner.Target]],
     held: runlocks.Held,
 ) -> Deciding:
-    """deciding's walk of each machine in identity order, each it lets in under its run lock (held), taken in that
-    one order."""
+    """deciding's walk of each machine in its run locks' one order (runlocks.ordered), each it lets in under its run
+    lock (held)."""
+    import asyncio
+
     from ..guest import marker
 
     way = adoption.Asked.AGENT if asked.agent else adoption.Asked.PLAIN
@@ -514,7 +516,7 @@ async def _decided(
     decisions: list[adoption.PartyDecision] = []
     left: dict[str, tuple[str, str]] = {}
     unreached = refused = 0
-    for target, at in sorted(found, key=lambda pair: pair[0].identity):
+    for target, at in await asyncio.to_thread(runlocks.ordered, found):
         read = await marker.read(run.job, at, env=dict(host.environ))
         if isinstance(read, marker.NotReached) and runner.key_changed(read.why) and at.known_hosts is not None:
             from . import deploy
