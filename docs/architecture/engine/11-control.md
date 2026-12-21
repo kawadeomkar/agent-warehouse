@@ -286,21 +286,30 @@ kept whole under `--only`.
 
 **`login` at a client (card L21e).** `login` is no job of its own, since a job for the whole queue would wait on a
 person: the client (`lib/claude_vm/control/client/login.py`) signs each VM it names in to Claude, one after another,
-through the sign-in's operations below. For each it asks `signin.start`, follows its job to its end, and reads the
-attempt (`signin.read`). A waiting attempt's page is said in the base's words, never opened here, and the code is read
-hidden at the terminal and sent only as `signin.complete`'s argument; that job is followed and the attempt read again,
-claude asking the whole code again where it does. Enter alone, a blank code, or no terminal cancels the attempt
-(`signin.cancel`) and skips the VM; a Ctrl-C at the code cancels it and stops the run (130). A refusal, a lost
-connection, a refused code or an attempt that ended unsigned fails that VM alone, in claude's words where it gave some,
-and the next VM goes on. An agent's device starts the attempt and says its link and that a person completes it on the
-page, asking no code. Each VM left signed out keeps its `aw login <name> --only claude` line, said under NEXT STEPS at
-the end, and the run exits 2 where any VM failed, else 0. With no `--only`, GitHub's and Tailscale's sign-ins are said,
-on lines of their own, not built yet at a client (cards L21l and L21m), which is no failure; `--only github` or `--only
-tailscale`, no name (`aw status --only sign-ins` reads every VM's), and `--host`, `--set` or `--take-over-past` are
-refused with nothing asked. A client is not a computer in these: its page opens in no browser here, as `login_desktop`
-is the controller's setting; no forward brings the browser back (card L21k); the run is no declared run with a live
-view; and the marker of a login made and Remote Control's start after it are not the client's
-(`tests/unit/test_control_login.py`).
+through the sign-in's operations below. With nobody to ask (no terminal the run holds) it starts nothing and says each
+VM skipped in the base's words, as a computer does; an agent's device needs no terminal. For each VM it asks
+`signin.start`, follows its job to its end, and reads the attempt (`signin.read`), again for a while where the job's end
+has not reached it yet. A job that ended other than succeeded is said with its last failed step's words (else its end's)
+and the `aw logs <job>` line. A waiting attempt's page is said in the base's words, never opened here, and the code is
+read hidden at the terminal and sent only as `signin.complete`'s argument; that job is followed and the attempt read
+again, claude asking the whole code again where it does. A code the controller refuses for its form
+(`signin.complete.code:value`) is said and asked again, the attempt still waiting. Enter alone or a blank code cancels
+the attempt (`signin.cancel`, its job followed) and skips the VM; a Ctrl-C at the code cancels it and stops the run
+(130). One Ctrl-C while a job is followed asks `job.cancel` of it, as `follow` does, and once that job has ended stops
+the run too, the attempt cancelled; a second stops following. A cancel that misses (its job ended other than succeeded,
+or the controller refused it or could not be reached) is said in `UNCANCELLED`'s words, at Enter and at a Ctrl-C alike:
+claude then waits on the VM until its deadline. A refusal, a lost connection, a refused code or an attempt that ended
+unsigned fails that VM alone, in claude's words where it gave some, the attempt cancelled where it still could wait, and
+the next VM goes on; a controller that cannot be reached at all is said once, in every verb's words at a client, and the
+run stops (1). An agent's device starts the attempt and says its link and that a person completes it on the page, asking
+no code. Each VM left signed out, a VM stopped at among them, keeps its `aw login <name> --only claude` line, said under
+NEXT STEPS at the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0. With no
+`--only`, GitHub's and Tailscale's sign-ins are said, on lines of their own, not built yet at a client (cards L21l and
+L21m), which is no failure; `--only github` or `--only tailscale`, no name (`aw status --only sign-ins` reads every
+VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
+computer in these: its page opens in no browser here, as `login_desktop` is the controller's setting; no forward brings
+the browser back (card L21k); the run is no declared run with a live view; and the marker of a login made and Remote
+Control's start after it are not the client's (`tests/unit/test_control_login.py`).
 
 **`release` at a client (card L44).** The controller holds no command that writes or removes a marker, so the person's
 computer releases a listed machine itself: `release` is one of `cli/dispatch.py`'s `AT_THE_COMPUTER`, and its handler,
@@ -1785,7 +1794,8 @@ code claude refuses ends claude at once, and the attempt `failed` in claude's wo
 code posted to an attempt that is not waiting is refused `signin.not_waiting` with its state, unsent, and no job waits
 on a person. A computer and the page start and complete an attempt; an agent starts one and never completes it.
 `signin.read` answers an attempt by its ID as every device shows it (`signin.unknown` for none), to whoever may start
-one; `signin.cancel` ends a waiting attempt's claude by a job of its own, `signin.cancel` the kind, granted the hop key
+one, an agent only an attempt its own start began, as it follows only its own jobs; `signin.cancel` ends a waiting
+attempt's claude by a job of its own, `signin.cancel` the kind, granted the hop key
 alone as the start's and the complete's are, which the keeper's end runs ([§16.10](10-guest.md)): the attempt stays
 `waiting` under that job, whose `signin` event alone moves it on from `waiting` (`cancelled`, or `failed` with why), and
 an attempt not waiting is refused `signin.not_waiting` (card L21e). A computer and the page cancel one, an agent never.

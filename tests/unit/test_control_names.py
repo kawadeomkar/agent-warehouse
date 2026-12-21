@@ -715,6 +715,7 @@ def test_every_name_is_in_the_collection_a_reader_walks() -> None:
     listed = {*names.SOCKETS, *names.UNITS, *names.ACCOUNTS, *names.GROUPS, *names.DIRECTORIES, *names.FILES, *relative}
     listed |= set(names.OUTSIDE)
     listed |= set(names.JOB_KINDS)
+    listed |= set(names.SIGNIN_WORDS)
     left = {key for key, value in constants.items() if value not in listed and not key.endswith("_NAME")}
     assert left == {"PREFIX", "DIRECTORY", "ROOT", "TABLE", "NEEDRESTART_OVERRIDE"}
 
