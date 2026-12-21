@@ -2038,13 +2038,13 @@ def control(run: Any, **values: object) -> int:
     machine = (f"the control VM {plan.name}", plan.ip, names.BOOTSTRAP, program, PORT)
     environ = dict(os.environ)
     again = Line("control", {key: value for key, value in values.items() if value not in (None, False)}, host_flag="")
-    held: dict[str, Any] = {}
+    logins: dict[str, Any] = {}
 
     async def body(ctx: Context) -> int:
         try:
             return await whole(ctx)
         finally:
-            for login in held.values():
+            for login in logins.values():
                 login.admin.close()
 
     async def whole(ctx: Context) -> int:
@@ -2164,9 +2164,8 @@ def control(run: Any, **values: object) -> int:
             typed = sealed_with[0].reveal() if sealed_with else None
             answer = await over(at, handover.IMPORT, {**request, "passphrase": typed}, INSTALL_MOST, tail=data)
             if answer.get("asked") and typed is None:
-                asked_now = await ask.ask(ctx, EXPORT_ASK, Hidden(""), hidden=True)
-                plain = asked_now if isinstance(asked_now, str) else asked_now.reveal()
-                if not KINDS["password"].allows(plain):
+                plain, _shaped = await _hidden(ctx, EXPORT_ASK, "password", PASSPHRASE_REFUSED)
+                if not plain:
                     raise Refused(IMPORT_UNOPENED)
                 sealed_with.append(Hidden(plain))
                 answer = await over(at, handover.IMPORT, {**request, "passphrase": plain}, INSTALL_MOST, tail=data)
@@ -2226,7 +2225,7 @@ def control(run: Any, **values: object) -> int:
             return name, one_line(str((await over(dialled, handover.NAME, request, INSTALL_MOST))["said"]), 300)
 
         async def administered(where: _Place) -> Administrator:
-            login = held.pop(where.host, None)
+            login = logins.pop(where.host, None)
             why = "" if login is None else await asyncio.to_thread(renewed, login)
             if login is not None and why:
                 login.admin.close()
@@ -2319,7 +2318,7 @@ def control(run: Any, **values: object) -> int:
             if before:
                 await asyncio.to_thread(held_key, folder)
             imported_said = "" if restoring is not None or before else await imported(at)
-            if not held:
+            if not logins:
                 say("Signing in as the host's administrator: the last step names the controller in the pool's mark.")
             admins: list[Administrator] = []
             try:
@@ -2454,7 +2453,7 @@ def control(run: Any, **values: object) -> int:
                 return sentence, sentence if isinstance(refusal, engine_init.Unanswered) else ""
             if signed is None:
                 return LEFT, ""
-            held[other.host] = signed
+            logins[other.host] = signed
             try:
                 missing = await asyncio.to_thread(_lacking_there, signed.admin, old_there)
             except (Unreachable, TimedOut) as error:
@@ -2521,7 +2520,7 @@ def control(run: Any, **values: object) -> int:
             stack.close()
             said.append(LEFT)
             return EXITS["refused"]
-        held[place.host] = login
+        logins[place.host] = login
         engine, elsewhere = engines[0], cast("list[Administrator]", [])
         try:
             missing = await asyncio.to_thread(lacking, login.admin)
