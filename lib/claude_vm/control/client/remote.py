@@ -1,8 +1,8 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
 verb asked as its method, followed to its end, drawn as at a computer (control/job/drawn.py), a destroy's saves then
-collected (client/saves.py); cancel as job.cancel; logs <job> --follow as job.follow; status, control, settings, vault,
-host, mcp and the logs' list as their client modules ask them; any other verb refused (release: client/released.py).
-An agents' server's run asks as its agent device (state.AGENT_DEVICE) or is refused, and opens or waits on no page."""
+collected (client/saves.py); cancel as job.cancel (UNNAMED with no job); logs <job> --follow as job.follow; status,
+control, settings, vault, host, mcp and the logs' list as their client modules ask them; code run here (client/code.py);
+any other verb refused. An agents' server asks as its agent device or is refused, and is refused code (AGENTS_CODE)."""
 
 from __future__ import annotations
 
@@ -33,8 +33,10 @@ CONTROL: Final = "control"
 MCP: Final = "mcp"
 CODE: Final = "code"
 CANCEL: Final = "cancel"
-# §16.11
-ROADS: Final = frozenset({"status", CONTROL, MCP, "vault", "host", "logs", "settings", CANCEL, CODE})
+AGENTS_CODE: Final = (
+    "error: code is refused to an agents' server at a client of the controller {controller}: it opens a person's"
+    " editor with the editor device enrolled at this computer, which an agent device is not. Nothing was run"
+)
 UNNAMED: Final = (
     "error: a job to stop is named at a client of the controller {controller}, which runs more than one: {logs} lists"
     " them. Nothing was asked of it"
@@ -137,6 +139,9 @@ def client(
         from claude_vm.control.client import taken
 
         return taken.word(controller, paths.control_dir(environ), where, environ)
+    if verb.name == CODE and agents_device(controller):
+        print(AGENTS_CODE.format(controller=record.controller), file=sys.stderr)
+        return EXITS["refused"]
     if verb.name == CODE:
         from claude_vm.control.client import code
 

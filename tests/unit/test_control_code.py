@@ -1,8 +1,8 @@
 """aw code at a client (card L21g, docs/architecture/engine/11-control.md §16.11): the controller's road for one machine
 the editor device holds (control/service/road.py), the base's window over it through the jump
-(control/client/code.py), and the blocks a client's writer made for a departed machine or another controller taken out
-while the standalone prune leaves them alone. Every file is under the test's own home: never the developer's ~/.ssh or
-~/.claude."""
+(control/client/code.py), and the aliases a client's writer made for a departed machine taken out, never another
+controller's, while the standalone prune leaves them alone. Every file is under the test's own home: never the
+developer's ~/.ssh or ~/.claude."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def _devices(connection: sqlite3.Connection) -> None:
             "VALUES (?, 'editor', ?, ?, NULL, 0, ?)",
             (name, key, keyfiles.fingerprint(key), revoked),
         )
-    for device, machine in (("ed1", "alpha"), ("ed2", "alpha"), ("ed3", "omega")):
+    for device, machine in (("ed1", "alpha"), ("ed2", "alpha"), ("ed3", "omega"), ("ed3", "sigma")):
         connection.execute(
             "INSERT INTO editor_machines (device, machine) SELECT id, ? FROM devices WHERE name = ?", (machine, device)
         )
@@ -66,6 +66,8 @@ def test_the_road_answers_only_a_machine_the_editor_key_holds_and_reads_nothing_
         found.append(name)
         if name == "omega":
             return None
+        if name == "sigma":
+            return {**FOUND, "name": name, "address": "", "state": "stopped"}
         return dict(FOUND) if name == "alpha" else {**FOUND, "name": name, "identity": IDENTITY[:-1] + "9"}
 
     async def host_key(identity: str) -> str:
@@ -78,17 +80,19 @@ def test_the_road_answers_only_a_machine_the_editor_key_holds_and_reads_nothing_
             await opened.write(_devices)
             made = road.operation(opened, machine, host_key)
             asked = (("alpha", HELD), ("beta", HELD), ("alpha", REVOKED), ("alpha", EMPTY), ("omega", EMPTY))
-            for name, key in asked:
+            for name, key in (*asked, ("sigma", EMPTY), ("alpha", "ssh-ed25519 AAA")):
                 try:
                     said.append(await made.handler({"name": name, "key": key}, api.Caller(frozenset())))
                 except api.Refused as refused:
-                    said.append(refused.code)
+                    said.append((refused.code, refused.facts) if refused.facts else refused.code)
         return said
 
     said = asyncio.run(ask())
     assert said[0] == {**FOUND, "host_key": _key(9), "held": ["alpha"]}
-    assert said[1:] == [road.UNKNOWN] * 4
-    assert (found, keyed) == (["alpha", "omega"], [IDENTITY])
+    assert said[1:5] == [road.UNKNOWN] * 4
+    # test: review 650's L3 and L2, a held machine stopped is refused with its state, and a key that is no key unknown
+    assert said[5:] == [(road.STOPPED, {"state": "stopped"}), road.UNKNOWN]
+    assert (found, keyed) == (["alpha", "omega", "sigma"], [IDENTITY])
     assert road.REFUSALS[road.UNKNOWN].message.endswith("or has not read it yet")
 
 
@@ -164,17 +168,18 @@ def _opening(job, home: Path, tmp_path: Path, controller: state.Controller, held
 def test_a_client_takes_out_the_blocks_its_writer_made_for_a_departed_machine_and_the_standalone_prune_leaves_them(
     job, home, tmp_path, controller
 ) -> None:
-    """Q3: beta, which the editor holds no longer, and the old controller's jump and alias go; the jump, alpha, a
-    standalone alias, a block recording the controller with no jump, and beta's block written by hand stay. A
-    standalone fleet's prune reads each block the client's writer made as one recorded elsewhere, and removes none."""
+    """Q3, as review 650's M1 narrows it: beta, which the editor holds no longer, goes; the jump, alpha, the old
+    controller's jump and alias, a standalone alias, a block recording the controller with no jump, and beta's block
+    written by hand stay. A standalone fleet's prune reads the client's blocks as recorded elsewhere, removing none."""
     opening = _opening(job, home, tmp_path, controller)
     opening.files.config.write_text(MANAGED)
     target = asyncio.run(opening.find())
     kept = opening.files.config.read_text()
     left = [block["name"] for block in aliases.kept_blocks(kept)]
-    assert left == [JUMP, "alpha", "delta", "epsilon"] and kept.endswith("Host beta\n    HostName 192.0.2.99\n")
+    assert left == [JUMP, "alpha", f"aw-jump-{OLD}", "gamma", "delta", "epsilon"]
+    assert kept.endswith("Host beta\n    HostName 192.0.2.99\n")
     said = [event[2] for event in opening.ctx.events if event[0] == "report" or "Removed" in event[2]]
-    assert any("beta" in each for each in said) and any(f"aw-jump-{OLD}" in each for each in said), said
+    assert any("beta" in each for each in said) and not any(f"aw-jump-{OLD}" in each for each in said), said
     assert (target.identity, target.address, target.user) == (IDENTITY, "192.0.2.51", "dev")
     blocks = [block for block in aliases.kept_blocks(MANAGED) if block["origin"] != "pve"]
     plan = proxmox.ssh_config_prune(blocks, [], aliases.OWNED_PATTERN, ["localhost"], "pve", [])
@@ -220,6 +225,11 @@ def test_code_at_a_client_writes_the_jump_s_alias_and_opens_a_stand_in_editor_th
     assert opening.files.known_hosts.read_text() == f"{IDENTITY} {_key(7)}\n"
     reached = opening.reached
     assert reached is not None and reached.identity_file == controller.editor_key
+    # test: review 650's M3, the reach is the road's machine: its identity, address and account
+    assert (reached.identity, reached.address, reached.account) == (IDENTITY, "192.0.2.51", "dev")
+    # test: review 650's L5, the write is said as the base's: the connect line, and the Include line, which is off
+    texts = " ".join(" ".join(str(each[2]).split()) for each in opening.ctx.events)
+    assert f"Put this line at its top: Include {opening.files.config}" in texts and "ssh alpha" in texts, texts
     assert dict(reached.given) == {"ProxyJump": JUMP} and reached.known_hosts == opening.files.known_hosts
     assert reads == ["home"] and log.read_text() == "ssh://alpha\n"
 
@@ -275,16 +285,6 @@ def test_the_road_is_asked_with_the_editor_key_s_public_line_and_a_refusal_runs_
     assert got == EXITS["refused"] and "aw control --add-device editor" in capsys.readouterr().err
 
 
-def test_no_verb_but_init_install_control_and_login_answers_not_built_yet_at_a_client() -> None:
-    """The Done when: every verb of the table is asked by a road of its own (remote.ROADS), sent as a job (JOBS), or run
-    at the computer (cli/dispatch.py's AT_THE_COMPUTER, NO_FLEET), so NOT_YET is said for none; code is the client's."""
-    from claude_vm.cli import dispatch
-    from claude_vm.schema.words import VERBS
-
-    asked = remote.ROADS | remote.JOBS | set(dispatch.AT_THE_COMPUTER) | set(dispatch.NO_FLEET)
-    assert set(VERBS) - asked == set() and remote.CODE in remote.ROADS
-
-
 def test_the_holder_gives_no_key_for_a_machine_with_none_filed_and_passes_any_other_refusal_on() -> None:
     from claude_vm.control.service import holder
 
@@ -303,7 +303,7 @@ def test_the_holder_gives_no_key_for_a_machine_with_none_filed_and_passes_any_ot
 
 
 def test_code_at_a_client_is_the_client_s_own_run_never_a_request_of_the_service_s(
-    tmp_path, controller, monkeypatch
+    tmp_path, controller, monkeypatch, capsys
 ) -> None:
     worded: list[tuple] = []
     monkeypatch.setattr(state, "switch", lambda *given: controller)
@@ -313,3 +313,107 @@ def test_code_at_a_client_is_the_client_s_own_run_never_a_request_of_the_service
     where = paths.home(REPO)
     assert remote.client(where, kept, verb, None, {"name": "alpha"}, environ={}) == 0  # type: ignore[arg-type]
     assert [(given[0], given[1], given[4]) for given in worded] == [(where, controller, {"name": "alpha"})]
+    # test: review 650's L6, an agents' server is refused code in its own words, and nothing is run
+    monkeypatch.setattr(remote, "agents_device", lambda *given: True)
+    refused = remote.client(where, kept, verb, None, {"name": "alpha"}, environ={})  # type: ignore[arg-type]
+    assert refused == EXITS["refused"]
+    assert len(worded) == 1 and "agents' server" in capsys.readouterr().err
+
+
+def test_two_fleets_under_one_home_each_take_out_only_their_own_controller_s_departed_aliases(
+    job, home, tmp_path, controller
+) -> None:
+    """Review 650's M1: one managed file, two fleets of this HOME, each a client of its own controller; each code takes
+    out its own controller's aliases for a machine its editor holds no longer, and never the other's jump or aliases."""
+    other_folder = tmp_path / "other" / state.FOLDER
+    other_folder.mkdir(mode=0o700, parents=True)
+    other = state.Controller(OLD, "old.example", "laptop1", other_folder)
+    (tmp_path / "two").mkdir()
+    mine, theirs = _opening(job, home, tmp_path, controller), _opening(job, home, tmp_path / "two", other)
+    assert mine.files.config == theirs.files.config
+    mine.files.config.write_text(MANAGED)
+    asyncio.run(theirs.find())
+    left = [block["name"] for block in aliases.kept_blocks(mine.files.config.read_text())]
+    assert left == [JUMP, "alpha", "beta", f"aw-jump-{OLD}", "delta", "epsilon"]
+    asyncio.run(mine.find())
+    left = [block["name"] for block in aliases.kept_blocks(mine.files.config.read_text())]
+    assert left == [JUMP, "alpha", f"aw-jump-{OLD}", "delta", "epsilon"]
+
+
+def test_the_notes_a_client_writes_say_the_controller_s_vm_and_its_own_lines(job, home, tmp_path, controller) -> None:
+    """Review 650's M2: the notes rendered for the road's machine name the controller's VM, the address it gives, the
+    alias aw code writes again and the key the controller holds, never machines.yml or the ssh-config deploy."""
+    opening = _opening(job, home, tmp_path, controller)
+    target = asyncio.run(opening.find())
+    settled = {"root": "/home/dev/projects", "target": "/home/dev/projects", "notes_dir": "/home/dev/.aw-notes"}
+    text = " ".join(code.notes_text(opening.notes_values(target, settled, {}, True, "")).split())
+    assert f"A VM of the fleet of the controller **{CONTROLLER}**, reached through its jump" in text
+    assert "(as the controller gives it)" in text and "`aw code alpha` on your machine writes it again" in text
+    assert "files the key the controller holds for it" in text
+    assert "A machine machines.yml lists" not in text and "as machines.yml lists it" not in text
+    assert "--only ssh-config` on your machine refreshes it" not in text and "adopts it again" not in text, text
+
+
+def test_a_road_naming_another_machine_a_stopped_one_and_a_take_over_each_run_nothing(
+    home, tmp_path, controller, monkeypatch, capsys
+) -> None:
+    """Review 650's M3, L3 and L8: an answer that names another machine refused; a held machine stopped, or running with
+    no address, said as the base's code says it; --take-over refused before anything is asked."""
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    pem = ed25519.Ed25519PrivateKey.generate().private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.OpenSSH, serialization.NoEncryption()
+    )
+    controller.editor_key.write_bytes(pem)
+    runs: list[tuple] = []
+    monkeypatch.setattr(client_code, "_run", lambda *given: runs.append(given) or 0)
+    from claude_vm.fleet import record
+
+    where = paths.home(REPO)
+    record.write(where, record.FleetRecord(record.CONTROLLED, record.new_id(), dict(record.KNOWN), CONTROLLER))
+    stopped = road.REFUSALS[road.STOPPED].message
+    sessions = [
+        _Session({**FOUND, "name": "beta", "host_key": _key(7), "held": ["alpha", "beta"]}),
+        _Session(transport.Answered(road.STOPPED, stopped, {"state": "stopped"})),
+        _Session(transport.Answered(road.STOPPED, stopped, {"state": "running"})),
+    ]
+    errs = []
+    for session in sessions:
+        got = client_code.word(where, controller, tmp_path, None, {"name": "alpha"}, {"HOME": str(home)},
+                               connect=lambda *given, session=session: session)  # fmt: skip
+        errs.append((got, " ".join(capsys.readouterr().err.split())))
+    assert [got for got, _ in errs] == [EXITS["refused"]] * 3 and runs == []
+    assert "its answer named another machine" in errs[0][1]
+    assert "alpha is stopped, so there is nothing to connect to: aw deploy alpha --start starts it" in errs[1][1]
+    assert "alpha is running and reported no address" in errs[2][1]
+    asked = _Session({**FOUND, "host_key": _key(7), "held": ["alpha"]})
+    values = {"name": "alpha", "take_over": True}
+    got = client_code.word(where, controller, tmp_path, None, values, {"HOME": str(home)}, connect=lambda *given: asked)
+    assert got == EXITS["refused"] and asked.calls == [] and "--take-over is refused" in capsys.readouterr().err
+
+
+def test_github_s_device_flow_at_a_client_is_left_signed_in_too_old_or_counted_at_the_controller(
+    job, home, tmp_path, controller, monkeypatch
+) -> None:
+    """Review 650's L7: gh signed in leaves nothing held; a gh too old is said as the base says it; gh not there is held
+    with login's line, since the count reads the fleet's hosts."""
+    from claude_vm.guest.signin import github as device
+
+    opening = _opening(job, home, tmp_path, controller)
+    opening.editor = {**opening.editor, "claude_terminal": "started"}
+    opening.github_web = lambda: True  # type: ignore[method-assign]
+    opening.reached = SimpleNamespace()  # type: ignore[assignment]
+    held: list[object] = []
+    for state_found in (device.SIGNED_IN, device.TOO_OLD, None):
+
+        async def found(*given, answer=state_found):
+            return answer
+
+        monkeypatch.setattr(device, "held", found)
+        target = SimpleNamespace(name="alpha")
+        asyncio.run(opening.github_decided(target, {"terminal": True}, "alpha", None))  # type: ignore[arg-type]
+        held.append((opening.github_held, opening.github_go))
+    too_old = code.GITHUB_TOO_OLD.format(old=code.github_too_old_said(True))
+    assert held[:2] == [("", None), (too_old, False)]
+    assert held[2][1] is False and held[2][0].startswith("GitHub left as it is: the count"), held

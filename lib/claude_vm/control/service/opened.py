@@ -361,13 +361,13 @@ class Opened:
         return identity in taken.read(self.home)
 
     def road(self, machine: str) -> dict[str, object] | None:
-        """machine, by its name, where the newest read found it once and with an address: its name, identity,
-        address, state, and the account it is reached as (vm_user for its host and it); None where not, or where that
+        """machine, by its name, where the newest read found it once: its name, identity, address ("" where it had
+        none), state, and the account it is reached as (vm_user for its host and it); None where not, or where that
         account cannot be read."""
         from claude_vm.fleet import overrides
 
         found = [one for host in sorted(self.held) for one in self.held[host] if one.name == machine]
-        if len(found) != 1 or not found[0].address:
+        if len(found) != 1:
             return None
         one = found[0]
         try:

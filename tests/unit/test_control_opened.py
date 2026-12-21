@@ -209,7 +209,9 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
     ]
     assert nameless == () and addresses == ["10.0.0.5", "10.0.1.5", None]
     alpha = {"name": "alpha", "identity": f"agent-warehouse-{ALPHA}", "address": "10.0.0.5", "state": "running"}
-    assert roads == [{**alpha, "user": "dev"}, None, None]
+    assert roads[0] == {**alpha, "user": "dev"} and roads[2] is None
+    # test: review 650's L3, a machine read with no address is answered with its state, for the road's own refusal
+    assert roads[1] is not None and not roads[1]["address"] and roads[1]["state"] == "running"
     assert places == [
         {
             **{opened.HOST: "lab", opened.NAME: "alpha", opened.ADDRESS: "10.0.0.5", opened.VMID_KEY: 101},
