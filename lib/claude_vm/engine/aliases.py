@@ -1058,7 +1058,9 @@ async def _prune(
         _say(
             ctx,
             f"Left alone, recorded for a host this fleet does not have: {listed_said}. The prune reads only"
-            f" {rules.origin}'s VMs: remove such a block from {files.config} by hand once its VM is gone.",
+            f" {rules.origin}'s VMs: remove such a block from {files.config} by hand once its VM is gone. A block"
+            " recorded for a controller is a client's: its code verb takes it out once the editor device holds that"
+            " machine no longer.",
         )
     if plan["unknown"]:
         _say(

@@ -430,24 +430,32 @@ refusing a session, another port of the machine and another host, and forwarding
 **`code` at a client** (card L21g) calls the writer. `lib/claude_vm/control/client/code.py` asks the service's
 `machine.road` (`lib/claude_vm/control/service/road.py`, a computer's method) with the name and the editor key's public
 line. The service first checks that the editor device of that key, not revoked, holds the machine (`keyfiles.held`),
-and reads nothing before. A machine not held, unknown, or with no address in the newest status read (`Fleet.road`) is
-answered `road.unknown`, so a device learns of no machine it was not given. For a held machine it answers the identity,
+and reads nothing before; a key that is no key is not held. A machine not held, or unknown in the newest status read
+(`Fleet.road`), is answered `road.unknown`, so the key learns of no machine it was not given. The hold is by the key
+given, not by the device asking: the store does not record which computer enrolled an editor device, so any computer
+device holding another editor's public line learns that editor's machines, though only the private key reaches them
+(review 650's L1). A held machine with no address, or not running, is answered `road.stopped` with its state, which
+the client says as the base's `code` says a stopped VM, or one with no address (L3).
+For a held machine it answers the identity,
 the address, the account (`vm_user`) and state, the machines the device holds, and the host key, which the service
 asks the key holder by `host.key` with no grant. It asks only on this road and only for the held machine's identity, a
 VM's alone; every grant keeps its own narrowing. The client runs the base's window (`engine/code.py`'s `window`, given
-the client's `Opening`). Its find takes the road, and its reach writes the alias by `jump.write` and reaches the
-machine with `ProxyJump` to the jump and the editor key, checked under its identity. The session copy, the carry and
-the window go over that road. GitHub's device flow is held, with `aw login`'s line, since its count reads the fleet's
-hosts. A tailnet name is not given yet, so every alias goes through the jump. Before the write, the blocks the client's
-own writer marked are taken out where they are departed:
-
-- an alias recording this controller's ID and going through its jump, for a machine the device no longer holds;
-- every block recording another controller.
-
-A block written by hand is never read as one of these, and a standalone fleet's prune reads them as recorded elsewhere
-and removes none (`tests/unit/test_control_code.py`). With it, every verb at a client is asked by a road of its own
-(`remote.ROADS`), sent as a job, or run at the computer, and none answers "not built yet". `cancel` with no job is
-refused in its own words, since the controller runs more than one.
+the client's `Opening`). Its find takes the road, and its reach writes the alias by `jump.write`, says it as the base's
+alias step does (`aliases.said_written`: the connect line, and the Include line where `claude_ssh_config_include` is
+off, which the `ProxyJump` needs), and reaches the machine with `ProxyJump` to the jump and the editor key, checked
+under its identity. The session copy, the carry and the window go over that road. The session notes carry the
+controller asked (`code_client`), so they say what a client has: the controller's VM, the alias `aw code` writes again,
+and the key the controller holds (M2). GitHub's device flow is held, with `aw login`'s line, since its count reads the
+fleet's hosts, and a gh too old is said as the base says it (L7). A tailnet name is not given yet, so every alias goes
+through the jump. `--take-over` is refused, since a run of the controller's on a machine is not read at the client
+(`machine_claims` is not checked there; L8), and an agents' server is refused `code` in its own words (L6). Before the
+write, the client's own aliases through this controller's jump are taken out where they are departed: for a machine
+the device no longer holds. A block of another controller's, which another fleet on this computer may hold, is never
+taken out, as the base never removes another fleet's block (review 650's M1); a device that holds nothing gets
+`road.unknown` before anything is read, and its blocks are left to the verb that leaves or retires the controller
+(L11). A block written by hand is never read as one of these, and a standalone fleet's prune reads them as recorded
+elsewhere and removes none, saying a client's `aw code` takes them out (`tests/unit/test_control_code.py`). `cancel`
+with no job is refused in its own words, since the controller runs more than one.
 
 **The base's verbs as jobs.** `deploy` is a kind of job (`names.DEPLOY`, `lib/claude_vm/control/job/verbs.py`) that runs
 the base's own engine, never a copy of it: `engine/deploy.py`'s `parsed`, `asked_of` and `walk`, the reading and the

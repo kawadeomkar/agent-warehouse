@@ -163,10 +163,12 @@ editor device its VMs.
 - **A tailnet road** that skips the jump is not built yet: every VM goes through the jump.
 - **GitHub's device flow** from the Claude terminal is not started at a client, since only the controller can count
   the fleet's logins. The window says so, with the `aw login` line that signs gh in through the controller.
-- **Departed VMs.** Each `aw code` at a client takes out the aliases this computer wrote through the jump for a VM the
-  editor device no longer holds, and the blocks it wrote for another controller. It removes only blocks its own writer
-  marked and recorded for a controller, never a block you wrote. A fleet without a controller leaves all of these
-  alone when it prunes, and says they are recorded elsewhere.
+- **Departed VMs.** Each `aw code` at a client takes out the aliases this computer wrote through this controller's
+  jump for a VM the editor device no longer holds. It never removes a block you wrote, nor one written for another
+  controller, which another fleet on this computer may use. An editor device that holds nothing, or was revoked, opens
+  nothing, so its aliases and the jump's block stay until the verb that leaves or retires the controller removes them.
+  A fleet without a controller leaves all of these alone when it prunes, and says they are recorded elsewhere.
+- **`--take-over`** is refused at a client, as is `aw code` for an agents' server.
 
 ## Tailscale on each VM
 

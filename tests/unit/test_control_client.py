@@ -475,7 +475,7 @@ def test_cancel_and_a_followed_log_are_the_job_s_own_calls_and_every_other_verb_
     logged = Fake([_event(1), _ended("succeeded")])
     assert _asked(tmp_path, "logs", {"job": JOB, "follow": True, "save": False}, logged)[0] == EXITS["done"]
     assert logged.calls == [(follow.FOLLOW, {"id": JOB, "after": 0})]
-    for verb, values in (("release", {}), ("code", {})):
+    for verb, values in (("release", {}),):
         got, _, err, opened = _asked(tmp_path, verb, values, Fake([]))
         command = f"aw {verb}"
         assert (got, opened) == (EXITS["refused"], [])
