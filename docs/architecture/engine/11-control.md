@@ -1326,8 +1326,8 @@ credential at its next mint, and the earlier token lives out its hour, since no 
 the opt-in that change waits for a person's approval (the approvals list, below). What calls the kind is the wiring's,
 as for the renewal (L46): the machine, a row for each machine under the opt-in every twenty minutes (`PERIOD`, a third
 of the token's hour, so that two refused or failed mints in a row still leave a live token), and the starter's grant;
-the machine is the job's reach by its identity (`reach.Machines`, below), refused while the fleet's settings do not
-reach a job (`tests/unit/test_control_github_app.py`).
+the machine is the job's reach by its identity (`reach.Machines`, below), its host's settings from the fleet's layer the
+job was handed (`tests/unit/test_control_github_app.py`).
 
 The App itself is made by GitHub's manifest flow (X15's case 1) as two jobs, so that nothing of it is put by hand and no
 job waits on a person, as a sign-in is split: the start, `credentials.app`, and the complete,
@@ -1537,8 +1537,9 @@ included, never a document read earlier, since an unlisted request is admitted o
 later, and the job refuses a first list's `--repos` for a VM that exists by the time it runs (**The base's verbs as
 jobs**). Each machine's state, which a start alone reads, is the one the newest read that landed its host found
 (X29), the only one the service holds, since a status read is a job's: a start of machines each found running
-waits for nothing and goes on to the list's other rows, - and _ and case alike, and one naming a machine in another
-state, one not found or none waits as a start, as does every start while the states are unread; a name found on
+waits for nothing and goes on to the list's other rows, each name taken exactly as a run takes it (review 632's M4), and
+one naming a machine in another state, one not found or none waits as a start, as does every start while the states are
+unread; a name found on
 two hosts in two states is no running one. A machine stopped since that read is started with no approval: the
 deploy's own check at its run comes with its reach (L46d).
 Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
@@ -1703,12 +1704,15 @@ and the machines, each by its identity in the engine's form (`agent-warehouse-<S
 never a bare UUID), its VMID, state and address, only from a document that landed a read: of the newest reads that
 succeeded, the newest that landed each host the newest read asked, a host no read landed this time keeping the machines
 it had, a machine that came with no address keeping its last, and one the read that landed its host says unread (its
-node down, its configuration unread: an `unread` line by its name or `VMID <n>`) kept as it was, so an address is `None`
-only where its machine is gone (a read that landed its host lists it no more, or its host left the home). The machines
+node down, its configuration unread: an `unread` line by its name or `VMID <n>`) kept with its address and no state
+(`""`), never an older read's `running` (review 632's M3), so an address is `None` only where its machine is gone (a
+read that landed its host lists it no more, or its host left the home). The machines
 are held before the service's start sends the key files, the first time from each of the LOOKBACK newest reads (eight,
 two hours at the read's period) that landed each host, whichever hosts the newest asked, the oldest first: a start keeps
 the last address any of them gave, and a host or machine none of them landed is gone after a restart. A request's
-machines are those it names, whole, and a change to the whole fleet's every machine found; the approvals list is given
+machines are those it names, whole, of the host the service named for its run where it named one, a change to the whole
+fleet's every machine found there, and a nameless deploy's the default VM (`vm_default_name`), which it acts on (review
+632's L1); the approvals list is given
 the opt-in and the machines unread, since its machines are a pool's at the ask, never a document read earlier, with
 each machine's state by its name; a renewal is handed each machine found running (`Fleet.renewing`), its scopes and
 opt-in the layer's; the App mints for every machine found while the opt-in is on. A status read is refused `status.unvaulted`, since its settings
@@ -1722,9 +1726,11 @@ setting to read: its place (host, name, address, VMID and hop) is the job's `pla
 none or the name asked is another; its key is the one `host.key` gives for its identity, written as the job's own
 known-hosts line under the identity (`HostKeyAlias`), checked strictly and never taken at first use, so a machine made
 again at that address under its name is refused at ssh, nothing signed for it (review 512's M2), and one with no key
-filed is refused before anything is started; its host's settings (the hop's known-hosts file, the ssh program, the
-machine's account, port and settings, `reach.Hosted`, this computer's and the layer's) come through a port,
-`reach.unsettled` until they are wired to the layer card L46e hands each job (`Context.values`), not yet done; the hop's
+filed is refused before anything is started; its host's settings (`reach.Hosted`) are `reach.layered`'s (card L46d): the
+machine's account (`vm_user`), its settings and the ssh program (`ssh_executable`, else `ssh`) from the fleet's layer
+the job was handed (`Context.values` of its host and name), port 22, a pool VM's, and the hop's known-hosts file the
+place names (`hop_known_hosts`: the service's own `~/.ssh/known_hosts`, as a status read's settings name it), a job
+handed no layer refused in its own words; the hop's
 key, which the sign-in, mint and renewal kinds now get, is given to an `ssh-agent -D` of the job's own, held to the
 hop's host key (`ssh-add -h`, `status_read.hop_words`), and offered alone (`IdentitiesOnly=yes`) on every line of the
 hop (`route.hop_settings` with its known-hosts file, `-F none`), the machine's own line taking the relay through

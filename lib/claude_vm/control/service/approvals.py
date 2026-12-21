@@ -187,12 +187,11 @@ class Fleet:
         return _taken(str(name)) in {_taken(each) for each in self.machines}
 
     def stopped(self, names: Sequence[object]) -> bool:
-        """Whether a start of names starts a machine not running: one whose state is another or unread, - and _ and
-        case alike, or none named (the default VM, which the list does not resolve)."""
+        """Whether a start of names starts a machine not running: one whose state, by its name exactly as a run takes
+        it, is another or unread, or none named (the default VM, which the list does not resolve)."""
         if self.states is None or not names:
             return True
-        running = {_taken(name) for name, state in self.states.items() if state == RUNNING}
-        return any(_taken(str(name)) not in running for name in names)
+        return any(self.states.get(str(name)) != RUNNING for name in names)
 
 
 RUNNING: Final = "running"
