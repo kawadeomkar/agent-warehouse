@@ -37,7 +37,7 @@ SYSTEMCTL: Final = ("systemctl",)
 SHOWN: Final = ("show", "--property=ActiveState,InvocationID")
 STOP: Final = ("stop", "--no-block")
 RESULT: Final = ("show", "--property=Result", "--value")
-START_LIMIT: Final = "start-limit-hit"
+START_LIMIT: Final = "service-start-limit-hit"
 ENDED: Final = ("inactive", "failed")
 INVOCATION: Final = re.compile(r"[0-9a-f]{32}")
 SAID_MOST: Final = 64
@@ -97,8 +97,8 @@ async def shown(unit: str, systemctl: Sequence[str] = SYSTEMCTL, wait: float = W
 
 
 async def limited(unit: str, systemctl: Sequence[str] = SYSTEMCTL, wait: float = WAIT) -> bool:
-    """Whether unit failed its starts past its start limit, by its Result as systemctl shows it, which needs no
-    privilege; RuntimeError where it does not answer."""
+    """Whether the socket unit unit stopped once its service failed its starts past its start limit, by the socket's
+    Result as systemctl shows it, which needs no privilege; RuntimeError where it does not answer."""
     said = await _systemctl(systemctl, RESULT, unit, wait)
     return said.decode(errors="replace").strip() == START_LIMIT
 

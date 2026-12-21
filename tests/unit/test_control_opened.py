@@ -459,7 +459,7 @@ async def test_the_fleet_opens_when_its_record_appears_and_a_record_of_a_newer_f
     assert hosts == ("bad", "far", "lab")
     assert unfresh.value.code == main.UNOPENED and sorted(fresh) == list(hosts)
     assert isinstance(limited, functools.partial) and limited.func is starter.limited
-    assert limited.args == (names.KEYS_UNIT,)
+    assert limited.args == (names.KEYS_SOCKET_UNIT,)
 
 
 @pytest.mark.anyio

@@ -248,14 +248,14 @@ def test_a_slot_on_the_tpm_lets_systemd_open_the_tpm_for_the_key_holder_s_start_
 
 def test_the_plan_says_every_backup_holds_the_tpm_s_state_which_opens_nothing_without_the_disk() -> None:
     """X19's case 6 (card L46p, from L50): Proxmox refuses backup=0 on tpmstate0, so every vzdump of the control VM
-    holds its TPM's state and EFI variables; the plan says so where the VM is made, and that the slot needs the disk
+    holds its TPM's state; the plan says so where the VM is made, and that the slot needs the disk
     too."""
     from claude_vm.control import bootstrap
 
     gateway = "192.0.2.1"
     plan = bootstrap.Plan("pve", "pve", 9000, "pool", "local", "scsi0", "c", "192.0.2.20/24", gateway, gateway, True)
     [said] = [line for line in bootstrap.lines(plan, 9100) if "virtual TPM's state" in line]
-    assert "no backup=0 there, so every backup holds that state and the EFI variables" in said
+    assert "no backup=0 there, so every backup holds that state, from which" in said and "EFI" not in said
     assert "sealed to beside its disk's host secret" in said and "does not open without the disk" in said
 
 
