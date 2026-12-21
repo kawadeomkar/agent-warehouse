@@ -20,6 +20,8 @@ from typing import IO, TYPE_CHECKING, Final
 from claude_vm.control import names
 from claude_vm.control.job import github
 from claude_vm.control.job.github_manifest import BACK, DIGEST, EVENT, FRESH, HANDED, LOOPBACK, PORT, REPLACE, handed
+from claude_vm.schema import printer
+from claude_vm.schema.printer import Line
 from claude_vm.secret import Secret
 
 if TYPE_CHECKING:
@@ -56,14 +58,25 @@ FORM: Final = "/settings/apps/new"
 REQUEST_ID: Final = "request_id"
 INPUT_PUT: Final = "input.put"
 REPLACE_ALONE: Final = "error: --replace is a word of app's, the GitHub App it replaces: nothing was asked"
-JOBLESS: Final = "the controller answered {method} with no job's ID: no App is made"
+JOBLESS: Final = "the controller answered {method} with no job's ID"
 START_LOST: Final = (
     "the connection to the controller ended after {method} was asked, and its job is not known here: no App is made;"
     " ask again"
 )
-UNFOLLOWED: Final = "the controller's job {job} ({method}) was not followed to its end ({why}): no App is made here"
+UNFOLLOWED: Final = "the controller's job {job} ({method}) was not followed to its end ({why})"
 ENDED: Final = "the controller's job {job} ({method}) ended {state}: {why}"
-UNSAID: Final = "the controller's job {job} ({method}) succeeded and said nothing of the App: no App is made here"
+UNSAID: Final = "the controller's job {job} ({method}) succeeded and said nothing of the App"
+UNMADE: Final = ": no App is made"
+UNKEPT: Final = ", so it keeps no App: delete the App GitHub made at {web}/settings/apps, then make it again"
+UNKNOWN: Final = (
+    ": whether the controller keeps the App is not known here; where it does not, delete the App GitHub made at"
+    " {web}/settings/apps, then make it again"
+)
+REFUSED: Final = "the controller refused {method}: {message}"
+UNCONFIRMED: Final = (
+    "the state with GitHub's code was sent to the controller's complete, and whether it got there is not known ({why})"
+)
+AGAIN: Final = "{again} says whether the controller keeps the App"
 UNHANDED: Final = (
     "the state with GitHub's code did not reach the controller's complete ({why}), so it keeps no App: delete the App"
     " GitHub made at {web}/settings/apps, then make it again"
@@ -71,6 +84,10 @@ UNHANDED: Final = (
 STOPPED: Final = (
     "Stopped: the controller completes no App of this run's; an App made at GitHub's page since is left there, to"
     " delete at its settings' Apps"
+)
+HANDED_STOPPED: Final = (
+    "Stopped: the controller's complete was handed GitHub's code and may keep the App all the same; where it does not,"
+    " delete the App GitHub made at {web}/settings/apps"
 )
 
 Start = Callable[[str, int], Awaitable[tuple[str, str]]]
@@ -249,26 +266,32 @@ def shown(sentence: str) -> str:
 class Asking:
     """The controller's start and complete as made() awaits them, each asked with a request_id of its own and its job
     followed to its end: the start's form and manifest, the complete's install page, what it said kept in said. The
-    start waits for its approval where acting's controller asks one (a replace); the complete is handed its input on
-    the key holder's input channel (opened) first."""
+    start waits for its approval where acting's controller asks one (a replace), its session then closed; the complete
+    is asked on a new one and handed its input on the key holder's input channel (opened) first, handed true from that
+    call on and unknown once a sentence says whether the App is kept is not known here."""
 
     def __init__(self, acting: control._Acting, opened: control.Opened, replace: bool) -> None:
         self.acting, self.opened, self.replace = acting, opened, replace
         self.said = ""
         self.web = ""
+        self.handed = False
+        self.unknown = False
 
     async def start(self, digest: str, port: int) -> tuple[str, str]:
         from claude_vm.control.client import control
 
         params = {DIGEST: digest, PORT: port, REPLACE: self.replace, REQUEST_ID: secrets.token_hex(16)}
-        answer = control.acted(self.acting, names.MAKE_GITHUB_APP, params)
+        try:
+            answer = control.acted(self.acting, names.MAKE_GITHUB_APP, params)
+        finally:
+            self.acting.close()
         if answer is None:
             raise github.Failed(START_LOST.format(method=names.MAKE_GITHUB_APP))
         job = self.job(answer, names.MAKE_GITHUB_APP)
         data, _ = self.followed(job, names.MAKE_GITHUB_APP, "started")
         form, manifest = data.get("form"), data.get("manifest")
         if not isinstance(form, str) or not isinstance(manifest, str):
-            raise github.Failed(UNSAID.format(job=job, method=names.MAKE_GITHUB_APP))
+            raise github.Failed(UNSAID.format(job=job, method=names.MAKE_GITHUB_APP) + UNMADE)
         self.web = website(form)
         return form, manifest
 
@@ -280,7 +303,7 @@ class Asking:
             answer = self.acting.open().call(method, {REQUEST_ID: secrets.token_hex(16)})
         except transport.Answered as answered:
             self.acting.drop()
-            raise github.Failed(f"the controller refused {method}: {answered.message}") from None
+            raise github.Failed(REFUSED.format(method=method, message=answered.message) + self.left(method)) from None
         except transport.Lost as lost:
             self.acting.drop()
             raise github.Failed(UNHANDED.format(why=lost.why, web=self.web)) from None
@@ -288,29 +311,40 @@ class Asking:
         try:
             session = self.opened(self.acting.controller, self.acting.control_dir)
             try:
+                self.handed = True
                 session.call(INPUT_PUT, {"job_id": job, "name": HANDED, "value": given.reveal()})
             finally:
                 session.close()
         except transport.Answered as answered:
             raise github.Failed(UNHANDED.format(why=answered.message, web=self.web)) from None
         except transport.Lost as lost:
-            raise github.Failed(UNHANDED.format(why=lost.why, web=self.web)) from None
+            if not self.handed:
+                raise github.Failed(UNHANDED.format(why=lost.why, web=self.web)) from None
+            raise github.Failed(UNCONFIRMED.format(why=lost.why) + self.left(method)) from None
         data, self.said = self.followed(job, method, "made")
         install = data.get("install")
         if not isinstance(install, str):
-            raise github.Failed(UNSAID.format(job=job, method=method))
+            raise github.Failed(UNSAID.format(job=job, method=method) + self.left(method))
         return install
 
-    @staticmethod
-    def job(answer: object, method: str) -> str:
+    def left(self, method: str) -> str:
+        """What a failure of method leaves: no App for the start's; for the complete's, the App GitHub made named, kept
+        by the controller nowhere where its input was never handed, and else not known here (unknown then true)."""
+        if method == names.MAKE_GITHUB_APP:
+            return UNMADE
+        self.unknown = self.handed
+        return (UNKNOWN if self.handed else UNKEPT).format(web=self.web)
+
+    def job(self, answer: object, method: str) -> str:
         found = answer.get("id") if isinstance(answer, dict) else None
         if not isinstance(found, str):
-            raise github.Failed(JOBLESS.format(method=method))
+            raise github.Failed(JOBLESS.format(method=method) + self.left(method))
         return found
 
     def followed(self, job: str, method: str, stage: str) -> tuple[Mapping[str, object], str]:
         """job followed to its end on connections of its own: the data and text of its App's event of stage; Failed
-        where it ends otherwise, said by the job's own why; KeyboardInterrupt where a second Ctrl-C stops following."""
+        where it ends otherwise, said by the job's own why with left's clause where that names no <web>/settings/apps;
+        KeyboardInterrupt where it ends cancelled or a second Ctrl-C stops following."""
         from claude_vm.control.client import follow
 
         acting = self.acting
@@ -322,22 +356,33 @@ class Asking:
             return sessions[-1]
 
         try:
-            ended = follow.follow(job, events.append, reopen, say=lambda line: print(line, file=acting.err))
+            ended = follow.follow(
+                job, events.append, reopen, say=lambda line: print(line, file=acting.err), sleep=acting.sleep
+            )
         finally:
             for each in sessions:
                 each.close()
-        if ended.stopped:
+        if ended.stopped or ended.state == "cancelled":
             raise KeyboardInterrupt
-        if ended.skewed or ended.lost:
-            raise github.Failed(ended.skewed or UNFOLLOWED.format(job=job, method=method, why=ended.lost))
+        if ended.skewed:
+            raise github.Failed(ended.skewed.removeprefix("error: ") + self.left(method))
+        if ended.lost:
+            raise github.Failed(UNFOLLOWED.format(job=job, method=method, why=ended.lost) + self.left(method))
         told = [each for each in events if each.get("kind") == EVENT and _data(each).get("state") == stage]
         if ended.state == "succeeded" and told:
             return _data(told[-1]), str(told[-1].get("text") or "")
         if ended.state == "succeeded":
-            raise github.Failed(UNSAID.format(job=job, method=method))
+            raise github.Failed(UNSAID.format(job=job, method=method) + self.left(method))
         ends = [str(each.get("text")) for each in events if each.get("kind") == "end" and not each.get("machine")]
         why = (ends[-1] if ends else "").removeprefix(f"{github.Failed.__name__}: ") or "it said no more"
-        raise github.Failed(ENDED.format(job=job, method=method, state=ended.state, why=why))
+        named = method == names.MAKE_GITHUB_APP or f"{self.web}/settings/apps" in why
+        said = ENDED.format(job=job, method=method, state=ended.state, why=why)
+        raise github.Failed(said if named else said + self.left(method))
+
+
+def again() -> str:
+    """AGAIN as said: the command that says whether the controller keeps the App."""
+    return printer.said(AGAIN, {"again": Line("control", {"word": "app"}, host_flag="")})
 
 
 def _data(event: Mapping[str, object]) -> Mapping[str, object]:
@@ -361,8 +406,9 @@ def asked(
 ) -> int:
     """control's word app: the fleet's GitHub App made (made()), or with replace the kept one replaced once a person
     approves it, the complete's sentence said on out and every other line on err: the exit status. Its loop is no
-    asyncio.run's, whose first Ctrl-C would wait for an await: one comes as KeyboardInterrupt wherever it lands, and
-    is said by STOPPED alone, no task it ended logged."""
+    asyncio.run's: a Ctrl-C, or a job of either it follows ended cancelled, exits cancelled, said by STOPPED, or by
+    HANDED_STOPPED once the complete's input is put, no task it ended logged; in the approval's wait, control's own.
+    Where the App may be kept, AGAIN follows."""
     import asyncio
     import contextlib
 
@@ -379,13 +425,18 @@ def asked(
         return ended.status
     except github.Failed as failed:
         print(f"error: {failed}", file=err)
+        if asking.unknown:
+            print(again(), file=err)
         return EXITS["failed"]
     except KeyboardInterrupt:
         loop.set_exception_handler(lambda _loop, _context: None)
-        task.cancel()
-        with contextlib.suppress(BaseException):
-            loop.run_until_complete(task)
-        print(STOPPED, file=err)
+        if not task.done():
+            task.cancel()
+            with contextlib.suppress(BaseException):
+                loop.run_until_complete(task)
+        print(HANDED_STOPPED.format(web=asking.web) if asking.handed else STOPPED, file=err)
+        if asking.handed:
+            print(again(), file=err)
         return EXITS["cancelled"]
     finally:
         loop.close()

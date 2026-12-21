@@ -51,7 +51,10 @@ there, GitHub sends your browser back to that page, which hands what GitHub brou
 the App's ID and key in the key holder alone, and the word ends saying the App's install page. Make the App within an
 hour of the first job, while that page is open, or start again. An App kept is never made over: one deleted at GitHub,
 or whose key is lost, is replaced by `aw control app --replace`, which waits for the approval a secret's replace takes
-(your passkey on the approval's page, or none from the one computer `approvals_cli` names typed).
+(your passkey on the approval's page, or none from the one computer `approvals_cli` names typed). Once GitHub has
+made the App, every way the word ends names it: where it fails, or you press Ctrl-C (which ends it with 130), it says
+whether the control VM keeps the App, or that it may (a later `aw control app` then says one is kept), and otherwise
+that the App is left at your GitHub's `settings/apps`, to delete there before you make it again.
 
 What a control VM asks of you in return: a tailnet, a phone, two passkeys (this computer's and the phone's), a
 passphrase, and a recovery key written down.
