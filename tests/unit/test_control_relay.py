@@ -793,6 +793,29 @@ async def test_a_job_that_signs_reads_the_key_filed_under_the_identity_its_grant
 
 
 @pytest.mark.anyio
+async def test_the_service_reads_a_vm_s_filed_key_with_no_grant_for_the_road_alone(tmp_path: Path) -> None:
+    """L21g (the coordinator's ruling on the road): host.key on the service's own socket, with no grant, gives the key
+    filed under a VM's identity, a line of the release log with no grant's (control/service/road.py asks it only for a
+    machine the asking editor holds); a listed machine's identity or one out of form is refused arguments, and one with
+    none filed host.unfiled. A job's grant keeps its narrowing (the test above)."""
+    folder, keys = tmp_path / "ssh", tmp_path / "keys"
+    folder.mkdir(mode=0o700)
+    held = _key(folder, "held")
+    alias, unfiled = _alias(), _alias()
+    holder = Holder({ME: Role.JOB}, keys, group=lambda pid: _group("job-1"), agent=Agent(keys / "known_hosts", folder))
+    holder.store = store.Store.create(keys, {})
+    listed = "agent-warehouse-machine-alpha"
+    (keys / "known_hosts").write_text(_filed(alias, held) + _filed(listed, held))
+    (keys / "known_hosts").chmod(0o600)
+    asked = (alias, unfiled, listed, "alpha")
+    said = [await _call(holder, SERVICE, service.HOST_KEY, host=host) for host in asked]
+    assert said[0].get("result") == {"key": " ".join(held.split()[:2])}, said[0]
+    assert [_code(each) for each in said[1:]] == ["host.unfiled", "arguments", "arguments"]
+    lines = [line for line in _log(holder) if line["verb"] == service.HOST_KEY and not line.get("refused")]
+    assert [(line["grant"], line["name"]) for line in lines] == [(None, alias)]
+
+
+@pytest.mark.anyio
 async def test_a_renewal_reads_the_hop_s_key_and_the_keys_of_the_machines_handed_to_it_alone(tmp_path: Path) -> None:
     """Review 640's H1 (P1): the renewal's grant as the key holder serves it (service.GRANTS) gets the hop's key and
     host.key for each machine the service handed it at its open (its hosts), and grant.refused for one filed but not

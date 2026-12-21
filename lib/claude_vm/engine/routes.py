@@ -35,8 +35,9 @@ to the machines (route.hop_forward, a connection of its own under its hard limit
 an `ssh` that cannot use it as a hop, stops the run, and every later `targets` of the run raises it again, as does one
 that waited on that forward; a machine that says nothing to it, or a login for the forward that does not finish, is
 said once and stops nothing, the machine failing alone when it is first reached. `controller_target` is the second
-maker, for a job at a controller (control/job/reach.py, §16.11): the machine's key checked under its identity in the
-job's own known-hosts file, marked by `target_for` as these are. Nothing here dials a machine itself,
+maker, for a job at a controller (control/job/reach.py, §16.11) and a client's window through its jump
+(control/client/code.py): the machine's key checked under its identity in the known-hosts file given, marked by
+`target_for` as these are. Nothing here dials a machine itself,
 and no module of the new engine but this one and ssh/'s own makes a `Target` or the connections that give one, or
 changes a `Target`'s route after it was made (tests/unit/test_aw_routes.py holds it, by a scan).
 
@@ -146,17 +147,21 @@ async def controller_target(
     account: str,
     control: str,
     *,
-    port: int,
+    port: int = 22,
     known_hosts: str,
     ssh: str,
     settled: Mapping[str, object],
     given: Mapping[str, str],
     environ: Mapping[str, str],
+    identity_file: str | None = None,
 ) -> runner.Target:
-    """A machine's Target for a job at a controller (control/job/reach.py, §16.11): its key checked strictly under its
-    identity in known_hosts, the job's own, and marked by target_for for the route settled, the hop's or none, with the
-    controller's own options given. runner.Refused, as the runner says it, for a value it does not take."""
-    made = runner.machine(identity, address, account, control, port=port, known_hosts=known_hosts, ssh=ssh)
+    """A machine's Target for a job at a controller (control/job/reach.py), or a client's window through its jump with
+    the editor key, identity_file (control/client/code.py, §16.11): its key checked strictly under its identity in
+    known_hosts, and marked by target_for for the route settled with the options given. runner.Refused, as the runner
+    says it, for a value it does not take."""
+    made = runner.machine(
+        identity, address, account, control, port=port, known_hosts=known_hosts, identity_file=identity_file, ssh=ssh
+    )
     return await connections.Connections(control, environ).target_for(job, made, settled, given)
 
 

@@ -396,9 +396,8 @@ controller, and a name with the shape of a secret's value is refused without bei
 name with how a run reaches one; a name made current, `--remove` and the hosts' document (`--json`, `--for`, `--host`)
 are refused, nothing asked. Admission gives both methods to a device of kind `computer` alone (`ROLES`, `KINDS`), never
 to the page. Not built: the report's approval before a put (the key holder takes a computer's put as it takes its
-unlock), a removal at a client, and a device's default host. `code` and `mcp` are refused at a client until the
-controller serves them (`tests/unit/test_control_client.py`, `tests/unit/test_control_logs.py`,
-`tests/unit/test_control_settings.py`, `tests/unit/test_control_vault.py`).
+unlock), a removal at a client, and a device's default host (`tests/unit/test_control_client.py`,
+`tests/unit/test_control_logs.py`, `tests/unit/test_control_settings.py`, `tests/unit/test_control_vault.py`).
 
 **The editor's road to a machine at a client.** `lib/claude_vm/control/client/jump.py` gives a machine its alias in the
 managed SSH config as `lib/claude_vm/engine/aliases.py` writes every alias, under its rules (one plain word, `ssh -G`
@@ -426,9 +425,29 @@ the key files (an enrolment, a revoke, the service's start) writes the new one, 
 alone; the alias goes stale with it until the client writes it again. `tests/unit/test_control_jump.py` holds the
 blocks; the `controller` scenario runs `jump.write` as a client account, then VS Code's and Zed's own `ssh` lines
 (experiment X67's) reaching a machine through the alias while the client's own connections to it are refused, the jump
-refusing a session, another port of the machine and another host, and forwarding to the machine's port 22. Who calls the
-writer (`code` at a client, with the machine's address, identity, host key and tailnet name from the controller) and who
-enrols the editor device and keeps its machines are later cards'.
+refusing a session, another port of the machine and another host, and forwarding to the machine's port 22.
+
+**`code` at a client** (card L21g) calls the writer. `lib/claude_vm/control/client/code.py` asks the service's
+`machine.road` (`lib/claude_vm/control/service/road.py`, a computer's method) with the name and the editor key's public
+line. The service first checks that the editor device of that key, not revoked, holds the machine (`keyfiles.held`),
+and reads nothing before. A machine not held, unknown, or with no address in the newest status read (`Fleet.road`) is
+answered `road.unknown`, so a device learns of no machine it was not given. For a held machine it answers the identity,
+the address, the account (`vm_user`) and state, the machines the device holds, and the host key, which the service
+asks the key holder by `host.key` with no grant. It asks only on this road and only for the held machine's identity, a
+VM's alone; every grant keeps its own narrowing. The client runs the base's window (`engine/code.py`'s `window`, given
+the client's `Opening`). Its find takes the road, and its reach writes the alias by `jump.write` and reaches the
+machine with `ProxyJump` to the jump and the editor key, checked under its identity. The session copy, the carry and
+the window go over that road. GitHub's device flow is held, with `aw login`'s line, since its count reads the fleet's
+hosts. A tailnet name is not given yet, so every alias goes through the jump. Before the write, the blocks the client's
+own writer marked are taken out where they are departed:
+
+- an alias recording this controller's ID and going through its jump, for a machine the device no longer holds;
+- every block recording another controller.
+
+A block written by hand is never read as one of these, and a standalone fleet's prune reads them as recorded elsewhere
+and removes none (`tests/unit/test_control_code.py`). With it, every verb at a client is asked by a road of its own
+(`remote.ROADS`), sent as a job, or run at the computer, and none answers "not built yet". `cancel` with no job is
+refused in its own words, since the controller runs more than one.
 
 **The base's verbs as jobs.** `deploy` is a kind of job (`names.DEPLOY`, `lib/claude_vm/control/job/verbs.py`) that runs
 the base's own engine, never a copy of it: `engine/deploy.py`'s `parsed`, `asked_of` and `walk`, the reading and the

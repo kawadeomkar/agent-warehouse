@@ -37,6 +37,7 @@ from claude_vm.control.service import (
     holder,
     jobs,
     main,
+    road,
     starter,
     store,
 )
@@ -357,6 +358,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     kinds += [controls.DEVICES, controls.TRAIL, controls.RUNNING, controls.MACHINES, controls.REMOVE, controls.FREE]
     kinds += [controls.REVIEWED, controls.RELEASED]
     kinds += [*names.JOB_KINDS, status_read.SHOWN, "logs", "settings", "settings.set", "vault", "host", api.TAKEN]
+    kinds += [road.ROAD]
     assert sorted(made.api.operations) == sorted(kinds)
     assert isinstance(made.fleet, main.Unopened) and made.watching == set()
     assert await made.approvals.fleet() == approvals.UNREAD

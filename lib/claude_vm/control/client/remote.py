@@ -31,6 +31,14 @@ JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
 JOBS: Final = frozenset({"deploy", "destroy", "login"})
 CONTROL: Final = "control"
 MCP: Final = "mcp"
+CODE: Final = "code"
+CANCEL: Final = "cancel"
+# §16.11
+ROADS: Final = frozenset({"status", CONTROL, MCP, "vault", "host", "logs", "settings", CANCEL, CODE})
+UNNAMED: Final = (
+    "error: a job to stop is named at a client of the controller {controller}, which runs more than one: {logs} lists"
+    " them. Nothing was asked of it"
+)
 EXIT_OF: Final = {
     "succeeded": EXITS["done"],
     "failed": EXITS["failed"],
@@ -129,6 +137,10 @@ def client(
         from claude_vm.control.client import taken
 
         return taken.word(controller, paths.control_dir(environ), where, environ)
+    if verb.name == CODE:
+        from claude_vm.control.client import code
+
+        return code.word(where, controller, paths.control_dir(environ), run, values, environ)
     browse = None if agents_device(controller) else control.browse
     return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
 
@@ -180,7 +192,11 @@ def asked(
         from claude_vm.control.client import settings
 
         return settings.asked(controller, control_dir, plain, run, connect=connect, out=out, err=err, browse=browse)
-    if verb.name not in JOBS and not following and not (verb.name == "cancel" and isinstance(job, str)):
+    if verb.name == CANCEL and not isinstance(job, str):
+        logs = Line("logs", {}, host_flag="")
+        print(printer.said(UNNAMED, {"controller": controller.controller, "logs": logs}), file=err)
+        return EXITS["refused"]
+    if verb.name not in JOBS and not following and verb.name != CANCEL:
         print(printer.said(NOT_YET, {"command": command, "controller": controller.controller}), file=err)
         return EXITS["refused"]
     made: list[transport.Session] = []
