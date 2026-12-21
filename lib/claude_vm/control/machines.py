@@ -1,8 +1,8 @@
 """control's hand-over of the fleet's VMs on every host (cards L19 and L19b, §16.11): every VM of each host's pool the
 fleet owns listed (engine/fleet.py's members and refusal), each running and of a name the record can list, then, one at
 a time, the fleet's key put on the account a run logs in as beside the person's, over this computer's SSH, and the VM's
-cloud-init keys in Proxmox (sshkeys) set to the fleet's key as its host's administrator. Each step reads before it
-acts."""
+cloud-init keys in Proxmox (sshkeys) set to that same line, its comment the product's, as its host's administrator.
+Each step reads before it acts."""
 
 from __future__ import annotations
 
@@ -191,7 +191,7 @@ async def _one(
         raise Refused(UNKEYED.format(name=name, why=_file_said(added)))
     assert target.owned is not None
     try:
-        await asyncio.to_thread(outside.machine_keys, admin, target.owned, f"{key.type} {key.data}")
+        await asyncio.to_thread(outside.machine_keys, admin, target.owned, keylines.product_line(key, *ids))
     except (ProxmoxError, TransportError) as error:
         why = f"its cloud-init keys in Proxmox were not written: {one_line(str(error), 300)}"
         raise Refused(UNKEYED.format(name=name, why=why)) from None
