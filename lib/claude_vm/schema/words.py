@@ -1051,7 +1051,8 @@ _VERBS: tuple[Verb, ...] = (
             "unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot; sync: every"
             " session a destroy saved on the controller collected into this computer's destroy_sessions_dir, and each"
             " scheduled export into its control_export_dir; reviewed: at the computer that rebuilt the controller, the"
-            " review of every device its rebuild owes ended, once each device its page lists is yours",
+            " review of every device its rebuild owes ended, once each device its page lists is yours; app: the"
+            " fleet's GitHub App made at GitHub's page, which a page this computer serves posts its manifest to",
             refused(NO_TOOL_CONTROL),
         ),
         options=(
@@ -1142,6 +1143,12 @@ _VERBS: tuple[Verb, ...] = (
                 refused(NO_TOOL_CONTROL),
             ),
             _flag("reboot", "Reboot the controller, once a person approves it", refused(NO_TOOL_CONTROL)),
+            _flag(
+                "replace",
+                "With app: replace the GitHub App the controller keeps, one deleted at GitHub or whose key is lost, "
+                "once a person approves it as a secret's replace",
+                refused(NO_TOOL_CONTROL),
+            ),
             _value(
                 "approval",
                 "approval_id",

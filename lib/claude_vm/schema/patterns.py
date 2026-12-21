@@ -232,7 +232,10 @@ PATTERNS: dict[str, Pattern] = {
         ("v3.0.0", "3.0.0-rc.1"),
     ),
     "control_word": Pattern(
-        "(unlock|sync|reviewed)?", "unlock, sync or reviewed", ("unlock", "sync", "reviewed"), shown=False
+        "(unlock|sync|reviewed|app)?",
+        "unlock, sync, reviewed or app",
+        ("unlock", "sync", "reviewed", "app"),
+        shown=False,
     ),
     "device_kind": Pattern(
         "(passkey|phone|computer|agent|editor)?",

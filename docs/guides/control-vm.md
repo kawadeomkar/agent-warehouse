@@ -44,11 +44,14 @@ On an adopted machine ([Machines of your own](machines.md)) rows 5, 14 and 23 ho
 holds no key for reads there by default, the lock binds the product's own clients alone, and the fleet's key logs in
 to the owner's own account.
 
-The GitHub App of row 7 is made by GitHub's own manifest flow, and no job of the control VM waits on you while you
-make it: a short job says the App's manifest and ends; the computer you ask from shows a page on its own loopback whose
-one button posts the manifest to GitHub; once you have made the App there, GitHub sends your browser back to that page,
-which hands what GitHub brought to a second short job, which keeps the App's ID and key in the key holder alone. Make
-the App within an hour of the first job, while that page is open, or start again.
+The GitHub App of row 7 is made by GitHub's own manifest flow, with `aw control app` at a computer of the control VM,
+and no job of the control VM waits on you while you make it: a short job says the App's manifest and ends; the word
+prints a page on this computer's own loopback whose one button posts the manifest to GitHub; once you have made the App
+there, GitHub sends your browser back to that page, which hands what GitHub brought to a second short job, which keeps
+the App's ID and key in the key holder alone, and the word ends saying the App's install page. Make the App within an
+hour of the first job, while that page is open, or start again. An App kept is never made over: one deleted at GitHub,
+or whose key is lost, is replaced by `aw control app --replace`, which waits for the approval a secret's replace takes
+(your passkey on the approval's page, or none from the one computer `approvals_cli` names typed).
 
 What a control VM asks of you in return: a tailnet, a phone, two passkeys (this computer's and the phone's), a
 passphrase, and a recovery key written down.
