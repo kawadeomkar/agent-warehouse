@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 
 START: Final = names.START_SIGNIN
 COMPLETE: Final = names.COMPLETE_SIGNIN
+READ: Final = "signin.read"
+CANCEL: Final = names.CANCEL_SIGNIN
 EVENT: Final = "signin"
 CODE: Final = "code"
 ATTEMPT: Final = "attempt"
@@ -242,20 +244,24 @@ class Signins:
         self.wait = wait
         self.hold = None if changing is None else changing.changing(START)
         self.place = place
-        made.plans[START] = made.plans[COMPLETE] = PLAN
+        made.plans[START] = made.plans[COMPLETE] = made.plans[CANCEL] = PLAN
         made.follows[SIGNIN] = self._follows
         self._watching: dict[tuple[str, str], asyncio.Task[None]] = {}
 
-    def operations(self) -> tuple[api.Operation, api.Operation]:
-        """The start, a machine's name; and the complete, an attempt's ID and its code; each with a request_id, the
-        start's never in a chain's form (chain), which the chain alone gives."""
+    def operations(self) -> tuple[api.Operation, ...]:
+        """The start, a machine's name; the complete, an attempt's ID and its code; the cancel, an attempt's ID; each
+        with a request_id, the start's never in a chain's form (chain), which the chain alone gives; and the read, an
+        attempt's ID, which starts nothing. The read and the cancel refuse in the start's and the complete's codes."""
         request = api.Own("value", api._ID.fullmatch, True)
         asked = api.Own("value", _asked, True)
         machine = api.Own("value", functools.partial(patterns.full, "vm_name"), True)
         attempt, code = api.Own("value", _ATTEMPT.fullmatch, True), api.Own("value", coded, True)
         start = api.Operation(START, None, self._start, STARTS, {MACHINE: machine, jobs.REQUEST_ID: asked})
         own = {ATTEMPT: attempt, CODE: code, jobs.REQUEST_ID: request}
-        return start, api.Operation(COMPLETE, None, self._complete, COMPLETES, own)
+        complete = api.Operation(COMPLETE, None, self._complete, COMPLETES, own)
+        read = api.Operation(READ, None, self._read, {}, {ATTEMPT: attempt})
+        cancel = api.Operation(CANCEL, None, self._cancel, {}, {ATTEMPT: attempt, jobs.REQUEST_ID: request})
+        return start, complete, read, cancel
 
     def then(self, operation: api.Operation) -> api.Operation:
         """operation, a create's job-starting one over the machines it names, taking `then: signin` beside its own: once
@@ -304,6 +310,19 @@ class Signins:
         await self._launched(attempt, job, COMPLETE, given)
         return {ATTEMPT: attempt, JOB: job, "state": "completing"}
 
+    async def cancel(self, attempt: str, request: str, caller: api.Caller) -> dict[str, object]:
+        """A waiting attempt ended on its machine by a job of its own, admitted once no job holds the machine (wait
+        seconds at most); the attempt stays waiting under that job, which ends it `cancelled` or says why not. One
+        not waiting is refused, as an ID no attempt has is."""
+        job = secrets.token_hex(runs.ID_HEX // 2)
+        answer = await self._waited(
+            lambda waits: functools.partial(self._cancelling, attempt, job, request, caller, self.clock(), waits)
+        )
+        if isinstance(answer, api.Refused):
+            raise answer
+        await self._launched(attempt, job, CANCEL, cast("Mapping[str, object]", answer))
+        return {ATTEMPT: attempt, JOB: job, "state": "waiting"}
+
     async def read(self, attempt: str) -> dict[str, object] | None:
         """The attempt as every device shows it (Attempt.shown), by the service's clock; None where there is none."""
         found = await self.store.read(functools.partial(_attempt, attempt))
@@ -342,6 +361,15 @@ class Signins:
     async def _complete(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         code = Secret(str(arguments[CODE]))
         return await self.complete(str(arguments[ATTEMPT]), code, str(arguments[jobs.REQUEST_ID]), caller)
+
+    async def _read(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        found = await self.read(str(arguments[ATTEMPT]))
+        if found is None:
+            raise api.Refused(UNKNOWN)
+        return found
+
+    async def _cancel(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        return await self.cancel(str(arguments[ATTEMPT]), str(arguments[jobs.REQUEST_ID]), caller)
 
     async def _waited(self, written: Written) -> object:
         import asyncio
@@ -439,6 +467,37 @@ class Signins:
             return refused
         connection.execute("UPDATE signins SET state = 'completing', job = ? WHERE id = ?", (job, attempt))
         return given, found.job if found is not None else ""
+
+    def _cancelling(
+        self,
+        attempt: str,
+        job: str,
+        request: str,
+        caller: api.Caller,
+        now: int,
+        waits: bool,
+        connection: sqlite3.Connection,
+    ) -> Mapping[str, object] | api.Refused | None:
+        _expire(now, connection)
+        device, admitted = jobs._asker(caller, connection)
+        found = _attempt(attempt, connection)
+        if admitted and found is None:
+            return self._refused(connection, device, caller, CANCEL, UNKNOWN, {})
+        if admitted and found is not None and found.state != "waiting":
+            return self._refused(connection, device, caller, CANCEL, NOT_WAITING, {"state": found.state})
+        given: dict[str, object] = {ATTEMPT: attempt}
+        if found is not None:
+            given |= {MACHINE: found.machine, IDENTITY: found.identity, HELD: dict(found.held)}
+            given |= self._placed(found.identity)
+        if admitted and PLACE in given and given[PLACE] is None:
+            return self._refused(connection, device, caller, CANCEL, UNPLACED, {})
+        if admitted and waits and jobs._holders(_locks(given), connection):
+            return None
+        refused = self.jobs.admitted(job, CANCEL, given, request, caller, None, connection)
+        if refused is not None:
+            return refused
+        connection.execute("UPDATE signins SET job = ? WHERE id = ? AND state = 'waiting'", (job, attempt))
+        return given
 
     def _unsent(
         self, attempt: str, job: str, before: str, caller: api.Caller, now: int, connection: sqlite3.Connection
@@ -568,15 +627,20 @@ def _attempt(attempt: str, connection: sqlite3.Connection) -> Attempt | None:
 
 
 def _unsettled(connection: sqlite3.Connection) -> list[tuple[str, str]]:
-    query = "SELECT id, job FROM signins WHERE state IN ('starting', 'completing') ORDER BY id"
-    return connection.execute(query).fetchall()
+    query = (
+        "SELECT id, job FROM signins WHERE state IN ('starting', 'completing') "
+        "OR (state = 'waiting' AND job IN (SELECT id FROM jobs WHERE kind = ?)) ORDER BY id"
+    )
+    return connection.execute(query, (CANCEL,)).fetchall()
 
 
 def _heard(attempt: str, job: str, heard: Said, now: int, connection: sqlite3.Connection) -> None:
     row = connection.execute(
         "SELECT state, expires_at, created_at FROM signins WHERE id = ? AND job = ?", (attempt, job)
     ).fetchone()
-    if row is None or row[0] not in _FROM[heard.state]:
+    kind = connection.execute("SELECT kind FROM jobs WHERE id = ?", (job,)).fetchone()
+    ending = ("waiting",) if kind is not None and kind[0] == CANCEL and heard.state != "waiting" else ()
+    if row is None or row[0] not in (*_FROM[heard.state], *ending):
         return
     held = json.dumps(dict(heard.held), sort_keys=True, separators=(",", ":"))
     if heard.state != "waiting":

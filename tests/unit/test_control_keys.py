@@ -190,6 +190,17 @@ GRANTS = {
         "hosted": False,
         "facts": False,
     },
+    "signin.cancel": {
+        "get": ["hop_key"],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": True,
+        "file": False,
+        "unfile": False,
+        "handed": False,
+    },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
         "put": ["github_access", "github_delivered", "github_expires", "github_login", "github_refused"],

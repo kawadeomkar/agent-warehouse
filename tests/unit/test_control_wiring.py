@@ -109,6 +109,7 @@ OPERATIONS = sorted(
         approvals.READ,
         signins.START,
         signins.COMPLETE,
+        signins.READ,
         status_read.SHOWN,
         listing.LOGS,
         lists.VAULT,
@@ -437,6 +438,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     given = {
         signins.START: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY},
         signins.COMPLETE: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY, signins.ATTEMPT: "b" * 32},
+        signins.CANCEL: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY, signins.ATTEMPT: "b" * 32},
         names.READ_STATUS: {},
         names.CHECK_API_KEY: {},
         names.RENEW_GITHUB: {},
@@ -454,6 +456,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     assert targets == {
         signins.START: (signins.START, IDENTITY),
         signins.COMPLETE: (signins.COMPLETE, IDENTITY),
+        signins.CANCEL: (signins.CANCEL, IDENTITY),
         names.READ_STATUS: (names.READ_STATUS, status_read.TARGET),
         names.CHECK_API_KEY: (names.CHECK_API_KEY, apikey.TARGET),
         names.RENEW_GITHUB: (names.RENEW_GITHUB, github.CONTROLLER),
@@ -472,6 +475,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     assert signed == {
         signins.START,
         signins.COMPLETE,
+        signins.CANCEL,
         names.RENEW_GITHUB,
         names.MINT_GITHUB,
         names.BUILD_IMAGES,
