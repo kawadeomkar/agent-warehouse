@@ -33,7 +33,7 @@ from claude_vm.control.keys import service, store
 from claude_vm.control.keys.service import Holder, Peer
 from claude_vm.control.names import Role
 from claude_vm.control.service.api import Refused
-from claude_vm.fleet import export, files, hosts, mark, paths, record, sealed, vaultkey
+from claude_vm.fleet import export, files, hopkeys, hosts, mark, overrides, paths, record, sealed, vaultkey
 from claude_vm.guest import keylines
 from claude_vm.guest import keys as ssh_keys
 from claude_vm.secret import Secret
@@ -94,10 +94,19 @@ def _exported(tmp_path: Path, fleet: str = FLEET) -> tuple[bytes, str]:
     host_key = _host_key()
     sealed.keep_host_keys(where, key, VM, [host_key])
     folder = paths.fleet_dir(where)
-    files.write(folder / "hosts" / "pve" / hosts.HOST_FILE, "address: 192.0.2.10\napi_port: 8006\n")
+    host = "address: 192.0.2.10\napi_port: 8006\ntoken_user: aw@pve\ntoken_id: aw\n"
+    files.write(folder / "hosts" / "pve" / hosts.HOST_FILE, host)
+    settings = "proxmox_node: pve\nproxmox_storage: local-lvm\nproxmox_bridge: vmbr0\n"
+    files.write(folder / "hosts" / "pve" / overrides.SETTINGS, settings)
+    person = tmp_path / "person"
+    (person / ".ssh").mkdir(parents=True, exist_ok=True)
+    (person / ".ssh" / "known_hosts").write_text(f"192.0.2.10 {HOP_KEY}\n")
     target = tmp_path / "fleet.age"
-    export.write(where, key, target, passphrase=Secret(PASSPHRASE))
+    assert export.write(where, key, target, passphrase=Secret(PASSPHRASE), environ={"HOME": str(person)}) == ()
     return target.read_bytes(), host_key
+
+
+HOP_KEY = " ".join(store.public(Secret(service._ed25519())).split()[:2])
 
 
 def _request(data: bytes, passphrase: str | None) -> dict[str, Any]:
@@ -134,7 +143,10 @@ async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fle
     fleet = paths.fleet_dir(paths.held(root))
     assert (fleet / record.FILE).is_file() and (fleet / "hosts" / "pve" / hosts.HOST_FILE).is_file()
     assert not (fleet / sealed.FILE).exists() and not (root / handover.STAGING).exists()
-    assert sorted(p.name for p in fleet.iterdir()) == ["fleet.json", "hosts"]
+    assert sorted(p.name for p in fleet.iterdir()) == ["fleet.json", hopkeys.FILE, "hosts"]
+    # test: review 649's M1, the export's hop key of pve is kept under pve's name, 0600, in the service's fleet folder
+    assert hopkeys.read(paths.held(root), "pve") == (HOP_KEY,) and "hop keys kept" in str(answer["said"])
+    assert hopkeys.path(paths.held(root)).stat().st_mode & 0o777 == 0o600
     assert (marks / handover.FLEET_IMPORTED).read_text().strip() == _request(data, None)["digest"]
     versions = held.names()
     calls.clear()
@@ -477,6 +489,10 @@ async def test_the_service_keeps_each_take_in_the_fleet_s_folder_and_refuses_one
         await asyncio.gather(*watching)
     assert started == [third, third, VM] and fleet.holds(OTHER_VM) is None and fleet.holds(VM) is True
     assert fleet_taken.read(where) == {VM} and fleet_taken.path(where).stat().st_mode & 0o777 == 0o600
+    # test: review 649's L3, the computer reads each take back before it records it
+    read = service_main._taken_read(fleet)  # type: ignore[arg-type]
+    answers = [await read.handler({"machine": machine}, None) for machine in (VM, third)]  # type: ignore[arg-type]
+    assert answers == [{"taken": True}, {"taken": False}] and read.method == api.TAKEN
 
 
 def test_a_vault_changed_since_the_export_the_controller_imported_stays_and_so_does_a_key_an_export_is_sealed_to(
@@ -568,6 +584,36 @@ def test_a_take_refused_skewed_or_gone_is_said_as_a_line_never_a_traceback(monke
     assert ends == ["the controller runs another schema", taken.GONE, refused, taken.UNACCOUNTED]
 
 
+def test_a_take_is_recorded_only_once_the_controller_s_list_of_the_vms_taken_holds_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 649's L3: a take that succeeded settles TOOK_END only once the controller's taken holds the VM, read
+    back (api.TAKEN), so a service restarted before it kept the VM leaves the take to be asked again."""
+    from claude_vm.control.client import follow, remote
+    from claude_vm.control.service import api
+
+    answers: list[object] = [{"taken": False}, {"taken": True}]
+    asked: list[tuple[str, object]] = []
+
+    class Session(_Session):
+        def call(self, method: str, params: Mapping[str, object]) -> object:
+            asked.append((method, dict(params)))
+            return answers.pop(0) if answers else {"taken": False}
+
+    def followed(job: str, draw: Any, *given: object, **named: object) -> object:
+        draw({"kind": take.TAKEN, "machine": VM})
+        return SimpleNamespace(stopped=False, state="succeeded")
+
+    monkeypatch.setattr(remote, "_start", lambda *given: ("j1", Session(), None))
+    monkeypatch.setattr(follow, "follow", followed)
+    monkeypatch.setattr(taken, "KEPT_EVERY", 0.0)
+    controller = state.Controller(CONTROLLER, "aw-control", "computer1", Path("/nonexistent"))
+    assert taken._one(controller, Path("/nonexistent"), VM, lambda *given: Session(), io.StringIO()) == taken.TOOK_END
+    assert asked == [(api.TAKEN, {"machine": VM})] * 2
+    assert taken._one(controller, Path("/nonexistent"), VM, lambda *given: Session(), io.StringIO()) == taken.UNKEPT
+    assert len(asked) == 2 + taken.KEPT_TRIES
+
+
 def test_the_export_kept_is_written_again_where_it_is_missing_or_of_another_vault_or_hosts_and_a_keyed_one_kept(
     tmp_path: Path,
 ) -> None:
@@ -606,3 +652,27 @@ def test_the_export_kept_is_written_again_where_it_is_missing_or_of_another_vaul
     plan = bootstrap.Plan("pve", "pve", 9000, "pool", "local-lvm", "scsi0", *named, True)
     assert bootstrap._record(folder, plan, 100)[bootstrap.KEYED] is True
     assert (bootstrap.recorded(folder) or {})[bootstrap.KEYED] is True
+    # test: review 649's L2, a record given up keeps its mark alone, and one with no mark goes whole
+    assert str(bootstrap._given_up(folder, "given up")) == "given up" and bootstrap._keyed_alone(folder)
+    assert bootstrap._record(folder, plan, 100)[bootstrap.KEYED] is True
+    (folder / bootstrap.RECORD).write_text(json.dumps({"vmid": 100}))
+    bootstrap._given_up(folder, "given up")
+    assert not (folder / bootstrap.RECORD).exists()
+
+
+def test_an_import_done_of_the_vault_and_hosts_as_they_are_is_not_written_or_imported_again(tmp_path: Path) -> None:
+    """Review 649's L4: where the controller imported an export of this vault as it is now (or the take's end removed
+    it) and of the hosts the record holds, the last step answers at once (bootstrap._imported_now)."""
+    from claude_vm.control import bootstrap
+
+    where, _controller = _computer(tmp_path)
+    hosts = [{"name": "pve", "at": "x"}]
+    vault = sealed.digest(where)
+    said = {"imported": "d" * 64, "imported_vault": vault, "hosts": hosts, "export_hosts": hosts}
+    assert bootstrap._imported_now(where, said)
+    assert not bootstrap._imported_now(where, {**said, "imported_vault": "e" * 64})
+    assert not bootstrap._imported_now(where, {**said, "hosts": [*hosts, {"name": "two", "at": "y"}]})
+    assert not bootstrap._imported_now(where, {key: value for key, value in said.items() if key != "imported"})
+    assert not bootstrap._imported_now(where, {**said, "imported_vault": ""})
+    sealed.path(where).unlink()
+    assert bootstrap._imported_now(where, said)

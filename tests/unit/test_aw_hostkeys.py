@@ -609,11 +609,14 @@ def test_no_function_here_takes_an_address_by_its_signatures(tmp_path) -> None:
         for name, value in vars(hostkeys).items()
         if inspect.isfunction(value) and value.__module__ == hostkeys.__name__ and not name.startswith("_")
     }
-    assert set(public) == {"parse", "line", "kept", "file", "replace", "fresh", "taken", "changed", "met", "keys_in"}
-    # keys_in alone takes a name that may be an address: it reads the text a caller read of the person's own file, for
-    # the comparison beside a first use's fingerprint (deploy.py's _own), and files nothing (review 493's F7).
+    named = {"keys_in", "marked_in"}
+    assert set(public) == {"parse", "line", "kept", "file", "replace", "fresh", "taken", "changed", "met", *named}
+    # keys_in and marked_in alone take a name that may be an address: they read the text a caller read of the person's
+    # own file, for the comparison beside a first use's fingerprint (deploy.py's _own) and an export's hops' keys
+    # (export.py's hop_keys, review 649's L1), and file nothing (review 493's F7).
     assert list(inspect.signature(hostkeys.keys_in).parameters) == ["text", "name"]
-    signatures = {name: inspect.signature(function) for name, function in public.items() if name != "keys_in"}
+    assert list(inspect.signature(hostkeys.marked_in).parameters) == ["text", "name", "marker"]
+    signatures = {name: inspect.signature(function) for name, function in public.items() if name not in named}
     signatures["Key"] = inspect.signature(hostkeys.Key)
     signatures["Changed"] = inspect.signature(hostkeys.Changed)
     for name, signature in signatures.items():

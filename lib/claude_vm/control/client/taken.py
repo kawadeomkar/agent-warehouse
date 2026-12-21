@@ -58,6 +58,12 @@ KEYED_EXPORT: Final = "an export init --export --recipient wrote was sealed to i
 UNEXPORTED: Final = "no export of the hand-over's is kept to say it opens nothing"
 UNREMOVED: Final = "error: {file} could not be removed ({why}): remove it"
 UNSAID: Final = "the job ended {state}, and said no more"
+UNKEPT: Final = (
+    "its take ended, but the controller's list of the VMs taken does not hold it yet, so it is asked again at the next"
+    " take"
+)
+KEPT_TRIES: Final = 20
+KEPT_EVERY: Final = 0.25
 
 
 def take(
@@ -167,12 +173,37 @@ def _one(
             each.close()
     if ended.stopped:
         raise KeyboardInterrupt
+    if ended.state == "succeeded" and any(each.get("kind") == taking.UNACCOUNTED for each in events):
+        return UNACCOUNTED
     if ended.state == "succeeded":
-        return UNACCOUNTED if any(each.get("kind") == taking.UNACCOUNTED for each in events) else TOOK_END
+        return _kept_there(reopen, machine)
     if ended.skewed or ended.lost:
         return ended.skewed or ended.lost
     ends = [str(each.get("text")) for each in events if each.get("kind") == "end" and not each.get("machine")]
     return (ends[-1] if ends else "").removeprefix("Refused: ") or UNSAID.format(state=ended.state)
+
+
+def _kept_there(reopen: Callable[[], transport.Session], machine: str) -> str | Settled:
+    """TOOK_END once the controller's list of the VMs taken holds machine, read back (api.TAKEN; review 649's L3),
+    asked KEPT_TRIES times, KEPT_EVERY seconds apart; UNKEPT where it never does, or the controller's own word."""
+    import time
+
+    from claude_vm.control.service import api
+
+    session = reopen()
+    try:
+        for _ in range(KEPT_TRIES):
+            answer = session.call(api.TAKEN, {"machine": machine})
+            if isinstance(answer, Mapping) and answer.get("taken") is True:
+                return TOOK_END
+            time.sleep(KEPT_EVERY)
+    except transport.Answered as answered:
+        return f"the controller refused {api.TAKEN}: {answered.message}"
+    except transport.Lost as error:
+        return f"the controller did not answer {api.TAKEN} ({error})"
+    finally:
+        session.close()
+    return UNKEPT
 
 
 def _kept_as(folder: Path, field: str, machine: str) -> None:

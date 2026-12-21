@@ -97,6 +97,7 @@ OPERATIONS = sorted(
     {
         "health",
         api.FLEET_OPTED,
+        api.TAKEN,
         "hello",
         jobs.FOLLOW,
         jobs.CANCEL,

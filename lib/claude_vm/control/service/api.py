@@ -30,6 +30,7 @@ JSONRPC: Final = "2.0"
 HELLO: Final = "hello"
 ATTACH: Final = "bridge.attach"
 FLEET_OPTED: Final = "fleet.opted"
+TAKEN: Final = "taken.read"
 NOT_ADMITTED: Final = "method.not_admitted"
 UNNAMED: Final = "method"
 SAID_EVERY: Final = 60.0
