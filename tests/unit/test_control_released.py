@@ -5,12 +5,13 @@ controller holds to the name, has the key holder take the identity out of the ho
 records; docs/architecture/engine/11-control.md §16.11.
 
 In this process, against F30's stand-in machines (test_aw_release_machine.py's) and a fake controller, the API's own
-dispatch of machine.released behind a computer's bridge: pi released and recorded, its hand-over entry gone and
-machines.yml untouched, and a release its marker refused telling it nothing; a controller not reached said with the line
-that tells it again, the release kept; that line telling it, answered as the first. The call admitted to a computer's
+dispatch of machine.released behind a computer's bridge, at a client whose record lists its controllers' keys: pi
+released and recorded, the controllers' key lines gone and every other byte kept, its hand-over entry gone and
+machines.yml untouched; a handed-over pi released by its name typed; a release its marker refused telling it nothing; a
+controller not reached said with --tell, which tells it alone, reaching no machine. The call admitted to a computer's
 bridge alone, held to its identity, answered the same again, a key holder that did not answer recorded and refused. The
-key holder's host.released, the service's alone, takes a listed machine's identity out and nothing else. The lists taken
-off, a retire's too.
+key holder's host.released, the service's alone, takes a listed machine's identity out and nothing else, and a retry
+reloads its agent. The lists taken off, a retire's too, and a list not written a failed release.
 """
 
 from __future__ import annotations
@@ -29,14 +30,18 @@ import pytest
 from aw_machine import SSH_FOLDER
 from fleet_fixture import Template
 from harness import REPO
-from test_aw_adopt import OTHER, _fleet_id, _marker, _planted, _three, made, pki
+from test_aw_adopt import OTHER, _fleet_id, _marker, _planted, _three, job, made, pki
 from test_aw_adopt import _stood as _adopt_stood
+from test_aw_controller_lines import ACTIVE, C2, RETIRED, SSHD, _files, _ours, _without
+from test_aw_keylines import _key, _sshd
+from test_aw_keys import _stood as _keylines_stood
 from test_aw_release_machine import _listed, _reports, _seams, _stood
 from test_aw_retiring import _retired
 from test_aw_run_lock_wired import _ctx
 from test_control_relay import KINDS, SERVICE, Loading, _call, _code, _group, _log, _ok, _redeemed
 
 from claude_vm import runs
+from claude_vm.cli import before, dispatch
 from claude_vm.control.client import released, state, transport
 from claude_vm.control.keys import service, store
 from claude_vm.control.keys.service import Holder
@@ -44,20 +49,22 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, controls
 from claude_vm.control.service.admission import Kind
 from claude_vm.control.service.audit import ADMITTED
-from claude_vm.engine import fleet
-from claude_vm.fleet import paths, record
+from claude_vm.engine import fleet, release
+from claude_vm.fleet import hosts, overrides, paths, record
+from claude_vm.hosts.model import Request
+from claude_vm.runs import ask, live, rundir
 from claude_vm.runs import job as jobs
-from claude_vm.runs import live, rundir
-from claude_vm.schema.words import EXITS, Line
+from claude_vm.schema.words import EXITS, VERBS, Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
-__all__ = ["made", "pki"]
+__all__ = ["job", "made", "pki"]
 EACH_WORKER = {"worker_fleet"}
 C = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 ME = os.getuid()
 PI = runner.listed_identity("pi")
-AGAIN = r"\S*aw release pi tells it again\."
+AGAIN = r"\S*aw release pi --tell tells it again\."
+CONTROLLERS = (record.Controller(C, _key(ACTIVE)), record.Controller(C2, _key(RETIRED), record.RETIRED))
 
 
 @pytest.fixture(scope="module")
@@ -132,16 +139,25 @@ def _enrolled(where: paths.Home) -> None:
 
 
 def _client(where: paths.Home, *handing: str) -> None:
-    """The record of a client of C, handing over the machines named still."""
+    """The record of a client of C, listing C's key and a retired controller's as L20 records them, handing over the
+    machines named still."""
     found = record.read(where)
     assert found is not None
     over = record.HandingOver(C, handing) if handing else None
-    record.write(where, dataclasses.replace(found, controller=C, handing_over=over))
+    named = dataclasses.replace(found, format=record.CONTROLLED, controller=C, controllers=CONTROLLERS, retiring=None)
+    record.write(where, dataclasses.replace(named, handing_over=over))
+
+
+def _lined(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, one, fleet_id: str) -> tuple[tuple[Path, Path], tuple]:
+    """one's two files of key lines holding _ours', read through the stand-ins: the files, and the lines planted."""
+    _keylines_stood(monkeypatch, _sshd(tmp_path, SSHD)[0])
+    planted = _ours(fleet_id)
+    return _files(one, *planted), planted
 
 
 def _released(monkeypatch: pytest.MonkeyPatch, connect: Callable[..., object]) -> tuple[int, str]:
-    """aw release pi --confirm pi through its handler, in this process, the run's body run at once as a job of its
-    own: its exit and its reports."""
+    """aw release pi --confirm pi through cli/dispatch.py, which runs its handler here, in this process, the run's body
+    run at once as a job of its own: its exit and its reports."""
     job = jobs.create(
         paths.jobs_dir(paths.home(REPO)), "release", "release pi", fleet.LISTED, [], {"kind": "terminal"}, True
     )
@@ -157,8 +173,8 @@ def _released(monkeypatch: pytest.MonkeyPatch, connect: Callable[..., object]) -
             patch.setattr(runs, "run", lambda draft, body: asyncio.run(body(ctx)))
             patch.setattr(live, "Live", functools.partial(live.Live, clock=lambda: 0.0))
             patch.setattr(transport, "connect", connect)
-            given = SimpleNamespace(set=["claude_code_install_method=npm"], verbosity=0)
-            status = released.run(given, name="pi", confirm="pi")
+            given = before.RunWords(set=("claude_code_install_method=npm",))
+            status = dispatch.dispatch(REPO, VERBS["release"], given, {"name": "pi", "confirm": "pi"})
     finally:
         rundir.remove(job)
         jobs.drop(job)
@@ -166,11 +182,11 @@ def _released(monkeypatch: pytest.MonkeyPatch, connect: Callable[..., object]) -
 
 
 def test_at_a_client_the_computer_releases_pi_and_the_controller_records_it_or_is_told_again(
-    made, engine_guard, monkeypatch
+    made, engine_guard, monkeypatch, tmp_path, capsys
 ) -> None:
-    """pi released by this computer and recorded by the controller, its hand-over entry gone, nas's kept, machines.yml
-    untouched; then a controller not reached said with the line that tells it again, the release kept; then that line
-    telling it, answered as the first."""
+    """pi released by this computer and recorded by the controller, the controllers' key lines gone and every other
+    byte of both files kept, its hand-over entry gone, nas's kept, machines.yml untouched; then a controller not reached
+    said with --tell, the release kept; then --tell telling it, answered as the first, reaching no machine."""
     machines = _listed(made, pi={})
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _adopt_stood(monkeypatch, machines)
@@ -178,6 +194,7 @@ def test_at_a_client_the_computer_releases_pi_and_the_controller_records_it_or_i
     _seams(monkeypatch, machines["pi"])
     where = paths.home(REPO)
     _planted(machines, pi=_three("pi", _fleet_id()))
+    (keys, keys2), (first, second) = _lined(monkeypatch, tmp_path, machines["pi"], _fleet_id())
     _client(where, "pi", "nas")
     _enrolled(where)
     listed = (paths.fleet_dir(where) / "machines.yml").read_bytes()
@@ -195,6 +212,7 @@ def test_at_a_client_the_computer_releases_pi_and_the_controller_records_it_or_i
     status, said = _released(monkeypatch, reached)
     assert status == EXITS["done"], said[-3000:]
     assert not _marker(machines["pi"]).exists() and f"The controller {C} recorded pi's release." in said, said[-3000:]
+    assert (keys.read_text(), keys2.read_text()) == (_without(first, 1, 4), _without(second, 0))
     held = record.read(where)
     assert held is not None and held.handing_over == record.HandingOver(C, ("nas",)) and held.controller == C
     asked = (controls.RELEASED, {"machine": "pi", "identity": PI})
@@ -204,15 +222,24 @@ def test_at_a_client_the_computer_releases_pi_and_the_controller_records_it_or_i
     assert status == EXITS["failed"] and not _marker(machines["pi"]).exists(), said[-3000:]
     untold = rf"pi is released, but the controller {C} was not told \(ssh: connect to host 192\.0\.2\.7 port 22: "
     assert re.search(untold + r"Connection refused\): " + AGAIN, said), said[-3000:]
-    status, said = _released(monkeypatch, reached)
-    assert status == EXITS["done"] and f"The controller {C} recorded pi's release." in said, said[-3000:]
+    capsys.readouterr()
+    with monkeypatch.context() as patch:
+        for module, name in ((release, "run"), (release, "run_machine"), (fleet, "listed")):
+            patch.setattr(module, name, lambda *given, **more: pytest.fail("--tell reached the machine"))
+        patch.setattr(transport, "connect", reached)
+        status = released.run(SimpleNamespace(set=[], verbosity=0), name="pi", tell=True)
+    printed = capsys.readouterr()
+    assert status == EXITS["done"] and printed.out == f"The controller {C} recorded pi's release.\n", printed
     assert [each.calls for each in sessions] == [[asked], [asked]] and told.unfiled == [PI, PI]
     assert record.read(where) == held and (paths.fleet_dir(where) / "machines.yml").read_bytes() == listed
 
 
-def test_at_a_client_a_release_its_marker_refuses_tells_the_controller_nothing(made, engine_guard, monkeypatch) -> None:
+def test_at_a_client_a_release_its_marker_refuses_tells_the_controller_nothing(
+    made, engine_guard, monkeypatch, tmp_path
+) -> None:
     """pi, another fleet's, refused unattended (3): the controller never reached, the hand-over list kept."""
     machines = _listed(made, pi={})
+    _lined(monkeypatch, tmp_path, machines["pi"], _fleet_id())
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _adopt_stood(monkeypatch, machines)
     _stood(monkeypatch, machines)
@@ -231,6 +258,49 @@ def test_at_a_client_a_release_its_marker_refuses_tells_the_controller_nothing(m
     status, said = _released(monkeypatch, connect)
     assert status == EXITS["machine_refused"] and _marker(machines["pi"]).exists(), said[-3000:]
     assert reached == [] and record.read(where) == held and "recorded" not in said
+
+
+def test_at_a_client_a_handed_over_machine_is_released_by_its_name_typed_and_the_controller_told(
+    made, job, engine_guard, monkeypatch, tmp_path
+) -> None:
+    """pi handed over (its marker names C), at a terminal: released by its name typed, the controllers' key lines gone
+    and every other byte kept; then told takes it off the hand-over list and tells C."""
+    machines = _listed(made, pi={})
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _adopt_stood(monkeypatch, machines)
+    _stood(monkeypatch, machines)
+    _seams(monkeypatch, machines["pi"])
+    where = paths.home(REPO)
+    _planted(machines, pi=_three("pi", _fleet_id()).replace(b"controller=none", f"controller={C}".encode()))
+    (keys, keys2), (first, second) = _lined(monkeypatch, tmp_path, machines["pi"], _fleet_id())
+    _client(where, "pi")
+    _enrolled(where)
+    told, asked = Controller(), []
+
+    async def typed(ctx, question, default, *_, machine=None, **__):
+        asked.append(question)
+        return "pi"
+
+    monkeypatch.setattr(ask, "ask", typed)
+    monkeypatch.setattr(transport, "connect", lambda *given: Session(told))
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+
+    async def body() -> tuple[int, int]:
+        ctx = _ctx(job)
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            npm = overrides.Value("claude_code_install_method", "npm", overrides.RUN)
+            host = dataclasses.replace(opened, values={**opened.values, npm.name: npm})
+            ran = await release.run_machine(ctx, host, release.Asking("pi", False, True, False))
+            return ran, await released.told(ctx, host, "pi")
+
+    ran, status = asyncio.run(body())
+    said = _reports(heard)
+    assert (ran, status) == (EXITS["done"], EXITS["done"]) and len(asked) == 1, said[-3000:]
+    assert "Type pi to release it" in asked[0] and not _marker(machines["pi"]).exists(), asked
+    assert (keys.read_text(), keys2.read_text()) == (_without(first, 1, 4), _without(second, 0))
+    found = record.read(where)
+    assert found is not None and found.handing_over is None and told.unfiled == [PI], said[-3000:]
 
 
 def test_machine_released_is_a_computer_s_alone_held_to_its_identity_and_answers_the_same_again() -> None:
@@ -265,8 +335,8 @@ def test_machine_released_is_a_computer_s_alone_held_to_its_identity_and_answers
 @pytest.mark.anyio
 async def test_the_key_holder_takes_a_listed_machine_s_identity_out_for_the_service_alone(tmp_path: Path) -> None:
     """host.released, the service's alone and on no grant: a listed machine's identity taken out, whether filed said,
-    sealed or not, a line of the release log naming the service; a VM's identity refused, a job's grant not admitted;
-    with no agent, none filed."""
+    sealed or not, a line of the release log naming the service; one whose agent did not take the key gives it again
+    when asked again (review 638's L2); a VM's identity refused, a job's grant not admitted; with no agent, none."""
     folder, vm = tmp_path / "keys", "agent-warehouse-1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
     folder.mkdir()
     known = folder / "known_hosts"
@@ -279,6 +349,12 @@ async def test_the_key_holder_takes_a_listed_machine_s_identity_out_for_the_serv
     holder.store.put(store.FLEET_KEY, Secret(service._ed25519()))
     assert await _ok(holder, SERVICE, service.HOST_RELEASED, host=PI) == {"unfiled": True}
     assert known.read_text() == f"{vm} ssh-ed25519 AAAAvm\n" and loading.loads == [(vm,)]
+    known.write_text(f"{vm} ssh-ed25519 AAAAvm\n{PI} ssh-ed25519 AAAApi\n")
+    loading.fails = True
+    assert _code(await _call(holder, SERVICE, service.HOST_RELEASED, host=PI)) == "agent.unloaded"
+    loading.fails = False
+    assert await _ok(holder, SERVICE, service.HOST_RELEASED, host=PI) == {"unfiled": False}
+    assert known.read_text() == f"{vm} ssh-ed25519 AAAAvm\n" and loading.loads == [(vm,), (vm,)]
     holder.store = store.Store.load(folder)
     assert await _ok(holder, SERVICE, service.HOST_RELEASED, host=PI) == {"unfiled": False}
     assert _code(await _call(holder, SERVICE, service.HOST_RELEASED, host=vm)) == "arguments"
@@ -287,15 +363,16 @@ async def test_the_key_holder_takes_a_listed_machine_s_identity_out_for_the_serv
     assert _code(await _call(holder, grant.peer, service.HOST_RELEASED, host=PI)) == api.NOT_ADMITTED
     assert known.read_text() == f"{vm} ssh-ed25519 AAAAvm\n"
     said = [(line["verb"], line["name"], line["unfiled"]) for line in _log(holder) if line.get("role") == "service"]
-    assert said == [(service.HOST_RELEASED, PI, True), (service.HOST_RELEASED, PI, False)]
+    assert said == [(service.HOST_RELEASED, PI, True), *[(service.HOST_RELEASED, PI, False)] * 2]
     (tmp_path / "bare").mkdir()
     bare = Holder({ME: Role.JOB}, tmp_path / "bare", group=group)
     assert await _ok(bare, SERVICE, service.HOST_RELEASED, host=PI) == {"unfiled": False}
 
 
-def test_a_release_takes_the_machine_off_the_hand_over_and_the_retire_and_nothing_else(made) -> None:
+def test_a_release_takes_the_machine_off_the_hand_over_and_the_retire_and_nothing_else(made, job) -> None:
     """off: a hand-over's entry taken off (the hand-over dropped once none is left), a retire's too (Retiring.finished);
-    a record that lists it nowhere not written; a record that cannot be read said with the line that does it again."""
+    a record that lists it nowhere not written; a record that cannot be read said with the line that does it again,
+    and told's release then failed (2) though the controller recorded it."""
     where = paths.home(REPO)
     again = Line("release", {"name": "pi"}, host_flag="")
     _client(where, "Pi")
@@ -308,17 +385,45 @@ def test_a_release_takes_the_machine_off_the_hand_over_and_the_retire_and_nothin
     assert record.read(where) == dataclasses.replace(retiring, retiring=record.Retiring(C, ("nas",)))
     before = record.path(where).stat().st_mtime_ns
     assert released.off(where, "box", again) == "" and record.path(where).stat().st_mtime_ns == before
+    _client(where)
+    held = record.read(where)
     record.path(where).write_text("{")
     said = released.off(where, "pi", again)
     assert said.startswith(f"pi is released, but {record.path(where)} still lists it (") and "release pi" in said
+    _enrolled(where)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(transport, "connect", lambda *given: Session(Controller()))
+        host = SimpleNamespace(home=where, fleet=held, environ={})
+        status = asyncio.run(released.told(_ctx(job), host, "pi"))  # type: ignore[arg-type]
+    nexts = [re.sub(r"^\S*aw ", "aw ", event.text) for event in heard if event.kind == "next"]
+    assert status == EXITS["failed"] and f"The controller {C} recorded pi's release." in _reports(heard)
+    assert nexts == ["aw release pi", ""], nexts
 
 
 def test_release_is_the_person_s_computer_s_where_the_record_names_a_controller() -> None:
     """release is never asked of the controller (cli/dispatch.py's AT_THE_COMPUTER): its handler, released.py's run,
     runs at the computer, where deploy, at the same record, is the controller's."""
-    from claude_vm.cli import dispatch
-    from claude_vm.schema.words import VERBS
-
     found = record.FleetRecord(record.CONTROLLED, "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", record.KNOWN, C)
     assert not dispatch.controlled(found, VERBS["release"]) and dispatch.controlled(found, VERBS["deploy"])
     assert VERBS["release"].handler == "control.client.released:run"
+
+
+def test_tell_is_refused_where_no_controller_is_named_the_machine_is_still_listed_or_confirm_is_given(
+    made, monkeypatch, capsys
+) -> None:
+    """--tell, never reaching the controller: refused (1) with a record naming none, with pi still on the hand-over
+    list or the retire's (the line releasing it said), and with --confirm."""
+    where = paths.home(REPO)
+    monkeypatch.setattr(transport, "connect", lambda *given: pytest.fail("--tell reached the controller"))
+    tell = functools.partial(released.run, SimpleNamespace(set=[], verbosity=0), name="pi", tell=True)
+    assert tell() == EXITS["refused"] and "and this fleet's record names no controller" in capsys.readouterr().err
+    _client(where, "Pi")
+    assert tell() == EXITS["refused"]
+    assert re.search(r"still lists pi on its hand-over list, so it was not released here: \S*aw release pi releases",
+                     " ".join(capsys.readouterr().err.split()))  # fmt: skip
+    record.write(where, _retired(_fleet_id(), "pi"))
+    assert tell() == EXITS["refused"] and "on its retire's list" in capsys.readouterr().err
+    _client(where)
+    assert tell(confirm="pi") == EXITS["refused"] and released.UNASKED in capsys.readouterr().err

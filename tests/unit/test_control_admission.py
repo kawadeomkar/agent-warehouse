@@ -34,7 +34,7 @@ from claude_vm.schema.words import VERBS
 
 NOW = 1_000_000
 ME = os.getuid()
-PERSONS = ["cancel", "deploy", "destroy", "hello", "login", "logs", "release", "settings", "status"]
+PERSONS = ["cancel", "deploy", "destroy", "hello", "login", "logs", "settings", "status"]
 FOLLOWS = sorted([*PERSONS, "health", "job.cancel", "job.follow"])
 READS = sorted([*FOLLOWS, "approval.read"])
 ACTS = ["controller.reboot", "controller.update", "device.add", "device.set"]
@@ -78,7 +78,7 @@ BARRED = {
     "administrator": ["control", "init"],
     "enrolment": ["init"],
     "secret": ["vault"],
-    "laptop": ["code", "control", "help", "host", "install", "mcp"],
+    "laptop": ["code", "control", "help", "host", "install", "mcp", "release"],
 }
 DEVICES = {
     "laptop1": ("computer", "SHA256:laptop1", None),

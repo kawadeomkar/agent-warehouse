@@ -1060,8 +1060,9 @@ class Holder:
         return {"filed": filed}
 
     async def _host_unfile(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
-        """given's host taken out of the hosts filed for the fleet key (relay.unfile), where the grant's kind may take
-        one out, and the agent given the key again for those left: whether it was filed."""
+        """given's host, a VM's identity alone (checks.HOST_KEY_ALIAS_RE, never a listed machine's: host.released),
+        taken out of the hosts filed for the fleet key (relay.unfile), where the grant's kind may take one out, and the
+        agent given the key again for those left: whether it was filed."""
         import asyncio
 
         from claude_vm.control.keys import relay
@@ -1069,6 +1070,8 @@ class Holder:
         grant, host = self._grant(peer), given["host"]
         if not grant.allowed.unfile:
             raise Refused("grant.refused")
+        if not checks.HOST_KEY_ALIAS_RE.fullmatch(host):
+            raise Refused("arguments")
         if self.agent is None:
             raise Refused("agent.unloaded")
         with self._opened() as log:
@@ -1087,7 +1090,7 @@ class Holder:
     async def _host_released(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """A listed machine's identity alone (runner.LISTED_IDENTITY) taken out of the hosts filed for the fleet key,
         the service's once a client released it (card L44), sealed or not, the agent given the key again for those
-        left: whether it was filed. With no agent, none is filed."""
+        left, filed or not, so a retry loads it where a reload failed: whether it was filed. With no agent, none is."""
         import asyncio
 
         from claude_vm.control.keys import relay
@@ -1101,7 +1104,7 @@ class Holder:
         with self._opened() as log:
             async with self._serial():
                 unfiled = await asyncio.to_thread(relay.unfile, self.agent.known_hosts, host)
-                if unfiled and not await self._loaded(HOST_RELEASED):
+                if not await self._loaded(HOST_RELEASED):
                     raise Refused("agent.unloaded")
             self.log(None, HOST_RELEASED, host, into=log, unfiled=unfiled, role=peer.role)
         return {"unfiled": unfiled}

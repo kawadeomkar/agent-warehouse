@@ -729,6 +729,11 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
     assert (folder / "known_hosts").read_text() == filed and loading.loads[-2:] == [(alias,), (alias,)]
     assert os.stat(folder / "known_hosts").st_mode & 0o777 == 0o600
     assert _code(await _call(holder, build.peer, "host.unfile", host="pve")) == "arguments"
+    # A listed machine's identity is host.released's, the service's alone: no job's grant takes it out (review 638).
+    (folder / "known_hosts").write_text(filed + "agent-warehouse-machine-pi ssh-ed25519 AAAApi\n")
+    assert _code(await _call(holder, build.peer, "host.unfile", host="agent-warehouse-machine-pi")) == "arguments"
+    assert "agent-warehouse-machine-pi" in (folder / "known_hosts").read_text()
+    (folder / "known_hosts").write_text(filed)
     holder.store = store.Store.load(folder)
     assert _code(await _call(holder, build.peer, "host.file", host=sealed, key=other)) == "store.sealed"
     assert _code(await _call(holder, build.peer, "host.unfile", host=alias)) == "store.sealed"
@@ -752,6 +757,7 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
         (*put_by, later, None, False),
         (*out_by, later, None, True),
         (*out_by, later, None, False),
+        (*out_by, None, "arguments", None),
         (*out_by, None, "arguments", None),
         (*put_by, sealed, "store.sealed", None),
         (*out_by, alias, "store.sealed", None),

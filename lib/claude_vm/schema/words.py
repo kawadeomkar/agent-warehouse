@@ -236,6 +236,7 @@ NO_TOOL_HELP = "the tools' own descriptions say what {help} says"
 NO_TOOL_VAULT = "the vault is edited at a terminal, by the person: no tool takes or returns a secret"
 NO_TOOL_MCP = "it registers this server: the person's command"
 # §16.11
+NO_TOOL_TELL = "it tells a client's controller of a release, which an agent's tool never runs at a client"
 NO_TOOL_CONTROL = (
     "it makes the control VM with an administrator's credential asked hidden at the person's terminal, and the"
     " controller's own acts are the person's, at a terminal, each behind a passkey's approval"
@@ -935,6 +936,12 @@ _VERBS: tuple[Verb, ...] = (
                 fixed(None, CONFIRMED_NAME),
                 value_words=_MACHINE,
                 example="alpha",
+            ),
+            _flag(
+                "tell",
+                "Tell the controller of a release made here that it was not told of, reaching no machine: where the "
+                "fleet's record names one and lists the machine as handed over or retiring no longer",
+                refused(NO_TOOL_TELL),
             ),
             SET,
             VERBOSE,

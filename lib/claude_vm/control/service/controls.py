@@ -95,7 +95,9 @@ RELEASING: Final = MappingProxyType(
     {
         UNIDENTIFIED: api.Error(api.LIVE, "that identity is not the listed machine's of that name"),
         UNFILED: api.Error(
-            api.LIVE, "the key holder did not take the machine's host key out, so its release was not recorded"
+            api.LIVE,
+            "the key holder did not answer, or did not give its agent the fleet key again, so the release was not "
+            "recorded",
         ),
     }
 )

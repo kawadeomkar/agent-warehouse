@@ -213,7 +213,10 @@ again; take the machine out of `machines.yml` to leave it out of the fleet.
 
 With a control VM, your computer releases the machine itself, with your own sudo, as above; then it tells the control
 VM, which records the release and stops trusting the machine's host key. Where the control VM was not told, the run says
-so and ends 2: the machine stays released, and `aw release pi` again tells it.
+so and ends 2: the machine stays released, and `aw release pi --tell` tells it, reaching no machine and reading no
+`machines.yml`, so it works too once the machine no longer answers or you took it out of `machines.yml`. It is refused
+while the fleet's record still lists pi as handed over or retiring (the list was not written: the run said so, and
+`aw release pi` again takes it off).
 
 ## A mixed fleet
 
