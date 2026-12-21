@@ -1575,10 +1575,11 @@ succeeded, the newest that landed each host the newest read asked, a host no rea
 it had, a machine that came with no address keeping its last, and one the read that landed its host says unread (its
 node down, its configuration unread: an `unread` line by its name or `VMID <n>`) kept as it was, so an address is `None`
 only where its machine is gone (a read that landed its host lists it no more, or its host left the home). The machines
-are held before the service's start sends the key files, the first time from every read of the newest that landed each
-host, the oldest first, so a start keeps each machine's last address and ends no editor's session. A request's machines
-are those it names, whole; the approvals list is given the opt-in and the machines unread, since its machines are a
-pool's at the ask, never a document read earlier; the App
+are held before the service's start sends the key files, the first time from each of the LOOKBACK newest reads (eight,
+two hours at the read's period) that landed each host, whichever hosts the newest asked, the oldest first: a start keeps
+the last address any of them gave, and a host or machine none of them landed is gone after a restart. A request's
+machines are those it names, whole; the approvals list is given the opt-in and the machines unread, since its machines
+are a pool's at the ask, never a document read earlier; the App
 mints for every machine found while the opt-in is on. A status read is refused `status.unvaulted`, since its settings
 need the vault, which is not on the service's side. Its `changed` returns once the home's files or the newest read that
 succeeded differ from what it last saw, counted from the fleet's making, having held the machines again; what it saw
