@@ -255,6 +255,15 @@ LINKED: Final = (
     " there; the link, shown only here, holds for 10 minutes:\n\n    {link}\n"
 )
 LINK_ASKED: Final = "Is your passkey enrolled there? (yes/no)"
+FORWARD: Final = 8443
+HEADLESS: Final = (
+    "This computer has no browser, and the page admits its device {device} only from its own tailnet node. From your"
+    " own computer, forward the page's port to its loopback through this computer (as you reach it over SSH) and keep"
+    " it open:\n\n    {forward}\n\nthen open the link below in a Chrome of its own that takes {page} to that forward"
+    " (elsewhere than a Mac, google-chrome or chromium with the same two options):\n\n    {browser}\n\nThe passkey"
+    " made there is your own computer's (its keychain's, or a security key's), enrolled as {device}: the page as"
+    " {device} later, the phone's adding among it, takes this road again."
+)
 UNSHOWN: Final = (
     "error: {what} was not shown, as {why}: what was made stays, and control run again with its output at the"
     " terminal goes on"
@@ -1100,6 +1109,20 @@ def device_name(hostname: str | None = None) -> str:
     return "".join(ch for ch in label if ch in string.ascii_lowercase + string.digits)[:40] or "computer"
 
 
+def headless(link: str, device: str, computer: str | None = None) -> str:
+    """HEADLESS for link's page and device, computer (this one's host name by default) the SSH forward's end: a port
+    forward to the person's loopback alone, never a SOCKS proxy of everything (card L46x)."""
+    import shlex
+    import socket
+
+    page = urllib.parse.urlsplit(link).hostname or ""
+    forward = shlex.join(["ssh", "-N", "-L", f"127.0.0.1:{FORWARD}:{page}:443", computer or socket.gethostname()])
+    rules = shlex.quote(f"--host-resolver-rules=MAP {page} 127.0.0.1:{FORWARD}")
+    profile = f'--user-data-dir="$HOME/.aw-page-{device}"'
+    browser = f"open -na 'Google Chrome' --args {profile} {rules}"
+    return HEADLESS.format(device=device, page=page, forward=forward, browser=browser)
+
+
 def client_key(folder: Path) -> str:
     """This computer's device key's public half, its type and base64: the private half in folder's KEY, an ed25519 key
     made there at 0600 where none is; Refused where the file there is no such key."""
@@ -1892,6 +1915,7 @@ def control(run: Any, **values: object) -> int:
         from ..fleet import machines as listed_machines
         from ..fleet import mark as marks
         from ..fleet.secrets import KINDS
+        from ..guest import signin
         from ..pve import outside
         from ..pve.answers import ProxmoxError
         from ..secret import Secret as Hidden
@@ -2220,6 +2244,8 @@ def control(run: Any, **values: object) -> int:
                 if not (isinstance(link, str) and isinstance(code, str)):
                     raise Refused(HANDOVER_LOST.format(why="its passkey answer named no link"))
                 shown = Hidden(LINKED.format(code=one_line(code, 20), link=one_line(link, 300)))
+                if not signin.opener(link, os.environ):
+                    say(headless(link, device))
                 if await asked(LINK_ASKED, "the passkey's link", shown, enter="yes") != "yes":
                     raise Refused(UNLINKED)
                 unpasskeyed = UNPASSKEYED.format(device=device)

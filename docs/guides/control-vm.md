@@ -115,6 +115,25 @@ terminal has reached the last step. A fleet of several hosts is handed over whol
 current host, and you sign in as each other host's administrator too, at the start and again at the last step, which
 names the control VM in every host's pool mark.
 
+### A computer with no browser
+
+The page admits this computer's passkey only from this computer's own tailnet node. Where `aw control` runs on a
+computer with no browser (a server, say), the run says so beside the passkey's link and names two commands for your
+own computer, filled in with this run's names: an SSH forward of the page's port (443) to your own computer's
+loopback, through this computer, and a Chrome of its own (its own profile folder) that takes the page's name to that
+forward:
+
+```
+ssh -N -L 127.0.0.1:8443:<the control VM's name>:443 <this computer>
+open -na 'Google Chrome' --args --user-data-dir="$HOME/.aw-page-<device>" --host-resolver-rules='MAP <the control VM's name> 127.0.0.1:8443'
+```
+
+On Linux the second is `google-chrome` or `chromium` with the same two options. Keep the forward open, open the
+link in that Chrome, compare the code and enrol. The page sees the request come from this computer's node and its
+own name, so the passkey's check holds; nothing else of your computer goes through the forward, as a SOCKS proxy of
+everything would. The passkey is your own computer's (its keychain's, or a security key's), enrolled as this
+computer's device: signing in at the page as this device later, and adding your phone after it, take the same road.
+
 ## The hand-over
 
 The last step hands the fleet over. Before it is sent, the fleet's record (`fleet.json`) says the fleet is being
