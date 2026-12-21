@@ -90,7 +90,8 @@ def asked(
 
     out, err = out or sys.stdout, err or sys.stderr
     named = {"controller": controller.controller}
-    names = [str(name) for name in values.get(NAMES) or ()]
+    given = values.get(NAMES)
+    names = [str(name) for name in given] if isinstance(given, (list, tuple)) else []
     only = values.get(ONLY)
     command = Line(LOGIN, {NAMES: names, **({"only": only} if isinstance(only, str) else {})}, host_flag="")
     extra = sorted(key for key, value in values.items() if key not in TAKEN and value not in (None, False, "", ()))
