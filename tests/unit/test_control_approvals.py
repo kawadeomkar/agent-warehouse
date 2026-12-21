@@ -80,7 +80,9 @@ class Unit:
         self.refusing = False
         self.refused: set[str] = set()
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         if self.refusing:
             self.refused.add(job)
             raise api.Refused(api.BUSY)

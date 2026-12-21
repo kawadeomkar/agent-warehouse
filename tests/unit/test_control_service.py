@@ -184,7 +184,9 @@ def test_a_part_that_fails_at_start_is_said_in_one_line(
 
 
 class Unused:
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         raise AssertionError("no job is started here")
 
     def busy(self) -> bool:

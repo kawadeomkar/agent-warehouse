@@ -101,12 +101,14 @@ def machine(identity: str) -> str:
 class Plan:
     """What a job-starting operation's arguments ask for: its lock set, named whole, each resource with its mode, and
     the stages its job runs; handed, where given, puts what the job is handed (HANDED_IN) in its folder before it
-    starts, which the job's settling removes; inputs, where given, what its inputs hold beside, read as it starts."""
+    starts, which the job's settling removes; inputs, where given, what its inputs hold beside, read as it starts; and
+    reached, where given, the machines of those inputs its grant is opened with, by identity (Allowed.handed)."""
 
     locks: Callable[[Mapping[str, object]], Locks]
     stages: Callable[[Mapping[str, object]], Sequence[str]]
     handed: Callable[[Path], Awaitable[None]] | None = None
     inputs: Callable[[], Awaitable[Mapping[str, object]]] | None = None
+    reached: Callable[[Mapping[str, object]], tuple[str, ...]] | None = None
 
 
 @dataclass(frozen=True)
@@ -158,7 +160,9 @@ class Starter(Protocol):
     """Starts a job admitted, its inputs in its folder and its method and arguments the row's, and says whether its unit
     still lives."""
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None: ...
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None: ...
 
     def busy(self) -> bool:
         """True while no job can start: the updater's switch has the job socket stopped."""
@@ -439,7 +443,8 @@ class Jobs:
             handing = None if plan is None else plan.handed
             if handing is not None:
                 await handing(folder)
-            await self.starter.start(job, folder, method, given)
+            hosts = () if plan is None or plan.reached is None else plan.reached(asked)
+            await self.starter.start(job, folder, method, given, hosts=hosts)
         except BaseException:
             self._watch(job)
             raise

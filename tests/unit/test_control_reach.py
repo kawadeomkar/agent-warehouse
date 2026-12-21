@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import dataclasses
 import json
 import os
 import pwd
@@ -53,6 +54,8 @@ from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
 __all__ = ["agent", "short"]
+
+NOLOGIN = "/usr/sbin/nologin"
 
 PLACE = {
     "host": "lab", "name": "alpha", "address": "127.0.0.1", "vmid": 100,
@@ -195,9 +198,12 @@ async def test_a_job_reaches_its_machine_by_identity_through_the_hop_signed_by_t
     Under the route direct, no hop is taken and its key never asked. A machine made again at that place under the old
     identity (M2), its new key filed under its new one, is refused at ssh: its key is not the one filed under the
     identity, and nothing is signed for it. The sshds listen on loopback, which the runner takes here alone; ssh and
-    the agent are the system's own."""
+    the agent are the system's own, and SHELL is nologin, as the job's account's is (review 640's H2)."""
     taken = runner._ipv4
     monkeypatch.setattr(runner, "_ipv4", lambda address: "127.0.0.1" if address == "127.0.0.1" else taken(address))
+    # The job's account's login shell, as its unit hands it on: ssh starts the hop's ProxyCommand with $SHELL (H2).
+    assert os.access(NOLOGIN, os.X_OK)
+    monkeypatch.setenv("SHELL", NOLOGIN)
     ssh, at, vm, again = (tmp_path / each for each in ("ssh", "host", "vm", "again"))
     for each in (ssh, at, vm, again):
         each.mkdir(mode=0o700)
@@ -295,6 +301,83 @@ def test_each_host_s_hop_files_are_the_job_s_own_and_two_hosts_never_share_one()
     )
     assert len(lab) == len(far) == 3 and not lab & far
     assert all(os.path.dirname(each) == "/h" and "lab" not in os.path.basename(each) for each in lab)
+
+
+class Child:
+    """A child of the job's, stood in: an ssh-agent that runs until killed, or an ssh-add that exits code."""
+
+    def __init__(self, code: int | None) -> None:
+        self.code, self.killed = code, False
+        self.returncode: int | None = None
+
+    async def communicate(self, given: bytes | None = None) -> tuple[bytes, bytes]:
+        self.returncode = self.code
+        return b"", b""
+
+    def kill(self) -> None:
+        self.killed, self.returncode = True, -9
+
+    async def wait(self) -> int | None:
+        return self.returncode
+
+
+class Hops:
+    """A job's Context as _hopped uses it, stood in: each ssh-agent a socket file made at its -a, each ssh-add's exit
+    the next of codes."""
+
+    def __init__(self, home: Path, codes: list[int]) -> None:
+        self.home, self.codes = str(home), codes
+        self.agents: list[list[str]] = []
+        self.added: list[list[str]] = []
+        self.children: list[Child] = []
+
+    async def start(self, argv: Sequence[str], *, env: Mapping[str, str] | None = None, piped: bool = False) -> Child:
+        child = Child(None if argv[0] == reach.SSH_AGENT else self.codes.pop(0))
+        (self.agents if argv[0] == reach.SSH_AGENT else self.added).append(list(argv))
+        if argv[0] == reach.SSH_AGENT:
+            Path(argv[-1]).touch()
+        self.children.append(child)
+        return child
+
+
+def _hops(tmp_path: Path) -> tuple[reach.Place, reach.Place, reach.Hosted, dict[str, str]]:
+    """lab's place and far's, each its own hop with its own host key, filed in one known-hosts file: with the keys."""
+    lab = reach.placed(PLACE)
+    far = dataclasses.replace(lab, host="far", hop_address="127.0.0.2")
+    keys = {where.host: store.public(Secret(service._ed25519())) for where in (lab, far)}
+    known = tmp_path / "known_hosts"
+    known.write_text("".join(f"{where.hop_address} {keys[where.host]}\n" for where in (lab, far)))
+    return lab, far, reach.Hosted(str(known), "aw", {}, 22, "ssh"), keys
+
+
+@pytest.mark.anyio
+async def test_two_hosts_reached_in_one_job_are_each_handed_their_own_hop_agent_and_files(tmp_path: Path) -> None:
+    """Review 640's L1: _hopped hands each host its own agent's socket, public half and hop's host keys in the job's
+    home, a second machine on a host taking that host's agent again; never every host the same files (F7)."""
+    ctx, hop = Hops(tmp_path, [0, 0]), Secret(service._ed25519())
+    lab, far, hosted, keys = _hops(tmp_path)
+    reached = [await reach._hopped(cast("main.Context", ctx), hop, hosted, each, "cp") for each in (lab, far, lab)]
+    sockets = [socket for _, socket in reached]
+    assert sockets[0] == sockets[2] != sockets[1] and [argv[-1] for argv in ctx.agents] == sockets[:2]
+    for each in (lab, far):
+        held = Path(reach.hop_file(ctx.home, reach.HOP_HOSTS, each.host)).read_text()
+        assert keys[each.host].split()[1] in held and len(held.splitlines()) == 1, (each.host, held)
+    handed = [reach.hop_file(ctx.home, reach.HOP_HOSTS, each.host) for each in (lab, far)]
+    assert all(hosts in argv for argv, hosts in zip(ctx.added, handed, strict=True))
+
+
+@pytest.mark.anyio
+async def test_a_hop_agent_that_did_not_take_the_hop_s_key_is_ended_and_never_reused(tmp_path: Path) -> None:
+    """Review 640's L2: an agent whose ssh-add failed is killed and its socket removed, so the next machine on that
+    host starts another and is refused in the same clear words, never handed the agent that holds no key."""
+    ctx, hop = Hops(tmp_path, [1, 1]), Secret(service._ed25519())
+    lab, _, hosted, _ = _hops(tmp_path)
+    for _ in range(2):
+        with pytest.raises(main.Refused) as refused:
+            await reach._hopped(cast("main.Context", ctx), hop, hosted, lab, "cp")
+        assert str(refused.value) == "The job's ssh-agent for the hop did not take the hop's key."
+    assert len(ctx.agents) == 2 and all(child.killed for child in ctx.children[::2])
+    assert not os.path.exists(reach.hop_file(ctx.home, reach.HOP_AGENT, lab.host))
 
 
 def _print(public: str) -> str:

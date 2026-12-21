@@ -199,7 +199,9 @@ class Handing(StandIn):
         super().__init__()
         self.handed: list[bool] = []
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         self.handed.append((folder / jobs.HANDED_IN).exists())
         await super().start(job, folder, method, arguments)
 

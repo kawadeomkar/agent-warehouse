@@ -18,6 +18,7 @@ STOP: Final = 45
 WATCHDOG: Final = 60
 RUNTIME: Final = "2h"
 SLICE_MEMORY_MIB: Final = 3072  # §16.11
+SHELL: Final = "/bin/sh"  # §16.11
 OOM: Final = "oom-kill"
 CONTROL: Final = "/tmp/cp"
 RUN: Final = f"{names.in_unit(names.JOBS_RUN)}/%i"
@@ -70,9 +71,9 @@ def fits(account: str, port: int = SSH_PORT, control: str = CONTROL) -> bool:
 def units(python: str, private_pids: bool = False) -> Mapping[str, str]:
     """The job's socket, one instance of the template a connection, which the service alone may open; and the template,
     run by python (the release's interpreter) as names.JOB, the jobs' folder out of its reach; /run read-only but its
-    runtime directory, a tmpfs no other job sees and its HOME and TMPDIR; /dev/shm its own; other units' descriptors,
-    roots and environments out of reach (PrivateUsers=), their signals too where private_pids (PrivatePIDs=, systemd 257
-    on); its stop leaving systemd's result."""
+    runtime directory, a tmpfs no other job sees and its HOME and TMPDIR; SHELL /bin/sh, as ssh's ProxyCommand runs
+    under it; /dev/shm its own; other units' descriptors, roots and environments out of reach (PrivateUsers=), their
+    signals too where private_pids (PrivatePIDs=, systemd 257 on); its stop leaving systemd's result."""
     service = (
         "[Unit]\n"
         "Description=agent-warehouse job %i\n"
@@ -97,6 +98,7 @@ def units(python: str, private_pids: bool = False) -> Mapping[str, str]:
         f"Environment=HOME={RUN}\n"
         f"Environment=TMPDIR={RUN}\n"
         f"Environment=SSH_AUTH_SOCK={names.in_unit(names.AGENT_SOCKET)}\n"
+        f"Environment=SHELL={SHELL}\n"
         f"TimeoutStartSec={START}\n"
         f"RuntimeMaxSec={RUNTIME}\n"
         f"WatchdogSec={WATCHDOG}\n"

@@ -121,6 +121,7 @@ class Machines:
         import asyncio
 
         from claude_vm import route
+        from claude_vm.control.job import status_read
         from claude_vm.control.job.main import Refused
         from claude_vm.control.keys import store
         from claude_vm.control.service.api import Refused as Answered
@@ -143,7 +144,7 @@ class Machines:
         Path(known).write_text(f"{identity} {key}\n")
         control = os.path.dirname(ctx.control(hosted.user, hosted.vm_port))
         settled: dict[str, object] = {"route": "direct", "hop": {}, "policy": "yes"}
-        env = dict(os.environ)
+        env = {**os.environ, "SHELL": status_read.SHELL}
         dialled = await asyncio.to_thread(route.addresses_of, where.hop_address, LISTEN_MOST)
         if route.route_rule(where.route, dialled) == "host":
             hop, agent = await _hopped(ctx, await ctx.secret(store.HOP_KEY), hosted, where, control)
@@ -182,8 +183,9 @@ async def _hopped(
 ) -> tuple[dict[str, object], str]:
     """The hop's settings for place's host (route.hop_settings), its key's public half offered alone, and the socket of
     the job's own ssh-agent for that host, given the private half held to the hop's host key, once a job: Refused where
-    none is filed."""
+    none is filed, and where the agent did not take the key, that agent ended and its socket gone, never reused."""
     import asyncio
+    import contextlib
 
     from claude_vm import route
     from claude_vm.control.job.main import Refused
@@ -217,7 +219,14 @@ async def _hopped(
     if not os.path.exists(socket):
         raise Refused("The job's ssh-agent for the hop did not listen.")
     added = await ctx.start([SSH_ADD, *hop_words(len(held), hosts)], piped=True, env={**os.environ, RELAY: socket})
-    await asyncio.wait_for(added.communicate(hop.reveal().encode()), LISTEN_MOST)
-    if added.returncode != 0:
-        raise Refused("The job's ssh-agent for the hop did not take the hop's key.")
-    return dict(settings), socket
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(added.communicate(hop.reveal().encode()), LISTEN_MOST)
+    if added.returncode == 0:
+        return dict(settings), socket
+    for child in (added, agent):
+        with contextlib.suppress(ProcessLookupError):
+            child.kill()
+        await child.wait()
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(socket)
+    raise Refused("The job's ssh-agent for the hop did not take the hop's key.")

@@ -45,7 +45,9 @@ READER = api.Caller(ACTS | {approvals.READ}, 1000, Role.BRIDGE, "laptop1")
 
 
 class Unit:
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         return None
 
     async def alive(self, job: str) -> bool:
