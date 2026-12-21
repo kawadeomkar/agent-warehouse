@@ -450,13 +450,17 @@ puts the mark at the comment's end, after one space where it does not end in whi
 a pool's comment on one line, and keeps the rest byte for byte; it writes `controller=none` alone, and never over
 another mark or one it cannot read. `named(mark, comment)` is the add-on's one other writer, `control`'s last step
 ([§16.11](11-control.md), card L18j): this fleet's mark of none, or of that control VM already, named the control VM in
-place, the rest byte for byte, and refused over no mark, another fleet's, another control VM's or one it cannot read.
+place, the rest byte for byte, and refused over no mark, another fleet's, another control VM's or one it cannot read;
+`unnamed(mark, comment)` its reverse, `control --retire`'s step 7 (card L25): the mark naming the retired control VM
+rewritten to none in place, as it is where it says none, refused alike.
 `may_change(mark, record)` is the rule a changing run reads before its first
 change: nothing where the mark is the fleet's that `fleet.json` names, with no control VM; else one sentence, for a pool
 with no mark, a mark of another fleet (naming both IDs), or a mark that names any control VM: "this fleet has a control
 VM: change it there, or retire it", which the base never writes and always refuses; where the record hands the fleet
 over to that control VM and names none yet (`FINISHING`, a hand-over stopped between the mark and the record), the
-sentence says that `aw control` run again at this computer finishes it ([§16.11](11-control.md)).
+sentence says that `aw control` run again at this computer finishes it ([§16.11](11-control.md)); where the record's
+retire retires that control VM, or it keeps it as retired, and the record names none (`retires`; `RETIRING`, a retire
+stopped between the record and the mark), that `aw control --retire` run again does.
 `tests/unit/test_aw_fleet_mark.py` holds the three modules, with a scan that nothing else of `fleet/` or `runs/` makes
 a folder, and that each imports the standard library alone.
 
@@ -485,7 +489,10 @@ controller kept as `retired`, before the mark, so the mark's same words are told
 says the import alone, for a retire made at another computer. It names no `aw` command, since every one base-next has refuses that state: `init --import` refuses a home that
 holds the fleet, and a fleet whose mark names a control VM into any home. `status` (`cli/status_pool.py`, beside the
 mark's refusal, in one item, and nothing where this computer has no record) and `init --check`
-(`engine/init_checks.py`'s pool check) read the comment, say that line, and write nothing. It is pure, the standard
+(`engine/init_checks.py`'s pool check) read the comment, say that line, and write nothing. A record retiring a
+control VM (card L25), or keeping the mark's as retired, takes no copy of a mark naming one (`RETIRING`, naming both and
+the retire run again: review 537's M1), `behind` reads the retired one's mark as behind the record, and `left` is the
+line `status` says of a retire with machines still to finish, naming each, or those of one host's pool. It is pure, the standard
 library with `mark.py` and `record.py`, and not under `engine/`, so that status calls it inside G15's import boundary.
 In the base no command writes a mark that names a control VM, so every copy there is equal and the line is said only of
 a comment changed by hand; the add-on's `control` writes one at its last step. `tests/unit/test_aw_mixed_mark.py` holds it, with a scan that nothing reads the comment and

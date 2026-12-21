@@ -767,8 +767,9 @@ ROOT_LINES = 240
 
 # The owner's rules (2026-12-09, narrowed 2026-12-21 at card K21j and ruled on review 666): a security group whose
 # rule binds code in more than one area (an address or a secret in git, what is the fleet's and what a deletion takes,
-# what an agent may reach, a clause that binds every module) is CLAUDE.md's; one whose code is one area's is that area's
-# rules file's. Each group by its opening, and the one file that holds it.
+# what an agent may reach, a clause that binds every module) is CLAUDE.md's; one whose code is one area's, or sits in a
+# few named modules beyond it (RESTS_ON), is that area's rules file's. Each group by its opening, and the one file that
+# holds it.
 SECURITY_GROUPS = {
     "No addresses in git.": "CLAUDE.md",
     "No secrets in git.": "CLAUDE.md",
@@ -830,6 +831,7 @@ RESTS_ON = {
         "lib/claude_vm/editors/**",
         "lib/claude_vm/sessions.py",
         "lib/claude_vm/guest/helper/{claude_config_carry,claude_sessions_copy,git_sync_apply}.py",
+        "lib/claude_vm/control/client/code.py",
     ),
     "A golden template holds nothing of one VM's": (
         "lib/claude_vm/golden.py",
@@ -839,12 +841,36 @@ RESTS_ON = {
     "`aw destroy` saves what of a VM's Claude Code sessions exists only there": (
         "lib/claude_vm/control/client/saves.py",
     ),
-    "Where the route goes through the Proxmox host": ("lib/claude_vm/control/bootstrap.py",),
+    "Where the route goes through the Proxmox host": (
+        "lib/claude_vm/control/bootstrap.py",
+        "lib/claude_vm/control/job/reach.py",
+        "lib/claude_vm/control/client/code.py",
+        "lib/claude_vm/control/machines.py",
+    ),
+    "The managed SSH config gets a block only for a name and an address": (
+        "lib/claude_vm/control/client/{jump,code}.py",
+    ),
     "Tailscale's auth key joins a VM once": ("lib/claude_vm/engine/{signin_tailscale,configure}.py",),
-    "One transport sends every HTTPS request of the engine": ("lib/claude_vm/vendors/**",),
+    "An API key and Remote Control are mutually exclusive.": ("lib/claude_vm/engine/signin_claude.py",),
+    "The GitHub sign-in converges both ways": ("lib/claude_vm/engine/signin_github.py",),
+    "Claude's sign-in comes back over a forward": (
+        "lib/claude_vm/control/client/login.py",
+        "lib/claude_vm/control/job/signin.py",
+        "lib/claude_vm/control/service/signins.py",
+    ),
+    "`aw init` writes only what is still unset": ("lib/claude_vm/engine/{certificate,init_api}.py",),
+    "`aw init`'s offer is the one change the product makes on Proxmox": ("lib/claude_vm/engine/init_api.py",),
+    "`aw status` is read-only information": ("lib/claude_vm/control/client/status.py",),
+    "`aw settings` reads without changing anything": ("lib/claude_vm/control/client/settings.py",),
+    "One transport sends every HTTPS request of the engine": (
+        "lib/claude_vm/vendors/**",
+        "lib/claude_vm/control/updater/updater.py",
+    ),
     "Every `ssh` the new engine starts carries `BatchMode=yes`": (
         "lib/claude_vm/control/client/transport.py",
         "lib/claude_vm/control/bootstrap.py",
+        "lib/claude_vm/guest/layer1.py",
+        "lib/claude_vm/status/reach.py",
     ),
 }
 
