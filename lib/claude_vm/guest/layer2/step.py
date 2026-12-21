@@ -46,6 +46,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from claude_vm.guest import remote
+from claude_vm.schema import patterns
 from claude_vm.schema.printer import said
 from claude_vm.schema.rules import CONFIGURE_ROLES
 from claude_vm.schema.words import Line
@@ -115,7 +116,8 @@ def held[S](one: Step[S]) -> AnyStep:
 @dataclasses.dataclass(frozen=True)
 class Context:
     """One machine's in one run: see the module's docstring. stage, the run's stage the steps' events belong to, or
-    None for none; become_exe, the machine's sudo, by its path."""
+    None for none; become_exe, the machine's sudo, by its path; person, vm_user where the run logs in as another (a
+    controller's reach of a VM's automation account), whom each command not as root then runs as through sudo -n."""
 
     job: Job
     target: runner.Target
@@ -126,6 +128,7 @@ class Context:
     stage: str | None = None
     become_exe: str = remote.SUDO
     password: remote.Password | None = None
+    person: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.target, runner.Target) or self.target.identity is None:
@@ -138,20 +141,29 @@ class Context:
             raise runner.Refused("a step's cancel flag says whether the run is stopping (is_set)")
         if self.password is not None and not isinstance(self.password, remote.Password):
             raise runner.Refused("a step's sudo password is the run's Password (remote.Password), or None")
+        if not isinstance(self.person, str) or (self.person and not patterns.full("account", self.person)):
+            raise runner.Refused("a step's person is vm_user's account name, or \"\" for the account logged in as")
+
+    @property
+    def account(self) -> str:
+        """The account the steps act as: person where one is given, else the one the run logs in as."""
+        return self.person or self.target.account
 
     def emit(self, kind: str, text: str, **data: object) -> None:
         """One event of the run about this machine."""
         self.job.emit(kind, self.machine, text, **data)
 
     def command(self, command: Sequence[str], as_root: bool = False) -> list[str]:
-        """command as the machine runs it: as its account, or as root through its sudo, by its path, in the C locale
-        so that sudo's words are its own, never asking (-n)."""
+        """command as the machine runs it: as its account, as person through its sudo where one is given, or as root
+        through its sudo, by its path, in the C locale so that sudo's words are its own, never asking (-n)."""
         words = list(command)
         if not words or not all(isinstance(word, str) for word in words):
             raise runner.Refused("a step's command is a list of words")
-        if not as_root:
-            return words
-        return remote.root_command(words, self.become_exe)
+        if as_root:
+            return remote.root_command(words, self.become_exe)
+        if self.person and self.person != self.target.account:
+            return remote.person_command(words, self.person, self.become_exe)
+        return words
 
     async def run(
         self, command: Sequence[str], *, as_root: bool = False, limits: runner.Limits, stdin: runner.Input = b""

@@ -8,6 +8,7 @@ of the fleet."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import dataclasses
 import json
 import tempfile
@@ -22,7 +23,8 @@ from claude_vm.control import names
 from claude_vm.control.job import github, status_read
 from claude_vm.control.service import admission, api, approvals, audit, jobs, keyfiles, main, opened, store
 from claude_vm.engine import fleet
-from claude_vm.fleet import hosts, paths, record
+from claude_vm.fleet import hopkeys, hosts, paths, record
+from claude_vm.ssh import hostkeys
 
 ALPHA, BETA, GAMMA, DELTA = (
     "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b",
@@ -110,6 +112,12 @@ def test_a_machine_is_gone_only_where_a_read_that_landed_its_host_lists_it_no_mo
     assert addresses == [("alpha", "10.0.0.9"), ("eps", "10.0.0.7"), ("delta", "10.0.0.8")] and list(folded) == ["lab"]
 
 
+def _ed25519(fill: int) -> str:
+    blob = b"".join(len(part).to_bytes(4) + part for part in (b"ssh-ed25519", bytes([fill]) * 32))
+    return "ssh-ed25519 " + base64.b64encode(blob).decode()
+
+
+HOP_KEY, OTHER_HOP_KEY = (_ed25519(fill) for fill in (1, 2))
 LAB = "address: 192.0.2.10\ntoken_user: aw@pve\ntoken_id: aw\njump: aw-hop\nssh_port: 2222\n"
 CLIENT = "network_proxy: none\nhosts:\n  lab:\n    vm_ssh_route: host\nvm_ssh_options:\n  ServerAliveInterval: 15\n"
 
@@ -157,11 +165,17 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
     list the opt-in with the machines unread and each one's state, mints for each machine found under the opt-in and
     none without, names a request's machines whole, and gives a machine's address by its name and its place by its
     identity with its host's hop and the controller's own rows for it (L46c, none for one with no address or whose host
-    has no host.yml) from the newest read that landed its host, an older one where the newest left that host unread."""
+    has no host.yml) from the newest read that landed its host, an older one where the newest left that host unread.
+    Review 646: a machine's place carries its record's automation account (H1) and its hop's key lines from the fleet's
+    folder (fleet/hopkeys.py), never a path nor a home's file, under the service's real environment too (H2, P2)."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", agents_vm_cap=3)
-    lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5"), _vm("delta", DELTA, 104))
+    lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5", automation="aw-auto"), _vm("delta", DELTA, 104))
     far = _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
+    hopkeys.keep(where, "lab", [hostkeys.parse(HOP_KEY)])
+    hopkeys.keep(where, "far", [hostkeys.parse(OTHER_HOP_KEY)])
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "known_hosts").write_text(f"[192.0.2.10]:2222 {OTHER_HOP_KEY}\n")
     async with await store.Store.open(tmp_path / "s.sqlite") as kept:
         documents = status_read.Documents(folder)
         made = await opened.at(kept, documents, root, environ={"HOME": str(tmp_path)})
@@ -174,6 +188,11 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
         nameless = await made.machines("login", {})
         addresses = [made.address(name) for name in ("alpha", "gamma", "ghost")]
         places = [made.place(f"agent-warehouse-{each}") for each in (ALPHA, GAMMA, DELTA, "ghost")]
+        homes = []
+        for environ in ({"HOME": "/"}, {}):
+            made.environ = environ
+            homes.append(made.place(f"agent-warehouse-{ALPHA}"))
+        made.environ = {"HOME": str(tmp_path)}
         with pytest.raises(api.Refused) as refused:
             await made.fresh()
         (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\n")
@@ -193,12 +212,14 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
             **{opened.HOP_ADDRESS: "192.0.2.10", opened.HOP_ACCOUNT: "aw-hop", opened.HOP_PORT: 2222},
             **{"vm_ssh_route": "host", "vm_ssh_options": {"ServerAliveInterval": "15"}},
             **{"network_proxy": "none", "tls_ca_file": ""},
-            opened.HOP_KNOWN: str(tmp_path / ".ssh" / "known_hosts"),
+            opened.HOP_KEYS: [HOP_KEY],
+            opened.AUTOMATION: "aw-auto",
         },
         None,
         None,
         None,
     ]
+    assert homes == [places[0], places[0]]
     assert refused.value.code == opened.UNVAULTED and made.seeded("lab") and not made.seeded("far")
     assert opened.home().root == Path(names.SERVICE_STATE)
     assert (where.state, where.key_file) == (root / paths.STATE, root / paths.KEY)
@@ -482,3 +503,25 @@ async def test_the_service_s_run_opens_the_fleet_at_the_controller_s_home(
         await main.run("control.stand-in.ts.net", "3.1.0", {}, environ)
     assert given["fleet"] is fleet and given["store"] is given["kept"] and given["environ"] == environ
     assert isinstance(given["documents"], status_read.Documents)
+
+
+def test_the_hops_keys_are_kept_by_host_in_the_fleet_s_folder_and_read_back_for_one_host_alone(tmp_path: Path) -> None:
+    """Review 646's H2 (fleet/hopkeys.py): a host's keys kept replace its own and keep every other host's, in one file
+    of the fleet's folder at 0600; each host reads its own back alone, and none where none is kept or there is no file;
+    a name that is no host's, or a key that is not a parsed one, is refused and nothing is written."""
+    where = opened.home(tmp_path)
+    assert hopkeys.read(where, "lab") == ()
+    hopkeys.keep(where, "lab", [hostkeys.parse(OTHER_HOP_KEY)])
+    hopkeys.keep(where, "far", [hostkeys.parse(OTHER_HOP_KEY)])
+    hopkeys.keep(where, "lab", [hostkeys.parse(HOP_KEY)])
+    assert (hopkeys.read(where, "lab"), hopkeys.read(where, "far"), hopkeys.read(where, "ghost")) == (
+        (HOP_KEY,),
+        (OTHER_HOP_KEY,),
+        (),
+    )
+    assert hopkeys.path(where).parent == paths.fleet_dir(where) and hopkeys.path(where).stat().st_mode & 0o777 == 0o600
+    before = hopkeys.path(where).read_bytes()
+    for host, keys in (("192.0.2.10", [hostkeys.parse(HOP_KEY)]), ("lab", [HOP_KEY])):
+        with pytest.raises(ValueError):
+            hopkeys.keep(where, host, keys)  # type: ignore[list-item, arg-type]
+    assert hopkeys.path(where).read_bytes() == before

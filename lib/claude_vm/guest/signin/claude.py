@@ -320,9 +320,12 @@ def runner_why(result: runner.Result) -> str:
 
 async def stored(ctx: Context, python: str = bundle.PYTHON) -> bool:
     """Whether ctx's machine holds a login of Claude Code's, as the probe reads one (with python): its credentials
-    file."""
-    asked = {"user": ctx.target.account, "claude": {"unit": remote_control.unit(ctx.settings)}}
-    found = await states.document(ctx.job, ctx.target, asked, env=ctx.env, limits=QUICK, python=python)
+    file, the steps' account's, read as root where the run logs in as another."""
+    asked = {"user": ctx.account, "claude": {"unit": remote_control.unit(ctx.settings)}}
+    other = ctx.account != ctx.target.account
+    found = await states.document(
+        ctx.job, ctx.target, asked, env=ctx.env, limits=QUICK, python=python, become_exe=ctx.become_exe, root=other
+    )
     user = found.get("user")
     part = user.get("claude") if isinstance(user, dict) else None
     return isinstance(part, dict) and part.get("login") is True
@@ -336,7 +339,7 @@ async def find(ctx: Context) -> tuple[str, str]:
         if FOUND.match(found):
             return found, ""
     if isinstance(result, runner.Done) and result.status in (0, 1):
-        return "", f"{ctx.machine}: Claude Code is not on {ctx.target.account}'s PATH, so there is nothing to sign in"
+        return "", f"{ctx.machine}: Claude Code is not on {ctx.account}'s PATH, so there is nothing to sign in"
     return "", f"{ctx.machine} was not reached to find Claude Code: {runner_why(result)}"
 
 

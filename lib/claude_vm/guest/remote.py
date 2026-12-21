@@ -990,6 +990,12 @@ def root_command(command: Sequence[str], become_exe: str = SUDO, word: str | Non
     return [ENV, LOCALE, become_exe, "-n", "-H", "--", *command]
 
 
+def person_command(command: Sequence[str], person: str, become_exe: str = SUDO) -> list[str]:
+    """command as person, another account, through become_exe by its path, under -n with person's home: a controller's
+    reach of vm_user's steps from a VM's automation account (control/job/reach.py)."""
+    return [become_exe, "-n", "-u", person, "-H", "--", *command]
+
+
 def _handshake(word: str) -> str:
     """The shell's script: RAN, then one line read, and the command run in its place, GO first, only where it is word;
     HELD and exit 1 where it is not, or ends."""

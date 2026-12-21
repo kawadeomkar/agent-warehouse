@@ -199,6 +199,7 @@ NOT_A_PIPE_SAID = "{machine}: what is at the sign-in's pipe is not a pipe, so th
 NOT_GIVEN = "{machine}: the code could not be given to claude: {why}"
 NO_CODE = "{machine}: no code was given, so the sign-in was ended"
 NOT_KEPT = "{machine}: the sign-in could not be kept on the machine: {why}"
+AS_ROOT_ALONE = "the helper's {verb} is {person}'s from {account} only as root, in a unit that runs as {person}"
 OTHER_NOW = "the sign-in waiting there is not this one"
 NO_ANSWER = "claude ended the sign-in with no answer: its time ran out, or it was ended"
 NOT_WATCHED = "{machine}: the sign-in's outcome could not be read: {why}"
@@ -261,9 +262,12 @@ async def _verb(
     ctx: Context, step: str, asked: Mapping[str, object], seconds: float, python: str, *, as_root: bool = False
 ) -> tuple[int | None, dict[str, object], str]:
     """The helper's signin-<step> run as the machine's account, or as root: DONE or IN_THE_WAY and its one document;
-    NO_UNIT where no unit can be kept there, NO_ROOT where sudo did not run it, each with why; or why there is none."""
+    NO_UNIT where no unit can be kept there, NO_ROOT where sudo did not run it, each with why; or why there is none,
+    and as root alone where the steps' account is not the one logged in as (AS_ROOT_ALONE)."""
     limits = runner.Limits(seconds=seconds)
     verb = f"signin-{step}"
+    if not as_root and ctx.account != ctx.target.account:
+        return None, {}, AS_ROOT_ALONE.format(verb=verb, person=ctx.account, account=ctx.target.account)
     password = ctx.password if as_root else None
     answer = await remote.helper(
         ctx.job,
@@ -303,7 +307,7 @@ async def _end(
     login file read against login where the unit had ended by itself; else on 2.x's pipe."""
     if invocation is None:
         return await _verb(ctx, "end", {"id": ident, "files": FILES}, END_SECONDS, python)
-    asked = {"id": ident, "unit": UNIT, "invocation": invocation, "account": ctx.target.account}
+    asked = {"id": ident, "unit": UNIT, "invocation": invocation, "account": ctx.account}
     asked |= {"login": None if login is None else list(login)}
     return await _verb(ctx, "end", asked, END_SECONDS, python, as_root=True)
 
@@ -373,7 +377,7 @@ async def start(
     asked: dict[str, object] = {
         "id": signin.id,
         "unit": UNIT,
-        "account": ctx.target.account,
+        "account": ctx.account,
         "claude": found,
         "words": list(bound.words),
         "record": run,
@@ -626,7 +630,7 @@ async def watch(
         return _to(told, signin, "failed", said=f"{signin.machine}: {failed}")
     login = _known(signin)
     asked = {"id": signin.id, "unit": UNIT, "invocation": invocation, "seconds": lasts}
-    asked |= {"account": ctx.target.account, "login": None if login is None else list(login)}
+    asked |= {"account": ctx.account, "login": None if login is None else list(login)}
     answered, document, why = await _verb(ctx, "watch", asked, lasts + STEP_SECONDS, python, as_root=True)
     if answered == IN_THE_WAY:
         why = OTHER_NOW

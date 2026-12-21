@@ -61,7 +61,7 @@ PLACE = {
     "host": "lab", "name": "alpha", "address": "127.0.0.1", "vmid": 100,
     "hop_address": "127.0.0.1", "hop_account": "aw-hop", "hop_port": 22,
     "vm_ssh_route": "host", "vm_ssh_options": {"identityagent": "/nowhere", "ServerAliveInterval": "15"},
-    "network_proxy": "none", "tls_ca_file": "", "hop_known_hosts": "/nowhere/known_hosts",
+    "network_proxy": "none", "tls_ca_file": "", "hop_keys": [], "automation": "",
 }  # fmt: skip
 
 
@@ -160,7 +160,7 @@ def _settings(asked: list[str], hosted: reach.Hosted | None = None) -> reach.Set
 async def test_a_machine_with_no_place_another_name_or_no_key_filed_is_refused_before_anything_is_started(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A job given no place, one with no hop, no file of the hops' host keys or a route that is none, asked for a
+    """A job given no place, one with no hop, no list of the hop's key lines or a route that is none, asked for a
     machine by a name the place does not give (the place a renewal hands with the machine taken over the job's own
     argument, either way), or whose machine has no key filed for the fleet key, is refused before its host's settings
     are asked and before any child is started; a job handed no fleet's layer, which the production reach's settings read
@@ -177,9 +177,12 @@ async def test_a_machine_with_no_place_another_name_or_no_key_filed_is_refused_b
         with pytest.raises(main.Refused) as refused:
             await machines.machine(cast("main.Context", ctx), alias, name, place=given)
         said.append(str(refused.value))
-    unfiled = Ctx({signins.PLACE: {key: value for key, value in PLACE.items() if key != reach.HOP_KNOWN}}, tmp_path)
-    with pytest.raises(main.Refused, match="^The job was given no place for its machine: the service found none.$"):
-        await machines.machine(cast("main.Context", unfiled), alias, "alpha")
+    unfiled = Ctx({signins.PLACE: {key: value for key, value in PLACE.items() if key != reach.HOP_KEYS}}, tmp_path)
+    pathed = Ctx({signins.PLACE: {**PLACE, reach.HOP_KEYS: "/nowhere/known_hosts"}}, tmp_path)
+    unaccounted = Ctx({signins.PLACE: {**PLACE, reach.AUTOMATION: "-oProxyCommand=x"}}, tmp_path)
+    for ctx in (unfiled, pathed, unaccounted):
+        with pytest.raises(main.Refused, match="^The job was given no place for its machine: the service found none.$"):
+            await machines.machine(cast("main.Context", ctx), alias, "alpha")
     assert (
         said[0]
         == said[1]
@@ -204,18 +207,26 @@ async def test_a_machine_with_no_place_another_name_or_no_key_filed_is_refused_b
 
 
 @pytest.mark.anyio
-async def test_the_production_reach_takes_its_host_s_settings_from_the_layer_and_the_hops_file_from_its_place() -> None:
-    """reach.layered (card L46d): the machine's account, its settings and the ssh program from the fleet's layer for its
-    host and name, port 22, and the hops' known-hosts file its place names; a job handed no layer is refused."""
+async def test_the_production_reach_takes_its_machine_s_settings_from_the_layer_and_logs_in_as_the_key_s() -> None:
+    """reach.layered (card L46d): the machine's settings from the fleet's layer for its host and its name (review 646's
+    L2: a machine-scoped row its own), port 22, and the account the fleet key is on, as L19's hand-over puts it
+    (machines.fleet_account): vm_user where the machine's record names no automation account, else that account, with
+    vm_user the person the steps act as (review 646's H1, its P1: never vm_user where the record names aw-auto, whatever
+    vm_automation_user the layer says); a job handed no layer is refused."""
     given = {
-        layer.FLEET: {"vm_user": "fleet-dev", "vm_default_name": "beta"},
-        layer.MACHINES: {},
+        layer.FLEET: {"vm_user": "fleet-dev", "vm_default_name": "beta", "vm_automation_user": "aw-auto"},
+        layer.MACHINES: {"lab/alpha": {"tailscale_hostname": "alpha-own"}, "lab/beta": {"tailscale_hostname": "beta"}},
         layer.HOSTS: {"lab": {"proxmox_node": "pve-lab"}, "far": {"proxmox_node": "pve-far"}},
     }
     place = reach.placed(PLACE)
     found = await reach.layered(cast("main.Context", Layered(given)), place)
-    assert (found.known_hosts, found.user, found.vm_port, found.ssh) == ("/nowhere/known_hosts", "fleet-dev", 22, "ssh")
+    assert (found.user, found.vm_port, found.person) == ("fleet-dev", 22, "")
     assert (found.settings["proxmox_node"], found.settings["vm_default_name"]) == ("pve-lab", "beta")
+    assert found.settings["tailscale_hostname"] == "alpha-own"
+    automated = await reach.layered(
+        cast("main.Context", Layered(given)), reach.placed({**PLACE, "automation": "aw-auto"})
+    )
+    assert (automated.user, automated.person) == ("aw-auto", "fleet-dev")
     with pytest.raises(main.Refused) as unlayered:
         await reach.layered(cast("main.Context", Layered(None)), place)
     assert str(unlayered.value) == UNLAYERED
@@ -243,6 +254,7 @@ async def test_a_job_reaches_its_machine_by_identity_through_the_hop_signed_by_t
     # The job's account's login shell, as its unit hands it on: ssh starts the hop's ProxyCommand with $SHELL (H2).
     assert os.access(NOLOGIN, os.X_OK)
     monkeypatch.setenv("SHELL", NOLOGIN)
+    monkeypatch.setattr(runner, "SSH_PROGRAM", str(SSH))
     ssh, at, vm, again = (tmp_path / each for each in ("ssh", "host", "vm", "again"))
     for each in (ssh, at, vm, again):
         each.mkdir(mode=0o700)
@@ -263,10 +275,9 @@ async def test_a_job_reaches_its_machine_by_identity_through_the_hop_signed_by_t
     ran: list[runner.Result] = []
     try:
         with _sshd(at, account, hop_public) as hop_port, _sshd(vm, account, both) as vm_port:
-            hosts = tmp_path / "hosts"
-            hosts.write_text(_filed(f"[127.0.0.1]:{hop_port}", host_key))
-            hosted = reach.Hosted(str(hosts), account, {}, vm_port, str(SSH))
-            placed = {**PLACE, "hop_account": account, "hop_port": hop_port}
+            hosted = reach.Hosted(account, {}, vm_port)
+            hop_keys = [" ".join(host_key.split()[:2])]
+            placed = {**PLACE, "hop_account": account, "hop_port": hop_port, "hop_keys": hop_keys}
             ctx = Ctx({signins.PLACE: placed}, home, holder, grant.peer)
             async with _relaying(Relay(holder, agent), short) as relayed:
                 monkeypatch.setenv(reach.RELAY, str(relayed))
@@ -294,14 +305,18 @@ async def test_a_job_reaches_its_machine_by_identity_through_the_hop_signed_by_t
                 try:
                     there = await reach.Machines(_settings([], hosted)).machine(cast("main.Context", direct), alias)
                     ran.append(await there.run(["echo", "direct"], limits=runner.Limits()))
+                    person = dataclasses.replace(hosted, person="fleet-dev")
+                    before = len([line for line in _log(holder) if line["verb"] == "agent.sign"])
+                    with pytest.raises(main.Refused) as ungranted:
+                        await reach.Machines(_settings([], person)).machine(cast("main.Context", direct), alias)
+                    probed = len([line for line in _log(holder) if line["verb"] == "agent.sign"]) - before
                 finally:
                     await direct.ended()
         host_log, vm_log = (at / "sshd.log").read_text(), (vm / "sshd.log").read_text()
         later = short / "later"
         later.mkdir(mode=0o700)
         with _sshd(at, account, hop_public) as hop_port, _sshd(again, account, both) as again_port:
-            hosts.write_text(_filed(f"[127.0.0.1]:{hop_port}", host_key))
-            moved = reach.Hosted(str(hosts), account, {}, again_port, str(SSH))
+            moved = reach.Hosted(account, {}, again_port)
             again_ctx = Ctx({signins.PLACE: {**placed, "hop_port": hop_port}}, later, holder, grant.peer)
             async with _relaying(Relay(holder, agent), later) as relayed:
                 monkeypatch.setenv(reach.RELAY, str(relayed))
@@ -318,16 +333,19 @@ async def test_a_job_reaches_its_machine_by_identity_through_the_hop_signed_by_t
     first, second, straight_on, refused = ran
     assert getattr(second, "lines", None) == ("twice",) and again_started == 0, second
     assert isinstance(first, runner.Done) and (first.status, first.lines) == (0, ("reached",)), first
-    assert getattr(straight_on, "lines", None) == ("direct",) and direct.asked == [service.HOST_KEY], straight_on
+    assert getattr(straight_on, "lines", None) == ("direct",) and direct.asked == [service.HOST_KEY] * 2, straight_on
+    said = str(ungranted.value)
+    assert said.startswith(f"{account} on alpha may not become fleet-dev through sudo -n, so no step of fleet-dev's")
+    assert "card L20d" in said, said
     assert (on.settings["network_proxy"], on.settings["tls_ca_file"]) == ("none", "")
-    assert hop_alone == 255 and signed == 1 and after == signed + again_signed + 1
+    assert hop_alone == 255 and signed == 1 and after == signed + again_signed + 1 + probed
     hop_print, fleet_print = (_print(public) for public in (hop_public, fleet_public))
     assert f"Accepted publickey for {account}" in host_log and hop_print in host_log and fleet_print not in host_log
     assert fleet_print in vm_log and hop_print not in vm_log, vm_log
     assert getattr(refused, "status", None) != 0 and "verification failed" in getattr(refused, "said", ""), refused
     lines = [line for line in _log(holder) if line["verb"] == "agent.sign"]
     named = _print(vm_key)
-    assert [line.get("host") for line in lines] == [named] * (2 + again_signed), lines
+    assert [line.get("host") for line in lines] == [named] * (2 + again_signed + probed), lines
     assert ctx.asked == [service.HOST_KEY, store.HOP_KEY] * 2
 
 
@@ -379,30 +397,34 @@ class Hops:
         return child
 
 
-def _hops(tmp_path: Path) -> tuple[reach.Place, reach.Place, reach.Hosted, dict[str, str]]:
-    """lab's place and far's, each its own hop with its own host key, filed in one known-hosts file: with the keys."""
-    lab = reach.placed(PLACE)
-    far = dataclasses.replace(lab, host="far", hop_address="127.0.0.2")
-    keys = {where.host: store.public(Secret(service._ed25519())) for where in (lab, far)}
-    known = tmp_path / "known_hosts"
-    known.write_text("".join(f"{where.hop_address} {keys[where.host]}\n" for where in (lab, far)))
-    return lab, far, reach.Hosted(str(known), "aw", {}, 22, "ssh"), keys
+def _hops() -> tuple[reach.Place, reach.Place, dict[str, str]]:
+    """lab's place and far's, each its own hop with its own host key, its place's line: with the keys."""
+    keys = {host: store.public(Secret(service._ed25519())) for host in ("lab", "far")}
+    lab = reach.placed({**PLACE, "hop_keys": [keys["lab"]]})
+    far = dataclasses.replace(lab, host="far", hop_address="127.0.0.2", hop_keys=(keys["far"],))
+    return lab, far, keys
 
 
 @pytest.mark.anyio
 async def test_two_hosts_reached_in_one_job_are_each_handed_their_own_hop_agent_and_files(tmp_path: Path) -> None:
     """Review 640's L1: _hopped hands each host its own agent's socket, public half and hop's host keys in the job's
-    home, a second machine on a host taking that host's agent again; never every host the same files (F7)."""
+    home, a second machine on a host taking that host's agent again; never every host the same files (F7). The hop's
+    keys are its place's lines alone (review 646's H2), in the job's own file under the hop's name and its label, which
+    the hop's ssh checks (known_hosts) and the agent holds the key to; a place that carries none is refused."""
     ctx, hop = Hops(tmp_path, [0, 0]), Secret(service._ed25519())
-    lab, far, hosted, keys = _hops(tmp_path)
-    reached = [await reach._hopped(cast("main.Context", ctx), hop, hosted, each, "cp") for each in (lab, far, lab)]
+    lab, far, keys = _hops()
+    reached = [await reach._hopped(cast("main.Context", ctx), hop, each, "cp") for each in (lab, far, lab)]
     sockets = [socket for _, socket in reached]
     assert sockets[0] == sockets[2] != sockets[1] and [argv[-1] for argv in ctx.agents] == sockets[:2]
     for each in (lab, far):
         held = Path(reach.hop_file(ctx.home, reach.HOP_HOSTS, each.host)).read_text()
-        assert keys[each.host].split()[1] in held and len(held.splitlines()) == 1, (each.host, held)
+        assert held == f"hop-0 {keys[each.host]}\n{each.hop_address} {keys[each.host]}\n", (each.host, held)
     handed = [reach.hop_file(ctx.home, reach.HOP_HOSTS, each.host) for each in (lab, far)]
     assert all(hosts in argv for argv, hosts in zip(ctx.added, handed, strict=True))
+    assert [settings["known_hosts"] for settings, _ in reached] == [handed[0], handed[1], handed[0]]
+    for keyless in (dataclasses.replace(lab, host="none", hop_keys=()), dataclasses.replace(lab, hop_keys=("x y",))):
+        with pytest.raises(main.Refused, match="^No host key of none's is kept for its hop|^No host key of lab's"):
+            await reach._hopped(cast("main.Context", ctx), hop, keyless, "cp")
 
 
 @pytest.mark.anyio
@@ -410,10 +432,10 @@ async def test_a_hop_agent_that_did_not_take_the_hop_s_key_is_ended_and_never_re
     """Review 640's L2: an agent whose ssh-add failed is killed and its socket removed, so the next machine on that
     host starts another and is refused in the same clear words, never handed the agent that holds no key."""
     ctx, hop = Hops(tmp_path, [1, 1]), Secret(service._ed25519())
-    lab, _, hosted, _ = _hops(tmp_path)
+    lab, _, _ = _hops()
     for _ in range(2):
         with pytest.raises(main.Refused) as refused:
-            await reach._hopped(cast("main.Context", ctx), hop, hosted, lab, "cp")
+            await reach._hopped(cast("main.Context", ctx), hop, lab, "cp")
         assert str(refused.value) == "The job's ssh-agent for the hop did not take the hop's key."
     assert len(ctx.agents) == 2 and all(child.killed for child in ctx.children[::2])
     assert not os.path.exists(reach.hop_file(ctx.home, reach.HOP_AGENT, lab.host))
