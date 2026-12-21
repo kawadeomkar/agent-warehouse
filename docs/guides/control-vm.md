@@ -97,7 +97,8 @@ control VM nor any file. The run says its plan and asks a yes, then clones the c
 from the base template, installs a signed release on it, and asks along the way for a Tailscale auth key
 (single-use, tagged, pre-authorised), whether to serve the page over HTTPS on your tailnet, this computer's passkey
 (a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is
-written down.
+written down. The page's Set up says while a second approver is missing, and its Add a phone opens the controller's
+Add a device with A phone chosen; once the phone's passkey is enrolled, Set up names the phone instead.
 
 The plan also names the fleet's export, a file in your home folder (`aw-fleet-…-….age`), or where `--export <file>`
 says (outside the fleet's folder and any git work tree: give it where your home folder is one). `aw control` writes

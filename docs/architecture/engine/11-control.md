@@ -2078,6 +2078,10 @@ end with that rewrite (`tests/unit/test_control_controller_page.py`).
 
 The first run's second leg is the hosting plan's task list, `lib/claude_vm/control/service/setup.py`, served at `/setup`
 by `page/tasks.py`: GitHub, how Claude signs in, the VM defaults, notifications and the first VM, each changeable later.
+Above them it reads `device.list`: while fewer than two devices hold a passkey it says a second approver is missing
+and links `/control?add=phone#add`, the controller's Add a device with A phone chosen; once there are two it names the
+phones among them (a device with no SSH key), else the others (L46w,
+`tests/unit/test_control_setup.py`).
 The VM defaults are the fleet's own settings (`vm_cores`, `vm_memory_mb`, `vm_disk_size`, `github_projects` and
 Remote Control's `claude_code_remote_control_permission_mode`, each field's default and choices the registry's), written
 through `settings.set` under the session's caller, so its checks, its audit and the approval a listed or widening one

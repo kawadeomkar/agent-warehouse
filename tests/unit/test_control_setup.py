@@ -40,6 +40,7 @@ from claude_vm.control.service import (
     approvals,
     attention,
     audit,
+    controls,
     credentials,
     holder,
     jobs,
@@ -325,6 +326,10 @@ async def _untold(device: str, name: str) -> None:
     raise AssertionError("the page's spend tells the key holder of no device's put")
 
 
+async def _unwritten() -> None:
+    return None
+
+
 async def _no_machines(verb: str, given: Mapping[str, object]) -> list[approvals.Machine]:
     return []
 
@@ -356,6 +361,7 @@ async def _shown(tmp_path: Path, read_at: int = NOW - 120) -> AsyncIterator[Show
         checking = started.operation(names.CHECK_API_KEY, None, apikey.PLAN)
         replacing = credentials.operation(listing, _untold)
         operations = (*made.operations(), *settings.operations(opened, listing), checking, replacing)
+        operations += controls.Controls(opened, listing, trail.act, _unwritten, {}.get, lambda: NOW).operations()
         served = api.Api("3.1.0", (api.Operation(screens.STATUS, "status", status), *operations))
         admitted = admission.Admission(served, opened, {}, rewrite, clock=lambda: NOW)
         listed = Listed()
@@ -608,6 +614,42 @@ async def test_a_store_that_did_not_open_by_itself_draws_the_unlock_card_over_th
     )
     assert "The store is locked" not in opened.text and 'class="mc faded"' not in opened.text
     assert "setup tasks done" not in done.text and 'href="/setup"' not in done.text
+
+
+@pytest.mark.anyio
+async def test_set_up_names_a_missing_second_approver_and_leads_to_adding_a_phone_then_says_the_phone_enrolled(
+    tmp_path: Path,
+) -> None:
+    keyed = (
+        "INSERT INTO passkeys (id, device, credential, counter, backup_eligible, backed_up, added_at) "
+        "SELECT ?, id, x'02', 0, 0, 0, 1 FROM devices WHERE name = ?"
+    )
+    computer = (
+        "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at) "
+        "VALUES ('laptop1', 'computer', 'ssh-ed25519 AAAA', 'SHA256:laptop', 'nLAPTOP1', 0)"
+    )
+    async with _shown(tmp_path) as shown:
+        await shown.store.write(lambda connection: connection.execute(computer))
+        await shown.store.write(lambda connection: connection.execute(keyed, (b"1", "laptop1")))
+        missing = await shown.client.get("/setup", headers=shown.headers)
+        adding = await shown.client.get(tasks.ADD_PHONE.partition("#")[0], headers=shown.headers)
+        await shown.store.write(lambda connection: connection.execute(keyed, (b"2", "phone1")))
+        phoned = await shown.client.get("/setup", headers=shown.headers)
+    assert missing.status_code == phoned.status_code == adding.status_code == 200
+    line = f'<a class="btn primary" href="{tasks.ADD_PHONE}">Add a phone</a>'
+    assert _escaped(tasks.UNAPPROVED) in missing.text and line in missing.text
+    assert '<option value="phone" selected>' in adding.text and 'id="add"' in adding.text
+    assert adding.text.count(" selected>") == 1
+    assert _escaped(tasks.PHONES.format(names="phone1")) in phoned.text
+    assert tasks.UNAPPROVED[:30] not in phoned.text and line not in phoned.text
+    two = [{"name": name, "kind": "computer", "fingerprint": "SHA256:x"} for name in ("laptop1", "laptop2")]
+    keys = [{"device": "laptop1"}, {"device": "laptop2"}]
+    assert tasks.approvers({"result": {"devices": two, "passkeys": keys}}) == tasks.Approvers(
+        tasks.SECOND.format(names="laptop1, laptop2"), False
+    )
+    one = tasks.approvers({"result": {"devices": two, "passkeys": keys[:1]}})
+    assert one == tasks.Approvers(tasks.UNAPPROVED, True)
+    assert tasks.approvers({"error": {"message": "no"}}) is None
 
 
 @pytest.mark.anyio
