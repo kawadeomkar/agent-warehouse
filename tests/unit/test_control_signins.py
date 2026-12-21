@@ -138,7 +138,9 @@ class Units:
         self.work = work
         self.units: dict[str, tuple[asyncio.Task[int], asyncio.StreamWriter]] = {}
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         service, connection = _handed()
         runtime = self.short / job
         runtime.mkdir()

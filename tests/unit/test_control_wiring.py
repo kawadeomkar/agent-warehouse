@@ -67,6 +67,7 @@ from claude_vm.fleet import sealed
 NAME = "control.stand-in.ts.net"
 RELEASE = "3.1.0"
 IDENTITY = "f" * 40
+ALIAS = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
 PLACE = {
     "host": "lab", "name": "alpha", "address": "192.0.2.5", "vmid": 100,
     "hop_address": "192.0.2.1", "hop_account": "aw-hop", "hop_port": 22,
@@ -187,7 +188,7 @@ class Fleet:
         return self.minting
 
     async def renewing(self) -> github.Facts:
-        return github.Facts((("alpha", IDENTITY, self.placed.get(IDENTITY)),))
+        return github.Facts((("alpha", IDENTITY, self.placed.get(IDENTITY)), ("beta", ALIAS, None)))
 
     async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]:
         return layer.of(None, kept)
@@ -284,15 +285,19 @@ class Units:
         self.work = work
         self.grants: Grants = _ungranted
         self.opened: list[tuple[str, tuple[str, str] | None]] = []
+        self.hosts: dict[str, tuple[str, ...]] = {}
         self.units: dict[str, tuple[asyncio.Task[int], asyncio.StreamWriter]] = {}
 
     def made(self, grants: Grants) -> Units:
         self.grants = grants
         return self
 
-    async def start(self, ident: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, ident: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         asked = self.grants(method, arguments)
         self.opened.append((method, asked))
+        self.hosts[method] = hosts
         assert asked is not None, method
         service, connection = _handed()
         runtime = self.short / ident
@@ -571,6 +576,9 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         (names.COLLECT_IMAGES, (names.COLLECT_IMAGES, images.CONTROLLER)),
         (names.DEPLOY, (names.DEPLOY, "lab")),
     ]
+    # the renewal's grant opened with the machines of its facts alone, by identity, and no other's (review 640's H1)
+    # (an identity of no VM's form, which no key is filed under, left out)
+    assert {method: hosts for method, hosts in units.hosts.items() if hosts} == {names.RENEW_GITHUB: (ALIAS,)}
     assert reach.asked == [
         (signins.START, "machine", IDENTITY, "alpha"),
         (signins.COMPLETE, "machine", IDENTITY, "alpha"),

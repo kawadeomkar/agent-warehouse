@@ -183,7 +183,9 @@ class PushService:
 class Gone:
     """The jobs' starter: every unit gone, so a settle closes its job."""
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         return None
 
     def busy(self) -> bool:

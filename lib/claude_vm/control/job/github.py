@@ -64,7 +64,22 @@ SCOPE: Final = re.compile(r"[a-z][a-z_:]{0,63}")
 ASKED: Final = ("signin", "deliver")
 WORD: Final = re.compile(r"[!-~]{1,255}")
 EXPIRY: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z")
-PLAN: Final = jobs.Plan(lambda arguments: {LOCK: jobs.Mode.EXCLUSIVE}, lambda arguments: ["renew", "deliver"])
+
+
+def handed(inputs: Mapping[str, object]) -> tuple[str, ...]:
+    """The VMs' identities of the running machines the service handed the renewal in its inputs (FACTS), each once:
+    those its grant is opened with, so it reads their host keys alone (service.Allowed.handed); none out of form."""
+    from claude_vm import checks
+
+    said = inputs.get(FACTS)
+    running = said.get("running") if isinstance(said, dict) else None
+    each = [one.get("identity") if isinstance(one, dict) else None for one in running or ()]
+    return tuple(dict.fromkeys(one for one in each if isinstance(one, str) and checks.HOST_KEY_ALIAS_RE.fullmatch(one)))
+
+
+PLAN: Final = jobs.Plan(
+    lambda arguments: {LOCK: jobs.Mode.EXCLUSIVE}, lambda arguments: ["renew", "deliver"], reached=handed
+)
 UNKEPT: Final = (
     "no GitHub login is kept on the controller: sign in to GitHub on it, a renewal with signin, the owner at GitHub's"
     " page"

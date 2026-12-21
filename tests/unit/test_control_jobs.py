@@ -103,7 +103,9 @@ class StandIn:
         self.cancelled: list[tuple[str, str]] = []
         self.stopped = False
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         self.started.append(job)
         self.sent[job] = asyncio.Queue()
         self.units[job] = asyncio.create_task(self._unit(folder, self.sent[job]))
@@ -884,7 +886,9 @@ async def test_the_twenty_first_open_deploy_is_refused_full_binding_nothing_and_
 class Slow(StandIn):
     """A unit that answers its start only after a while, its job's row admitted meanwhile."""
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         await asyncio.sleep(0.2)
         await super().start(job, folder, method, arguments)
 

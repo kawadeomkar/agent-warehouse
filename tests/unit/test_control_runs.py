@@ -82,7 +82,9 @@ class Starter:
     kept: bool = False
     started: list[tuple[str, str]] = field(default_factory=list)
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         self.started.append((job, method))
         events: list[dict[str, object]] = []
         if method == names.DEPLOY:
