@@ -210,6 +210,7 @@ def _role(entry: Mapping[str, Any]) -> FoundRole:
 def _user(entry: Mapping[str, Any]) -> FoundUser:
     asked = "GET access/users"
     userid = _text(entry, "userid", asked, empty=False)
+    listed = entry.get("tokens")
     tokens = tuple(
         FoundToken(
             f"{userid}!{_text(one, 'tokenid', asked, empty=False)}",
@@ -217,7 +218,7 @@ def _user(entry: Mapping[str, Any]) -> FoundUser:
             bool(_number(one, "privsep", asked)),
             _number(one, "expire", asked),
         )
-        for one in _entries(entry.get("tokens", []), asked)
+        for one in _entries([] if listed is None else listed, asked)
     )
     return FoundUser(userid, _text(entry, "comment", asked), tokens)
 

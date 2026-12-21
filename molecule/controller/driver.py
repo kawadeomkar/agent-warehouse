@@ -1016,8 +1016,12 @@ def updates(container: str, failed: list[str]) -> dict[str, object]:
 def installs(container: str, failed: list[str]) -> dict[str, object]:
     """L18b: REFUSED, which an update refused, installed as control's step 4 installs a release, by its argv and STUB
     over the bootstrap account's SSH with this checkout's updater: taken by its tag, checked and synced, its own role
-    run, which writes ADDED_FILE from its own install.py, and current switched to it; run again, nothing changed."""
+    run, which writes ADDED_FILE from its own install.py, and current switched to it; run again, nothing changed.
+    L46m: git is taken off first, as Ubuntu's minimal cloud image has none, so the updater installs it by apt."""
     account = names.BOOTSTRAP
+    sh(container, "DEBIAN_FRONTEND=noninteractive apt-get purge -y -q git >/dev/null 2>&1")
+    if sh(container, "command -v git || echo none") != "none":
+        failed.append("git is still on the container after its purge, so step 4 cannot show the updater install it")
     sh(
         container,
         f"id {account} >/dev/null 2>&1 || useradd -m -s /bin/bash {account}; "
@@ -1053,6 +1057,8 @@ def installs(container: str, failed: list[str]) -> dict[str, object]:
         failed.append(f"step 4's install of {REFUSED}: {said['install']} {said['install error']}")
     if sh(container, f"test -e {ADDED_FILE} && echo there") != "there":
         failed.append(f"step 4's install of {REFUSED} did not write {ADDED_FILE}, which its own install.py adds")
+    if sh(container, f"dpkg-query -W -f '${{Status}}' {updater.GIT} 2>&1") != "install ok installed":
+        failed.append(f"step 4 left no {updater.GIT} installed, which the updater installs where the image has none")
     _runs_from(container, REFUSED, failed)
     nothing = {"ok": True, "said": f"{REFUSED} runs, installed as its role has it: nothing changed."}
     if said["again"] != {**nothing, "release": REFUSED, "changed": 0}:

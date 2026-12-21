@@ -124,6 +124,9 @@ PLANS = (
 APPLIED = ("units", "tree", "restarted")
 RUN = "/run"
 FIRST = "first"
+GIT = "git"
+APT = "apt-get"
+APT_LOCK = 600.0
 FIRST_TAKES = ("version", "repository", "signers", "name", "agents", "address")
 ROLE = "controller"
 SYSTEM_PYTHON = "/usr/bin/python3"
@@ -226,7 +229,7 @@ class Place:
     needrestart, proc and firewall, what the report reads, proc the jump's too; keys, check and groups, the key files'
     folder, check's module and each file's group; jump, journal, end, settle and looks, the jump's account, a login's
     key read, a session's end, the waits; units, tree and inputs, where a plan is applied and for what; mounts, /run's
-    table; owner and group, root's; bootstrap, shadow and usermod, what closed reads and runs."""
+    table; owner and group, root's; bootstrap, shadow and usermod, what closed reads and runs; apt, git's installer."""
 
     releases: Path = Path(names.RELEASES)
     current: Path = Path(names.CURRENT)
@@ -252,6 +255,7 @@ class Place:
     mounts: Path = Path("/proc/self/mountinfo")
     group: int = dataclasses.field(default_factory=os.getegid)
     ip: str = "ip"
+    apt: str = APT
     handed: Path = Path(names.HANDED)
     bootstrap: Path = dataclasses.field(default_factory=lambda: _authorized(names.BOOTSTRAP))
     shadow: Path = Path("/etc/shadow")
@@ -1214,6 +1218,7 @@ def first(place: Place, request: Mapping[str, str], handing: bool = False) -> di
         signers = here / names.SIGNERS_NAME
         signers.write_text(request["signers"], encoding="utf-8")
         checking, folder = dataclasses.replace(place, signers=signers), place.releases / version
+        _with_git(place)
         if _record(folder) is not None:
             _kept(checking, folder, version)
         else:
@@ -1240,6 +1245,22 @@ def first(place: Place, request: Mapping[str, str], handing: bool = False) -> di
     else:
         said = f"{version} is installed: {changed} of its role's tasks changed something{'; it runs now' * moved}."
     return {"ok": True, "said": said, "release": version, "changed": changed}
+
+
+def _with_git(place: Place) -> None:
+    """git, which a release is fetched and checked with, installed by apt where this machine has none (Ubuntu's minimal
+    cloud image): the lists updated, then GIT alone installed, noninteractive, each waiting up to APT_LOCK for dpkg's
+    lock; Refused, naming GIT, in apt's own words where either fails."""
+    if shutil.which(GIT, path=ENV["PATH"]) is not None:
+        return
+    held, env = ("-o", f"DPkg::Lock::Timeout={APT_LOCK:g}", "-q"), {**ENV, "DEBIAN_FRONTEND": "noninteractive"}
+    installing = ("install", "--yes", "--no-install-recommends", GIT)
+    for words, step in ((("update",), f"{APT} update"), (installing, f"{APT} install {GIT}")):
+        try:
+            _out([place.apt, *held, *words], "/", step, env, APT_LOCK + FETCH)
+        except Refused as refused:
+            said = f"This machine has no {GIT} to fetch a release with, and it was not installed: {refused}"
+            raise Refused(said) from None
 
 
 def _interface(place: Place, address: str) -> str:

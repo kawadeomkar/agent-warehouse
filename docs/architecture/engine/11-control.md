@@ -800,8 +800,10 @@ stub that writes the updater and `names.py` sent on its standard input into a fo
 (`names.HANDED`, card L18c's) stands it refuses, naming `control --update`. Under the updater's lock, it takes the
 computer's tag where `current` names none, the same or an older one, and otherwise the release `current` names (review
 538: a newer release, which an update refuses, is installed here, its whole plan applied); refuses while an update a
-crash cut short stands, which only the controller's own update finishes, and while a job runs; checks a kept release
-again, or fetches the tag as an update does (`_fetched`: the signature against the
+crash cut short stands, which only the controller's own update finishes, and while a job runs; installs git where the
+machine has none, as Ubuntu's minimal cloud image, the default template's, has none (card L46m: `apt-get update`, then
+git alone, noninteractive, dpkg's lock waited for up to `APT_LOCK`, a failure said in apt's words naming git); checks a
+kept release again, or fetches the tag as an update does (`_fetched`: the signature against the
 computer's signers, then `_synced`'s walk, every file root's alone); runs the release's own role by its own
 `ansible-playbook` from its own `roles/` and `lib/`, so that the plan is made from the release installed and never from
 a checkout, with a play and configuration of its own, whose task makes `current` where none is (a first install); and
