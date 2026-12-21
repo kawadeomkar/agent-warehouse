@@ -1,0 +1,234 @@
+"""control take at the computer that handed the fleet over (card L19c, docs/architecture/engine/11-control.md §16.11):
+each VM the hand-over handed (bootstrap.json's handed) not yet settled, one job of names.TAKE_MACHINE at a time, each
+kept as taken, gone or unaccounted as it ended; then, once every one is taken or gone, the fleet's vault removed from
+this computer where it is the one the controller imported, and its vault key where nothing kept is opened by it. A run
+again goes on from the first VM not settled."""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
+from typing import IO, Any, Final
+
+from claude_vm.control import names
+from claude_vm.control.client import state, transport
+from claude_vm.schema import printer
+from claude_vm.schema.words import Line
+
+TAKEN: Final = "taken"
+GONE_FIELD: Final = "gone"
+UNACCOUNTED_FIELD: Final = "unaccounted"
+TAKING: Final = "Proving {machine} through the controller: it signs with the fleet key, then keeps that key alone."
+TOOK: Final = "{machine} answers to the fleet key alone."
+UNTAKEN: Final = "{machine} keeps the person's key: {why}."
+GOES_ON: Final = (
+    "{count} of the fleet's VMs keep the person's key, and this computer keeps the fleet's vault: {take} goes on"
+    " from the first, once the controller reaches them."
+)
+GONE_SAID: Final = "{machine} is no longer in the controller's fleet, so it is left out of the take."
+UNACCOUNTED_SAID: Final = (
+    "{machine} is reached as vm_user's own account, so it keeps the person's key: nothing is taken off it, now or"
+    " again."
+)
+UNACCOUNTED_KEPT: Final = (
+    "{count} of the fleet's VMs are reached as vm_user's own account, so they keep the person's key and this computer"
+    " keeps the fleet's vault: a fleet is taken where vm_automation_user names an account of its own."
+)
+UNIMPORTED: Final = (
+    "The controller has imported no export of this computer's yet, so no VM is taken and this computer keeps the"
+    " fleet's vault: the hand-over's last step imports it, writing the export again where it is missing, once {control}"
+    " is run again here."
+)
+VAULT_CHANGED: Final = (
+    "Every VM the hand-over handed answers to the fleet key alone, but this computer's vault {vault} is not the one the"
+    " controller imported, so it stays: set what changed since on the controller, then remove it."
+)
+UNVAULTED: Final = "Every VM the hand-over handed answers to the fleet key alone: this computer's vault {vault} is gone"
+KEY_GONE: Final = ", and its vault key {key}, which opens nothing kept here."
+KEY_KEPT: Final = "; its vault key {key} stays, since {why}."
+KEY_UNREAD: Final = "; its vault key stays, since where it lies is not read ({why})."
+KEY_SET: Final = "vault_key_file or vault_key_command names it"
+EXPORT_KEYED: Final = "the export {export} may be opened by it"
+KEYED_EXPORT: Final = "an export init --export --recipient wrote was sealed to it, and opens with it alone"
+UNEXPORTED: Final = "no export of the hand-over's is kept to say it opens nothing"
+UNREMOVED: Final = "error: {file} could not be removed ({why}): remove it"
+UNSAID: Final = "the job ended {state}, and said no more"
+
+
+def take(
+    controller: state.Controller,
+    control_dir: Path,
+    home: Any,
+    environ: Mapping[str, str],
+    *,
+    connect: Callable[[state.Controller, Path], transport.Session] = transport.connect,
+    err: IO[str],
+) -> tuple[bool, list[str]]:
+    """Each VM left taken, in the order handed, then the vault removed where every one is (unvaulted), once the
+    controller imported the export (imported): whether every one is, and the lines that say so. KeyboardInterrupt
+    where a second Ctrl-C stops a job's following."""
+    from claude_vm import checks
+    from claude_vm.control import bootstrap
+
+    kept = bootstrap.recorded(controller.folder) or {}
+    handed = [each for each in kept.get("handed", []) if checks.HOST_KEY_ALIAS_RE.fullmatch(str(each))]
+    if not kept.get("imported"):
+        return False, [printer.said(UNIMPORTED, {"control": Line("control", {}, host_flag="")})]
+    lines: list[str] = []
+    left, settled = 0, {field: set(kept.get(field, [])) for field in (TAKEN, GONE_FIELD, UNACCOUNTED_FIELD)}
+    for machine in handed:
+        if machine in settled[TAKEN] | settled[GONE_FIELD]:
+            continue
+        if machine in settled[UNACCOUNTED_FIELD]:
+            lines.append(UNACCOUNTED_SAID.format(machine=machine))
+            continue
+        print(TAKING.format(machine=machine), file=err, flush=True)
+        end = _one(controller, control_dir, machine, connect, err)
+        if isinstance(end, Settled):
+            _kept_as(controller.folder, end.field, machine)
+            settled[end.field].add(machine)
+            lines.append(end.said.format(machine=machine))
+        else:
+            left += 1
+            lines.append(UNTAKEN.format(machine=machine, why=end.rstrip(".")))
+    if left:
+        again = Line("control", {"word": "take"}, host_flag="")
+        return False, [*lines, printer.said(GOES_ON, {"count": left, "take": again})]
+    if unaccounted := settled[UNACCOUNTED_FIELD] & set(handed):
+        return True, [*lines, UNACCOUNTED_KEPT.format(count=len(unaccounted))]
+    return True, [*lines, unvaulted(home, kept, environ)]
+
+
+def word(controller: state.Controller, control_dir: Path, home: Any, environ: Mapping[str, str]) -> int:
+    """control take: take's lines said, the exit status done where every VM is settled, else failed."""
+    import sys
+
+    from claude_vm.schema.words import EXITS
+
+    try:
+        every, lines = take(controller, control_dir, home, environ, err=sys.stderr)
+    except KeyboardInterrupt:
+        return EXITS["cancelled"]
+    for line in lines:
+        print(line, file=sys.stdout if every else sys.stderr)
+    return EXITS["done" if every else "failed"]
+
+
+@dataclass(frozen=True)
+class Settled:
+    """How a take ended settled: the record's field it is kept in, and what is said of it."""
+
+    field: str
+    said: str
+
+
+TOOK_END: Final = Settled(TAKEN, TOOK)
+GONE: Final = Settled(GONE_FIELD, GONE_SAID)
+UNACCOUNTED: Final = Settled(UNACCOUNTED_FIELD, UNACCOUNTED_SAID)
+
+
+def _one(
+    controller: state.Controller,
+    control_dir: Path,
+    machine: str,
+    connect: Callable[[state.Controller, Path], transport.Session],
+    err: IO[str],
+) -> str | Settled:
+    """machine's take started and followed to its end: how it settled (TOOK_END, GONE, UNACCOUNTED), else why, the
+    job's own last word or the controller's."""
+    from claude_vm.control.client import follow, remote
+    from claude_vm.control.job import take as taking
+
+    sessions: list[transport.Session] = []
+
+    def reopen() -> transport.Session:
+        sessions.append(connect(controller, control_dir))
+        return sessions[-1]
+
+    events: list[Mapping[str, object]] = []
+    params = {"machine": machine, remote.REQUEST_ID: secrets.token_hex(16)}
+    try:
+        job, session, cancel = remote._start(names.TAKE_MACHINE, params, reopen(), reopen)
+        ended = follow.follow(job, events.append, reopen, session, cancel=cancel, say=partial(print, file=err))
+    except transport.Answered as answered:
+        refused = f"the controller refused {names.TAKE_MACHINE}: {answered.message}"
+        return GONE if answered.code == taking.GONE else refused
+    except transport.Skewed as skewed:
+        return str(skewed).removeprefix("error: ")
+    except (transport.Lost, remote.Unasked, remote.Unknown) as error:
+        return f"the controller did not answer {names.TAKE_MACHINE} ({error})"
+    finally:
+        for each in sessions:
+            each.close()
+    if ended.stopped:
+        raise KeyboardInterrupt
+    if ended.state == "succeeded":
+        return UNACCOUNTED if any(each.get("kind") == taking.UNACCOUNTED for each in events) else TOOK_END
+    if ended.skewed or ended.lost:
+        return ended.skewed or ended.lost
+    ends = [str(each.get("text")) for each in events if each.get("kind") == "end" and not each.get("machine")]
+    return (ends[-1] if ends else "").removeprefix("Refused: ") or UNSAID.format(state=ended.state)
+
+
+def _kept_as(folder: Path, field: str, machine: str) -> None:
+    """machine kept in folder's bootstrap record under field (TAKEN, GONE_FIELD, UNACCOUNTED_FIELD)."""
+    from claude_vm import store as atomic
+    from claude_vm.control import bootstrap
+
+    said = bootstrap.recorded(folder)
+    if said is not None and machine not in said.get(field, []):
+        written = {**said, field: [*said.get(field, []), machine]}
+        atomic.replace(folder / bootstrap.RECORD, json.dumps(written, indent=2) + "\n", 0o600)
+
+
+def unvaulted(home: Any, kept: Mapping[str, Any], environ: Mapping[str, str]) -> str:
+    """The fleet's vault at home removed where it is the one the controller imported (kept's imported_vault), then its
+    vault key where it lies at the fleet's own place, no export was sealed to it (keyed_export) and the export kept is
+    sealed with a passphrase, so opened by nothing of the key's (Q4 of card L19c): the line."""
+    from claude_vm.control import bootstrap
+    from claude_vm.fleet import overrides, paths, sealed, vaultkey
+
+    vault = sealed.path(home)
+    try:
+        with sealed.held(home):
+            if vault.exists() and sealed.digest(home) != kept.get("imported_vault"):
+                return VAULT_CHANGED.format(vault=vault)
+            vault.unlink(missing_ok=True)
+    except (sealed.Refused, OSError) as error:
+        return UNREMOVED.format(file=vault, why=getattr(error, "strerror", None) or str(error))
+    said = UNVAULTED.format(vault=vault)
+    try:
+        values = overrides.resolve(home, None, environ=environ)
+        key_file, key_command = overrides.vault_key(values)
+        key = vaultkey.place(home, key_file, environ=environ)
+        named = values["vault_key_file"].layer != overrides.DEFAULT
+    except (overrides.Refused, paths.Refused, vaultkey.Misplaced) as error:
+        return said + KEY_UNREAD.format(why=str(error).removeprefix("error: ").rstrip("."))
+    why = KEYED_EXPORT if kept.get(bootstrap.KEYED) is True else _keyed(kept.get("export"))
+    if why:
+        return said + KEY_KEPT.format(key=key, why=why)
+    try:
+        gone = vaultkey.taken_out(home, key_file if named else None, key_command, environ=environ)
+    except OSError as error:
+        return f"{said}. {UNREMOVED.format(file=key, why=error.strerror or type(error).__name__)}"
+    return said + (KEY_GONE.format(key=key) if gone else KEY_KEPT.format(key=key, why=KEY_SET))
+
+
+def _keyed(export: object) -> str:
+    """Why the vault key stays, the export kept not one sealed with a passphrase alone; empty where it may go."""
+    from claude_vm.fleet import export as exports
+
+    if not isinstance(export, str) or not os.path.isfile(export):
+        return UNEXPORTED
+    try:
+        with open(export, "rb") as stream:
+            head = stream.read(4096).split(b"\n", 2)
+    except OSError:
+        return UNEXPORTED
+    sealed_by_passphrase = len(head) > 1 and head[1].startswith(exports.PASSPHRASE)
+    return "" if sealed_by_passphrase else EXPORT_KEYED.format(export=export)

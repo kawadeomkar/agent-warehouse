@@ -160,8 +160,23 @@ over the VMs left and any VM of the fleet's made since (by `aw deploy`, say, whi
 off the list a VM no longer in the pool, and names the control VM only once a last reading of the pool finds every VM
 of the fleet handed over.
 
-Your key stays on every VM: a later step of `aw control` takes it off, once the control VM has proved the fleet's key
-on each, and this version does not.
+Then the control VM takes the fleet over. Before its last step, this computer sends it the fleet's export, which it
+opens with the export's passphrase (asked again where a run again needs it): the vault's secrets go into its key
+holder, and the fleet's other files into its own folder. Where the export kept is gone, or a secret or a host changed
+since it was written, it is written again first, and the run names the new file. Once the record names the control VM, each VM is proved in
+turn by a job on the control VM that logs in with the fleet's key alone, then takes every other key off the account
+the fleet logs in as, so the fleet's key is its only way in. Your own `vm_user` account is not changed: where the fleet
+logs in as `vm_user` itself (no `vm_automation_user` set, the default), no key is taken, your key and this computer's
+vault stay, and the run says so. A VM whose sshd does not say which files it reads, or takes keys from a command, is
+not changed either.
+
+A VM whose proof fails keeps your key, and the run says which and why; `aw control take` runs the proofs again from
+the first VM left, once the control VM can reach it. A VM no longer in the fleet is left out. Only once every VM is
+proved is this computer's copy of the fleet's vault removed, and only where it is the one the control VM imported;
+its vault key goes too where nothing kept here is opened by it (the export the hand-over wrote is sealed with your
+passphrase, and no `aw init --export --recipient` sealed one to this key); otherwise the key stays, and the run says
+why. From then on this computer changes
+the fleet only through the control VM.
 
 ### Machines of your own, and what the plan says plainly
 

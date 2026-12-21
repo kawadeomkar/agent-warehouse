@@ -125,6 +125,10 @@ def client(
         print(unenrolled, file=sys.stderr)
         return EXITS["refused"]
     assert controller is not None
+    if verb.name == CONTROL and values.get(control.WORD) == control.TAKE:
+        from claude_vm.control.client import taken
+
+        return taken.word(controller, paths.control_dir(environ), where, environ)
     browse = None if agents_device(controller) else control.browse
     return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
 

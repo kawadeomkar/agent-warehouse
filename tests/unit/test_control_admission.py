@@ -51,7 +51,7 @@ TABLE = {
     ("bridge", "computer"): sorted(
         [*READS, *ACTS, "device.enrol", "save.collected", "save.list", "signin.complete", "signin.start"]
         + ["devices.reviewed", "host", "machine.released", "secret.replace", "vault"]
-        + ["credentials.app", "credentials.app.complete"]
+        + ["credentials.app", "credentials.app.complete", "machine.take"]
     ),
     ("bridge", "agent"): sorted([*READS, "host", "signin.start"]),
     ("bridge", "editor"): ["hello"],

@@ -189,7 +189,9 @@ class Fleet:
         return self.minting
 
     async def renewing(self) -> github.Facts:
-        return github.Facts((("alpha", IDENTITY, self.placed.get(IDENTITY)), ("beta", ALIAS, None)))
+        # test: one VM read twice (review 642's L2), its identity handed once
+        twice = (("beta", ALIAS, None), ("gamma", ALIAS, None))
+        return github.Facts((("alpha", IDENTITY, self.placed.get(IDENTITY)), *twice))
 
     async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]:
         return layer.of(None, kept)
@@ -205,6 +207,12 @@ class Fleet:
 
     def place(self, identity: str) -> Mapping[str, object] | None:
         return self.placed.get(identity)
+
+    def holds(self, identity: str) -> bool | None:
+        return None
+
+    def took(self, identity: str) -> None:
+        return None
 
     async def changed(self) -> None:
         self.waited += 1
@@ -434,6 +442,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.EXPORT_BACKUP: {},
         names.DEPLOY: {verbs.HOSTED: "lab", "names": ["alpha"]},
         names.DESTROY: {verbs.HOSTED: "lab", "names": ["alpha"]},
+        names.TAKE_MACHINE: {"machine": ALIAS},
     }
     targets = {kind: main.grants(kind, given[kind]) for kind in names.JOB_KINDS}
     assert targets == {
@@ -443,6 +452,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.CHECK_API_KEY: (names.CHECK_API_KEY, apikey.TARGET),
         names.RENEW_GITHUB: (names.RENEW_GITHUB, github.CONTROLLER),
         names.MINT_GITHUB: (names.MINT_GITHUB, IDENTITY),
+        names.TAKE_MACHINE: (names.TAKE_MACHINE, ALIAS),
         names.MAKE_GITHUB_APP: (names.MAKE_GITHUB_APP, github.CONTROLLER),
         names.COMPLETE_GITHUB_APP: (names.COMPLETE_GITHUB_APP, github.CONTROLLER),
         names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
@@ -461,6 +471,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.BUILD_IMAGES,
         names.DEPLOY,
         names.DESTROY,
+        names.TAKE_MACHINE,
     }
     reach = Reach()
     reaching = job.works(reach)
@@ -578,7 +589,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         (names.DEPLOY, (names.DEPLOY, "lab")),
     ]
     # the renewal's grant opened with the machines of its facts alone, by identity, and no other's (review 640's H1)
-    # (an identity of no VM's form, which no key is filed under, left out)
+    # (an identity of no VM's form, which no key is filed under, left out, and one read twice named once)
     assert {method: hosts for method, hosts in units.hosts.items() if hosts} == {names.RENEW_GITHUB: (ALIAS,)}
     assert reach.asked == [
         (signins.START, "machine", IDENTITY, "alpha"),

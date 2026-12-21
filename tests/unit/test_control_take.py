@@ -1,0 +1,608 @@
+"""The hand-over's end (card L19c; docs/architecture/engine/11-control.md §16.11), in this process:
+
+- The controller's import (handover.py's import): asked for the passphrase where it has none; then the export opened
+  by the base's reader, its vault's secrets put into the key holder's store and its VMs' host keys filed for the fleet
+  key, its other files the service's fleet, and never the vault; a run again is answered from its digest, a stop part
+  way is run again whole, and another fleet's folder is refused before anything is put.
+- The take's work (job/take.py): the machine the reach gives, left with the fleet key alone through keylines' only; a
+  machine reached elsewhere, refused by the reach, holding no line of the fleet key or a file left as it was keeps every
+  key, and the job fails saying why.
+- The computer's take (client/taken.py): one machine at a time, each kept as taken; a stop after each and a run again
+  goes on from the first not taken, a machine whose proof fails keeps the person's key, and the vault stays until the
+  last is taken, its key going only where the export kept is sealed with a passphrase and no setting names the key.
+- One mode for a fleet at a time, by the mark: a computer's change is refused once the mark names a controller."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import io
+import json
+from collections.abc import Mapping
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from claude_vm.control import handover, names
+from claude_vm.control.client import state, taken
+from claude_vm.control.job import main as job_main
+from claude_vm.control.job import take
+from claude_vm.control.keys import service, store
+from claude_vm.control.keys.service import Holder, Peer
+from claude_vm.control.names import Role
+from claude_vm.control.service.api import Refused
+from claude_vm.fleet import export, files, hosts, mark, paths, record, sealed, vaultkey
+from claude_vm.guest import keylines
+from claude_vm.guest import keys as ssh_keys
+from claude_vm.secret import Secret
+
+ROOT = Peer(0, Role.ROOT)
+FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+OTHER_FLEET = "7a1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+PASSPHRASE = "made up passphrase l19c"
+STORE_PASSPHRASE = "made up store passphrase l19c"
+API_KEY = "sk-ant-api03-" + "a" * 93 + "AA"
+TOKEN = "00000000-0000-4000-8000-0000000000c9"
+VM = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
+OTHER_VM = "agent-warehouse-4567abcd-0123-4567-89ab-0123456789ab"
+
+
+class _Agent:
+    """The key holder's agent, stood in: its known-hosts file, and each key it was given."""
+
+    def __init__(self, known_hosts: Path) -> None:
+        self.known_hosts = known_hosts
+        self.loaded: list[object] = []
+
+    def load(self, key: object) -> None:
+        self.loaded.append(key)
+
+
+def _asking(holder: Holder, loop: asyncio.AbstractEventLoop):
+    """slots.asked's stand-in: one request to holder as root's peer, answered on loop, a refusal raised as asked
+    raises it (test_control_handover.py's)."""
+    calls: list[str] = []
+
+    def ask(method: str, params: Mapping[str, str]) -> object:
+        calls.append(method)
+        line = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": dict(params)}).encode()
+        reply = json.loads(asyncio.run_coroutine_threadsafe(holder.answer(line, ROOT), loop).result(10))
+        if "error" in reply:
+            data = reply["error"]["data"]
+            raise Refused(str(data["code"]), **{key: value for key, value in data.items() if key != "code"})
+        return reply["result"]
+
+    return ask, calls
+
+
+def _host_key() -> str:
+    return " ".join(store.public(Secret(service._ed25519())).split()[:2])
+
+
+def _exported(tmp_path: Path, fleet: str = FLEET) -> tuple[bytes, str]:
+    """A fleet of one host, two secrets and a VM's host key in its vault, exported sealed with PASSPHRASE: its
+    bytes and the host key."""
+    where = paths.held(tmp_path / "computer")
+    record.write(where, record.first(fleet))
+    key = vaultkey.make_key(paths.key_file(where))
+    sealed.create(where, key)
+    sealed.put(where, key, "anthropic_api_key", Secret(API_KEY))
+    sealed.put(where, key, "token", Secret(TOKEN), host="pve")
+    host_key = _host_key()
+    sealed.keep_host_keys(where, key, VM, [host_key])
+    folder = paths.fleet_dir(where)
+    files.write(folder / "hosts" / "pve" / hosts.HOST_FILE, "address: 192.0.2.10\napi_port: 8006\n")
+    target = tmp_path / "fleet.age"
+    export.write(where, key, target, passphrase=Secret(PASSPHRASE))
+    return target.read_bytes(), host_key
+
+
+def _request(data: bytes, passphrase: str | None) -> dict[str, Any]:
+    return {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": passphrase}
+
+
+@pytest.mark.anyio
+async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fleet_folder_and_never_the_vault(
+    tmp_path: Path,
+) -> None:
+    data, host_key = _exported(tmp_path)
+    agent = _Agent(tmp_path / "keys" / "known_hosts")
+    holder = Holder({}, tmp_path / "keys", agent=agent)  # type: ignore[arg-type]
+    ask, calls = _asking(holder, asyncio.get_running_loop())
+    stored = {"passphrase": STORE_PASSPHRASE, "machine": False, "secrets": {}}
+    await asyncio.to_thread(handover.stored, stored, ask, lambda: "", str(tmp_path / "slot-key"))
+    root, marks = tmp_path / "service", tmp_path / "marks"
+    root.mkdir()
+    marks.mkdir()
+
+    def imported(passphrase: str | None) -> dict[str, object]:
+        return handover.imported(_request(data, passphrase), data, ask, root, marks, None)
+
+    calls.clear()
+    asked = await asyncio.to_thread(imported, None)
+    assert asked == {"ok": True, "asked": True, "said": handover.UNSEALED} and calls == []
+    assert not (root / "fleet").exists() and not (marks / handover.FLEET_IMPORTED).exists()
+    answer = await asyncio.to_thread(imported, PASSPHRASE)
+    assert answer["ok"] is True and answer["imported"] is True, answer
+    held = holder.store
+    assert held is not None and held.get("anthropic_api_key")[0].reveal() == API_KEY
+    assert held.get("token@pve")[0].reveal() == TOKEN
+    assert f"{VM} {host_key}" in agent.known_hosts.read_text()
+    fleet = paths.fleet_dir(paths.held(root))
+    assert (fleet / record.FILE).is_file() and (fleet / "hosts" / "pve" / hosts.HOST_FILE).is_file()
+    assert not (fleet / sealed.FILE).exists() and not (root / handover.STAGING).exists()
+    assert sorted(p.name for p in fleet.iterdir()) == ["fleet.json", "hosts"]
+    assert (marks / handover.FLEET_IMPORTED).read_text().strip() == _request(data, None)["digest"]
+    versions = held.names()
+    calls.clear()
+    again = await asyncio.to_thread(imported, None)
+    assert again["imported"] is False and calls == [] and held.names() == versions
+
+
+@pytest.mark.anyio
+async def test_an_import_stopped_part_way_is_run_again_whole_and_another_fleet_s_folder_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data, _ = _exported(tmp_path)
+    holder = Holder({}, tmp_path / "keys", agent=_Agent(tmp_path / "keys" / "known_hosts"))  # type: ignore[arg-type]
+    ask, calls = _asking(holder, asyncio.get_running_loop())
+    stored = {"passphrase": STORE_PASSPHRASE, "machine": False, "secrets": {}}
+    await asyncio.to_thread(handover.stored, stored, ask, lambda: "", str(tmp_path / "slot-key"))
+    root, marks = tmp_path / "service", tmp_path / "marks"
+    root.mkdir()
+    marks.mkdir()
+    real = handover._owned
+
+    def stopped(folder: Path, account: str | None) -> None:
+        raise OSError("stopped part way")
+
+    monkeypatch.setattr(handover, "_owned", stopped)
+    with pytest.raises(handover.Unhanded):
+        await asyncio.to_thread(handover.imported, _request(data, PASSPHRASE), data, ask, root, marks, None)
+    assert not (marks / handover.FLEET_IMPORTED).exists() and not (root / "fleet").exists()
+    monkeypatch.setattr(handover, "_owned", real)
+    answer = await asyncio.to_thread(handover.imported, _request(data, PASSPHRASE), data, ask, root, marks, None)
+    assert answer["imported"] is True and (marks / handover.FLEET_IMPORTED).exists()
+    other, _ = _exported(tmp_path / "other", OTHER_FLEET)
+    calls.clear()
+    with pytest.raises(handover.Unhanded) as refused:
+        await asyncio.to_thread(handover.imported, _request(other, PASSPHRASE), other, ask, root, marks, None)
+    assert str(refused.value) == handover.OTHER_FLEET.format(here=FLEET, there=OTHER_FLEET) and calls == []
+    wrong = _request(data, "not the passphrase")
+    (marks / handover.FLEET_IMPORTED).unlink()
+    with pytest.raises(handover.Unhanded):
+        await asyncio.to_thread(handover.imported, wrong, data, ask, root, marks, None)
+    assert calls == []
+    # test: review 645's L3, a digest not of the bytes sent is refused, nothing asked or marked
+    unlike = {**_request(data, PASSPHRASE), "digest": hashlib.sha256(other).hexdigest()}
+    with pytest.raises(handover.Unhanded) as refused:
+        await asyncio.to_thread(handover.imported, unlike, data, ask, root, marks, None)
+    assert str(refused.value) == handover.UNIMPORTED and calls == []
+    assert not (marks / handover.FLEET_IMPORTED).exists()
+
+
+class _Ctx:
+    def __init__(self, arguments: Mapping[str, object]) -> None:
+        self.arguments = dict(arguments)
+        self.events: list[tuple[str, str | None, str]] = []
+
+    def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
+        self.events.append((kind, machine, text))
+        return len(self.events)
+
+
+def _step(identity: str = VM, account: str = "aw", settings: Mapping[str, object] | None = None) -> SimpleNamespace:
+    target = SimpleNamespace(identity=identity, account=account)
+    given = {"vm_user": "dev"} if settings is None else settings
+    return SimpleNamespace(
+        job=None, target=target, machine="alpha", settings=given, env={}, password=None, become_exe="sudo"
+    )
+
+
+@pytest.mark.anyio
+async def test_the_take_leaves_the_fleet_key_alone_on_the_machine_and_any_other_end_keeps_every_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet_key = ssh_keys.parsed(_host_key())
+    assert fleet_key is not None
+    answers: list[object] = []
+    asked: list[tuple[object, str]] = []
+
+    async def only(job: object, target: object, key: object, *, person: str, **_: object) -> object:
+        asked.append((key, person))
+        return answers.pop(0)
+
+    monkeypatch.setattr(keylines, "only", only)
+
+    async def kept(ctx: object) -> ssh_keys.Key:
+        return fleet_key
+
+    async def reached(ctx: object, identity: str) -> Any:
+        return _step()
+
+    work = take.Take(machine=reached, key=kept)
+    removed = keylines.Removed((keylines.File("~/.ssh/authorized_keys", "removed", count=1),), keylines.SSHD)
+    failed = keylines.Removed((keylines.File("/etc/ssh/keys/aw", "refused", why="link", count=1),), keylines.SSHD)
+    ends = [removed, keylines.Unkept(), keylines.NotReached("timeout"), failed]
+    answers.extend(ends)
+    ctx = _Ctx({take.MACHINE: VM})
+    assert await work(ctx) == "succeeded"  # type: ignore[arg-type]
+    assert ctx.events == [(take.TAKEN, VM, take.SAID.format(machine="alpha", account="aw"))]
+    for sentence in (take.UNKEPT.format(machine="alpha", account="aw"), "timeout", "/etc/ssh/keys/aw on alpha"):
+        with pytest.raises(job_main.Refused) as refused:
+            await work(_Ctx({take.MACHINE: VM}))  # type: ignore[arg-type]
+        assert sentence in str(refused.value)
+    assert asked == [(fleet_key, "dev")] * len(ends)
+
+    async def elsewhere(ctx: object, identity: str) -> Any:
+        return _step(OTHER_VM)
+
+    async def unsettled(ctx: object, identity: str) -> Any:
+        raise job_main.Refused("unsettled")
+
+    for machine, sentence in ((elsewhere, take.ELSEWHERE), (unsettled, "unsettled")):
+        with pytest.raises(job_main.Refused) as refused:
+            await take.Take(machine=machine, key=kept)(_Ctx({take.MACHINE: VM}))  # type: ignore[arg-type]
+        assert str(refused.value) == sentence
+    assert len(asked) == len(ends)
+
+
+@pytest.mark.anyio
+async def test_a_take_where_sshd_s_word_is_not_shown_or_no_person_or_automation_account_is_named_takes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 645: a take whose files sshd did not say, or whose sshd names an AuthorizedKeysCommand, is refused (M2,
+    probe P2), as is one whose settings name no vm_user (L1, P3); one the fleet reaches as vm_user's own account
+    ends settled as kept, saying so (take.UNACCOUNTED, M1), nothing asked of the machine's lines."""
+    fleet_key = ssh_keys.parsed(_host_key())
+    assert fleet_key is not None
+    file = (keylines.File("~/.ssh/authorized_keys", "removed", count=1),)
+    answers: list[object] = [
+        keylines.Removed(file, keylines.DEFAULTED),
+        keylines.Removed(file, keylines.SSHD, True),
+        keylines.Unproven(keylines.DEFAULTED),
+    ]
+    asked: list[object] = []
+
+    async def only(job: object, target: object, key: object, *, person: str, **_: object) -> object:
+        asked.append(person)
+        return answers.pop(0)
+
+    async def kept(ctx: object) -> ssh_keys.Key:
+        return fleet_key
+
+    monkeypatch.setattr(keylines, "only", only)
+    for said in ("did not say which files", "AuthorizedKeysCommand", "did not say which files"):
+        ctx = _Ctx({take.MACHINE: VM})
+        with pytest.raises(job_main.Refused, match=said) as refused:
+            await take.Take(machine=lambda ctx, identity: _reached(_step()), key=kept)(ctx)  # type: ignore[arg-type]
+        assert "the person's key stays" in str(refused.value) and ctx.events == []
+    assert asked == ["dev"] * 3
+    nameless = take.Take(machine=lambda ctx, identity: _reached(_step(settings={})), key=kept)
+    with pytest.raises(job_main.Refused, match="no vm_user"):
+        await nameless(_Ctx({take.MACHINE: VM}))  # type: ignore[arg-type]
+    ctx = _Ctx({take.MACHINE: VM})
+    own = take.Take(machine=lambda ctx, identity: _reached(_step(account="dev")), key=kept)
+    assert await own(ctx) == "succeeded"  # type: ignore[arg-type]
+    assert ctx.events == [(take.UNACCOUNTED, VM, take.UNACCOUNTED_SAID.format(machine="alpha", account="dev"))]
+    assert len(asked) == 3
+
+
+async def _reached(step: SimpleNamespace) -> SimpleNamespace:
+    return step
+
+
+def test_a_take_names_one_vm_s_identity_and_its_place_and_locks_that_vm() -> None:
+    place = {"host": "lab", "name": "alpha"}
+    assert take.grant(names.TAKE_MACHINE, {take.MACHINE: VM, take.PLACE: place}) == (names.TAKE_MACHINE, VM)
+    assert take.grant(names.MINT_GITHUB, {"machine": VM}) is None
+    assert dict(take.PLAN.locks({take.MACHINE: VM, take.PLACE: place})) == {"vm:lab/alpha": take.jobs.Mode.EXCLUSIVE}
+    for wrong in ({}, {take.MACHINE: "f" * 40}, {take.MACHINE: VM, "other": 1}):
+        with pytest.raises(job_main.Refused):
+            take.asked(wrong)
+    assert service.GRANTS[names.TAKE_MACHINE] == service.Allowed(frozenset({store.HOP_KEY}), agent=True)
+
+
+def _computer(tmp_path: Path, export_head: bytes | None = b"age-encryption.org/v1\n-> scrypt salt 18\n") -> Any:
+    """A computer's fleet with a vault and its key, its client folder's bootstrap record handing VM and OTHER_VM,
+    and the export it kept, whose head is export_head (none where None)."""
+    where = paths.held(tmp_path / "computer")
+    record.write(where, record.first(FLEET))
+    key = vaultkey.make_key(paths.key_file(where))
+    sealed.create(where, key)
+    folder = state.folder(where)
+    folder.mkdir(parents=True)
+    kept: dict[str, object] = {"format": 1, "vmid": 100, "tpm": False, "mark": "m1", "handed": [VM, OTHER_VM, "pi"]}
+    kept["imported"], kept["imported_vault"] = "0" * 64, sealed.digest(where)
+    kept |= dict.fromkeys(("host", "node", "name", "address", "gateway", "nameserver"), "x")
+    if export_head is not None:
+        (tmp_path / "fleet.age").write_bytes(export_head + b"rest")
+        kept["export"] = str(tmp_path / "fleet.age")
+    (folder / "bootstrap.json").write_text(json.dumps(kept))
+    return where, state.Controller(CONTROLLER, "aw-control", "computer1", folder)
+
+
+def test_each_vm_is_taken_in_turn_a_failed_one_keeps_the_person_s_key_and_the_vault_stays_until_the_last(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    where, controller = _computer(tmp_path)
+    proofs: dict[str, list[str | taken.Settled]] = {VM: [taken.TOOK_END], OTHER_VM: ["UNSETTLED", taken.TOOK_END]}
+    started: list[str] = []
+
+    def one(controller: object, control_dir: object, machine: str, connect: object, err: object) -> object:
+        started.append(machine)
+        return proofs[machine].pop(0)
+
+    monkeypatch.setattr(taken, "_one", one)
+    err = io.StringIO()
+    every, lines = taken.take(controller, tmp_path, where, {}, err=err)
+    assert not every and started == [VM, OTHER_VM]
+    assert lines[:2] == [taken.TOOK.format(machine=VM), taken.UNTAKEN.format(machine=OTHER_VM, why="UNSETTLED")]
+    assert "control take" in lines[-1] and sealed.path(where).exists() and paths.key_file(where).exists()
+    assert json.loads((controller.folder / "bootstrap.json").read_text())["taken"] == [VM]
+    every, lines = taken.take(controller, tmp_path, where, {}, err=err)
+    assert every and started == [VM, OTHER_VM, OTHER_VM]
+    assert lines[-1] == taken.UNVAULTED.format(vault=sealed.path(where)) + taken.KEY_GONE.format(
+        key=paths.key_file(where)
+    )
+    assert not sealed.path(where).exists() and not paths.key_file(where).exists()
+    every, lines = taken.take(controller, tmp_path, where, {}, err=err)
+    assert every and started == [VM, OTHER_VM, OTHER_VM]
+
+
+def test_the_vault_key_stays_where_the_export_kept_may_be_opened_by_it_or_none_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(taken, "_one", lambda *given: taken.TOOK_END)
+    for name, head, why in (
+        ("keyed", b"age-encryption.org/v1\n-> X25519 abc\n", taken.EXPORT_KEYED),
+        ("unkept", None, taken.UNEXPORTED),
+    ):
+        where, controller = _computer(tmp_path / name, head)
+        every, lines = taken.take(controller, tmp_path, where, {}, err=io.StringIO())
+        assert every and not sealed.path(where).exists() and paths.key_file(where).exists()
+        assert why.split("{")[0] in lines[-1]
+
+
+def test_one_mode_for_a_fleet_at_a_time_by_the_mark() -> None:
+    computer = record.first(FLEET)
+    assert mark.may_change(mark.Mark(FLEET, mark.NONE), computer) is None
+    refused = mark.may_change(mark.Mark(FLEET, CONTROLLER), computer)
+    assert refused is not None and CONTROLLER in refused
+
+
+def test_nothing_is_taken_before_the_controller_imported_the_export_and_take_is_the_handing_computer_s_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from claude_vm.control.client import control
+    from claude_vm.control.client.taken import UNIMPORTED
+
+    where, controller = _computer(tmp_path)
+    record_file = controller.folder / "bootstrap.json"
+    kept = json.loads(record_file.read_text())
+    record_file.write_text(json.dumps({key: value for key, value in kept.items() if key != "imported"}))
+    monkeypatch.setattr(taken, "_one", lambda *given: pytest.fail("a VM was taken before the import"))
+    every, lines = taken.take(controller, tmp_path, where, {}, err=io.StringIO())
+    assert not every and len(lines) == 1 and lines[0].startswith(UNIMPORTED.split("{")[0])
+    assert "control run again imports it" not in lines[0]
+    assert sealed.path(where).exists() and paths.key_file(where).exists()
+    err = io.StringIO()
+    said = control.asked(controller, tmp_path, {control.WORD: control.TAKE}, out=io.StringIO(), err=err)
+    assert said == control.EXITS["refused"]
+    assert err.getvalue().strip() == control.TAKE_HERE.format(controller=CONTROLLER)
+
+
+def test_the_vault_key_goes_only_from_the_home_s_own_place_and_control_take_runs_at_the_computer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from claude_vm.control.client import remote
+
+    where, controller = _computer(tmp_path)
+    elsewhere = tmp_path / "keys" / "vault-key-apart"
+    elsewhere.parent.mkdir()
+    elsewhere.write_text(paths.key_file(where).read_text())
+    elsewhere.chmod(0o600)
+    assert vaultkey.taken_out(where, None, ["cat", str(elsewhere)], environ={}) is False
+    assert vaultkey.taken_out(where, str(elsewhere), [], environ={}) is False
+    assert vaultkey.taken_out(where, str(paths.key_file(where)), [], environ={}) is False
+    # test: review 645's L4, a vault_key_file naming the home's own place keeps the key at the take's end too
+    paths.client_file(where).write_text(f"vault_key_file: {paths.key_file(where)}\n")
+    monkeypatch.setattr(taken, "_one", lambda *given: taken.TOOK_END)
+    every, lines = taken.take(controller, tmp_path, where, {}, err=io.StringIO())
+    assert every and lines[-1].endswith(taken.KEY_KEPT.format(key=paths.key_file(where), why=taken.KEY_SET))
+    assert not sealed.path(where).exists() and paths.key_file(where).exists()
+    paths.client_file(where).unlink()
+    assert paths.key_file(where).exists() and elsewhere.exists()
+    assert vaultkey.taken_out(where, None, [], environ={}) is True and not paths.key_file(where).exists()
+    words: list[tuple[object, ...]] = []
+    monkeypatch.setattr(state, "switch", lambda *given: controller)
+    monkeypatch.setattr(taken, "word", lambda *given: words.append(given) or 0)
+    verb, kept = SimpleNamespace(name=remote.CONTROL), SimpleNamespace(controller=CONTROLLER)
+    assert remote.client(where, kept, verb, None, {"word": "take"}, environ={}) == 0  # type: ignore[arg-type]
+    assert [given[0] for given in words] == [controller] and words[0][2] is where
+
+
+class _Jobs:
+    """The service's jobs, stood in: each job's events and state, followed whole."""
+
+    def __init__(self, said: Mapping[str, tuple[list[Mapping[str, object]], str]]) -> None:
+        self.said = said
+
+    async def follow(self, job: str) -> Any:
+        for event in self.said[job][0]:
+            yield SimpleNamespace(event=event)
+
+    async def state(self, job: str) -> str:
+        return self.said[job][1]
+
+
+@pytest.mark.anyio
+async def test_the_service_keeps_each_take_in_the_fleet_s_folder_and_refuses_one_the_fleet_holds_no_more(
+    tmp_path: Path,
+) -> None:
+    """Review 645's M3 and M5: a take that said so and succeeded is kept in the controller's fleet folder by the service
+    (fleet/taken.py), never one that failed or settled unaccounted; a machine every landed read lists no more is
+    refused take.GONE, nothing started, and one a read has not landed is started."""
+    from claude_vm.control.service import api, opened
+    from claude_vm.control.service import main as service_main
+    from claude_vm.fleet import taken as fleet_taken
+
+    where = paths.held(tmp_path / "controller")
+    paths.fleet_dir(where).mkdir(parents=True)
+    fleet = opened.Opened(where, None, None)  # type: ignore[arg-type]
+    fleet.held = {"lab": (opened.Found("lab", "alpha", VM, 100, "running", "192.0.2.5"),)}
+    hosts = ["lab"]
+    fleet._hosts = lambda: tuple(hosts)  # type: ignore[method-assign]
+    third = VM.replace("0123abcd", "89abcdef")
+    took, settled = {"kind": take.TAKEN, "machine": third}, {"kind": take.UNACCOUNTED, "machine": third}
+    said = {"j1": ([took], "failed"), "j2": ([settled], "succeeded"), "j3": ([{**took, "machine": VM}], "succeeded")}
+    started: list[str] = []
+
+    async def start(given: Mapping[str, object], caller: object) -> object:
+        started.append(str(given["machine"]))
+        return {"id": f"j{len(started)}"}
+
+    watching: set[asyncio.Task[None]] = set()
+    operation = api.Operation(names.TAKE_MACHINE, None, start)  # type: ignore[arg-type]
+    taking = service_main._taking(operation, _Jobs(said), fleet, watching)  # type: ignore[arg-type]
+    with pytest.raises(api.Refused) as refused:
+        await taking.handler({"machine": OTHER_VM}, None)  # type: ignore[arg-type]
+    assert refused.value.code == take.GONE and take.GONE in taking.refusals and started == []
+    hosts.append("far")
+    for machine in (third, third, VM):
+        await taking.handler({"machine": machine}, None)  # type: ignore[arg-type]
+        await asyncio.gather(*watching)
+    assert started == [third, third, VM] and fleet.holds(OTHER_VM) is None and fleet.holds(VM) is True
+    assert fleet_taken.read(where) == {VM} and fleet_taken.path(where).stat().st_mode & 0o777 == 0o600
+
+
+def test_a_vault_changed_since_the_export_the_controller_imported_stays_and_so_does_a_key_an_export_is_sealed_to(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 645's H1 (probe P1): a secret set after the export the controller imported keeps the vault and its key
+    whatever every VM's take said; M6: a key an export was sealed to (fleet/export.py's keyed) stays, the line saying
+    why."""
+    monkeypatch.setattr(taken, "_one", lambda *given: taken.TOOK_END)
+    where, controller = _computer(tmp_path / "changed")
+    key = vaultkey.open(where, key_file=None, key_command=[], environ={}, terminal=False)
+    sealed.put(where, key, "token", Secret(TOKEN), host="pve")
+    every, lines = taken.take(controller, tmp_path, where, {}, err=io.StringIO())
+    assert every and lines[-1] == taken.VAULT_CHANGED.format(vault=sealed.path(where))
+    assert sealed.path(where).exists() and paths.key_file(where).exists()
+    where, controller = _computer(tmp_path / "keyed")
+    export.keyed(where)
+    every, lines = taken.take(controller, tmp_path, where, {}, err=io.StringIO())
+    assert every and not sealed.path(where).exists() and paths.key_file(where).exists()
+    assert lines[-1].endswith(taken.KEY_KEPT.format(key=paths.key_file(where), why=taken.KEYED_EXPORT))
+
+
+def test_a_vm_gone_from_the_fleet_drops_out_and_one_reached_as_vm_user_s_account_is_settled_as_kept_for_good(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 645's M5: a VM the controller's fleet holds no more is left out, kept so, and the vault goes once every
+    other is taken; M1: one reached as vm_user's own account ends settled as kept, never asked again, the vault and the
+    person's key staying and every run saying the same, naming vm_automation_user."""
+    ends = {VM: taken.TOOK_END, OTHER_VM: taken.GONE}
+
+    def one(controller: object, folder: object, machine: str, *given: object) -> taken.Settled:
+        return ends[machine]
+
+    monkeypatch.setattr(taken, "_one", one)
+    where, controller = _computer(tmp_path / "gone")
+    every, lines = taken.take(controller, tmp_path, where, {}, err=io.StringIO())
+    assert every and lines[1] == taken.GONE_SAID.format(machine=OTHER_VM) and not sealed.path(where).exists()
+    assert json.loads((controller.folder / "bootstrap.json").read_text())["gone"] == [OTHER_VM]
+    monkeypatch.setattr(taken, "_one", lambda *given: pytest.fail("a VM gone was asked again"))
+    assert taken.take(controller, tmp_path, where, {}, err=io.StringIO())[0]
+    ends[OTHER_VM] = taken.UNACCOUNTED
+    monkeypatch.setattr(taken, "_one", one)
+    where, controller = _computer(tmp_path / "unaccounted")
+    said = []
+    for _ in range(2):
+        said.append(taken.take(controller, tmp_path, where, {}, err=io.StringIO()))
+        monkeypatch.setattr(taken, "_one", lambda *given: pytest.fail("a settled VM was asked again"))
+    kept = taken.UNACCOUNTED_KEPT.format(count=1)
+    assert said[0][0] and said[0][1][1:] == [taken.UNACCOUNTED_SAID.format(machine=OTHER_VM), kept]
+    assert said[1] == (True, [taken.UNACCOUNTED_SAID.format(machine=OTHER_VM), kept]) and "vm_automation_user" in kept
+    assert sealed.path(where).exists() and paths.key_file(where).exists()
+
+
+class _Session:
+    def close(self) -> None:
+        pass
+
+
+def test_a_take_refused_skewed_or_gone_is_said_as_a_line_never_a_traceback(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review 645's M4: a release skew at the start, and a refusal at the start or in the follow, end the VM's take
+    with a line; the controller's take.GONE settles it as gone (M5); a job that said take.UNACCOUNTED, unaccounted."""
+    from claude_vm.control.client import follow, remote, transport
+
+    starts: list[object] = [
+        transport.Skewed("error: the controller runs another schema"),
+        transport.Answered(take.GONE, "gone", {}),
+        ("j1", _Session(), None),
+        ("j2", _Session(), None),
+    ]
+
+    def start(*given: object) -> object:
+        answer = starts.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def followed(job: str, draw: Any, *given: object, **named: object) -> object:
+        if job == "j1":
+            raise transport.Answered("job.unknown", "no such job", {})
+        draw({"kind": take.UNACCOUNTED, "machine": VM})
+        return SimpleNamespace(stopped=False, state="succeeded")
+
+    monkeypatch.setattr(remote, "_start", start)
+    monkeypatch.setattr(follow, "follow", followed)
+    controller = state.Controller(CONTROLLER, "aw-control", "computer1", Path("/nonexistent"))
+    nowhere = Path("/nonexistent")
+    ends = [taken._one(controller, nowhere, VM, lambda *given: _Session(), io.StringIO()) for _ in range(4)]
+    refused = f"the controller refused {names.TAKE_MACHINE}: no such job"
+    assert ends == ["the controller runs another schema", taken.GONE, refused, taken.UNACCOUNTED]
+
+
+def test_the_export_kept_is_written_again_where_it_is_missing_or_of_another_vault_or_hosts_and_a_keyed_one_kept(
+    tmp_path: Path,
+) -> None:
+    """Review 645's H1 and L2: the last step writes the export again where the one kept is not there, or is of a
+    vault or hosts other than the fleet's now (bootstrap._export_stale), never where it holds no vault; M6: init
+    --export --recipient keeps that an export was sealed to the vault key (fleet/export.py's keyed) in the bootstrap's
+    record, the same file control reads, in a record of that alone where none is yet, which a record made later
+    carries."""
+    from claude_vm.control import bootstrap
+
+    where, controller = _computer(tmp_path)
+    folder = controller.folder
+    hosts = [{"name": "pve", "at": "x"}]
+    said = {**json.loads((folder / "bootstrap.json").read_text()), "hosts": hosts}
+    (folder / "bootstrap.json").write_text(json.dumps(said))
+    assert bootstrap._export_stale(where, said) == bootstrap.EXPORT_VAULT_CHANGED
+    said = bootstrap._export_kept(folder, sealed.digest(where)) or {}
+    assert said["export_hosts"] == hosts and bootstrap._export_stale(where, said) == ""
+    assert bootstrap._export_stale(where, {**said, "hosts": [*hosts, {"name": "two", "at": "y"}]}) == (
+        bootstrap.EXPORT_HOSTS_CHANGED
+    )
+    (tmp_path / "fleet.age").unlink()
+    assert bootstrap._export_stale(where, said) == bootstrap.EXPORT_MISSING
+    vault = sealed.path(where).read_bytes()
+    sealed.path(where).unlink()
+    assert bootstrap._export_stale(where, said) == ""
+    sealed.path(where).write_bytes(vault)
+    assert paths.bootstrap_record(where) == folder / bootstrap.RECORD and export.KEYED == bootstrap.KEYED
+    export.keyed(where)
+    assert (bootstrap.recorded(folder) or {})[bootstrap.KEYED] is True
+    unrecorded = paths.held(tmp_path / "unrecorded")
+    export.keyed(unrecorded)
+    folder = state.folder(unrecorded)
+    assert bootstrap.recorded(folder) is None and bootstrap._keyed_alone(folder)
+    named = ("aw-control", "192.0.2.20/24", "192.0.2.1", "192.0.2.1")
+    plan = bootstrap.Plan("pve", "pve", 9000, "pool", "local-lvm", "scsi0", *named, True)
+    assert bootstrap._record(folder, plan, 100)[bootstrap.KEYED] is True
+    assert (bootstrap.recorded(folder) or {})[bootstrap.KEYED] is True

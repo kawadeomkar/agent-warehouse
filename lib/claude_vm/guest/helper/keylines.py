@@ -1,7 +1,8 @@
-"""The helper's verbs keylines-connection, -files, -list, -remove and -add: the account's connection; the files sshd
-reads its keys from for it, as root by sshd -T; each key line of them by its fingerprint, as the account
-(keylines_read.py); some keys' lines taken out, or one's put on, each file replaced whole under a lock on its folder
-(§16.10). Each prints one JSON line and exits DONE, or BAD; LATE, with no line, past DEADLINE. Python 3.10."""
+"""The helper's verbs keylines-connection, -files, -list, -remove, -add and -only: the account's connection; the files
+sshd reads its keys from for it, as root by sshd -T; each key line of them by its fingerprint, as the account
+(keylines_read.py); some keys' lines taken out, one's put on, or every one's but one's taken out, each file replaced
+whole under a lock on its folder (§16.10). Each prints one JSON line and exits DONE, or BAD; LATE, with no line, past
+DEADLINE. Python 3.10."""
 
 from __future__ import annotations
 
@@ -123,6 +124,11 @@ def rewritten(
 def removed(word: str, home: str, account: str, remove: frozenset[str], keep: frozenset[str]) -> dict[str, object]:
     """The lines whose key's fingerprint is one of remove, and none of keep, taken out of the file a word names (as
     rewritten): its answer, with how many lines were taken out, or, where it was read and not replaced, are left."""
+    return _taken_out(word, home, account, lambda printed: printed in remove and printed not in keep)
+
+
+def _taken_out(word: str, home: str, account: str, taking: Callable[[str], bool]) -> dict[str, object]:
+    """The key lines whose fingerprint taking takes taken out of the file a word names, as removed answers."""
     taken = [0]
 
     def edit(lines: list[bytes]) -> list[bytes] | None:
@@ -130,7 +136,7 @@ def removed(word: str, home: str, account: str, remove: frozenset[str], keep: fr
         for line in lines:
             key = parsed(line.decode("utf-8", "surrogateescape"))
             printed = fingerprint(key[0]) if key is not None else None
-            if printed in remove and printed not in keep:
+            if printed is not None and taking(printed):
                 taken[0] += 1
             else:
                 kept.append(line)
@@ -230,6 +236,27 @@ def added(words: list[str], home: str, account: str, line: str) -> dict[str, obj
         return _written(folder, base, seen, now + ending + data) or {"state": "added"}
 
     return opened(first, home, account, put, hold=_locked)
+
+
+def only(words: list[str], home: str, account: str, keep: str) -> dict[str, object]:
+    """Every key line but those of the key of keep taken out of each file a word names (as removed), once a file of
+    them holds a line of that key (held); unkept, nothing changed, where none does, so the account is never left
+    with no key."""
+    if not any(_found(word, home, account, keep) == "held" for word in words):
+        return {"unkept": True}
+    return {"files": [_taken_out(word, home, account, lambda printed: printed != keep) for word in words]}
+
+
+def keeping(asked: object) -> tuple[str, list[str], str] | None:
+    """What keylines-only was asked, held to its shape: the account, the files (one at least) and the one fingerprint
+    to keep; None for anything else."""
+    if not isinstance(asked, dict) or set(asked) != {"account", "files", "keep"}:
+        return None
+    account, keep = asked["account"], asked["keep"]
+    words = _held(asked["files"], file_word, FILES_MOST)
+    if not isinstance(account, str) or not ACCOUNT.fullmatch(account) or not words:
+        return None
+    return (account, words, keep) if isinstance(keep, str) and FINGERPRINT.fullmatch(keep) else None
 
 
 def adding(asked: object) -> tuple[str, list[str], str] | None:
@@ -358,8 +385,8 @@ def _answered(status: int, line: Mapping[str, object]) -> int:
 
 
 def main(verb: str, asked: object, home: str | None = None) -> int:
-    """verb, connection, files, list, remove or add, run under DEADLINE with what it was asked (where, adding), home the
-    account's own (HOME where None): its exit status, after its one line."""
+    """verb, connection, files, list, remove, add or only, run under DEADLINE with what it was asked (where, adding,
+    keeping), home the account's own (HOME where None): its exit status, after its one line."""
     signal.signal(signal.SIGALRM, _late)
     signal.setitimer(signal.ITIMER_REAL, DEADLINE)
     if verb == "connection":
@@ -371,6 +398,11 @@ def main(verb: str, asked: object, home: str | None = None) -> int:
         if given is None:
             return _answered(BAD, {"error": "bad-request"})
         return _answered(DONE, added(given[1], home or os.path.expanduser("~"), given[0], given[2]))
+    if verb == "only":
+        kept = keeping(asked)
+        if kept is None:
+            return _answered(BAD, {"error": "bad-request"})
+        return _answered(DONE, only(kept[1], home or os.path.expanduser("~"), kept[0], kept[2]))
     found = where(verb, asked)
     if found is None:
         return _answered(BAD, {"error": "bad-request"})
