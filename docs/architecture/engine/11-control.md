@@ -1065,7 +1065,35 @@ earlier run made. Once the record names the controller every verb but `init`, `i
 `unbootstrapped`, said). The run's last line (`RECORDED`) says the record names the controller, every verb is asked
 of it, and `aw control sync` collects the sessions a destroy saves there. Adopted machines are handed over
 below (card L20b; their markers [§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
-`--retire` is card L25's.
+`--retire` (card L25, `control/retire.py`) is the hand-over's reverse, run at the computer, its order written so that
+a stop anywhere is finished by running it again and at every stop at most one party can change each VM (`N-23` section
+13, point 17; X76's order). `planned` reads where this computer's record stands: a record naming a control VM is a
+retire to begin (`FRESH`, the VMs listed as the hand-over lists them); `controller: none` with the record's retire under
+way (J16's `retiring`) goes on from the mark (`LISTED`); one with the list gone and the retired controller's client
+folder still there has the last steps left (`CLOSING`); no record, a hand-over under way, no key line kept for the
+controller (J13a) and nothing to retire are refused, exit 1, nothing asked. `retired` then runs, each step reading
+before it acts: the hand-back, an export of the controller's store sealed to this computer's key, and its import; for
+each VM a job of the controller's puts the person's keys back on the account its fleet key is on and into `sshkeys`, one
+not reached named and left with its new `sshkeys`, and this computer proves its login to each VM reached
+(`machines.proved`); only then the hold, answered at once and polled until the jobs drain, after which no machine is
+written: where the store's digest the hold answers differs from the export's, it is exported and imported again, the
+saves are collected and each login is proved again, a login not proved stopping the run before the record
+(`UNPROVED`). Then the record (step 7): `controller: none`, the controller kept as `retired` with its key line and every
+VM on the retire's list, one write; then, as the administrator, the pool's mark rewritten to none (`fleet/mark.py`'s
+`unnamed`, compared first like `named`), its copy into the record through J18's `mark_copied`, and the controller told
+it is retired. Step 8 is this computer's alone, with the key it has just proved: each VM on the list has the retired
+controller's key taken out of every file `sshd` reads for that account by J17's writer (`machines.unkeyed`), read back,
+and leaves the list (`Retiring.finished`); one not reached, or a file left as it was, stays on it and is said, and the
+run ends there with exit 2 (`LEFT`). Only once the list is empty are the tokens made again (step 9, H-8: after the
+mark) and the control VM removed (step 10), each kept as done in the client folder's `retire.json` so that a run again
+does neither twice, and last this computer made standalone, its client folder gone. Between the record and the mark the
+rule every changing run reads says the retire run again (`mark.RETIRING`), and the copy of a mark naming a control VM
+into a record retiring one is refused (`mode.RETIRING`, review 537's M1) while `behind` reads it as the mark behind; a
+changing run is refused a VM still on the list (`engine/fleet.py`'s `retire_refusal`), and `status` says the retire
+still to finish (`mode.left`). The controller's acts (`Held`: the hand-back, the VMs' keys, the hold, the saves, the
+telling), the administrator's (`Admin`: the mark, the tokens, the control VM's removal) and this computer's (`Over`)
+are handed in: until the cards that give the controller's and the administrator's real acts land, `aw control
+--retire` stays refused unasked (`tests/unit/test_control_retire.py`).
 `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
 is out of help and the command reference until card L20g (`until`) and refused before anything: first with any of the
 control VM's options, `--rebuild` too (`ALONE`); then by name (`refusal`: this computer, which is `localhost`,

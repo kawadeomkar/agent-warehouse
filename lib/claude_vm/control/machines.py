@@ -1,8 +1,8 @@
-"""control's hand-over of the fleet's VMs on every host (cards L19 and L19b, §16.11): every VM of each host's pool the
+"""control's hand-over of the fleet's VMs on every host (cards L19, L19b, §16.11): every VM of each host's pool the
 fleet owns listed (engine/fleet.py's members and refusal), each running and of a name the record can list, then, one at
 a time, the fleet's key put on the account a run logs in as beside the person's, over this computer's SSH, and the VM's
-cloud-init keys in Proxmox (sshkeys) set to that same line, its comment the product's, as its host's administrator.
-Each step reads before it acts."""
+sshkeys set to that same line as its host's administrator; and control --retire's acts on a VM (card L25): the
+person's login proved (proved) and the retired controller's keys taken out of every file sshd reads (unkeyed)."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from ..fleet.opened import Host
     from ..pve.access import Administrator
     from ..runs.attached import Context
+    from ..ssh import runner
 
 PYTHON: Final = bundle.PYTHON
 SUDO: Final = remote.SUDO
@@ -50,6 +51,19 @@ UNKEYED: Final = (
     " run again goes on from it"
 )
 STOPPED: Final = "error: the run stopped: the hand-over's list keeps the VMs left, and control run again goes on"
+RETIRE_GONE: Final = (
+    "{name} is no VM of the fleet's pools now (the pool {pool} on the host {host} read last), so it is taken off the"
+    " retire's list."
+)
+UNPROVED: Final = "this computer did not log in to it with your key ({why})"
+UNREMOVED: Final = (
+    "{name}: the retired controller's key was not taken out ({why}); it stays on the retire's list, and control"
+    " --retire run again goes on from it."
+)
+REMOVED: Final = "{name}: the retired controller's key is out of every file sshd reads for {account}, read back so."
+RETIRE_STOPPED: Final = (
+    "error: the run stopped: the retire's list keeps the VMs left, and control --retire run again goes on"
+)
 KEYED: Final = (
     "{name}: {account} holds the fleet's key beside yours ({file}), and Proxmox's cloud-init keys for it are the"
     " fleet's key."
@@ -232,4 +246,109 @@ async def handed(
         await asyncio.to_thread(done, name, identity)
     if ctx.stopping.is_set():
         raise Refused(STOPPED)
+    return tuple(told)
+
+
+async def _logged_in(
+    ctx: Context, host: Host, route: routes.Route, name: str
+) -> tuple[fleet.Target, runner.Target] | str | None:
+    """name as a VM of the fleet's, read for reading alone, and this computer logged in to the account its fleet key
+    is on, by the person's key over its master: the two, why not, or None where no VM of the pool is name now."""
+    import asyncio
+
+    try:
+        found = await asyncio.to_thread(fleet.requested, host, (name,), change=False)
+    except fleet.Missing:
+        return None
+    except fleet.Refused as refused:
+        return one_line(str(refused), 300).removeprefix("error: ")
+    [target] = found.targets
+    refused = fleet.refusal(target)
+    if refused:
+        return one_line(refused, 300).removeprefix("error: ")
+    if not target.address:
+        return "it has no address, as it is stopped or its guest agent does not answer"
+    account = fleet_account(target.record.automation if target.record is not None else "", target.user)
+    try:
+        [reached] = await route.targets([dataclasses.replace(target, user=account)])
+        master = await route.ensure(reached)
+    except routes.Refused as refused:
+        return refused.sentence.removeprefix("error: ").rstrip(".")
+    if master is not None and not master.ok:
+        return one_line(master.said, 300)
+    return target, reached
+
+
+async def proved(ctx: Context, host: Host, names: Sequence[str]) -> tuple[tuple[str, str], ...]:
+    """Each VM of names, in turn, logged in to by this computer with the person's key as the account its fleet key is
+    on (control --retire's step 6): each name with "" where it was proved, UNPROVED's why where not, and RETIRE_GONE
+    where no VM of the pool is that name now."""
+    if not names:
+        return ()
+    try:
+        route = await routes.settle(ctx, host)
+    except routes.Refused as refused:
+        why = refused.sentence.removeprefix("error: ").rstrip(".")
+        return tuple((name, UNPROVED.format(why=why)) for name in names)
+    told: list[tuple[str, str]] = []
+    for name in names:
+        found = await _logged_in(ctx, host, route, name)
+        if found is None:
+            told.append((name, RETIRE_GONE.format(name=name, pool=host.pool, host=host.name)))
+        else:
+            told.append((name, UNPROVED.format(why=found) if isinstance(found, str) else ""))
+    return tuple(told)
+
+
+async def unkeyed(
+    ctx: Context, host: Host, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
+) -> tuple[str, ...]:
+    """Each VM of names, in turn, its keys taken out of every file sshd reads for the account its fleet key is on, by
+    this computer over the person's login (keylines.remove, J17's writer), done(name) called once its files read back
+    without them or no VM of the pool is name now (control --retire's step 8): what each says. Refused, RETIRE_STOPPED,
+    where the run stops before a VM; a VM not reached or a file left keeps its place on the list, said."""
+    import asyncio
+
+    if not names:
+        return ()
+    try:
+        route = await routes.settle(ctx, host)
+    except routes.Refused as refused:
+        why = refused.sentence.removeprefix("error: ").rstrip(".")
+        return tuple(UNREMOVED.format(name=name, why=why) for name in names)
+    told: list[str] = []
+    for name in names:
+        if ctx.stopping.is_set():
+            raise Refused(RETIRE_STOPPED)
+        found = await _logged_in(ctx, host, route, name)
+        if found is None:
+            told.append(RETIRE_GONE.format(name=name, pool=host.pool, host=host.name))
+            await asyncio.to_thread(done, name)
+            continue
+        if isinstance(found, str):
+            told.append(UNREMOVED.format(name=name, why=found))
+            continue
+        try:
+            removed = await keylines.remove(
+                ctx.job,
+                found[1],
+                keys,
+                name=name,
+                env=dict(host.environ),
+                password=remote.Password(lambda: host.password),
+                python=PYTHON,
+                become_exe=SUDO,
+            )
+        except keylines.Refused as refused:
+            told.append(UNREMOVED.format(name=name, why=one_line(str(refused), 300)))
+            continue
+        if isinstance(removed, keylines.NotReached):
+            told.append(UNREMOVED.format(name=name, why=one_line(removed.why, 300)))
+            continue
+        left = [each.said(name) for each in removed.files if each.state in ("refused", "failed")]
+        if left:
+            told.append(UNREMOVED.format(name=name, why="; ".join(left)))
+            continue
+        told.append(" ".join((REMOVED.format(name=name, account=found[1].account), *removed.said(name))))
+        await asyncio.to_thread(done, name)
     return tuple(told)

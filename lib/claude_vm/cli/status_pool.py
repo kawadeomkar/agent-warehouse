@@ -398,6 +398,8 @@ class Pool:
         parts = [refused.removeprefix("error: ")] if refused else []
         late = _behind(comment, self.ours) if self.ours else None
         parts += [late] if late else []
+        still = mode.left(self.ours) if self.ours else None
+        parts += [still] if still else []
         if parts:
             self.said.append(_item("problem", "proxmox", _plain("; ".join(parts), 800)))
         members = {
