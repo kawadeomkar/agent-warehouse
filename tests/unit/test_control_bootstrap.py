@@ -2701,7 +2701,7 @@ def test_each_wait_ends_inside_the_hand_over_s_bound_and_the_ssh_s() -> None:
         (
             {"shown):": Secret("tskey-api-notAKeyOfAnyKind")},
             {"tailnet": [UNJOINED]},
-            control.UNKEYED,
+            control.UNKEYED.format(shape=control.shape("tskey-api-notAKeyOfAnyKind", "auth_key")),
             (
                 [STORE_PASSPHRASE],
                 [None],
@@ -2722,6 +2722,63 @@ def test_an_answer_the_hand_over_cannot_take_is_said_and_nothing_after_it_is_sen
     stored = [each["passphrase"] for each in _store_requests(tmp_path / "ssh")]
     assert (stored, [json.loads(each["stdin"])["key"] for each in _calls(tmp_path / "ssh", "tailnet")]) == sent
     assert bool(len(_minted(host)) - before) is bool(stored)
+
+
+def test_a_refused_secret_s_shape_says_its_length_prefix_and_refused_characters_never_its_text() -> None:
+    """Card L46u (X19): a refused hidden answer's shape, in this process, for each road through control.shape."""
+    size = len(TAILNET_KEY) + 1
+    none = "beginning with none of tskey-auth-, tskey-client-, tskey-api-"
+    nul = [f"at {at} a control character U+0000" for at in range(1, 9)]
+    rows = [
+        (
+            f"{TAILNET_KEY}\x03",
+            "auth_key",
+            f"{size} characters, beginning with tskey-auth-, at {size} a control character U+0003",
+        ),
+        (f" {TAILNET_KEY}", "auth_key", f"{size} characters, {none}, at 1 a space U+0020"),
+        ("tskey-api-notAKeyOfAnyKind", "auth_key", "26 characters, beginning with tskey-api-, no character refused"),
+        ("pass\tword\x7f\u00e9", "password", "11 characters, at 5 a tab U+0009, at 10 a control character U+007F"),
+        (
+            f"{TAILNET_KEY[:20]}\u00e9",
+            "auth_key",
+            "21 characters, beginning with tskey-auth-, at 21 a character outside ASCII U+00E9",
+        ),
+        ("a#b", "auth_key", f"3 characters, {none}, at 2 a sign U+0023"),
+        ("\x00" * 10, "password", ", ".join(["10 characters", *nul, "and 2 more refused"])),
+    ]
+    assert [control.shape(plain, kind) for plain, kind, _ in rows] == [said for _, _, said in rows]
+    assert not [plain for plain, kind, _ in rows if len(plain) > 3 and plain.strip() in control.shape(plain, kind)]
+
+
+class _Typed:
+    """A hidden answer typed again each time it is asked: each of answers in turn, the last kept."""
+
+    def __init__(self, *answers: str) -> None:
+        self.answers = list(answers)
+
+    def reveal(self) -> str:
+        return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+
+
+def test_a_refused_tailnet_key_is_asked_again_with_its_shape_and_never_its_text(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L46u (X19): a key refused by its shape (a space before it and a control character after) is asked again in
+    the same run, the question saying its shape, and the right key then taken; no question, output or file of the
+    fleet's home holds the key's text."""
+    given = {"address": "192.0.2.94/24", "gateway": "192.0.2.1", "name": "control-reasked"}
+    refused = f" {TAILNET_KEY}\x03"
+    answers = {"shown):": _Typed(refused, TAILNET_KEY), **YES}
+    steps = {"tailnet": [UNJOINED, JOINED]}
+    status, asked = _control(host, pki, tmp_path, monkeypatch, answers, engine_guard, steps=steps, **given)
+    out, err = capsys.readouterr()
+    keyed = [text for text in asked if text.endswith(control.TAILNET_KEY)]
+    shaped = control.shape(refused, "auth_key")
+    again = control.SHAPED.format(refused=control.KEY_REFUSED, shape=shaped, left=2, times="times")
+    assert status == 0 and keyed == [control.TAILNET_KEY, f"{again} {control.TAILNET_KEY}"], (out, err)
+    [_, sent] = [json.loads(each["stdin"])["key"] for each in _calls(tmp_path / "ssh", "tailnet")]
+    files = [path.read_text(errors="replace") for path in (tmp_path / "state").rglob("*") if path.is_file()]
+    assert sent == TAILNET_KEY and not [text for text in (*asked, out, err, *files) if TAILNET_KEY in text]
 
 
 def _minted(host) -> list[dict]:
