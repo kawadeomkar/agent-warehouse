@@ -1,7 +1,7 @@
 """The helper's run-hold (card L20a, docs/architecture/engine/10-guest.md §16.10): the run lock on a machine,
-/run/agent-warehouse/run.lock, walked to from / as the marker's folder is and taken by flock as root, its holder written
-in it; held while a line comes on standard input within each lease, given up at the input's end or a lease with none.
-Each event is one JSON line; its exit status HELD, BUSY, IN_THE_WAY, FAILED, BAD or LAPSED. Python 3.10, standard
+/run/agent-warehouse/run.lock, walked to by walk.py and taken by flock as root, its holder written in it; held while a
+line comes on fd 0, read below the bootstrap's buffer (nothing is sent before its first answer), within each lease.
+Each event is one JSON line; its exit status HELD, BUSY, IN_THE_WAY, FAILED, BAD or LAPSED. Python 3.10, the standard
 library alone."""
 
 from __future__ import annotations
@@ -16,15 +16,13 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 
+from ansible.module_utils.walk import UNSAFE, named, walked  # pyrefly: ignore[missing-import]
+
 FOLDER = ("run", "agent-warehouse")
 NAME = "run.lock"
 HELD, BUSY, IN_THE_WAY, FAILED, BAD, LAPSED = 0, 3, 4, 5, 6, 7
-FOLDER_MODE = 0o755
 LOCK_MODE = 0o600
-OPENING = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 LOCKING = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
-WALK_KINDS = {errno.ELOOP: "link", errno.ENOTDIR: "not-a-directory"}
-UNSAFE = "unsafe-path"
 HOLDER_MOST = 4096
 WORD_MOST = 128
 LEASE_LEAST, LEASE_MOST = 0.05, 600.0
@@ -34,80 +32,26 @@ ROOT = ("/", (0, 0))
 READ_MOST = 4096
 
 
-def _named(error: OSError) -> str:
-    return errno.errorcode.get(error.errno or errno.EIO, "EIO")
-
-
-def _safe(descriptor: int, owner: tuple[int, int]) -> bool:
-    seen = os.fstat(descriptor)
-    return seen.st_uid == owner[0] and not seen.st_mode & 0o022
-
-
-def _in_the_way(parent: int, name: str, error: OSError) -> tuple[int, dict[str, object]]:
-    try:
-        linked = stat.S_ISLNK(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode)
-    except OSError:
-        linked = False
-    return IN_THE_WAY, {"error": "link" if linked else WALK_KINDS[error.errno or errno.ENOTDIR]}
-
-
-def _walked(root: str, owner: tuple[int, int]) -> int | tuple[int, dict[str, object]]:
-    """The lock's folder opened from root a folder at a time, each owner's that no group or other may write, the last
-    made owner's at FOLDER_MODE where missing, one another made first taken as found; or what to answer."""
-    try:
-        here = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-    except OSError as error:
-        return FAILED, {"error": _named(error)}
-    made = False
-    for name in FOLDER:
-        try:
-            if not _safe(here, owner):
-                return IN_THE_WAY, {"error": UNSAFE}
-            if name == FOLDER[-1]:
-                try:
-                    os.mkdir(name, FOLDER_MODE, dir_fd=here)
-                    made = True
-                except FileExistsError:
-                    pass
-            following = os.open(name, OPENING, dir_fd=here)
-        except OSError as error:
-            return _in_the_way(here, name, error) if error.errno in WALK_KINDS else (FAILED, {"error": _named(error)})
-        finally:
-            os.close(here)
-        here = following
-    try:
-        if made:
-            os.fchown(here, *owner)
-            os.fchmod(here, FOLDER_MODE)
-        if not _safe(here, owner):
-            os.close(here)
-            return IN_THE_WAY, {"error": UNSAFE}
-    except OSError as error:
-        os.close(here)
-        return FAILED, {"error": _named(error)}
-    return here
-
-
 def opened(root: str, owner: tuple[int, int]) -> int | tuple[int, dict[str, object]]:
     """The lock's file, opened to read and write, made owner's at LOCK_MODE where missing, never through a link: a
     regular file owner's that no group or other may write; or what to answer."""
-    folder = _walked(root, owner)
-    if isinstance(folder, tuple):
-        return folder
+    folder = walked(root, owner, FOLDER, True)
+    if folder is None or isinstance(folder, tuple):
+        return folder or (FAILED, {"error": "ENOENT"})
     try:
         try:
             descriptor = os.open(NAME, LOCKING, LOCK_MODE, dir_fd=folder)
         except IsADirectoryError:
             return IN_THE_WAY, {"error": "directory"}
         except OSError as error:
-            return _in_the_way(folder, NAME, error) if error.errno in WALK_KINDS else (FAILED, {"error": _named(error)})
+            return (IN_THE_WAY, {"error": "link"}) if error.errno == errno.ELOOP else (FAILED, {"error": named(error)})
     finally:
         os.close(folder)
     try:
         seen = os.fstat(descriptor)
     except OSError as error:
         os.close(descriptor)
-        return FAILED, {"error": _named(error)}
+        return FAILED, {"error": named(error)}
     if not stat.S_ISREG(seen.st_mode) or seen.st_uid != owner[0] or seen.st_mode & 0o022:
         os.close(descriptor)
         return IN_THE_WAY, {"error": UNSAFE}
@@ -143,7 +87,7 @@ def taken(
     except BlockingIOError:
         pass
     except OSError as error:
-        return FAILED, {"error": _named(error)}
+        return FAILED, {"error": named(error)}
     by = holder(descriptor)
     if not wait:
         return BUSY, {"error": "held", "by": by}
@@ -151,7 +95,7 @@ def taken(
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
     except OSError as error:
-        return FAILED, {"error": _named(error)}
+        return FAILED, {"error": named(error)}
     return None
 
 
@@ -238,7 +182,7 @@ def hold(
             os.ftruncate(descriptor, 0)
             os.pwrite(descriptor, json.dumps(mine, sort_keys=True).encode("utf-8"), 0)
         except OSError as error:
-            say({"error": _named(error)})
+            say({"error": named(error)})
             return FAILED
         say({"held": mine})
         lease = asked["lease"]

@@ -17,13 +17,15 @@ import signal
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-# marker.py imports its reading half as the helper's script defines it.
+# marker.py imports its reading half and the walk as the helper's script defines them.
 for _package in ("ansible", "ansible.module_utils"):
     sys.modules[_package] = type(sys)(_package)
 
 import marker_read
+import walk
 
 sys.modules["ansible.module_utils.marker_read"] = marker_read
+sys.modules["ansible.module_utils.walk"] = walk
 
 import marker
 

@@ -9,6 +9,7 @@ import contextlib
 import dataclasses
 import datetime
 import json
+import time
 from collections.abc import AsyncGenerator, Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
@@ -26,6 +27,9 @@ BEATS: Final = 3
 SECONDS: Final = 20.0
 BAD_ANSWER: Final = "it answered as run-hold never does"
 REFUSED: Final = "run-hold refused {path} ({error})"
+WORD_MOST: Final = 128
+SINCE_AHEAD: Final = 86400
+NO_ANSWER: Final = "run-hold said nothing within {seconds:g} s"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -51,13 +55,19 @@ class NotReached:
     why: str
 
 
+def _word(word: object) -> bool:
+    return isinstance(word, str) and 0 < len(word) <= WORD_MOST and word.isprintable()
+
+
 def holder_of(named: object) -> Holder | None:
-    """The Holder named names, held to run-hold's words; None for anything else."""
+    """The Holder named names, held to run-hold's words (each word printable, 1 to WORD_MOST characters; since no
+    later than SINCE_AHEAD past now); None for anything else."""
     if not isinstance(named, Mapping):
         return None
     fleet, run, since = named.get("fleet"), named.get("run"), named.get("since")
-    if not (isinstance(fleet, str) and isinstance(run, str) and type(since) is int and since >= 0):
+    if not (_word(fleet) and _word(run) and type(since) is int and 0 <= since <= time.time() + SINCE_AHEAD):
         return None
+    assert isinstance(fleet, str) and isinstance(run, str)
     return Holder(fleet, run, since)
 
 
@@ -154,8 +164,11 @@ async def take(
     stand_in: tuple[str, int, int] | None = None,
 ) -> Lease | Busy | NotReached:
     """target's run lock taken for fleet's run: a Lease; Busy naming whose run holds it where not wait, said(whose)
-    where it waits; NotReached where run-hold did not take it. stand_in, a test's alone: the folder that stands for /
-    and the owner's uid and gid."""
+    where it waits; NotReached where run-hold did not take it, or said nothing within SECONDS of its start, or of its
+    waiting's line where it waits. stand_in, a test's alone: the folder that stands for / and the owner's uid and gid.
+    Its session ended wherever it gives no Lease, cancelled too."""
+    import asyncio
+
     asked = _asked(fleet, run, lease, wait, stand_in)
     held = {"password": password, "env": env, "seconds": SECONDS, "python": python, "become_exe": become_exe}
     begun = await remote.held(job, target, VERB, asked=asked, started=started, **held)
@@ -163,15 +176,25 @@ async def take(
         return NotReached(_why(begun))
     lines = begun.lines()
     assert isinstance(lines, AsyncGenerator)
+    forms = () if password is None else password.forms()
+    waiting = False
     try:
-        async for line in lines:
+        while True:
+            try:
+                line = await (anext(lines) if waiting else asyncio.wait_for(anext(lines), SECONDS))
+            except StopAsyncIteration:
+                break
+            except TimeoutError:
+                await begun.end()
+                return NotReached(NO_ANSWER.format(seconds=SECONDS))
             try:
                 found = json.loads(line)
             except ValueError:
                 break
             if not isinstance(found, dict) or len(found) not in (1, 2):
                 break
-            if "waiting" in found and len(found) == 1:
+            if "waiting" in found and len(found) == 1 and not waiting:
+                waiting = True
                 if said is not None:
                     said(whose(holder_of(found["waiting"])))
                 continue
@@ -179,17 +202,18 @@ async def take(
                 await lines.aclose()
                 return Lease(begun, mine, lease, lost)
             if found.get("error") == "held" and set(found) == {"error", "by"}:
-                await lines.aclose()
                 await begun.end()
                 return Busy(holder_of(found["by"]))
             if isinstance(error := found.get("error"), str) and len(found) == 1:
-                await lines.aclose()
                 await begun.end()
-                return NotReached(REFUSED.format(error=error, path=PATH))
+                return NotReached(REFUSED.format(error=remote._one_line(error[:WORD_MOST]), path=PATH))
             break
+    except BaseException:
+        await begun.end()
+        raise
     finally:
         await lines.aclose()
     await begun.end()
     result = await begun.result()
     error = result.said if isinstance(result, runner.Done) and result.said else BAD_ANSWER
-    return NotReached(error)
+    return NotReached(remote._one_line(error, forms))

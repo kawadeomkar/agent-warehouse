@@ -296,20 +296,26 @@ own process; the `marker` scenario holds root's half
 ([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
 
 **A machine's run lock** (card L20a, the add-on's: built, and no run takes it yet). A run that changes an adopted
-machine for minutes holds it against another party's take by a second lock, never the marker folder's (one lock for
-both made a run's own marker write wait on itself, experiment X75's A5): `run-hold`, the helper's verb in
-`lib/claude_vm/guest/helper/runlock.py`, walks from `/` to `/run/agent-warehouse` as the marker's verbs walk to their
-folder (gone at a reboot), opens `run.lock` there - a regular file root's alone, never through a link - and takes an
-`flock` on it as root: at once, or where asked to wait once it is free, its holder said first (`{"waiting": ...}`).
-One that does not wait is refused with 3 and whose run holds it (`{"error": "held", "by": ...}`), from the
-`{"fleet", "run", "since"}` the holder writes into the file. Held, it says `{"held": ...}` and keeps the lock while a
-line comes on its standard input within each lease, giving it up at the input's end or once a lease passes with none
-(7): sshd's defaults let a frozen computer's session stand for hours (X75's A7), a lease freed it in 8 s (A7c). On this
-computer `lib/claude_vm/guest/runlock.py`'s `take` runs it over a session of its own, held (`remote.py`'s `held`: `sudo
--n`, or the run's password sent once as `helper` sends it) and gives a `Lease`, which sends a line every third of the
-lease (30 s), calls `lost` where its session ends before `release`, and frees the lock at once where the session dies
-(A6). A take that waited compares the marker again under the lock: its compare-and-write expects the token of its read
-before the wait (A3, E2). `tests/unit/test_aw_run_lock.py` holds it in its own process and on F30's stand-in machines.
+machine for minutes holds it against another party's take by a second lock, never the marker folder's (one lock for both
+made a run's own marker write wait on itself, experiment X75's A5): `run-hold`, the helper's verb in
+`lib/claude_vm/guest/helper/runlock.py`, walks from `/` to `/run/agent-warehouse` by the marker's own walk
+(`helper/walk.py`, which both carry: a linked folder `linked-folder`, the folder gone at a reboot), opens `run.lock`
+there - a regular file root's alone that no group or other may write, never through a link (`link`) - and takes an
+`flock` on it as root: at once, or where asked to wait once it is free, its holder said first (`{"waiting": ...}`). One
+that does not wait is refused with 3 and whose run holds it (`{"error": "held", "by": ...}`), from the `{"fleet", "run",
+"since"}` the holder writes into the file. Held, it says `{"held": ...}` and keeps the lock while a line comes on its
+standard input's descriptor, read below the bootstrap's buffer (so nothing is sent after the script until its first
+answer), within each lease, giving it up at the input's end or once a lease passes with none (7), its holder cleared
+either way: sshd's defaults let a frozen computer's session stand for hours (X75's A7), a lease freed it in 8 s (A7c).
+On this computer `lib/claude_vm/guest/runlock.py`'s `take` runs it over a session of its own, held (`remote.py`'s
+`held`: `sudo -n`, a login shell's lines before the bootstrap's dropped; or the run's password sent once by `helper`'s
+own second session, `_admitted`, so that a wrong one costs one failure, sudo ended at its asking again) and gives a
+`Lease`, which sends a line every third of the lease (30 s), calls `lost` where its session ends before `release`, and
+frees the lock at once where the session dies (A6). Its first answer is waited for `SECONDS`, and a take that gives no
+Lease, cancelled too, ends its session; what the machine says of whose run is held to run-hold's words. A take that
+waited compares the marker again under the lock: its compare-and-write expects the token of its read before the wait
+(A3, E2). `tests/unit/test_aw_run_lock.py` holds it in its own process and on F30's stand-in machines, and
+`test_aw_marker_swap.py`'s table holds the walk for both verbs.
 
 **A machine's key lines** (card J17, the add-on's: built on base-next, and nothing of 3.0 calls it). A controller logs
 in to an adopted machine with a key line on the person's account, which the add-on's hand-over adds (card L20b,
