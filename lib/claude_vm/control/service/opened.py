@@ -354,6 +354,12 @@ class Opened:
 
         taken.keep(self.home, identity)
 
+    def taken_kept(self, identity: str) -> bool:
+        """Whether identity is kept as taken in the fleet's folder, read from it now (fleet/taken.py)."""
+        from claude_vm.fleet import taken
+
+        return identity in taken.read(self.home)
+
     async def changed(self) -> None:
         import asyncio
 

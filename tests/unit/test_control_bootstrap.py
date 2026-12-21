@@ -1864,6 +1864,13 @@ def test_the_last_step_s_login_refused_left_or_lacking_keeps_what_was_made_and_s
     assert mark.parse(_comment(host[0])) == mark.Mark(fleet_id.fleet, mark.NONE)
     assert _calls(tmp_path / case / "ssh", "hand") == [] and _all_closed(logins, closed)
     assert len(checked) == (1 if case in ("refused", "left") else 2)
+    if case == "refused":
+        monkeypatch.setattr(init_api, "_logged_in", logged)
+        _copied(tmp_path / case, tmp_path / "again")
+        again, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
+        out = capsys.readouterr().out
+        # test: review 649's L4, the first run imported this vault's export of these hosts, so none is written again
+        assert again == 0 and control.IMPORTED_ALREADY in " ".join(out.split()), out
 
 
 def _marks(host, two) -> tuple[str, str]:

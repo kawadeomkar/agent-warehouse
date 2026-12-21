@@ -23,7 +23,7 @@ from claude_vm.control import names, restore
 from claude_vm.control.job.status_read import SHOWN
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
-from claude_vm.control.service.api import ATTACH, FLEET_OPTED, HELLO, Caller, Operation
+from claude_vm.control.service.api import ATTACH, FLEET_OPTED, HELLO, TAKEN, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
 from claude_vm.control.service.controller import ADD, ENROL, FIRST, REBOOT, SET, UPDATE
 from claude_vm.control.service.controls import DEVICES, FREE, MACHINES, RELEASED, REMOVE, REVIEWED, RUNNING, TRAIL
@@ -103,7 +103,7 @@ ROLES: Final = MappingProxyType(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
             | {VAULT, HOST, REPLACE, REVIEWED, RELEASED}
-            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE},
+            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN},
             persons=True,
         ),
     }
@@ -115,7 +115,7 @@ KINDS: Final = MappingProxyType(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
             | {VAULT, HOST, REPLACE, REVIEWED, RELEASED}
-            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE},
+            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN},
             persons=True,
         ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST}), persons=True),

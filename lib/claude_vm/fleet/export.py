@@ -6,6 +6,7 @@ reader, bytes in and the members by name out, writing nothing; `export` is the h
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -86,6 +87,10 @@ UNKEYED = (
     " and a controller refuses that hop rather than trust its first use: connect to the host once with ssh from this"
     " computer, then write the export again."
 )
+AUTHORITY_ALONE = (
+    "Your known-hosts files trust the hop of the host {host} through a @cert-authority line alone, which the export"
+    " does not carry, so a controller refuses that hop: the export carries a host's own keys, never an authority."
+)
 NOTHING = "Nothing was written."
 
 
@@ -164,30 +169,31 @@ def _carried(where: paths.Home) -> dict[str, bytes]:
 
 def hop_keys(where: paths.Home, environ: Mapping[str, str] | None = None) -> tuple[bytes, tuple[str, ...]]:
     """The public SSH host keys of each host's hop, as the person's own known-hosts files hold them under the name ssh
-    dials (its address, `[address]:port` off port 22), one line each, `<host> <type> <base64>`; and the hosts with
-    none there, or whose host.yml cannot be read (review 646). Reads them alone, never writing."""
+    dials (`[address]:port` off port 22), none an @revoked line names, one line each, `<host> <type> <base64>`; and
+    a sentence for each host with none (UNKEYED, AUTHORITY_ALONE where a CA alone vouches for it). Writes nothing."""
     from claude_vm.ssh import hostkeys, runner
 
     layout = hosts.Layout(where, environ)
+    datas: list[bytes] = []
+    for path in runner.PERSONS_KNOWN_HOSTS:
+        with contextlib.suppress(OSError):
+            datas.append((paths.user_home(environ) / path.relative_to("~")).read_bytes())
     lines: list[str] = []
-    unkeyed: list[str] = []
+    said: list[str] = []
     for host in _host_folders(where):
         try:
             fields = layout.fields(host)
         except hosts.Refused:
-            unkeyed.append(host)
+            said.append(UNKEYED.format(host=host))
             continue
         name = fields.address if fields.ssh_port == 22 else f"[{fields.address}]:{fields.ssh_port}"
-        found: list[str] = []
-        for path in runner.PERSONS_KNOWN_HOSTS:
-            try:
-                data = (paths.user_home(environ) / path.relative_to("~")).read_bytes()
-            except OSError:
-                continue
-            found += [key.text for key in hostkeys.keys_in(data, name) if key.text not in found]
-        lines += [f"{host} {text}\n" for text in found]
-        unkeyed += [] if found else [host]
-    return "".join(lines).encode("ascii"), tuple(unkeyed)
+        revoked = {key for data in datas for key in hostkeys.marked_in(data, name, hostkeys.REVOKED)}
+        found = list(dict.fromkeys(key for data in datas for key in hostkeys.keys_in(data, name) if key not in revoked))
+        lines += [f"{host} {key.text}\n" for key in found]
+        if not found:
+            vouched = any(hostkeys.marked_in(data, name, hostkeys.AUTHORITY) for data in datas)
+            said.append((AUTHORITY_ALONE if vouched else UNKEYED).format(host=host))
+    return "".join(lines).encode("ascii"), tuple(said)
 
 
 def manifest(fleet: str | None, made: float, mode: str = MODE) -> bytes:
@@ -410,9 +416,9 @@ def write(
     environ: Mapping[str, str] | None = None,
 ) -> tuple[str, ...]:
     """The export of the fleet at where, its vault opened with key and its hops' keys read (hop_keys), written to
-    target: sealed with passphrase, or to recipient, one of them. Returns the hosts whose hop has no key carried.
-    Refused, nothing left at target, where the fleet cannot be read whole or past read's bounds, or target is a place
-    checked refuses."""
+    target: sealed with passphrase, or to recipient, one of them. Returns hop_keys' sentence for each host whose hop
+    has no key carried. Refused, nothing left at target, where the fleet cannot be read whole or past read's bounds,
+    or target is a place checked refuses."""
     if (passphrase is None) == (recipient is None):
         raise ValueError("an export is sealed with a passphrase or to a recipient: one of them")
     found = checked(where, target)
@@ -624,6 +630,6 @@ def export(run: Any, **values: Any) -> int:
         return _refused(str(refused))
     how = f"to {recipient}" if recipient else "with your passphrase"
     print(WRITTEN.format(target=_said(target), how=how))
-    for host in unkeyed:
-        print(f"warning: {UNKEYED.format(host=host)}", file=sys.stderr)
+    for line in unkeyed:
+        print(f"warning: {line}", file=sys.stderr)
     return EXITS["done"]

@@ -44,6 +44,8 @@ from claude_vm.ssh import runner
 
 # The start of a name ssh hashed (HashKnownHosts): |1|<base64 of a 20-byte salt>|<base64 of HMAC-SHA1(salt, name)>.
 HASHED = "|1|"
+REVOKED = "@revoked"
+AUTHORITY = "@cert-authority"
 # The most of a scratch file that is read: one line ssh wrote, a key of 16384 bits among them, fits many times over.
 SCRATCH_MOST = 64 * 1024
 # The scratch file's name in the run's directory, after the machine's identity, so two first uses never share one.
@@ -267,13 +269,15 @@ def _fields(line: bytes) -> list[str]:
     return [word.decode("utf-8", errors="replace") for word in words if word]
 
 
-def _keys_in(data: bytes, identity: str) -> tuple[Key, ...]:
+def _keys_in(data: bytes, identity: str, marker: str = "") -> tuple[Key, ...]:
     """The keys of data's lines (_lines) that file a key under identity, in their order and each once: a comment, a
-    marker's line (@cert-authority, @revoked), a type OpenSSH does not file here and a body that is not one are passed
-    over, as ssh passes them."""
+    marker's line (AUTHORITY, REVOKED) but marker's where one is given, a type OpenSSH does not file here and a body
+    that is not one are passed over, as ssh passes them."""
     found: list[Key] = []
     for each in _lines(data):
         fields = _fields(each)
+        if marker:
+            fields = fields[1:] if fields[:1] == [marker] else []
         if len(fields) < 3 or fields[0].startswith(("#", "@")) or not _names(fields[0], identity):
             continue
         try:
@@ -289,6 +293,12 @@ def keys_in(text: bytes, name: str) -> tuple[Key, ...]:
     """The keys text, a known-hosts file's bytes, files under name as ssh looks a host up there, lowercased first: for a
     person's own file read beside a first use's fingerprint, an address among the names. Reads and files nothing."""
     return _keys_in(text, name.lower())
+
+
+def marked_in(text: bytes, name: str, marker: str) -> tuple[Key, ...]:
+    """keys_in's keys of marker's lines alone (REVOKED, AUTHORITY): for an export's hops' keys, none @revoked names
+    carried and a hop a CA alone vouches for said as such (fleet/export.py's hop_keys). Reads and files nothing."""
+    return _keys_in(text, name.lower(), marker)
 
 
 def _read(path: Path) -> bytes:
