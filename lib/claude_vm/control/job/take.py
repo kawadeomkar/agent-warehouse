@@ -1,8 +1,8 @@
 """The kind names.TAKE_MACHINE, the hand-over's end (card L19c, docs/architecture/engine/11-control.md §16.11): one
-machine the fleet's record hands over, reached by its identity at the place the service found it (reach.Machines) as
-its automation account, which proves the fleet key signing through the relay, and in the same reach every other key's
-line taken off that account (guest/keylines.py's only), so the fleet key is its only entry. A machine the reach
-refuses, or whose account holds no line of the fleet key, keeps every key it has."""
+machine the fleet's record hands over, reached by its identity (reach.Machines) as its automation account, proving the
+fleet key through the relay, and in the same reach every other key's line taken off that account (keylines' only). A
+machine refused, or holding no line of the fleet key, keeps every key; one reached as vm_user's own account is settled
+as kept (UNACCOUNTED), nothing asked of it."""
 
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 MACHINE: Final = "machine"
 ASKED: Final = (MACHINE, PLACE)
 TAKEN: Final = "keys.taken"
+UNACCOUNTED: Final = "keys.unaccounted"
+GONE: Final = "machine.gone"
 LIST_MOST: Final = 5.0
 UNASKED: Final = f"{names.TAKE_MACHINE} takes machine, a machine's identity, and its place alone"
 ELSEWHERE: Final = "the machine reached is not the one the job names, so nothing was taken off it"
@@ -31,6 +33,11 @@ UNKEPT: Final = (
     " person's key stays"
 )
 UNREACHED: Final = "{machine}'s key lines were not read or changed ({why}): the person's key stays"
+UNPROVEN: Final = "nothing was taken off {machine}, since {why}: the person's key stays"
+UNACCOUNTED_SAID: Final = (
+    "the fleet reaches {machine} as {account}, vm_user's own account, so nothing was taken off it and the person's key"
+    " stays: a fleet is taken where vm_automation_user names an account of its own"
+)
 SAID: Final = "{machine} answered to the fleet key, and its automation account {account} keeps that key alone"
 
 
@@ -102,6 +109,11 @@ class Take:
         if step.target.identity != identity:
             raise Refused(ELSEWHERE)
         account, person = step.target.account, str(step.settings.get("vm_user", ""))
+        if not person:
+            raise Refused(keylines.UNPERSONED)
+        if account == person:
+            ctx.emit(UNACCOUNTED, identity, UNACCOUNTED_SAID.format(machine=step.machine, account=account))
+            return "succeeded"
         on = {"env": step.env, "password": step.password, "become_exe": step.become_exe}
         try:
             found = await keylines.only(step.job, step.target, key, person=person, **on)
@@ -111,6 +123,9 @@ class Take:
             raise Refused(UNREACHED.format(machine=step.machine, why=found.why))
         if isinstance(found, keylines.Unkept):
             raise Refused(UNKEPT.format(machine=step.machine, account=account))
+        if isinstance(found, keylines.Unproven) or found.source != keylines.SSHD or found.command:
+            why = "; ".join(keylines.Unproven(found.source, found.command).said(step.machine))
+            raise Refused(UNPROVEN.format(machine=step.machine, why=why))
         left = [each.said(step.machine) for each in found.files if each.state in ("refused", "failed")]
         if left:
             raise Refused("; ".join(left))

@@ -1046,25 +1046,39 @@ the last ssh go (`tests/unit/test_control_machines.py` against the fake and F30'
 run again with a VM made between the runs).
 
 The hand-over ends with the controller running the fleet by the fleet key alone (card L19c). Before the last ssh the
-computer sends the export it wrote (or kept) to the import step (`handover.py`'s `import`, its bytes framed after the
-request's line as the restore's are), which opens it through the base's one reader (`fleet/importing.py`'s `opened`,
+computer sends the export it wrote (or kept) to the import step; where the one kept is not there, or is of a vault or
+hosts other than the fleet's now (the vault's digest and the hosts it was written of kept beside `export` in the
+bootstrap's record), it is written again first, its passphrase asked where this run has not, and the line says so
+(review 645's H1 and L2). The import step (`handover.py`'s `import`, its bytes framed after the
+request's line as the restore's are) opens it through the base's one reader (`fleet/importing.py`'s `opened`,
 by the export's passphrase: typed again on a run again where the controller has not imported it yet), puts the vault's
 secrets into the key holder's store (`secret.put`, as root) and files each VM's host key from it for the fleet key
-(`host.file`, which root may ask too), never writing the vault there, then renames the export's other files into the
-service's state folder's `fleet` folder, which L46a's `Fleet` reads, and keeps the export's digest
+(`host.file`, which root may ask too), never writing the vault there, nor the hops' keys (`hop_keys`, [§16.9](9-fleet.md):
+L46d's `hopkeys.keep` keeps those once it lands), then renames the export's other files into the service's state
+folder's `fleet` folder, which L46a's `Fleet` reads, and keeps the export's digest
 (`fleet-imported`), which a run again reads first. A folder of another fleet there is refused before anything is put.
 Once the record names the controller, the computer starts one job of `machine.take` (`job/take.py`) for each VM it
 handed, in turn, through the controller's API: the job reaches the VM through `Reach.machine` as its automation account,
 signing with the fleet key through the relay, and in that same reach the helper's `keylines-only` takes every other
 key's line off the account ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), so the
-fleet key is its only entry; vm_user's account is never so changed. Each VM taken is kept in the bootstrap's record
-(`taken`); one whose job fails (the reach refused, `UNSETTLED` until card L46d wires the hosts, no line of the fleet key
-on the account, a file left as it was) keeps the person's key, and the hand-over says so with the line that goes on,
-`aw control take`, which runs the takes again from the first VM not taken and never fails the hand-over. Only once the
-last VM is taken is the computer's `vault.age` removed, and its vault key with it only where nothing kept is opened by
-it: no `vault_key_file` or `vault_key_command` names it, and the export kept is sealed with a passphrase
-(`client/taken.py`'s `unvaulted`). F23's H3 is lifted for the controller's configure (`wiring.automation`'s `taken`):
-an automation account is taken where `common_user_passwordless_sudo` is off, as the fleet key alone then reaches it.
+fleet key is its only entry; vm_user's account is never so changed. Nothing is taken where sshd did not say which
+files it reads, or names an `AuthorizedKeysCommand`, as no file's state then shows the fleet key alone lets in
+(`keylines.Unproven`), nor where no `vm_user` is set (review 645's M2 and L1). Each job that took its VM has the
+service keep that VM's identity in the fleet's folder (`fleet/taken.py`'s `taken` file), from which the controller's
+deploy reads `taken` (card L46d), never from job rows or a computer's record. A VM the fleet reaches as vm_user's own
+account (no `vm_automation_user`) ends settled as kept (`keys.unaccounted`): the person's key and the computer's vault
+stay, the line naming that setting, and it is never asked again (M1). A VM every landed status read lists no more is
+refused `machine.gone` and drops out of the count (M5). Each VM is kept in the bootstrap's record as it settled
+(`taken`, `gone`, `unaccounted`); one whose job fails otherwise (the reach refused, `UNSETTLED` until card L46d wires
+the hosts, no line of the fleet key on the account, a file left as it was, a release skew or a refusal said as a line)
+keeps the person's key, and the hand-over says so with the line that goes on, `aw control take`, which runs the takes
+again from the first VM not settled and never fails the hand-over. Only once every VM is taken or gone is the
+computer's `vault.age` removed, and only where its digest is the one the export the controller imported was written of
+(`imported_vault`); its vault key goes with it only where nothing kept is opened by it: no `vault_key_file` or
+`vault_key_command` names it, no `init --export --recipient` sealed an export to it (`keyed_export` in the bootstrap's
+record, never its path), and the export kept is sealed with a passphrase (`client/taken.py`'s `unvaulted`). F23's H3 is
+lifted for the controller's configure (`wiring.automation`'s `taken`): an automation account is taken where
+`common_user_passwordless_sudo` is off, as the fleet key alone then reaches it.
 From then on the computer's engine refuses every change to the fleet by the mark (`fleet/mark.py`'s `may_change`): one
 mode for a fleet at a time. `tests/unit/test_control_take.py` holds the import, the take's work and the computer's
 turn, a stop after each VM and a run again among them.

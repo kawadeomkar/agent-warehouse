@@ -208,6 +208,12 @@ class Fleet:
     def place(self, identity: str) -> Mapping[str, object] | None:
         return self.placed.get(identity)
 
+    def holds(self, identity: str) -> bool | None:
+        return None
+
+    def took(self, identity: str) -> None:
+        return None
+
     async def changed(self) -> None:
         self.waited += 1
         await self.change.wait()

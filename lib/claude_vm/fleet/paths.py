@@ -553,6 +553,12 @@ def client_file(where: Home) -> Path:
     return where.root / CLIENT
 
 
+def bootstrap_record(where: Home) -> Path:
+    """control's bootstrap record (control/bootstrap.py's RECORD in client/state.py's folder), which init --export
+    --recipient marks (export.py's keyed) with no import of control's."""
+    return where.state / "controller" / "bootstrap.json"
+
+
 def state(where: Home) -> Path:
     """What can be made again, which a cleanup may remove: the jobs, the locks, the logs, the status cache, this
     computer's own ID."""
