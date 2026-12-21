@@ -1280,9 +1280,14 @@ secrets are dropped), and neither the state, the code nor the key is in an event
 then sent to the App's install page, which the complete says too, to install it on that account (or
 `github_username`'s where GitHub names none) on the repositories the machines list, saying so where the two differ,
 since a private App is installed on its own account alone. A start with an App kept is refused unless it is asked to
-replace it, and says so: an App deleted at GitHub, or whose key is lost, is replaced by such a start's complete, admitted
-as a make is, which puts the new App's key and ID over the kept ones on the same grant, never by a device's put of the
-two, which the key holder refuses; a complete whose start was not asked to replace, an App kept since, puts nothing.
+replace it, and says so: an App deleted at GitHub, or whose key is lost, is replaced by such a start's complete, which
+puts the new App's key and ID over the kept ones on the same grant, never by a device's put of the two, which the key
+holder refuses. Such a start waits for the approval a secret's replace takes (reason `secret`, under the App's own
+approval verb `github-app`, `approvals.APP`, naming no machine; its page titled `Replace the GitHub App?`): a passkey's,
+or under `approvals_cli typed:<device>` that computer's own ask, as `secret.replace`; a start that replaces nothing and
+every complete ask none, the complete only finishing a start already admitted. Both kinds are a computer's alone,
+through the bridge: no agent, editor or page session asks them (card L46f,
+`tests/unit/test_control_approvals.py`, `tests/unit/test_control_admission.py`); a complete whose start was not asked to replace, an App kept since, puts nothing.
 Once the code is in hand, every failure ends the complete naming the App to delete at `<web>/settings/apps`, and the
 browser is answered so: each refusal above, an App kept since, an API it cannot use, no input in time, a code GitHub
 refuses, a conversion that fails in any way, a key the key holder does not take;
@@ -1618,8 +1623,9 @@ is kept only once they are held, and a key files' fault after a change is said a
 not its, as a layer-2 step context; the running machines; the fleet's scopes and `github_app`; the hosts opened) is
 each kind's own refusal until cards L46c (the reach) and L46d (deploy, status and destroy from the controller) build it.
 The App's making (`credentials.app` and `credentials.app.complete`) is wired as two jobs, each its grant, work and plan,
-their settings their own `unsettled` until that reach gives them; what asks for them from a computer, and serves its
-page there, is card L46f's. Neither the vault nor a machine's
+their settings their own `unsettled` until that reach gives them; a computer is admitted to both and a replace waits
+for a secret's approval (card L46f), and the word that asks them from a computer, and serves its page there, is card
+L46h's. Neither the vault nor a machine's
 identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
 fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
 service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows

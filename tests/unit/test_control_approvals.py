@@ -28,7 +28,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fido2.cose import ES256
 from fido2.webauthn import AttestationObject, AttestedCredentialData, AuthenticatorData
 
-from claude_vm.control.names import Role
+from claude_vm.control.job import github_manifest
+from claude_vm.control.names import COMPLETE_GITHUB_APP, MAKE_GITHUB_APP, Role
 from claude_vm.control.service import admission, api, approvals, attention, audit, jobs, settings, signins, store
 from claude_vm.fleet import registry
 from claude_vm.mcp import confirm
@@ -140,6 +141,8 @@ async def _service(
             work.operation("settings", "settings", SETTING),
             work.operation("status", "status", PLAN),
             settings.operations(opened, made)[1],
+            work.operation(MAKE_GITHUB_APP, None, github_manifest.PLAN, github_manifest.TAKES),
+            work.operation(COMPLETE_GITHUB_APP, None, github_manifest.COMPLETE_PLAN),
         )
         held = None
         if signing:
@@ -157,6 +160,7 @@ async def _service(
 
 def _caller(device: str, role: Role = Role.SERVICE) -> api.Caller:
     methods = frozenset({"vm.destroy", "deploy", "settings", approvals.GET, approvals.APPROVE})
+    methods |= {MAKE_GITHUB_APP, COMPLETE_GITHUB_APP}
     return api.Caller(methods, None if role is Role.SERVICE else 1000, role, device)
 
 
@@ -1454,3 +1458,80 @@ async def test_under_typed_the_named_computer_s_typed_names_admit_its_destroy_an
         "approval": approval,
         "machines": machines,
     }
+
+
+APP = {github_manifest.DIGEST: "d" * 64, github_manifest.PORT: 43210}
+REPLACING = {**APP, github_manifest.REPLACE: True}
+
+
+@pytest.mark.anyio
+async def test_a_replace_of_the_github_app_waits_for_a_secret_s_approval_starts_once_and_a_make_asks_none(
+    tmp_path: Path,
+) -> None:
+    """A start of the App's making asked to replace the App kept waits for a secret's approval, as secret.replace does,
+    under the App's own verb (APP, of no machine), the page titling it; a passkey's approval starts it once, the job
+    given the approval and replace, and the asker's repeat is answered with that job. A start that replaces nothing
+    and a complete each start at once, asking nothing (review 591's M2)."""
+    from claude_vm.control.service.page import deleting
+
+    async with _service(tmp_path / "replace") as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        approval = _approval(await service.ask(MAKE_GITHUB_APP, LAPTOP, request_id="r1", **REPLACING))
+        again = _approval(await service.ask(MAKE_GITHUB_APP, LAPTOP, request_id="r1", **REPLACING))
+        waiting = list(service.unit.started)
+        reply = await _approve(service, approval, soft.asserted(await _challenge(service, approval), 0))
+        repeat = await service.ask(MAKE_GITHUB_APP, LAPTOP, request_id="r1", **REPLACING)
+        [(operation, state)] = await service.rows("SELECT operation, state FROM approvals")
+        trail = await service.rows("SELECT outcome, detail FROM audit WHERE approval = ? ORDER BY seq", approval)
+        job = str(reply["result"]["id"]) if isinstance(reply["result"], dict) else ""
+        inputs = json.loads((tmp_path / "replace" / "state" / "jobs" / job / jobs.INPUTS).read_text())
+    kept = json.loads(str(operation))
+    assert again == approval and waiting == [] and service.unit.started == [job]
+    assert repeat["result"] == {"id": job, "state": "running"} and state == approvals.CONSUMED
+    assert (kept["verb"], kept["machines"], kept["arguments"]) == (approvals.APP, [], REPLACING)
+    assert trail[0] == (approvals.REQUIRED, str(approvals.Reason.SECRET))
+    assert (inputs["arguments"], inputs["approval"]) == (REPLACING, approval)
+    assert deleting.asked({"operation": kept}, "computer", NOW).title == "Replace the GitHub App?"
+    assert approvals.REPLACING == github_manifest.REPLACE
+    for name, method, given in (
+        ("make", MAKE_GITHUB_APP, APP),
+        ("kept", MAKE_GITHUB_APP, {**APP, github_manifest.REPLACE: False}),
+        ("complete", COMPLETE_GITHUB_APP, {}),
+    ):
+        async with _service(tmp_path / name) as service:
+            made = await service.ask(method, LAPTOP, request_id="m1", **given)
+            asked = await service.rows("SELECT count(*) FROM approvals")
+        assert (made["result"], asked) == ({"id": service.unit.started[0], "state": "running"}, [(0,)]), name
+
+
+@pytest.mark.anyio
+async def test_under_typed_the_named_computer_s_replace_of_the_github_app_starts_once_and_any_other_asker_waits(
+    tmp_path: Path,
+) -> None:
+    """Under approvals_cli typed:laptop1 a replace of the App laptop1 asks is admitted at once, as its other secrets'
+    are: its approval made and consumed with no passkey, its audit row naming approvals_cli:typed and a secret, a
+    repeat answered with the one job; phone1, another computer, laptop1's page session and an agent's device each wait
+    for a passkey."""
+    phone = _caller("phone1", Role.BRIDGE)
+    page_session = dataclasses.replace(LAPTOP, role=Role.SERVICE)
+    async with _service(tmp_path) as service:
+        await service.write(
+            "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, 0)", approvals.CLI, '"typed:laptop1"'
+        )
+        others = [
+            await service.ask(MAKE_GITHUB_APP, caller, request_id=f"o{n}", **REPLACING)
+            for n, caller in enumerate([phone, page_session, AGENT])
+        ]
+        waiting = list(service.unit.started)
+        typed = await service.ask(MAKE_GITHUB_APP, LAPTOP, request_id="t1", **REPLACING)
+        again = await service.ask(MAKE_GITHUB_APP, LAPTOP, request_id="t1", **REPLACING)
+        [(approval, state, passkey)] = await service.rows(
+            "SELECT id, state, passkey FROM approvals WHERE request_id = 't1'"
+        )
+        trail = await service.rows("SELECT job, outcome, subject, detail FROM audit WHERE approval = ?", approval)
+    job = str(typed["result"]["id"])
+    assert [_code(reply) for reply in others] == [approvals.REQUIRED] * 3 and waiting == []
+    assert again["result"] == {"id": job, "state": "running"} and service.unit.started == [job]
+    assert (state, passkey) == (approvals.CONSUMED, None)
+    assert trail == [(job, "admitted", None, None), (job, approvals.APPROVED, approvals.BY_TYPED, "secret")]

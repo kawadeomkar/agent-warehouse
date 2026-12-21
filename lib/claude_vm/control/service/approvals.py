@@ -105,7 +105,7 @@ class Reason(enum.StrEnum):
     under the GitHub App opt-in a change to the repositories a machine's token reaches, or a push given it; any change
     an agent's device at every_change asks; and an act of the service's own (Approvals.act): a device revoked or
     changed, the controller's update or reboot, a device added, a setting of LISTED changed, or a fleet secret replaced
-    at the page."""
+    at the page, as the GitHub App is (APP)."""
 
     DESTROY = "destroy"
     FLEET = "fleet"
@@ -342,6 +342,10 @@ def _settings(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
     return Reason.SETTING if changes and isinstance(name, str) and listed_setting(name) else None
 
 
+def _app(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
+    return Reason.SECRET if arguments.get(REPLACING) is True else None
+
+
 def _spending(act: Act, given: Mapping[str, object], approval: str) -> Mapping[str, object]:
     return {**given, APPROVAL: approval} if act.named else given
 
@@ -359,7 +363,10 @@ def _passed() -> frozenset[str]:
     return frozenset(option.name for option in passthrough.options() if option.refused is None)
 
 
-LIST: Final = MappingProxyType({"destroy": _destroy, "deploy": _deploy, "settings": _settings})
+APP: Final = "github-app"
+REPLACING: Final = "replace"
+LIST: Final = MappingProxyType({"destroy": _destroy, "deploy": _deploy, "settings": _settings, APP: _app})
+OWN: Final = MappingProxyType({names.MAKE_GITHUB_APP: APP})
 
 
 @dataclass(frozen=True)
@@ -678,9 +685,10 @@ class Approvals:
         caller: api.Caller,
         made: jobs.Jobs | None = None,
     ) -> Mapping[str, object] | None:
-        """jobs' Gate: None where the request is not listed; else the job a repeat of its request_id made, or one
-        approvals_cli typed admits and made starts, or a refusal: approval.required with the approval it waits for,
-        written where it is the first ask."""
+        """jobs' Gate: None where the request is not listed (by its verb, or OWN's for a method of none); else the job
+        a repeat of its request_id made, or one approvals_cli typed admits and made starts, or a refusal:
+        approval.required with the approval it waits for, written where it is the first ask."""
+        verb = OWN.get(method) if verb is None else verb
         reason = listed(verb, given, await self.fleet() if reads(verb, given) else UNREAD)
         if reason is None and changes(verb, given) and await self.every(caller):
             reason = Reason.CHANGE
@@ -701,7 +709,7 @@ class Approvals:
         reason: Reason,
         made: jobs.Jobs | None = None,
     ) -> Mapping[str, object] | _Spent:
-        machines = () if verb == ACTS else tuple(await self.machines(verb, given))
+        machines = () if verb in (ACTS, APP) else tuple(await self.machines(verb, given))
         asked = _Asked(method, verb, dict(given), request, caller, machines, reason)
         approval, nonce = secrets.token_hex(16), secrets.token_bytes(NONCE)
         job = secrets.token_hex(runs.ID_HEX // 2)

@@ -22,6 +22,7 @@ from claude_vm.control import names
 from claude_vm.control.job import apikey, github, github_app
 from claude_vm.control.keys import store
 from claude_vm.control.service import jobs
+from claude_vm.control.service.api import Own
 from claude_vm.control.service.api import Refused as Answered
 from claude_vm.secret import Secret
 
@@ -47,6 +48,9 @@ TAKE: Final = 10.0
 STEP: Final = 0.1
 CONVERT: Final = 8.0
 DIGESTED: Final = re.compile(r"[0-9a-f]{64}")
+TAKES: Final[Mapping[str, Own]] = MappingProxyType(
+    {DIGEST: Own("value", DIGESTED.fullmatch, needed=True), PORT: Own("counted", needed=True), REPLACE: Own("flag")}
+)
 _STARTED: Final = re.compile(store.START)
 PLAN: Final = jobs.Plan(lambda arguments: {LOCK: jobs.Mode.EXCLUSIVE}, lambda arguments: ["start"])
 COMPLETE_PLAN: Final = jobs.Plan(lambda arguments: {LOCK: jobs.Mode.EXCLUSIVE}, lambda arguments: ["make", "keep"])

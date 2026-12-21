@@ -409,17 +409,12 @@ def parts(
     record = health.Health(opened, scheduler, keys.sealed, release, backed.record, swept=swept.record)
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag")}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
-    app = {
-        github_manifest.DIGEST: api.Own("value", github_manifest.DIGESTED.fullmatch, needed=True),
-        github_manifest.PORT: api.Own("counted", needed=True),
-        github_manifest.REPLACE: api.Own("flag"),
-    }
     kinds = (
         *held.operations(),
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
         made.operation(names.RENEW_GITHUB, None, github.PLAN, renew),
         made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint),
-        made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, app),
+        made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, github_manifest.TAKES),
         made.operation(names.COMPLETE_GITHUB_APP, None, github_manifest.COMPLETE_PLAN),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
         *(
