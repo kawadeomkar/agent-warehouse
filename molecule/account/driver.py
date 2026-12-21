@@ -336,8 +336,10 @@ def named(container: str, held: Callable[[str, object, bool], None], keep: objec
     """Item 2, nothing but the logins it names, beside both keys: a closing session of a login gone ended with what it
     left, root's too (Q1); an sshd started from a person's login serving the owner and a kept controller's login, which
     keeps its audit id, refused from that login and as root, then, that one gone, from a login below the sshd or what
-    one left behind, and ended as root, the owner's left (Q2, Q2b; P2, the person's login gone too); no CAP_SYS_PTRACE,
-    nothing ended (Q6)."""
+    one left behind, and ended as root, the owner's left (Q2, Q2b; P2, the person's login gone too); the owner's login
+    left in an ended login's scope none of the account's (review 651's E); a kept login held open through an sshd a
+    login gone left refused both ways (B); no CAP_SYS_PTRACE, nothing ended (Q6)."""
+    ending = {"end": [printed(container, "controller")]}
     both = ran(container, account.KEYS, {"keys": list(keys)})
     quiet = ">/dev/null 2>&1 </dev/null"
     sh(container, f"{login('person')} 'setsid -f sleep 731 {quiet}; nohup sudo -n sleep 732 {quiet} &'")
@@ -370,6 +372,18 @@ def named(container: str, held: Callable[[str, object, bool], None], keep: objec
     held("item 2: then that login ended, never from below it or from what it left, the owner's left", seen, over)
     sh(container, f"pkill -u {OWNER} -f 'sleep 634'; pkill -f 'sleep 635'", check=False)
 
+    daemon = "/run/aw-sshd-2225.pid"
+    started = opened(container, "person", 971, first=f"sudo -n /usr/sbin/sshd -p 2225 -o PidFile={daemon}; ")
+    up = waited(lambda: ok(container, "ss -Htln '( sport = :2225 )' | grep -q ."))
+    owner = opened(container, "person", 972, OWNER, extra=" -p 2225")
+    first = ran(container, account.END, keep)
+    over = waited(lambda: not alive(container, 971) and not ok(container, f"kill -0 $(cat {daemon})"))
+    then, stays = ran(container, account.END, keep), alive(container, 972, OWNER)
+    e = started and up and owner and first == account.Ended(1) and over and then == account.Ended(0) and stays
+    held("item 2: the owner's login left in an ended login's scope is none of it", (first, over, then, stays), e)
+    sh(container, f"pkill -u {OWNER} -f 'sleep 972'", check=False)
+    waited(lambda: not ok(container, CLOSING))
+
     daemon = "/run/aw-sshd-2224.pid"
     jobs = f"sudo -n /usr/sbin/sshd -p 2224 -o PidFile={daemon}; setsid -f sleep 761 {quiet}; "
     sh(container, f"{login('person')} {shlex.quote(f'{jobs}sudo -n setsid -f sleep 762 {quiet}')}")
@@ -378,6 +392,13 @@ def named(container: str, held: Callable[[str, object, bool], None], keep: objec
     jobs_left = f"pgrep -f '^(sudo -n setsid -f )?sleep 76[12]$' >/dev/null && kill -0 $(cat {daemon})"
     below = ran(container, account.END, keep, ("controller", ACCOUNT), how=" -p 2224")
     stayed = ok(container, jobs_left)
+    through = opened(container, "controller", 764, extra=" -p 2224")
+    mixed = [ran(container, account.END, each) for each in (keep, ending)]
+    whole = ok(container, jobs_left) and alive(container, 764)
+    sh(container, "pkill -f '[s]leep 764$'", check=False)
+    shut = waited(lambda: not alive(container, 764))
+    b = through and mixed == [account.Refused(5, "shared", 1)] * 2 and whole and shut
+    held("item 2: a kept login held open through an sshd a login gone left, refused both ways", (mixed, whole), b)
     root = ran(container, account.END, keep)
     gone = waited(lambda: not ok(container, "pgrep -f '^(sudo -n setsid -f )?sleep 76[12]$'"))
     gone &= waited(lambda: not ok(container, f"kill -0 $(cat {daemon})"))
@@ -402,7 +423,6 @@ def released(container: str, held: Callable[[str, object, bool], None]) -> None:
     left whole; the next account made takes the freed uid and finds nothing of it;
     an account of its name the product did not make refused by make and drop alike, nothing of it changed."""
     home, rule, person = f"/home/{ACCOUNT}", f"/etc/sudoers.d/90-{ACCOUNT}", public(container, "person")
-    uid, gid = sh(container, f"id -u {ACCOUNT}"), sh(container, f"id -g {ACCOUNT}")
 
     # The grant first: a unit of the account's that systemd starts again stops the drop, after its rule, its login and
     # its keys are gone; the unit stopped, make puts it back whole for what follows.
@@ -416,9 +436,13 @@ def released(container: str, held: Callable[[str, object, bool], None]) -> None:
     there = ok(container, f"getent passwd {ACCOUNT}")
     sh(container, f"systemctl stop {unit}; systemctl reset-failed {unit} 2>/dev/null || true", check=False)
     whole = ran(container, account.MAKE, {"keys": [person]})
-    first = isinstance(stopped, account.Refused) and stopped.reason == "processes" and there and not grant
-    first &= expiry == "1" and keyed == "" and isinstance(whole, account.Made) and logs_in(container, "person")
+    first = isinstance(stopped, account.Refused) and stopped.reason == "processes" and there and expiry == "1"
+    # Review 651: a setpriv respawned as root that takes the uid past userdel's own check is held by the read-back.
+    first |= stopped == account.Refused(5, "left", 0, ("processes",)) and not there
+    first &= not grant and keyed == "" and isinstance(whole, account.Made) and logs_in(container, "person")
     held("item 5: a drop that stops leaves no grant", (stopped, expiry, grant, keyed, whole), first)
+    served(container, held, person)
+    uid, gid = sh(container, f"id -u {ACCOUNT}"), sh(container, f"id -g {ACCOUNT}")
 
     quiet = ">/dev/null 2>&1 </dev/null"
     jobs = f"nohup setsid sleep 605 {quiet} & sudo -n setsid -f sleep 609 {quiet}"
@@ -472,6 +496,37 @@ def released(container: str, held: Callable[[str, object, bool], None]) -> None:
     theirs = made == dropped == account.Refused(4, "not-the-product-s")
     held("an account the product did not make, refused by name", (made, dropped), theirs and untouched)
     sh(container, f"userdel --remove {ACCOUNT}")
+
+
+def served(container: str, held: Callable[[str, object, bool], None], person: str) -> None:
+    """Item 5, never another's login an sshd of the account's serves (review 651, probes A and C): the person's login
+    starts two by hand, one without PAM, and the owner logs in through each; the drop, that login live and then closing,
+    leaves both of the owner's logins and removes the runtime folder all the same; the account then made again."""
+    sh(container, f"usermod -p '*' {OWNER}")
+    for live, (bare, pam) in ((True, (2235, 2236)), (False, (2237, 2238))):
+        uid = sh(container, f"id -u {ACCOUNT}")
+        daemons = f"sudo -n /usr/sbin/sshd -p {bare} -o UsePAM=no; sudo -n /usr/sbin/sshd -p {pam}; "
+        if live:
+            started = opened(container, "person", 986, first=daemons)
+        else:
+            started = not said(container, f"{login('person')} {shlex.quote(daemons)}")
+            started &= waited(lambda: ok(container, CLOSING))
+        listening = (f"ss -Htln '( sport = :{port} )' | grep -q ." for port in (bare, pam))
+        up = all(waited(lambda each=each: ok(container, each)) for each in listening)
+        owner = opened(container, "person", 987, OWNER, extra=f" -p {pam}")
+        unpammed = opened(container, "person", 985, OWNER, extra=f" -p {bare}")
+        dropped = ran(container, account.DROP, {}, ("person", OWNER))
+        whole = (alive(container, 987, OWNER), ok(container, f"pgrep -u {OWNER} -f '^sleep 985$'"))
+        runtime = ok(container, f"test -e /run/user/{uid}")
+        sh(container, f"pkill -u {OWNER} -f '^sleep 98[57]$' || true", check=False)
+        gone = f"loginctl show-user {uid} >/dev/null 2>&1"
+        waited(lambda gone=gone: not ok(container, gone))
+        made = ran(container, account.MAKE, {"keys": [person]})
+        removed = isinstance(dropped, account.Dropped) and dropped.dropped and not runtime
+        holds = started and up and owner and unpammed and removed and all(whole) and isinstance(made, account.Made)
+        how = "live" if live else "closing"
+        seen = (started, up, owner, unpammed, dropped, whole, runtime, made)
+        held(f"item 5: the owner's logins through sshd a {how} login of the account's started left whole", seen, holds)
 
 
 def main(mode: str, container: str) -> int:
