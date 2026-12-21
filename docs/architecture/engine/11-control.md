@@ -831,8 +831,8 @@ a pool, a template or unmarked, and one whose node does not give its configurati
 configuration is written only where it lacks
 the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account
 `names.BOOTSTRAP` with a key made here, `onboot`, `protection`, the guest agent, `backup=0` on every disk, since a
-backup would carry the store (Proxmox takes none on `tpmstate0` and `efidisk0`, so every backup holds those two, from
-which the machine slot, below, does not open without the disk), a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`, and `SIZE`'s cores and
+backup would carry the store (Proxmox takes none on `tpmstate0`, so every backup holds the TPM's state, from which the
+machine slot, below, does not open without the disk), a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`, and `SIZE`'s cores and
 memory, X17's trial size of 2 cores and 4 GiB, where it has fewer); its disk `proxmox_vm_disk` is grown to `SIZE`'s
 16 GiB before its first start; it is started where it does not run; cloud-init's
 `/var/lib/cloud/instance/boot-finished` is read through the agent every 2 s for 300 s at most, as `pve/agent.py` waits
@@ -1624,8 +1624,8 @@ with that wiring (`tests/unit/test_control_images.py`).
 The attention list is `lib/claude_vm/control/service/attention.py`, a view and never text kept: it is derived each time
 it is asked from the newest succeeded status read job's documents (a read that failed or still runs is not read), each
 host's report as `status --json` prints it, and from the store, which says the controller sealed, or its seal unread
-(said as the key holder past its start limit, with where its remedy is, where systemd's `Result` for it is
-`start-limit-hit`: `starter.limited`), and the newest job that ended of each row that started jobs, and else of each kind, where it failed or was lost, with
+(said as the key holder past its start limit, with where its remedy is, where systemd's `Result` for its socket is
+`service-start-limit-hit`: `starter.limited`), and the newest job that ended of each row that started jobs, and else of each kind, where it failed or was lost, with
 the command that shows its log: the service's own items, which name no VM; and from the events of the newest image build
 that succeeded or failed of each host a row still names, that host's base template where its repair waits for a
 computer, with the repair's command. A build's failure and repair are listed only while its host's row is, so a host
@@ -2202,7 +2202,11 @@ by none but its own; `tests/unit/test_control_push.py` holds it to those RFCs' o
 each request a stand-in push service records. The signing key is a credential of the service's unit,
 `agent-warehouse-push` by `ImportCredential=` (no separate unit for notifications), which `main.signing` reads from the
 unit's credentials folder; with none no push is made, and one that is there but cannot be read, or is no P-256 private
-key, is said once and no push is made. The request leaves the controller by a send function alone, which is open point
+key, is said once and no push is made; but on systemd 255's system manager an `ImportCredential=` credential that
+does not decrypt fails the unit's start (243/CREDENTIALS), as the machine slot's does (below), so a push credential
+that stops decrypting would take the service down, and one sealed to the TPM needs `DeviceAllow=/dev/tpmrm0 rw` beside
+the unit's `PrivateDevices=yes`, as the slot's drop-in has: the card that makes the push credential (open point 17)
+holds both. The request leaves the controller by a send function alone, which is open point
 17 (from the VM itself, or by a host's relay), not chosen here, and whose contract is one POST of the request to its URL
 as given, no redirect followed (one would hand the VAPID token to another origin), and the answer's status alone read,
 waited for 30 seconds at most: until it is, the service runs with none, `setup.tasks` says notifications cannot start
@@ -2524,7 +2528,8 @@ from the credential's header (its first 16 bytes name the key's type), and a cre
 named is refused, one on the TPM alone above all: the slot is never sealed to the TPM without the host's key file
 (`/var/lib/systemd/credential.secret`, on the control VM's disk), so the TPM's state alone opens nothing. That is what
 keeps the slot out of a backup: Proxmox takes no `backup=0` on `tpmstate0` (PVE 9.2, experiment X19's case 6), so every
-`vzdump` of the control VM holds its TPM's state and its EFI variables, and its disk, `backup=0`, is left out. Then the
+`vzdump` of the control VM holds its TPM's state (a SeaBIOS VM, it has no `efidisk0`), and its disk, `backup=0`, is
+left out. Then the
 slot goes into the store, the key is recorded in a root's file the health record reads
 (`none` where no slot is made) and, last, a drop-in of the key holder's unit names the credential in
 `ImportCredential=`, which finds it by name in systemd's credential store, so the drop-in exists only while the slot and
@@ -2535,13 +2540,16 @@ policy, which `PrivateDevices=yes` closes, so without it every start of the key 
 and a reboot alike. The device policy is all it opens: the unit keeps `PrivateDevices=yes` and its whole sandbox, whose
 private `/dev` holds no TPM, so the key holder itself cannot open it (read on systemd 255 with a device the policy
 closes, 2026-12-21: refused at the credential's read with 243 alone, read with `DeviceAllow=`, and absent from the
-unit's `/dev`). `ImportCredential=` and `DeviceAllow=` are both systemd 254's and older, so no systemd that runs the
-slot lacks either (`tests/unit/test_control_slots.py`). A make that fails takes out what it
+unit's `/dev`). The floor is the control VM's image, Ubuntu 24.04 with systemd 255: `ImportCredential=` is
+systemd 254's, and on 250 to 253 a slot would be made that its key holder never reads, which nothing refuses, since no
+release on the product's path runs one. A make that fails takes out what it
 wrote, the slot included, and tells systemd again once the drop-in is out; one where a slot is there is refused. A
 credential that no longer decrypts (the VM's TPM state or the host's key lost) was passed over by `ImportCredential=`
 in a user's manager on systemd 259, the key holder starting sealed, for the passphrase; under systemd 255's system
 manager it fails the unit's start (status 243/CREDENTIALS, read on a lane, 2026-12-21), as `LoadCredentialEncrypted=`
-would, until systemd's start limit, which the attention list says with the guide's way out. The key holder refuses a re-key while the machine slot exists
+would, until systemd's start limit, which the page's fleet screen says with the guide's way out: the attention list's
+`keys.limited`, read from the key holder's socket, whose `Result` is then `service-start-limit-hit` while the service's
+stays at its last failure's (`exit-code`), read on systemd 255 (review 658's H1). The key holder refuses a re-key while the machine slot exists
 (`slot.machine`), since a re-key keeps the passphrase's slot alone: root takes the slot out, re-keys and makes it again.
 At its start the key holder opens the store by the machine slot where the credential is in its credentials folder, and
 otherwise by the identity systemd hands back from the unit's descriptor store: under "ask me after every restart" (no

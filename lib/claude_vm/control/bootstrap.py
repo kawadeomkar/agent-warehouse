@@ -532,8 +532,8 @@ def lines(
 
     tpm = (
         f"  a virtual TPM's state volume on {plan.storage}, which the store's machine slot is sealed to beside its"
-        " disk's host secret: Proxmox takes no backup=0 there, so every backup holds that state and the EFI variables,"
-        " from which the slot does not open without the disk"
+        " disk's host secret: Proxmox takes no backup=0 there, so every backup holds that state, from which the slot"
+        " does not open without the disk"
         if plan.tpm
         else "  no virtual TPM: the store opens by its passphrase alone, asked after every restart"
     )

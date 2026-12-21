@@ -467,7 +467,7 @@ def parts(
         status_read.Documents(folder),
         keys.sealed,
         said=functools.partial(_said, made),
-        limited=functools.partial(starter.limited, names.KEYS_UNIT),
+        limited=functools.partial(starter.limited, names.KEYS_SOCKET_UNIT),
     )
     watching: set[asyncio.Task[None]] = set()
     waiting = saves.Saves(opened, trail.act, folder, approving, kept=lambda: backup.due(scheduler, scheduler.clock()))
