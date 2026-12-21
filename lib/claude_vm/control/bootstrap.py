@@ -2860,6 +2860,74 @@ def control(run: Any, **values: object) -> int:
                     return refused
             return ""
 
+        async def answered(way: routes.Way, typed: Hidden, secrets: dict[str, str], head: Mapping[str, object]) -> int:
+            """The half of control after the controller is made and its bootstrap account answers (card L20g's cut): the
+            release installed over way, the secrets stored, the tailnet joined, this computer enrolled, and the last
+            step; head names the controller's name, VMID, address, folder and export said."""
+            try:
+                why = await way.ready()
+                if why:
+                    said.append(UNREACHED.format(why=f"{one_line(why, 300)}, so the control VM was not reached"))
+                    return EXITS["failed"]
+                say("Installing this program's release on the control VM over the bootstrap account's SSH.")
+                put = await installed(ctx.job, folder, plan, way, ssh=program)
+                if restoring is not None:
+                    kept_said = await restored(way, typed, secrets, restoring)
+                else:
+                    kept_said = await stored(way, typed, secrets)
+                tailnet = await joined(way)
+                if tailnet is None:
+                    return EXITS["refused"]
+                joined_said = one_line(str(tailnet["said"]), 300)
+                if restoring is not None:
+                    dialled, controller = await reached(tailnet)
+                    repinned = await asyncio.to_thread(rebuilt.repinned, folder)
+                    full, named_said = await renamed(dialled, tailnet)
+                    await asyncio.to_thread(_last_sent, folder)
+                    handed_said = await last(dialled, full, controller, before=False)
+                    await asyncio.to_thread(_rebuilt, folder)
+                    filled = {"controller": controller, **head, "file": values[rebuilt.REBUILD]}
+                    filled |= {"installed": put, "restored": kept_said}
+                    filled |= {"joined": joined_said, "named": named_said, "handed": handed_said}
+                    filled |= {"repinned": rebuilt.repinned_said(repinned, folder)}
+                    filled |= {"reviewed": Line("control", {"word": "reviewed"}, host_flag="")}
+                    said.append(printer.said(rebuilt.REBUILT, {**filled, "recorded": recorded_said(controller)}))
+                    todos = {"vm": printer.said(rebuilt.REVIEWED, filled), "github": rebuilt.SIGNED_OUT}
+                    for matter, todo in todos.items():
+                        loop.call_soon_threadsafe(partial(ctx.emit, "next", None, todo, matter=matter))
+                    return EXITS["done"]
+                computer, dialled, controller = await enrolled(tailnet)
+                device, node = computer_device(computer)
+                full, named_said = await renamed(dialled, tailnet)
+                passkey_said, approvers_said = await passkeyed(dialled, device, node)
+                saves_said = await recovered(dialled)
+                handed_said = await last(dialled, full, controller, before=False)
+            except client_saves.Failed as failed:
+                said.append(f"error: {failed}: what was made stays, and control run again goes on")
+                return EXITS["failed"]
+            except Refused as refusal:
+                said.append(str(refusal))
+                return EXITS["refused" if str(refusal) in (UNLINKED, UNRECOVERED) else "failed"]
+            except OSError as error:
+                why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
+                said.append(UNREACHED.format(why=why))
+                return EXITS["failed"]
+            filled: dict[str, object] = {**head}
+            filled |= {
+                "installed": put,
+                "stored": kept_said,
+                "joined": joined_said,
+                "enrolled": one_line(str(computer["said"]), 300),
+                "named": named_said,
+                "passkey": passkey_said,
+                "approvers": approvers_said,
+                "saves": saves_said,
+                "handed": handed_said,
+                "recorded": recorded_said(controller),
+            }
+            said.append(printer.said(HANDED, filled))
+            return ended_as()
+
         left_out = list((await asyncio.to_thread(recorded, folder) or {}).get("behind", [])) if again_run else []
         others = tuple(each for each in others if each.host not in left_out)
         every = (place, *others)
@@ -3082,74 +3150,13 @@ def control(run: Any, **values: object) -> int:
         finally:
             stack.close()
             del login
-        try:
-            why = await way.ready()
-            if why:
-                said.append(UNREACHED.format(why=f"{one_line(why, 300)}, so the control VM was not reached"))
-                return EXITS["failed"]
-            say("Installing this program's release on the control VM over the bootstrap account's SSH.")
-            put = await installed(ctx.job, folder, plan, way, ssh=program)
-            secrets = {}
-            for each, token, audit in zip(every, tokens, audited, strict=True):
-                if token is not None:
-                    secrets[entry("token", host=each.host)] = token.reveal()
-                secrets[f"{store_names.AUDIT_TOKEN}@{each.host}"] = audit.reveal()
-            if restoring is not None:
-                kept_said = await restored(way, typed, secrets, restoring)
-            else:
-                kept_said = await stored(way, typed, secrets)
-            tailnet = await joined(way)
-            if tailnet is None:
-                return EXITS["refused"]
-            joined_said = one_line(str(tailnet["said"]), 300)
-            if restoring is not None:
-                dialled, controller = await reached(tailnet)
-                repinned = await asyncio.to_thread(rebuilt.repinned, folder)
-                full, named_said = await renamed(dialled, tailnet)
-                await asyncio.to_thread(_last_sent, folder)
-                handed_said = await last(dialled, full, controller, before=False)
-                await asyncio.to_thread(_rebuilt, folder)
-                filled = {"controller": controller, "name": plan.name, "vmid": done.vmid, "address": plan.ip}
-                filled |= {"folder": folder, "file": values[rebuilt.REBUILD], "installed": put, "restored": kept_said}
-                filled |= {"joined": joined_said, "named": named_said, "handed": handed_said}
-                filled |= {"repinned": rebuilt.repinned_said(repinned, folder)}
-                filled |= {"reviewed": Line("control", {"word": "reviewed"}, host_flag="")}
-                said.append(printer.said(rebuilt.REBUILT, {**filled, "recorded": recorded_said(controller)}))
-                todos = {"vm": printer.said(rebuilt.REVIEWED, filled), "github": rebuilt.SIGNED_OUT}
-                for matter, todo in todos.items():
-                    loop.call_soon_threadsafe(partial(ctx.emit, "next", None, todo, matter=matter))
-                return EXITS["done"]
-            computer, dialled, controller = await enrolled(tailnet)
-            device, node = computer_device(computer)
-            full, named_said = await renamed(dialled, tailnet)
-            passkey_said, approvers_said = await passkeyed(dialled, device, node)
-            saves_said = await recovered(dialled)
-            handed_said = await last(dialled, full, controller, before=False)
-        except client_saves.Failed as failed:
-            said.append(f"error: {failed}: what was made stays, and control run again goes on")
-            return EXITS["failed"]
-        except Refused as refusal:
-            said.append(str(refusal))
-            return EXITS["refused" if str(refusal) in (UNLINKED, UNRECOVERED) else "failed"]
-        except OSError as error:
-            said.append(UNREACHED.format(why=one_line(f"{error.filename or folder}: {error.strerror or error}", 300)))
-            return EXITS["failed"]
-        filled: dict[str, object] = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder}
-        filled["exported"] = export_said
-        filled |= {
-            "installed": put,
-            "stored": kept_said,
-            "joined": joined_said,
-            "enrolled": one_line(str(computer["said"]), 300),
-            "named": named_said,
-            "passkey": passkey_said,
-            "approvers": approvers_said,
-            "saves": saves_said,
-            "handed": handed_said,
-            "recorded": recorded_said(controller),
-        }
-        said.append(printer.said(HANDED, filled))
-        return ended_as()
+        secrets = {}
+        for each, token, audit in zip(every, tokens, audited, strict=True):
+            if token is not None:
+                secrets[entry("token", host=each.host)] = token.reveal()
+            secrets[f"{store_names.AUDIT_TOKEN}@{each.host}"] = audit.reveal()
+        head = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder, "exported": export_said}
+        return await answered(way, typed, secrets, head)
 
     draft = runs.Draft(
         paths.jobs_dir(place.home),
