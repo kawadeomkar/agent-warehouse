@@ -5,11 +5,13 @@ before a prompt is ready still reach it. Moved whole from test_remote_control_pl
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import pty
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -28,6 +30,7 @@ from harness import (
     _run_at_a_terminal,
     _stand_in_hosts,
     _take_the_terminal,
+    placed,
 )
 
 # What the developer's shell may hold that would point a module under test at
@@ -270,3 +273,18 @@ def test_keys_typed_before_a_prompt_is_ready_still_reach_it(tmp_path):
     rc, output, log = _run_at_a_terminal(tmp_path, playbook, {}, {}, steps=steps, timeout=60)
     assert rc == 0, output
     assert "took typed-early" in log, output
+
+
+def test_placed_copies_to_free_numbers_in_a_row_and_leaves_a_number_held_in_the_way_alone() -> None:
+    # A number held where the second copy would go first, as a pytest worker holds numbers for its other tests.
+    one, two = socket.socketpair()
+    in_the_way = fcntl.fcntl(one.fileno(), fcntl.F_DUPFD, max(one.fileno(), two.fileno()) + 2)
+    try:
+        with placed((one.fileno(), two.fileno())) as first:
+            assert in_the_way not in (first, first + 1)
+            assert os.path.sameopenfile(first, one.fileno()) and os.path.sameopenfile(first + 1, two.fileno())
+        assert os.path.sameopenfile(in_the_way, one.fileno())
+    finally:
+        os.close(in_the_way)
+        one.close()
+        two.close()

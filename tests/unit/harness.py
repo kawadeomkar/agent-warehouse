@@ -35,9 +35,11 @@ the developer's keyboard, and a run cut short ends with its workers.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import fcntl
 import functools
+import gc
 import importlib.util
 import json
 import os
@@ -58,7 +60,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 import pytest
@@ -907,6 +909,36 @@ def repo_texts(*pathspecs: str, untracked: bool = False) -> list[tuple[Path, str
         except UnicodeDecodeError:
             continue
     return texts
+
+
+@contextlib.contextmanager
+def placed(made: Iterable[int]) -> Iterator[int]:
+    """Copies of the descriptors made, in order, at free numbers in a row, the first given; closed after. F_DUPFD takes
+    the lowest free number at or above the one asked: os.dup2 onto a number picked by hand closed what a pytest worker
+    held there, another test's pipe or lock, whose owner later closed the number again under its next holder (A65)."""
+    handles = list(made)
+    base = max(handles) + 1
+    while True:
+        copies: list[int] = []
+        for each in handles:
+            copies.append(fcntl.fcntl(each, fcntl.F_DUPFD, base + len(copies)))
+            if copies[-1] != base + len(copies) - 1:
+                break
+        else:
+            break
+        for copy in copies:
+            os.close(copy)
+        base = copies[-1] + 1
+    try:
+        yield base
+    finally:
+        # A socket object over a copy would close its number again once collected, under whoever holds it by then.
+        kept = [each for each in gc.get_objects() if isinstance(each, socket.socket) and each.fileno() in copies]
+        for each in kept:
+            each.detach()
+        for copy in copies:
+            os.close(copy)
+    assert not kept, f"detach what wraps placed's copies before they close: {kept}"
 
 
 def load_module(path: str | Path, name: str | None = None, *, register: bool = True):

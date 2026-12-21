@@ -29,7 +29,7 @@ from typing import Any
 
 import pytest
 import yaml
-from harness import REPO, load_module
+from harness import REPO, load_module, placed
 
 from claude_vm.control import install, names, upkeep
 from claude_vm.control.job import units as job_units
@@ -675,25 +675,20 @@ def test_the_kick_is_answered_by_a_result_alone() -> None:
 
 
 def test_the_key_holder_takes_its_two_sockets_by_name_beside_the_kept_identity() -> None:
-    made = [socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) for _ in range(2)]
-    handles = [each.fileno() for each in made]
-    first = max(handles) + 10
+    # The middle descriptor stands for the store's identity, which take passes by: any descriptor would do.
+    made = [socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) for _ in range(3)]
     try:
-        os.dup2(handles[0], first)
-        os.dup2(handles[1], first + 2)
-        environ = {"LISTEN_PID": "7", "LISTEN_FDS": "3"}
-        named = {"LISTEN_FDNAMES": f"{keys_main.KEYS}:{slots.FDNAME}:{keys_main.AGENT}"}
-        taken = keys_main.take(environ | named, 7, first)
-        wanted = {keys_main.KEYS: first, keys_main.AGENT: first + 2}
-        assert {name: each.fileno() for name, each in taken.items()} == wanted
-        for each in taken.values():
-            each.detach()
-        with pytest.raises(keys_main.Refused):
-            keys_main.take(environ | {"LISTEN_FDNAMES": f"{keys_main.KEYS}:{slots.FDNAME}:other"}, 7, first)
-        with pytest.raises(keys_main.Refused):
-            keys_main.take(environ | named, 8, first)
+        with placed(each.fileno() for each in made) as first:
+            environ = {"LISTEN_PID": "7", "LISTEN_FDS": "3"}
+            named = {"LISTEN_FDNAMES": f"{keys_main.KEYS}:{slots.FDNAME}:{keys_main.AGENT}"}
+            taken = keys_main.take(environ | named, 7, first)
+            # Detached before any assert: a socket object left to the collector would close its number again later.
+            seen = {name: each.detach() for name, each in taken.items()}
+            assert seen == {keys_main.KEYS: first, keys_main.AGENT: first + 2}
+            with pytest.raises(keys_main.Refused):
+                keys_main.take(environ | {"LISTEN_FDNAMES": f"{keys_main.KEYS}:{slots.FDNAME}:other"}, 7, first)
+            with pytest.raises(keys_main.Refused):
+                keys_main.take(environ | named, 8, first)
     finally:
-        for handle in (first, first + 2):
-            os.close(handle)
         for each in made:
             each.close()
