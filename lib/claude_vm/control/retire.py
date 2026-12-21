@@ -73,7 +73,8 @@ UNTOLD: Final = (
 )
 APPEARED: Final = (
     "error: {names} appeared in the fleet's pools while the controller drained its jobs, so they hold no key of yours:"
-    " neither the record nor the pool's mark was changed, and {retire} run again plans and keys them"
+    " neither the record nor the pool's mark was changed; {retire} run again lists them, has the held controller put"
+    " your keys on them as the retire's own job and proves your login to each before the record"
 )
 UNWRITTEN: Final = "error: {file} or the retire's own file was not written ({why}): {retire} run again goes on"
 GONE: Final = "{name} is no VM of the fleet's pools now, so the retire leaves it out."
@@ -312,10 +313,31 @@ async def _imported(home: Home, plan: Plan, held: Held, over: Over, say: Callabl
     await asyncio.to_thread(_keep, home, plan.controller, **{EXPORTED: export.digest})
 
 
+async def _keyed(
+    home: Home, plan: Plan, held: Held, over: Over, done: dict[str, str], say: Callable[[str], None]
+) -> None:
+    """Step 6 for each VM of plan that done does not hold yet: its keys put back by the controller's job, then this
+    computer's login proved; each kept in done (PROVED, UNREACHED_, or GONE_ where no VM of the pools is it now)."""
+    import asyncio
+
+    for vm in plan.vms:
+        if vm in done:
+            continue
+        keyed = await held.keyed(vm)
+        if keyed.reached:
+            say(keyed.said)
+            done[vm] = PROVED if await _proved(over, (vm,), say) else GONE_
+        else:
+            say(printer.said(UNREACHED, {"name": vm, "said": keyed.said, "retire": RETIRE}))
+            done[vm] = UNREACHED_
+        await asyncio.to_thread(_keep, home, plan.controller, **{KEYED: done})
+
+
 async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> Plan:
-    """Steps 4 to 6 before the hold (X76's order), each kept as done, none again once held; then the hold, the import
-    again where the store's digest changed, the saves, the VMs listed again and each login proved again: the plan the
-    record takes. Refused where a login is not proved or a VM appeared since the plan (APPEARED), before the record."""
+    """Steps 4 to 6 before the hold (X76's order), each kept as done, none of them before it again once held; then the
+    hold, the import again where the store's digest changed, the saves, step 6 for a VM of the plan a drained job made
+    (the retire's own job: the card's step 2), the VMs listed again and each login proved again: the plan the record
+    takes, every VM of it keyed. Refused where a login is not proved or a VM appeared since the plan (APPEARED)."""
     import asyncio
 
     kept = await asyncio.to_thread(_kept, home, plan.controller)
@@ -324,30 +346,20 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
     if not kept.get(HELD):
         if EXPORTED not in kept:
             await _imported(home, plan, held, over, say)
-        for vm in plan.vms:
-            if vm in done:
-                continue
-            keyed = await held.keyed(vm)
-            if keyed.reached:
-                say(keyed.said)
-                done[vm] = PROVED if await _proved(over, (vm,), say) else GONE_
-            else:
-                say(printer.said(UNREACHED, {"name": vm, "said": keyed.said, "retire": RETIRE}))
-                done[vm] = UNREACHED_
-            await asyncio.to_thread(_keep, home, plan.controller, **{KEYED: done})
+        await _keyed(home, plan, held, over, done, say)
     hold = await held.hold()
     say(hold.said)
     await asyncio.to_thread(_keep, home, plan.controller, **{HELD: True})
     if hold.digest != (await asyncio.to_thread(_kept, home, plan.controller)).get(EXPORTED):
         await _imported(home, plan, held, over, say)
     say(await held.synced())
+    await _keyed(home, plan, held, over, done, say)
     planned_ = {name.casefold() for name in plan.vms}
     appeared = [name for name in await over.listed() if name.casefold() not in planned_]
     if appeared:
         raise Refused(printer.said(APPEARED, {"names": ", ".join(appeared), "retire": RETIRE}))
-    proving = [vm for vm in plan.vms if done.get(vm) == PROVED]
-    proved = set(await _proved(over, proving, say))
-    kept_vms = [vm for vm in plan.vms if done.get(vm) != GONE_ and (vm in proved or vm not in proving)]
+    proved = set(await _proved(over, [vm for vm in plan.vms if done.get(vm) == PROVED], say))
+    kept_vms = [vm for vm in plan.vms if vm in proved or done.get(vm) == UNREACHED_]
     return dataclasses.replace(plan, vms=tuple(kept_vms))
 
 

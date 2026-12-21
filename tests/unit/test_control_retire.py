@@ -233,7 +233,7 @@ class World:
     off: set[str] = dataclasses.field(default_factory=set)
     unkeyable: set[str] = dataclasses.field(default_factory=set)
     gone: set[str] = dataclasses.field(default_factory=set)
-    appeared: tuple[str, ...] = ()
+    drains: bool = False
     digest: str = "d1"
     calls: list[str] = dataclasses.field(default_factory=list)
     stop: str = ""
@@ -263,6 +263,9 @@ class Ctl:
         return retire.Keyed(f"{vm} holds your keys again.")
 
     async def hold(self) -> retire.Hold:
+        if self.world.drains and "c" not in self.world.vms:
+            # A job admitted before the hold, drained by it, made c with the fleet's key alone.
+            self.world.vms["c"], self.world.sshkeys["c"] = {FLEET_KEY}, FLEET_KEY
         self.world.held = True
         self.world.step("hold")
         return retire.Hold("The controller is held, its jobs drained.", self.world.digest)
@@ -312,7 +315,8 @@ class Over:
         return f"Imported {export.name}."
 
     async def proved(self, vms: Sequence[str]) -> tuple[retire.Proof, ...]:
-        self.world.step("proved again" if "hold" in self.world.calls else f"proved {' '.join(vms)}")
+        again = self.world.calls[-1:] == ["listed"]
+        self.world.step("proved again" if again else f"proved {' '.join(vms)}")
         return tuple(
             retire.Proof(vm, gone=True)
             if vm in self.world.gone
@@ -322,7 +326,7 @@ class Over:
 
     async def listed(self) -> tuple[str, ...]:
         self.world.step("listed")
-        return (*(vm for vm in self.world.vms if vm not in self.world.gone), *self.world.appeared)
+        return tuple(vm for vm in self.world.vms if vm not in self.world.gone)
 
     async def unkeyed(
         self, vms: Sequence[str], found: Sequence[keys.Key], done: Callable[[str], None]
@@ -493,15 +497,43 @@ def test_a_key_taken_off_after_its_proof_stops_before_the_record(tmp_path, monke
     assert world.comment == mark.Mark(FLEET, CONTROLLER).line and FLEET_KEY in world.vms["b"]
 
 
-def test_a_vm_made_while_the_hold_drained_stops_before_the_record(tmp_path) -> None:
+def _keyed_after_the_hold(world: World, ran: int) -> None:
+    """The run again from ran on kept c to the held controller until it was keyed, after the hold, as the retire's own
+    job, and proved before the mark; c holds your keys and none of the fleet's, and no VM is left to nobody."""
+    again = world.calls[ran:]
+    assert again.index("hold") < again.index("keyed c") < again.index("proved c") < again.index("mark"), again
+    assert not any(each in again for each in ("export", "keyed a", "keyed b")), again
+    assert world.vms == {"a": {PERSON}, "b": {PERSON}, "c": {PERSON}} and world.sshkeys["c"] == PERSON
+    assert records.read(world.home) == _retiring() and world.comment == mark.Mark(FLEET, mark.NONE).line
+
+
+def test_a_vm_a_drained_job_made_stops_before_the_record_and_is_keyed_through_the_hold_run_again(tmp_path) -> None:
     """c appears in the pool while the controller drains its jobs: listed again, it stops the run before the record,
-    since it holds no key of yours; nothing recorded or marked."""
-    world = World(_home(tmp_path, _controlled()), appeared=("c",))
+    since it holds no key of yours, nothing recorded or marked; run again, the held controller keys it as the retire's
+    own job and this computer proves it before the record, which lists it, and the retire finishes."""
+    world = World(_home(tmp_path, _controlled()), drains=True)
     _client(world.home)
     ended = _run(world)
     assert ended.status == EXITS["failed"] and ended.said[-1].startswith("error: c appeared in the fleet's pools")
+    assert "has the held controller put your keys on them" in ended.said[-1], ended.said
     assert world.calls[-1] == "listed" and records.read(world.home) == _controlled()
     assert world.comment == mark.Mark(FLEET, CONTROLLER).line
+    assert _parties(world) == (NONE, NONE)
+    ran = len(world.calls)
+    assert _run(world).status == EXITS["done"]
+    _keyed_after_the_hold(world, ran)
+
+
+def test_a_stop_at_the_saves_with_a_vm_a_drained_job_made_keys_it_before_the_record(tmp_path) -> None:
+    """The run stops at the saves, after the hold drained a job that made c: run again, c is planned, keyed through
+    the held controller and proved before the record, never recorded with the fleet's key alone."""
+    world = World(_home(tmp_path, _controlled()), drains=True, stop="synced")
+    _client(world.home)
+    with pytest.raises(Killed):
+        _run(world)
+    world.stop, ran = "", len(world.calls)
+    assert _run(world).status == EXITS["done"]
+    _keyed_after_the_hold(world, ran)
 
 
 def test_a_vm_gone_since_the_plan_is_said_and_left_out(tmp_path) -> None:
