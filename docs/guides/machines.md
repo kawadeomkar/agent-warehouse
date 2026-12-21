@@ -234,11 +234,12 @@ the alias and the marker. Before the marker, the automation account is removed t
 the machine is opted in or the account is the one the product made: its sudo rule and its keys first, then its
 processes, every file of it in `/tmp`, `/var/tmp` and `/dev/shm`, and the account with its home, so that an account made
 later with its number finds nothing of it. Where that stops, the marker stays and a release run again goes on; an
-`aw-auto` the product did not make is left, and said. Over the tailnet the product joined it to, Tailscale's sign-out
-comes last, after the marker, so that the connection it cuts ends nothing undone. A login of your own is left, and said.
-What it installed stays, and the run lists it: the packages, Docker and containerd running among them, the apt sources
-with their keys, the sshd drop-ins, the sysctl, the files under `/etc` and `/usr/local/bin`, Claude Code,
-`~/.gitconfig`, the checkouts, and `/var/lib/agent-warehouse/`. Remove any of them by hand.
+`aw-auto` the product did not make is left: said where the machine is opted in, and without a word where it is not. Over
+the tailnet the product joined it to, Tailscale's sign-out comes last, after the marker, so that the connection it cuts
+ends nothing undone. A login of your own is left, and said. What it installed stays, and the run lists it: the packages,
+Docker and containerd running among them, the apt sources with their keys, the sshd drop-ins, the sysctl, the files
+under `/etc` and `/usr/local/bin`, Claude Code, `~/.gitconfig`, the checkouts, and `/var/lib/agent-warehouse/`. Remove
+any of them by hand.
 
 A machine that does not answer is said, and only its alias is removed. Another fleet's marker, or one that cannot be
 read, is released only by its name typed at a terminal. After a release `aw deploy pi` asks the first adoption's `y`

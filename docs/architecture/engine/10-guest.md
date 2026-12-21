@@ -912,39 +912,47 @@ write (J5), the system layer, `--remove-key`'s lines (J17), configure's last wri
 it, layer 2's acts as the person, the home and the alias stay the person's, as F23's automation account leaves them on a
 VM, and so do the sign-ins (`aw login`). `aw release` removes it through `user`'s `sudo` before the marker, whatever
 went before, so that a drop that stops keeps the marker and is said as a failed step; it does so on a machine no longer
-opted in too, where its `/etc/passwd` line has the product's GECOS (or cannot be read), and says nothing where there is
-none (`release._automation`, `release.account_dropped`). The helper's verbs, in `lib/claude_vm/guest/helper/account.py`,
-run as root and refuse any other caller (`not-root`), and an account named `aw-auto` whose GECOS is not `agent-warehouse
-automation` is not the product's and is refused by name by every verb (`not-the-product-s`), which a release says and
-leaves. `account-make`, given the keys (at most 64, each one line), makes the account by `useradd --create-home
---user-group --shell /bin/bash`, sets its password field to `*` (no password opens it, and unlike `!` it does not bar a
-key's login through PAM), takes off any expiry (a drop that stopped leaves one), writes `/etc/sudoers.d/90-aw-auto`
-(`aw-auto ALL=(ALL:ALL) NOPASSWD: ALL`, 0440) to a temporary name checked by `visudo -cf` before the rename, reads the
-rule back by `sudo -n -l -U`, and makes the keys exact. `account-keys` makes them exact alone: over every file `sshd -T
--C user=aw-auto` names (read by keylines' `said_files`), the first holds exactly the keys given, 0600 in a 0700 `.ssh`
-of the account's, each other in the home is removed, and one outside the home is named and left (`left`, which deploy
-says beside `MADE_ACCOUNT`, or alone as `KEYS_OUTSIDE`); a first file outside the home is refused
-(`first-outside-home`). `sshd -T` is asked as a login from the loopback alone: a `Match Address` or `Match Host` block
-for the addresses the computer or a controller come from, which may name other files of keys, is not seen, and a
+opted in too, where its `/etc/passwd` line, read as the person, has the product's GECOS or cannot be read; where there
+is none, or an `aw-auto` the product did not make, it says nothing and leaves it, and its question names the account
+only on an opted machine or where that read finds the product's or fails (`release._account_made`,
+`release._automation`, `release.account_dropped`). The helper's verbs, in `lib/claude_vm/guest/helper/account.py`, run
+as root and refuse any other caller (`not-root`), and an account named `aw-auto` whose GECOS is not `agent-warehouse
+automation` is not the product's and is refused by name by every verb (`not-the-product-s`), which a release on an opted
+machine says and leaves. `account-make`, given the keys (at most 64, each one line), makes the account by `useradd
+--create-home --user-group --shell /bin/bash`, sets its password field to `*` (no password opens it, and unlike `!` it
+does not bar a key's login through PAM), takes off any expiry (a drop that stopped leaves one), writes
+`/etc/sudoers.d/90-aw-auto` (`aw-auto ALL=(ALL:ALL) NOPASSWD: ALL`, 0440) to a temporary name checked by `visudo -cf`
+before the rename, reads the rule back by `sudo -n -l -U`, and makes the keys exact. `account-keys` makes them exact
+alone: over every file `sshd -T -C user=aw-auto` names (read by keylines' `said_files`), the first holds exactly the
+keys given, 0600 in a 0700 `.ssh` of the account's, each other in the home is removed, and one outside the home is named
+and left (`left`, which deploy says beside `MADE_ACCOUNT`, or alone as `KEYS_OUTSIDE`); a first file outside the home is
+refused (`first-outside-home`). `sshd -T` is asked as a login from the loopback alone: a `Match Address` or `Match Host`
+block for the addresses the computer or a controller come from, which may name other files of keys, is not seen, and a
 certificate login through `TrustedUserCAKeys` is neither made exact nor told by `account-end`; that is the limit.
 `account-end`, given `keep` or `end` (fingerprints), ends the account's sessions of the keys `end` names, or of every
-key `keep` does not. A connection is the account's where an sshd process holding it (`ss -tnp`) runs as its uid, the
-session's own child after the login, never by an address in a log, so another account's login from a reused client port
-and a connection of another service are never taken; the caller's own session is never one. Its key is the one in the
-`Accepted publickey` line that the connection's own sshd process logged as root: this boot's journal read by the trusted
-fields `_UID=0` and `_PID`, the line matched whole; `/var/log/auth.log` by its `sshd[pid]` tag only where journald does
-not run, where a local account's `logger` can forge one. Each chosen connection's sshd gets SIGTERM and its logind
-session (the `session-N.scope` of its processes, from `/proc/<pid>/cgroup`) `loginctl terminate-session`; the connection
-and each scope are read until both are empty, what stays past half of five seconds gets SIGKILL, and one left after five
-seconds (`left`) or with no logged key (`unlogged`) fails loudly, so a take-over never stops at a session it could not
-see or end. What left the scope is not ended: a unit started through `systemd-run`, a service, or a process of a login
-with no logind session (no `pam_systemd`). `account-drop` removes it whole: never from its own session (`own-session`);
-first the grant, its rule removed, the account expired (`usermod --expiredate 1`, which shuts out every key, one outside
-the home too) and its keys emptied; then logind's sessions of it ended and every process of its uid sent SIGKILL, since
-`userdel` refuses a busy account; then every file of its uid or group under `/tmp`, `/var/tmp` and `/dev/shm` swept
-while the uid is still its own; then `userdel --remove`, read back with every kind left named (`left`). A drop that
-stops leaves an account no key opens and no rule makes root, and a second one goes on; an absent account has only its
-rule removed. `lib/claude_vm/guest/account.py` calls them and holds each answer to its fixed words and counts
+key `keep` does not. A connection is keyed by its local and its peer endpoint together, `(local, peer)`, wherever it is
+read, and is the account's login where the sshd processes holding it (`ss -tnp`) are its monitor, root's, and its child
+running as the account's uid, never by an address in a log: another account's login from a reused client port or from
+the very client endpoint of one of the account's, and a connection of another service, are never taken, and a channel
+that the child holds alone (an `ssh -L` or `-R` forward) is never a login of its own and ends with its login; the
+caller's own session is never one. Its key is the one in the `Accepted publickey` line that the connection's own sshd
+process logged as root: this boot's journal read by the trusted fields `_UID=0` and `_PID`, the line matched whole;
+`/var/log/auth.log` by its `sshd[pid]` tag only where journald does not run, where a local account's `logger` can forge
+one. Each chosen connection's sshd gets SIGTERM and its logind session `loginctl terminate-session`, only where that
+session is the account's own (the `user-<uid>.slice/session-N.scope` of its processes, from `/proc/<pid>/cgroup`, for
+the account's uid); the connection and each such scope are read until both are empty, and what stays past half of five
+seconds (of the scope, or the connection's own sshd processes where it has none) gets SIGKILL before the deadline is
+read, and one left after five seconds (`left`) or with no logged key (`unlogged`) fails loudly, so a take-over never
+stops at a session it could not see or end. What left the scope is not ended: a unit started through `systemd-run`, a
+service, a process of a login with no logind session (no `pam_systemd`), and one of a login logind gave no session of
+its own, as where its sshd was started by hand from another's login: that login is ended by its own sshd processes
+alone, and the other's session is never touched. `account-drop` removes it whole: never from its own session
+(`own-session`); first the grant, its rule removed, the account expired (`usermod --expiredate 1`, which shuts out every
+key, one outside the home too) and its keys emptied; then logind's sessions of it ended and every process of its uid
+sent SIGKILL, since `userdel` refuses a busy account; then every file of its uid or group under `/tmp`, `/var/tmp` and
+`/dev/shm` swept while the uid is still its own; then `userdel --remove`, read back with every kind left named (`left`).
+A drop that stops leaves an account no key opens and no rule makes root, and a second one goes on; an absent account has
+only its rule removed. `lib/claude_vm/guest/account.py` calls them and holds each answer to its fixed words and counts
 (`outcome`, `sentence`); L20f's hand-over and L25's retire and take-over call them too ([§16.11](11-control.md)).
 `tests/unit/test_aw_automation_account.py` holds it on F30's stand-in machines and in its own process, and the `account`
 scenario holds X73's five items as root against a real sshd

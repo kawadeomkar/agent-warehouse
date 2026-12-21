@@ -745,15 +745,18 @@ idempotence stage holds the second to none. Its `verify.yml` runs X73's items, e
 `lib/claude_vm/guest/account.py` reads it: the account's entry, its password field `*`, its rule `0440` passing `visudo
 -c` and read by `sudo -l`; item 1, a copy of the person's key planted in `authorized_keys2` removed when the keys are
 made the controller's over every file `sshd -T` names, the person then refused; item 2, the person's connection opened
-before ended by `account-end` run from the controller's own session, which stays, with what that session started (in the
-background, through `setsid`, as root through `sudo`, and one ignoring SIGTERM), and then, after the account logged in
-from two fixed client ports and out, the controller's session ended as root while the owner's own login from the first
-port and another service's connection from the second stay; item 3, the person's keys put back beside the controller's
-and the person's login proved, then the person's alone and the controller's sessions ended; item 4, an owner's account
-without `sudo` changing nothing and one with it taking the account over; item 5, a drop stopped by a unit that starts
-the account's processes again leaving it expired with no rule and no key, which `account-make` then makes whole, then
-`account-drop` refused from the account's own session, then, through the owner's `sudo`, its processes ended, the
-account, group, home and rule removed and its files swept from `/tmp`, `/var/tmp` and `/dev/shm`, nothing of its uid
+before, with an `ssh -L` forward a connection runs through, ended by `account-end` run from the controller's own
+session, which stays, with what that session started (in the background, through `setsid`, as root through `sudo`, and
+one ignoring SIGTERM), and then, after the account logged in from two fixed client ports and out, the controller's
+session ended as root while the owner's own login from the first port and another service's connection from the second
+stay, then the controller's login served by an `sshd` the owner started by hand in their own session ended while that
+session and that `sshd` stay, then the controller's login ended while the owner's from the very same client endpoint, to
+another of the machine's addresses, stays; item 3, the person's keys put back beside the controller's and the person's
+login proved, then the person's alone and the controller's sessions ended; item 4, an owner's account without `sudo`
+changing nothing and one with it taking the account over; item 5, a drop stopped by a unit that starts the account's
+processes again leaving it expired with no rule and no key, which `account-make` then makes whole, then `account-drop`
+refused from the account's own session, then, through the owner's `sudo`, its grant taken first and its processes ended,
+the account, group, home and rule removed and its files swept from `/tmp`, `/var/tmp` and `/dev/shm`, nothing of its uid
 left anywhere, and the next account made taking the freed uid with nothing of it; last, an account of the name the
 product did not make refused by name by `account-make` and `account-drop` alike, nothing of it changed. It runs on the
 one image; `MOLECULE_IMAGE` runs it on another systemd.
