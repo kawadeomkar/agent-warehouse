@@ -599,18 +599,15 @@ async def _unread(made: Jobs, job: str, kind: str) -> list[object]:
 
 
 def renewal(fleet: Fleet) -> Plan:
-    """The renewal's plan (github.PLAN), what fleet reads for it (Fleet.renewing) handed in its folder at its start."""
-    import asyncio
+    """The renewal's plan (github.PLAN), what fleet reads for it (Fleet.renewing) in its inputs at its start."""
     import dataclasses
 
     from claude_vm.control.job import github
-    from claude_vm.control.service import jobs
 
-    async def handed(folder: Path) -> None:
-        said = (await fleet.renewing()).said()
-        await asyncio.to_thread(jobs.handed, folder, said)
+    async def facts() -> Mapping[str, object]:
+        return {github.FACTS: (await fleet.renewing()).said()}
 
-    return dataclasses.replace(github.PLAN, handed=handed)
+    return dataclasses.replace(github.PLAN, inputs=facts)
 
 
 async def rows(made: Parts) -> list[str]:

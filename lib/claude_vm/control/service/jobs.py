@@ -101,11 +101,12 @@ def machine(identity: str) -> str:
 class Plan:
     """What a job-starting operation's arguments ask for: its lock set, named whole, each resource with its mode, and
     the stages its job runs; handed, where given, puts what the job is handed (HANDED_IN) in its folder before it
-    starts, which the job's settling removes."""
+    starts, which the job's settling removes; inputs, where given, what its inputs hold beside, read as it starts."""
 
     locks: Callable[[Mapping[str, object]], Locks]
     stages: Callable[[Mapping[str, object]], Sequence[str]]
     handed: Callable[[Path], Awaitable[None]] | None = None
+    inputs: Callable[[], Awaitable[Mapping[str, object]]] | None = None
 
 
 @dataclass(frozen=True)
@@ -422,17 +423,20 @@ class Jobs:
     ) -> dict[str, object]:
         """The job admitted started through the starter, its compact inputs in its folder (with approved, the approval's
         ID and the machines approved, by name, identity and VMID, where one admitted it; AGENT where an agent asked;
-        what handed gives, its layer kept as its kind's last where it starts), and watched: its ID and state."""
+        what handed gives, its layer kept as its kind's last where it starts, and what its plan's inputs gives), and
+        watched: its ID and state."""
         import asyncio
 
         try:
             folder = self.folder / job
+            plan = self.plans.get(method)
             handed = None if self.handed is None else await self.handed()
             asked = {"method": method, "arguments": given, **(approved or {}), **({AGENT: True} if agent else {})}
+            asked |= {} if plan is None or plan.inputs is None else dict(await plan.inputs())
             asked |= {} if handed is None else dict(handed)
             inputs = json.dumps(asked, sort_keys=True, separators=(",", ":"))
             await asyncio.to_thread(_made, folder, f"{inputs}\n".encode())
-            handing = self.plans[method].handed if method in self.plans else None
+            handing = None if plan is None else plan.handed
             if handing is not None:
                 await handing(folder)
             await self.starter.start(job, folder, method, given)
@@ -578,14 +582,11 @@ def _made(folder: Path, inputs: bytes) -> None:
         os.close(handle)
 
 
-def handed(folder: Path, source: Path | bytes) -> None:
-    """source's bytes (source itself, where bytes) copied as folder's HANDED_IN, new, INPUTS_MODE and of the folder's
-    group, as a job's inputs are written, READ_MOST bytes at a time."""
+def handed(folder: Path, source: Path) -> None:
+    """source's bytes copied as folder's HANDED_IN, new, INPUTS_MODE and of the folder's group, as a job's inputs are
+    written, READ_MOST bytes at a time."""
     handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
-        if isinstance(source, bytes):
-            _new(handle, HANDED_IN, source, INPUTS_MODE, os.fstat(handle).st_gid)
-            return
         with open(source, "rb") as stream:
             parts = iter(functools.partial(stream.read, READ_MOST), b"")
             _new(handle, HANDED_IN, parts, INPUTS_MODE, os.fstat(handle).st_gid)

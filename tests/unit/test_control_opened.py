@@ -220,11 +220,9 @@ async def test_x29_s_cases_against_the_list_over_the_opened_fleet_every_machine_
 
 
 @pytest.mark.anyio
-async def test_a_renewal_reads_the_fleet_s_running_machines_its_scopes_and_its_opt_in(tmp_path: Path) -> None:
-    """What a renewal reads of the opened fleet: each machine the reads found running, by name and identity (a stopped
-    one none), the fleet's github_login_scopes (none by default) and github_app; a settings file refused, scopes that
-    are no list of words and an opt-in that is no boolean unread; the fleet unread, no machine running, while no fleet
-    is opened."""
+async def test_a_renewal_reads_the_fleet_s_running_machines(tmp_path: Path) -> None:
+    """What a renewal reads of the opened fleet beyond its layer: each machine the reads found running, by name and
+    identity (a stopped one none), whatever the settings say; no machine running while no fleet is opened."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", github_login_scopes="[workflow]")
     lab = _report(_vm("alpha", ALPHA, 101), {**_vm("eps", BETA, 102), "status": "stopped"})
@@ -234,21 +232,13 @@ async def test_a_renewal_reads_the_fleet_s_running_machines_its_scopes_and_its_o
         )
         fleet = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)})
         given = await fleet.renewing()
-        (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\n")
-        unset = await fleet.renewing()
         (paths.fleet_dir(where) / "settings.yml").write_text("github_app: 3\ngithub_login_scopes: 3\n")
         unread = await fleet.renewing()
-        fleet._read = {opened.APP: "yes", opened.SCOPES: "workflow"}.get  # type: ignore[method-assign,assignment]
-        unformed = await fleet.renewing()
-        del fleet._read
         record.path(where).unlink()
         unopened, stood_in = await fleet.renewing(), await main.Unopened().renewing()
     running = (("gamma", f"agent-warehouse-{GAMMA}"), ("alpha", f"agent-warehouse-{ALPHA}"))
-    assert given == github.Facts(running, ("workflow",), True)
-    assert unset == github.Facts(running, (), False)
-    assert unread.running == running and (unread.scopes, unread.opted) == (None, None)
-    assert unformed == github.Facts(running, None, None)
-    assert unopened == stood_in == github.UNREAD == github.Facts((), None, None)
+    assert given == unread == github.Facts(running)
+    assert unopened == stood_in == github.UNREAD == github.Facts(())
 
 
 @pytest.mark.anyio

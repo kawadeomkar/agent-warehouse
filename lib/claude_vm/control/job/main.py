@@ -325,6 +325,10 @@ class Context:
             raise Refused("The key holder answered no store.")
         return document
 
+    def input(self, name: str) -> object:
+        """The entry name of the job's inputs, as the service wrote them (jobs.Jobs.launch); None where none."""
+        return self._job.inputs.get(name)
+
     def handed(self, most: int) -> bytes:
         """What the service handed the job in its folder (HANDED_IN): a plain file the service's, never a link, of most
         bytes at most; Refused where there is none or it is no such file, Longer by its size before a byte is read."""
@@ -432,6 +436,7 @@ class Job:
         self.agent = False
         self.layer: Mapping[str, object] | None = None
         self.controller: Mapping[str, object] = {}
+        self.inputs: Mapping[str, object] = {}
         self.record: dict[str, object] = {}
         self.children: list[Child] = []
         self.runs: list[runs.Job] = []
@@ -521,7 +526,7 @@ class Job:
         method, arguments = inputs.get("method"), inputs.get("arguments")
         if not isinstance(method, str) or not isinstance(arguments, dict):
             raise Refused(f"Job {job}'s inputs name no method and its arguments.")
-        self.id, self.method, self.arguments = job, method, arguments
+        self.id, self.method, self.arguments, self.inputs = job, method, arguments, inputs
         machines = inputs.get("machines")
         listed = machines if isinstance(machines, list) else []
         self.approved = tuple(str(one["name"]) for one in listed if isinstance(one, dict) and "name" in one)
