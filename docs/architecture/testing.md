@@ -53,7 +53,14 @@ spent five seconds on it. An HTTP server a test makes in its own process, and th
 17.5 s a server on it on macOS's runner. `test_aw_guards.py` refuses the standard library's classes that bind so
 (`http.server.HTTPServer` and its subclasses) and its functions that make one (`wsgiref`'s `make_server`) where a
 module of `tests/unit/` names one or imports one by name, through a plain name a module is kept in too; a name built at
-run time, or a module handed on any other way, no scan sees.
+run time, or a module handed on any other way, no scan sees. A test never puts a descriptor at a number it picked, nor
+closes or wraps one: it copies descriptors to free numbers with `harness.placed`, which fails the test whose block closed
+a copy and closes none of them then, since a pytest worker holds numbers for its other tests, a job's lock among them,
+which every later spawn of the worker reads (`children._refuse_locks`), so that a closed one fails each with "Bad file
+descriptor". `test_aw_guards.py` refuses `os.dup2`, `os.closerange`, and an `os.close`, `socket.socket(fileno=...)`,
+`os.fdopen` or `open` of an integer written down, a sum with one, or a name bound to one in its function or module,
+but where `BY_HAND` names the test with why. And no test leaves a job's or a run's lock held in its process: an autouse
+fixture of `tests/unit/conftest.py`, `no_lock_left`, closes and forgets each one a test left and fails the test.
 A run a test gives up on - a timeout, a Ctrl-C, a failure on the way -
 is ended whole (`harness._end`): its process group, and every process found under it before any is signalled
 (`lib/claude_vm/proc.py`), each stopped first and the table read again for what was forked meanwhile, since ansible-core's task worker detaches into a session of its own
