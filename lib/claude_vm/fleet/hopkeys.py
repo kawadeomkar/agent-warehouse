@@ -1,7 +1,7 @@
 """The Proxmox hosts' SSH host keys a controller keeps (card L46d, docs/architecture/engine/11-control.md §16.11): in
 the fleet's folder, one line a key, `<host> <type> <base64>`, each host by the fleet's name for it, never an address.
-L19c's round writes it (keep): nothing writes it before then, so a hopped reach at a controller is refused until it
-does; the service hands a job's place its host's lines (read), never the file's path."""
+The controller's import writes it (keep, control/handover.py's _hops_kept): a host with none is refused its hopped
+reach; the service hands a job's place its host's lines (read), never the file's path."""
 
 from __future__ import annotations
 

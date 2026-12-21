@@ -64,13 +64,15 @@ class Refused(ValueError):
 @dataclass(frozen=True)
 class Export:
     """An export opened: its fleet's ID, when and by which program it was made, the members to stage (all but the
-    manifest and the export's own key), and that key, which opens the vault the export carries."""
+    manifest, the export's own key and its hops' keys), that key, which opens the vault the export carries, and the
+    hops' keys member as it lies, which a controller's import keeps (control/handover.py's _hops_kept)."""
 
     fleet: str
     made: str
     version: str | None
     members: Mapping[str, bytes]
     key: Secret
+    hops: bytes = b""
 
 
 def _said(found: str | os.PathLike[str]) -> str:
@@ -134,6 +136,7 @@ def opened(data: bytes, keys: Sequence[Secret], ask: Callable[[], Secret | None]
         one_line(version, SAID_MOST) if isinstance(version, str) else None,
         {name: data for name, data in members.items() if name not in NOT_STAGED},
         Secret(key),
+        members.get(export.HOP_KEYS, b""),
     )
 
 
