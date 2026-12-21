@@ -1,4 +1,4 @@
-"""Claude's sign-in as a resource of the service's, lib/claude_vm/control/service/signins.py, and its two jobs' work,
+"""Claude's sign-in as a resource of the service's, lib/claude_vm/control/service/signins.py, and its three jobs' work,
 lib/claude_vm/control/job/signin.py (docs/architecture/engine/11-control.md §16.11; card L27).
 
 An attempt is the service's own record: signin.start writes it `starting` with its job, all or none, and only that
@@ -26,6 +26,7 @@ import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from aw_machine import Machine, filed, machine, ssh_stand_in, target
@@ -806,6 +807,27 @@ def test_an_event_moves_an_attempt_only_from_the_states_its_job_acts_in(state: s
     assert connection.execute("SELECT state, expires_at FROM signins").fetchall() == [(becomes, expires)]
 
 
+@pytest.mark.parametrize(
+    ("ended", "outcome"), [("cancelled", "succeeded"), ("waiting", "failed"), ("signed_in", "failed")]
+)
+def test_a_cancel_s_job_succeeds_only_where_the_keeper_ended_claude(
+    monkeypatch: pytest.MonkeyPatch, ended: str, outcome: str
+) -> None:
+    """Review 652's L2: the cancel's work ends succeeded only where the keeper's end left claude cancelled, else
+    failed, which the client then says as a cancel that missed."""
+
+    async def reached(reach: object, ctx: object) -> object:
+        return SimpleNamespace()
+
+    async def end(on: object, held: object, told: object = None) -> object:
+        return SimpleNamespace(state=ended)
+
+    monkeypatch.setattr(work, "_reached", reached)
+    monkeypatch.setattr(work.keeper, "end", end)
+    ctx = SimpleNamespace(arguments={signins.ATTEMPT: "a" * 32, signins.HELD: {"state": "waiting", "id": "a" * 32}})
+    assert asyncio.run(work._cancel(None, ctx)) == outcome
+
+
 def test_a_waiting_attempt_moves_on_only_by_its_cancel_s_job_and_that_job_is_watched_again_at_a_restart() -> None:
     """Card L21e: a cancel's job holds a waiting attempt, whose own event alone moves it on from waiting; recover
     watches it again as it does a start's or a complete's."""
@@ -830,6 +852,46 @@ def _kept(state: str) -> sqlite3.Connection:
     connection.execute("INSERT INTO signins (id, machine, identity, state, job, held, said, created_at) VALUES ('a', "
                        "'alpha', 'i', ?, 'j', '{}', '', 0)", (state,))  # fmt: skip
     return connection
+
+
+def test_an_agent_reads_only_an_attempt_its_own_start_began_and_a_person_s_device_any() -> None:
+    """Review 652's M4: signin.read's rule, as an agent follows only its own jobs: agent1 reads the attempt its start
+    began, never the one a person's start began nor one another agent's start only names in another argument."""
+    connection = _kept("waiting")
+    connection.execute(
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, 'agent', ?, ?, 0)",
+        ("agent2", "ssh-ed25519 agent2", "SHA256:agent2"),
+    )
+    ids = dict(connection.execute("SELECT name, id FROM devices").fetchall())
+    mine, theirs, named = "a" * 32, "b" * 32, "c" * 32
+    for job, device, given in (
+        ("s1", ids["agent1"], {signins.ATTEMPT: mine}),
+        ("s2", ids["laptop1"], {signins.ATTEMPT: theirs}),
+        ("s3", ids["agent2"], {signins.ATTEMPT: named, "note": theirs}),
+    ):
+        connection.execute(
+            "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES (?, ?, 'succeeded', "
+            "?, ?, ?, 0)",
+            (job, signins.START, device, job, json.dumps(given)),
+        )
+    other = api.Caller(METHODS, 1000, Role.BRIDGE, "agent2")
+    read = [
+        (str(caller.device), attempt)
+        for caller in (LAPTOP, AGENT, other)
+        for attempt in (mine, theirs)
+        if signins._readable(attempt, caller, connection)
+    ]
+    assert read == [("laptop1", mine), ("laptop1", theirs), ("agent1", mine)]
+
+
+def test_a_cancel_s_job_shows_the_attempt_it_cancels() -> None:
+    """Review 652's L4: the jobs page's attempts of a job (of_job) are those of its start, complete and cancel alike."""
+    connection = _kept("cancelled")
+    connection.execute(
+        "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) VALUES ('c', ?, 'succeeded', 'c', ?, 0)",
+        (signins.CANCEL, json.dumps({signins.ATTEMPT: "a"})),
+    )
+    assert [found.id for found in signins._of_job("c", connection) if found is not None] == ["a"]
 
 
 def test_a_code_for_an_attempt_not_waiting_and_a_start_for_no_machine_are_refused_once_the_caller_is_checked() -> None:
