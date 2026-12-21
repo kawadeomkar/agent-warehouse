@@ -2403,6 +2403,63 @@ def test_the_first_install_takes_the_release_by_its_tag_checked_and_synced_runs_
     assert sorted(each.name for each in releases.iterdir()) == [updater.LOCK, "v1.0.0"]
 
 
+def _without_git(root: Path) -> Path:
+    """A folder of links to every program in the updater's PATH but git, as Ubuntu's minimal cloud image has none."""
+    folder = root / "no-git"
+    folder.mkdir()
+    for each in updater.PATH.split(os.pathsep):
+        for found in sorted(Path(each).iterdir()) if Path(each).is_dir() else ():
+            if found.name != updater.GIT and not (folder / found.name).exists() and os.access(found, os.X_OK):
+                (folder / found.name).symlink_to(found)
+    return folder
+
+
+def test_the_first_install_installs_git_by_apt_where_the_machine_has_none_and_then_fetches_with_it(
+    forge: Forge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no git on the updater's PATH (Ubuntu's minimal cloud image, X19), apt's lists updated and then git alone
+    installed, noninteractive and waiting for dpkg's lock, before the fetch, which runs the git installed; where git
+    is there, apt is never asked; an install that fails is refused naming git, in apt's words, nothing fetched."""
+    host = forge.host
+    forge.release("v1.0.0", 1)
+    farm, record = _without_git(host.root), host.root / "apt-and-git"
+    git = host.root / "git"
+    git.write_text(f'#!/bin/sh\necho git >> {record}\nexec {shutil.which("git", path=updater.PATH)} "$@"\n')
+    git.chmod(0o755)
+    apt = host.root / "apt-get"
+    apt.write_text(
+        f'#!/bin/sh\nprintf "%s %s\\n" "$DEBIAN_FRONTEND" "$*" >> {record}\n[ "$4" = install ] || exit 0\n'
+        f'[ ! -e {host.root}/apt-fails ] || {{ echo "E: Unable to locate package git" >&2; exit 100; }}\n'
+        f"ln -s {git} {farm}/git\n"
+    )
+    apt.chmod(0o755)
+    host.place = dataclasses.replace(host.place, apt=str(apt))
+    (host.root / "role-links").write_text(str(host.place.current))
+    assert _first(forge, "v1.0.0")["ok"] is True and not record.exists(), "where git is there, apt is never asked"
+    host.place.current.unlink()
+    shutil.rmtree(host.place.releases / "v1.0.0")
+    monkeypatch.setitem(updater.ENV, "PATH", str(farm))
+    (host.root / "apt-fails").write_text("")
+    lock = f"-o DPkg::Lock::Timeout={updater.APT_LOCK:g} -q"
+    answered = _first(forge, "v1.0.0")
+    assert answered == {
+        "ok": False,
+        "said": "This machine has no git to fetch a release with, and it was not installed: apt-get install git ended"
+        " with exit 100: E: Unable to locate package git.",
+    }
+    assert not (host.place.releases / "v1.0.0").exists() and not host.place.current.exists()
+    record.unlink()
+    (host.root / "apt-fails").unlink()
+    assert _first(forge, "v1.0.0")["ok"] is True
+    said = record.read_text().splitlines()
+    assert said[:2] == [
+        f"noninteractive {lock} update",
+        f"noninteractive {lock} install --yes --no-install-recommends git",
+    ]
+    assert said[2:] and set(said[2:]) == {"git"}, "the fetch runs the git apt installed, after it"
+    assert host.place.current.resolve() == (host.place.releases / "v1.0.0").resolve()
+
+
 def test_a_stop_at_each_step_of_the_first_install_is_finished_by_running_it_again(
     forge: Forge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
