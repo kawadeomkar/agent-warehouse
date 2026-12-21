@@ -525,3 +525,12 @@ def test_the_hops_keys_are_kept_by_host_in_the_fleet_s_folder_and_read_back_for_
         with pytest.raises(ValueError):
             hopkeys.keep(where, host, keys)  # type: ignore[list-item, arg-type]
     assert hopkeys.path(where).read_bytes() == before
+    # Review 647's L2: a line whose first field is not the host, exactly (a pattern, a list, a marker, as ssh would
+    # match it), is never read as the host's, and a host's keys kept drop every line that is not one host's.
+    with hopkeys.path(where).open("a") as file:
+        file.write(
+            f"* {OTHER_HOP_KEY}\nlab,far {OTHER_HOP_KEY}\n@cert-authority lab {OTHER_HOP_KEY}\nla? {OTHER_HOP_KEY}\n"
+        )
+    assert (hopkeys.read(where, "lab"), hopkeys.read(where, "far")) == ((HOP_KEY,), (OTHER_HOP_KEY,))
+    hopkeys.keep(where, "far", [hostkeys.parse(HOP_KEY)])
+    assert hopkeys.path(where).read_text() == f"lab {HOP_KEY}\nfar {HOP_KEY}\n"

@@ -156,9 +156,7 @@ class Context:
     def command(self, command: Sequence[str], as_root: bool = False) -> list[str]:
         """command as the machine runs it: as its account, as person through its sudo where one is given, or as root
         through its sudo, by its path, in the C locale so that sudo's words are its own, never asking (-n)."""
-        words = list(command)
-        if not words or not all(isinstance(word, str) for word in words):
-            raise runner.Refused("a step's command is a list of words")
+        words = _words(command)
         if as_root:
             return remote.root_command(words, self.become_exe)
         if self.person and self.person != self.target.account:
@@ -169,18 +167,24 @@ class Context:
         self, command: Sequence[str], *, as_root: bool = False, limits: runner.Limits, stdin: runner.Input = b""
     ) -> runner.Result:
         """command run once on the machine through the SSH runner, under limits, stdin its standard input (a Secret's
-        value read by the runner alone): see command, and with as_root, remote.run_as_root under the run's password.
-        Failed where it did not run."""
-        words = self.command(command)
+        value read by the runner alone): see command, and with as_root, remote.run_as_root under the run's password,
+        handed the command as given, never person's (review 647's H1-R). Failed where it did not run."""
         if not as_root:
-            return await runner.run(self.job, self.target, words, stdin, limits, dict(self.env))
-        env, password = dict(self.env), self.password
+            return await runner.run(self.job, self.target, self.command(command), stdin, limits, dict(self.env))
+        words, env, password = _words(command), dict(self.env), self.password
         found = await remote.run_as_root(
             self.job, self.target, words, stdin, limits, env, password=password, become_exe=self.become_exe
         )
         if not isinstance(found, remote.NotRun):
             return found
         raise Failed(not_run(found, self.target.account, password))
+
+
+def _words(command: Sequence[str]) -> list[str]:
+    words = list(command)
+    if not words or not all(isinstance(word, str) for word in words):
+        raise runner.Refused("a step's command is a list of words")
+    return words
 
 
 def not_run(found: remote.NotRun, account: str, password: remote.Password | None) -> str:

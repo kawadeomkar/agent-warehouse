@@ -500,3 +500,37 @@ async def test_a_sign_in_s_job_run_by_the_job_s_own_table_reaches_through_the_pr
     said = [json.loads(line) for line in (state / JOB / jobs.EVENTS).read_text().splitlines() if line]
     assert order == ["grant.redeem", service.HOST_KEY] and record["outcome"] == "failed", (order, record)
     assert UNLAYERED in json.dumps(said[-1]), said[-1]
+
+
+@pytest.mark.anyio
+async def test_the_grant_s_ask_names_card_l20d_for_sudo_s_refusal_alone_and_a_machine_not_reached_as_not_reached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 647's L1: the grant's ask is the reach's first command on the machine; where sudo refused it, it says the
+    account may not become vm_user (UNGRANTED, naming card L20d); where ssh ended it (no route, a key refused, a time
+    taken), that the machine was not reached, in ssh's words, and never names L20d; where it ran, nothing."""
+    hosted = reach.Hosted("aw-auto", {}, 22, person="dev")
+    answers: list[runner.Result] = [
+        runner.Done(0, (), ""),
+        runner.Done(1, (), "sudo: a password is required"),
+        runner.Unreachable("ssh: connect to host 192.0.2.5 port 22: No route to host"),
+        runner.TimedOut((), "the command took longer than 30 s"),
+    ]
+
+    async def answered(*args: object) -> runner.Result:
+        return answers.pop(0)
+
+    monkeypatch.setattr(runner, "run", answered)
+    target = cast("runner.Target", None)
+    await reach._granted(cast("base.Job", None), target, {}, hosted, "alpha")
+    said = []
+    for _ in range(3):
+        with pytest.raises(main.Refused) as refused:
+            await reach._granted(cast("base.Job", None), target, {}, hosted, "alpha")
+        said.append(str(refused.value))
+    sudo, route, slow = said
+    assert sudo.startswith("aw-auto on alpha may not become dev through sudo -n") and "card L20d" in sudo, sudo
+    assert "a password is required" in sudo
+    unrouted = "ssh: connect to host 192.0.2.5 port 22: No route to host"
+    assert route == f"alpha was not reached as aw-auto, so no step of dev's runs there ({unrouted}).", route
+    assert slow.startswith("alpha was not reached as aw-auto") and "L20d" not in route + slow, slow

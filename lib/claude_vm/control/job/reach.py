@@ -41,6 +41,8 @@ UNGRANTED: Final = (
     "{account} on {name} may not become {person} through sudo -n, so no step of {person}'s runs there; the automation"
     " account card L20d makes is granted it ({sudo})"
 )
+# §16.11
+UNREACHED: Final = "{name} was not reached as {account}, so no step of {person}'s runs there ({ssh})"
 GRANT_SECONDS: Final = 30.0
 
 
@@ -190,7 +192,8 @@ class Machines:
 
 async def _granted(run: Job, target: runner.Target, env: Mapping[str, str], hosted: Hosted, name: str) -> None:
     """That the account the reach logs in as may act as the person through sudo -n (remote.person_command), asked of
-    the machine once, before any step: Refused, naming what is missing, where it may not."""
+    the machine once, before any step: Refused, naming what is missing, where it may not (sudo refused it: UNGRANTED),
+    or where ssh did not reach it (UNREACHED, ssh's words)."""
     from claude_vm.control.job.main import Refused
     from claude_vm.guest import remote
     from claude_vm.ssh import runner
@@ -201,7 +204,8 @@ async def _granted(run: Job, target: runner.Target, env: Mapping[str, str], host
     if isinstance(found, runner.Done) and found.status == 0:
         return
     why = one_line(getattr(found, "said", "") or getattr(found, "why", "") or type(found).__name__, 300)
-    raise Refused(UNGRANTED.format(account=hosted.user, name=name, person=hosted.person, sudo=why) + ".")
+    said = UNGRANTED if isinstance(found, runner.Done) else UNREACHED
+    raise Refused(said.format(account=hosted.user, name=name, person=hosted.person, sudo=why, ssh=why) + ".")
 
 
 def hop_file(home: str, name: str, host: str) -> str:
