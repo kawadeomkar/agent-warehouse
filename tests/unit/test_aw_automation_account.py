@@ -8,8 +8,10 @@ In this process: the account's one name, its rule and its comment, the same in t
 listed machine's target carrying it where machines.yml opts in; the question's plan and the take-over sentence; the
 helper's readers of ss's connections, of the journal's and auth.log's lines and of the shadow file and the keys asked,
 a connection taken by the uid of the sshd holding it and its key by the line that sshd logged as root, one of no
-logged key refusing the ending (unlogged); the ending with its logind session, a process that stays said (left); the
-drop's grant taken away before its processes and its sweep before userdel; a rule visudo refuses never put in place;
+logged key refusing the ending (unlogged); each login ended by its audit session id, a closing logind session's too,
+one that stays said (left), one sharing its processes with another or the caller refused (shared), as one with no id
+(unaudited) and an ending that cannot see sshd's processes (unseen); the drop's grant taken away before its processes,
+its logins' root processes ended too, and its sweep before userdel; a rule visudo refuses never put in place;
 each answer held to its shape and said; configure's machine reached as the account for the system layer, the keys and
 the marker, and as the person for layer 2, the home and the alias. With a stand-in sshd -T: the keys made exact over
 every file it names (item 1), each other in the home removed and one outside named and left, a second run changing
@@ -182,16 +184,24 @@ def test_the_helper_takes_a_connection_by_its_sshd_s_uid_and_its_key_by_the_line
         )
     )
     assert verb.prints_of(verb.auth_lines(auth), held) == logins
-    assert verb.chosen(logins, held, frozenset({_print(2)}), True) == {(HERE, ("192.0.2.9", "40002"))}
-    assert verb.chosen(logins, held, frozenset({_print(2)}), False) == {(HERE, ("192.0.2.9", "40000"))}
-    with pytest.raises(verb.Stop) as stopped:
-        verb.chosen(logins, {*held, (HERE, ("192.0.2.7", "5"))}, frozenset(), True)
-    assert (stopped.value.status, stopped.value.line) == (verb.FAILED, {"error": "unlogged", "left": 1})
-    scope = "/user.slice/user-1500.slice/session-c7.scope"
-    assert verb.scope_in(f"1:name=systemd:{scope}\n0::{scope}\n", 1500) == scope
-    assert verb.scope_in(f"0::{scope}x\n", 1500) is None and verb.scope_in(f"0::{scope}\n", 150) is None
-    assert verb.scope_in("0::/system.slice/ssh.service\n", 1500) is None
-    assert verb.LOGGED.search(" sshd[3]: x\n") is None and verb.SCOPE.search(f"{scope}\n") is None
+    told: dict = {each: {key} for each, key in logins.items()}
+    assert verb.chosen(told, frozenset({_print(2)}), True) == {(HERE, ("192.0.2.9", "40002"))}
+    assert verb.chosen(told, frozenset({_print(2)}), False) == {(HERE, ("192.0.2.9", "40000"))}
+    for odd, error in (({None}, "unlogged"), ({_print(1), _print(2)}, "shared")):
+        with pytest.raises(verb.Stop) as stopped:
+            verb.chosen({**told, 7: odd}, frozenset({_print(2)}), True)
+        assert (stopped.value.status, stopped.value.line) == (verb.FAILED, {"error": error, "left": 1})
+    assert verb.LOGGED.search(" sshd[3]: x\n") is None
+    # Q3: ss puts a link-local zone on the local endpoint, sshd's line on the peer; neither keeps it.
+    zoned = 'ESTAB 0 0 [fe80::1]%aw0:22 [fe80::9]:40005 users:(("sshd",pid=360,fd=4),("sshd",pid=361,fd=4))'
+    assert verb.established(zoned) == {(("fe80::1", "22"), ("fe80::9", "40005")): {360, 361}}
+    linked = [(360, _accepted(4, 40005, address="fe80::9%aw0"))]
+    assert verb.prints_of(linked, verb.established(zoned)) == {(("fe80::1", "22"), ("fe80::9", "40005")): _print(4)}
+    assert verb.leader_prints([*linked, (362, _accepted(5, 1)), (360, "x")], {360}) == {360: _print(4)}
+    assert [verb.audit_of(each) for each in ("7\n", "4294967295", "", "-1")] == [7, None, None, None]
+    assert verb.session_fields("# x\nUID=1500\nUSER=aw-auto\nLEADER=300\nSTATE=closing\n") == (1500, 300)
+    assert verb.session_fields("UID=1500\n") is None
+    assert verb.capable("CapEff:\t000001ffffffffff\n") and not verb.capable("CapEff:\t00000000a80425fb\n")
     shadow = "root:*:1::::::\naw-auto:*:20000:0:99999:7:::\nme:$y$j9T$x:20000::::::\n"
     assert verb.password_field(shadow) == "*" and verb.password_field(shadow, "me") == "$y$j9T$x"
     assert verb.password_field("aw-autox:!:1::::::\n") is None
@@ -221,92 +231,112 @@ def test_the_helper_finds_its_own_ancestors_a_uid_s_processes_and_files_and_swee
     assert verb.owned_files(str(top), os.getuid() + 1, os.getgid()) == found
     verb.swept(found)
     assert list(top.iterdir()) == [] and (kept / "theirs").read_text() == "x"
+    # logind's folder: its session files read, never a FIFO beside them, which would wait for a writer.
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    (sessions / "12").write_text("UID=1500\nLEADER=260\nSTATE=closing\n")
+    (sessions / "c3").write_text("UID=1500\nLEADER=261\n")
+    os.mkfifo(sessions / "13")
+    os.mkfifo(sessions / "12.ref")
+    assert verb._logind(str(sessions)) == [(12, 1500, 260)]
+    assert all(pid > 0 and aid != verb.UNSET for pid, aid in verb._audits().items())
 
 
 HERE = ("192.0.2.1", "22")
-SCOPE_7 = "/user.slice/user-1500.slice/session-7.scope"
-SCOPE_8 = "/user.slice/user-1000.slice/session-8.scope"
 ACCOUNT_S = (HERE, ("192.0.2.9", "40000"))
+SERVED = (HERE, ("192.0.2.9", "40007"))
 
 
-def _ending(
-    monkeypatch, tmp_path, alive: dict[str, set[int]], stubborn: set[int], scope: str = SCOPE_7
-) -> tuple[list, list]:
-    """end's seams: four connections (the account's at 40000, its sshd in scope; the person's at 40001 from a port an
-    earlier login of the account's used, and from 40000 to another address; the caller's own at 40004) and another
-    service's; each pid in alive's scopes ends on SIGTERM or the session's termination but those stubborn ignore, and
-    on SIGKILL but 999. What was sent and run."""
-    sent: list[tuple[int, int]] = []
-    ran: list[list[str]] = []
+def _ending(monkeypatch, stubborn: set[int]) -> SimpleNamespace:
+    """end's seams, a world of audit session ids (alive) to pids: the account's login 7 at 40000 (its sshd 300 and 301,
+    root's 721 through sudo, 722, a forward of 301's) and its closing session 12 of another key, 731 and root's 732;
+    a closing session 13 of the kept key (741); the person's at 40001 (8) and from 40000 to another address (10); the
+    caller's own at 40004 (9); another service's. Each pid ends on SIGTERM but those stubborn ignore, and on SIGKILL but
+    999; what was sent is said."""
     every = {ACCOUNT_S: {300, 301}, (HERE, ("192.0.2.9", "40001")): {320, 321}}
     every[(HERE, ("192.0.2.9", "40004"))] = {330, 331}
     every[(("2001:db8::1", "8080"), ("2001:db8::5", "40003"))] = set()
     every[(("192.0.2.2", "22"), ("192.0.2.9", "40000"))] = {350, 351}
-    uids = {300: 0, 301: 1500, 320: 0, 321: 1000, 330: 0, 331: 1500, 350: 0, 351: 1000}
-    scopes = {300: scope, 301: scope, 320: SCOPE_8, 350: SCOPE_8, 351: SCOPE_8}
-
-    def ended(pids: set[int]) -> None:
-        for each in alive.values():
-            each -= pids
+    every[(("127.0.0.1", "41000"), ("127.0.0.1", "47000"))] = {301}
+    alive: dict[int | None, set[int]] = {7: {300, 301, 721, 722, *stubborn}, 8: {320, 321}, 9: {330, 331}}
+    alive.update({10: {350, 351}, 12: {731, 732}, 13: {741}})
+    uids = {300: 0, 301: 1500, 320: 0, 321: 1000, 330: 0, 331: 1500, 350: 0, 351: 1000, 340: 0, 341: 1000, 342: 1500}
+    sessions = [(7, 1500, 300), (8, 1000, 320), (9, 1500, 330), (12, 1500, 260), (13, 1500, 270)]
+    lines = [(300, _accepted(1, 40000)), (250, _accepted(2, 40001)), (260, _accepted(3, 1)), (270, _accepted(2, 2))]
+    lines.append((340, _accepted(2, 40007)))
+    world = SimpleNamespace(sent=[], alive=alive, every=every, own={331, 330, 1}, capable=True, ssh=False)
 
     def signalled(pid: int, number: int) -> None:
-        sent.append((pid, number))
-        ended({pid} - (stubborn if number == verb.signal.SIGTERM else {999}))
+        world.sent.append((pid, number))
+        if pid not in (stubborn if number == verb.signal.SIGTERM else {999}):
+            for each in alive.values():
+                each.discard(pid)
 
-    def still(connection: verb.Connection) -> bool:
-        return connection != ACCOUNT_S or any(300 in each for each in alive.values())
-
-    def run(argv, seconds=verb.SECONDS):
-        ran.append(list(argv))
-        if argv[:2] == ["loginctl", "terminate-session"]:
-            ended(alive.get(f"/user.slice/user-1500.slice/session-{argv[2]}.scope", set()) - stubborn)
-        return 0, b""
+    def still() -> dict:
+        return {each: pids for each, pids in every.items() if not pids or pids & set().union(*alive.values())}
 
     monkeypatch.setattr(verb, "_owned", lambda: SimpleNamespace(pw_uid=1500))
-    monkeypatch.setattr(verb, "ancestors", lambda pid: {331, 330, 1})
-    monkeypatch.setattr(verb, "_connections", lambda: {each: every[each] for each in every if still(each)})
+    monkeypatch.setattr(verb, "ancestors", lambda pid: world.own)
+    monkeypatch.setattr(verb, "_connections", still)
+    monkeypatch.setattr(verb, "_audits", lambda: {pid: aid for aid, pids in alive.items() if aid for pid in pids})
+    monkeypatch.setattr(verb, "_logind", lambda: sessions)
+    monkeypatch.setattr(verb, "_capable", lambda: world.capable)
+    monkeypatch.setattr(verb, "_over_ssh", lambda own: world.ssh)
     monkeypatch.setattr(verb, "_uid_of", uids.get)
-    monkeypatch.setattr(verb, "_log", lambda pids: [(300, _accepted(1, 40000)), (250, _accepted(2, 40001))])
-    monkeypatch.setattr(verb, "_scope_of", lambda pid, uid, proc="/proc": verb.scope_in(f"0::{scopes.get(pid)}", uid))
-    monkeypatch.setattr(verb, "members", lambda scope, uid, proc="/proc": sorted(alive.get(scope, set())))
+    monkeypatch.setattr(verb, "_log", lambda pids: lines)
     monkeypatch.setattr(verb, "_signal", signalled)
-    monkeypatch.setattr(verb, "_run", run)
-    monkeypatch.setattr(verb, "SYSTEMD", str(tmp_path))
     monkeypatch.setattr(verb, "SETTLE", 0.4)
-    return sent, ran
+    return world
 
 
-@pytest.mark.parametrize(("stubborn", "found"), [({723}, {"ended": 1}), ({999}, None)])
-def test_the_helper_ends_a_session_with_its_logind_session_and_says_one_that_stays(
-    monkeypatch, tmp_path, stubborn, found
+@pytest.mark.parametrize(("stubborn", "found"), [({723}, {"ended": 2}), ({999}, None)])
+def test_the_helper_ends_each_login_by_its_audit_session_closing_ones_too_and_says_one_that_stays(
+    monkeypatch, stubborn, found
 ) -> None:
-    alive = {SCOPE_7: {300, 301, 721, 722, *stubborn}}
-    sent, ran = _ending(monkeypatch, tmp_path, alive, stubborn)
+    world = _ending(monkeypatch, stubborn)
     if found is None:
         with pytest.raises(verb.Stop) as stopped:
             verb.end(frozenset({_print(2)}), True)
-        assert (stopped.value.status, stopped.value.line) == (verb.FAILED, {"error": "left", "left": 1, "ended": 0})
+        assert (stopped.value.status, stopped.value.line) == (verb.FAILED, {"error": "left", "left": 1, "ended": 1})
     else:
         assert verb.end(frozenset({_print(2)}), True) == found
-    assert sent[:2] == [(300, verb.signal.SIGTERM), (301, verb.signal.SIGTERM)]
-    assert {pid for pid, _ in sent} == {300, 301, *stubborn}
-    assert ran == [["loginctl", "terminate-session", "7"]]
-    assert (next(iter(stubborn)), verb.signal.SIGKILL) in sent and alive[SCOPE_7] == (stubborn & {999})
+    terms = [pid for pid, number in world.sent if number == verb.signal.SIGTERM]
+    assert terms == sorted({300, 301, 721, 722, 731, 732, *stubborn})
+    assert (next(iter(stubborn)), verb.signal.SIGKILL) in world.sent and world.alive[7] == (stubborn & {999})
+    assert world.alive[12] == set() and world.alive[13] == {741} and world.alive[9] == {330, 331}
 
 
-@pytest.mark.parametrize("stubborn", [set(), {300}])
-def test_the_helper_never_ends_the_session_of_another_that_an_account_s_login_shares(
-    monkeypatch, tmp_path, stubborn
+@pytest.mark.parametrize("road", ["served", "kept", "caller", "unaudited", "unseen", "blind", "stubborn"])
+def test_the_helper_ends_nothing_of_a_login_it_cannot_tell_apart_or_see_and_kills_before_its_deadline(
+    monkeypatch, road
 ) -> None:
-    # H1: an sshd started by hand from the owner's session serves the account's login, which logind gives no session
-    # of its own; it is ended by its own sshd processes alone (SIGKILL past half of SETTLE), the owner's never touched.
-    alive = {SCOPE_8: {300, 301, 801, 350, 351}}
-    sent, ran = _ending(monkeypatch, tmp_path, alive, stubborn, SCOPE_8)
+    # H1: a login sharing its id with one its sshd serves (an sshd started from it, loginuid kept), another's or a kept
+    # one of the account's, or with the caller, is refused whole, as one with no id; M2: no CAP_SYS_PTRACE, or no line
+    # of the caller's sshd, sees nothing.
+    world = _ending(monkeypatch, {300} if road == "stubborn" else set())
+    if road in ("served", "kept"):
+        world.every[SERVED] = {340, 341 if road == "served" else 342}
+        world.alive[7] |= world.every[SERVED]
+    elif road == "caller":
+        world.own.add(335)
+        world.alive[7].add(335)
+    elif road == "unaudited":
+        world.alive[7] -= {300, 301}
+        world.alive[None] = {300, 301}
+    world.capable = road != "unseen"
+    world.ssh = road == "blind"
+    if road == "blind":
+        del world.every[(HERE, ("192.0.2.9", "40004"))]
     clock = iter(range(0, 1000, 10))  # L: each read past SETTLE, SIGKILL is sent before the deadline is read.
     monkeypatch.setattr(verb, "time", SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda seconds: None))
-    assert verb.end(frozenset({_print(2)}), True) == {"ended": 1}
-    assert ran == [] and {pid for pid, _ in sent} == {300, 301} and alive[SCOPE_8] == {801, 350, 351}
-    assert ((300, verb.signal.SIGKILL) in sent) == bool(stubborn)
+    if road == "stubborn":
+        assert verb.end(frozenset({_print(2)}), True) == {"ended": 2}
+        assert (300, verb.signal.SIGKILL) in world.sent and world.alive[7] == set()
+        return
+    with pytest.raises(verb.Stop) as stopped:
+        verb.end(frozenset({_print(2)}), True)
+    error = {"served": "shared", "kept": "shared", "caller": "shared", "blind": "unseen"}.get(road, road)
+    assert stopped.value.line["error"] == error and world.sent == [], stopped.value.line
 
 
 def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(monkeypatch, tmp_path) -> None:
@@ -324,19 +354,27 @@ def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(
     monkeypatch.setattr(verb, "_uid_of", lambda pid: 0)
     monkeypatch.setattr(verb, "_unruled", lambda: calls.append("rule"))
     monkeypatch.setattr(verb, "exact", lambda entry, keys, sshd=verb.SSHD: calls.append(("keys", *keys)) or {})
-    monkeypatch.setattr(verb, "_ended", lambda uid: calls.append("processes") or ended.pop(0))
+    monkeypatch.setattr(verb, "_ended", lambda uid, aids: calls.append(("processes", *aids)) or ended.pop(0))
+    audit_ids = verb._audit_ids
+    monkeypatch.setattr(verb, "_audit_ids", lambda uid: {7})
     monkeypatch.setattr(verb, "processes", lambda uid: [])
     monkeypatch.setattr(verb, "owned_files", lambda top, uid, gid: calls.append(top) or [])
     monkeypatch.setattr(verb, "_group_of", lambda gid: False)
     monkeypatch.setattr(verb, "SYSTEMD", str(tmp_path / "none"))
     monkeypatch.setattr(verb, "_run", run)
-    grant = ["rule", "usermod --expiredate 1", ("keys",), "processes"]
+    grant = ["rule", "usermod --expiredate 1", ("keys",), ("processes", 7)]
     with pytest.raises(verb.Stop) as stopped:
         verb.drop()
     assert (stopped.value.line, calls) == ({"error": "processes", "left": 0}, grant)
     del calls[:]
     assert verb.drop() == {"dropped": True, "swept": 0}
     assert calls == [*grant, *verb.SWEPT, "userdel --remove aw-auto", *verb.SWEPT]
+    # Low: the drop's logins are the account's processes' audit ids and its logind sessions', never the caller's own.
+    monkeypatch.setattr(verb, "processes", lambda uid: [501, 502])
+    monkeypatch.setattr(verb, "_audits", lambda: {501: 7, 502: 9, 600: 7, 700: 9, 800: 12})
+    monkeypatch.setattr(verb, "_logind", lambda: [(12, 1500, 0), (14, 1000, 0)])
+    monkeypatch.setattr(verb, "ancestors", lambda pid: {700})
+    assert audit_ids(1500) == {7, 12}
 
 
 def test_a_rule_visudo_refuses_is_never_put_in_place(monkeypatch, tmp_path) -> None:
@@ -414,7 +452,9 @@ def test_each_stop_is_said_and_what_a_verb_is_given_is_held_before_anything_star
     named = account.sentence(account.Refused(4, "not-the-product-s"))
     assert named == "it has an account aw-auto that agent-warehouse did not make"
     left = account.sentence(account.Refused(5, "left", 2))
-    assert left == "2 of the sessions it ended are not over: a connection or a process of their logind session stays"
+    assert left == "2 of the logins it ended are not over: a connection or a process of theirs stays"
+    shared, unseen = (account.sentence(account.Refused(5, reason, 1)) for reason in ("shared", "unseen"))
+    assert shared.startswith("1 of the logins to end share") and unseen.endswith("so it ended no session")
     kinds = account.sentence(account.Refused(5, "left", 0, ("home", "files")))
     assert kinds == "after userdel, its home, files still stand"
     assert account.sentence(account.SudoRefused("no")) == "sudo did not run it as root: no"

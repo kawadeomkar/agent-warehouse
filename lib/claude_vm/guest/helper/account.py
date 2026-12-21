@@ -1,6 +1,6 @@
 """The helper's verbs account-make, -keys, -end and -drop, each as root: the automation account aw-auto of an adopted
 machine made, its password field `*` and its sudo rule checked by visudo; its keys exact over every file sshd -T names;
-its sessions of other keys ended with their logind sessions and read back; removed whole, its rule and keys first,
+its logins of other keys ended, each by its audit session id, and read back; removed whole, its rule and keys first,
 then its processes and its uid's files (card L20d, X73; §16.10). Each prints one JSON line and exits DONE, IN_THE_WAY,
 FAILED or BAD; LATE past DEADLINE. Python 3.10."""
 
@@ -55,10 +55,13 @@ JOURNAL = "/run/systemd/journal"
 JOURNALS = ("/usr/bin/journalctl", "/bin/journalctl")
 AUTH_LOG = "/var/log/auth.log"
 LOGGED = re.compile(r" (?:sshd|sshd-session)\[([0-9]+)\]: (.*)\Z")
-SCOPE = re.compile(r"/user-([0-9]+)\.slice/session-([A-Za-z0-9]+)\.scope\Z")
 Endpoint = tuple[str, str]
 Connection = tuple[Endpoint, Endpoint]
+Login = int | Connection
 SYSTEMD = "/run/systemd/system"
+LOGIND = "/run/systemd/sessions"
+UNSET = 4294967295
+PTRACE = 19
 
 
 class Stop(Exception):
@@ -451,7 +454,7 @@ def prints_of(lines: Iterable[tuple[int, str]], held: Mapping[Connection, set[in
 
 
 def _address(text: str) -> str:
-    text = text.strip("[]")
+    text = text.partition("%")[0].strip("[]")
     return text[len(MAPPED) :] if text.startswith(MAPPED) and "." in text else text
 
 
@@ -538,40 +541,135 @@ def theirs(
     }
 
 
-def chosen(
-    logins: Mapping[Connection, str], peers: Iterable[Connection], prints: frozenset[str], keeping: bool
-) -> set[Connection]:
-    """Of peers, the connections to end by their login's fingerprint in logins: one prints names where not keeping,
-    one it does not name where keeping. Stop, FAILED (unlogged), where one has no login there."""
-    unlogged = [each for each in peers if each not in logins]
+def leader_prints(lines: Iterable[tuple[int, str]], leaders: set[int]) -> dict[int, str]:
+    """Each leader's key: the fingerprint of the latest whole line of the account's key login that it logged."""
+    found: dict[int, str] = {}
+    for pid, message in lines:
+        hit = ACCEPTED.fullmatch(message.rstrip())
+        if hit is not None and hit.group(1) == ACCOUNT and pid in leaders:
+            found[pid] = hit.group(4)
+    return found
+
+
+def logins_of(
+    held: Mapping[Connection, set[int]],
+    keys: Mapping[Connection, str],
+    led: Mapping[int, int],
+    leader_keys: Mapping[int, str],
+    audits: Mapping[int, int],
+) -> dict[Login, tuple[set[str | None], set[Connection]]]:
+    """The account's logins, each by its audit session id (its connection where its sshd's carry none), to the keys of
+    its connections, or of its logind session's leader where it has none (None where untold), and its connections."""
+    found: dict[Login, tuple[set[str | None], set[Connection]]] = {}
+    for connection, pids in held.items():
+        aids = {audits[pid] for pid in pids if pid in audits}
+        login: Login = aids.pop() if len(aids) == 1 else connection
+        told, links = found.get(login, (set(), set()))
+        found[login] = (told | {keys.get(connection)}, links | {connection})
+    for aid, leader in led.items():
+        told, links = found.get(aid, (set(), set()))
+        found[aid] = (told if links else told | {leader_keys.get(leader)}, links)
+    return found
+
+
+def chosen(logins: Mapping[Login, set[str | None]], prints: frozenset[str], keeping: bool) -> set[Login]:
+    """The logins to end by their keys: one prints names where not keeping, one it does not name where keeping. Stop,
+    FAILED: unlogged where a key is untold; shared where one login holds keys to end and to keep (its id kept)."""
+    unlogged = [login for login, told in logins.items() if None in told]
     if unlogged:
         raise Stop(FAILED, {"error": "unlogged", "left": len(unlogged)})
-    return {each for each in peers if (logins[each] in prints) != keeping}
+    ends = {login: {(key in prints) != keeping for key in told} for login, told in logins.items()}
+    mixed = [login for login, each in ends.items() if len(each) > 1]
+    if mixed:
+        raise Stop(FAILED, {"error": "shared", "left": len(mixed)})
+    return {login for login, each in ends.items() if True in each}
 
 
-def scope_in(text: str, uid: int) -> str | None:
-    """The path of uid's logind session scope among a /proc/<pid>/cgroup text's lines; None where it is in none of
-    uid's (another's session, which an sshd started from it shares, is never taken)."""
-    for line in text.splitlines():
-        path = line.split(":", 2)[-1]
-        found = SCOPE.search(path)
-        if found is not None and found.group(1) == str(uid):
-            return path
-    return None
+def audit_of(text: str) -> int | None:
+    """A /proc/<pid>/sessionid's audit session id; None where it is unset or not one."""
+    text = text.strip()
+    return int(text) if text.isdigit() and int(text) != UNSET else None
 
 
-def _scope_of(pid: int, uid: int, proc: str = "/proc") -> str | None:
+def _audits(proc: str = "/proc") -> dict[int, int]:
+    """Each pid of proc to its audit session id, those with none left out."""
+    found = {}
+    for name in filter(str.isdigit, os.listdir(proc)):
+        try:
+            with open(f"{proc}/{name}/sessionid", "rb") as file:
+                aid = audit_of(file.read(32).decode("ascii", "replace"))
+        except OSError:
+            continue
+        if aid is not None:
+            found[int(name)] = aid
+    return found
+
+
+def session_fields(text: str) -> tuple[int, int] | None:
+    """A logind session file's (UID, LEADER); None where either is not a number."""
+    fields = {key: value for key, _, value in (line.partition("=") for line in text.splitlines())}
+    uid, leader = fields.get("UID", ""), fields.get("LEADER", "")
+    return (int(uid), int(leader)) if uid.isdigit() and leader.isdigit() else None
+
+
+def _logind(folder: str = LOGIND) -> list[tuple[int, int, int]]:
+    """Each logind session, closing ones too, named by an audit session id: (that id, its UID, its LEADER); its file
+    alone read, never a FIFO beside it (<id>.ref), which would wait for a writer."""
+    found = []
     try:
-        with open(f"{proc}/{pid}/cgroup", "rb") as file:
-            text = file.read(8192).decode("utf-8", "replace")
+        names = os.listdir(folder)
+    except OSError:
+        return found
+    for name in filter(str.isdigit, names):
+        fields = _session_file(f"{folder}/{name}")
+        if fields is not None:
+            found.append((int(name), *fields))
+    return found
+
+
+def _session_file(path: str) -> tuple[int, int] | None:
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
         return None
-    return scope_in(text, uid)
+    try:
+        return session_fields(_read_all(descriptor, 65536).decode("utf-8", "replace"))
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
 
 
-def members(scope: str, uid: int, proc: str = "/proc") -> list[int]:
-    """The pids of proc in uid's logind session scope at scope."""
-    return [int(name) for name in os.listdir(proc) if name.isdigit() and _scope_of(int(name), uid, proc) == scope]
+def capable(text: str) -> bool:
+    """Whether a /proc/<pid>/status text's effective set holds CAP_SYS_PTRACE, which ss -p needs to name sshd's."""
+    for line in text.splitlines():
+        words = line.split()
+        if words[:1] == ["CapEff:"] and len(words) == 2:
+            try:
+                return bool(int(words[1], 16) >> PTRACE & 1)
+            except ValueError:
+                return False
+    return False
+
+
+def _capable() -> bool:
+    try:
+        with open("/proc/self/status", "rb") as file:
+            return capable(file.read(8192).decode("utf-8", "replace"))
+    except OSError:
+        return False
+
+
+def _over_ssh(own: set[int]) -> bool:
+    """Whether one of own is an sshd process: the caller came over ssh."""
+    for pid in own:
+        try:
+            with open(f"/proc/{pid}/comm", "rb") as file:
+                if file.read(64).decode("utf-8", "replace").strip() in SESSIONS:
+                    return True
+        except OSError:
+            continue
+    return False
 
 
 def _signal(pid: int, number: int) -> None:
@@ -582,43 +680,64 @@ def _signal(pid: int, number: int) -> None:
 
 
 def end(prints: frozenset[str], keeping: bool) -> dict[str, object]:
-    """The account's sessions, never the caller's own, of the keys prints names (all but those where keeping) ended:
-    each connection taken by (local, peer) and its sshd's uid, its key by the line that sshd logged; sshd sent SIGTERM,
-    its logind session, where it is the account's own, terminated; then read back (_over). Stop, FAILED, where a key
-    cannot be told or one stays."""
+    """The account's logins of the keys prints names (all but those where keeping) ended, never the caller's: each by
+    its audit session id, from its connection's sshd (uid, (local, peer)) or its logind session's leader, closing too;
+    its key by the line that sshd logged. Every process of each sent SIGTERM, then read back (_over). Stop, FAILED,
+    where sshd's processes cannot be seen, a key or an id cannot be told, a login shares, or one stays."""
     own, uid = ancestors(os.getpid()), _owned().pw_uid
-    held = theirs(_connections(), own, uid)
-    logins = prints_of(_log({pid for pids in held.values() for pid in pids}), held) if held else {}
-    ending = {connection: held[connection] - own - {1} for connection in chosen(logins, held, prints, keeping)}
-    scopes = {each: {s for pid in pids for s in [_scope_of(pid, uid)] if s} for each, pids in ending.items()}
-    for pid in sorted({pid for pids in ending.values() for pid in pids}):
+    open_now = _connections()
+    if not _capable() or (_over_ssh(own) and not any(pids & own for pids in open_now.values())):
+        raise Stop(FAILED, {"error": "unseen"})
+    audits = _audits()
+    mine, living = {audits[pid] for pid in own if pid in audits}, set(audits.values())
+    held = theirs(open_now, own, uid)
+    led = {aid: leader for aid, owner, leader in _logind() if owner == uid and aid in living - mine}
+    lines = _log({pid for pids in held.values() for pid in pids} | set(led.values())) if held or led else []
+    found = logins_of(held, prints_of(lines, held), led, leader_prints(lines, set(led.values())), audits)
+    named = chosen({login: told for login, (told, _) in found.items()}, prints, keeping)
+    bare = [login for login in named if not isinstance(login, int)]
+    if bare:
+        raise Stop(FAILED, {"error": "unaudited", "left": len(bare)})
+    links = {login: found[login][1] for login in named if isinstance(login, int)}
+    shared = [aid for aid in links if _shares(aid, links, audits, open_now, own)]
+    if shared:
+        raise Stop(FAILED, {"error": "shared", "left": len(shared)})
+    for pid in sorted({pid for pid, aid in audits.items() if aid in links} - own - {1}):
         _signal(pid, signal.SIGTERM)
-    for scope in sorted({scope for each in scopes.values() for scope in each}):
-        found = SCOPE.search(scope)
-        if found is not None and os.path.isdir(SYSTEMD):
-            _run(["loginctl", "terminate-session", found.group(2)])
-    return _over(ending, scopes, own, uid)
+    return _over(links, own)
 
 
-def _over(
-    ending: Mapping[Connection, set[int]], scopes: Mapping[Connection, set[str]], own: set[int], uid: int
-) -> dict[str, object]:
-    """Each ended connection read again until it is closed and its scopes (the account's own) are empty; past half of
-    SETTLE what stays of them, or of its own sshd processes where it has no scope, is sent SIGKILL, and past SETTLE,
-    once that is sent, Stop, FAILED (left)."""
+def _shares(
+    aid: int,
+    links: Mapping[int, set[Connection]],
+    audits: Mapping[int, int],
+    open_now: Mapping[Connection, set[int]],
+    own: set[int],
+) -> bool:
+    """Whether the login aid shares its processes: one is the caller's, or one, root's, an sshd, holds a connection
+    not ended (another's login it serves, which kept its id)."""
+    pids = {pid for pid, each in audits.items() if each == aid}
+    ending = {connection for each in links.values() for connection in each}
+    serving = [held & pids for connection, held in open_now.items() if connection not in ending]
+    return bool(pids & own) or any(_uid_of(pid) == 0 for each in serving for pid in each)
+
+
+def _over(links: Mapping[int, set[Connection]], own: set[int]) -> dict[str, object]:
+    """Each ended login read again until its connections are closed and no process carries its id; past half of
+    SETTLE what stays is sent SIGKILL, and past SETTLE, once that is sent, Stop, FAILED (left)."""
     start, killed = time.monotonic(), False
     while True:
-        open_now = _connections()
-        staying = {scope: set(members(scope, uid)) - own - {1} for each in scopes.values() for scope in each}
-        left = [each for each in ending if each in open_now or any(staying[scope] for scope in scopes[each])]
+        open_now, audits = _connections(), _audits()
+        staying = {pid for pid, aid in audits.items() if aid in links} - own - {1}
+        alive = {audits[pid] for pid in staying}
+        left = [aid for aid in links if aid in alive or links[aid] & open_now.keys()]
         if not left:
-            return {"ended": len(ending)}
+            return {"ended": len(links)}
         waited = time.monotonic() - start
         if waited > SETTLE and killed:
-            raise Stop(FAILED, {"error": "left", "left": len(left), "ended": len(ending) - len(left)})
+            raise Stop(FAILED, {"error": "left", "left": len(left), "ended": len(links) - len(left)})
         if waited > SETTLE / 2:
-            bare = {pid for each in left if not scopes[each] for pid in ending[each]}
-            for pid in sorted({pid for each in staying.values() for pid in each} | bare):
+            for pid in sorted(staying):
                 _signal(pid, signal.SIGKILL)
             killed = True
         time.sleep(0.1)
@@ -683,11 +802,21 @@ def swept(paths: list[str]) -> None:
             pass
 
 
-def _ended(uid: int) -> bool:
-    """Every process of uid sent SIGKILL until none is left or SETTLE has passed: whether none is."""
-    until = time.monotonic() + SETTLE
+def _audit_ids(uid: int) -> set[int]:
+    """The audit session ids of uid's logins, its processes' and its logind sessions', closing ones too; never the
+    caller's own."""
+    audits = _audits()
+    found = {audits[pid] for pid in processes(uid) if pid in audits}
+    found |= {aid for aid, owner, _ in _logind() if owner == uid}
+    return found - {audits[pid] for pid in ancestors(os.getpid()) if pid in audits}
+
+
+def _ended(uid: int, aids: set[int]) -> bool:
+    """Every process of uid, and of its logins (aids; root's through sudo too), sent SIGKILL until none is left or
+    SETTLE has passed: whether none is."""
+    until, own = time.monotonic() + SETTLE, ancestors(os.getpid())
     while True:
-        left = processes(uid)
+        left = sorted(set(processes(uid)) | ({pid for pid, aid in _audits().items() if aid in aids} - own - {1}))
         if not left:
             return True
         if time.monotonic() > until:
@@ -702,8 +831,8 @@ def _ended(uid: int) -> bool:
 
 def drop() -> dict[str, object]:
     """The account removed whole, never from its own session: its rule removed, itself expired and its keys emptied
-    first, then its sessions (logind's) and processes ended, every file of its uid or group in SWEPT swept, userdel
-    --remove; then read back. Absent: its rule alone."""
+    first, then its sessions (logind's) and processes ended, its logins' root ones too, every file of its uid or group
+    in SWEPT swept, userdel --remove; then read back. Absent: its rule alone."""
     entry = _entry()
     if entry is None:
         _unruled()
@@ -718,9 +847,10 @@ def drop() -> dict[str, object]:
     if status != 0:
         raise Stop(FAILED, {"error": "expire"})
     _emptied(entry)
+    aids = _audit_ids(uid)
     if os.path.isdir(SYSTEMD):
         _run(["loginctl", "terminate-user", ACCOUNT])
-    if not _ended(uid):
+    if not _ended(uid, aids):
         raise Stop(FAILED, {"error": "processes", "left": len(processes(uid))})
     found = [path for top in SWEPT for path in owned_files(top, uid, gid)]
     swept(found)

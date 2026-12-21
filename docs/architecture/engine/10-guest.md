@@ -929,31 +929,42 @@ and left (`left`, which deploy says beside `MADE_ACCOUNT`, or alone as `KEYS_OUT
 refused (`first-outside-home`). `sshd -T` is asked as a login from the loopback alone: a `Match Address` or `Match Host`
 block for the addresses the computer or a controller come from, which may name other files of keys, is not seen, and a
 certificate login through `TrustedUserCAKeys` is neither made exact nor told by `account-end`; that is the limit.
-`account-end`, given `keep` or `end` (fingerprints), ends the account's sessions of the keys `end` names, or of every
-key `keep` does not. A connection is keyed by its local and its peer endpoint together, `(local, peer)`, wherever it is
-read, and is the account's login where the sshd processes holding it (`ss -tnp`) are its monitor, root's, and its child
-running as the account's uid, never by an address in a log: another account's login from a reused client port or from
-the very client endpoint of one of the account's, and a connection of another service, are never taken, and a channel
-that the child holds alone (an `ssh -L` or `-R` forward) is never a login of its own and ends with its login; the
-caller's own session is never one. Its key is the one in the `Accepted publickey` line that the connection's own sshd
-process logged as root: this boot's journal read by the trusted fields `_UID=0` and `_PID`, the line matched whole;
-`/var/log/auth.log` by its `sshd[pid]` tag only where journald does not run, where a local account's `logger` can forge
-one. Each chosen connection's sshd gets SIGTERM and its logind session `loginctl terminate-session`, only where that
-session is the account's own (the `user-<uid>.slice/session-N.scope` of its processes, from `/proc/<pid>/cgroup`, for
-the account's uid); the connection and each such scope are read until both are empty, and what stays past half of five
-seconds (of the scope, or the connection's own sshd processes where it has none) gets SIGKILL before the deadline is
-read, and one left after five seconds (`left`) or with no logged key (`unlogged`) fails loudly, so a take-over never
-stops at a session it could not see or end. What left the scope is not ended: a unit started through `systemd-run`, a
-service, a process of a login with no logind session (no `pam_systemd`), and one of a login logind gave no session of
-its own, as where its sshd was started by hand from another's login: that login is ended by its own sshd processes
-alone, and the other's session is never touched. `account-drop` removes it whole: never from its own session
-(`own-session`); first the grant, its rule removed, the account expired (`usermod --expiredate 1`, which shuts out every
-key, one outside the home too) and its keys emptied; then logind's sessions of it ended and every process of its uid
-sent SIGKILL, since `userdel` refuses a busy account; then every file of its uid or group under `/tmp`, `/var/tmp` and
-`/dev/shm` swept while the uid is still its own; then `userdel --remove`, read back with every kind left named (`left`).
-A drop that stops leaves an account no key opens and no rule makes root, and a second one goes on; an absent account has
-only its rule removed. `lib/claude_vm/guest/account.py` calls them and holds each answer to its fixed words and counts
-(`outcome`, `sentence`); L20f's hand-over and L25's retire and take-over call them too ([§16.11](11-control.md)).
+`account-end`, given `keep` or `end` (fingerprints), ends the account's logins of the keys `end` names, or of every key
+`keep` does not; its `Ended` means that nothing of a login it names stays and that nothing else was touched. A login is
+told by its audit session id (`/proc/<pid>/sessionid`, which `pam_loginuid` gives each login and every process it starts
+keeps, one through `setsid`, `nohup` or `sudo` too; logind names its session by it). It is found two ways. By its
+connection: keyed by its local and its peer endpoint together, `(local, peer)`, wherever it is read, the account's where
+the sshd processes holding it (`ss -tnp`) are its monitor, root's, and its child running as the account's uid, never by
+an address in a log, so another account's login from a reused client port or from the very client endpoint of one of the
+account's, and a connection of another service, are never taken, and a channel that the child holds alone (an `ssh -L`
+or `-R` forward) is no login of its own and ends with its login. By its logind session (`/run/systemd/sessions`,
+`closing` ones too, whose connection is gone while what it started runs on, each numbered file read without waiting,
+never the FIFO beside it): the account's, by `UID=`, its `LEADER=` the sshd monitor. The caller's own login, by its id,
+is never one. A login's key is the one in the `Accepted publickey` line that its own sshd monitor logged as root (the
+connection's holder or the session's leader): this boot's journal read by the trusted fields `_UID=0` and `_PID`, the
+line matched whole, an IPv6 zone (`%aw0`) taken off the address; `/var/log/auth.log` by its `sshd[pid]` tag only where
+journald does not run, where a local account's `logger` can forge one. Every process carrying a chosen login's id gets
+SIGTERM; the connections and the processes are read until none is left, what stays past half of five seconds gets
+SIGKILL before the deadline is read, and one left after five seconds fails loudly (`left`). `loginctl terminate-session`
+is not sent: a session already stopping, as the monitor's SIGTERM makes it, ignores it (logind's `session_stop`), and a
+session's scope may hold logins that are not the ones named. The verb ends nothing and fails loudly where it cannot
+tell: a login with no logged key (`unlogged`); one whose processes carry no audit id (`unaudited`, no `pam_loginuid`);
+one that shares its id with the caller or with a login it must not end (`shared`: an sshd started by hand inside one of
+the account's logins serves the next logins of the same account with that id kept, since `pam_loginuid` writes no id for
+the uid already set, and one of another account's is refused while its monitor, root's, holds a connection not ended);
+and where sshd's processes cannot be seen (`unseen`: no `CAP_SYS_PTRACE` in its effective set, under which `ss -p` names
+no holder, or, called over ssh, no line of `ss`'s held by its own sshd). So a take-over never stops at a login it could
+not see or end, and never ends another's. What a login started outside its id is not ended: a unit started through
+`systemd-run` and a service. A login logind gave no session of its own (its sshd started by hand from another's login)
+is ended by its id alone, and the other's session is never touched. `account-drop` removes it whole: never from its own
+session (`own-session`); first the grant, its rule removed, the account expired (`usermod --expiredate 1`, which shuts
+out every key, one outside the home too) and its keys emptied; then logind's sessions of it ended and every process of
+its uid, and of its logins' audit ids (a root one through `sudo` too), sent SIGKILL, since `userdel` refuses a busy
+account; then every file of its uid or group under `/tmp`, `/var/tmp` and `/dev/shm` swept while the uid is still its
+own; then `userdel --remove`, read back with every kind left named (`left`). A drop that stops leaves an account no key
+opens and no rule makes root, and a second one goes on; an absent account has only its rule removed.
+`lib/claude_vm/guest/account.py` calls them and holds each answer to its fixed words and counts (`outcome`, `sentence`);
+L20f's hand-over and L25's retire and take-over call them too ([§16.11](11-control.md)).
 `tests/unit/test_aw_automation_account.py` holds it on F30's stand-in machines and in its own process, and the `account`
 scenario holds X73's five items as root against a real sshd
 ([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).

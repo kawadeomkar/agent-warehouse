@@ -95,18 +95,41 @@ def login(key: str, user: str = ACCOUNT, port: int | None = None, host: str = "1
     return f"{SSH}{relay}{extra} -i {KEYS}/{key} {user}@{host}"
 
 
-def verb(container: str, name: str, asked: object, *, via: tuple[str, str] | None = None) -> remote.Outcome:
+def verb(
+    container: str, name: str, asked: object, *, via: tuple[str, str] | None = None, how: str = "", under: str = ""
+) -> remote.Outcome:
     """name run with asked by the helper's script on container: as root by docker exec, or through via, (key, user),
-    a login of the container's own ssh, under sudo -n there; its outcome as remote.py gives one."""
-    started = " ".join(shlex.quote(word) for word in bundle.command())
+    a login of the container's own ssh with the options how, under sudo -n there; under, a command it runs under;
+    its outcome as remote.py gives one."""
+    command = [*shlex.split(under), *bundle.command()]
+    started = " ".join(shlex.quote(word) for word in command)
     argv = ["docker", "exec", "-i", container]
-    argv += ["sh", "-c", f"{login(*via)} {shlex.quote('sudo -n ' + started)}"] if via else bundle.command()
+    argv += ["sh", "-c", f"{login(*via, extra=how)} {shlex.quote('sudo -n ' + started)}"] if via else command
     script = bundle.script([name], asked).encode()
     done = subprocess.run(argv, input=script, capture_output=True, timeout=120, check=False)
     lines = done.stdout.decode().splitlines()
     if lines[:1] != [bundle.STARTED]:
         return remote.NotRun(done.stderr.decode(errors="replace").strip(), sudo=via is not None)
     return remote.Answer(done.returncode, tuple(json.loads(line) for line in lines[1:]), done.stderr.decode())
+
+
+def behind(container: str, name: str, asked: object, key: str, how: str) -> account.Outcome:
+    """name run with asked under sudo -n by what a login of key's, with the options how, left behind (setsid -f), its
+    ssh gone by then: its outcome, read from the files it wrote once it ended."""
+    files = "/run/aw-behind"
+    started = " ".join(shlex.quote(word) for word in bundle.command())
+    inner = f"{started} < {files}.in > {files}.out 2> {files}.err; echo $? > {files}.rc"
+    put = ["docker", "exec", "-i", container, "sh", "-c", f"rm -f {files}.*; cat > {files}.in"]
+    subprocess.run(put, input=bundle.script([name], asked).encode(), capture_output=True, timeout=60, check=True)
+    left = shlex.quote(f"sudo -n setsid -f sh -c {shlex.quote(inner)} >/dev/null 2>&1 </dev/null")
+    sh(container, f"{login(key, extra=how)} {left}")
+    if not waited(lambda: ok(container, f"test -s {files}.rc")):
+        return account.outcome(name, remote.NotRun("no outcome written", sudo=True))
+    lines = sh(container, f"cat {files}.out").splitlines()
+    code, said = int(sh(container, f"cat {files}.rc")), sh(container, f"cat {files}.err")
+    if lines[:1] != [bundle.STARTED]:
+        return account.outcome(name, remote.NotRun(said, sudo=True))
+    return account.outcome(name, remote.Answer(code, tuple(json.loads(line) for line in lines[1:]), said))
 
 
 def public(container: str, key: str) -> str:
@@ -168,9 +191,9 @@ def prepare(container: str) -> None:
     sh(container, f"echo '{OWNER} ALL=(ALL:ALL) NOPASSWD: ALL' > {granted} && chmod 0440 {granted}")
 
 
-def ran(container: str, name: str, asked: object, via: tuple[str, str] | None = None) -> account.Outcome:
+def ran(container: str, name: str, asked: object, via: tuple[str, str] | None = None, **more: str) -> account.Outcome:
     """verb's outcome as guest/account.py reads it."""
-    return account.outcome(name, verb(container, name, asked, via=via))
+    return account.outcome(name, verb(container, name, asked, via=via, **more))
 
 
 def cases(container: str) -> dict[str, object]:
@@ -247,13 +270,15 @@ def cases(container: str) -> dict[str, object]:
     sh(container, f"pkill -f '[a]w-from-port-hold' || true; pkill -u {OWNER} -f 'sleep 607' || true", check=False)
 
     # Item 2, never another's session: an sshd started by hand from the owner's login serves the controller's login to
-    # the account, which logind gives no session of its own; ending it ends that login by its sshd alone.
+    # the account, which logind gives no session of its own; ending it ends that login by its audit session id, what
+    # it left through setsid and sudo too, the owner's session and that sshd left.
     pid = "/run/aw-sshd-2222.pid"
     by_hand = opened(container, "person", 616, OWNER, first=f"sudo -n /usr/sbin/sshd -p 2222 -o PidFile={pid}; ")
     up = waited(lambda: ok(container, "ss -Htln '( sport = :2222 )' | grep -q ."))
-    served = opened(container, "controller", 617, extra=" -p 2222")
+    left_behind = "setsid -f sleep 773; sudo -n setsid -f sleep 774; "
+    served = opened(container, "controller", 617, first=left_behind, extra=" -p 2222")
     in_hand = ran(container, account.END, end)
-    over = waited(lambda: not alive(container, 617))
+    over = waited(lambda: not alive(container, 617) and not ok(container, "pgrep -f '^sleep 77[34]$'"))
     whole = alive(container, 616, OWNER) and ok(container, f"kill -0 $(cat {pid})")
     shared = by_hand and up and served and in_hand == account.Ended(1) and over and whole
     held("item 2: never the session an sshd of another's shares", (by_hand, up, served, in_hand, whole), shared)
@@ -269,6 +294,7 @@ def cases(container: str) -> dict[str, object]:
     paired = first and second and pair == "2" and by_pair == account.Ended(1) and out
     held("item 2: by its local and its peer endpoint", (first, second, pair, by_pair, out), paired)
     sh(container, f"pkill -u {OWNER} -f 'sleep 618' || true", check=False)
+    named(container, held, keep, controller, person)
 
     # Item 3: the retire's last job puts the person's keys back beside the controller's, and the person's login is
     # proved there; then, from the controller's own session, its other sessions ended by its fingerprint, never the
@@ -295,6 +321,54 @@ def cases(container: str) -> dict[str, object]:
     return {"found": found, "failed": failed}
 
 
+def named(container: str, held: Callable[[str, object, bool], None], keep: object, *keys: str) -> None:
+    """Item 2, nothing but the logins it names, beside both keys: a closing session of a login gone ended with what it
+    left, root's too (Q1); an sshd started from a person's login serving the owner and a kept controller's login, which
+    keeps its audit id, refused whole from that login and as root, then, that one gone, from a login below the sshd
+    or what one left behind, and ended as root, the owner's left (Q2, Q2b); no CAP_SYS_PTRACE, nothing ended (Q6)."""
+    both = ran(container, account.KEYS, {"keys": list(keys)})
+    quiet = ">/dev/null 2>&1 </dev/null"
+    sh(container, f"{login('person')} 'setsid -f sleep 731 {quiet}; nohup sudo -n sleep 732 {quiet} &'")
+    closing = waited(lambda: ok(container, "loginctl list-sessions --no-legend | grep -q closing"))
+    q1 = ran(container, account.END, keep)
+    none = waited(lambda: not ok(container, "pgrep -f '^(sudo -n )?sleep 73[12]$'"))
+    first = both == account.Keyed(True, 0, 0) and closing and q1 == account.Ended(1) and none
+    held("item 2: a login gone, its closing session ended with what it left", (both, closing, q1, none), first)
+
+    daemon = "/run/aw-sshd-2223.pid"
+    started = opened(container, "person", 633, first=f"sudo -n /usr/sbin/sshd -p 2223 -o PidFile={daemon}; ")
+    up = waited(lambda: ok(container, "ss -Htln '( sport = :2223 )' | grep -q ."))
+    owner = opened(container, "person", 634, OWNER, extra=" -p 2223")
+    kept = opened(container, "controller", 635, extra=" -p 2223")
+    inside = ran(container, account.END, keep, ("controller", ACCOUNT), how=" -p 2223")
+    outside = ran(container, account.END, keep)
+    standing = all(alive(container, *each) for each in ((633,), (634, OWNER), (635,)))
+    standing &= ok(container, f"kill -0 $(cat {daemon})")
+    refused = inside == outside == account.Refused(5, "shared", 1) and standing and started and up and owner and kept
+    held("item 2: a login an sshd of its own shares, refused whole", (inside, outside, standing), refused)
+    sh(container, "pkill -f '[s]leep 635$'", check=False)
+    gone = waited(lambda: not alive(container, 635))
+    below = ran(container, account.END, keep, ("controller", ACCOUNT), how=" -p 2223")
+    left = behind(container, account.END, keep, "person", " -p 2223")
+    after = ran(container, account.END, keep)
+    ended = waited(lambda: not alive(container, 633) and not ok(container, f"kill -0 $(cat {daemon})"))
+    stays = alive(container, 634, OWNER)
+    over = gone and below == left == account.Refused(5, "shared", 1) and after == account.Ended(1) and ended and stays
+    seen = (below, left, after, ended, stays)
+    held("item 2: then that login ended, never from below it or from what it left, the owner's left", seen, over)
+    sh(container, f"pkill -u {OWNER} -f 'sleep 634'; pkill -f 'sleep 635'", check=False)
+
+    looked = opened(container, "person", 636)
+    blind = ran(container, account.END, keep, under="setpriv --bounding-set -sys_ptrace")
+    seen = alive(container, 636)
+    unseen = blind == account.Refused(5, "unseen") and looked and seen
+    held("item 2: no CAP_SYS_PTRACE, nothing seen, nothing ended", (blind, seen), unseen)
+    last = ran(container, account.END, keep)
+    alone = ran(container, account.KEYS, {"keys": list(keys[:1])})
+    restored = last == account.Ended(1) and alone == account.Keyed(True, 0, 0)
+    held("item 2: then ended, the keys the controller's", (last, alone), restored)
+
+
 def released(container: str, held: Callable[[str, object, bool], None]) -> None:
     """Item 5 and the refusal by name: a drop a respawning unit stops leaves no grant; the account in use (a session, a
     process outliving it, files in /tmp, /var/tmp and /dev/shm) refused from its own session, then removed through the
@@ -319,7 +393,8 @@ def released(container: str, held: Callable[[str, object, bool], None]) -> None:
     first &= expiry == "1" and keyed == "" and isinstance(whole, account.Made) and logs_in(container, "person")
     held("item 5: a drop that stops leaves no grant", (stopped, expiry, grant, keyed, whole), first)
 
-    sh(container, f"{login('person')} 'nohup setsid sleep 605 >/dev/null 2>&1 </dev/null &'")
+    quiet = ">/dev/null 2>&1 </dev/null"
+    sh(container, f"{login('person')} 'nohup setsid sleep 605 {quiet} & sudo -n setsid -f sleep 609 {quiet}'")
     files = "touch /tmp/aw-auto-a && mkdir -p /var/tmp/aw-auto-b && touch /var/tmp/aw-auto-b/c /dev/shm/aw-auto-d"
     sh(container, f"{login('person')} {shlex.quote(files)}")
     busy = opened(container, "person", 604)
@@ -338,7 +413,7 @@ def released(container: str, held: Callable[[str, object, bool], None]) -> None:
         "group": ok(container, f"getent group {ACCOUNT}"),
         "home": ok(container, f"test -e {home}"),
         "rule": ok(container, f"test -e {rule}"),
-        "processes": ok(container, f"pgrep -u {uid}"),
+        "processes": ok(container, f"pgrep -u {uid}") or ok(container, "pgrep -f '^sleep 609$'"),
         "files": bool(files_left),
         "sessions": logind and not waited(lambda: ACCOUNT not in sh(container, users, check=False)),
         "visudo": not ok(container, "visudo -c"),
