@@ -1008,8 +1008,8 @@ SSHKEYS = {
     "lib/claude_vm/cli/status_inputs.py": "status's own read of what a VM should hold, compared and never written",
     "lib/claude_vm/engine/golden.py": "the build VM's settings call, and the keys a golden is stripped of before it is"
     " a template (card E18): never a VM of the fleet's",
-    "lib/claude_vm/pve/outside.py": "machine_keys: control's write of a fleet VM's keys to the fleet's key alone, as"
-    " the administrator, after reading them (card L19)",
+    "lib/claude_vm/pve/outside.py": "machine_keys: control's write of a fleet VM's keys to the fleet key's line alone,"
+    " in the product's form, as the administrator, after reading them (cards L19 and L46n)",
 }
 NEW_ENGINE = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 

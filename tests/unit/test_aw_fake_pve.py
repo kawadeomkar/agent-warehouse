@@ -1838,8 +1838,11 @@ def test_a_node_the_cluster_does_not_have_is_the_403_on_its_path(enforced) -> No
 def test_a_configuration_s_sshkeys_is_taken_only_in_proxmox_s_urlencoded_format(fleet: str, method) -> None:
     """As Proxmox's schema, before anything else (experiment 6, notes/sshkeys): once the form is decoded, sshkeys is
     of URLENCODED's characters alone, as today's proxmox_kvm sends it (quote(keys, safe="")); a key sent as it is, or
-    half encoded, is refused, nothing written, the value said back under the parameter's name; a bare % is taken."""
-    keys = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyDoNotUse+/= dev@mac\nssh-ed25519 AAAAOther other"
+    half encoded, is refused, nothing written, the value said back under the parameter's name; a bare % is taken.
+    The product's comment comes back whole (card L46n)."""
+    ids = ("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d")
+    product = "agent-warehouse:fleet={}:controller={}".format(*ids)
+    keys = f"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyDoNotUse+/= dev@mac\nssh-ed25519 AAAAOther {product}"
     for bare in ("a%zz", urllib.parse.quote(keys, safe="") + "%2"):
         _ok(fleet, "PUT", CONFIG, sshkeys=bare)
         assert _ok(fleet, "GET", CONFIG)["sshkeys"] == bare

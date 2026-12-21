@@ -583,6 +583,12 @@ async def remove(
     return removed_outcome(outcome, words, source, command)
 
 
+def product_line(key: ssh_keys.Key, fleet: str, controller: str) -> str:
+    """key's line in the product's form, naming fleet and controller (PRODUCT): what add puts on an account and
+    control's hand-over writes as a VM's cloud-init keys, the same line (§16.11)."""
+    return f"{key.type} {key.data} {PRODUCT.format(fleet=fleet, controller=controller)}"
+
+
 async def add(
     job: Job,
     target: runner.Target,
@@ -612,7 +618,7 @@ async def add(
     request = {
         "account": target.account,
         "files": [*words],
-        "line": f"{key.type} {key.data} {PRODUCT.format(fleet=fleet, controller=controller)}",
+        "line": product_line(key, fleet, controller),
     }
     outcome = await remote.helper(
         job, target, ADD, asked=request, as_root=False, limits=limits, env=env, python=python, started=started

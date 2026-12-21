@@ -1058,14 +1058,21 @@ run reads it (`fleet.requested`) and, over this computer's SSH signed by the per
 where one is taken), its account, the automation account where its record names one and vm_user's otherwise, given the
 fleet key's line in the product's form by the helper's `keylines-add`
 ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)); the person's own line stays, card
-L19c's to take off once the controller has proved the fleet key. Then its cloud-init keys in Proxmox are set to the
-fleet key alone as the administrator (`pve/outside.py`'s `machine_keys`: read, held to its SMBIOS UUID and written with
-that read's digest, nothing sent where they hold it already; `VM.Audit` and `VM.Config.Cloudinit` among
-`CONTROL_CALLS`), its identity (its SMBIOS UUID) is kept in the bootstrap's record (`handed`), and the VM is taken off
-the list. `KEYED` says it, with `keylines`' own sentences where sshd's files were defaulted or an
-`AuthorizedKeysCommand` stands. No step relies on that new instance to put a key on, nor takes `sshkeys` for what a VM
-holds (X42's H-2: cloud-init's keys only add): the key is on the account first. A VM refused (no address, its line not
-added, its keys not written: `UNADDRESSED`, `UNKEYED`), or a run that stops between VMs (`STOPPED`), keeps the VMs left
+L19c's to take off once the controller has proved the fleet key. Then its cloud-init keys in Proxmox are set to that
+same line alone, in the product's form (`guest/keylines.py`'s `product_line`, card L46n), as the administrator
+(`pve/outside.py`'s `machine_keys`: read, held to its SMBIOS UUID and written with that read's digest, nothing sent
+where they hold it already; `VM.Audit` and `VM.Config.Cloudinit` among `CONTROL_CALLS`), its identity (its SMBIOS UUID)
+is kept in the bootstrap's record (`handed`), and the VM is taken off the list. `KEYED` says it, with `keylines`' own
+sentences where sshd's files were defaulted or an `AuthorizedKeysCommand` stands. No step relies on that new instance to
+put a key on, nor takes `sshkeys` for what a VM holds (X42's H-2: cloud-init's keys only add): the key is on the account
+first. A new instance does write its own line over the account's line of a key it lists (cloud-init's
+`update_authorized_keys`; X19's case 5 saw the comment go where `sshkeys` held the key bare), so `sshkeys` holds the
+very line the account was given, and the line stays the fleet's. A machine's line of the fleet's key is recognised by
+its comment (`keylines_read.COMMENT`) only where a line's IDs are read, and only to act on a line that has them (a
+take's strangers, `adoption.strangers`; the adopted machines' undo, which keeps any other as the owner's edit); `status`
+and a take's offer go by the key itself, its fingerprint against the record's controllers' keys. So a line whose comment
+went is never taken for a key of no fleet. A VM refused (no address, its line not added, its keys not written:
+`UNADDRESSED`, `UNKEYED`), or a run that stops between VMs (`STOPPED`), keeps the VMs left
 listed, the mark and the record naming no controller. The mark of none lets a changing run through meanwhile (`aw
 deploy` may make a VM; review 611's H1, ruled so), so every run, the first and a run again alike, lists the pool again
 and adds to the record's list each VM of the fleet's neither on it nor handed over (`missing`, by identity, so a VM made
