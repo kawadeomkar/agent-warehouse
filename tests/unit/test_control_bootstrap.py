@@ -409,6 +409,58 @@ def test_the_host_key_is_pinned_once_another_refused_and_the_controller_s_line_b
             control.pinned(tmp_path / "none", "192.0.2.20", said)
 
 
+def _ed25519(fill: int) -> str:
+    blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes([fill]) * 32
+    return f"ssh-ed25519 {base64.b64encode(blob).decode()}"
+
+
+def test_a_control_vm_cloned_again_at_its_address_is_pinned_afresh_and_every_other_line_kept(
+    host, pki, tmp_path: Path
+) -> None:
+    """Card L46t (X19): a kept plan whose VM is gone clones it again; its address's old pin, the deleted VM's, is
+    dropped and the new key pinned, the old controller's line under its ID and another address's kept as they were."""
+    plan, folder = _plan("control-recloned", address="192.0.2.24/24"), tmp_path / "controller"
+    kept = [f"192.0.2.9 {_ed25519(1)}", f"{HOST_UUID} {_ed25519(1)}"]
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        filed = [kept[0], f"192.0.2.24 {_ed25519(2)}", kept[1]]
+        (folder / "known_hosts").write_text("".join(f"{row}\n" for row in filed))
+        done = _made(admin, plan, folder, vmid, fresh=True)
+    rows = (folder / "known_hosts").read_text().splitlines()
+    assert done.did[0] == "cloned" and rows[:2] == kept and len(rows) == 3, rows
+    assert rows[2].startswith("192.0.2.24 ssh-ed25519 ") and rows[2] != f"192.0.2.24 {_ed25519(2)}"
+
+
+def test_a_pin_refused_names_one_line_whose_removal_keeps_the_folder(host, pki, tmp_path: Path) -> None:
+    """Card L46t (X19): a VM this run did not clone whose key is not the one pinned for its address is refused, nothing
+    changed, the sentence naming that line's removal alone; the command it names, run, keeps the controller's line, so
+    that the client's folder still reads (a remedy that removes the file locks every later run out), and a run again
+    pins afresh."""
+    plan, folder = _plan("control-repinned", address="192.0.2.25/24"), tmp_path / "controller"
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        _made(admin, plan, folder, vmid, fresh=True)
+        control.named(folder, plan.ip, HOST_UUID)
+        control.client_written(folder, HOST_UUID, "192.0.2.25", "computer")
+        (folder / client_state.KEY).write_text("a key\n")
+        (folder / client_state.KEY).chmod(0o600)
+        rows = (folder / "known_hosts").read_text().splitlines()
+        stale = [f"192.0.2.25 {_ed25519(3)}" if row.startswith("192.0.2.25 ") else row for row in rows]
+        (folder / "known_hosts").write_text("".join(f"{row}\n" for row in stale))
+        with pytest.raises(control.Refused) as refused:
+            _made(admin, plan, folder, vmid)
+        unpin = control.UNPIN.format(ip="192.0.2.25", file=shlex.quote(str(folder / "known_hosts")))
+        assert str(refused.value).endswith(control.PIN_DIFFERS.split("{unpin}")[1]) and f"({unpin})" in str(
+            refused.value
+        )
+        assert (folder / "known_hosts").read_text().splitlines() == stale
+        subprocess.run(shlex.split(unpin), check=True, capture_output=True, timeout=60)
+        assert client_state.read(folder, HOST_UUID).known_hosts == folder / "known_hosts"
+        assert (folder / "known_hosts").read_text().splitlines() == [stale[1]]
+        assert _made(admin, plan, folder, vmid).did == ()
+    assert (folder / "known_hosts").read_text().splitlines() == [stale[1], rows[0]]
+
+
 def test_the_control_vm_is_made_outside_the_pool_and_a_run_again_changes_nothing(host, pki, tmp_path: Path) -> None:
     """Cloned from the base template into no pool with notes of its own and the record's mark, its configuration
     written, its disk grown, both with the digest read, started, each task followed with the run's stop, its host key
