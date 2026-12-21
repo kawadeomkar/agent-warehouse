@@ -123,8 +123,9 @@ def stored(
     request: Mapping[str, Any], ask: Ask = slots.asked, make: Callable[[], str] = slots.make, slot: str = names.SLOT_KEY
 ) -> dict[str, object]:
     """Step 5's store: made with its passphrase slot where none is, else opened by that passphrase; its machine slot
-    made where asked and none is; the fleet key and the probe key made by the key holder where it keeps none; then each
-    secret put. The answer: whether the store was made, the machine slot's key, and the two keys' public lines."""
+    made where asked and none is; the key holder's keys (keys.make: the fleet key, the probe key and the hop's) made
+    where it keeps none; then each secret put. The answer: whether the store was made, the machine slot's key, and the
+    three keys' public lines."""
     passphrase, machine, secrets = _store_request(request)
     status = _asked(ask, "status", {})
     made = not (isinstance(status, Mapping) and status.get("made") is True)

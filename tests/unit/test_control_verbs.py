@@ -767,7 +767,8 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
 ) -> None:
     allowed = service.GRANTS[names.DEPLOY]
     api_rows = {"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"}
-    assert allowed == service.Allowed(frozenset(row.name for row in secrets.ROWS) - api_rows, agent=True, file=True)
+    rows = frozenset(row.name for row in secrets.ROWS) - api_rows
+    assert allowed == service.Allowed(rows, agent=True, file=True, unfile=True)
     holder = _unsealed(tmp_path / "keys")
     _kept(holder, {"token@lab": HOST_UUID, "token@nuc": HOST_UUID, "vm_password": PASSWORD, "audit_token@lab": AUDIT})
     peer = await _redeemed(holder, "job-1", names.DEPLOY)

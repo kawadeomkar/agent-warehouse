@@ -109,15 +109,18 @@ def _audited(held: Any, pki: Mapping[str, Any]) -> Secret:
 
 
 class Holder:
-    """The key holder as the job's grant reaches it: each name asked kept, answered from values or a token."""
+    """The key holder as the job's grant reaches it: each name asked kept, answered from values or a token, a name
+    unset refused as a store that keeps none."""
 
-    def __init__(self, values: Mapping[str, str]) -> None:
-        self.values = values
+    def __init__(self, values: Mapping[str, str], unset: frozenset[str] = frozenset()) -> None:
+        self.values, self.unset = values, unset
         self.asked: list[str] = []
 
     async def ask(self, method: str, params: Mapping[str, object]) -> dict[str, object]:
         assert method == "secret.get"
         self.asked.append(str(params["name"]))
+        if params["name"] in self.unset:
+            raise api.Refused("secret.unset")
         return {"value": self.values.get(str(params["name"]), "a-token-of-the-test")}
 
 
@@ -212,7 +215,8 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     job, ctx = _context(tmp_path / "jobs", short, given, holder)
     assert await status_read.work(_child(short))(ctx) == "succeeded"
     _ended(job, short)
-    asked = [store.PROBE_KEY, store.HOP_KEY, f"audit_token@{held.host}", "audit_token@routed"]
+    # Both hosts' routes are direct (the fleet fixture's): the hop's key is never asked (review 623's M1).
+    asked = [store.PROBE_KEY, f"audit_token@{held.host}", "audit_token@routed"]
     assert sorted(holder.asked) == sorted(asked)
     refusal = status_given.Refused("its options are the run's names, only and cache, each text")
     assert sorted((kind, text, data["host"], data.get("command")) for kind, text, data in job.said) == [
@@ -388,6 +392,8 @@ def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_
     given = {"name": "lab", "host": "192.0.2.10", "key": "/k", "control_dir": "/s", "known_hosts": "/h", "pinned": True}
     for setting in ("host", "auto"):
         config = {"fleet": {"route": setting}, "hop": dict(given)}
+        # The job asks the hop's key for the hops its child takes alone (review 623's M1).
+        assert status_read.takes_hop({**config, "opts": status_given.opts("/c")}) == given
         status_given.own_hop(config, every, "/tmp/cp", key="/j/hop.pub")
         assert config["hop"] == {**given, "key": "/j/hop.pub", "control_dir": "/tmp/cp", "known_hosts": "/h"}
         # Each reason in one sentence that fits it: no control folder, no known-hosts file, or no hop's key (L46b).
@@ -407,6 +413,7 @@ def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_
             assert (str(refused.value), refused.value.command) == (said, "aw status")
     for setting, opts in [("direct", every), ("host", api_only)]:
         config = {"fleet": {"route": setting}, "hop": dict(given)}
+        assert status_read.takes_hop({**config, "opts": status_given.opts("/c", only=opts.only or "")}) is None
         status_given.own_hop(config, opts, "")
         assert config == {"fleet": {"route": setting}}
     # The job's hop reads no ssh configuration, checks the host's key in its own file alone and offers its key alone, in
@@ -465,7 +472,9 @@ def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_
 async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_read_is_its_line_and_none_read_fails(
     tmp_path, short
 ) -> None:
-    hosts = {"hung": {"opts": {}, STAND_IN: "hang"}, "mute": {"opts": {}, STAND_IN: "mute"}}
+    # mute's route is direct: its hop is never taken, so the hop's key is never asked (review 623's M1).
+    direct = {"fleet": {"route": "direct"}, "hop": {"name": "lab", "host": "192.0.2.10", "known_hosts": "/h"}}
+    hosts = {"hung": {"opts": {}, STAND_IN: "hang"}, "mute": {"opts": {}, STAND_IN: "mute", **direct}}
     holder = Holder({store.PROBE_KEY: (short / "probe").read_text(), store.HOP_KEY: (short / "hop").read_text()})
     job, ctx = _context(tmp_path / "jobs", short, status_read.arguments(hosts, deadline=1), holder)
     started = time.monotonic()
@@ -502,7 +511,8 @@ async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_re
         os.close(job.folder)
     assert sorted(os.listdir(tmp_path / "jobs" / JOB)) == sorted([*documents, "status-a.json"])
     # Every host refused, at the default deadline, which its child's start never meets: failed, its line its document.
-    # Its hop given no control folder (Context.control refused): one line, nothing dialled.
+    # Its hop given no control folder (Context.control refused): one line, nothing dialled. A store that keeps no hop's
+    # key (one made before L46b) refuses its get: that host's line, never the job's end.
     routed = {
         "opts": {},
         "reach": {"ssh_args": ""},
@@ -514,7 +524,8 @@ async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_re
     refusal = status_given.Refused(
         status_given.NO_CONTROL.format(host="lab", route="host", why="no folder here."), "aw status"
     )
-    job, ctx = _context(tmp_path / "refused", short, status_read.arguments({"routed": routed}), holder)
+    unset = Holder(holder.values, frozenset({store.HOP_KEY}))
+    job, ctx = _context(tmp_path / "refused", short, status_read.arguments({"routed": routed}), unset)
 
     def refused(account: str, port: int = 22) -> str:
         raise main.Refused("no folder here.")
@@ -522,11 +533,23 @@ async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_re
     ctx.control = refused
     assert await status_read.work(_child(short))(ctx) == "failed"
     _ended(job, short)
+    assert unset.asked == [store.PROBE_KEY, store.HOP_KEY, "audit_token@routed"]
     assert [(kind, data["host"], text) for kind, text, data in job.said] == [
         (status_read.NOT_LANDED, "routed", str(refusal))
     ]
     found = await status_read.Documents(tmp_path / "refused").read(JOB)
     assert found == {"routed": status_read.unread(str(refusal), refusal.command)}
+    # No hop's host key filed: the hop's key's public half written, the key never given the agent, held to nothing.
+    started: list[list[str]] = []
+
+    async def start(argv: list[str], **_kwargs: object) -> None:
+        started.append(argv)
+        raise AssertionError("the hop's key is given the agent held to no host")
+
+    ctx.start = start
+    hop_key = Secret((short / "hop").read_text())
+    assert await status_read._hop_added(ctx, hop_key, {"routed": routed}, "/s") == str(short / status_read.HOP_PUBLIC)
+    assert started == [] and not (short / status_read.HOPS).exists()
 
 
 @pytest.mark.anyio
