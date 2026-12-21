@@ -370,6 +370,24 @@ class Opened:
         found = {HOST: one.host, NAME: one.name, ADDRESS: one.address, VMID_KEY: one.vmid, AUTOMATION: one.automation}
         return {**found, **hop, **own}
 
+    def listed(self, identity: str) -> dict[str, object] | None:
+        """identity's machine as the fleet's machines.yml lists it (card L20f): its name, address, user and port (the
+        SSH port where it gives none); None where it lists none of that identity, or cannot be read."""
+        from claude_vm.control.job.reach import SSH_PORT
+        from claude_vm.fleet import machines
+        from claude_vm.ssh import runner
+
+        vms = [one.name for host in sorted(self.held) for one in self.held[host]]
+        try:
+            every = machines.load(self.home, vms=vms)
+        except (ValueError, OSError):
+            return None
+        found = [one for one in every if runner.listed_identity(one.name) == identity]
+        if len(found) != 1:
+            return None
+        one = found[0]
+        return {"name": one.name, "address": one.address, "user": one.user, "port": one.port or SSH_PORT}
+
     def holds(self, identity: str) -> bool | None:
         """Whether identity's machine is the fleet's: True where a read that landed its host lists it, False where a
         read landed every host the home holds and none lists it, None where that is not known."""

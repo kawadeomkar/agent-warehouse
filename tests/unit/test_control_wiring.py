@@ -69,6 +69,7 @@ NAME = "control.stand-in.ts.net"
 RELEASE = "3.1.0"
 IDENTITY = "f" * 40
 ALIAS = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
+LISTED = "agent-warehouse-machine-pi"
 PLACE = {
     "host": "lab", "name": "alpha", "address": "192.0.2.5", "vmid": 100,
     "hop_address": "192.0.2.1", "hop_account": "aw-hop", "hop_port": 22,
@@ -454,6 +455,8 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.DEPLOY: {verbs.HOSTED: "lab", "names": ["alpha"]},
         names.DESTROY: {verbs.HOSTED: "lab", "names": ["alpha"]},
         names.TAKE_MACHINE: {"machine": ALIAS},
+        names.SCAN_MACHINE: {"machine": LISTED},
+        names.PROVE_MACHINE: {"machine": LISTED, "key": "ssh-ed25519 AAAA"},
     }
     targets = {kind: main.grants(kind, given[kind]) for kind in names.JOB_KINDS}
     assert targets == {
@@ -465,6 +468,8 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.RENEW_GITHUB: (names.RENEW_GITHUB, github.CONTROLLER),
         names.MINT_GITHUB: (names.MINT_GITHUB, IDENTITY),
         names.TAKE_MACHINE: (names.TAKE_MACHINE, ALIAS),
+        names.SCAN_MACHINE: (names.SCAN_MACHINE, LISTED),
+        names.PROVE_MACHINE: (names.PROVE_MACHINE, LISTED),
         names.MAKE_GITHUB_APP: (names.MAKE_GITHUB_APP, github.CONTROLLER),
         names.COMPLETE_GITHUB_APP: (names.COMPLETE_GITHUB_APP, github.CONTROLLER),
         names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
@@ -485,6 +490,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.DEPLOY,
         names.DESTROY,
         names.TAKE_MACHINE,
+        names.PROVE_MACHINE,
     }
     reach = Reach()
     reaching = job.works(reach)

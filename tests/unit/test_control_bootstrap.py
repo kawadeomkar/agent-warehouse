@@ -20,6 +20,7 @@ import asyncio
 import base64
 import contextlib
 import dataclasses
+import datetime
 import fcntl
 import hashlib
 import inspect
@@ -1132,6 +1133,7 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
         return cloned(admin, node, source, newid, name, mark)
 
     monkeypatch.setattr(outside, "clone", clone)
+    monkeypatch.setattr(fleet_machines, "load", lambda home, *, vms: [])
     order.clear()
     status, asked = _control(
         host, pki, tmp_path / "yes", monkeypatch, {**login, "(yes/no)": "yes"}, engine_guard, **given, no_tpm=True
@@ -1446,6 +1448,157 @@ def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_control
     assert found is not None and (found.controller, found.handing_over) == (named, None)
     assert found.controllers == (record.Controller(named, FLEET_KEY),)
     assert mark.parse(_comment(base)) == mark.Mark(fleet_id, named)
+
+
+# card L20f: the adopted machines' hand-over at control's last step.
+MACHINE_HOST = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDiN4f9MRQK2rmbAW1oyWLUf6tfX5oTqwuPykg0QlybF"
+
+
+@dataclasses.dataclass
+class _Adopted:
+    """An adopted machine of the test's own (adopted.Reach) and the controller's two acts on it: its marker, its
+    account's key lines, the controller's key handed in (key), and whether the controller's login is shut out."""
+
+    name: str
+    data: bytes
+    lines: list[str]
+    shut: bool = False
+    stops: bool = False
+    key: object = None
+    held: tuple[str, ...] = (MACHINE_HOST,)
+
+    def keyed(self) -> list[str]:
+        return [each for each in self.lines if getattr(self.key, "data", "") in each]
+
+    async def read(self) -> object:
+        return _read_mark(self.data)
+
+    async def add(self) -> object:
+        from claude_vm.guest import keylines
+
+        state = "held" if self.keyed() else "added"
+        if not self.keyed():
+            self.lines.append(f"{self.key.type} {self.key.data} agent-warehouse")  # type: ignore[attr-defined]
+        return keylines.Added(".ssh/authorized_keys", state, keylines.SSHD)
+
+    async def undo(self) -> str:
+        from claude_vm.control import adopted
+
+        self.lines = [each for each in self.lines if each not in self.keyed()]
+        return adopted.UNDONE
+
+    async def swap(self, data: bytes, expect: str, shown: object, said: object = None) -> object:
+        from claude_vm.guest import marker
+
+        now = marker.token(_read_mark(self.data))
+        if now != expect:
+            return marker.Differs(now)
+        self.data = data
+        return marker.Done(True)
+
+    async def take(self, lost: object) -> object:
+        from test_aw_run_lock import FreeLease
+
+        from claude_vm.guest import runlock
+
+        return FreeLease(runlock.Holder("fleet", "hand-over", 0))
+
+
+def _read_mark(data: bytes) -> object:
+    from claude_vm.guest import marker
+
+    return marker.parse(data)
+
+
+def _adopting(monkeypatch, made: dict[str, _Adopted]) -> list[tuple[str, str]]:
+    """This computer's reach of made (handing.reaches) and the controller's jobs on them (handing.ran) stood in: the
+    scan shows MACHINE_HOST, the proof logs in where its key's line stands and the login is not shut, the run stopped
+    once the proof of one that stops ends; each job asked."""
+    from claude_vm.control.client import handing
+    from claude_vm.control.job import prove
+    from claude_vm.ssh import runner
+
+    asked: list[tuple[str, str]] = []
+    by_identity = {runner.listed_identity(name): each for name, each in made.items()}
+    runs: list[object] = []
+
+    @contextlib.asynccontextmanager
+    async def reaches(run, home, listed, *, key, fleet, controller, vault_key, environ):
+        runs.append(run)
+        for each in made.values():
+            each.key = key
+        yield [made[name] for name in listed]
+
+    def ran(kind, params, *_):
+        machine = by_identity[str(params[prove.MACHINE])]
+        asked.append((kind, machine.name))
+        if kind == names.SCAN_MACHINE:
+            return ({"kind": prove.SCANNED, prove.KEYS: [MACHINE_HOST]},)
+        if machine.stops:
+            runs[-1].stopping.set()  # type: ignore[attr-defined]
+        return "Permission denied (publickey)." if machine.shut or not machine.keyed() else ()
+
+    monkeypatch.setattr(handing, "reaches", reaches)
+    monkeypatch.setattr(handing, "ran", ran)
+    monkeypatch.setattr(client_state, "read", lambda at, controller: types.SimpleNamespace(folder=at))
+    return asked
+
+
+def test_the_adopted_machines_are_handed_over_at_the_last_step_and_one_whose_proof_fails_or_a_stop_by_a_run_again(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L20f: a fleet with adopted machines is handed over whole by control: at the last step, after the VMs and
+    the bootstrap key, each machine scanned and proved by the controller's jobs and its marker written here, the pools'
+    marks then the record naming the controller. A machine whose proof fails keeps its line as it was and stays on the
+    record's list, the run failing (J6's 2), as does one a stop left untouched; a run again sends no last step and hands
+    both over, the list then empty."""
+    base, _ = host
+    first = tmp_path / "first"
+    home = _home(first)
+    fleet_id = record.new_id()
+    record.write(home, record.first(fleet_id))
+    (paths.fleet_dir(home) / fleet_machines.FILE).write_text(
+        "".join(f"{name}:\n  address: 192.0.2.4{at}\n  user: me\n" for at, name in enumerate(("pi", "box", "cat")))
+    )
+    day = datetime.date(2026, 12, 1)
+    made = {
+        name: _Adopted(name, _rendered(name, day, fleet_id), ["ssh-ed25519 AAAAperson me@laptop"])
+        for name in ("pi", "box", "cat")
+    }
+    made["box"].shut = made["box"].stops = True
+    asked = _adopting(monkeypatch, made)
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.60/24", "gateway": "192.0.2.1"}
+    status, questions = _control(host, pki, first, monkeypatch, login, engine_guard, **given)
+    err = capsys.readouterr().err
+    assert any(on.UNREACHED in each for each in questions)
+    named = json.loads((first / "state" / "controller" / client_state.FILE).read_text())["controller"]
+    assert status == control.EXITS["failed"] and "Still to hand over" in err, err
+    every = ("pi", "box", "cat")
+    proved = [(names.PROVE_MACHINE, "pi"), (names.PROVE_MACHINE, "box")]
+    assert asked == [(names.SCAN_MACHINE, name) for name in every] + proved
+    assert [_read_mark(made[name].data).controller for name in every] == [named, mark.NONE, mark.NONE]
+    assert [len(made[name].lines) for name in every] == [2, 1, 1] and control.ADOPTED_STOPPED.format(name="cat") in err
+    found = record.read(home)
+    left = record.HandingOver(named, ("box", "cat"))
+    assert found is not None and (found.controller, found.handing_over) == (named, left)
+    assert mark.parse(_comment(base)) == mark.Mark(fleet_id, named)
+    made["box"].shut = made["box"].stops = False
+    again = tmp_path / "again"
+    _copied(first, again)
+    status, _ = _control(host, pki, again, monkeypatch, {}, engine_guard, **given)
+    out, err = capsys.readouterr()
+    assert status == 0 and not _calls(again / "ssh", "hand") and control.KEY_GONE in out, err
+    assert [_read_mark(made[name].data).controller for name in every] == [named] * 3
+    assert asked[5:] == [(kind, name) for kind in (names.SCAN_MACHINE, names.PROVE_MACHINE) for name in every]
+    found = record.read(_home(again))
+    assert found is not None and (found.controller, found.handing_over) == (named, None)
+
+
+def _rendered(name: str, day: datetime.date, fleet_id: str) -> bytes:
+    from claude_vm.guest import marker
+
+    return marker.render(name, day, fleet_id)
 
 
 BUSY = {"ok": False, "busy": True, "said": "A request is under way: nothing is installed."}

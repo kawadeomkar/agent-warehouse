@@ -31,6 +31,7 @@ from claude_vm.control.job import (
     github_app,
     github_manifest,
     images,
+    prove,
     signin,
     status_read,
     units,
@@ -1052,6 +1053,8 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.DEPLOY: verbs.Deploy(),
                 names.DESTROY: verbs.Destroy(),
                 names.TAKE_MACHINE: taking.Take(machine=found.machine),
+                names.SCAN_MACHINE: prove.scan,
+                names.PROVE_MACHINE: prove.Prove(),
             }
         )
 
@@ -1073,6 +1076,8 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted),
             names.DESTROY: verbs.Destroy(opened=reach.opened),
             names.TAKE_MACHINE: taking.Take(machine=reach.machine),
+            names.SCAN_MACHINE: prove.scan,
+            names.PROVE_MACHINE: prove.Prove(),
         }
     )
 

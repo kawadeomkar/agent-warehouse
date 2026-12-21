@@ -239,6 +239,8 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.COMPLETE_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.TAKE_MACHINE: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.CANCEL_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
+        names.SCAN_MACHINE: Allowed(frozenset()),
+        names.PROVE_MACHINE: Allowed(frozenset(), agent=True, file=True),
         names.RENEW_GITHUB: Allowed(
             frozenset(
                 {store.GITHUB_LOGIN, store.GITHUB_ACCESS, store.GITHUB_REFUSED, store.GITHUB_DELIVERED, store.HOP_KEY}
@@ -1281,6 +1283,8 @@ def _fleet_s(entry: str) -> None:
 
 
 def _named(method: str, params: object) -> str | None:
+    from claude_vm.ssh import runner
+
     members = api._members(params)
     hosted = method in (HOST_FILE, HOST_UNFILE, HOST_KEY)
     name = (
@@ -1289,7 +1293,7 @@ def _named(method: str, params: object) -> str | None:
     if method in (STATUS_FACTS, STATUS_KEYED):
         return name if isinstance(name, str) and patterns.full("current_host", name) else None
     if hosted:
-        return name if isinstance(name, str) and checks.HOST_KEY_ALIAS_RE.fullmatch(name) else None
+        return name if isinstance(name, str) and runner.is_identity(name) else None
     if not isinstance(name, str):
         return None
     if method == INPUT_TAKE:
