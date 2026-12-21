@@ -56,10 +56,10 @@ WHY = {
     "left": "{left} of the logins it ended are not over: a connection or a process of theirs stays",
     "unseen": "it cannot see which sshd process holds a connection (ss -p names none, as root without CAP_SYS_PTRACE),"
     " so it ended no session",
-    "unaudited": "{left} of the logins to end carry no audit session id (pam_loginuid), so their processes cannot be"
-    " told and it ended none",
-    "shared": "{left} of the logins to end share their processes with the caller's or with another login an sshd of"
-    " theirs serves, so it ended none",
+    "unaudited": "{left} of the logins to end carry no one audit session id (pam_loginuid), on their connection or in"
+    " their logind session, so their processes cannot be told and it ended none",
+    "shared": "{left} of the logins to end share their processes with the caller's, with another account's or with"
+    " another login an sshd of theirs serves, so it did not end them",
     "expiry": "the account's expiry, set by a release that stopped, could not be taken off",
     "expire": "usermod did not expire the account, so nothing of it was removed but its sudo rule",
     "processes": "{left} of its processes did not end",

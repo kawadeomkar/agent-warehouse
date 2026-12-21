@@ -399,6 +399,10 @@ jobs:
           # The add-on's automation account, its helper's verbs run as root against a real sshd, sudo and userdel.
           - name: automation account
             type: account
+          # The same on Ubuntu 26.04's image (systemd 259, whose logind names every session c<N>; OpenSSH 10).
+          - name: automation account on Ubuntu 26.04
+            type: account
+            image: geerlingguy/docker-ubuntu2604-ansible@sha256:a3f7e807e25d4a65f525fed3be030c99ca2950426a675a76e409e07511fa39dc
           # The add-on's job unit, two jobs started by the service's starter in a container that boots systemd.
           - name: job unit
             type: job
@@ -411,6 +415,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Molecule test
+        env:
+          MOLECULE_IMAGE: ${{ matrix.image }}
         run: just test ${{ matrix.type }}
 
   # Not part of the gate: started by hand alone, a manual run with trials set.

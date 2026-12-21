@@ -756,16 +756,20 @@ session runs on with a `setsid` job and a root one through `sudo`, both ended; a
 person's that serves the owner and a kept login of the controller's, refused whole (`shared`) from that kept login's
 side and as root, then, the kept one gone, refused still from a login below that `sshd` and from what a login of it left
 behind (`setsid -f`, its `ssh` gone), and ended as root, the person's login and that `sshd` gone while the owner's
-stays; and the ending run without `CAP_SYS_PTRACE` refused (`unseen`) with the person's session left; item 3, the
-person's keys put back beside the controller's and the person's login proved, then the person's alone and the
-controller's sessions ended; item 4, an owner's account without `sudo` changing nothing and one with it taking the
-account over; item 5, a drop stopped by a unit that starts the account's processes again leaving it expired with no rule
-and no key, which `account-make` then makes whole, then `account-drop` refused from the account's own session, then,
-through the owner's `sudo`, its grant taken first and its processes ended, a root one a login left through `sudo` too,
-the account, group, home and rule removed and its files swept from `/tmp`, `/var/tmp` and `/dev/shm`, nothing of its uid
-left anywhere, and the next account made taking the freed uid with nothing of it; last, an account of the name the
-product did not make refused by name by `account-make` and `account-drop` alike, nothing of it changed. It runs on the
-one image; `MOLECULE_IMAGE` runs it on another systemd.
+stays; a login of the person's gone that left an `sshd` of its own and two jobs in its `closing` session refused
+(`shared`) from the controller's login below that `sshd`, then ended as root with all it left; and the ending run
+without `CAP_SYS_PTRACE` refused (`unseen`) with the person's session left; item 3, the person's keys put back beside
+the controller's and the person's login proved, then the person's alone and the controller's sessions ended; item 4, an
+owner's account without `sudo` changing nothing and one with it taking the account over; item 5, a drop stopped by a
+unit that starts the account's processes again leaving it expired with no rule and no key, which `account-make` then
+makes whole, then `account-drop` refused from the account's own session, then, through the owner's `sudo`, its grant
+taken first and its processes ended, a root one a login left through `sudo` too, while three logins of the owner's that
+each hold a process of the account's (`sudo -u`, `sudo -iu`, `su -`) stay whole, the account, group, home and rule
+removed and its files swept from `/tmp`, `/var/tmp` and `/dev/shm`, nothing of its uid left anywhere, and the next
+account made taking the freed uid with nothing of it; last, an account of the name the product did not make refused by
+name by `account-make` and `account-drop` alike, nothing of it changed. CI runs it on the one image and again on Ubuntu
+26.04's (systemd 259, whose logind names every session `c<N>`, and OpenSSH 10), pinned by digest; `MOLECULE_IMAGE` runs
+it on another systemd.
 
 The `job` scenario runs no play on its container either. `molecule/job/driver.py`'s setup makes the service's and the
 jobs' accounts, the jobs' folder theirs at the mode the starter asks (`aw-service:aw-job` 2700), uv's own CPython of

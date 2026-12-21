@@ -44,6 +44,13 @@ def sh(container: str, command: str, *, check: bool = True) -> str:
     return done.stdout.strip()
 
 
+def said(container: str, command: str) -> str:
+    """command run by sh on container as root: "" where it exited 0, else its status and what it said on stderr."""
+    argv = ["docker", "exec", container, "sh", "-c", command]
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=600, check=False)
+    return "" if done.returncode == 0 else f"{done.returncode}: {done.stderr.strip()[-400:]}"
+
+
 def ok(container: str, command: str) -> bool:
     """Whether command run by sh on container as root exited 0."""
     argv = ["docker", "exec", container, "sh", "-c", command]
@@ -87,6 +94,10 @@ for _ in range(200):
 kept = there.accept()
 time.sleep(600)
 """
+
+# Whether a logind session is closing: its State read one by one, as systemd 259's list-sessions prints no state.
+CLOSING = "loginctl list-sessions --no-legend | awk '{print $1}' | xargs -rn1 loginctl show-session -p State --value"
+CLOSING += " | grep -qx closing"
 
 
 def login(key: str, user: str = ACCOUNT, port: int | None = None, host: str = "127.0.0.1", extra: str = "") -> str:
@@ -324,12 +335,13 @@ def cases(container: str) -> dict[str, object]:
 def named(container: str, held: Callable[[str, object, bool], None], keep: object, *keys: str) -> None:
     """Item 2, nothing but the logins it names, beside both keys: a closing session of a login gone ended with what it
     left, root's too (Q1); an sshd started from a person's login serving the owner and a kept controller's login, which
-    keeps its audit id, refused whole from that login and as root, then, that one gone, from a login below the sshd
-    or what one left behind, and ended as root, the owner's left (Q2, Q2b); no CAP_SYS_PTRACE, nothing ended (Q6)."""
+    keeps its audit id, refused from that login and as root, then, that one gone, from a login below the sshd or what
+    one left behind, and ended as root, the owner's left (Q2, Q2b; P2, the person's login gone too); no CAP_SYS_PTRACE,
+    nothing ended (Q6)."""
     both = ran(container, account.KEYS, {"keys": list(keys)})
     quiet = ">/dev/null 2>&1 </dev/null"
     sh(container, f"{login('person')} 'setsid -f sleep 731 {quiet}; nohup sudo -n sleep 732 {quiet} &'")
-    closing = waited(lambda: ok(container, "loginctl list-sessions --no-legend | grep -q closing"))
+    closing = waited(lambda: ok(container, CLOSING))
     q1 = ran(container, account.END, keep)
     none = waited(lambda: not ok(container, "pgrep -f '^(sudo -n )?sleep 73[12]$'"))
     first = both == account.Keyed(True, 0, 0) and closing and q1 == account.Ended(1) and none
@@ -358,6 +370,20 @@ def named(container: str, held: Callable[[str, object, bool], None], keep: objec
     held("item 2: then that login ended, never from below it or from what it left, the owner's left", seen, over)
     sh(container, f"pkill -u {OWNER} -f 'sleep 634'; pkill -f 'sleep 635'", check=False)
 
+    daemon = "/run/aw-sshd-2224.pid"
+    jobs = f"sudo -n /usr/sbin/sshd -p 2224 -o PidFile={daemon}; setsid -f sleep 761 {quiet}; "
+    sh(container, f"{login('person')} {shlex.quote(f'{jobs}sudo -n setsid -f sleep 762 {quiet}')}")
+    up = waited(lambda: ok(container, "ss -Htln '( sport = :2224 )' | grep -q ."))
+    closing = waited(lambda: ok(container, CLOSING))
+    jobs_left = f"pgrep -f '^(sudo -n setsid -f )?sleep 76[12]$' >/dev/null && kill -0 $(cat {daemon})"
+    below = ran(container, account.END, keep, ("controller", ACCOUNT), how=" -p 2224")
+    stayed = ok(container, jobs_left)
+    root = ran(container, account.END, keep)
+    gone = waited(lambda: not ok(container, "pgrep -f '^(sudo -n setsid -f )?sleep 76[12]$'"))
+    gone &= waited(lambda: not ok(container, f"kill -0 $(cat {daemon})"))
+    p2 = up and closing and below == account.Refused(5, "shared", 1) and stayed and root == account.Ended(1) and gone
+    held("item 2: a login gone that left an sshd, refused below it, ended as root", (below, stayed, root, gone), p2)
+
     looked = opened(container, "person", 636)
     blind = ran(container, account.END, keep, under="setpriv --bounding-set -sys_ptrace")
     seen = alive(container, 636)
@@ -372,7 +398,8 @@ def named(container: str, held: Callable[[str, object, bool], None], keep: objec
 def released(container: str, held: Callable[[str, object, bool], None]) -> None:
     """Item 5 and the refusal by name: a drop a respawning unit stops leaves no grant; the account in use (a session, a
     process outliving it, files in /tmp, /var/tmp and /dev/shm) refused from its own session, then removed through the
-    owner's sudo, its grant first, and read back; the next account made takes the freed uid and finds nothing of it;
+    owner's sudo, its grant first, and read back, the owner's logins holding its processes (sudo -u, sudo -iu, su -)
+    left whole; the next account made takes the freed uid and finds nothing of it;
     an account of its name the product did not make refused by make and drop alike, nothing of it changed."""
     home, rule, person = f"/home/{ACCOUNT}", f"/etc/sudoers.d/90-{ACCOUNT}", public(container, "person")
     uid, gid = sh(container, f"id -u {ACCOUNT}"), sh(container, f"id -g {ACCOUNT}")
@@ -394,10 +421,16 @@ def released(container: str, held: Callable[[str, object, bool], None]) -> None:
     held("item 5: a drop that stops leaves no grant", (stopped, expiry, grant, keyed, whole), first)
 
     quiet = ">/dev/null 2>&1 </dev/null"
-    sh(container, f"{login('person')} 'nohup setsid sleep 605 {quiet} & sudo -n setsid -f sleep 609 {quiet}'")
+    jobs = f"nohup setsid sleep 605 {quiet} & sudo -n setsid -f sleep 609 {quiet}"
+    started = said(container, f"{login('person')} {shlex.quote(jobs)}")
     files = "touch /tmp/aw-auto-a && mkdir -p /var/tmp/aw-auto-b && touch /var/tmp/aw-auto-b/c /dev/shm/aw-auto-d"
-    sh(container, f"{login('person')} {shlex.quote(files)}")
+    started += said(container, f"{login('person')} {shlex.quote(files)}")
     busy = opened(container, "person", 604)
+    # H1 (D1): the owner's logins, each holding a process of the account's (sudo -u, sudo -iu, su -), are left whole.
+    into = [f"sudo -n -u {ACCOUNT} sleep 822", f"sudo -n -iu {ACCOUNT} sleep 824"]
+    into.append(f"sudo -n su - {ACCOUNT} -c 'sleep 826'")
+    theirs = [opened(container, "person", 821 + 2 * n, OWNER, first=f"{one} {quiet} & ") for n, one in enumerate(into)]
+    theirs.append(waited(lambda: all(ok(container, f"pgrep -u {ACCOUNT} -f 'sleep 82{n}'") for n in (2, 4, 6))))
     logind = ok(container, "systemctl is-active --quiet systemd-logind")
     users = "loginctl list-users --no-legend 2>/dev/null || true"
     sessions = sh(container, users, check=False)
@@ -419,8 +452,11 @@ def released(container: str, held: Callable[[str, object, bool], None]) -> None:
         "visudo": not ok(container, "visudo -c"),
         "connection": not waited(lambda: not alive(container, 604)),
     }
-    seen = (dropped, left, files_left, logind, sessions)
-    held("item 5: removed whole and read back", seen, swept and not any(left.values()))
+    seen = (started, dropped, left, files_left, logind, sessions)
+    held("item 5: removed whole and read back", seen, not started and swept and not any(left.values()))
+    whole = [alive(container, seconds, OWNER) for seconds in (821, 823, 825)]
+    held("item 5: the owner's logins that held its processes left whole", (theirs, whole), all(theirs + whole))
+    sh(container, f"pkill -u {OWNER} -f 'sleep 82[135]'", check=False)
     again = ran(container, account.DROP, {})
     sh(container, "useradd --create-home later")
     reused = sh(container, "id -u later") == uid and not sh(container, "find /tmp /var/tmp /dev/shm -user later -print")
