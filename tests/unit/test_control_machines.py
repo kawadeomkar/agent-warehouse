@@ -56,11 +56,14 @@ EACH_WORKER = {"worker_fleet"}
 
 def _renewed(path: Path, sshkeys: str) -> None:
     """A new cloud-init instance's write of the keys Proxmox lists to the file at path, as cloud-init does it: each
-    line of a key it lists replaced by its own line of that key, the others kept, the keys it lists that no line holds
-    added at the end (upstream: cloudinit/ssh_util.py's update_authorized_keys)."""
+    line of a key it lists replaced by its own line of that key, the others kept, a blank line among them, the keys it
+    lists that no line holds added at the end (upstream: cloudinit/ssh_util.py's update_authorized_keys). It keeps a
+    line's spacing, where cloud-init writes every key's line again in single spaces: the test's lines are single-spaced.
+    """
     given = [each.strip() for each in urllib.parse.unquote(sshkeys).splitlines() if each.strip()]
     by_key = {each.split()[1]: each for each in given}
-    kept = [by_key.get(each.split()[1], each) for each in path.read_text().splitlines()]
+    held = path.read_text().splitlines()
+    kept = [by_key.get(each.split()[1], each) if len(each.split()) > 1 else each for each in held]
     path.write_text("".join(f"{each}\n" for each in (*kept, *(each for each in given if each not in kept))))
 
 
@@ -96,7 +99,8 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
     delta is a member of the pool with no record. A stop after alpha leaves beta as it was; then beta takes the line as
     vm_user, ghost (no VM of the pool) is GONE and gamma, with no address, is refused. Each keeps the person's line,
     takes the product's line before Proxmox's keys, the person's (alpha's the fleet's key bare, as before L46n), become
-    that line alone; a new cloud-init instance then leaves it the fleet's. A run again is held."""
+    that line alone, beta's from the person's line and the product's (review 656's L2); a new cloud-init instance
+    then leaves it the fleet's. A run again is held."""
     monkeypatch.setattr(machines, "PYTHON", "python3")
     monkeypatch.setattr(machines, "SUDO", "sudo")
     root = tmp_path / "machines"
@@ -108,7 +112,7 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
             made[name] = machine(root, name)
             planted(fake.base, vmid, made[name])
             _record(fake, vmid, name=name, automation=automation)
-            given = urllib.parse.quote(f"{FLEET_KEY if automation else PERSON}\n", safe="")
+            given = urllib.parse.quote(f"{FLEET_KEY}\n" if automation else f"{PERSON}\n{PRODUCT}\n", safe="")
             _pve(fake.base, "PUT", f"nodes/pve/qemu/{vmid}/config", sshkeys=given)
             filed(made[name], Path(os.environ["HOME"]) / ".ssh" / "agent-warehouse.known_hosts")
             (made[name].home / ".ssh").mkdir(mode=0o700, exist_ok=True)
@@ -149,7 +153,7 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
                 asyncio.run(machines.handed(ctx, host, admin, ("alpha", "beta"), key, done=stop_after_alpha, **ids))
             assert str(refused.value) == machines.STOPPED and [name for name, _ in done] == ["alpha"]
             assert (made["beta"].home / ".ssh" / "authorized_keys").read_text() == f"{PERSON}\n"
-            assert urllib.parse.unquote(fake.config(BETA)["sshkeys"]).strip() == PERSON
+            assert urllib.parse.unquote(fake.config(BETA)["sshkeys"]).strip() == f"{PERSON}\n{PRODUCT}"
             ctx.stopping.clear()
             rest = ("beta", "ghost", "gamma")
             with pytest.raises(machines.Refused) as refused:
