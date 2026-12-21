@@ -1211,6 +1211,12 @@ export's. (5) A retire given up after the hand-back leaves the computer able to 
 is its own fleet's, but nothing sealed later is safe from a copy of the wrap: the store is then re-keyed (`rekey`)
 before the controller drives the fleet again. (6) The machine slot and GitHub's login stay out of it, as of every
 export (`UNEXPORTED`). The reading is this card's; the wrap itself, its verb and its export, are still to build.
+**The retire's mark on every host** (card L25b, `control/retire_hosts.py`'s `unnamed`): as each host's
+administrator, every pool's mark is read and compared with `fleet/mark.py`'s `unnamed` before any is written, so that a
+mark naming another fleet or another control VM, or none that can be read, refuses the step with nothing written,
+naming that pool and host; then each is written in order, the current host's first, read again as it is written
+(`pve/outside.py`'s `pool_marked`). A mark naming none already is left and said, so that a retire stopped between two
+hosts finishes run again (`tests/unit/test_control_retire_hosts.py`).
 `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
 is out of help and the command reference until card L20g (`until`) and refused before anything: first with any of the
 control VM's options, `--rebuild` too (`ALONE`); then by name (`refusal`: this computer, which is `localhost`,
