@@ -279,7 +279,7 @@ Granting = Callable[[str, Mapping[str, object]], "tuple[str, str] | None"]
 def granting() -> Mapping[str, Granting]:
     """Each kind's grant by its method (starter.Grants for that method alone): the kind's own, a sign-in's for its
     machine by its name."""
-    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
+    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, take, verbs
     from claude_vm.control.service import backup
 
     return {
@@ -296,6 +296,7 @@ def granting() -> Mapping[str, Granting]:
         names.EXPORT_BACKUP: backup.grant,
         names.DEPLOY: verbs.grant,
         names.DESTROY: verbs.grant,
+        names.TAKE_MACHINE: take.grant,
     }
 
 
@@ -368,7 +369,7 @@ def parts(
     started by units(grants) and done by the job's table (work), the key files sent by send (the updater's where None),
     a push signed by key and sent by pushes (none where either is None); nothing is started. Refused where an operation
     starts a kind the job's table has no work for or no grant is given for."""
-    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
+    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, take, verbs
     from claude_vm.control.job import main as job
     from claude_vm.control.service import (
         admission,
@@ -452,6 +453,7 @@ def parts(
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
         made.operation(names.RENEW_GITHUB, None, renewal(read), renew),
         _placing(made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint), read.place),
+        _placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place),
         made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, github_manifest.TAKES),
         made.operation(names.COMPLETE_GITHUB_APP, None, github_manifest.COMPLETE_PLAN),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),

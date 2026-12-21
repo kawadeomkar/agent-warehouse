@@ -103,7 +103,7 @@ ROLES: Final = MappingProxyType(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
             | {VAULT, HOST, REPLACE, REVIEWED, RELEASED}
-            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP},
+            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE},
             persons=True,
         ),
     }
@@ -115,7 +115,7 @@ KINDS: Final = MappingProxyType(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
             | {VAULT, HOST, REPLACE, REVIEWED, RELEASED}
-            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP},
+            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE},
             persons=True,
         ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST}), persons=True),

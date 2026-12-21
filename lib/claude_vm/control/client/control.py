@@ -35,7 +35,9 @@ UNLOCK: Final = "unlock"
 SYNC: Final = "sync"
 REVIEWED: Final = "reviewed"
 APP: Final = "app"
-WORDS: Final = (UNLOCK, SYNC, REVIEWED, APP)
+TAKE: Final = "take"
+WORDS: Final = (UNLOCK, SYNC, REVIEWED, APP, TAKE)
+TAKE_HERE: Final = "error: take runs at the computer that handed the fleet over to the controller {controller}"
 ENDED_REVIEW: Final = "devices.reviewed"
 REVIEW_ENDED: Final = (
     "The controller {controller} answers every device again: the review its rebuild owed is ended. A device revoked or"
@@ -309,6 +311,9 @@ def asked(
         return EXITS["refused"]
     if values.get(APPROVE) and values.get(ADD_DEVICE) != "agent":
         print(UNAPPROVED, file=err)
+        return EXITS["refused"]
+    if given == [WORD] and values[WORD] == TAKE:
+        print(TAKE_HERE.format(**named), file=err)
         return EXITS["refused"]
     if given == [WORD] and values[WORD] == SYNC:
         return _synced(controller, control_dir, err)

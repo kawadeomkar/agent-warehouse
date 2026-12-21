@@ -753,7 +753,8 @@ def test_the_program_gives_each_new_step_its_request(monkeypatch, capsys) -> Non
         monkeypatch.setattr(handover, name, lambda request, step=step: given.append((step, request)) or {"ok": True})
         monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b'{"device": "laptop"}')))
         assert handover.main([step]) == 0 and json.loads(capsys.readouterr().out) == {"ok": True}
-    assert given == [(step, {"device": "laptop"}) for step in handover.STEPS[3:-1]]
+    framed = (handover.RESTORE, handover.IMPORT)
+    assert given == [(step, {"device": "laptop"}) for step in handover.STEPS[3:] if step not in framed]
 
 
 NAMED = {"name": "control.tail0123.ts.net", "agents": "agents0", "address": "192.0.2.30"}

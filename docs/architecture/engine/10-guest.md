@@ -409,7 +409,10 @@ ending the sessions is card L26's. `keylines-add` (`add`, card L19) puts one key
 no options: held where a file sshd reads holds a line of its key, declined where a copy of one commented out stands
 (the owner's no), else added at the end of the first file under the same lock, a newline given to a last line first,
 the file made 0600 and `~/.ssh` 0700 where missing, and another account's file or one of two hard links refused as a
-removal refuses them. `tests/unit/test_aw_keylines.py` holds it in its own process, on a
+removal refuses them. `keylines-only` (`only`, card L19c) leaves an automation account with one key: once a line of
+that key stands in a file sshd reads for the account (else `unkept`, nothing changed), every other key's line is taken
+out of each file as `keylines-remove` takes one out, under the same lock and with the same refusals; the engine's side
+refuses vm_user's account, whose keys are the person's. `tests/unit/test_aw_keylines.py` holds it in its own process, on a
 Python 3.10, on F30's stand-in machines, and with a real `sshd` on a lane for the `Match` blocks.
 
 The reading half (card J19) is a file of its own, `lib/claude_vm/guest/helper/keylines_read.py`: a line read as sshd

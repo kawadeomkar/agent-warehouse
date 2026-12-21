@@ -338,10 +338,12 @@ def role_variables(
     target: str,
     parts: Sequence[str],
     profile: Mapping[str, object] = MappingProxyType({}),
+    taken: bool = False,
 ) -> dict[str, object]:
     """The play's variables for the machine named target: its own, then each variable of the roles of parts, as TABLE
     makes them from settings (fleet/overrides.py's resolve), profile laid over every value but one given for the run
-    (and over that too for FIXED). Each value a copy; Refused, before anything is made, as the module says."""
+    (and over that too for FIXED), taken as automation takes it. Each value a copy; Refused, before anything is made, as
+    the module says."""
     held = _settings(settings)
     name = _target(target)
     roles = _parts(parts)
@@ -374,7 +376,8 @@ def role_variables(
                 made[variable] = laid[variable]
             elif variable in held:
                 made[variable] = held[variable].value
-    automation(made.get("common_automation_user"), made.get("common_user"), made.get("common_user_passwordless_sudo"))
+    account, user = made.get("common_automation_user"), made.get("common_user")
+    automation(account, user, made.get("common_user_passwordless_sudo"), taken)
     return copy.deepcopy(made)
 
 
@@ -396,16 +399,17 @@ MOVED = (
 )
 
 
-def automation(account: object, user: object, passwordless: object) -> str:
+def automation(account: object, user: object, passwordless: object, taken: bool = False) -> str:
     """The automation account vm_automation_user names, "" for none (§16.10); Refused where it is vm_user's, one the
-    base image has for itself, or while common_user_passwordless_sudo is false."""
+    base image has for itself, or while common_user_passwordless_sudo is false unless taken: the controller's configure
+    of a machine it took, whose automation account holds the fleet key alone (card L19c, §16.11)."""
     if not account:
         return ""
     if account == user:
         raise Refused(SAME)
     if not re.fullmatch(patterns.AUTOMATION, str(account)):
         raise Refused(SYSTEM.format(account=account))
-    if passwordless is False:
+    if passwordless is False and taken is not True:
         raise Refused(SUDO_OFF)
     return str(account)
 
