@@ -94,7 +94,7 @@ def asked(
 
 def _held(
     controller: state.Controller, control_dir: Path, command: Line, connect: Connect, err: IO[str]
-) -> tuple[Mapping[str, object], Mapping[str, list[object]]] | int:
+) -> tuple[Mapping[str, object], Mapping[str, list[str]]] | int:
     """The settings the controller keeps and its stale (service/settings.py's), or the exit status its asking ended
     with, said on err."""
     try:
@@ -120,9 +120,12 @@ def _held(
     if not isinstance(found, dict):
         print(printer.said(UNREAD, {"controller": controller.controller, "command": command}), file=err)
         return EXITS["failed"]
+    from claude_vm.text import one_line
+
     stale = answer.get("stale") if isinstance(answer, dict) else None
     listed = stale.items() if isinstance(stale, dict) else ()
-    return found, {str(name): kinds for name, kinds in listed if isinstance(kinds, list)}
+    held = {str(name): kinds for name, kinds in listed if isinstance(kinds, list)}
+    return found, {name: [one_line(kind, 64) for kind in kinds] for name, kinds in held.items()}
 
 
 class Controlled(settings_verb.Read):
@@ -134,10 +137,10 @@ class Controlled(settings_verb.Read):
         environ: Mapping[str, str],
         held: Mapping[str, object],
         controller: str,
-        stale: Mapping[str, list[object]] | None = None,
+        stale: Mapping[str, list[str]] | None = None,
     ):
         named = Path(f"the controller {controller}")
-        fleet = overrides._file(named, json.dumps(dict(held)).encode(), overrides.FLEET, environ)[0]
+        fleet = overrides.mapped(named, dict(held), overrides.FLEET, environ)
         client = overrides.read(home, None, environ=environ).client
         super().__init__(home, None, False, environ, overrides.Layers(fleet, None, client))
         self.where[overrides.FLEET] = str(named)
@@ -164,7 +167,7 @@ class Controlled(settings_verb.Read):
 def _shown(
     controller: state.Controller,
     held: Mapping[str, object],
-    stale: Mapping[str, list[object]],
+    stale: Mapping[str, list[str]],
     given: Mapping[str, Any],
     out: IO[str],
     err: IO[str],

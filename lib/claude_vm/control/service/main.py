@@ -175,11 +175,11 @@ def _fault(where: str) -> Callable[..., None]:
 
 
 class Fleet(Protocol):
-    """The controller's fleet as the service reads it (§16.11): its hosts' names, None where unread; each host's
-    settings for a status read; the machines a request names; what the approvals list and the agents' cap read at each
-    ask; the identities the App's opt-in mints for, None where unread; what a renewal reads, handed at its start; its
-    layer, kept read over it, handed to each job; a host's seed route; a machine's address, None where unknown, with no
-    wait; and changed, which suspends until the fleet may have changed since it was last called."""
+    """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; each host's settings for
+    a status read (fresh, until card L46d); a request's machines; what the list and the agents' cap read at each ask;
+    the identities the App mints for; what a renewal reads, handed at its start; its layer, kept read over it, and its
+    own rows (own), handed to each job; a host's seed route; a machine's address, None where unknown; and changed,
+    which suspends until the fleet may have changed since it was last called."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -199,6 +199,8 @@ class Fleet(Protocol):
 
     async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]: ...
 
+    async def own(self) -> Mapping[str, object]: ...
+
     def seeded(self, host: str) -> bool: ...
 
     def address(self, machine: str) -> str | None: ...
@@ -207,11 +209,10 @@ class Fleet(Protocol):
 
 
 class Unopened:
-    """No fleet on the controller: no host and no machine known, nothing minted, so no row is put; a status read asked
-    is refused (UNOPENED); the approvals list reads the fleet unread, so each request it lists waits for a person, and
-    the agents' cap, at the setting's default, counts each VM an agent's deploy names as one it makes; a renewal is
-    handed the fleet unread, no machine running; a job is handed the kept rows alone as the fleet's layer; no machine's
-    address is known, so an editor device opens none; and the fleet never changes."""
+    """No fleet on the controller: no host and no machine known, nothing minted; a status read is refused (UNOPENED);
+    the approvals list reads the fleet unread, so each request it lists waits for a person, and the agents' cap, at its
+    default, counts each VM an agent's deploy names as one it makes; a renewal is handed no machine running; a job the
+    kept rows alone as the layer, no row of the controller's own; no machine's address is known; and nothing changes."""
 
     async def hosts(self) -> Sequence[str] | None:
         return None
@@ -251,6 +252,9 @@ class Unopened:
         from claude_vm.control import layer
 
         return layer.of(None, kept)
+
+    async def own(self) -> Mapping[str, object]:
+        return {}
 
     def seeded(self, host: str) -> bool:
         return False
@@ -357,7 +361,6 @@ def parts(
     started by units(grants) and done by the job's table (work), the key files sent by send (the updater's where None),
     a push signed by key and sent by pushes (none where either is None); nothing is started. Refused where an operation
     starts a kind the job's table has no work for or no grant is given for."""
-    from claude_vm.control import layer
     from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
     from claude_vm.control.job import main as job
     from claude_vm.control.service import (
@@ -408,13 +411,6 @@ def parts(
     streams = stream.Streams()
     told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
 
-    async def layered() -> Mapping[str, object] | None:
-        try:
-            return await read.layer(await opened.read(settings.kept))
-        except layer.Unread as unread:
-            print(f"{names.SERVICE}: fleet: {unread}", file=sys.stderr)
-            return None
-
     made = jobs.Jobs(
         opened,
         starting,
@@ -424,7 +420,7 @@ def parts(
         gate=approving.gate,
         cap=capping,
         ended=told.ended,
-        layer=layered,
+        handed=functools.partial(handed, read, opened),
     )
 
     async def cancel(job_id: str, by: str) -> bool:
@@ -486,7 +482,7 @@ def parts(
         shown,
         listing.operation(opened, folder),
         *lists.operations(keys.held, read.hosts),
-        *settings.operations(opened, approving),
+        *settings.operations(opened, approving, read.layer),
         credentials.operation(approving, keys.approved),
         *kinds,
         *approving.operations(made),
@@ -521,6 +517,19 @@ def parts(
     )
     parted = (served, admitted, page, held, approving, listed, read, writer, waiting, told, watching)
     return Parts(opened, trail, keys, made, scheduler, record, *parted)
+
+
+async def handed(read: Fleet, opened: Store) -> Mapping[str, object] | None:
+    """What each job's inputs hold beside its own: the fleet's layer, kept read over it, and the controller's own rows
+    (control/layer.py); None, said, where either cannot be read."""
+    from claude_vm.control import layer
+    from claude_vm.control.service import settings
+
+    try:
+        return {layer.INPUT: await read.layer(await opened.read(settings.kept)), layer.OWN: await read.own()}
+    except layer.Unread as unread:
+        print(f"{names.SERVICE}: fleet: {unread}", file=sys.stderr)
+        return None
 
 
 async def _left(trail: Trail, part: Left) -> None:
