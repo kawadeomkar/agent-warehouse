@@ -250,6 +250,7 @@ DEPLOY: Final = "deploy"
 DESTROY: Final = "destroy"
 START_SIGNIN: Final = "signin.start"
 COMPLETE_SIGNIN: Final = "signin.complete"
+CANCEL_SIGNIN: Final = "signin.cancel"
 BUILD_IMAGES: Final = "image.build"
 COLLECT_IMAGES: Final = "image.collect"
 EXPORT_BACKUP: Final = "backup.export"
@@ -263,6 +264,7 @@ JOB_KINDS: Final = (
     CHECK_API_KEY,
     START_SIGNIN,
     COMPLETE_SIGNIN,
+    CANCEL_SIGNIN,
     BUILD_IMAGES,
     COLLECT_IMAGES,
     EXPORT_BACKUP,

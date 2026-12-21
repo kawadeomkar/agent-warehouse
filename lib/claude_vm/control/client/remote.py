@@ -1,7 +1,7 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
 verb asked as its method, followed to its end, drawn as at a computer (control/job/drawn.py), a destroy's saves then
 collected (client/saves.py); cancel as job.cancel (UNNAMED with no job); logs <job> --follow as job.follow; status,
-control, settings, vault, host, mcp and the logs' list as their client modules ask them; code run here (client/code.py);
+control, settings, vault, host, login, mcp and the logs' list as their modules ask them; code run here (client/code.py);
 any other verb refused. An agents' server asks as its agent device or is refused, and is refused code (AGENTS_CODE)."""
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ REQUEST_ID: Final = "request_id"
 JOB_OWN: Final = "job."
 DECLARING: Final = frozenset({"deploy", "destroy"})
 JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
-JOBS: Final = frozenset({"deploy", "destroy", "login"})
+JOBS: Final = frozenset({"deploy", "destroy"})
 CONTROL: Final = "control"
 MCP: Final = "mcp"
 CODE: Final = "code"
@@ -187,6 +187,11 @@ def asked(
         from claude_vm.control.client import hosts
 
         return hosts.asked(controller, control_dir, plain, connect=connect, out=out, err=err)
+    if verb.name == "login":
+        from claude_vm.control.client import login
+
+        agent = agents_device(controller)
+        return login.asked(controller, control_dir, plain, connect=connect, out=out, err=err, agent=agent)
     job = plain.get(JOB)
     following = verb.name == "logs" and isinstance(job, str) and plain.get("follow") is True and not plain.get("save")
     if verb.name == "logs" and not following:

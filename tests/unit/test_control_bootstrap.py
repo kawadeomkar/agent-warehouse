@@ -62,6 +62,7 @@ from claude_vm.control.job import backup as exporting
 from claude_vm.engine import fleet, init_api, report, routes, template
 from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.fleet import machines as fleet_machines
+from claude_vm.guest import keylines
 from claude_vm.hosts import model
 from claude_vm.pve import access, client, outside, ownership, pin, privileges
 from claude_vm.pve import record as pve_record
@@ -1924,7 +1925,7 @@ def _keying(monkeypatch, two) -> None:
         said = await stood(ctx, on, route, admin, name, key, ids)
         if on.name == TWO:
             member = ownership.Member.read(admin.config(NODE, KEYED_ON_TWO), twins=())
-            outside.machine_keys(admin, ownership.owned(member), f"{key.type} {key.data}")
+            outside.machine_keys(admin, ownership.owned(member), keylines.product_line(key, *ids))
         return said
 
     monkeypatch.setattr(machines, "_one", one)
@@ -1985,7 +1986,8 @@ def test_a_fleet_of_two_hosts_is_handed_over_whole_each_host_s_tokens_its_own_an
             [user] = [one for one in admin.users() if one.userid == FIELDS.token_user]
             assert [one.id for one in user.tokens] == [token]
     assert [(name, on, url) for name, *_, on, url in met] == [("alpha", "pve", host[0]), ("beta", TWO, two[0])]
-    assert _sshkeys(two[0]) == FLEET_KEY and _sshkeys(host[0]) != FLEET_KEY
+    assert _sshkeys(two[0]) == f"{FLEET_KEY} agent-warehouse:fleet={found.fleet}:controller={named}"
+    assert FLEET_KEY.split()[1] not in _sshkeys(host[0])
     assert len(logins) == 4 and _all_closed(logins, closed)
 
 

@@ -306,6 +306,7 @@ def granting() -> Mapping[str, Granting]:
     return {
         names.START_SIGNIN: _signin_grant,
         names.COMPLETE_SIGNIN: _signin_grant,
+        names.CANCEL_SIGNIN: _signin_grant,
         names.READ_STATUS: status_read.grant,
         names.CHECK_API_KEY: apikey.grant,
         names.RENEW_GITHUB: github.grant,

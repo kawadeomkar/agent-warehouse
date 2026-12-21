@@ -284,6 +284,24 @@ is not current, and `--json`'s top keys are the first host's); `--only` and name
 of every host, where a computer reads only those sections and names on the current host; and the attention list is
 kept whole under `--only`.
 
+**`login` at a client (card L21e).** `login` is no job of its own, since a job for the whole queue would wait on a
+person: the client (`lib/claude_vm/control/client/login.py`) signs each VM it names in to Claude, one after another,
+through the sign-in's operations below. For each it asks `signin.start`, follows its job to its end, and reads the
+attempt (`signin.read`). A waiting attempt's page is said in the base's words, never opened here, and the code is read
+hidden at the terminal and sent only as `signin.complete`'s argument; that job is followed and the attempt read again,
+claude asking the whole code again where it does. Enter alone, a blank code, or no terminal cancels the attempt
+(`signin.cancel`) and skips the VM; a Ctrl-C at the code cancels it and stops the run (130). A refusal, a lost
+connection, a refused code or an attempt that ended unsigned fails that VM alone, in claude's words where it gave some,
+and the next VM goes on. An agent's device starts the attempt and says its link and that a person completes it on the
+page, asking no code. Each VM left signed out keeps its `aw login <name> --only claude` line, said under NEXT STEPS at
+the end, and the run exits 2 where any VM failed, else 0. With no `--only`, GitHub's and Tailscale's sign-ins are said,
+on lines of their own, not built yet at a client (cards L21l and L21m), which is no failure; `--only github` or `--only
+tailscale`, no name (`aw status --only sign-ins` reads every VM's), and `--host`, `--set` or `--take-over-past` are
+refused with nothing asked. A client is not a computer in these: its page opens in no browser here, as `login_desktop`
+is the controller's setting; no forward brings the browser back (card L21k); the run is no declared run with a live
+view; and the marker of a login made and Remote Control's start after it are not the client's
+(`tests/unit/test_control_login.py`).
+
 **`release` at a client (card L44).** The controller holds no command that writes or removes a marker, so the person's
 computer releases a listed machine itself: `release` is one of `cli/dispatch.py`'s `AT_THE_COMPUTER`, and its handler,
 `lib/claude_vm/control/client/released.py`'s `run`, runs J13's steps ([§16.4](4-engine.md)) through `engine/release.py`'s
@@ -603,7 +621,10 @@ the status reads' new token as the store step's; only then the service's store, 
 and cleared (`restore.cleared`: page sessions, enrolments, push subscriptions and approvals no job spent removed, the
 setting `devices.review` owed to this computer's device, the digest kept as `import.digest`, a trail row
 `controller.import`), written whole where the service opens it (`store.PATH`) by a rename with the service stopped; a
-store that keeps that digest already is not written again, and one that cannot be read refuses the step. The tailnet
+store that keeps that digest already is not written again, and one that cannot be read refuses the step. A new control
+VM's service has never started, so its unit's `StateDirectory=` has not made the service's folder: the step makes it as
+the unit does, 0700 and the service account's, in the folder the role makes, and leaves an existing one as it is; the
+store written there is the service account's, 0600, so that the service starts on it (card L46o). The tailnet
 step is given the old full name (`name`): a node joined under another, the old device still holding it, is logged out
 and refused, its removal in the tailnet's console said; under it, the service is started. The controller's new host key
 is pinned again here and in each of this computer's agents' folders; every other computer copies it, as the run and the
@@ -1055,14 +1076,21 @@ run reads it (`fleet.requested`) and, over this computer's SSH signed by the per
 where one is taken), its account, the automation account where its record names one and vm_user's otherwise, given the
 fleet key's line in the product's form by the helper's `keylines-add`
 ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)); the person's own line stays, card
-L19c's to take off once the controller has proved the fleet key. Then its cloud-init keys in Proxmox are set to the
-fleet key alone as the administrator (`pve/outside.py`'s `machine_keys`: read, held to its SMBIOS UUID and written with
-that read's digest, nothing sent where they hold it already; `VM.Audit` and `VM.Config.Cloudinit` among
-`CONTROL_CALLS`), its identity (its SMBIOS UUID) is kept in the bootstrap's record (`handed`), and the VM is taken off
-the list. `KEYED` says it, with `keylines`' own sentences where sshd's files were defaulted or an
-`AuthorizedKeysCommand` stands. No step relies on that new instance to put a key on, nor takes `sshkeys` for what a VM
-holds (X42's H-2: cloud-init's keys only add): the key is on the account first. A VM refused (no address, its line not
-added, its keys not written: `UNADDRESSED`, `UNKEYED`), or a run that stops between VMs (`STOPPED`), keeps the VMs left
+L19c's to take off once the controller has proved the fleet key. Then its cloud-init keys in Proxmox are set to that
+same line alone, in the product's form (`guest/keylines.py`'s `product_line`, card L46n), as the administrator
+(`pve/outside.py`'s `machine_keys`: read, held to its SMBIOS UUID and written with that read's digest, nothing sent
+where they hold it already; `VM.Audit` and `VM.Config.Cloudinit` among `CONTROL_CALLS`), its identity (its SMBIOS UUID)
+is kept in the bootstrap's record (`handed`), and the VM is taken off the list. `KEYED` says it, with `keylines`' own
+sentences where sshd's files were defaulted or an `AuthorizedKeysCommand` stands. No step relies on that new instance to
+put a key on, nor takes `sshkeys` for what a VM holds (X42's H-2: cloud-init's keys only add): the key is on the account
+first. A new instance does write its own line over the account's line of a key it lists (cloud-init's
+`update_authorized_keys`; X19's case 5 saw the comment go where `sshkeys` held the key bare), so `sshkeys` holds the
+very line the account was given, and the line stays the fleet's. A machine's line of the fleet's key is recognised by
+its comment (`keylines_read.COMMENT`) only where a line's IDs are read, and only to act on a line that has them (a
+take's strangers, `adoption.strangers`; the adopted machines' undo, which keeps any other as the owner's edit); `status`
+and a take's offer go by the key itself, its fingerprint against the record's controllers' keys. So a line whose comment
+went is never taken for a key of no fleet. A VM refused (no address, its line not added, its keys not written:
+`UNADDRESSED`, `UNKEYED`), or a run that stops between VMs (`STOPPED`), keeps the VMs left
 listed, the mark and the record naming no controller. The mark of none lets a changing run through meanwhile (`aw
 deploy` may make a VM; review 611's H1, ruled so), so every run, the first and a run again alike, lists the pool again
 and adds to the record's list each VM of the fleet's neither on it nor handed over (`missing`, by identity, so a VM made
@@ -1723,51 +1751,56 @@ the client's typing and the service (`setting.not_built`) refuse it (`tests/unit
 Claude's sign-in is a resource of the service's, `lib/claude_vm/control/service/signins.py`, finished from any device.
 `signin.start` names a machine; in one transaction of the store, once the caller is checked, it refuses a name no
 machine has (`signin.no_machine`) and a machine whose attempt is still starting, waiting or completing (`signin.taken`,
-naming that attempt), each refusal audited, admits a job that holds the machine exclusively (`jobs.machine`, the lock
-a sign-in's jobs take, which a job of another kind takes too where it must not run beside a sign-in), and writes the
+naming that attempt), each refusal audited, admits a job that holds the machine exclusively (`jobs.machine`, the lock a
+sign-in's jobs take, which a job of another kind takes too where it must not run beside a sign-in), and writes the
 attempt `starting`, all of it or none. Each of the attempt's jobs, the start's and the complete's, is given its
 machine's place, the host, address and VMID the opened fleet holds for the identity resolved at admission
 (`Fleet.place`, from the reads that landed), and its host's hop from the host's `host.yml` (its address, its account,
 `jump` or else the host's own, and its port) and the controller's own values of this computer's rows for it, from the
 service's home (`vm_ssh_route`, `vm_ssh_options`, `network_proxy` and `tls_ca_file`, review 630's M1 and M4), none of
-them a secret; a machine it places nowhere, never read with an address, gone
-since the start or on a host whose `host.yml` cannot be read, is refused `machine.no_address`, audited, and a mint's job
-is given its machine's place as its row starts it, refused alike (card L46c). While a job holds the machine, the
-complete's own while it ends among them, the start waits, `Signins.wait` seconds at most and then `lock.held`, as a code
-does. The job's work, `lib/claude_vm/control/job/signin.py`, leaves claude waiting on the machine through the keeper
-([§16.10](10-guest.md)), in its transient unit as root or on 2.x's pipe, and says each state the keeper enters as a
-`signin` event, never the code; the service follows that job's events alone, each held to its form (the page and the
-full page held whole to claude's `PAGE_PATTERN` and its `URL`, the unit, its invocation, the start's time and the login
-file's identity that a later end is judged by, under `held`), and moves the attempt only from the states that job acts
-in, so a late event of the start's job never moves an attempt its complete's job holds. The link every device shows,
-the phone's among them, is the page claude printed, which needs no port; the forward's port is the full page's, for a
-computer's forward alone. The attempt's state is the service's record and never systemd's, since a collected unit
-leaves only its journal: `waiting` with its expiry, the attempt's start by the service's own clock plus the keeper's
-limit on claude's whole life, rounded down, so never later than claude's own end, and `expired` once that clock passes
-it, read from nothing on the machine; `failed` with claude's words, or with its job's end where the job said nothing
-more; `signed_in` where the keeper said so: claude said it signed in (its exit 0 on the pipe, its words in the unit)
-and the probe found its login, or the unit ended unread and the login file changed since the start. `signin.complete` names a waiting attempt and carries its code. It waits, `Signins.wait` seconds at
-most and then `lock.held`, while a job holds the machine, the start's own while it ends among them; then one
-transaction admits the completing job and moves the attempt to `completing`, the service puts the code at the key
-holder as that job's input (`input.put`, on a connection of its own) and starts the job, which takes it once and hands
-it to the keeper's writer on standard input alone. A put that fails starts no job: the job is closed unstarted, the
-attempt waits again under its start's job, and the refusal, `signin.unsent`, says the code was not sent. The code is
-in no row, audit row, job argument, event or log of the service's, and the API's errors never say it back. A code
-claude refuses ends claude at once, and the attempt `failed` in claude's words with `signin.start` offered again; a
+them a secret; a machine it places nowhere, never read with an address, gone since the start or on a host whose
+`host.yml` cannot be read, is refused `machine.no_address`, audited, and a mint's job is given its machine's place as
+its row starts it, refused alike (card L46c). While a job holds the machine, the complete's own while it ends among
+them, the start waits, `Signins.wait` seconds at most and then `lock.held`, as a code does. The job's work,
+`lib/claude_vm/control/job/signin.py`, leaves claude waiting on the machine through the keeper ([§16.10](10-guest.md)),
+in its transient unit as root or on 2.x's pipe, and says each state the keeper enters as a `signin` event, never the
+code; the service follows that job's events alone, each held to its form (the page and the full page held whole to
+claude's `PAGE_PATTERN` and its `URL`, the unit, its invocation, the start's time and the login file's identity that a
+later end is judged by, under `held`), and moves the attempt only from the states that job acts in, so a late event of
+the start's job never moves an attempt its complete's job holds. The link every device shows, the phone's among them, is
+the page claude printed, which needs no port; the forward's port is the full page's, for a computer's forward alone. The
+attempt's state is the service's record and never systemd's, since a collected unit leaves only its journal: `waiting`
+with its expiry, the attempt's start by the service's own clock plus the keeper's limit on claude's whole life, rounded
+down, so never later than claude's own end, and `expired` once that clock passes it, read from nothing on the machine;
+`failed` with claude's words, or with its job's end where the job said nothing more; `signed_in` where the keeper said
+so: claude said it signed in (its exit 0 on the pipe, its words in the unit) and the probe found its login, or the unit
+ended unread and the login file changed since the start. `signin.complete` names a waiting attempt and carries its code.
+It waits, `Signins.wait` seconds at most and then `lock.held`, while a job holds the machine, the start's own while it
+ends among them; then one transaction admits the completing job and moves the attempt to `completing`, the service puts
+the code at the key holder as that job's input (`input.put`, on a connection of its own) and starts the job, which takes
+it once and hands it to the keeper's writer on standard input alone. A put that fails starts no job: the job is closed
+unstarted, the attempt waits again under its start's job, and the refusal, `signin.unsent`, says the code was not sent.
+The code is in no row, audit row, job argument, event or log of the service's, and the API's errors never say it back. A
+code claude refuses ends claude at once, and the attempt `failed` in claude's words with `signin.start` offered again; a
 code posted to an attempt that is not waiting is refused `signin.not_waiting` with its state, unsent, and no job waits
 on a person. A computer and the page start and complete an attempt; an agent starts one and never completes it.
+`signin.read` answers an attempt by its ID as every device shows it (`signin.unknown` for none), to whoever may start
+one; `signin.cancel` ends a waiting attempt's claude by a job of its own, `signin.cancel` the kind, granted the hop key
+alone as the start's and the complete's are, which the keeper's end runs ([§16.10](10-guest.md)): the attempt stays
+`waiting` under that job, whose `signin` event alone moves it on from `waiting` (`cancelled`, or `failed` with why), and
+an attempt not waiting is refused `signin.not_waiting` (card L21e). A computer and the page cancel one, an agent never.
 `Signins.then` wraps only a job-starting operation whose verb names machines (else `ValueError`): the operation takes
 `then: signin`, refused at once (`<method>.then:value`, an argument's error) where the request names no machine or an
 empty list, and once its job has succeeded starts an attempt for each machine it names, with nothing held between the
 two, a repeated request's chain watched once. `then` is what follows a job and never its argument (`jobs.owned`): the
-job's row, its inputs and a repeat's comparison with a job hold the arguments without it, while a request that waits
-for an approval keeps it in the operation the person approves, under its digest, and the job `approval.approve` starts
-is followed as the request's own would have been, an attempt started for its machines as the device that asked, never
-the one that approved. Once the job is approved, a repeat that adds `then` is answered with the job and starts the
-sign-in, as a direct create's repeat does: that grants nothing, since `signin.start` is on no approval list and every
-device that may ask a create may start a sign-in itself. Which
-machine a job reaches and how (its address, the fleet key, the sudo password) is the work's `reach`, which the cards
-that give the controller its fleet fill (`tests/unit/test_control_signins.py`).
+job's row, its inputs and a repeat's comparison with a job hold the arguments without it, while a request that waits for
+an approval keeps it in the operation the person approves, under its digest, and the job `approval.approve` starts is
+followed as the request's own would have been, an attempt started for its machines as the device that asked, never the
+one that approved. Once the job is approved, a repeat that adds `then` is answered with the job and starts the sign-in,
+as a direct create's repeat does: that grants nothing, since `signin.start` is on no approval list and every device that
+may ask a create may start a sign-in itself. Which machine a job reaches and how (its address, the fleet key, the sudo
+password) is the work's `reach`, which the cards that give the controller its fleet fill
+(`tests/unit/test_control_signins.py`).
 
 The service's entry is `lib/claude_vm/control/service/main.py`, one process started as `--name <the control VM's full
 name> --release <its release>`. It makes no socket of its own: it takes the API's and the page's from systemd by their

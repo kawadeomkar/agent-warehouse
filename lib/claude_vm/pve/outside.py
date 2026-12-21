@@ -130,17 +130,17 @@ def pool_marked(admin: Administrator, pool: str, named: Callable[[str], str], wr
     return after != comment
 
 
-def machine_keys(admin: Administrator, vm: Owned, key: str) -> bool:
-    """vm's cloud-init keys in Proxmox (sshkeys) set to key alone, a fleet VM's (an Owned): its configuration read and
-    held to its SMBIOS UUID, then written with that read's digest (edit_config), nothing sent where they are key
-    already. Whether they were written."""
+def machine_keys(admin: Administrator, vm: Owned, line: str) -> bool:
+    """vm's cloud-init keys in Proxmox (sshkeys) set to line alone, one key's line with its comment, a fleet VM's (an
+    Owned): its configuration read and held to its SMBIOS UUID, then written with that read's digest (edit_config),
+    nothing sent where they are that line already. Whether they were written."""
     import urllib.parse
 
-    if not isinstance(key, str) or len(key.split()) != 2:
-        raise ValueError("a VM's cloud-init key is one public key, its type and base64")
+    if not isinstance(line, str) or len(line.split()) != 3 or " ".join(line.split()) != line:
+        raise ValueError("a VM's cloud-init key is one public key's line: its type, base64 and comment")
 
     def edit(config: VmConfig) -> dict[str, str] | None:
         held = urllib.parse.unquote(str(config.values.get("sshkeys") or ""))
-        return None if [each.strip() for each in held.splitlines() if each.strip()] == [key] else {"sshkeys": key}
+        return None if [each.strip() for each in held.splitlines() if each.strip()] == [line] else {"sshkeys": line}
 
     return bool(admin.edit_config(vm, edit))

@@ -132,6 +132,11 @@ copy however your terminal wraps it, and only what the run did not settle. Nothi
 aw login alpha --only github
 ```
 
+With a control VM, `aw login <name>` signs each VM in to Claude through the controller, one after another: it prints the
+sign-in page and asks for the code it shows, and NEXT STEPS lists the VMs left signed out as above. GitHub's and
+Tailscale's sign-ins are not run there yet, and it says so on a line of its own, which is not a failure; Enter alone at
+the code cancels that VM's sign-in and goes on to the next, and Ctrl-C there cancels it and stops the run.
+
 ## Stopping a run
 
 Ctrl-C stops a run: it says it is stopping, lets what it started end for up to 30 seconds, and ends `cancelled`, with
