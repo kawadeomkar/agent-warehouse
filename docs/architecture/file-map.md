@@ -70,10 +70,13 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
 .claude/rules/                    each area's rules beside CLAUDE.md, which Claude Code loads when a file their paths:
                                   globs name is read or edited; with settings.json the only files under .claude/ that
                                   git and the tracked-file guard admit
-  engine.md                       the deploy chain, a run, its locks and record, the command line's checks
-  proxmox.md                      what is the fleet's, the templates, a VM's creation, destroy, status, the client
-  guest.md                        what a machine installs, layer 2's steps, layer 1's play, child and roles
-  tests.md                        the fakes, the scenarios and xdist's groups
+  engine.md                       the deploy chain, a run, its locks and record, the command line's checks, the
+                                  transport, ssh, the routes, aw code and the repository sync
+  proxmox.md                      what is the fleet's, the templates, a VM's creation, destroy, init, status, the client
+  guest.md                        what a machine installs, layer 2's steps and sign-ins, layer 1's play, child and roles
+  control.md                      the controller's names, service, keys, jobs, grants and approvals
+  fleet.md                        the fleet's files: its hosts, its opened vault and its settings
+  tests.md                        what a test never touches, the fakes, the scenarios and xdist's groups
   docs.md                         how a page of the wiki is written
   repository.md                   how every task of the justfile runs, the toolchain's traps, CI's scans
 .gitignore, .editorconfig         what git leaves out - your settings, the vault, logs, the sessions saved - and how

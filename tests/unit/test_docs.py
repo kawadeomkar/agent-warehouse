@@ -759,58 +759,60 @@ NAMED_TEST = re.compile(r"(?:tests/unit/)?(test_\w+\.py)((?:::\w+)*)(?:\[[^\]]*\
 NAMED_CASE = re.compile(r"test_\w+|Test[A-Z]\w*")
 # What holds a rule: a test file, or a Molecule scenario (a role's, or one of molecule/).
 HOLDER = re.compile(rf"{NAMED_TEST.pattern}|(?:roles/\w+/)?molecule/\w+(?:/\w+)?")
-# The memory page: a file past 200 lines "consume[s] more context and may reduce adherence"; the root, which holds
-# every security line, about 450.
+# The memory page: a file past 200 lines "consume[s] more context and may reduce adherence"; the root, which loads at
+# every start and holds the security groups that cross areas, at most 220 (card K21j).
 RULES_LINES = 200
-ROOT_LINES = 451
+ROOT_LINES = 220
 
 
-# The owner's rule (2026-12-09): every security line is a group of CLAUDE.md, never of a rules file.
-SECURITY_GROUPS = (
-    "No addresses in git.",
-    "No secrets in git.",
-    "A VM is the fleet's by its pool and a valid record",
-    "A golden template holds nothing of one VM's",
-    "A template the project did not build is only read and cloned.",
-    "What a machine installs that its vendor signs is held to the signature",
-    "An API key and Remote Control are mutually exclusive.",
-    "The GitHub sign-in converges both ways",
-    "Tests never open the developer's browser",
-    "Claude's sign-in comes back over a forward",
-    "Tests never touch a real Proxmox, GitHub, Tailscale or hypervisor.",
-    "Tailscale's auth key joins a VM once",
-    "A host is a folder of the fleet's files",
-    "The product writes on this computer, outside the checkout, only what one list names.",
-    "Where the route goes through the Proxmox host",
-    "The managed SSH config gets a block only for a name and an address",
-    "`aw code` writes in one directory of its own on the VM",
-    "The repository sync carries the checkout",
-    "`aw destroy` saves what of a VM's Claude Code sessions exists only there",
-    "Tests never read or write the developer's `~/.claude`.",
-    "Tests never write into the developer's `~/.ssh`.",
-    "Tests never read or write the developer's fleet folder.",
-    "A process that holds the opened vault dumps no core",
-    "Tests never touch the login keychain",
-    "`aw init` writes only what is still unset",
-    "`aw init`'s offer is the one change the product makes on Proxmox",
-    "`aw status` is read-only information",
-    "`aw settings` reads without changing anything",
-    "The MCP server runs `aw` and nothing else",
-    "An agent never chooses where a credential goes",
-    "One transport sends every HTTPS request of the engine",
-    "One class sends the Proxmox token",
-    "Every `ssh` the new engine starts carries `BatchMode=yes`",
-    "`aw destroy` deletes only what it read itself",
-    "`gitleaks --staged` scans the index",
-    "Every become, layer 1's, layer 2's and status's probe's, is root",
-    "ansible-core 2.22 masks every secret it registered",
-    "On a controller, the service keeps no secret",
-    "A job gets only what its kind allows, on a grant it redeems itself",
-    "An approval is verified by one check",
-    "A job changes only the machines it names",
-    "No job waits on a person",
-    "The status read job changes nothing",
-)
+# The owner's rules (2026-12-09, narrowed 2026-12-21 at card K21j): a security group that crosses areas (an address
+# or a secret in git, what is the fleet's and what a deletion takes, what an agent may reach) is CLAUDE.md's; one that
+# names one area's files alone is that area's rules file's. Each group by its opening, and the one file that holds it.
+SECURITY_GROUPS = {
+    "No addresses in git.": "CLAUDE.md",
+    "No secrets in git.": "CLAUDE.md",
+    "A VM is the fleet's by its pool and a valid record": "CLAUDE.md",
+    "A golden template holds nothing of one VM's": ".claude/rules/proxmox.md",
+    "A template the project did not build is only read and cloned.": ".claude/rules/proxmox.md",
+    "What a machine installs that its vendor signs is held to the signature": ".claude/rules/guest.md",
+    "An API key and Remote Control are mutually exclusive.": ".claude/rules/guest.md",
+    "The GitHub sign-in converges both ways": ".claude/rules/guest.md",
+    "Tests never open the developer's browser": ".claude/rules/tests.md",
+    "Claude's sign-in comes back over a forward": ".claude/rules/guest.md",
+    "Tests never touch a real Proxmox, GitHub, Tailscale or hypervisor.": ".claude/rules/tests.md",
+    "Tailscale's auth key joins a VM once": ".claude/rules/guest.md",
+    "A host is a folder of the fleet's files": ".claude/rules/fleet.md",
+    "The product writes on this computer, outside the checkout, only what one list names.": "CLAUDE.md",
+    "Where the route goes through the Proxmox host": ".claude/rules/engine.md",
+    "The managed SSH config gets a block only for a name and an address": ".claude/rules/engine.md",
+    "`aw code` writes in one directory of its own on the VM": ".claude/rules/engine.md",
+    "The repository sync carries the checkout": ".claude/rules/engine.md",
+    "`aw destroy` saves what of a VM's Claude Code sessions exists only there": ".claude/rules/proxmox.md",
+    "Tests never read or write the developer's `~/.claude`.": ".claude/rules/tests.md",
+    "Tests never write into the developer's `~/.ssh`.": ".claude/rules/tests.md",
+    "Tests never read or write the developer's fleet folder.": ".claude/rules/tests.md",
+    "A process that holds the opened vault dumps no core": ".claude/rules/fleet.md",
+    "Tests never touch the login keychain": ".claude/rules/tests.md",
+    "`aw init` writes only what is still unset": ".claude/rules/proxmox.md",
+    "`aw init`'s offer is the one change the product makes on Proxmox": ".claude/rules/proxmox.md",
+    "`aw status` is read-only information": ".claude/rules/proxmox.md",
+    "`aw settings` reads without changing anything": ".claude/rules/fleet.md",
+    "The MCP server runs `aw` and nothing else": "CLAUDE.md",
+    "An agent never chooses where a credential goes": "CLAUDE.md",
+    "One transport sends every HTTPS request of the engine": ".claude/rules/engine.md",
+    "One class sends the Proxmox token": ".claude/rules/engine.md",
+    "Every `ssh` the new engine starts carries `BatchMode=yes`": ".claude/rules/engine.md",
+    "`aw destroy` deletes only what it read itself": "CLAUDE.md",
+    "`gitleaks --staged` scans the index": "CLAUDE.md",
+    "Every become, layer 1's, layer 2's and status's probe's, is root": ".claude/rules/guest.md",
+    "ansible-core 2.22 masks every secret it registered": ".claude/rules/guest.md",
+    "On a controller, the service keeps no secret": ".claude/rules/control.md",
+    "A job gets only what its kind allows, on a grant it redeems itself": ".claude/rules/control.md",
+    "An approval is verified by one check": ".claude/rules/control.md",
+    "A job changes only the machines it names": ".claude/rules/control.md",
+    "No job waits on a person": ".claude/rules/control.md",
+    "The status read job changes nothing": ".claude/rules/control.md",
+}
 
 
 def _rule_texts() -> dict[str, str]:
@@ -972,10 +974,10 @@ def _rules_problems(name: str, text: str, tracked: list[str], mapped: str, root:
 
 
 def test_each_rules_file_loads_by_globs_that_match_tracked_files_names_each_group_s_test_and_is_in_the_file_map():
-    """CLAUDE.md keeps every security line and each area's other groups are in a rules file of .claude/rules/, which
-    Claude Code loads when a file its globs name is read or edited: a glob that names no file loads its rules for
-    nothing a builder touches, a group without its test is held by nothing, and a file the map leaves out is not on the
-    page a reader is sent to."""
+    """CLAUDE.md keeps the security groups that cross areas, at most ROOT_LINES lines, and each area's groups are in a
+    rules file of .claude/rules/, which Claude Code loads when a file its globs name is read or edited: a glob that
+    names no file loads its rules for nothing a builder touches, a group without its test is held by nothing, and a
+    file the map leaves out is not on the page a reader is sent to."""
     tracked = [str(path.relative_to(REPO)) for path in _files()]
     mapped = _file_map_entries((DOCS / "architecture" / "file-map.md").read_text()).get(".claude/rules", "")
     root = (REPO / "CLAUDE.md").read_text()
@@ -1017,12 +1019,29 @@ def test_each_rules_file_loads_by_globs_that_match_tracked_files_names_each_grou
     assert {each: _glob(each).fullmatch("c/d/e.md") is not None for each in expected} == expected
 
 
-def test_every_security_line_is_in_claude_md_and_in_no_rules_file():
+def _security_problems(texts: dict[str, str]) -> list[str]:
+    """Each security group that is not a group of its one file: held by no file, or by two."""
     placed = {
-        opening: [name for name, text in _rule_texts().items() if f"\n- **{opening}" in text]
-        for opening in SECURITY_GROUPS
+        opening: [name for name, text in texts.items() if f"\n- **{opening}" in text] for opening in SECURITY_GROUPS
     }
-    assert {opening: names for opening, names in placed.items() if names != ["CLAUDE.md"]} == {}
+    return [
+        f"{opening}: held by {names or 'no file'}, not by {SECURITY_GROUPS[opening]} alone"
+        for opening, names in placed.items()
+        if names != [SECURITY_GROUPS[opening]]
+    ]
+
+
+def test_every_security_group_is_in_its_one_file_and_in_no_other():
+    """A security group that crosses areas loads at every start, in CLAUDE.md; one of one area's files loads with
+    them, in that area's rules file: a group dropped from its file is held by nothing, and one left in two is two rules
+    that drift apart."""
+    texts = _rule_texts()
+    assert _security_problems(texts) == []
+    opening, name = "No job waits on a person", ".claude/rules/control.md"
+    dropped = {**texts, name: texts[name].replace(f"\n- **{opening}", "\n- **No job")}
+    assert _security_problems(dropped) == [f"{opening}: held by no file, not by {name} alone"]
+    twice = {**texts, "CLAUDE.md": f"{texts['CLAUDE.md']}\n- **{opening}**\n"}
+    assert _security_problems(twice) == [f"{opening}: held by ['CLAUDE.md', '{name}'], not by {name} alone"]
 
 
 @functools.cache
