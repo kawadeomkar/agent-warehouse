@@ -30,21 +30,24 @@ from ansible.module_utils.marker_read import (  # pyrefly: ignore[missing-import
     read,
     refusal,
 )
+from ansible.module_utils.walk import (  # pyrefly: ignore[missing-import]
+    FOLDER_MODE,
+    LINKED_FOLDER,
+    OPENING,
+    UNSAFE,
+    WALK_KINDS,
+    walked,
+)
 
 DEADLINE = 5.0
 DONE, DIFFERS, IN_THE_WAY, FAILED, BAD, LATE = 0, 3, 4, 5, 6, 9
 WRITING = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
-OPENING = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 PRINTABLE = frozenset(b"\n" + bytes(range(0x20, 0x7F)))
 MARKER_MODE = 0o644
-FOLDER_MODE = 0o755
 STAND_IN = ("root", "owner")
 ROOT = ("/", (0, 0))
 EXPECT = "expect"
 ABSENT, DIGEST, UNREADABLE = "absent", "sha256:", "unreadable:"
-UNSAFE = "unsafe-path"
-LINKED_FOLDER = "linked-folder"
-WALK_KINDS = {errno.ELOOP: "link", errno.ENOTDIR: "not-a-directory"}
 TOKEN_REASONS = frozenset({*REASONS, "not-a-directory", UNSAFE, LINKED_FOLDER})
 LOOKS = 3
 # §16.10
@@ -190,57 +193,9 @@ def _synced(folder: int) -> None:
         pass
 
 
-def _safe(descriptor: int, owner: tuple[int, int]) -> bool:
-    seen = os.fstat(descriptor)
-    return seen.st_uid == owner[0] and not seen.st_mode & 0o022
-
-
-def _in_the_way(parent: int, name: str, error: OSError) -> tuple[int, dict[str, object]]:
-    try:
-        linked = stat.S_ISLNK(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode)
-    except OSError:
-        linked = False
-    return IN_THE_WAY, {"error": LINKED_FOLDER if linked else WALK_KINDS[error.errno or errno.ENOTDIR]}
-
-
 def _walked(root: str, owner: tuple[int, int], make: bool) -> int | tuple[int, dict[str, object]] | None:
-    """The marker's folder opened from root a folder at a time, each owner's that no group or other may write, the
-    last made owner's at FOLDER_MODE where missing and make, one another made first taken as found: its descriptor;
-    None where a folder is missing and not make; otherwise what to answer."""
-    try:
-        here = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-    except OSError as error:
-        return FAILED, {"error": _named(error)}
-    made = False
-    for name in FOLDER:
-        try:
-            if not _safe(here, owner):
-                return IN_THE_WAY, {"error": UNSAFE}
-            if make and name == FOLDER[-1]:
-                try:
-                    os.mkdir(name, FOLDER_MODE, dir_fd=here)
-                    made = True
-                except FileExistsError:
-                    pass
-            following = os.open(name, OPENING, dir_fd=here)
-        except FileNotFoundError:
-            return (FAILED, {"error": "ENOENT"}) if make else None
-        except OSError as error:
-            return _in_the_way(here, name, error) if error.errno in WALK_KINDS else (FAILED, {"error": _named(error)})
-        finally:
-            os.close(here)
-        here = following
-    try:
-        if made:
-            os.fchown(here, *owner)
-            os.fchmod(here, FOLDER_MODE)
-        if not _safe(here, owner):
-            os.close(here)
-            return IN_THE_WAY, {"error": UNSAFE}
-    except OSError as error:
-        os.close(here)
-        return FAILED, {"error": _named(error)}
-    return here
+    """The marker's folder, walked to from root (walk.walked)."""
+    return walked(root, owner, FOLDER, make)
 
 
 def _locked(root: str, owner: tuple[int, int], make: bool) -> int | tuple[int, dict[str, object]] | None:

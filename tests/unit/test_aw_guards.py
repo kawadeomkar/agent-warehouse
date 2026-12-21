@@ -2524,3 +2524,54 @@ def test_the_add_on_s_group_is_no_default_group_and_dependabot_moves_it_on_its_o
     groups = next(update for update in updates if update["package-ecosystem"] == "uv")["groups"]
     assert set(groups["control"]["patterns"]) == names
     assert list(groups).index("control") < list(groups).index("tooling")
+
+
+# Where a test puts a descriptor at a number of its own choosing, by file and function, with why. Anywhere else, the
+# number may be one a pytest worker holds for another test (a pipe, a lock): os.dup2 closes it under its owner, who
+# closes the number again later, under whoever holds it then - the jump test's "Bad file descriptor" (card A65).
+# harness.placed copies descriptors to free numbers instead.
+BY_HAND = {
+    "test_aw_children.py::test_a_lock_on_a_standard_stream_the_child_would_inherit_is_refused_and_nothing_starts": (
+        "standard output or error, the worker's own: saved first and put back"
+    ),
+}
+
+
+def _by_hand(source: str) -> list[tuple[str, int, str]]:
+    """Each place source puts a descriptor at a number (os.dup2) or closes a number worked out or written down, by the
+    module-level function or class it is in and its line."""
+    found = []
+    for top in ast.parse(source).body:
+        where = top.name if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else "<module>"
+        for node in ast.walk(top):
+            if not isinstance(node, ast.Call):
+                continue
+            if _callee(node) == "dup2":
+                found.append((where, node.lineno, "dup2"))
+            elif _callee(node) == "close" and node.args and isinstance(node.args[0], (ast.BinOp, ast.Constant)):
+                found.append((where, node.lineno, "close"))
+    return found
+
+
+def test_no_test_puts_a_descriptor_at_a_number_of_its_own_choosing() -> None:
+    found = {
+        f"{path.name}::{where}"
+        for path, text in repo_texts("tests/*.py", untracked=True)
+        for where, _, _ in _by_hand(text)
+    }
+    assert found == set(BY_HAND), "copy descriptors with harness.placed, never onto a number a pytest worker may hold"
+    assert all(reason.strip() for reason in BY_HAND.values())
+
+
+@pytest.mark.parametrize(
+    ("source", "found"),
+    [
+        ("def test_a():\n    os.dup2(made, 240)", [("test_a", 2, "dup2")]),
+        ("class T:\n    def test_a(self):\n        dup2(made, first + 2)", [("T", 3, "dup2")]),
+        ("def test_a():\n    os.close(HIGH + 2)", [("test_a", 2, "close")]),
+        ("os.close(240)", [("<module>", 1, "close")]),
+        ("def test_a():\n    os.close(made)\n    fcntl.fcntl(made, fcntl.F_DUPFD, 240)", []),
+    ],
+)
+def test_the_scan_sees_each_descriptor_put_at_a_number_by_hand(source, found) -> None:
+    assert _by_hand(source) == found

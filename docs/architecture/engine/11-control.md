@@ -846,7 +846,13 @@ refused `NO_SCREEN` before anything is made (beside `NO_TERMINAL`), until the la
 then hands the fleet over, and a run again sends that step alone and shows nothing (card L18j;
 `tests/unit/test_control_handover.py`, `tests/unit/test_control_bootstrap.py`, `tests/unit/test_control_saves.py`,
 `tests/unit/test_control_passkeys.py`). A fleet with no record (`fleet.json`) is refused `UNRECORDED` before that: the
-hand-over hands over the fleet `aw init` made. A fleet of several hosts is handed over whole (card L19b, review 606's
+hand-over hands over the fleet `aw init` made. Before any login is asked, `machines.yml` is read (refused where it
+cannot be; a machine named as a VM of the pool is refused once the pool is read, before the yes), and each host's pool
+is read with the vault's token: where its mark names a controller and this computer's record names none, the run is
+refused `UNLEARNT` (`_unlearnt`, review 628), nothing asked or made, naming the ways the record is brought up (the
+fleet's folder copied from a computer that has it, or an `init` here that reads the pool's mark, which copies it in:
+[§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), never at the last
+step's `MARK_REFUSED` after a control VM was made. A fleet of several hosts is handed over whole (card L19b, review 606's
 M3): the control VM is made on the current host, and every other host (`reached.others`, each read as `--host` reads
 it: `_place`) is signed in to as its administrator before the yes, again at the last step, its privileges checked
 against the calls control sends there alone (`ELSEWHERE_CALLS`: the read-only token, the pool's mark, the VMs' keys);
@@ -925,6 +931,22 @@ earlier run made. Once the record names the controller every verb but `init` and
 of it, and `aw control sync` collects the sessions a destroy saves there. Adopted machines are handed over
 below (card L20b; their markers [§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
 `--retire` is card L25's.
+`--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
+is out of help and the command reference until card L20g (`until`) and refused before anything: first with any of the
+control VM's options, `--rebuild` too (`ALONE`); then by name (`refusal`: this computer, which is `localhost`,
+`localhost.localdomain`, a loopback or unspecified IPv4 address in any form the resolver takes, or its own host name,
+whole or its first label (`here`); a machine `machines.yml` lists by its name or address; a Proxmox host of the fleet's
+by its folder's name or address; a controller never goes on a member of the fleet it drives); and otherwise as
+`UNBUILT`, since its installer (an enrolment in place of the clone) is card L20g's, and the controller's real scan and
+proof of each adopted machine behind `adopted.Controller`, a job over the key holder's relay after card L19c's proof
+with the fleet key, card L20f's, which also wires `planned` and `handed` into `control`. Every plan of `control`'s says
+plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never a second copy of a controller beside one
+that runs, a control VM on Proxmox included, a lost one rebuilt from its export once it is stopped, which a rebuild's
+own plan leaves to its own words; "only a person" is a person at a terminal, where an agent can type what is asked but
+give no passkey) and, where `machines.yml` lists machines, which `control` does not hand over yet, what point 10 leaves
+on them: their root writes their marker, and a computer that never learnt of the controller still changes them until
+card L20f hands each over, nothing it holds telling it so (the plan names the ways its record is brought up, never
+`control`).
 
 The fleet's VMs on every host are handed over at the last step, before its ssh, at the computer and by the person's
 key (card L19). The fleet key's public line the store step answers (`handover.stored`'s `public`) is kept in the

@@ -104,6 +104,8 @@ def compared(container: str, held: Callable[[str, object, bool], None]) -> None:
             "linked-folder",
         ),
         ("the folder another account's", f"mkdir {FOLDER} && chown {ACCOUNT} {FOLDER}", "true", "unsafe-path"),
+        ("/var another account's", f"chown {ACCOUNT} /var", "chown root /var", "unsafe-path"),
+        ("/var/lib another account's", f"chown {ACCOUNT} /var/lib", "chown root /var/lib", "unsafe-path"),
         (
             "the folder a link",
             f"mkdir {ELSEWHERE} && ln -s {ELSEWHERE} {FOLDER}",
@@ -180,7 +182,8 @@ def cases(container: str) -> dict[str, object]:
 
     sh(container, f"rm -rf {NAME} {TARGET} {COPIED} && mkdir {COPIED}")
     helper = REPO / "lib" / "claude_vm" / "guest" / "helper"
-    for file in (helper / "marker_read.py", helper / "marker.py", HERE / "race.py", HERE / "swap_race.py"):
+    carried = [helper / f"{name}.py" for name in ("marker_read", "walk", "marker")]
+    for file in (*carried, HERE / "race.py", HERE / "swap_race.py"):
         copy = ["docker", "cp", str(file), f"{container}:{COPIED}/"]
         subprocess.run(copy, capture_output=True, timeout=60, check=True)
     raced = json.loads(sh(container, f"/usr/bin/python3 -I {COPIED}/race.py {ACCOUNT} {SECONDS}"))
