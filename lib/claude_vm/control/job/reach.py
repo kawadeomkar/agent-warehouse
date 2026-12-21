@@ -1,0 +1,232 @@
+"""A job's reach of a machine by its identity (card L46c, docs/architecture/engine/11-control.md §16.11): at the place
+the service found it (its job's PLACE argument, or a renewal's facts), through its host's hop with the hop's key alone,
+in an ssh-agent that is the job's own child held to the hop's host key, the machine's key checked strictly against the
+one the key holder files under its identity, and the fleet key signing through the relay; its host's settings through
+a port that refuses until the fleet's settings reach a job (card L46e)."""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import os
+from collections.abc import Awaitable, Callable, Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING, Final
+
+from claude_vm.control.service.signins import PLACE
+
+if TYPE_CHECKING:
+    from claude_vm.control.job.main import Context
+    from claude_vm.guest.layer2.step import Context as Step
+    from claude_vm.runs.job import Job
+    from claude_vm.secret import Secret
+
+SSH_AGENT: Final = "ssh-agent"
+SSH_ADD: Final = "ssh-add"
+HOP_AGENT: Final = "hop-agent-{host}"
+HOP_PUBLIC: Final = "hop-{host}.pub"
+HOP_HOSTS: Final = "hop-hosts-{host}"
+KNOWN: Final = "known_hosts-{identity}"
+RUNS: Final = "runs"
+HOST_DIGITS: Final = 12
+SSH_PORT: Final = 22
+LISTEN_STEP: Final = 0.02
+LISTEN_MOST: Final = 5.0
+KNOWN_HOSTS_MOST: Final = 1 << 20
+RELAY: Final = "SSH_AUTH_SOCK"
+AGENT_OPTION: Final = "IdentityAgent"
+UNSETTLED: Final = "The fleet's settings do not reach a job yet (card L46e), so {method} reaches no machine on {host}."
+
+
+@dataclasses.dataclass(frozen=True)
+class Place:
+    """Where the service found a machine (opened.Opened.place): its host, its name, its address and its VMID; its
+    host's hop from the host's host.yml (its address, account and port); and the controller's own values of this
+    computer's rows for it (opened.OWN_ROWS)."""
+
+    host: str
+    name: str
+    address: str
+    vmid: int
+    hop_address: str
+    hop_account: str
+    hop_port: int
+    route: str
+    options: Mapping[str, str]
+    proxy: str
+    ca_file: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Hosted:
+    """A host's settings as the reach takes them: the known-hosts file the hop's key is filed in, the machine's account,
+    the machine's settings, each row's value (the step's), the machine's port, and the ssh program (ssh_executable)."""
+
+    known_hosts: str
+    user: str
+    settings: Mapping[str, object]
+    vm_port: int
+    ssh: str
+
+
+Settings = Callable[["Context", str, str], Awaitable[Hosted]]
+
+
+async def unsettled(ctx: Context, host: str, machine: str) -> Hosted:
+    """No host's settings: what the reach is given until the fleet's settings reach a job."""
+    from claude_vm.control.job.main import Refused
+
+    raise Refused(UNSETTLED.format(method=ctx.method, host=host))
+
+
+def placed(given: object) -> Place:
+    """The place given, a job's PLACE argument or a renewal's handed one, as the reach takes it; Refused where it is
+    none of its form."""
+    from claude_vm import route
+    from claude_vm.control.job.main import Refused
+
+    held = given if isinstance(given, Mapping) else {}
+    words = [held.get(each) for each in ("host", "name", "address", "hop_address", "hop_account")]
+    numbers = [held.get(each) for each in ("vmid", "hop_port")]
+    own = [held.get(each) for each in ("vm_ssh_route", "network_proxy", "tls_ca_file")]
+    options = held.get("vm_ssh_options")
+    if (
+        not all(isinstance(each, str) and each for each in words)
+        or not all(type(each) is int for each in numbers)
+        or not all(isinstance(each, str) for each in own)
+        or own[0] not in route.ROUTES
+        or not isinstance(options, Mapping)
+        or not all(isinstance(each, str) for pair in options.items() for each in pair)
+    ):
+        raise Refused("The job was given no place for its machine: the service found none.")
+    host, name, address, hop_address, hop_account = map(str, words)
+    vmid, hop_port = (int(str(each)) for each in numbers)
+    way, proxy, ca_file = map(str, own)
+    held_options = {str(key): str(value) for key, value in options.items()}
+    return Place(host, name, address, vmid, hop_address, hop_account, hop_port, way, held_options, proxy, ca_file)
+
+
+@dataclasses.dataclass(frozen=True)
+class Machines:
+    """The reach of a machine by its identity (main.Reach.machine), its host's settings through settings."""
+
+    settings: Settings = unsettled
+
+    async def machine(
+        self, ctx: Context, identity: str, name: str | None = None, place: Mapping[str, object] | None = None
+    ) -> Step:
+        """identity's machine, at place (the job's PLACE argument where none is given), as a layer-2 step context and a
+        base run of its own; Refused where name is given and is not its, where no key is filed for it, and where its
+        host's settings or hop fail."""
+        import asyncio
+
+        from claude_vm import route
+        from claude_vm.control.job import status_read
+        from claude_vm.control.job.main import Refused
+        from claude_vm.control.keys import store
+        from claude_vm.control.service.api import Refused as Answered
+        from claude_vm.engine import routes
+        from claude_vm.guest import remote
+        from claude_vm.guest.layer2 import step
+
+        where = placed(ctx.arguments.get(PLACE) if place is None else place)
+        if name is not None and name != where.name:
+            raise Refused(f"{identity} is {where.name} where the service found it, not {name}.")
+        relay = os.environ.get(RELAY, "")
+        if not relay:
+            raise Refused("The job's unit names no relay for the fleet key (SSH_AUTH_SOCK).")
+        try:
+            key = await ctx.known(identity)
+        except Answered as refused:
+            raise Refused(f"No host key of {where.name}'s is filed for the fleet key ({refused.code}).") from None
+        hosted = await self.settings(ctx, where.host, where.name)
+        known = os.path.join(ctx.home, KNOWN.format(identity=identity))
+        Path(known).write_text(f"{identity} {key}\n")
+        control = os.path.dirname(ctx.control(hosted.user, hosted.vm_port))
+        settled: dict[str, object] = {"route": "direct", "hop": {}, "policy": "yes"}
+        env = {**os.environ, "SHELL": status_read.SHELL}
+        dialled = await asyncio.to_thread(route.addresses_of, where.hop_address, LISTEN_MOST)
+        if route.route_rule(where.route, dialled) == "host":
+            hop, agent = await _hopped(ctx, await ctx.secret(store.HOP_KEY), hosted, where, control)
+            settled, env = {**settled, "route": "host", "hop": hop}, {**env, RELAY: agent}
+        run = _run(ctx, identity, where)
+        given = {option: value for option, value in where.options.items() if option.lower() != AGENT_OPTION.lower()}
+        given[AGENT_OPTION] = relay
+        target = await routes.controller_target(
+            run, identity, where.address, hosted.user, control, port=hosted.vm_port, known_hosts=known,
+            ssh=hosted.ssh, settled=settled, given=given, environ=env,
+        )  # fmt: skip
+        settings = {**hosted.settings, "network_proxy": where.proxy, "tls_ca_file": where.ca_file}
+        return step.Context(run, target, identity, settings, env, ctx.stopping, None, remote.SUDO, None)
+
+
+def hop_file(home: str, name: str, host: str) -> str:
+    """name, one of the hop's files, for host in a job's home: one a host, its name a digest of the host's, short for
+    a socket's path."""
+    return os.path.join(home, name.format(host=hashlib.sha256(host.encode()).hexdigest()[:HOST_DIGITS]))
+
+
+def _run(ctx: Context, identity: str, place: Place) -> Job:
+    from claude_vm.runs import job as base
+
+    folder = os.path.join(ctx.home, RUNS)
+    made = base.create(
+        folder, "login", f"{ctx.method} {place.name}", place.host, [identity], {"kind": "detach"}, False,
+        names={identity: place.name},
+    )  # fmt: skip
+    ctx.register(made)
+    return made
+
+
+async def _hopped(
+    ctx: Context, hop: Secret, hosted: Hosted, place: Place, control: str
+) -> tuple[dict[str, object], str]:
+    """The hop's settings for place's host (route.hop_settings), its key's public half offered alone, and the socket of
+    the job's own ssh-agent for that host, given the private half held to the hop's host key, once a job: Refused where
+    none is filed, and where the agent did not take the key, that agent ended and its socket gone, never reused."""
+    import asyncio
+    import contextlib
+
+    from claude_vm import route
+    from claude_vm.control.job.main import Refused
+    from claude_vm.control.job.status_read import HOP_LABEL, hop_words
+    from claude_vm.control.keys import store
+    from claude_vm.ssh import hostkeys
+
+    host = place.host
+    name = place.hop_address if place.hop_port == SSH_PORT else f"[{place.hop_address}]:{place.hop_port}"
+    try:
+        with open(os.path.expanduser(hosted.known_hosts), "rb") as file:
+            held = hostkeys.keys_in(file.read(KNOWN_HOSTS_MOST), name)
+    except OSError:
+        held = ()
+    if not held:
+        raise Refused(f"No host key of {host}'s is filed for its hop, so no machine on it is reached.")
+    public, socket, hosts = (hop_file(ctx.home, each, host) for each in (HOP_PUBLIC, HOP_AGENT, HOP_HOSTS))
+    settings = route.hop_settings(
+        hosted.ssh, place.hop_account, place.hop_address, place.hop_port, public, control, host, pinned=True,
+        known_hosts=hosted.known_hosts,
+    )  # fmt: skip
+    if os.path.exists(socket):
+        return dict(settings), socket
+    Path(public).write_text(store.public(hop) + "\n")
+    Path(hosts).write_text("".join(f"{HOP_LABEL.format(n)} {key.text}\n" for n, key in enumerate(held)))
+    agent = await ctx.start([SSH_AGENT, "-D", "-a", socket])
+    for _ in range(int(LISTEN_MOST / LISTEN_STEP)):
+        if os.path.exists(socket) or agent.returncode is not None:
+            break
+        await asyncio.sleep(LISTEN_STEP)
+    if not os.path.exists(socket):
+        raise Refused("The job's ssh-agent for the hop did not listen.")
+    added = await ctx.start([SSH_ADD, *hop_words(len(held), hosts)], piped=True, env={**os.environ, RELAY: socket})
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(added.communicate(hop.reveal().encode()), LISTEN_MOST)
+    if added.returncode == 0:
+        return dict(settings), socket
+    for child in (added, agent):
+        with contextlib.suppress(ProcessLookupError):
+            child.kill()
+        await child.wait()
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(socket)
+    raise Refused("The job's ssh-agent for the hop did not take the hop's key.")

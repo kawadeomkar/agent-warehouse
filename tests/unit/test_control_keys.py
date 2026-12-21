@@ -109,7 +109,16 @@ TABLE = {
     "bridge": ["input.put", "secret.put", "unlock"],
     "job": ["grant.redeem"],
     "root": ["keys.make", "rekey", "secret.put", "slot.add", "slot.remove", "status", "unlock"],
-    "on a grant": ["host.file", "host.unfile", "input.take", "secret.get", "secret.put", "sign.jwt", "store.export"],
+    "on a grant": [
+        "host.file",
+        "host.key",
+        "host.unfile",
+        "input.take",
+        "secret.get",
+        "secret.put",
+        "sign.jwt",
+        "store.export",
+    ],
 }
 DEVICE_TABLE = {"computer": ["input.put", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
 GRANTS = {
@@ -122,6 +131,7 @@ GRANTS = {
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
     },
     "apikey.check": {
         "get": [],
@@ -132,9 +142,10 @@ GRANTS = {
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
     },
     "signin.start": {
-        "get": [],
+        "get": ["hop_key"],
         "put": [],
         "sign": [],
         "export": False,
@@ -142,9 +153,10 @@ GRANTS = {
         "agent": True,
         "file": False,
         "unfile": False,
+        "handed": False,
     },
     "signin.complete": {
-        "get": [],
+        "get": ["hop_key"],
         "put": [],
         "sign": [],
         "export": False,
@@ -152,9 +164,10 @@ GRANTS = {
         "agent": True,
         "file": False,
         "unfile": False,
+        "handed": False,
     },
     "credentials.renew": {
-        "get": ["github_access", "github_delivered", "github_login", "github_refused"],
+        "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
         "put": ["github_access", "github_delivered", "github_expires", "github_login", "github_refused"],
         "sign": [],
         "export": False,
@@ -162,6 +175,7 @@ GRANTS = {
         "agent": True,
         "file": False,
         "unfile": False,
+        "handed": True,
     },
     "image.build": {
         "get": ["token"],
@@ -172,6 +186,7 @@ GRANTS = {
         "agent": True,
         "file": True,
         "unfile": True,
+        "handed": False,
     },
     "image.collect": {
         "get": ["token"],
@@ -182,6 +197,7 @@ GRANTS = {
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
     },
     "backup.export": {
         "get": [],
@@ -192,9 +208,10 @@ GRANTS = {
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
     },
     "credentials.mint": {
-        "get": ["github_app_id"],
+        "get": ["github_app_id", "hop_key"],
         "put": [],
         "sign": ["github_app_key"],
         "export": False,
@@ -202,6 +219,7 @@ GRANTS = {
         "agent": True,
         "file": False,
         "unfile": False,
+        "handed": False,
     },
     "credentials.app": {
         "get": ["github_app_id"],
@@ -212,6 +230,7 @@ GRANTS = {
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
     },
     "credentials.app.complete": {
         "get": ["github_app_id", "github_app_started"],
@@ -222,6 +241,7 @@ GRANTS = {
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
     },
     "deploy": {
         "get": [
@@ -238,6 +258,7 @@ GRANTS = {
         "agent": True,
         "file": True,
         "unfile": True,
+        "handed": False,
     },
     "destroy": {
         "get": [
@@ -255,6 +276,7 @@ GRANTS = {
         "agent": True,
         "file": False,
         "unfile": True,
+        "handed": False,
     },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}

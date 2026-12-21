@@ -43,6 +43,7 @@ JOB: Final = "job_id"
 MACHINE: Final = "machine"
 IDENTITY: Final = "identity"
 HELD: Final = "held"
+PLACE: Final = "place"
 THEN: Final = jobs.THEN
 SIGNIN: Final = "signin"
 OPEN: Final = ("starting", "waiting", "completing")
@@ -53,9 +54,11 @@ NO_MACHINE: Final = "signin.no_machine"
 UNKNOWN: Final = "signin.unknown"
 NOT_WAITING: Final = "signin.not_waiting"
 UNSENT: Final = "signin.unsent"
+UNPLACED: Final = "machine.no_address"
 STARTS: Final[Mapping[str, api.Error]] = {
     TAKEN: api.Error(api.LIVE, "an attempt to sign this machine in is under way", (ATTEMPT,)),
     NO_MACHINE: api.Error(api.LIVE, "no machine of that name"),
+    UNPLACED: api.Error(api.LIVE, "no status read that landed gave this machine an address"),
 }
 COMPLETES: Final[Mapping[str, api.Error]] = {
     UNKNOWN: api.Error(api.LIVE, "no sign-in attempt of that ID"),
@@ -210,11 +213,11 @@ class Attempt:
 
 
 class Signins:
-    """The sign-in attempts of store, each started and completed by a job of made's; audit writes a refusal's row in its
-    own transaction; machines gives the machine a name is; put hands a code to the key holder; clock is the service's,
-    which keeps an attempt's deadline; fault is given each exception a watch of an attempt's job, or a put, goes on
-    past; a start and a code wait up to wait seconds for the machine's lock; changing, where given, holds a start an
-    agent's device at every_change asks for a person's approval."""
+    """The sign-in attempts of store, each started and completed by a job of made's; audit writes a refusal's row;
+    machines gives the machine a name is; put hands a code to the key holder; clock keeps an attempt's deadline; fault
+    is given each exception a watch or a put goes on past; a start and a code wait up to wait seconds for the machine's
+    lock; changing holds a start an agent's device at every_change asks for a person's approval; place gives each job
+    its machine's place (main.Fleet.place), a machine it gives none refused (UNPLACED)."""
 
     def __init__(
         self,
@@ -227,6 +230,7 @@ class Signins:
         fault: Callable[[str, BaseException], None] | None = None,
         wait: float = WAIT,
         changing: approvals.Approvals | None = None,
+        place: Callable[[str], Mapping[str, object] | None] | None = None,
     ) -> None:
         self.store = store
         self.jobs = made
@@ -237,6 +241,7 @@ class Signins:
         self.fault = fault
         self.wait = wait
         self.hold = None if changing is None else changing.changing(START)
+        self.place = place
         made.plans[START] = made.plans[COMPLETE] = PLAN
         made.follows[SIGNIN] = self._follows
         self._watching: dict[tuple[str, str], asyncio.Task[None]] = {}
@@ -269,7 +274,7 @@ class Signins:
         once no job holds its machine (wait seconds at most), and the job started; with no identity, signin.no_machine
         once the caller is checked."""
         attempt, job = secrets.token_hex(16), secrets.token_hex(runs.ID_HEX // 2)
-        given = {ATTEMPT: attempt, MACHINE: name, IDENTITY: identity}
+        given = {ATTEMPT: attempt, MACHINE: name, IDENTITY: identity, **self._placed(identity)}
         refused = await self._waited(
             lambda waits: functools.partial(self._begun, attempt, job, given, request, caller, self.clock(), waits)
         )
@@ -386,6 +391,8 @@ class Signins:
         device, admitted = jobs._asker(caller, connection)
         if admitted and given[IDENTITY] is None:
             return self._refused(connection, device, caller, START, NO_MACHINE, {})
+        if admitted and PLACE in given and given[PLACE] is None:
+            return self._refused(connection, device, caller, START, UNPLACED, {})
         query = f"SELECT id FROM signins WHERE identity = ? AND {_IN_OPEN}"
         held = connection.execute(query, (given[IDENTITY], *OPEN)).fetchone()
         if admitted and held is not None:
@@ -422,6 +429,9 @@ class Signins:
         given: dict[str, object] = {ATTEMPT: attempt}
         if found is not None:
             given |= {MACHINE: found.machine, IDENTITY: found.identity, HELD: dict(found.held)}
+            given |= self._placed(found.identity)
+        if admitted and PLACE in given and given[PLACE] is None:
+            return self._refused(connection, device, caller, COMPLETE, UNPLACED, {})
         if admitted and waits and jobs._holders(_locks(given), connection):
             return None
         refused = self.jobs.admitted(job, COMPLETE, given, request, caller, None, connection)
@@ -450,6 +460,13 @@ class Signins:
         role = None if caller.role is None else str(caller.role)
         self.audit(connection, jobs.Act(device, role, method, None, code))
         return api.Audited(code, **facts)
+
+    def _placed(self, identity: str | None) -> dict[str, object]:
+        """The place argument of a job of identity's machine: none where no place is given or no identity is."""
+        if self.place is None or identity is None:
+            return {}
+        where = self.place(identity)
+        return {PLACE: None if where is None else dict(where)}
 
     async def _launched(self, attempt: str, job: str, method: str, given: Mapping[str, object]) -> None:
         try:

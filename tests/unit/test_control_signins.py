@@ -138,7 +138,9 @@ class Units:
         self.work = work
         self.units: dict[str, tuple[asyncio.Task[int], asyncio.StreamWriter]] = {}
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         service, connection = _handed()
         runtime = self.short / job
         runtime.mkdir()
@@ -806,6 +808,28 @@ def test_a_code_for_an_attempt_not_waiting_and_a_start_for_no_machine_are_refuse
     outcomes = "SELECT operation, outcome FROM audit WHERE operation = ? ORDER BY rowid"
     audited = connection.execute(outcomes, (signins.START,)).fetchall()
     assert audited == [(signins.START, signins.NO_MACHINE), (signins.START, "method.not_admitted")]
+
+
+def test_each_job_of_a_sign_in_is_given_its_machine_s_place_and_a_machine_the_fleet_places_nowhere_is_refused() -> None:
+    """L46c (the coordinator's Q2): a start's job and a complete's are each given the place the fleet gives the identity
+    resolved at admission; a machine it gives none, never read or since gone from the fleet, is refused
+    machine.no_address, audited, its attempt as it was and no job admitted."""
+    places: dict[str, dict[str, object]] = {"i": {"host": "lab", "address": "192.0.2.5", "vmid": 100}}
+    held = signins.Signins(None, jobs.Jobs(None, None, _audit), _audit, _machines("i"), place=places.get)
+    assert held._placed("i") == {signins.PLACE: places["i"]} and held._placed("k") == {signins.PLACE: None}
+    began = _kept("failed")
+    given = {signins.ATTEMPT: "d" * 32, signins.MACHINE: "alpha", signins.IDENTITY: "k", **held._placed("k")}
+    started = held._begun("d" * 32, "e" * 32, given, "start-1", LAPTOP, NOW, True, began)
+    assert started is not None and started is not True and started.code == signins.UNPLACED
+    places.clear()
+    gone = _kept("waiting")
+    refused = held._completing("a", "c" * 32, "complete-2", LAPTOP, NOW, True, gone)
+    assert isinstance(refused, api.Refused) and refused.code == signins.UNPLACED
+    assert gone.execute("SELECT state FROM signins").fetchall() == [("waiting",)]
+    assert gone.execute("SELECT id FROM jobs").fetchall() == [("j",)]
+    for connection, method in ((began, signins.START), (gone, signins.COMPLETE)):
+        outcomes = "SELECT outcome FROM audit WHERE operation = ? AND outcome = ?"
+        assert connection.execute(outcomes, (method, signins.UNPLACED)).fetchall() == [(signins.UNPLACED,)]
 
 
 def test_a_sign_in_is_started_by_a_computer_an_agent_or_the_page_and_completed_by_a_computer_or_the_page_alone() -> (

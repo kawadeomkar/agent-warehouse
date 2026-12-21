@@ -140,9 +140,13 @@ def _code(reply: dict[str, object]) -> object:
     return error["data"]["code"]
 
 
-async def _redeemed(holder: Holder, job_id: str = "job-1", kind: str = DEPLOY) -> service.Grant:
-    """A grant of kind opened for job_id's unit and redeemed from it, in this process."""
-    opened = await _ok(holder, SERVICE, "grant.open", job_id=job_id, kind=kind, target="lab", unit=_unit(job_id))
+async def _redeemed(
+    holder: Holder, job_id: str = "job-1", kind: str = DEPLOY, target: str = "lab", **more: str
+) -> service.Grant:
+    """A grant of kind for target (and more, as the open takes it) opened for job_id's unit and redeemed from it, in
+    this process."""
+    unit = _unit(job_id)
+    opened = await _ok(holder, SERVICE, "grant.open", job_id=job_id, kind=kind, target=target, unit=unit, **more)
     peer = Peer(103, Role.JOB, _group(job_id))
     await _ok(holder, peer, "grant.redeem", grant=opened["grant"])
     assert peer.grant is not None
@@ -762,6 +766,64 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
         (*put_by, sealed, "store.sealed", None),
         (*out_by, alias, "store.sealed", None),
     ]
+
+
+@pytest.mark.anyio
+async def test_a_job_that_signs_reads_the_key_filed_under_the_identity_its_grant_names_alone(tmp_path: Path) -> None:
+    """L46c (the coordinator's Q4): host.key gives a job whose kind signs through the relay the key filed under the
+    identity its grant names, a line of the release log; another identity's is refused grant.refused, as is any
+    identity to a kind that may not sign, and an identity with no key filed host.unfiled."""
+    folder, keys = tmp_path / "ssh", tmp_path / "keys"
+    folder.mkdir(mode=0o700)
+    held, elsewhere = _key(folder, "held"), _key(folder, "elsewhere")
+    alias, other, unfiled = _alias(), _alias(), _alias()
+    holder = Holder({ME: Role.JOB}, keys, group=lambda pid: _group("job-1"), agent=Agent(keys / "known_hosts", folder))
+    holder.store = store.Store.create(keys, {})
+    (keys / "known_hosts").write_text(_filed(alias, held) + _filed(other, elsewhere))
+    (keys / "known_hosts").chmod(0o600)
+    own = await _redeemed(holder, "job-1", names.START_SIGNIN, alias)
+    read = await _redeemed(holder, "job-2", names.READ_STATUS, alias)
+    bare = await _redeemed(holder, "job-3", names.MINT_GITHUB, unfiled)
+    asked = ((own, alias), (own, other), (read, alias), (bare, unfiled))
+    said = [await _call(holder, cast("Peer", grant.peer), service.HOST_KEY, host=host) for grant, host in asked]
+    assert said[0].get("result") == {"key": " ".join(held.split()[:2])}, said[0]
+    assert [_code(each) for each in said[1:]] == ["grant.refused", "grant.refused", "host.unfiled"]
+    lines = [line for line in _log(holder) if line["verb"] == service.HOST_KEY and not line.get("refused")]
+    assert [(line["grant"], line["name"]) for line in lines] == [(own.digest, alias)]
+
+
+@pytest.mark.anyio
+async def test_a_renewal_reads_the_hop_s_key_and_the_keys_of_the_machines_handed_to_it_alone(tmp_path: Path) -> None:
+    """Review 640's H1 (P1): the renewal's grant as the key holder serves it (service.GRANTS) gets the hop's key and
+    host.key for each machine the service handed it at its open (its hosts), and grant.refused for one filed but not
+    handed; hosts on a kind handed no machines, out of form or twice, are refused arguments."""
+    from claude_vm.control.job import github
+
+    folder, keys = tmp_path / "ssh", tmp_path / "keys"
+    folder.mkdir(mode=0o700)
+    handed, other = _key(folder, "handed"), _key(folder, "other")
+    alias, beside, unhanded = _alias(), _alias(), _alias()
+    holder = Holder({ME: Role.JOB}, keys, group=lambda pid: _group("job-1"), agent=Agent(keys / "known_hosts", folder))
+    holder.store = store.Store.create(keys, {})
+    holder.store.put(store.HOP_KEY, Secret(service._ed25519()))
+    (keys / "known_hosts").write_text(_filed(alias, handed) + _filed(unhanded, other))
+    (keys / "known_hosts").chmod(0o600)
+    renewal = await _redeemed(holder, "job-1", names.RENEW_GITHUB, github.CONTROLLER, hosts=f"{alias},{beside}")
+    peer = cast("Peer", renewal.peer)
+    said = [await _call(holder, peer, service.HOST_KEY, host=host) for host in (alias, unhanded, beside)]
+    assert said[0].get("result") == {"key": " ".join(handed.split()[:2])}, said[0]
+    assert [_code(each) for each in said[1:]] == ["grant.refused", "host.unfiled"]
+    assert (await _ok(holder, peer, "secret.get", name=store.HOP_KEY))["version"] == 1
+    assert renewal.hosts == {alias, beside}
+    unit = _unit("job-2")
+    twice = f"{alias},{alias}"
+    asked = [(names.MINT_GITHUB, alias, alias)]
+    asked += [(names.RENEW_GITHUB, github.CONTROLLER, each) for each in ("lab", twice)]
+    refused = [
+        await _call(holder, SERVICE, "grant.open", job_id="job-2", kind=kind, target=target, unit=unit, hosts=hosts)
+        for kind, target, hosts in asked
+    ]
+    assert [_code(each) for each in refused] == ["arguments"] * 3
 
 
 @pytest.mark.anyio
