@@ -20,19 +20,20 @@ import os
 import shutil
 import struct
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from aw_machine import also_takes, filed, machine, planted, ssh_stand_in
-from fleet_fixture import Template
 from harness import REPO
-from pki import proxmox_pki
 from test_aw_destroy import ALPHA, BETA, _fleet, _record
 from test_aw_status_pool import FLEET as STATUS_FLEET
 from test_aw_status_pool import _given as _status_given
+from test_control_machines import job as job
+from test_control_machines import pki as pki
+from test_control_machines import worker_fleet as worker_fleet
 
 from claude_vm.cli import status_pool
 from claude_vm.control import machines, retire
@@ -43,8 +44,6 @@ from claude_vm.fleet import record as records
 from claude_vm.guest import keys
 from claude_vm.hosts.model import Request
 from claude_vm.pve import outside
-from claude_vm.runs import job as jobs
-from claude_vm.runs import rundir
 from claude_vm.schema.words import EXITS
 
 FLEET = "7c9e6679-7425-40de-944c-e07fc1f90ae7"
@@ -444,28 +443,14 @@ def test_a_store_changed_before_the_hold_is_exported_and_imported_again(tmp_path
 # ---------------------------------------------------------------- against the fake and stand-in machines ----
 
 
-@pytest.fixture
-def pki(tmp_path):
-    return proxmox_pki(tmp_path / "pki", key_usage=True)
-
-
-@pytest.fixture(scope="module")
-def worker_fleet(tmp_path_factory) -> Template:
-    """The fleet whole_fleet copies for this module's tests on this worker (fleet_fixture.Template)."""
-    return Template(tmp_path_factory.mktemp("worker-fleet"))
-
-
-@pytest.fixture
-def job(home) -> Iterator[jobs.Job]:
-    made = jobs.create(paths.jobs_dir(paths.home(REPO)), "control", "control", "pve", [], {"kind": "terminal"}, True)
-    rundir.make(made)
-    yield made
-    rundir.remove(made)
-    jobs.drop(made)
-
-
 def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_file_sshd_reads(
-    home, tmp_path: Path, pki, worker_fleet, job, monkeypatch, engine_guard
+    home,
+    tmp_path: Path,
+    pki,
+    worker_fleet,
+    job,
+    monkeypatch,
+    engine_guard,
 ) -> None:
     """alpha's record names the automation account aw, beta's none; alpha holds a copy of the fleet's line in
     authorized_keys2. Both are proved by your key, ghost (no VM of the pool) is gone; a changing run is refused either
