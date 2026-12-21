@@ -27,6 +27,12 @@ encrypted whole, which `aw vault` lists, puts and takes out (the last table belo
 may be set under its own name in the fleet's `settings.yml` or with `--set`, held to its role's specification;
 `aw settings <role>` lists each beside the role's rows, and each role's page has them all: [Roles](roles/README.md).
 
+With a control VM, the fleet-wide settings the controller keeps (`aw settings <name> --value` asked of it) are read
+over the fleet's `settings.yml` as its layer, each one the controller takes now and held to its row's type; each host's
+`settings.yml` stays the host's own, and every job the controller runs works its settings out from them, this
+computer's rows at their defaults. `aw settings --json` there says, under `stale`, each kept setting a kind of job last
+ran with another value of ([§16.11](../architecture/engine/11-control.md)).
+
 ## Every setting
 
 The tables below are generated from the table of settings and the vault's list of secrets: each row's type, its

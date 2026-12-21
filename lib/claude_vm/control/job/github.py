@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 import re
 import signal
@@ -95,6 +96,7 @@ OFFERED: Final = MappingProxyType(
 )
 
 Machines = Callable[["Context"], Awaitable[Sequence["Machine"]]]
+Reached = Callable[["Context", str, "str | None"], Awaitable["Machine"]]
 Scopes = Callable[["Context"], Awaitable[Sequence[str]]]
 Opted = Callable[["Context"], Awaitable[bool]]
 
@@ -112,26 +114,96 @@ async def unwired(ctx: Context) -> Sequence[Machine]:
     raise Failed("no running machine is reached from a job yet, so nothing is refreshed that could not be delivered")
 
 
-async def unscoped(ctx: Context) -> Sequence[str]:
-    """No scope read: what the job's table is given until the fleet's github_login_scopes reaches a job."""
-    raise Failed("the fleet's github_login_scopes does not reach a job yet, so the controller signs in to nothing")
+async def opted_in(ctx: Context) -> bool:
+    """Whether the fleet's github_app is on, from the fleet's layer the job was handed (Context.settings)."""
+    return ctx.settings().get("github_app") is True
 
 
-async def unopted(ctx: Context) -> bool:
-    """No opt-in read: what the job's table is given until the fleet's github_app reaches a job."""
-    raise Failed("the fleet's github_app does not reach a job yet, so no machine's GitHub token is chosen")
+@dataclass(frozen=True)
+class Facts:
+    """What a renewal reads of the controller's fleet, as the service reads it at the job's start and hands it in its
+    folder (jobs.HANDED_IN): each running machine by its name and identity, github_login_scopes and github_app, each
+    of the two None where the fleet gave none it read."""
+
+    running: tuple[tuple[str, str], ...] = ()
+    scopes: tuple[str, ...] | None = None
+    opted: bool | None = None
+
+    def said(self) -> bytes:
+        running = [{"name": name, "identity": identity} for name, identity in self.running]
+        return json.dumps({"running": running, "scopes": self.scopes, "opted": self.opted}, sort_keys=True).encode()
+
+
+UNREAD: Final = Facts()
+FACTS_MOST: Final = 1 << 18
+UNFACTED: Final = "the service handed the renewal no facts of the fleet in their form"
+UNSCOPED: Final = "the controller's fleet gave the renewal no github_login_scopes it read, so it signs in to nothing"
+UNOPTED: Final = "the controller's fleet gave the renewal no github_app it read, so no machine's GitHub token is chosen"
+ELSEWHERE: Final = "the machine reached is not the one the fleet names running"
+
+
+def facts(ctx: Context) -> Facts:
+    """The fleet's facts the service handed the renewal; Failed where they are out of their form."""
+    try:
+        said = json.loads(ctx.handed(FACTS_MOST))
+    except ValueError:
+        raise Failed(UNFACTED) from None
+    said = said if isinstance(said, dict) else {}
+    running, scopes, opted = said.get("running"), said.get("scopes"), said.get("opted")
+    each = running if isinstance(running, list) else [None]
+    listed = [(one.get("name"), one.get("identity")) if isinstance(one, dict) else (None, None) for one in each]
+    pairs = [(name, identity) for name, identity in listed if isinstance(name, str) and isinstance(identity, str)]
+    if len(pairs) != len(each) or not (scopes is None or _strings(scopes)) or not isinstance(opted, (bool, type(None))):
+        raise Failed(UNFACTED)
+    return Facts(tuple(pairs), None if scopes is None else tuple(scopes), opted)
+
+
+def _strings(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(one, str) for one in value)
+
+
+async def fleet_scopes(ctx: Context) -> Sequence[str]:
+    """The fleet's github_login_scopes, as the service handed them; Failed where it gave none it read."""
+    said = facts(ctx).scopes
+    if said is None:
+        raise Failed(UNSCOPED)
+    return said
+
+
+async def fleet_opted(ctx: Context) -> bool:
+    """The fleet's github_app, as the service handed it; Failed where it gave none it read."""
+    said = facts(ctx).opted
+    if said is None:
+        raise Failed(UNOPTED)
+    return said
+
+
+def running(machine: Reached) -> Machines:
+    """The running machines the service handed the renewal, each reached by machine by its identity and name; Failed
+    where one reached is another."""
+
+    async def reached(ctx: Context) -> Sequence[Machine]:
+        made: list[Machine] = []
+        for name, identity in facts(ctx).running:
+            on = await machine(ctx, identity, name)
+            if on.machine != identity:
+                raise Failed(ELSEWHERE)
+            made.append(on)
+        return made
+
+    return reached
 
 
 @dataclass(frozen=True)
 class Renew:
     """The kind's work: gh by its path, the running machines a delivery reaches, each a layer-2 context riding the
-    job's control directory, the fleet's github_login_scopes and its github_app, and how long gh's token and the
-    device flow may take."""
+    job's control directory, the fleet's github_login_scopes and its github_app, each by default as the service handed
+    them (Facts), and how long gh's token and the device flow may take."""
 
     gh: str = GH
     machines: Machines = unwired
-    scopes: Scopes = unscoped
-    opted: Opted = unopted
+    scopes: Scopes = fleet_scopes
+    opted: Opted = fleet_opted
     wait: float = WAIT
     flow: float = FLOW
 
@@ -515,6 +587,3 @@ def _removed(home: Path) -> None:
     for part in PARENTS:
         with contextlib.suppress(OSError):
             os.rmdir(home / part)
-
-
-renew: Final = Renew()

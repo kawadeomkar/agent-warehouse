@@ -1,11 +1,14 @@
 """The harness every test that runs Ansible or a terminal shares (tests/unit/harness.py), held to what it promises: a
 run inherits only what it names from the shell running pytest, git on a stand-in host never reaches the developer's
 config, no run reads the terminal pytest runs at, a run that reaches for the desktop fails its test, and keys typed
-before a prompt is ready still reach it. Moved whole from test_remote_control_playbooks.py, which card K28 deleted."""
+before a prompt is ready still reach it; a lock a test's in-process run left held is let go at its end, and one whose
+number it closed fails it (conftest.py's no_lock_left). Moved whole from test_remote_control_playbooks.py, which card
+K28 deleted."""
 
 from __future__ import annotations
 
 import fcntl
+import gc
 import json
 import os
 import pty
@@ -15,8 +18,10 @@ import socket
 import subprocess
 import sys
 import time
+import weakref
 from pathlib import Path
 
+import conftest
 import pytest
 import yaml
 from harness import (
@@ -288,3 +293,101 @@ def test_placed_copies_to_free_numbers_in_a_row_and_leaves_a_number_held_in_the_
         os.close(in_the_way)
         one.close()
         two.close()
+
+
+def test_placed_closes_no_copy_the_block_closed_and_fails_its_test() -> None:
+    """A copy closed in the block (what wraps it closed, not detached) and its number taken by another holder: placed
+    fails the test and closes nothing, so the other holder's descriptor stays open (review 629's finding 3); a copy
+    closed and left free fails it too."""
+    one, two = socket.socketpair()
+    try:
+        with pytest.raises(AssertionError, match="closed in its block"):
+            with placed((one.fileno(),)) as first:
+                os.close(first)
+                other = fcntl.fcntl(two.fileno(), fcntl.F_DUPFD, first)
+        assert other == first and os.path.sameopenfile(other, two.fileno())
+        os.close(other)
+        with pytest.raises(AssertionError, match="closed in its block"):
+            with placed((two.fileno(),)) as first:
+                os.close(first)
+    finally:
+        one.close()
+        two.close()
+
+
+def test_placed_finds_the_sockets_over_its_copies_beside_a_dead_weak_proxy() -> None:
+    """placed's scan for sockets over its copies reads no attribute of an object, so a weak proxy whose referent is
+    gone, anywhere in the worker, neither stops it nor leaves its copies open (review 629's finding 4)."""
+
+    class Gone:
+        pass
+
+    held = Gone()
+    dead = weakref.proxy(held)
+    del held
+    gc.collect()
+    one, two = socket.socketpair()
+    try:
+        with pytest.raises(AssertionError, match="detach what wraps"):
+            with placed((one.fileno(),)) as first:
+                wrapped = socket.socket(fileno=first)
+        assert wrapped.fileno() == -1 and dead is not None
+        with pytest.raises(OSError):
+            os.fstat(first)
+    finally:
+        one.close()
+        two.close()
+
+
+def _run_s_locks(tmp_path: Path) -> list[int]:
+    """A job made, its fleet's and a machine's locks taken, and a block's lock held in this process, as an in-process
+    run, or a block a raise left, leaves them: their numbers."""
+    from claude_vm.fleet import paths
+    from claude_vm.runs import job as jobs
+    from claude_vm.runs import locks
+
+    folder = tmp_path / "state" / paths.JOBS
+    folder.mkdir(parents=True)
+    made = jobs.create(folder, "deploy", "aw deploy alpha", "pve", ["alpha"], {"kind": "terminal"}, True)
+    locks.take(made, "machines", [("pve", "alpha")], "machine")
+    block = locks._open(tmp_path / "state" / "block")
+    locks._hold(block, fcntl.LOCK_EX)
+    locks._IN_BLOCKS[block] = "a block's"
+    taken = (number for _, number, _ in locks._TAKEN[jobs._key(made.folder)])
+    return [jobs._HELD[jobs._key(made.folder)], *taken, block]
+
+
+def test_the_locks_a_test_s_run_left_held_are_let_go_at_its_end(tmp_path: Path) -> None:
+    """Each closed and forgotten, the test passing: its state folder moved first, as a test that renames its home does
+    (test_aw_mixed_mark.py's import), which leaves each descriptor its lock's all the same."""
+    from claude_vm.runs import children
+
+    before = conftest._locks_now()
+    numbers = _run_s_locks(tmp_path)
+    os.rename(tmp_path / "state", tmp_path / "moved")
+    assert len(numbers) == 4 and not conftest._let_go(before)
+    held = {number for holder in children.HOLDERS for number in holder()}
+    for number in numbers:
+        assert number not in held
+        with pytest.raises(OSError):
+            os.fstat(number)
+
+
+def test_a_held_lock_whose_number_the_test_closed_is_forgotten_never_closed_again_and_fails_it(tmp_path: Path) -> None:
+    """A number the test closed and another took since: forgotten, so no spawn fstat's it, and left open as its new
+    holder's, the test failed with each lock's name."""
+    before = conftest._locks_now()
+    numbers = _run_s_locks(tmp_path)
+    taken = []
+    with open(os.devnull, "rb") as other:
+        for number in numbers:
+            os.close(number)
+            taken.append(fcntl.fcntl(other.fileno(), fcntl.F_DUPFD, number))
+        try:
+            closed = conftest._let_go(before)
+            assert taken == numbers and len(closed) == 4, closed
+            assert closed[0].startswith("job ") and closed[3] == f"the lock of a block's, at {numbers[3]}", closed
+            assert all(os.path.sameopenfile(number, other.fileno()) for number in taken)
+        finally:
+            for number in taken:
+                os.close(number)

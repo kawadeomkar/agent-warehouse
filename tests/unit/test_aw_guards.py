@@ -20,7 +20,8 @@ pytest a test of the suite starts, the engine's or today's, starts through harne
 folder of its own (--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes
 another's. An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its
 class or maker is named or imported by name. A log a stand-in or a fake may still be writing is read to its last whole
-line, and the fake Proxmox leaves no file open at its fixture's end.
+line, and the fake Proxmox leaves no file open at its fixture's end. No test puts a descriptor at a number it picked,
+nor closes or wraps one (BY_HAND names the exceptions): it copies them with harness.placed.
 """
 
 from __future__ import annotations
@@ -2526,31 +2527,103 @@ def test_the_add_on_s_group_is_no_default_group_and_dependabot_moves_it_on_its_o
     assert list(groups).index("control") < list(groups).index("tooling")
 
 
-# Where a test puts a descriptor at a number of its own choosing, by file and function, with why. Anywhere else, the
-# number may be one a pytest worker holds for another test (a pipe, a lock): os.dup2 closes it under its owner, who
-# closes the number again later, under whoever holds it then - the jump test's "Bad file descriptor" (card A65).
-# harness.placed copies descriptors to free numbers instead.
+# Where a test puts a descriptor at a number of its own choosing, or closes one, by file and function, with why.
+# Anywhere else, the number may be one a pytest worker holds for another test (a pipe, a job's lock): os.dup2 and a
+# close of that number close it under its owner, and a job's lock runs/job.py's _HELD still names is fstat'd at every
+# later spawn (children._refuse_locks), which then fails "Bad file descriptor" (cards A65, A66). harness.placed copies
+# descriptors to free numbers instead.
 BY_HAND = {
     "test_aw_children.py::test_a_lock_on_a_standard_stream_the_child_would_inherit_is_refused_and_nothing_starts": (
         "standard output or error, the worker's own: saved first and put back"
     ),
 }
+# The calls that take a number over, closing it then or later, by owner (None: a bare name) and name, each with the
+# place its number is given: a position, or a keyword.
+TAKES_OVER = {
+    (("os", None), "close"): (0, None),
+    (("os", None), "closerange"): (0, None),
+    (("socket", None), "socket"): (3, "fileno"),
+    (("os", None), "fdopen"): (0, None),
+    (("io", None), "open"): (0, None),
+}
 
 
 def _by_hand(source: str) -> list[tuple[str, int, str]]:
-    """Each place source puts a descriptor at a number (os.dup2) or closes a number worked out or written down, by the
-    module-level function or class it is in and its line."""
+    """Each place source puts a descriptor at a number (os.dup2), closes a range of numbers (os.closerange), or closes
+    or wraps a number worked out or written down (os.close, socket.socket's fileno, os.fdopen, open), by the
+    module-level function or class it is in and its line: a number is chosen where it is an integer written down, a
+    sum or difference with one, or a name bound in that function or the module to one, or a loop over them."""
+    tree = ast.parse(source)
+    module = _bindings([each for each in tree.body if isinstance(each, (ast.Assign, ast.AnnAssign, ast.For))])
     found = []
-    for top in ast.parse(source).body:
+    for top in tree.body:
         where = top.name if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else "<module>"
+        bound = {**module}
+        for name, values in _bindings(list(ast.walk(top))).items():
+            bound[name] = [*bound.get(name, []), *values]
         for node in ast.walk(top):
-            if not isinstance(node, ast.Call):
-                continue
-            if _callee(node) == "dup2":
-                found.append((where, node.lineno, "dup2"))
-            elif _callee(node) == "close" and node.args and isinstance(node.args[0], (ast.BinOp, ast.Constant)):
-                found.append((where, node.lineno, "close"))
+            if isinstance(node, ast.Call):
+                kind = _takes_over(node, bound)
+                if kind:
+                    found.append((where, node.lineno, kind))
     return found
+
+
+def _bindings(nodes: list[ast.AST]) -> dict[str, list[ast.expr]]:
+    """Each name the statements among nodes bind, with the values it is bound to: an assignment's, or each a loop
+    takes from a tuple or list written out or a range."""
+    bound: dict[str, list[ast.expr]] = {}
+    for node in nodes:
+        if isinstance(node, ast.Assign):
+            pairs = [(target, node.value) for target in node.targets]
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            pairs = [(node.target, node.value)]
+        elif isinstance(node, ast.For):
+            over = node.iter
+            if isinstance(over, (ast.Tuple, ast.List)):
+                values = list(over.elts)
+            elif isinstance(over, ast.Call) and _callee(over) == "range":
+                values = list(over.args)
+            else:
+                values = []
+            pairs = [(node.target, value) for value in values]
+        else:
+            continue
+        for target, value in pairs:
+            if isinstance(target, ast.Name):
+                bound.setdefault(target.id, []).append(value)
+    return bound
+
+
+def _chosen(node: ast.expr, bound: dict[str, list[ast.expr]], seen: frozenset[str] = frozenset()) -> bool:
+    if isinstance(node, ast.Constant):
+        return type(node.value) is int
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
+        return any(_chosen(side, bound, seen) for side in (node.left, node.right))
+    if isinstance(node, ast.Name) and node.id not in seen:
+        return any(_chosen(value, bound, seen | {node.id}) for value in bound.get(node.id, []))
+    return False
+
+
+def _takes_over(node: ast.Call, bound: dict[str, list[ast.expr]]) -> str | None:
+    name = _callee(node)
+    if name == "dup2":
+        return "dup2"
+    function = node.func
+    owner = function.value.id if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Name) else None
+    if isinstance(function, ast.Attribute) and owner is None:
+        return None
+    for (owners, called), (place, keyword) in TAKES_OVER.items():
+        if called != name or owner not in owners:
+            continue
+        if name == "closerange":
+            return name
+        given = [each.value for each in node.keywords if keyword is not None and each.arg == keyword]
+        if len(node.args) > place:
+            given.append(node.args[place])
+        if any(_chosen(each, bound) for each in given):
+            return name
+    return None
 
 
 def test_no_test_puts_a_descriptor_at_a_number_of_its_own_choosing() -> None:
@@ -2571,6 +2644,27 @@ def test_no_test_puts_a_descriptor_at_a_number_of_its_own_choosing() -> None:
         ("def test_a():\n    os.close(HIGH + 2)", [("test_a", 2, "close")]),
         ("os.close(240)", [("<module>", 1, "close")]),
         ("def test_a():\n    os.close(made)\n    fcntl.fcntl(made, fcntl.F_DUPFD, 240)", []),
+        ("def test_a():\n    os.closerange(first, first + 3)", [("test_a", 2, "closerange")]),
+        (
+            "def test_a():\n    first = max(handles) + 10\n    for each in (first, first + 2):\n        os.close(each)",
+            [("test_a", 4, "close")],
+        ),
+        ("HIGH = 240\ndef test_a():\n    os.close(HIGH)", [("test_a", 3, "close")]),
+        ("def test_a():\n    for fd in range(3, 10):\n        close(fd)", [("test_a", 3, "close")]),
+        ("def test_a():\n    socket.socket(fileno=first + 2)", [("test_a", 2, "socket")]),
+        (
+            "def test_a():\n    first: int = 9\n    socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, 0, first)",
+            [("test_a", 3, "socket")],
+        ),
+        ("def test_a():\n    os.fdopen(240)", [("test_a", 2, "fdopen")]),
+        ("def test_a():\n    with open(7, 'rb') as stream:\n        pass", [("test_a", 2, "open")]),
+        ("def test_a():\n    io.open(HIGH + 1)", [("test_a", 2, "open")]),
+        (
+            "def test_a():\n    made = os.open(path, 0)\n    ws.close(1000)\n    self.close(1)\n    os.close(made)\n"
+            "    open(tmp_path / 'x')\n    open('a' + name)\n    open(f'{n}' + 'b')\n    socket.socket(fileno=made)\n"
+            "    os.open(240, 0)\n    a.b.close(3)",
+            [],
+        ),
     ],
 )
 def test_the_scan_sees_each_descriptor_put_at_a_number_by_hand(source, found) -> None:

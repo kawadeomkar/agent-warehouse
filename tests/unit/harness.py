@@ -913,9 +913,11 @@ def repo_texts(*pathspecs: str, untracked: bool = False) -> list[tuple[Path, str
 
 @contextlib.contextmanager
 def placed(made: Iterable[int]) -> Iterator[int]:
-    """Copies of the descriptors made, in order, at free numbers in a row, the first given; closed after. F_DUPFD takes
-    the lowest free number at or above the one asked: os.dup2 onto a number picked by hand closed what a pytest worker
-    held there, another test's pipe or lock, whose owner later closed the number again under its next holder (A65)."""
+    """Copies of the descriptors made, in order, at free numbers in a row, the first given; closed after, each only
+    while it is still the file it was made of. F_DUPFD takes the lowest free number at or above the one asked: os.dup2
+    onto a number picked by hand closed what a pytest worker held there, another test's pipe or a job's lock, which
+    every later spawn fstat's (A65, A66). A copy the block closed, which another may hold by then, fails the test and
+    none is closed."""
     handles = list(made)
     base = max(handles) + 1
     while True:
@@ -929,16 +931,31 @@ def placed(made: Iterable[int]) -> Iterator[int]:
         for copy in copies:
             os.close(copy)
         base = copies[-1] + 1
+    made_of = [_identity(copy) for copy in copies]
     try:
         yield base
     finally:
-        # A socket object over a copy would close its number again once collected, under whoever holds it by then.
-        kept = [each for each in gc.get_objects() if isinstance(each, socket.socket) and each.fileno() in copies]
+        # A socket object over a copy would close its number again once collected, under whoever holds it by then;
+        # issubclass reads no attribute of the object, which a dead weak proxy would refuse.
+        kept = [each for each in gc.get_objects() if issubclass(type(each), socket.socket) and each.fileno() in copies]
         for each in kept:
             each.detach()
-        for copy in copies:
-            os.close(copy)
+        moved = [copy for copy, was in zip(copies, made_of, strict=True) if _identity(copy) != was]
+        if not moved:
+            for copy in copies:
+                os.close(copy)
+    assert not moved, (
+        f"a copy of placed's was closed in its block, and {moved} may be another's now: detach what wraps it"
+    )
     assert not kept, f"detach what wraps placed's copies before they close: {kept}"
+
+
+def _identity(handle: int) -> tuple[int, int] | None:
+    try:
+        found = os.fstat(handle)
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino
 
 
 def load_module(path: str | Path, name: str | None = None, *, register: bool = True):

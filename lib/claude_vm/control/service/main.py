@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     import uvicorn
     from cryptography.hazmat.primitives.asymmetric import ec
 
+    from claude_vm.control.job.github import Facts
     from claude_vm.control.job.main import Work
     from claude_vm.control.service import approvals
     from claude_vm.control.service.admission import Admission
@@ -34,7 +35,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.audit import Trail
     from claude_vm.control.service.health import Health
     from claude_vm.control.service.holder import Holder
-    from claude_vm.control.service.jobs import Jobs, Starter
+    from claude_vm.control.service.jobs import Jobs, Plan, Starter
     from claude_vm.control.service.keyfiles import Ending, Keyfiles, Left, Send
     from claude_vm.control.service.notices import Notices
     from claude_vm.control.service.page.app import Page
@@ -175,10 +176,10 @@ def _fault(where: str) -> Callable[..., None]:
 
 class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts' names, None where unread; each host's
-    settings for a status read, worked out at the ask; the machines a request names; the opt-in and machines the
-    approvals list and the agents' cap read at each ask, agents_vm_cap and claude_signin_code_seconds; the identities
-    the App's opt-in mints for, None where unread; whether a host takes the seed route; a machine's address, None where
-    unknown, with no wait; and changed, which suspends until the fleet may have changed since it was last called."""
+    settings for a status read; the machines a request names; what the approvals list and the agents' cap read at each
+    ask; the identities the App's opt-in mints for, None where unread; what a renewal reads, handed at its start; its
+    layer, kept read over it, handed to each job; a host's seed route; a machine's address, None where unknown, with no
+    wait; and changed, which suspends until the fleet may have changed since it was last called."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -194,6 +195,10 @@ class Fleet(Protocol):
 
     async def minted(self) -> Sequence[str] | None: ...
 
+    async def renewing(self) -> Facts: ...
+
+    async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]: ...
+
     def seeded(self, host: str) -> bool: ...
 
     def address(self, machine: str) -> str | None: ...
@@ -204,7 +209,8 @@ class Fleet(Protocol):
 class Unopened:
     """No fleet on the controller: no host and no machine known, nothing minted, so no row is put; a status read asked
     is refused (UNOPENED); the approvals list reads the fleet unread, so each request it lists waits for a person, and
-    the agents' cap, at the setting's default, counts each VM an agent's deploy names as one it makes; no machine's
+    the agents' cap, at the setting's default, counts each VM an agent's deploy names as one it makes; a renewal is
+    handed the fleet unread, no machine running; a job is handed the kept rows alone as the fleet's layer; no machine's
     address is known, so an editor device opens none; and the fleet never changes."""
 
     async def hosts(self) -> Sequence[str] | None:
@@ -235,6 +241,16 @@ class Unopened:
 
     async def minted(self) -> Sequence[str] | None:
         return None
+
+    async def renewing(self) -> Facts:
+        from claude_vm.control.job import github
+
+        return github.UNREAD
+
+    async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]:
+        from claude_vm.control import layer
+
+        return layer.of(None, kept)
 
     def seeded(self, host: str) -> bool:
         return False
@@ -341,6 +357,7 @@ def parts(
     started by units(grants) and done by the job's table (work), the key files sent by send (the updater's where None),
     a push signed by key and sent by pushes (none where either is None); nothing is started. Refused where an operation
     starts a kind the job's table has no work for or no grant is given for."""
+    from claude_vm.control import layer
     from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
     from claude_vm.control.job import main as job
     from claude_vm.control.service import (
@@ -390,8 +407,24 @@ def parts(
     capping = jobs.Cap(functools.partial(settings.cap, opened, read.agents_cap), fleet_machines)
     streams = stream.Streams()
     told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
+
+    async def layered() -> Mapping[str, object] | None:
+        try:
+            return await read.layer(await opened.read(settings.kept))
+        except layer.Unread as unread:
+            print(f"{names.SERVICE}: fleet: {unread}", file=sys.stderr)
+            return None
+
     made = jobs.Jobs(
-        opened, starting, trail.job, folder, fault=_fault("jobs"), gate=approving.gate, cap=capping, ended=told.ended
+        opened,
+        starting,
+        trail.job,
+        folder,
+        fault=_fault("jobs"),
+        gate=approving.gate,
+        cap=capping,
+        ended=told.ended,
+        layer=layered,
     )
 
     async def cancel(job_id: str, by: str) -> bool:
@@ -409,17 +442,12 @@ def parts(
     record = health.Health(opened, scheduler, keys.sealed, release, backed.record, swept=swept.record)
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag")}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
-    app = {
-        github_manifest.DIGEST: api.Own("value", github_manifest.DIGESTED.fullmatch, needed=True),
-        github_manifest.PORT: api.Own("counted", needed=True),
-        github_manifest.REPLACE: api.Own("flag"),
-    }
     kinds = (
         *held.operations(),
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
-        made.operation(names.RENEW_GITHUB, None, github.PLAN, renew),
+        made.operation(names.RENEW_GITHUB, None, renewal(read), renew),
         made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint),
-        made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, app),
+        made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, github_manifest.TAKES),
         made.operation(names.COMPLETE_GITHUB_APP, None, github_manifest.COMPLETE_PLAN),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
         *(
@@ -559,6 +587,21 @@ async def _forgot(made: Jobs, listed: Attention, job: str) -> None:
 async def _unread(made: Jobs, job: str, kind: str) -> list[object]:
     """The events of kind the job said; a loop of its own, out of the caller's try (test_aw_back_edges.py)."""
     return [notice async for notice in made.follow(job) if notice.event.get("kind") == kind]
+
+
+def renewal(fleet: Fleet) -> Plan:
+    """The renewal's plan (github.PLAN), what fleet reads for it (Fleet.renewing) handed in its folder at its start."""
+    import asyncio
+    import dataclasses
+
+    from claude_vm.control.job import github
+    from claude_vm.control.service import jobs
+
+    async def handed(folder: Path) -> None:
+        said = (await fleet.renewing()).said()
+        await asyncio.to_thread(jobs.handed, folder, said)
+
+    return dataclasses.replace(github.PLAN, handed=handed)
 
 
 async def rows(made: Parts) -> list[str]:

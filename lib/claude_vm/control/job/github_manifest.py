@@ -22,6 +22,7 @@ from claude_vm.control import names
 from claude_vm.control.job import apikey, github, github_app
 from claude_vm.control.keys import store
 from claude_vm.control.service import jobs
+from claude_vm.control.service.api import Own
 from claude_vm.control.service.api import Refused as Answered
 from claude_vm.secret import Secret
 
@@ -47,6 +48,9 @@ TAKE: Final = 10.0
 STEP: Final = 0.1
 CONVERT: Final = 8.0
 DIGESTED: Final = re.compile(r"[0-9a-f]{64}")
+TAKES: Final[Mapping[str, Own]] = MappingProxyType(
+    {DIGEST: Own("value", DIGESTED.fullmatch, needed=True), PORT: Own("counted", needed=True), REPLACE: Own("flag")}
+)
 _STARTED: Final = re.compile(store.START)
 PLAN: Final = jobs.Plan(lambda arguments: {LOCK: jobs.Mode.EXCLUSIVE}, lambda arguments: ["start"])
 COMPLETE_PLAN: Final = jobs.Plan(lambda arguments: {LOCK: jobs.Mode.EXCLUSIVE}, lambda arguments: ["make", "keep"])
@@ -115,9 +119,9 @@ Settings = Callable[["Context"], Awaitable[Mapping[str, object]]]
 Client = Callable[[Mapping[str, object]], "GitHub"]
 
 
-async def unsettled(ctx: Context) -> Mapping[str, object]:
-    """No settings read: what the job's table is given until the fleet's settings reach a job (the wiring's)."""
-    raise github.Failed("the fleet's settings do not reach a job yet, so no GitHub App is made")
+async def fleet(ctx: Context) -> Mapping[str, object]:
+    """The fleet's settings, from the fleet's layer the job was handed (Context.settings)."""
+    return ctx.settings()
 
 
 def opened(settings: Mapping[str, object]) -> GitHub:
@@ -144,7 +148,7 @@ class Start:
     """The start's work: the fleet's settings GitHub's addresses are read from, the client of the App's API for them,
     and the clock the start is kept by."""
 
-    settings: Settings = unsettled
+    settings: Settings = fleet
     client: Client = opened
     clock: Callable[[], int] = _now
 
@@ -170,7 +174,7 @@ class Complete:
     """The complete's work: the settings and client as the start's, the clock the start's age is read by, and how long
     the asking computer has to hand the state with the code (TAKE), looked for from step seconds."""
 
-    settings: Settings = unsettled
+    settings: Settings = fleet
     client: Client = opened
     clock: Callable[[], int] = _now
     take: float = TAKE

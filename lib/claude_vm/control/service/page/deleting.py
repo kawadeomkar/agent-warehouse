@@ -85,6 +85,7 @@ ACTED: Final = {
     controls.MACHINES: "Set the machines {device} holds?",
     controls.FREE: "Free the name {name} from the agents' cap?",
     credentials.REPLACE: "Replace the secret {name}?",
+    names.MAKE_GITHUB_APP: "Replace the GitHub App?",
 }
 DIGEST_SHOWN: Final = 16
 

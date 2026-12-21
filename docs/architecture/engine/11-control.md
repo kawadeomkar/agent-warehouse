@@ -325,9 +325,21 @@ never taken here. The client (`client/settings.py`) shows the base's forms with 
 as the fleet's layer (`Read`'s `layers`, `overrides.resolve`'s), this computer's client rows beside them, the vault left
 unopened with a note and a row each host keeps said to be each host's, with no change line; `--value` and `--reset` of a client row write this computer's file as at a computer, and of a
 fleet-wide one ask `settings.set`, typed here first, waiting for an approval as `control`'s words wait; `--host`,
-`edit` and a row each host keeps are refused with nothing asked. Jobs at the controller do not read the kept settings
-yet, the agents' cap aside: the service's `Fleet` reads the fleet's home alone (L46a's first part, below), and is to read
-them as the fleet's layer. `vault` asks the
+`edit` and a row each host keeps are refused with nothing asked. The kept settings are the fleet's layer
+(`lib/claude_vm/control/layer.py`, card L46e): the rows `settings.kept` reads, each one `settings.set` would take now
+(so a row of `LISTED` took an approval, and a name `DEPLOY_REFUSED` holds that is neither listed nor widening, each
+host's row, or no setting, is never read, however it was written), are read over the fleet's `settings.yml`, each
+held to its row's type there and one it refuses left out; each host's `settings.yml` beside them, a host whose file
+cannot be read refusing its own runs alone; and no row that may hold a secret, nor a value with a secret's shape, in
+it. The service's own settings (the agents' cap, the sign-in code's time, the App's opt-in) are read through it, and
+`Jobs.launch` hands each job the layer as it stands in its inputs (`layer`, 256 KiB at most as JSON; the kept rows
+alone where no fleet is opened), from which the job works its settings out as a computer works them out from its
+files (`Context.values` and `Context.settings`, `overrides.resolve` given the layer's three files, no `client.yml`, so
+this computer's rows at their defaults); the key check's and the App's making's settings are read so, and
+the renewal's scopes and the renewal's and the mint's opt-in where no `Reach` gives them (`github.fleet_scopes`,
+`github.opted_in`). The fleet-wide values each kind's last job was handed are kept
+(`settings_handed`), and `settings` answers `stale` beside the values: each kept row the layer reads with the kinds
+whose last job was handed another value of it or none (`settings.stale`); a kind that has not run is not named. `vault` asks the
 controller's `vault` (`lib/claude_vm/control/service/lists.py`), which starts and writes nothing: the entries of the
 vault's closed list the key holder's store keeps, by name only (`Holder.held`, from the key holder's `status`; never an
 entry of the key holder's own, the fleet key's or a token it minted, and never a value), with the fleet's hosts (null
@@ -1133,11 +1145,12 @@ step's children, and each machine's event says what it did: took the token, kept
 with its next step. The store keeps a record of the machines whose delivery of the current token ended (its SHA-256,
 then their keys), and every renewal offers the token to each running machine not in it, refreshed or not, so a machine
 missed by a refresh's delivery has it at the next run. The renewal reads the fleet's GitHub App opt-in (`github_app`,
-below) once, through its port `opted`, just before it delivers, never a machine's own settings: while it is on, no
+below) once, through its port `opted`, just before it delivers, as the service read it of the controller's fleet at
+the job's start (below), never a machine's own settings: while it is on, no
 machine is offered the login's token, since each one's token is the App's narrowed mint and the login's would reach
 every repository the owner does, and the record forgets every machine, reached or not, so that once the opt-in is off
 the next renewal offers each the login's token again. Across a turn of it: once it is on, each machine keeps the
-login's token until its first mint, and a renewal that read it off just before can put the login's token over a
+login's token until its first mint, and a renewal handed it off at its start can put the login's token over a
 mint made since, until the next mint (`PERIOD`, twenty minutes); once it is off, a mint under way reads it again
 just before it delivers and, finding it off, delivers nothing and fails saying so, so no minted token is left over
 the login's that the renewal's record holds as given. A
@@ -1154,10 +1167,15 @@ brokered chain is another login than any the owner makes with gh by hand, and th
 delivered token reaches is that login's scopes over every repository the owner reaches, for at most eight hours. What
 calls this is the add-on's wiring (L14, L46): the scheduler's row, every five minutes (`PERIOD`, half gh's
 ten, so that a tick's lateness never lets the window pass; never hourly, which left every machine without GitHub for up
-to fifty minutes in eight hours), the starter's grant, the running machines and the fleet's scopes handed to the work,
-and status's lines and the attention list's items for a dead token; the running machines and the scopes are the job's
-`Reach`, and the dead token's lines are not built, so until a reach is given the kind refuses before anything is read
-(`tests/unit/test_control_github.py`).
+to fifty minutes in eight hours), the starter's grant, what the renewal reads of the controller's fleet, and status's
+lines and the attention list's items for a dead token. What it reads is handed into its folder as the job starts
+(`main.renewal`, the service's `Fleet.renewing`, `github.Facts`), since the fleet's home is the service's alone: each
+machine the newest reads that landed its host found running, by its name and identity, the fleet's
+`github_login_scopes` and its `github_app`, either of the two unread where the fleet gave none it read, and a
+renewal that needs it then fails naming it. Each running machine is reached by the job's `Reach.machine`, by its
+identity and name, and one reached that is another fails the run; until that reach is built (L46c) a renewal with a
+running machine refuses before gh runs, and one with none runs. The dead token's lines are not built
+(`tests/unit/test_control_github.py`, `tests/unit/test_control_opened.py`).
 
 A job's work may write a file of its own into its folder, `Context.write(name, text)`, by the same atomic replace, a
 name of `main.WRITTEN`'s form and never the job's record, events, inputs or unit file; and may start a child whose
@@ -1280,9 +1298,14 @@ secrets are dropped), and neither the state, the code nor the key is in an event
 then sent to the App's install page, which the complete says too, to install it on that account (or
 `github_username`'s where GitHub names none) on the repositories the machines list, saying so where the two differ,
 since a private App is installed on its own account alone. A start with an App kept is refused unless it is asked to
-replace it, and says so: an App deleted at GitHub, or whose key is lost, is replaced by such a start's complete, admitted
-as a make is, which puts the new App's key and ID over the kept ones on the same grant, never by a device's put of the
-two, which the key holder refuses; a complete whose start was not asked to replace, an App kept since, puts nothing.
+replace it, and says so: an App deleted at GitHub, or whose key is lost, is replaced by such a start's complete, which
+puts the new App's key and ID over the kept ones on the same grant, never by a device's put of the two, which the key
+holder refuses. Such a start waits for the approval a secret's replace takes (reason `secret`, under the App's own
+approval verb `github-app`, `approvals.APP`, naming no machine; its page titled `Replace the GitHub App?`): a passkey's,
+or under `approvals_cli typed:<device>` that computer's own ask, as `secret.replace`; a start that replaces nothing and
+every complete ask none, the complete only finishing a start already admitted. Both kinds are a computer's alone,
+through the bridge: no agent, editor or page session asks them (card L46f,
+`tests/unit/test_control_approvals.py`, `tests/unit/test_control_admission.py`); a complete whose start was not asked to replace, an App kept since, puts nothing.
 Once the code is in hand, every failure ends the complete naming the App to delete at `<web>/settings/apps`, and the
 browser is answered so: each refusal above, an App kept since, an API it cannot use, no input in time, a code GitHub
 refuses, a conversion that fails in any way, a key the key holder does not take;
@@ -1428,8 +1451,9 @@ run, a create and a configure of named VMs among them, a setting changed or rese
 names no reason, taken the reason `change`), and a sign-in's start (`signin.start`, held as an act, its
 asker's repeat running it once approved, and a repeat of a start that ran answered as anyone's is); one at
 `destructive_only`, the default, waits on the list alone. The list keys on the verb and its arguments: a destroy, a
-change to the whole fleet with no names (`deploy --only configure` or `--tags` with no name), the start of a stopped VM
-(`--start`), and, while the GitHub App opt-in is on, a change to the repositories a machine's token reaches: `deploy
+change to the whole fleet with no names (`deploy --only configure` or `--tags` with no name), whose approval names
+every machine the fleet holds, the start of a stopped VM (`--start` naming a machine that is not running, or none),
+and, while the GitHub App opt-in is on, a change to the repositories a machine's token reaches: `deploy
 --repos` naming a machine the fleet holds, `-`, `_` and case alike, wider than a run takes a name (a first list, for a
 machine it does not hold yet, is no change), or naming none, which reaches the default VM, whichever
 the fleet's `vm_default_name` or the request's own `--set` names, and is refused `approval.unnamed_list` at the ask,
@@ -1444,10 +1468,16 @@ included; a change to `github_username`, which moves every mint to another accou
 for every installation of the App's (each of the two also a setting of `approvals.LISTED`, waiting whatever the
 opt-in says); the opt-in turned off, which hands every machine the controller's login; and the settings opened to edit. The list reads the opt-in and
 the fleet's machines through the `fleet` port at the ask, and only for the rows that use them (a deploy that gives
-`repos`, and `settings`, the setting by the word's field `name`), any other row given the fleet unread, never one
-whose opt-in is off: the machines are every VM the fleet's pools hold at that ask, a half-made one included, never
-a document read earlier, since an unlisted request is admitted on that answer while its job acts later, and the
-job refuses a first list's `--repos` for a VM that exists by the time it runs (**The base's verbs as jobs**).
+`repos`, `push on` or `start`, and `settings`, the setting by the word's field `name`), any other row given the fleet
+unread, never one whose opt-in is off: the machines are every VM the fleet's pools hold at that ask, a half-made one
+included, never a document read earlier, since an unlisted request is admitted on that answer while its job acts
+later, and the job refuses a first list's `--repos` for a VM that exists by the time it runs (**The base's verbs as
+jobs**). Each machine's state, which a start alone reads, is the one the newest read that landed its host found
+(X29), the only one the service holds, since a status read is a job's: a start of machines each found running
+waits for nothing and goes on to the list's other rows, - and _ and case alike, and one naming a machine in another
+state, one not found or none waits as a start, as does every start while the states are unread; a name found on
+two hosts in two states is no running one. A machine stopped since that read is started with no approval: the
+deploy's own check at its run comes with its reach (L46d).
 Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
 holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
@@ -1608,18 +1638,20 @@ only where its machine is gone (a read that landed its host lists it no more, or
 are held before the service's start sends the key files, the first time from each of the LOOKBACK newest reads (eight,
 two hours at the read's period) that landed each host, whichever hosts the newest asked, the oldest first: a start keeps
 the last address any of them gave, and a host or machine none of them landed is gone after a restart. A request's
-machines are those it names, whole; the approvals list is given the opt-in and the machines unread, since its machines
-are a pool's at the ask, never a document read earlier; the App
-mints for every machine found while the opt-in is on. A status read is refused `status.unvaulted`, since its settings
+machines are those it names, whole, and a change to the whole fleet's every machine found; the approvals list is given
+the opt-in and the machines unread, since its machines are a pool's at the ask, never a document read earlier, with
+each machine's state by its name; a renewal is handed each machine found running, the fleet's `github_login_scopes`
+and `github_app` (`Fleet.renewing`); the App mints for every machine found while the opt-in is on. A status read is refused `status.unvaulted`, since its settings
 need the vault, which is not on the service's side. Its `changed` returns once the home's files or the newest read that
 succeeded differ from what it last saw, counted from the fleet's making, having held the machines again; what it saw
 is kept only once they are held, and a key files' fault after a change is said as the start says it
 (`tests/unit/test_control_opened.py`). The job's `Reach` (a machine by its identity, refused where the name asked is
-not its, as a layer-2 step context; the running machines; the fleet's scopes and `github_app`; the hosts opened) is
+not its, as a layer-2 step context; the fleet's `github_app` for a mint and a deploy; the hosts opened) is
 each kind's own refusal until cards L46c (the reach) and L46d (deploy, status and destroy from the controller) build it.
 The App's making (`credentials.app` and `credentials.app.complete`) is wired as two jobs, each its grant, work and plan,
-their settings their own `unsettled` until that reach gives them; what asks for them from a computer, and serves its
-page there, is card L46f's. Neither the vault nor a machine's
+their settings the fleet's layer the job was handed; a computer is admitted to both and a replace waits for a
+secret's approval (card L46f), and the word that asks them from a computer, and serves its page there, is card
+L46h's. Neither the vault nor a machine's
 identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
 fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
 service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows
@@ -1798,8 +1830,8 @@ the job's one event; the job takes it, asks Anthropic's API once for its list of
 no model) and says accepted, refused (a 401 or a 403) or unchecked (any other answer, or none), never the API's own
 words; a key not accepted, unchecked too, is said so and neither the answer nor the key is kept. The job opens the API
 as a mint opens GitHub's, through the proxy the fleet's `network_proxy` chooses and with `tls_ca_file`'s
-certificates, from the settings its table gives it; until the fleet's settings reach a job it is given none, so it goes
-through the environment's proxy and the computer's certificates. An accepted key goes to the key holder's `secret.put`
+certificates, from the fleet's layer it was handed (L46e); both are this computer's rows, which the layer never holds, so
+at a controller it goes through the environment's proxy and the computer's certificates. An accepted key goes to the key holder's `secret.put`
 once its answer is kept and `secret.replace`'s approval of `anthropic_api_key` is spent (card L21j: a page session is
 opened only by a passkey's enrolment or sign-in, so `/setup` always has a passkey to approve with): the form's first
 save of a key asks the approval under the form's request and drops the key, saying it waits; once approved, the key

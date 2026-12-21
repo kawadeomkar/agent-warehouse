@@ -43,13 +43,15 @@ CONTROLS += ["agents.free", "job.list", "passkey.remove"]
 # The whole table, by role and device kind, over a registry of an operation for every verb of the table of verbs (each
 # its method named for its verb), scheduler.kick and health. (service, None) is the page. A Claude sign-in is started
 # by a computer, an agent or the page, and completed by a computer or the page alone (card L27). The saves a destroy
-# sealed are listed and collected by a computer alone (card L23).
+# sealed are listed and collected by a computer alone (card L23). The GitHub App's making, its start and its complete,
+# is a computer's alone, through the bridge (card L46f).
 TABLE = {
     ("root", None): ["device.first", "enrol.link", "enrol.signers", "hello", "saves.keep", "scheduler.kick"],
     ("job", None): ["hello"],
     ("bridge", "computer"): sorted(
         [*READS, *ACTS, "device.enrol", "save.collected", "save.list", "signin.complete", "signin.start"]
         + ["devices.reviewed", "host", "secret.replace", "vault"]
+        + ["credentials.app", "credentials.app.complete"]
     ),
     ("bridge", "agent"): sorted([*READS, "host", "signin.start"]),
     ("bridge", "editor"): ["hello"],

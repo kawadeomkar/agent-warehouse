@@ -31,7 +31,7 @@ import pytest
 import test_control_keyfiles
 from test_control_job import _handed, _serving
 
-from claude_vm.control import names
+from claude_vm.control import layer, names
 from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
 from claude_vm.control.job import main as job
 from claude_vm.control.job import units as job_units
@@ -177,6 +177,12 @@ class Fleet:
     async def minted(self) -> Sequence[str] | None:
         return self.minting
 
+    async def renewing(self) -> github.Facts:
+        return github.Facts((("alpha", IDENTITY),), ("repo",), True)
+
+    async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]:
+        return layer.of(None, kept)
+
     def seeded(self, host: str) -> bool:
         return host == "lab"
 
@@ -191,7 +197,7 @@ class Fleet:
 
 class Reach:
     """The one reach, stood in: each ask kept, by the kind that asked; a machine answered as another machine, the
-    opt-in as on, the scopes as one, and the rest with a refusal that names it."""
+    opt-in as on, and the rest with a refusal that names it."""
 
     def __init__(self) -> None:
         self.asked: list[tuple[str, ...]] = []
@@ -203,13 +209,6 @@ class Reach:
     async def opted(self, ctx: job.Context) -> bool:
         self.asked.append((ctx.method, "opted"))
         return True
-
-    async def running(self, ctx: job.Context) -> Sequence[object]:
-        return self._refused(ctx, "running", None)
-
-    async def scopes(self, ctx: job.Context) -> Sequence[str]:
-        self.asked.append((ctx.method, "scopes"))
-        return ["repo"]
 
     async def hosts(self, ctx: job.Context, host: str | None) -> Sequence[images.Opened]:
         return self._refused(ctx, "hosts", host)
@@ -441,7 +440,7 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     reach = Reach()
     reaching = job.works(reach)
     opted = [getattr(reaching[kind], "opted", None) for kind in (names.RENEW_GITHUB, names.MINT_GITHUB)]
-    assert opted == [reach.opted, reach.opted]
+    assert opted == [github.fleet_opted, reach.opted]
     with pytest.raises(job.Refused, match="No machine is reached from a job yet"):
         asyncio.run(job.unreached(Ctx(signins.START), IDENTITY, "alpha"))  # type: ignore[arg-type]
 
@@ -460,13 +459,14 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
 ) -> None:
     """Each operation that starts a job, asked of the service's API, starts it under its own grant through the units,
     and the job's table runs its kind's work, which reaches through the one reach: a sign-in its machine by the
-    identity resolved at admission and the name asked, a code taken from the key holder first, a renewal the running
-    machines after the fleet's scopes, a mint its machine by identity once opted in, a build its own host and a
-    collection every host; a machine reached that is another fails the job; the App's making, of the controller
-    (asked to replace one kept), fails as its own work says until the fleet's settings reach a job. A status read is
-    given the settings the
-    fleet works out at the ask; the attention list's mark of an item gone is forgotten only after a read that succeeded
-    with every host landed. Each ends with what its work says over the stand-ins."""
+    identity resolved at admission and the name asked, a code taken from the key holder first, a renewal each machine
+    the fleet's facts handed at its start name running, by identity and name, after their scopes, a mint its machine
+    by identity once opted in, a build its own host and a collection every host; a machine reached that is another
+    fails the job; the App's making, of the controller, reads the fleet's layer it was handed and fails where the
+    stand-ins hand it nothing, and its replace waits for an approval, which the service's own caller, of no device, is
+    refused. A status read is given the settings the fleet works out at the ask; the attention list's mark of an item
+    gone is forgotten only after a read that succeeded with every host landed. Each ends with what its work says over
+    the stand-ins."""
     held, reach, fleet = Keyholder(), Reach(), Fleet()
     outcomes = iter([("succeeded", True), ("failed", False), ("succeeded", False)])
 
@@ -476,7 +476,8 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             ctx.emit(status_read.NOT_LANDED, None, "not read", host="lab", document=status_read.document("lab"))
         return outcome if status_read.SETTINGS in ctx.arguments else "failed"
 
-    units = Units(short, held, {**job.works(reach), names.READ_STATUS: read})
+    taking = github_manifest.Complete(take=0.05, step=0.01)
+    units = Units(short, held, {**job.works(reach), names.READ_STATUS: read, names.COMPLETE_GITHUB_APP: taking})
     ended: dict[str, str] = {}
     async with (
         _serving(short / "keys.sock", held.connected),
@@ -492,13 +493,15 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             *((names.READ_STATUS, {jobs.REQUEST_ID: f"r-read-{each}"}) for each in range(3)),
             (names.RENEW_GITHUB, {"signin": True, jobs.REQUEST_ID: "r-renew"}),
             (names.MINT_GITHUB, {"machine": IDENTITY, jobs.REQUEST_ID: "r-mint"}),
-            (names.MAKE_GITHUB_APP, {**APP, github_manifest.REPLACE: True, jobs.REQUEST_ID: "r-app"}),
+            (names.MAKE_GITHUB_APP, {**APP, jobs.REQUEST_ID: "r-app"}),
             (names.COMPLETE_GITHUB_APP, {jobs.REQUEST_ID: "r-app-complete"}),
             (names.BUILD_IMAGES, {images.HOST: "lab", jobs.REQUEST_ID: "r-build"}),
             (names.COLLECT_IMAGES, {jobs.REQUEST_ID: "r-collect"}),
             (names.DEPLOY, {"names": ["alpha"], jobs.REQUEST_ID: "r-deploy"}),
         )
         attempt, marked, app_locks = "", list[int](), -1
+        replacing = {**APP, github_manifest.REPLACE: True, jobs.REQUEST_ID: "r-replace"}
+        unattended = await made.api.dispatch(api.Request(names.MAKE_GITHUB_APP, replacing), CALLER)
         for method, params in asked:
             sent = {**params, signins.ATTEMPT: attempt} if method == signins.COMPLETE else dict(params)
             reply = await made.api.dispatch(api.Request(method, sent), CALLER)
@@ -537,8 +540,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     assert reach.asked == [
         (signins.START, "machine", IDENTITY, "alpha"),
         (signins.COMPLETE, "machine", IDENTITY, "alpha"),
-        (names.RENEW_GITHUB, "scopes"),
-        (names.RENEW_GITHUB, "running", "None"),
+        (names.RENEW_GITHUB, "machine", IDENTITY, "alpha"),
         (names.MINT_GITHUB, "opted"),
         (names.MINT_GITHUB, "machine", IDENTITY, "None"),
         (names.BUILD_IMAGES, "hosts", "lab"),
@@ -547,10 +549,11 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     ]
     assert held.shelf == {}
     assert ended.pop(names.READ_STATUS).startswith("succeeded")
-    another = {signins.START, signins.COMPLETE, names.MINT_GITHUB}
+    another = {signins.START, signins.COMPLETE, names.MINT_GITHUB, names.RENEW_GITHUB}
     said = {method: ("is not the one" if method in another else "the stand-in reaches no") for method in ended}
-    said[names.MAKE_GITHUB_APP] = said[names.COMPLETE_GITHUB_APP] = "the fleet's settings do not reach a job yet"
-    assert app_locks == 0
+    said[names.MAKE_GITHUB_APP] = "input.none"
+    said[names.COMPLETE_GITHUB_APP] = "no state with GitHub's code was handed"
+    assert app_locks == 0 and unattended["error"]["data"]["code"] == approvals.UNATTENDED
     assert all(why.startswith("failed:") and said[method] in why for method, why in ended.items()), ended
 
 
