@@ -255,9 +255,9 @@ class Opened:
             await asyncio.sleep(self.poll)
 
     async def refresh(self) -> dict[str, tuple[Found, ...]]:
-        """The machines held again from the newest read that landed each host the home holds, the first time from every
-        read that landed it (folded), so each keeps the last address one gave it; none where no fleet is opened, and
-        kept as they were where the home's hosts cannot be read."""
+        """The machines held again from the newest read that landed each host the home holds, the first time from each
+        of the LOOKBACK newest reads that landed it (folded), so each keeps the last address any of them gave, and one
+        none of them landed is gone; none where no fleet is opened, kept where the home's hosts cannot be read."""
         from claude_vm.control.job import status_read
 
         hosts = await self.hosts()

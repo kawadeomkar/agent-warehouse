@@ -329,8 +329,9 @@ class Documents:
         return {"now": now, "read_job": reads[0][0] if reads else None, "hosts": hosts, "failed": said}
 
     async def landed(self, reads: Sequence[Read], every: bool = False) -> dict[str, list[dict[str, Any]]]:
-        """Of reads, newest first, each host the newest was asked: its reports, whole and newest first, of the jobs
-        asked it that landed a read, the newest alone unless every; a host none of them landed left out."""
+        """Of reads, newest first, each host the newest was asked (each host any was asked, where every): its reports,
+        whole and newest first, of the jobs asked it that landed a read, the newest alone unless every; a host none of
+        them landed left out."""
         import asyncio
 
         return await asyncio.to_thread(self._landed, reads, every)
@@ -339,7 +340,7 @@ class Documents:
         newest = reads[0][2] if reads else frozenset()
         found: dict[str, list[dict[str, Any]]] = {}
         for job, _, asked in reads:
-            wanted = asked & newest - (set() if every else set(found))
+            wanted = asked if every else asked & newest - set(found)
             if not wanted or not patterns.full("job_id", job):
                 continue
             for host, body in _bodies(self.folder / job, wanted).items():

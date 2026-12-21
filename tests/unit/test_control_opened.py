@@ -23,10 +23,11 @@ from claude_vm.control.service import admission, api, approvals, audit, jobs, ke
 from claude_vm.engine import fleet
 from claude_vm.fleet import paths, record
 
-ALPHA, BETA, GAMMA = (
+ALPHA, BETA, GAMMA, DELTA = (
     "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b",
     "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
     "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+    "5c4b3a29-1807-4f6e-9d5c-4b3a29180706",
 )
 NEWEST, OLDER = "000000000000000c", "000000000000000b"
 STEP = 0.01
@@ -76,7 +77,8 @@ def test_a_machine_is_gone_only_where_a_read_that_landed_its_host_lists_it_no_mo
     """A host a read landed takes that read's machines, one that came with no address keeping the one it had under its
     identity, and one that read says unread (its node down, its configuration unread), by its VMID or its name, kept as
     it was; a host no read landed this time keeps its machines; a host gone from the fleet takes its machines with it;
-    the reads of a host folded from the oldest keep the last address any gave."""
+    a host's reads folded from the oldest give the newest's machines, each with the last address any gave, one only an
+    older read listed gone, and one the newest says unread kept."""
     alpha = opened.Found("lab", "alpha", "agent-warehouse-a", 101, "running", "10.0.0.5")
     beta = opened.Found("lab", "beta", "agent-warehouse-b", 102, "running", "10.0.0.6")
     delta = opened.Found("lab", "delta", "agent-warehouse-d", 104, "running", "10.0.0.8")
@@ -92,9 +94,17 @@ def test_a_machine_is_gone_only_where_a_read_that_landed_its_host_lists_it_no_mo
     kept_alpha = opened.Found("lab", "alpha", "agent-warehouse-a", 101, "stopped", "10.0.0.5")
     assert said == {"VMID 104", "eps"}
     assert held == {"lab": (kept_alpha, again, delta, eps), "far": (gamma,)}
-    newest, older = _report(_vm("alpha", ALPHA, 101)), _report(_vm("alpha", ALPHA, 101, "10.0.0.5"))
+    newest = _report(_vm("alpha", ALPHA, 101, "10.0.0.9"), _vm("eps", GAMMA, 106))
+    newest["attention"] = [_down("VMID 104")]
+    older = _report(
+        _vm("alpha", ALPHA, 101, "10.0.0.5"),
+        _vm("beta", BETA, 102, "10.0.0.6"),
+        _vm("delta", DELTA, 104, "10.0.0.8"),
+        _vm("eps", GAMMA, 106, "10.0.0.7"),
+    )
     folded = opened.folded({}, {"lab": [newest, older], "far": [older]}, ("lab",))
-    assert [(one.address, one.state) for one in folded["lab"]] == [("10.0.0.5", "running")] and list(folded) == ["lab"]
+    addresses = [(one.name, one.address) for one in folded["lab"]]
+    assert addresses == [("alpha", "10.0.0.9"), ("eps", "10.0.0.7"), ("delta", "10.0.0.8")] and list(folded) == ["lab"]
 
 
 def _home(root: Path, **settings: object) -> paths.Home:
@@ -284,7 +294,8 @@ async def test_the_service_s_start_sends_the_key_files_with_each_machine_s_last_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The service's start, over the fleet opened where the newest read found alpha stopped and an older one gave
-    its address, sends no key file that lacks alpha's line, so no editor's jump session is ended (review 622, H1)."""
+    its address, and an older read landed far, which the newest did not ask, sends no key file: alpha and gamma keep
+    their forwards, so no editor's jump session is ended (review 622, H1; review 626, M1)."""
     import test_control_keyfiles as held
     import test_control_wiring as wiring
 
@@ -292,12 +303,13 @@ async def test_the_service_s_start_sends_the_key_files_with_each_machine_s_last_
 
     folder = tmp_path / "jobs"
     where = _home(tmp_path / "fleet")
-    editor = held.Key("ed1", "editor", held.EDITOR, ("alpha",))
-    before = dict(keyfiles.files([editor], {"alpha": "10.0.0.5"}.get).files)
+    editor = held.Key("ed1", "editor", held.EDITOR, ("alpha", "gamma"))
+    before = dict(keyfiles.files([editor], {"alpha": "10.0.0.5", "gamma": "10.0.1.5"}.get).files)
     sent: list[Any] = [before]
     with tempfile.TemporaryDirectory(prefix="l46a-", dir="/tmp") as short:
         async with await store.Store.open(tmp_path / "f.sqlite") as kept:
-            await _read(kept, folder, OLDER, 900, lab=_body("lab", _report(_vm("alpha", ALPHA, 101, "10.0.0.5"))))
+            lab, far = _report(_vm("alpha", ALPHA, 101, "10.0.0.5")), _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
+            await _read(kept, folder, OLDER, 900, lab=_body("lab", lab), far=_body("far", far))
             await _read(kept, folder, NEWEST, 1000, lab=_body("lab", _report(_vm("alpha", ALPHA, 101))))
             fleet = await opened.at(kept, status_read.Documents(folder), where.root, {"HOME": str(tmp_path)}, STEP)
             units = wiring.Units(Path(short), wiring.Keyholder(), job.WORK)
@@ -308,8 +320,8 @@ async def test_the_service_s_start_sends_the_key_files_with_each_machine_s_last_
                 left = await made.store.read(
                     lambda c: c.execute("SELECT subject FROM audit WHERE operation = ?", (keyfiles.REQUEST,)).fetchall()
                 )
-    assert fleet.address("alpha") == "10.0.0.5"
-    assert [len(one[names.JUMP_AUTHORIZED_KEYS]) for one in sent] == [1] * len(sent) and left == []
+    assert (fleet.address("alpha"), fleet.address("gamma")) == ("10.0.0.5", "10.0.1.5")
+    assert sent == [before] and left == []
 
 
 @pytest.mark.anyio
