@@ -633,8 +633,8 @@ async def _start_forgot(made: Parts) -> None:
 
 async def _rowed(made: Parts) -> None:
     """The rows put again each time the fleet may have changed, and the key files sent where they differ from the
-    store's, outside any tick's operation; each round PAUSE long at least, so that a change said at once or a fault
-    neither ends the watch nor holds the loop."""
+    store's, outside any tick's operation, a fault of either said as started says it; each round PAUSE long at least,
+    so that a change said at once or a fault neither ends the watch nor holds the loop."""
     import asyncio
 
     loop = asyncio.get_running_loop()
@@ -643,10 +643,20 @@ async def _rowed(made: Parts) -> None:
         try:
             await made.fleet.changed()
             await rows(made)
-            await made.keyfiles.start()
         except Exception as error:
             _fault("rows")(error)
+        else:
+            await _sent(made)
         await asyncio.sleep(max(0.0, began + PAUSE - loop.time()))
+
+
+async def _sent(made: Parts) -> None:
+    from claude_vm.control.service import keyfiles
+
+    try:
+        await made.keyfiles.start()
+    except Exception as error:
+        _fault(keyfiles.REQUEST)(error)
 
 
 async def stopped(made: Parts) -> None:
@@ -681,7 +691,7 @@ async def run(name: str, release: str, sockets: Mapping[str, socket.socket], env
     from claude_vm.control.service import opened as fleet
 
     async with await _store() as opened:
-        read = fleet.at(opened, status_read.Documents(), environ=environ)
+        read = await fleet.at(opened, status_read.Documents(), environ=environ)
         made = parts(opened, await _trail(opened), name, release, fleet=read, key=signing(environ))
         try:
             await started(made)
