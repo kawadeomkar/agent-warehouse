@@ -939,14 +939,16 @@ child running as the account's uid, never by an address in a log, so another acc
 or from the very client endpoint of one of the account's, and a connection of another service, are never taken, and a
 channel that the child holds alone (an `ssh -L` or `-R` forward) is no login of its own and ends with its login. By its
 logind session (`/run/systemd/sessions`, `closing` ones too, whose connection is gone while what it started runs on,
-each numbered file read without waiting, never the FIFO beside it, whatever its name, a number or `c<N>`): the
+each file read without waiting, never the FIFO beside it, whatever its name, a number or `c<N>`): the
 account's, by `UID=`, of `CLASS=user` alone (never `manager`, the user manager's own session from systemd 256), its
 `LEADER=` the sshd monitor. Its logins are the ids that the processes of its scope (`SCOPE=`, read from each process's
 `/proc/<pid>/cgroup`) carry with the account's loginuid, never another account's login that an sshd started inside it
-serves, which logind leaves in its scope; one whose processes carry none is a login with no id, and one with no process
-left is none. The caller's own session, the one whose `LEADER=` is the caller's ancestor, is never one; another that
-carries the caller's id is `shared` where it is named. A login's key is the one in the `Accepted publickey` line that
-its own sshd monitor logged as root (the connection's holder or the session's leader): this boot's journal read by the
+serves, which logind leaves in its scope (a process of another loginuid is no member, so a session that holds only
+such a login is none); one whose processes carry none is a login with no id, and one with no process left is none.
+The caller's own session, the one whose `LEADER=` is the caller's ancestor, is never one; another that
+carries the caller's id is `shared` where it is named. A login's keys are those in the `Accepted publickey` lines that
+its own sshd monitors logged as root (each connection's holder and the session's leader, so a kept login through an sshd
+left behind that carries a named session's id makes that login `shared`): this boot's journal read by the
 trusted fields `_UID=0` and `_PID`, the line matched whole, an IPv6 zone (`%aw0`) taken off the address;
 `/var/log/auth.log` by its `sshd[pid]` tag only where journald does not run, where a local account's `logger` can forge
 one. Every process carrying a chosen login's id gets SIGTERM; the connections and the processes are read until none is
@@ -966,14 +968,19 @@ and never ends another's. What a login started outside its id is not ended: a un
 service. A login logind gave no session of its own (its sshd started by hand from another's login) is ended by its id
 alone, and the other's session is never touched. `account-drop` removes it whole: never from its own session
 (`own-session`); first the grant, its rule removed, the account expired (`usermod --expiredate 1`, which shuts out every
-key, one outside the home too) and its keys emptied; then logind's sessions of it ended and every process of its uid,
-and every one of its logins' audit ids whose loginuid is the account's (a root one through `sudo` too), sent SIGKILL,
-since `userdel` refuses a busy account: an id is a login of the account's where a process of the account's loginuid
-carries it, never another's login that holds a process of the account's (`sudo -u`, `sudo -iu` and `su -` into it keep
-the caller's id, as neither PAM stack has `pam_loginuid`), which is left whole but for that process; then every file of
-its uid or group under `/tmp`, `/var/tmp` and `/dev/shm` swept while the uid is still its own; then `userdel --remove`,
-one that fails while a process of the uid stays (one a unit starts again) said as `processes`, read back with every kind
-left named (`left`). A drop that stops leaves an account no key opens and no rule makes root, and a second one goes on;
+key, one outside the home too) and its keys emptied; then logind's sessions of it ended (`loginctl terminate-user`)
+where their scopes hold the account's processes alone, else its user manager stopped (`user@<uid>.service`) and its
+runtime folder (`/run/user/<uid>`) unmounted and removed, never `user-runtime-dir@<uid>.service` stopped, which every
+session scope of it requires on systemd 259, so that another's login that an sshd started inside one of its logins
+serves is left whole; and every process of its uid, and every one of its logins' audit ids whose loginuid is the
+account's and whose real uid is the account's or root's (one through `sudo`; never another's through an sshd without
+PAM), sent SIGKILL, since `userdel` refuses a busy account: an id is a login of the account's where a process of the
+account's loginuid carries it, never another's login that holds a process of the account's (`sudo -u`, `sudo -iu` and
+`su -` into it keep the caller's id, as neither PAM stack has `pam_loginuid`), which is left whole but for that process;
+then every file of its uid or group under `/tmp`, `/var/tmp` and `/dev/shm` swept while the uid is still its own; then
+`userdel --remove`, one that fails while a process of the uid stays (one a unit starts again) said as `processes`, read
+back with every kind left named (`left`). A drop that stops leaves an account no key opens and no rule makes root, and a
+second one goes on;
 an absent account has only its rule removed. `lib/claude_vm/guest/account.py` calls them and holds each answer to its
 fixed words and counts (`outcome`, `sentence`); L20f's hand-over and L25's retire and take-over call them too
 ([§16.11](11-control.md)). `tests/unit/test_aw_automation_account.py` holds it on F30's stand-in machines and in its own

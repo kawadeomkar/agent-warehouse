@@ -60,6 +60,7 @@ Connection = tuple[Endpoint, Endpoint]
 Login = int | Connection | str
 SYSTEMD = "/run/systemd/system"
 LOGIND = "/run/systemd/sessions"
+RUNTIME = "/run/user"
 UNSET = 4294967295
 USER = "user"
 PTRACE = 19
@@ -560,7 +561,7 @@ def logins_of(
     audits: Mapping[int, int],
 ) -> dict[Login, tuple[set[str | None], set[Connection]]]:
     """The account's logins, each by its audit session id (its connection where its sshd's carry none), to the keys of
-    its connections, or of its logind session's leader where it has none (None where untold), and its connections."""
+    its connections and of its logind session's leader (None where untold), and its connections."""
     found: dict[Login, tuple[set[str | None], set[Connection]]] = {}
     for connection, pids in held.items():
         aids = {audits[pid] for pid in pids if pid in audits}
@@ -569,7 +570,7 @@ def logins_of(
         found[login] = (told | {keys.get(connection)}, links | {connection})
     for login, leader in led:
         told, links = found.get(login, (set(), set()))
-        found[login] = (told if links else told | {leader_keys.get(leader)}, links)
+        found[login] = (told | {leader_keys.get(leader)}, links)
     return found
 
 
@@ -606,32 +607,32 @@ def _audits(proc: str = "/proc") -> dict[int, int]:
     return found
 
 
-def session_fields(text: str) -> tuple[int, int, str] | None:
-    """A logind session file's (UID, LEADER, SCOPE) where its CLASS is user; None for another class (a user manager's
-    is manager) or where UID or LEADER is not a number."""
+def session_fields(text: str, every: bool = False) -> tuple[int, int, str] | None:
+    """A logind session file's (UID, LEADER, SCOPE) where its CLASS is user, or every is; None for another class (a
+    user manager's is manager) or where UID or LEADER is not a number."""
     fields = {key: value for key, _, value in (line.partition("=") for line in text.splitlines())}
     uid, leader = fields.get("UID", ""), fields.get("LEADER", "")
-    if fields.get("CLASS") != USER or not (uid.isdigit() and leader.isdigit()):
+    if (fields.get("CLASS") != USER and not every) or not (uid.isdigit() and leader.isdigit()):
         return None
     return int(uid), int(leader), fields.get("SCOPE", "")
 
 
-def _logind(folder: str = LOGIND) -> list[tuple[int, int, str]]:
-    """Each logind session of the user class, closing ones too, whatever its name (a number or c<N>): (its UID, its
-    LEADER, its SCOPE); its file alone read, never a FIFO beside it (<name>.ref), which would wait for a writer."""
+def _logind(folder: str = LOGIND, every: bool = False) -> list[tuple[int, int, str]]:
+    """Each logind session of the user class (of any, every), closing ones too, whatever its name (a number or c<N>):
+    (its UID, its LEADER, its SCOPE); its file alone read, never a FIFO beside it (<name>.ref), which would wait."""
     found = []
     try:
         names = sorted(os.listdir(folder))
     except OSError:
         return found
     for name in names:
-        fields = _session_file(f"{folder}/{name}")
+        fields = _session_file(f"{folder}/{name}", every)
         if fields is not None:
             found.append(fields)
     return found
 
 
-def _session_file(path: str) -> tuple[int, int, str] | None:
+def _session_file(path: str, every: bool = False) -> tuple[int, int, str] | None:
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
     except OSError:
@@ -639,7 +640,7 @@ def _session_file(path: str) -> tuple[int, int, str] | None:
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             return None
-        return session_fields(_read_all(descriptor, 65536).decode("utf-8", "replace"))
+        return session_fields(_read_all(descriptor, 65536).decode("utf-8", "replace"), every)
     except OSError:
         return None
     finally:
@@ -686,11 +687,11 @@ def sessions_of(
     loginuids: Mapping[int, int],
     uid: int,
 ) -> list[tuple[Login, int]]:
-    """uid's logind sessions a process is left in, to their leaders: each audit session id its scope's processes of
-    loginuid uid carry (not another's login an sshd of it serves), else its scope's name, a login with no id."""
+    """uid's logind sessions a process of no other loginuid is left in, to their leaders: each audit session id its
+    scope's processes of loginuid uid carry (not another's login an sshd of it serves), else its scope's name."""
     found: list[tuple[Login, int]] = []
     for owner, leader, scope in sessions:
-        members = {pid for pid, units in scoped.items() if scope and scope in units}
+        members = {pid for pid, units in scoped.items() if scope and scope in units and loginuids.get(pid, uid) == uid}
         aids = sorted({audits[pid] for pid in members if pid in audits and loginuids.get(pid) == uid})
         if owner == uid and members:
             found += [(aid, leader) for aid in aids] or [(scope, leader)]
@@ -874,13 +875,40 @@ def _audit_ids(uid: int) -> set[int]:
     return found - {audits[pid] for pid in ancestors(os.getpid()) if pid in audits}
 
 
+def _theirs(pid: int, loginuids: Mapping[int, int], uid: int) -> bool:
+    """Whether pid is of a login of uid's: its loginuid uid and its real uid uid's or root's (sudo), never another's
+    through an sshd without PAM."""
+    return loginuids.get(pid) == uid and _uid_of(pid) in (uid, 0)
+
+
+def foreign(scopes: set[str], scoped: Mapping[int, set[str]], mine: set[int]) -> bool:
+    """Whether one of scopes holds a process not in mine, the account's: another's login an sshd of the account's
+    serves, which stopping the scope would end."""
+    return any(units & scopes and pid not in mine for pid, units in scoped.items())
+
+
+def _logged_out(uid: int) -> None:
+    """uid's logind sessions stopped (terminate-user) where their scopes hold its processes alone; else its user
+    manager stopped and its runtime folder unmounted and removed (stopping user-runtime-dir@ would stop every scope
+    of it, systemd 259's requiring it), its logins left to _ended, another's in their scopes whole."""
+    scopes = {scope for owner, _, scope in _logind(every=True) if owner == uid and scope}
+    loginuids = _loginuids()
+    mine = set(processes(uid)) | {pid for pid in loginuids if _theirs(pid, loginuids, uid)}
+    if not foreign(scopes, _scoped(), mine):
+        _run(["loginctl", "terminate-user", ACCOUNT])
+        return
+    _run(["systemctl", "stop", f"user@{uid}.service"])
+    _run(["umount", "--lazy", f"{RUNTIME}/{uid}"])
+    swept([f"{RUNTIME}/{uid}"])
+
+
 def _ended(uid: int, aids: set[int]) -> bool:
-    """Every process of uid, and of its logins (aids) whose loginuid is uid (root's through sudo too), sent SIGKILL
-    until none is left or SETTLE has passed: whether none is."""
+    """Every process of uid, and of its logins (aids) whose loginuid is uid and real uid uid's or root's (sudo), sent
+    SIGKILL until none is left or SETTLE has passed: whether none is."""
     until, own = time.monotonic() + SETTLE, ancestors(os.getpid())
     while True:
         audits, loginuids = _audits(), _loginuids()
-        theirs_now = {pid for pid, aid in audits.items() if aid in aids and loginuids.get(pid) == uid}
+        theirs_now = {pid for pid, aid in audits.items() if aid in aids and _theirs(pid, loginuids, uid)}
         left = sorted(set(processes(uid)) | (theirs_now - own - {1}))
         if not left:
             return True
@@ -893,8 +921,8 @@ def _ended(uid: int, aids: set[int]) -> bool:
 
 def drop() -> dict[str, object]:
     """The account removed whole, never from its own session: its rule removed, itself expired and its keys emptied
-    first, then its sessions (logind's) and processes ended, its logins' root ones too, every file of its uid or group
-    in SWEPT swept, userdel --remove; then read back. Absent: its rule alone."""
+    first, then its sessions (_logged_out) and processes ended, its logins' root ones too, every file of its uid or
+    group in SWEPT swept, userdel --remove; then read back. Absent: its rule alone."""
     entry = _entry()
     if entry is None:
         _unruled()
@@ -911,7 +939,7 @@ def drop() -> dict[str, object]:
     _emptied(entry)
     aids = _audit_ids(uid)
     if os.path.isdir(SYSTEMD):
-        _run(["loginctl", "terminate-user", ACCOUNT])
+        _logged_out(uid)
     if not _ended(uid, aids):
         raise Stop(FAILED, {"error": "processes", "left": len(processes(uid))})
     found = [path for top in SWEPT for path in owned_files(top, uid, gid)]
