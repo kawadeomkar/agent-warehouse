@@ -528,53 +528,55 @@ seals; with no folder named, each waits and is said to (`tests/unit/test_control
 from it is the rebuild's, below.
 
 **A controller rebuilt from its export** (card L24b). `aw control --rebuild <file>` makes a lost or broken control VM
-again from an export collected here, never a second copy beside one that runs. `remote.py` hands it to
-`bootstrap.py`'s `control` at a computer whose fleet's record names the controller, which refuses it for a fleet of
-more hosts than one (`SEVERAL`, until card L24d builds it); `rebuilt.py` refuses it where the record names none or
-hands the fleet to another, or where `bootstrap.json` names no control VM (it runs at the computer
-that made or last rebuilt the controller); opens the file, a plain file alone, by `restore.py`'s `opened` with the
-computer's `saves_key` alone (the base's reader, mode `controller`: the store unpacked within its bound and checked by
-`quick_check`, its schema this program's, its trail's last row and hash the head `audit.json` carries, and `keys.json`
-of its form), which this computer's device must be a computer of; and asks the old controller a `hello`: one that
-greets, refuses or speaks another schema answers, and the rebuild is refused with nothing asked; only a connection
-that never reached its ssh (refused, timed out, no route, no name) is no answer, and any other loss refuses it with
-what was said. `opened` serves the rebuild and L25's take-over of a dead controller; L19c's hand-over and the retire
-read a fleet's export by `export.read_digested`, as `init --import` does. As the administrator, the run reads the old
-control VM by the VMID and mark the record keeps, before the record is replaced: one that runs refuses the rebuild,
-and one stopped is set not to start at boot (`onboot` 0, its one change; it stays protected, the person's to remove),
-which the plan before the yes says with the export and where its trail breaks. After the yes the old pin for the
-address is dropped, the record keeps the export's digest (`rebuild`) and the old VM (`old`), and a run again with the
-same export goes on from it, the old controller never asked again. The control VM is made, its release installed, as
-for the first; the host's token, the fleet key and every device, passkey and recovery key are the export's, so there
-is no store, computer, passkey, approvers or saves step and no VM is handed over. The `restore` step (`handover.py`'s
-`restored`) takes its JSON line, then exactly the document's and the packed store's bytes it names, and orders review
-609's M2: the key holder first, its `keys.json` written where it keeps no store (a marker, `imported`, naming the
-digest; a store made from another export refused), the key holder restarted, and the store opened by the passphrase,
-whose first unlock opens every secret it keeps and makes its recipient afresh from the identity (`keys/store.py`'s
-`hold`: an export's document carries none, nor the machine slot or GitHub's login); then the machine slot, the keys
-and the status reads' new token as the store step's; only then the service's store, unpacked, checked against the
-head again and cleared (`restore.cleared`: page sessions, enrolments, push subscriptions and approvals no job spent
-removed, the setting `devices.review` owed to this computer's device, the digest kept as `import.digest`, a trail row
-`controller.import`), written whole where the service opens it (`store.PATH`) by a rename with the service stopped; a
-store that keeps that digest already is not written again, and one that cannot be read refuses the step. The tailnet
-step is given the old full name (`name`): a node joined under another, the old device still holding it, is logged out
-and refused, its removal in the tailnet's console said; under it, the service is started. The controller's new host
-key is pinned again here and in each of this computer's agents' folders; every other computer copies it, as the run
-and the guide say. The record is marked (`handing`) before the last step, so that one sent and not answered is sent
-alone by a run again, and once that step is answered `rebuild`, `handing` and `old` are dropped, so that a later
-rebuild asks the controller again. While `devices.review` is owed, every caller, the page and the bridge alike, is
-answered only for the review (`admission.REVIEWING`: the devices' list, a revoke, a passkey's removal and their
-approvals, `devices.reviewed`, and `status`, which reads the attention list), every other request refused
-`devices.review` and given to audit; the attention list and the page say so, and the page asks nothing else meanwhile,
-so that a load writes no refusal. `devices.reviewed` is the bridge's, and ends the review only for the computer the
-setting names, by its own key (`aw control reviewed`), never at the page by a restored passkey; that computer is not
-revoked while the review is owed (`device.reviewer`), so that the review can always end. The old control VM is looked
-for on the host the record keeps it on: a rebuild onto another host goes on, that VM neither looked at nor changed, and
-the plan before the yes names that host and VMID and asks the person to keep it down, deleted or never started; a VM at
-its VMID without its mark is said as another's and left as it is; it is set not to start at boot before anything is
-made, so that a refusal there leaves nothing made. GitHub's sign-in is asked
-again at the page, as no export carries it (`tests/unit/test_control_restore.py`,
-`tests/unit/test_control_bootstrap.py`).
+again from an export collected here, never a second copy beside one that runs. `remote.py` hands it to `bootstrap.py`'s
+`control` at a computer whose fleet's record names the controller, over every host of the fleet as the hand-over goes
+(card L24d); `rebuilt.py` refuses it where the record names none or hands the fleet to another, or where
+`bootstrap.json` names no control VM (it runs at the computer that made or last rebuilt the controller); opens the file,
+a plain file alone, by `restore.py`'s `opened` with the computer's `saves_key` alone (the base's reader, mode
+`controller`: the store unpacked within its bound and checked by `quick_check`, its schema this program's, its trail's
+last row and hash the head `audit.json` carries, and `keys.json` of its form), which this computer's device must be a
+computer of; and asks the old controller a `hello`: one that greets, refuses or speaks another schema answers, and the
+rebuild is refused with nothing asked; only a connection that never reached its ssh (refused, timed out, no route, no
+name) is no answer, and any other loss refuses it with what was said. `opened` serves the rebuild and L25's take-over of
+a dead controller; L19c's hand-over and the retire read a fleet's export by `export.read_digested`, as `init --import`
+does. As the administrator, the run reads the old control VM by the VMID and mark the record keeps, before the record is
+replaced: one that runs refuses the rebuild, and one stopped is set not to start at boot (`onboot` 0, its one change; it
+stays protected, the person's to remove), which the plan before the yes says with the export and where its trail breaks.
+After the yes the old pin for the address is dropped, the record keeps the export's digest (`rebuild`) and the old VM
+(`old`), and a run again with the same export goes on from it, the old controller never asked again. The control VM is
+made, its release installed, as for the first; the host's token, the fleet key and every device, passkey and recovery
+key are the export's, so there is no store, computer, passkey, approvers or saves step and no VM is handed over. The
+`restore` step (`handover.py`'s `restored`) takes its JSON line, then exactly the document's and the packed store's
+bytes it names, and orders review 609's M2: the key holder first, its `keys.json` written where it keeps no store (a
+marker, `imported`, naming the digest; a store made from another export refused), the key holder restarted, and the
+store opened by the passphrase, whose first unlock opens every secret it keeps and makes its recipient afresh from the
+identity (`keys/store.py`'s `hold`: an export's document carries none, nor the machine slot or GitHub's login); then the
+machine slot, the keys and the status reads' new token as the store step's; only then the service's store, unpacked,
+checked against the head again and cleared (`restore.cleared`: page sessions, enrolments, push subscriptions and
+approvals no job spent removed, the setting `devices.review` owed to this computer's device, the digest kept as
+`import.digest`, a trail row `controller.import`), written whole where the service opens it (`store.PATH`) by a rename
+with the service stopped; a store that keeps that digest already is not written again, and one that cannot be read
+refuses the step. The tailnet step is given the old full name (`name`): a node joined under another, the old device
+still holding it, is logged out and refused, its removal in the tailnet's console said; under it, the service is
+started. The controller's new host key is pinned again here and in each of this computer's agents' folders; every other
+computer copies it, as the run and the guide say. The record is marked (`handing`) before the last step, so that one
+sent and not answered is sent alone by a run again, and once that step is answered `rebuild`, `handing` and `old` are
+dropped, so that a later rebuild asks the controller again. While `devices.review` is owed, every caller, the page and
+the bridge alike, is answered only for the review (`admission.REVIEWING`: the devices' list, a revoke, a passkey's
+removal and their approvals, `devices.reviewed`, and `status`, which reads the attention list), every other request
+refused `devices.review` and given to audit; the attention list and the page say so, and the page asks nothing else
+meanwhile, so that a load writes no refusal. `devices.reviewed` is the bridge's, and ends the review only for the
+computer the setting names, by its own key (`aw control reviewed`), never at the page by a restored passkey; that
+computer is not revoked while the review is owed (`device.reviewer`), so that the review can always end. The old control
+VM is looked for on the host the record keeps it on, by that host's administrator, whichever of the fleet's hosts is
+current; one on none of the fleet's hosts goes on, that VM neither looked at nor changed, and the plan before the yes
+names that host and VMID and asks the person to keep it down, deleted or never started; a VM at its VMID without its
+mark is said as another's and left as it is; it is set not to start at boot before anything is made, so that a refusal
+there leaves nothing made. Over several hosts each host is signed in to before the yes, gets its own new status token in
+the restore step (`audit_token@<host>`, its `token@<host>` the export's), and has its pool's mark named at the last
+step, the current host's first, as the hand-over's; a stop between two hosts' marks is finished by a run again, the old
+controller never asked again. GitHub's sign-in is asked again at the page, as no export carries it
+(`tests/unit/test_control_restore.py`, `tests/unit/test_control_bootstrap.py`).
 
 **`control`'s later words at a client.** `remote.py` hands `control` to `client/control.py`, one word at a time; the
 verb's row (`schema/words.py`, with the fleet's lock, one row with L18's bootstrap below) gives `unlock` and the

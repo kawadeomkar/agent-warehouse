@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -57,24 +57,24 @@ UNRECORDED: Final = (
     " rebuilt it last, which knows that VM, so nothing was made"
 )
 OLD_RUNS: Final = (
-    "error: the old control VM (VMID {vmid}) runs on {node}: stop it, and keep it stopped, before its controller is"
-    " rebuilt, never beside it, so nothing was made"
+    "error: the old control VM (VMID {vmid}) runs on {node} of the host {host}: stop it, and keep it stopped, before"
+    " its controller is rebuilt, never beside it, so nothing was made"
 )
-OLD_UNREAD: Final = "error: the old control VM (VMID {vmid}) is not read ({why}): nothing was made"
+OLD_UNREAD: Final = "error: the old control VM (VMID {vmid}) is not read on the host {host} ({why}): nothing was made"
 OLD_UNWRITTEN: Final = (
-    "error: the old control VM (VMID {vmid}) was not set not to start at boot ({why}): it is as it was, and nothing"
-    " was made; run control --rebuild again"
+    "error: the old control VM (VMID {vmid}) on the host {host} was not set not to start at boot ({why}): it is as it"
+    " was, and nothing was made; run control --rebuild again"
 )
 OLD_HOST: Final = (
-    "Its old control VM (VMID {vmid}) is on the host {old}, not this fleet's host, so it is not checked or changed:"
-    " keep it down there yourself, deleting it or never starting it again."
+    "Its old control VM (VMID {vmid}) is on the host {host}, none of this fleet's hosts, so it is not checked or"
+    " changed: keep it down there yourself, deleting it or never starting it again."
 )
 OLD_KEPT: Final = (
-    "Its old control VM (VMID {vmid}) is stopped: it is set not to start at boot, its one change, and stays protected;"
-    " keep it stopped until you remove it."
+    "Its old control VM (VMID {vmid}) on the host {host} is stopped: it is set not to start at boot, its one change,"
+    " and stays protected; keep it stopped until you remove it."
 )
-OLD_GONE: Final = "Its old control VM (VMID {vmid}) is not on the host any more: nothing of it is changed."
-OLD_OTHER: Final = "VMID {vmid} holds a VM this record did not make: nothing of it is changed."
+OLD_GONE: Final = "Its old control VM (VMID {vmid}) is not on the host {host} any more: nothing of it is changed."
+OLD_OTHER: Final = "VMID {vmid} on the host {host} holds a VM this record did not make: nothing of it is changed."
 BREAKS: Final = " Its trail breaks at row {row} ({breaks} breaks in all), as it was exported."
 REPINNED: Final = (
     "Its host key is pinned again in {count} of this computer's agents; on every other computer of the fleet, copy"
@@ -227,14 +227,16 @@ def asked(controller: str, file: object, found: restore.Restored) -> str:
     return ASKED.format(controller=controller, file=file, made=made, seq=found.seq, broken=broken)
 
 
-def standing(admin: Administrator, old: Old, host: str) -> Standing | None:
-    """The VM at the old control VM's VMID as host, admin's, has it: None where there is none or the old VM is on
-    another host, unmarked where its notes lack the mark; Refused where it does not stand stopped, or is not read."""
+def standing(admins: Mapping[str, Administrator], old: Old) -> Standing | None:
+    """The VM at the old control VM's VMID as its own host has it, read by that host's administrator of admins (by host
+    name): None where there is none or admins hold no such host, unmarked where its notes lack the mark; Refused where
+    it does not stand stopped, or is not read (card L24d)."""
     from claude_vm.pve import outside
     from claude_vm.pve.answers import ProxmoxError
     from claude_vm.vendors.transport import TransportError
 
-    if old.host != host:
+    admin = admins.get(old.host)
+    if admin is None:
         return None
     try:
         listed = _vms(admin, old.vmid)
@@ -245,9 +247,9 @@ def standing(admin: Administrator, old: Old, host: str) -> Standing | None:
             return Standing(listed[0].node, config.values.get("onboot") == "1", config.digest, marked=False)
         current = admin.current(listed[0].node, old.vmid)
     except (ProxmoxError, TransportError) as error:
-        raise Refused(OLD_UNREAD.format(vmid=old.vmid, why=error)) from None
+        raise Refused(OLD_UNREAD.format(vmid=old.vmid, host=old.host, why=error)) from None
     if current.status != "stopped":
-        raise Refused(OLD_RUNS.format(vmid=old.vmid, node=listed[0].node))
+        raise Refused(OLD_RUNS.format(vmid=old.vmid, node=listed[0].node, host=old.host))
     return Standing(listed[0].node, config.values.get("onboot") == "1", config.digest)
 
 
@@ -256,33 +258,36 @@ def _vms(admin: Administrator, vmid: int) -> list[Resource]:
     return [entry for entry in admin.resources("vm") if entry.vmid == vmid and entry.type == "qemu"]
 
 
-def unbooted(admin: Administrator, old: Old, found: Standing | None) -> None:
-    """The old control VM found stopped still, then set not to start at boot (onboot 0), its one change; nothing where
-    found is None or unmarked; Refused where it runs now or cannot be read or written."""
+def unbooted(admins: Mapping[str, Administrator], old: Old, found: Standing | None) -> None:
+    """The old control VM found stopped still by its own host's administrator of admins, then set not to start at boot
+    (onboot 0), its one change; nothing where found is None or unmarked; Refused where it runs now or cannot be read or
+    written."""
     from claude_vm.pve import outside
     from claude_vm.pve.answers import ProxmoxError
     from claude_vm.vendors.transport import TransportError
 
     if found is None or not found.marked:
         return
+    admin = admins[old.host]
     try:
         current = admin.current(found.node, old.vmid)
     except (ProxmoxError, TransportError) as error:
-        raise Refused(OLD_UNREAD.format(vmid=old.vmid, why=error)) from None
+        raise Refused(OLD_UNREAD.format(vmid=old.vmid, host=old.host, why=error)) from None
     if current.status != "stopped":
-        raise Refused(OLD_RUNS.format(vmid=old.vmid, node=found.node))
+        raise Refused(OLD_RUNS.format(vmid=old.vmid, node=found.node, host=old.host))
     if found.onboot:
         try:
             outside.configure(admin, found.node, old.vmid, {"onboot": "0"}, found.digest)
         except (ProxmoxError, TransportError) as error:
-            raise Refused(OLD_UNWRITTEN.format(vmid=old.vmid, why=error)) from None
+            raise Refused(OLD_UNWRITTEN.format(vmid=old.vmid, host=old.host, why=error)) from None
 
 
-def old_said(old: Old, found: Standing | None, host: str) -> str:
-    """What the question says of the old control VM, host the fleet's."""
-    if old.host != host:
-        return OLD_HOST.format(vmid=old.vmid, old=old.host)
-    return (OLD_GONE if found is None else OLD_KEPT if found.marked else OLD_OTHER).format(vmid=old.vmid)
+def old_said(old: Old, found: Standing | None, hosts: Collection[str]) -> str:
+    """What the question says of the old control VM, hosts the fleet's."""
+    if old.host not in hosts:
+        return OLD_HOST.format(vmid=old.vmid, host=old.host)
+    said = OLD_GONE if found is None else OLD_KEPT if found.marked else OLD_OTHER
+    return said.format(vmid=old.vmid, host=old.host)
 
 
 def repinned(folder: Path) -> Sequence[str]:
