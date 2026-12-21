@@ -95,9 +95,10 @@ else):
 aw control --address 192.0.2.30/24 --gateway 192.0.2.1
 ```
 
-`--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator at the start, and again
-at the last step, which names the control VM in the pool's mark; the administrator's password reaches neither the
-control VM nor any file. The run says its plan and asks a yes, then clones the control VM
+`--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator once, at the start: the
+login is kept in memory for the run's last step, which names the control VM in the pool's mark, and asked again only
+where Proxmox no longer takes it (a login lasts two hours) or a run again begins at that step; the administrator's
+password reaches neither the control VM nor any file. The run says its plan and asks a yes, then clones the control VM
 from the base template, installs a signed release on it, and asks along the way for a Tailscale auth key
 (single-use, tagged, pre-authorised), whether to serve the page over HTTPS on your tailnet, this computer's passkey
 (a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is
@@ -117,8 +118,8 @@ and says where the export is. An export that cannot be written stops the run bef
 A run that stops anywhere is run again with the same options: each step reads what is there first and goes on from
 where the last run got to. A run whose output is no terminal is refused before anything is made, until a run at the
 terminal has reached the last step. A fleet of several hosts is handed over whole: the control VM is made on the
-current host, and you sign in as each other host's administrator too, at the start and again at the last step, which
-names the control VM in every host's pool mark.
+current host, and you sign in as each other host's administrator too, at the start, that login kept for the last step,
+which names the control VM in every host's pool mark.
 
 ### A computer with no browser
 

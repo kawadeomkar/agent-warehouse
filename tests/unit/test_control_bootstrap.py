@@ -1073,7 +1073,7 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
     """The route settled before the yes; a no makes and files nothing; a yes files the VMID and the plan before the
-    clone's call, makes the control VM, installs over the route's words once the login is closed, and ends with the
+    clone's call, makes the control VM, installs over the route's words, and ends with the
     fleet's record naming the controller controller.json names, which its last line says (card L18j). The plan says
     plainly what is weaker on the machines machines.yml lists (card L20c)."""
     base, _ = host
@@ -1122,8 +1122,9 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     status, asked = _control(
         host, pki, tmp_path / "yes", monkeypatch, {**login, "(yes/no)": "yes"}, engine_guard, **given, no_tpm=True
     )
-    # The login closed before step 4, and the last step's own login closed once the pool's mark names the controller.
-    assert order == [("pve", FIELDS, VALUES, machine), "closed", "closed"]
+    # The login kept through step 4 for the last step (card L46v, in place of review 560's L3), and closed once the
+    # pool's mark names the controller.
+    assert order == [("pve", FIELDS, VALUES, machine), "closed"]
     out = capsys.readouterr().out.strip().splitlines()[-1]
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
@@ -1132,7 +1133,7 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     # test: card L19c, the export imported before the last ssh, and with no VM to take the vault gone at once
     unvaulted = "Every VM the hand-over handed answers to the fleet key alone: this computer's vault"
     assert f"{' '.join(each['said'] for each in handed)} {control.FORGOTTEN} {unvaulted}" in out
-    # Step 4's ssh, once the login is closed, takes the words way gave, a jump of the person's own read with their
+    # Step 4's ssh takes the words way gave, a jump of the person's own read with their
     # configuration (review 563's M1).
     sent = json.loads((tmp_path / "yes" / "ssh" / "argv.json").read_text())
     stub = shlex.join([*control.SUDO, control.STUB])
@@ -1862,7 +1863,7 @@ def test_a_refused_mark_write_after_the_step_is_finished_by_a_run_again_and_each
     out = capsys.readouterr().out
     finished = (again[0], _fleet(tmp_path / "again"), mark.parse(_comment(host[0])), _halves(record_again))
     assert lost == (control.EXITS["failed"], (record.NONE, named), mark.Mark(found.fleet, mark.NONE), HALVES)
-    assert err == control.MARK_LOST.format(why="the pool's comment was not written") and first_closed == (2, True)
+    assert err == control.MARK_LOST.format(why="the pool's comment was not written") and first_closed == (1, True)
     assert finished == (0, (named, None), mark.Mark(found.fleet, named), []) and control.KEY_GONE in out
     assert len(logins) == 1 and _all_closed(logins, closed)
 
@@ -1871,9 +1872,10 @@ def test_a_refused_mark_write_after_the_step_is_finished_by_a_run_again_and_each
 def test_the_last_step_s_login_refused_left_or_lacking_keeps_what_was_made_and_says_a_run_again_finishes(
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
 ) -> None:
-    """Review 606's M2 and L1: the last step's own login refused by Proxmox (LOGIN_LOST, the control VM named), left
-    (UNMARKED) or lacking a privilege of CONTROL_CALLS (LACKING_MARK): nothing sent, the record and the mark naming
-    none, both halves kept, and every login closed."""
+    """Review 606's M2 and L1: the last step's own login, asked again as the run's ticket ran out (card L46v), refused
+    by Proxmox (LOGIN_LOST, the control VM named) or left (UNMARKED), or the run's login lacking a privilege of
+    CONTROL_CALLS there (LACKING_MARK): nothing sent, the record and the mark naming none, both halves kept, and every
+    login closed."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.86/24", "gateway": "192.0.2.1", "name": f"control-{case}"}
     tried, checked = [], []
@@ -1892,6 +1894,8 @@ def test_the_last_step_s_login_refused_left_or_lacking_keeps_what_was_made_and_s
     monkeypatch.setattr(init_api, "_logged_in", logged_in)
     monkeypatch.setattr(control, "lacking", lacks)
     logins, closed = _logins(monkeypatch)
+    if case != "lacking":
+        _ran_out(monkeypatch, host[0])
     if case == "left":
         signing, count = init_api.signed_in, []
 
@@ -1924,6 +1928,47 @@ def test_the_last_step_s_login_refused_left_or_lacking_keeps_what_was_made_and_s
         out = capsys.readouterr().out
         # test: review 649's L4, the first run imported this vault's export of these hosts, so none is written again
         assert again == 0 and control.IMPORTED_ALREADY in " ".join(out.split()), out
+
+
+def _ran_out(monkeypatch, base: str) -> list[str]:
+    """Card L46v: the run's ticket taken no more by the fake at the last step's renewal (its lifetime 0 for that call
+    alone, as Proxmox's two hours past), so the last step asks again; what each renewal said, kept."""
+    renewed, said = control.renewed, []
+
+    def renewing(login) -> str:
+        _pve(base, "PUT", "fake/ticket-lifetime", seconds="0")
+        try:
+            said.append(renewed(login))
+        finally:
+            _pve(base, "PUT", "fake/ticket-lifetime", seconds="7200")
+        return said[-1]
+
+    monkeypatch.setattr(control, "renewed", renewing)
+    return said
+
+
+def test_the_last_step_asks_the_administrator_again_only_where_the_ticket_ran_out_and_keeps_no_ticket(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L46v (X19): a run whose ticket Proxmox no longer takes at its last step says why and asks the administrator
+    again, then goes on; no ticket of the run's logins, the renewed ones' among them, reaches a file of the fleet's
+    home, the run's record or its text log (the run that asks once: the hand-over's test above)."""
+    tickets, hold = [], access.Administrator.hold
+
+    def holding(admin: access.Administrator, session: client.Session) -> None:
+        tickets.append(session.ticket.reveal())
+        hold(admin, session)
+
+    monkeypatch.setattr(access.Administrator, "hold", holding)
+    said = _ran_out(monkeypatch, host[0])
+    given = {"address": "192.0.2.89/24", "gateway": "192.0.2.1", "name": "control-ran-out"}
+    status, asked = _control(host, pki, tmp_path, monkeypatch, YES, engine_guard, **given)
+    out = capsys.readouterr().out
+    files = [path.read_text(errors="replace") for path in tmp_path.rglob("*") if path.is_file()]
+    assert status == 0 and said == [control.RUN_OUT], out
+    assert [text.split()[-1] for text in asked if text.endswith(SIGNED_IN)] == [*SIGNED_IN, *SIGNED_IN]
+    assert any(control.EXPIRED.format(host="pve", why=control.RUN_OUT) in text for text in files)
+    assert len(tickets) == 2 and not [ticket for ticket in tickets for text in files if ticket in text]
 
 
 def _marks(host, two) -> tuple[str, str]:
@@ -1994,7 +2039,8 @@ def test_a_fleet_of_two_hosts_is_handed_over_whole_each_host_s_tokens_its_own_an
     held to ELSEWHERE_CALLS alone (VM.Clone not held there, passed); the plan naming the other host; each host's
     read-only token made by its own administrator, one held there already; the store given each host's own two
     tokens; each host's VMs handed over by its own administrator, the second's cloud-init keys written on the second
-    fake; both marks then the record naming the controller; every login, four, closed."""
+    fake; both marks then the record naming the controller; every login, two, kept for the last step (card L46v) and
+    closed."""
     token = f"{FIELDS.token_user}!{outside.AUDIT}"
     with _admin(two, pki) as admin:
         if token not in {each.id for user in admin.users() for each in user.tokens}:
@@ -2040,7 +2086,7 @@ def test_a_fleet_of_two_hosts_is_handed_over_whole_each_host_s_tokens_its_own_an
     assert [(name, on, url) for name, *_, on, url in met] == [("alpha", "pve", host[0]), ("beta", TWO, two[0])]
     assert _sshkeys(two[0]) == f"{FLEET_KEY} agent-warehouse:fleet={found.fleet}:controller={named}"
     assert FLEET_KEY.split()[1] not in _sshkeys(host[0])
-    assert len(logins) == 4 and _all_closed(logins, closed)
+    assert len(logins) == 2 and _all_closed(logins, closed)
 
 
 def test_a_run_stopped_in_the_first_host_s_hand_over_lists_every_host_again(
@@ -2174,8 +2220,9 @@ def test_one_host_refusing_at_the_last_step_leaves_every_mark_unnamed(
     host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
 ) -> None:
     """Card L19b: the second host refusing at the last step leaves both pools' marks naming none and the step unsent
-    (MARK_REFUSED, LOGIN_LOST, each naming that host), every login closed; the other controller's mark put there once
-    the yes is given, as a mark there before it is refused before any question (UNLEARNT, review 628)."""
+    (MARK_REFUSED, LOGIN_LOST once its ticket ran out: card L46v, each naming that host), every login closed; the
+    other controller's mark put there once the yes is given, as a mark there before it is refused before any question
+    (UNLEARNT, review 628)."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.89/24", "gateway": "192.0.2.1", "name": f"control-{case}"}
     fleet_id, another = record.new_id(), record.new_id()
@@ -2199,6 +2246,8 @@ def test_one_host_refusing_at_the_last_step_leaves_every_mark_unnamed(
         return await logged(url, *rest)
 
     monkeypatch.setattr(init_api, "_logged_in", logged_in)
+    if case == "login":
+        _ran_out(monkeypatch, two[0])
     logins, closed = _logins(monkeypatch)
     status, _ = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, two=two, **given)
     err = capsys.readouterr().err.strip()
@@ -2308,8 +2357,9 @@ def test_the_hand_over_sends_its_secrets_on_standard_input_alone_and_a_run_again
 ) -> None:
     """Steps 5 and 6 (card L18c) after step 4, each the hand-over as root over the bootstrap account's SSH: the
     passphrase asked hidden twice, the host's token and the status reads' token, made as the administrator, read-only,
-    on standard input with it; the HTTPS yes, then the tailnet's key asked only where it is not joined. A run again
-    finds the token there and gives it a new secret, and asks no key once joined."""
+    on standard input with it; the HTTPS yes, then the tailnet's key asked only where it is not joined, and no
+    administrator after (card L46v: the run's login kept for its last step). A run again finds the token there and
+    gives it a new secret, and asks no key once joined."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.64/24", "gateway": "192.0.2.1", "name": "control-handed"}
     status, asked = _control(
@@ -2326,7 +2376,7 @@ def test_the_hand_over_sends_its_secrets_on_standard_input_alone_and_a_run_again
         control.HTTPS_ASKED.format(name="control-handed"),
         control.TAILNET_KEY,
     ]
-    assert _signed(after[6:])
+    assert after[6:] == []
     ssh = tmp_path / "first" / "ssh"
     [request] = _store_requests(ssh)
     audit = request["secrets"].pop("audit_token@pve")

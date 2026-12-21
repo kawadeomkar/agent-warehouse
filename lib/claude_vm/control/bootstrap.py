@@ -238,6 +238,12 @@ OTHER_HOSTS: Final = (
     " pool's mark naming the controller at the last step, after this host's and before the fleet's record"
 )
 SIGNING_IN: Final = "Signing in to the host {host} as its administrator, which the hand-over of its pool and VMs asks."
+# §16.11
+RUN_OUT: Final = "Proxmox no longer takes its ticket, which lasts two hours"
+EXPIRED: Final = (
+    "The host {host}'s administrator's login from this run's start has run out ({why}): signing in again, as the last"
+    " step names the controller in the pool's mark."
+)
 UNLEARNT: Final = (
     "error: the pool {pool}'s mark on the host {host} names the controller {controller}, where this computer's record"
     " of the fleet ({file}) names none: this computer never learnt of it, and control here would begin a second one."
@@ -1787,6 +1793,21 @@ def _rebuilding(home: Any, record: Any, folder: Path, given: object) -> Rebuildi
     return Rebuilding(found, again, kept_name(folder), client.device, replaced)
 
 
+def renewed(login: Any) -> str:
+    """Why login, an init_api.Login of this run's, no longer serves its last step (RUN_OUT), or "" where it does: a
+    token's, or a session whose ticket Proxmox renewed, held from now on. Its other errors are Proxmox's or the
+    transport's."""
+    from ..pve.access import CodeNeeded, LoginRefused
+
+    if login.at is None:
+        return ""
+    try:
+        login.admin.renew()
+    except (LoginRefused, CodeNeeded):
+        return RUN_OUT
+    return ""
+
+
 def _refused(sentence: str) -> int:
     import sys
 
@@ -1922,8 +1943,16 @@ def control(run: Any, **values: object) -> int:
     machine = (f"the control VM {plan.name}", plan.ip, names.BOOTSTRAP, program, PORT)
     environ = dict(os.environ)
     again = Line("control", {key: value for key, value in values.items() if value not in (None, False)}, host_flag="")
+    held: dict[str, Any] = {}
 
     async def body(ctx: Context) -> int:
+        try:
+            return await whole(ctx)
+        finally:
+            for login in held.values():
+                login.admin.close()
+
+    async def whole(ctx: Context) -> int:
         nonlocal every, others
         import asyncio
         import contextlib
@@ -2103,10 +2132,16 @@ def control(run: Any, **values: object) -> int:
             return name, one_line(str((await over(dialled, handover.NAME, request, INSTALL_MOST))["said"]), 300)
 
         async def administered(where: _Place) -> Administrator:
-            if where is not place:
+            login = held.pop(where.host, None)
+            why = "" if login is None else await asyncio.to_thread(renewed, login)
+            if login is not None and why:
+                login.admin.close()
+                login = None
+                say(EXPIRED.format(host=where.host, why=why))
+            elif login is None and where is not place:
                 say(SIGNING_IN.format(host=where.host))
             try:
-                login = await init_api.signed_in(
+                login = login or await init_api.signed_in(
                     engine_init._Asking(ctx), where.url, where.pinned, where.through, where.address
                 )
             except engine_init.Refused as refusal:
@@ -2190,7 +2225,8 @@ def control(run: Any, **values: object) -> int:
             if before:
                 await asyncio.to_thread(held_key, folder)
             imported_said = "" if restoring is not None or before else await imported(at)
-            say("Signing in as the host's administrator again: the last step names the controller in the pool's mark.")
+            if not held:
+                say("Signing in as the host's administrator: the last step names the controller in the pool's mark.")
             admins: list[Administrator] = []
             try:
                 for each in every:
@@ -2310,6 +2346,7 @@ def control(run: Any, **values: object) -> int:
                 return sentence, sentence if isinstance(refusal, engine_init.Unanswered) else ""
             if signed is None:
                 return LEFT, ""
+            held[other.host] = signed
             try:
                 missing = await asyncio.to_thread(_lacking_there, signed.admin, old_there)
             except (Unreachable, TimedOut) as error:
@@ -2376,6 +2413,7 @@ def control(run: Any, **values: object) -> int:
             stack.close()
             said.append(LEFT)
             return EXITS["refused"]
+        held[place.host] = login
         engine, elsewhere = engines[0], cast("list[Administrator]", [])
         try:
             missing = await asyncio.to_thread(lacking, login.admin)
@@ -2551,9 +2589,6 @@ def control(run: Any, **values: object) -> int:
             return EXITS["failed"]
         finally:
             stack.close()
-            login.admin.close()
-            for admin in elsewhere:
-                admin.close()
             del login
         try:
             why = await way.ready()
