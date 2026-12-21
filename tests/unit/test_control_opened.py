@@ -165,9 +165,10 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
     list the opt-in with the machines unread and each one's state, mints for each machine found under the opt-in and
     none without, names a request's machines whole, and gives a machine's address by its name and its place by its
     identity with its host's hop and the controller's own rows for it (L46c, none for one with no address or whose host
-    has no host.yml) from the newest read that landed its host, an older one where the newest left that host unread.
-    Review 646: a machine's place carries its record's automation account (H1) and its hop's key lines from the fleet's
-    folder (fleet/hopkeys.py), never a path nor a home's file, under the service's real environment too (H2, P2)."""
+    has no host.yml) and its road by its name (L21g) from the newest read that landed its host, an older one where the
+    newest left that host unread. Review 646: a machine's place carries its record's automation account (H1) and its
+    hop's key lines from the fleet's folder (fleet/hopkeys.py), never a path nor a home's file, under the service's real
+    environment too (H2, P2)."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", agents_vm_cap=3)
     lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5", automation="aw-auto"), _vm("delta", DELTA, 104))
@@ -188,6 +189,7 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
         nameless = await made.machines("login", {})
         addresses = [made.address(name) for name in ("alpha", "gamma", "ghost")]
         places = [made.place(f"agent-warehouse-{each}") for each in (ALPHA, GAMMA, DELTA, "ghost")]
+        roads = [made.road(name) for name in ("alpha", "delta", "ghost")]
         homes = []
         for environ in ({"HOME": "/"}, {}):
             made.environ = environ
@@ -206,6 +208,8 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
         approvals.Machine("gamma", f"agent-warehouse-{GAMMA}", 201),
     ]
     assert nameless == () and addresses == ["10.0.0.5", "10.0.1.5", None]
+    alpha = {"name": "alpha", "identity": f"agent-warehouse-{ALPHA}", "address": "10.0.0.5", "state": "running"}
+    assert roads == [{**alpha, "user": "dev"}, None, None]
     assert places == [
         {
             **{opened.HOST: "lab", opened.NAME: "alpha", opened.ADDRESS: "10.0.0.5", opened.VMID_KEY: 101},

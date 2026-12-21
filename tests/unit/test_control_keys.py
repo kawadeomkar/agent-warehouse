@@ -97,6 +97,7 @@ TABLE = {
         "devices.set",
         "grant.close",
         "grant.open",
+        "host.key",
         "host.released",
         "input.put",
         "lock",
@@ -928,13 +929,14 @@ async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Pa
     answered = []
     for peer in (SERVICE, BRIDGE):
         assert peer.role is not None
-        for method in sorted(service.METHODS[peer.role], key=list(calls).index):
+        # test: test_control_relay.py's road test; host.key answers a public host key, never a secret.
+        for method in sorted(service.METHODS[peer.role] - {service.HOST_KEY}, key=list(calls).index):
             reply = await _call(holder, peer, method, **calls[method])
             assert "result" in reply, (peer, method, reply)
             said = json.dumps(reply)
             assert [canned for canned in CANNED if canned in said] == [], (peer, method)
             answered.append((str(peer.role), method))
-    assert len(answered) == len(service.METHODS[Role.SERVICE]) + len(service.METHODS[Role.BRIDGE])
+    assert len(answered) == len(service.METHODS[Role.SERVICE]) - 1 + len(service.METHODS[Role.BRIDGE])
     assert holder.store is not None and holder.store.names()["github_token"] == 2
 
 
