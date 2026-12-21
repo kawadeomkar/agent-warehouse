@@ -29,9 +29,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import calendar
+import concurrent.futures
+import gc
 import hashlib
 import html
 import http.client
+import io
 import json
 import os
 import re
@@ -41,7 +44,7 @@ import subprocess
 import threading
 import time
 import urllib.parse
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -56,6 +59,9 @@ from test_control_github import Keys as Renewing
 
 from claude_vm.control import names
 from claude_vm.control.client import app as client_app
+from claude_vm.control.client import control as client_control
+from claude_vm.control.client import follow, transport
+from claude_vm.control.client import state as client_state
 from claude_vm.control.job import github, github_app, github_manifest, main, units
 from claude_vm.control.keys import client as keys_client
 from claude_vm.control.keys import service, store
@@ -67,6 +73,7 @@ from claude_vm.guest.layer2 import step
 from claude_vm.guest.layer2.clones import Clones
 from claude_vm.mcp import confirm
 from claude_vm.runs import job as runs
+from claude_vm.schema.words import EXITS
 from claude_vm.secret import MARK, Secret
 from claude_vm.ssh import runner
 from claude_vm.vendors import github as vendor
@@ -1338,3 +1345,311 @@ async def test_a_complete_that_raises_anything_else_is_said_by_its_kind_and_one_
         assert ended == client_app.BROKEN.format(kind=kind, web="https://github.com") and status == 502
         assert ended in body and "c0de" not in ended
     assert outcomes[2] == (install, (303, client_app.shown(install)))
+
+
+APPROVAL = "a" * 32
+APPROVAL_PAGE = f"https://ctl.example/approvals/{APPROVAL}"
+KEPT_ID = "kept-app-id"  # a kept secret is masked wherever it is said: no digit of an address
+
+
+class Served:
+    """The controller stood in for the client's word app, in this process: credentials.app and
+    credentials.app.complete each answered with a job of its own, run at its job.follow as a job of that kind on keys
+    held to its grant, in a context under folder on a thread of its own, its events relayed and its end said as the
+    job says it; input.put on the input channel puts the complete's input; a replace waits for approval.read to give
+    it; refusing, a method answered as the controller refuses one. Every call kept in calls, by channel."""
+
+    def __init__(
+        self, folder: Path, keys: Keys, settings: github_manifest.Settings, refusing: str | None = None
+    ) -> None:
+        self.folder, self.keys, self.refusing = folder, keys, refusing
+        self.works: dict[str, Callable[[main.Context], Awaitable[str]]] = {
+            names.MAKE_GITHUB_APP: github_manifest.Start(settings=settings),
+            names.COMPLETE_GITHUB_APP: github_manifest.Complete(settings=settings),
+        }
+        self.hello = transport.Hello("3.1.0", 1, frozenset({follow.CANCEL}))
+        self.calls: list[tuple[str, str, dict[str, object]]] = []
+        self.answers: dict[int, object] = {}
+        self.notices: list[dict[str, object]] = []
+        self.started: dict[str, tuple[str, dict[str, object]]] = {}
+        self.reads = 0
+
+    def connect(self, controller: client_state.Controller, control_dir: Path) -> Served:
+        return self
+
+    def opened(self, controller: client_state.Controller, control_dir: Path) -> Served.Input:
+        return Served.Input(self)
+
+    class Input:
+        """The key holder's input channel: input.put alone, the complete's input put."""
+
+        def __init__(self, served: Served) -> None:
+            self.served = served
+
+        def call(self, method: str, params: Mapping[str, object]) -> object:
+            self.served.calls.append(("input", method, dict(params)))
+            assert method == client_app.INPUT_PUT and params["name"] == github_manifest.HANDED
+            assert params["job_id"] in self.served.started
+            self.served.keys.inputs[github_manifest.HANDED] = str(params["value"])
+            return {}
+
+        def close(self) -> None:
+            return None
+
+    def send(self, method: str, params: Mapping[str, object]) -> int:
+        self.calls.append(("bridge", method, dict(params)))
+        self.answers[len(self.calls)] = self._answered(method, dict(params))
+        return len(self.calls)
+
+    def _answered(self, method: str, params: dict[str, object]) -> object:
+        if method == self.refusing:
+            return transport.Answered("role.refused", "this device may not ask it", {})
+        if method == client_control.READ:
+            self.reads += 1
+            return {"approval": APPROVAL, "state": "pending" if self.reads == 1 else "approved", "link": APPROVAL_PAGE}
+        if method == names.MAKE_GITHUB_APP and params.get(github_manifest.REPLACE) and self.reads < 2:
+            return transport.Answered(client_control.REQUIRED, "waits", {"approval": APPROVAL, "link": APPROVAL_PAGE})
+        if method in self.works:
+            job = f"{len(self.started) + 1:016x}"
+            self.started[job] = (method, {name: each for name, each in params.items() if name != "request_id"})
+            return {"id": job, "state": "running"}
+        if method == follow.FOLLOW:
+            self.notices += self._ran(str(params["id"]))
+            return {}
+        raise AssertionError(method)
+
+    def _ran(self, job: str) -> list[dict[str, object]]:
+        method, arguments = self.started[job]
+        self.keys.allowed = service.GRANTS[method]
+
+        async def run() -> tuple[str, str]:
+            async with _context(self.folder / job, self.keys, **arguments) as ctx:
+                return await main._outcome(self.works[method](ctx))
+
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            outcome, why = pool.submit(asyncio.run, run()).result(60)
+        ended = {"kind": "end", "machine": None, "text": why, "data": {"outcome": outcome}}
+        events = [*_events(self.folder / job), ended]
+        relayed = [
+            {"method": follow.EVENT, "params": {"id": job, "seq": seq, "event": each}}
+            for seq, each in enumerate(events, 1)
+        ]
+        return [*relayed, {"method": follow.ENDED, "params": {"id": job, "state": outcome}}]
+
+    def answer(self, ident: int) -> object:
+        answer = self.answers.pop(ident)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def call(self, method: str, params: Mapping[str, object]) -> object:
+        return self.answer(self.send(method, params))
+
+    def notice(self) -> dict[str, object]:
+        if not self.notices:
+            raise transport.Lost("the stand-in has nothing more to say")
+        return self.notices.pop(0)
+
+    def close(self) -> None:
+        return None
+
+    def end(self) -> None:
+        return None
+
+
+class Said(io.StringIO):
+    """A run's standard error, each write kept in lines too, for the browser stood in to read as it comes."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lines: list[str] = []
+
+    def write(self, text: str) -> int:
+        self.lines.append(text)
+        return super().write(text)
+
+
+def _app(served: Served, folder: Path, **values: object) -> tuple[int, str, Said]:
+    """`aw control app` asked at a client of the controller served stands in: its status, out and err."""
+    out, err = io.StringIO(), Said()
+    controller = client_state.Controller("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "ctl.example", "laptop1", folder)
+    status = client_control.asked(
+        controller, folder, values, connect=served.connect, opened=served.opened, out=out, err=err, sleep=lambda _: None
+    )
+    return status, out.getvalue(), err
+
+
+def _browsing(fake: Fake, err: Said) -> tuple[threading.Thread, dict[str, object]]:
+    """The owner's browser stood in on a thread of its own, from the page err says: what it saw, or what it raised."""
+    seen: dict[str, object] = {}
+
+    def browse() -> None:
+        try:
+            seen["browsed"] = _browser(err.lines, fake)
+        except Exception as error:
+            seen["raised"] = error
+
+    browser = threading.Thread(target=browse, daemon=True)
+    browser.start()
+    return browser, seen
+
+
+def test_aw_control_app_makes_the_app_through_the_controller_s_start_and_complete_and_the_owner_s_browser(
+    tmp_path: Path, fake: Fake
+) -> None:
+    """Card L46h: the client's word asks the start with its page's port and its state's digest, follows it to the
+    manifest, serves the page the owner's browser makes the App from, asks the complete, hands it GitHub's redirect on
+    the key holder's input channel alone and follows it to its end, the App's ID and key kept in the key holder and its
+    sentence said. No approval is asked, and neither the state nor the code is said or sent in any argument."""
+    keys = Keys({}, names.MAKE_GITHUB_APP)
+    served = Served(tmp_path, keys, _settings(fake))
+    out, err = io.StringIO(), Said()
+    controller = client_state.Controller("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "ctl.example", "laptop1", tmp_path)
+    browser, seen = _browsing(fake, err)
+    status = client_control.asked(
+        controller, tmp_path, {"word": "app"}, connect=served.connect, opened=served.opened, out=out, err=err
+    )
+    browser.join(30)
+    _, state, back, location = cast("tuple[dict[str, object], str, str, str]", seen["browsed"])
+    install = f"{fake.base}/apps/agent-warehouse-fake/installations/new"
+    assert (status, location) == (EXITS["done"], install), err.getvalue()
+    assert out.getvalue().startswith("the GitHub App agent-warehouse-fake is made") and install in out.getvalue()
+    assert keys.kept == {
+        store.GITHUB_APP_STARTED: store.SPENT,
+        store.GITHUB_APP_KEY: fake.key,
+        store.GITHUB_APP_ID: APP,
+    }
+    asked = [(channel, method) for channel, method, _ in served.calls]
+    assert asked == [
+        ("bridge", names.MAKE_GITHUB_APP),
+        ("bridge", follow.FOLLOW),
+        ("bridge", names.COMPLETE_GITHUB_APP),
+        ("input", client_app.INPUT_PUT),
+        ("bridge", follow.FOLLOW),
+    ]
+    started, complete = served.calls[0][2], served.calls[2][2]
+    port = urllib.parse.urlsplit(back).port
+    assert {**started, "request_id": ""} == {
+        github_manifest.DIGEST: _digest(state),
+        github_manifest.PORT: port,
+        github_manifest.REPLACE: False,
+        "request_id": "",
+    }
+    assert list(complete) == ["request_id"] and complete["request_id"] != started["request_id"]
+    assert all(re.fullmatch("[0-9a-f]{32}", str(each["request_id"])) for each in (started, complete))
+    assert served.calls[3][2]["value"] == f"{state}:{CODE}" and served.reads == 0
+    said = (
+        out.getvalue()
+        + err.getvalue()
+        + json.dumps([params for _, method, params in served.calls if method != "input.put"])
+    )
+    assert state not in said and CODE not in said
+
+
+def test_aw_control_app_replace_waits_for_its_approval_then_puts_a_new_app_over_the_kept_one(
+    tmp_path: Path, fake: Fake
+) -> None:
+    """Card L46h: --replace asks the start to replace the App kept, which waits for a secret's approval: the client
+    says the approval and its page, reads it until a person gives it and asks the start again with its request_id;
+    the complete then puts the new App's key and ID over the kept ones."""
+    keys = Keys({store.GITHUB_APP_ID: KEPT_ID, store.GITHUB_APP_KEY: "the kept key"}, names.MAKE_GITHUB_APP)
+    served = Served(tmp_path, keys, _settings(fake))
+    out, err = io.StringIO(), Said()
+    controller = client_state.Controller("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "ctl.example", "laptop1", tmp_path)
+    browser, seen = _browsing(fake, err)
+    values = {"word": "app", "replace": True}
+    status = client_control.asked(
+        controller, tmp_path, values, connect=served.connect, opened=served.opened, out=out, err=err,
+        sleep=lambda _: None,
+    )  # fmt: skip
+    browser.join(30)
+    assert status == EXITS["done"] and "browsed" in seen, err.getvalue()
+    assert keys.kept[store.GITHUB_APP_ID] == APP and keys.kept[store.GITHUB_APP_KEY] == fake.key
+    asked = [method for _, method, _ in served.calls]
+    assert asked == [
+        names.MAKE_GITHUB_APP,
+        client_control.READ,
+        client_control.READ,
+        names.MAKE_GITHUB_APP,
+        follow.FOLLOW,
+        names.COMPLETE_GITHUB_APP,
+        client_app.INPUT_PUT,
+        follow.FOLLOW,
+    ]
+    first, again = served.calls[0][2], served.calls[3][2]
+    assert first == again and first[github_manifest.REPLACE] is True
+    linked = client_control.LINKED.format(approval=APPROVAL, controller=controller.controller, link=APPROVAL_PAGE)
+    assert err.getvalue().splitlines()[0] == linked
+
+
+def test_aw_control_app_s_refusals_say_one_line_and_serve_no_page_past_a_start_that_fails(
+    tmp_path: Path, fake: Fake
+) -> None:
+    """--replace without app, or beside another word, is refused with nothing asked; a start the controller refuses is
+    said in its words; a start whose job fails, an App kept and no replace asked, or fails after saying its manifest,
+    ends the word in the job's own sentence before any page is said."""
+    nothing = Served(tmp_path / "none", Keys({}), _settings(fake))
+    for values in ({"replace": True}, {"word": "unlock", "replace": True}):
+        status, out, err = _app(nothing, tmp_path, **values)
+        assert (status, out, err.getvalue(), nothing.calls) == (
+            EXITS["refused"],
+            "",
+            client_app.REPLACE_ALONE + "\n",
+            [],
+        )
+    refusing = Served(tmp_path / "refused", Keys({}), _settings(fake), refusing=names.MAKE_GITHUB_APP)
+    status, out, err = _app(refusing, tmp_path, word="app")
+    said = client_control.REFUSED.format(
+        controller="6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", message="this device may not ask it"
+    )
+    assert (status, out, err.getvalue().splitlines()) == (EXITS["refused"], "", [said])
+    kept = Served(tmp_path / "kept", Keys({store.GITHUB_APP_ID: KEPT_ID}, names.MAKE_GITHUB_APP), _settings(fake))
+    status, out, err = _app(kept, tmp_path, word="app")
+    why = client_app.ENDED.format(
+        job="0000000000000001", method=names.MAKE_GITHUB_APP, state="failed", why=github_manifest.KEPT
+    )
+    assert (status, out, err.getvalue()) == (EXITS["failed"], "", f"error: {why}\n")
+    assert [method for _, method, _ in kept.calls] == [names.MAKE_GITHUB_APP, follow.FOLLOW]
+    late = Served(tmp_path / "late", Keys({}, names.MAKE_GITHUB_APP), _settings(fake))
+    real = late.works[names.MAKE_GITHUB_APP]
+
+    async def failing(ctx: main.Context) -> str:
+        await real(ctx)
+        raise github.Failed("the start's record was not kept")
+
+    late.works[names.MAKE_GITHUB_APP] = failing
+    status, out, err = _app(late, tmp_path, word="app")
+    why = client_app.ENDED.format(
+        job="0000000000000001", method=names.MAKE_GITHUB_APP, state="failed", why="the start's record was not kept"
+    )
+    assert (status, out, err.getvalue()) == (EXITS["failed"], "", f"error: {why}\n")
+
+
+def test_a_ctrl_c_while_the_complete_is_asked_stops_the_word_saying_what_is_left_and_keeps_no_app(
+    tmp_path: Path, fake: Fake, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A Ctrl-C that lands while the complete is handed its input, in the page's own connection, ends the word as
+    cancelled once the page is closed, saying that no App of this run's is completed and one made at GitHub is left
+    there: nothing more is asked, the key holder keeps nothing but the spent start, the page's port is closed, and
+    no task the Ctrl-C ended is logged."""
+    keys = Keys({}, names.MAKE_GITHUB_APP)
+    served = Served(tmp_path, keys, _settings(fake))
+
+    def interrupted(controller: client_state.Controller, control_dir: Path) -> Served.Input:
+        raise KeyboardInterrupt
+
+    out, err = io.StringIO(), Said()
+    controller = client_state.Controller("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "ctl.example", "laptop1", tmp_path)
+    browser, _ = _browsing(fake, err)
+    status = client_control.asked(
+        controller, tmp_path, {"word": "app"}, connect=served.connect, opened=interrupted, out=out, err=err
+    )
+    browser.join(30)
+    assert (status, out.getvalue(), err.getvalue().splitlines()[-1]) == (EXITS["cancelled"], "", client_app.STOPPED)
+    assert [method for _, method, _ in served.calls][-1] == names.COMPLETE_GITHUB_APP
+    assert store.GITHUB_APP_ID not in keys.kept and not browser.is_alive()
+    page = next(word for line in err.lines for word in line.split() if word.startswith("http://"))
+    with pytest.raises(ConnectionRefusedError):
+        socket.create_connection((client_app.LOOPBACK, urllib.parse.urlsplit(page).port), timeout=5).close()
+    gc.collect()
+    assert [record.getMessage() for record in caplog.records if record.name == "asyncio"] == []

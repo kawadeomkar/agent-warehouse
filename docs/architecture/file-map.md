@@ -213,7 +213,9 @@ lib/claude_vm/engine/             the workflows, one module a verb, in place of 
                                   the checkout; mcp.py, aw mcp's handler: the agents' server registered with
                                   Claude Code, every value an argument; claims.py, a run's line on each VM it
                                   changes, written, met by machine_claims and cleared; adoption.py, a listed
-                                  machine's one decision before any change: its marker by how the run was asked
+                                  machine's one decision before any change: its marker by how the run was asked;
+                                  runlocks.py, the run locks a run holds on the machines it changes, each taken at its
+                                  decision and held to the run's end (L20e)
 lib/claude_vm/pve/                the typed Proxmox VE client, and the one table of each call's privilege; client.py,
                                   Proxmox, the one class that sends the token, and its reads and writes; answers.py,
                                   each answer's frozen record and its parsing function; pin.py, the connection the token
@@ -365,7 +367,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   remote.py, a verb asked and followed; transport.py, the one ssh connection a call;
                                   follow.py, a job followed; state.py, the controller's folder; status.py, status drawn
                                   from the controller's documents (L21b); app.py, the GitHub App's page on this
-                                  computer's loopback, its redirect handed to the complete (L49)
+                                  computer's loopback, its redirect handed to the complete (L49); released.py, a
+                                  listed machine released at this computer, then the controller told (L44)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 

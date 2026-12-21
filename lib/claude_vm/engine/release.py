@@ -32,7 +32,7 @@ from ..vendors import proxy, trust
 from ..vendors.tailscale import NODE_ID, Denied, NotANodeId, Refused, Tailscale, TailscaleError
 from ..vendors.transport import TransportError, Unknown
 from ..vpn.tailscale import tailscale_sibling_labels
-from . import adoption, aliases, confirm, fleet, fleet_keys, report, routes
+from . import adoption, aliases, confirm, fleet, fleet_keys, report, routes, runlocks
 
 if TYPE_CHECKING:
     from ..fleet import record
@@ -554,6 +554,10 @@ DECLINED = "Nothing was released: the release was not confirmed."
 UNASKED = "Nothing was released: the release was not confirmed. With no terminal to ask at, {line} answers it."
 STALE = "{name}: its marker changed while the question was asked, so it is decided again."
 UNREACHED = "{name}: not reached ({why}), so nothing on it was released: {line} tries again once it answers."
+HALTED = (
+    "{name}: the run stopped, so its release began no further step, and what it had not done stays as it was (its"
+    " marker too, where it was not yet removed)."
+)
 UNFILED = (
     "{name}: no host key of it is filed here, so it is not reached and nothing on it was released: {deploy} at a"
     " terminal files its key."
@@ -561,6 +565,10 @@ UNFILED = (
 OWNERS = "{what} is not one this project made (no marker of its records it), so it is left"
 UNMARKED = "Removed its adoption marker, {path}."
 UNMARK_FAILED = "{name}: its adoption marker, {path}, was not removed ({why}): remove it as root by hand."
+UNMARK_CHANGED = (
+    "{name}: its adoption marker, {path}, changed during this release ({now} now), so it was left as it is: the party"
+    " that wrote it holds the machine."
+)
 LEFT_INSTALLED = (
     "Left on {name}, as release uninstalls nothing: the packages its deploys installed, Docker and containerd running"
     " and Tailscale's daemon among them; the third-party apt sources with their keys in /etc/apt/sources.list.d/ and"
@@ -898,10 +906,20 @@ async def _units(ctx: Context, host: fleet.Host, at: runner.Target, password: re
 
 async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
     """The listed machine asking names released (§16.4): its marker read and decided first (letting), at a terminal
-    the typed name asked for unless --confirm confirmed this fleet's; then Remote Control's units, the logins and the
-    API key their markers record, its alias, its marker (kept where a step failed) and this fleet's controllers' key
-    lines (own_lines, alone where refused unattended); Tailscale last over its tailnet; what stays said. Not reached:
-    its alias alone removed. The exit status: done, refused (declined), machine_refused or failed."""
+    the typed name asked for unless --confirm confirmed this fleet's; then, under its run lock (runlocks.Held), Remote
+    Control's units, the logins and the API key their markers record, its alias, its marker (kept where a step failed)
+    and this fleet's controllers' key lines (own_lines, alone where refused unattended); Tailscale last over its
+    tailnet; what stays said. Not reached: its alias alone removed. Its exit status."""
+    held = runlocks.Held(ctx, host)
+    try:
+        status = await _released(ctx, host, asking, held)
+    finally:
+        await held.ended()
+    return EXITS["failed"] if held.lost else status
+
+
+async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runlocks.Held) -> int:
+    """run_machine's work, each change of the machine under its run lock (held)."""
     import asyncio
 
     from ..runs import ask
@@ -954,20 +972,33 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
             return EXITS["refused"]
     decided = letting(fleet_id, read, given, machine=name, party=party)
     if decided.sentence:
-        report.say(ctx, key, MATTER, decided.sentence, "" if decided.go else str(again))
+        report.say(ctx, key, MATTER, decided.sentence, "" if decided.go else _typed(again))
     password = remote.Password(lambda: host.password)
     machine = Machine(ctx.job, at, env, name, hostname_of(host, name), password, SUDO, "machine")
     lines_step = (LINES_STEP, CONTROLLERS, lambda: own_lines(machine, mine))
+    waits = asking.terminal and not asking.agent
     if not decided.go:
         _step(ctx, key, MARKER_READ, "failed", decided.sentence)
         if mine and (asking.agent or not asking.terminal):
-            [taken] = await _stepped(ctx, key, [lines_step])
+            if busy := await held.take(key, name, at, read, wait=False, line=again):
+                report.say(ctx, key, MATTER, busy, "")
+                _ended(ctx, key, f"{decided.sentence} {busy}", False)
+                return EXITS["machine_refused"]
+            stepped = await _stepped(ctx, key, [lines_step])
+            if not stepped:
+                return _halted(ctx, key, name, again, [LINES_STEP], bool(held.lost))
+            [taken] = stepped
             report.say(ctx, key, MATTER, OWN_ONLY.format(name=name, clause=taken.said), "")
             if taken.failed:
                 _ended(ctx, key, f"{decided.sentence} {CONTROLLERS}: {taken.said}", False)
                 return EXITS["failed"]
         _ended(ctx, key, decided.sentence, False)
         return decided.exit
+    if busy := await held.take(key, name, at, read, wait=waits, line=again):
+        _step(ctx, key, MARKER_READ, "failed", busy)
+        report.say(ctx, key, MATTER, busy, "")
+        _ended(ctx, key, busy, False)
+        return EXITS["machine_refused"]
     _step(ctx, key, MARKER_READ, "done")
     reached = await machine.run(_sh(CONNECTION))
     cut_off = over_tailnet(" ".join(reached.lines) if _done(reached) else "")
@@ -978,27 +1009,38 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
         (KEY_STEP, API_KEY, lambda: key_made(_context(ctx, host, at, password))),
         (GITHUB_STEP, GITHUB, lambda: github_made(machine)),
     ]
-    done = await _stepped(ctx, key, steps if cut_off else [*steps, last])
+    walked = steps if cut_off else [*steps, last]
+    done = await _stepped(ctx, key, walked)
+    after = [ALIAS_STEP, UNMARK, *([LINES_STEP] if mine else []), *([TAILSCALE_STEP] if cut_off else [])]
+    if ctx.cancelled.is_set():
+        left = [step for step, _, _ in walked[len(done) :]] + after
+        return _halted(ctx, key, name, again, left, bool(held.lost))
     _step(ctx, key, ALIAS_STEP)
     alias = await aliases.unlist(ctx, host, target, MATTER)
     _step(ctx, key, ALIAS_STEP, alias)
     failed = [each.part for each in done if each.failed] + (["its SSH alias"] if alias == "failed" else [])
+    if ctx.cancelled.is_set():
+        return _halted(ctx, key, name, again, after[1:], bool(held.lost))
     _step(ctx, key, UNMARK)
     if failed and not isinstance(read, marker.Absent):
         values = {"name": name, "path": marker.PATH, "parts": " and ".join(failed), "line": again}
-        report.say(ctx, key, MATTER, filled(KEPT_MARKER, values), str(again))
+        report.say(ctx, key, MATTER, filled(KEPT_MARKER, values), _typed(again))
     elif not isinstance(read, marker.Absent):
-        gone = await marker.remove(ctx.job, at, env=env, password=password, become_exe=SUDO)
-        if isinstance(gone, marker.Done):
-            report.say(ctx, key, MATTER, UNMARKED.format(path=marker.PATH), "")
-        else:
-            why = text.one_line(getattr(gone, "reason", "") or getattr(gone, "said", "") or getattr(gone, "why", ""))
-            report.say(ctx, key, MATTER, UNMARK_FAILED.format(name=name, path=marker.PATH, why=why), "")
+        gone: object = await _still(ctx, machine, read)
+        if gone is True:
+            gone = await marker.remove(
+                ctx.job, machine.target, env=dict(machine.env), password=machine.password, become_exe=machine.become_exe
+            )
+        if not _unmarked(ctx, machine, gone):
             failed.append("its adoption marker")
     _step(ctx, key, UNMARK, "failed" if failed else "done")
+    if ctx.cancelled.is_set():
+        return _halted(ctx, key, name, again, after[2:], bool(held.lost))
     if mine:
         done += await _stepped(ctx, key, [lines_step])
         failed += [each.part for each in done[-1:] if each.failed]
+    if ctx.cancelled.is_set():
+        return _halted(ctx, key, name, again, after[3:] if mine else after[2:], bool(held.lost))
     if cut_off and failed:
         _step(ctx, key, TAILSCALE_STEP)
         done.append(Released(TAILSCALE, filled(HELD, {"line": again}), True))
@@ -1016,13 +1058,61 @@ async def run_machine(ctx: Context, host: fleet.Host, asking: Asking) -> int:
 async def _stepped(
     ctx: Context, key: str, steps: Sequence[tuple[str, str, Callable[[], Awaitable[Released]]]]
 ) -> list[Released]:
-    """Each of steps run in its order, caught (caught) and its step's end emitted: what became of each."""
+    """Each of steps run in its order, caught (caught) and its step's end emitted, none begun once the run is stopped
+    (ctx.cancelled: a lost run lock or a Ctrl-C): what became of each begun."""
     done: list[Released] = []
     for step, part, work in steps:
+        if ctx.cancelled.is_set():
+            break
         _step(ctx, key, step)
         done.append(await caught(part, work()))
         _step(ctx, key, step, "failed" if done[-1].failed else "done")
     return done
+
+
+async def _still(ctx: Context, machine: Machine, read: marker.Fields | marker.Unreadable) -> marker.NotReached | bool:
+    """The marker read again just before its removal (review 637's M3, until L44's compare-and-remove): True where it
+    is still read's, this release's own, to remove; False where another wrote it since, kept and said; or NotReached."""
+    now = await marker.read(ctx.job, machine.target, env=dict(machine.env))
+    if isinstance(now, marker.NotReached) or marker.token(now) == marker.token(read):
+        return now if isinstance(now, marker.NotReached) else True
+    values = {"name": machine.name, "path": marker.PATH, "now": marker.described(marker.token(now))}
+    report.say(ctx, machine.target.identity or "", MATTER, filled(UNMARK_CHANGED, values), "")
+    return False
+
+
+def _unmarked(ctx: Context, machine: Machine, gone: object) -> bool:
+    """The marker's removal said (gone, its outcome, or False where _still kept it, said already): whether it was."""
+    key = machine.target.identity or ""
+    if gone is False:
+        return False
+    if isinstance(gone, marker.Done):
+        report.say(ctx, key, MATTER, UNMARKED.format(path=marker.PATH), "")
+        return True
+    why = text.one_line(getattr(gone, "reason", "") or getattr(gone, "said", "") or getattr(gone, "why", ""))
+    report.say(ctx, key, MATTER, UNMARK_FAILED.format(name=machine.name, path=marker.PATH, why=why), "")
+    return False
+
+
+def _halted(ctx: Context, key: str, name: str, again: Line, left: Sequence[str], lost: bool) -> int:
+    """The run stopped (ctx.cancelled): each step of left said skipped, never begun, the marker as it is, and the
+    machine's end said: failed where its run lock was lost, else cancelled, a person's stop; the run's exit cancelled,
+    which run_machine makes failed for a lost lock."""
+    for step in left:
+        _step(ctx, key, step, "skipped")
+    why = HALTED.format(name=name)
+    report.say(ctx, key, MATTER, why, _typed(again))
+    if lost:
+        _ended(ctx, key, why, False)
+    else:
+        ctx.emit("stage", key, STAGE, outcome="cancelled")
+        ctx.emit("end", key, why, outcome="cancelled")
+    return EXITS["cancelled"]
+
+
+def _typed(again: Line) -> str:
+    """again as the command a person types, for NEXT STEPS."""
+    return line(again.verb, dict(again.values), refused=False, host_flag=again.host_flag)
 
 
 def _refused(sentence: str) -> int:
@@ -1032,10 +1122,14 @@ def _refused(sentence: str) -> int:
     return EXITS["refused"]
 
 
-def run(given: Any, **values: object) -> int:
-    """release's handler (words.py's row): a VM refused, --confirm held to the name given (confirm.names), no
-    terminal and no --confirm refused; then run_machine as the machine's run, under its lock. The exit status: 0
-    released, 1 refused or declined, 2 failed, 3 its marker refused it, 130 cancelled."""
+Told = Callable[["Context", fleet.Host, str], Awaitable[int]]
+
+
+def run(given: Any, *, told: Told | None = None, **values: object) -> int:
+    """release's run (control/client/released.py's handler gives told): a VM refused, --confirm held to the name given
+    (confirm.names), no terminal and no --confirm refused; then run_machine as the machine's run, under its lock, and
+    told once it released the machine. The exit status: 0 released, 1 refused or declined, 2 failed, 3 its marker
+    refused it, 130 cancelled."""
     import os
     import sys
 
@@ -1093,7 +1187,8 @@ def run(given: Any, **values: object) -> int:
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
             return _refused(fleet.sentence(error))
         with host:
-            return await run_machine(ctx, host, asking)
+            status = await run_machine(ctx, host, asking)
+            return status if told is None or status != EXITS["done"] else await told(ctx, host, spelled)
 
     draft = runs.Draft(
         paths.jobs_dir(home),

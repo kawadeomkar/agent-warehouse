@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import TYPE_CHECKING, Final, Protocol
 
-from ..guest import bundle, keylines, marker, remote
+from ..guest import bundle, keylines, marker, remote, runlock
 from ..guest import keys as ssh_keys
 from ..schema import printer
 from ..schema.words import EXITS, Line
@@ -110,6 +110,14 @@ STILL: Final = "Still to hand over, on this computer's record's list: {names}. {
 ROOT_SEES: Final = "{name}: root sees {now} at its marker's name, which this computer's typed name replaces."
 UNTYPED: Final = "a machine's typed name at a client is handed over when its decision is an adopt by that controller"
 WHENCE: Final = "the adopted machines' hand-over's"
+LOCK_HELD: Final = (
+    "{name}: {whose} holds its run lock, so it is not handed over now. {control} run again goes on from it."
+)
+LOCK_UNTAKEN: Final = "{name}: its run lock was not taken ({why}), so it is not handed over now."
+LOCK_LOST: Final = (
+    "{name}: the run lock on it was lost ({why}), so its hand-over stopped where it was. {control} run again goes on"
+    " from it."
+)
 
 
 class Refused(Exception):
@@ -169,14 +177,56 @@ class Reach(Protocol):
         said: Callable[[str], None] | None = None,
     ) -> marker.Swapped: ...
 
+    async def take(self, lost: Callable[[str], None]) -> runlock.Lease | runlock.Busy | runlock.NotReached: ...
+
 
 type Read = marker.Absent | marker.Fields | marker.Unreadable
 type Lock = Callable[[str], AbstractAsyncContextManager[object]]
 
 
-def unlocked(name: str) -> AbstractAsyncContextManager[object]:
-    """No lock on the machine called name: card L20a's run lock takes its place where it lands."""
-    return contextlib.nullcontext()
+class NotLocked(Exception):
+    """A machine's run lock not taken (Busy, NotReached), or lost while it was handed over: the sentence said of it, and
+    its status (J6's)."""
+
+    def __init__(self, sentence: str, status: int) -> None:
+        super().__init__(sentence)
+        self.status = status
+
+
+def locked(reaches: Sequence[Reach]) -> Lock:
+    """Each machine's run lock (card L20e, §16.10) by its Reach's take, never waited for: NotLocked naming whose run
+    holds it, or why it was not taken; a lease lost while held stops that machine alone, its steps cancelled and
+    NotLocked raised in their place, so the next machine goes on (the coordinator's ruling on L20e's Q5)."""
+    import asyncio
+
+    by_name = {each.name: each for each in reaches}
+
+    @contextlib.asynccontextmanager
+    async def lock(name: str):
+        task = asyncio.current_task()
+        assert task is not None
+        lost: list[str] = []
+
+        def gone(why: str) -> None:
+            lost.append(why)
+            task.cancel()
+
+        got = await by_name[name].take(gone)
+        if isinstance(got, runlock.Busy):
+            whose = runlock.whose(got.holder)
+            raise NotLocked(_said(LOCK_HELD, name=name, whose=whose), EXITS["machine_refused"])
+        if isinstance(got, runlock.NotReached):
+            raise NotLocked(_said(LOCK_UNTAKEN, name=name, why=got.why.rstrip(".")), EXITS["machine_refused"])
+        try:
+            yield got
+        except asyncio.CancelledError:
+            if lost and task.uncancel() == 0:
+                raise NotLocked(_said(LOCK_LOST, name=name, why=lost[0]), EXITS["failed"]) from None
+            raise
+        finally:
+            await got.release()
+
+    return lock
 
 
 @dataclasses.dataclass(frozen=True)
@@ -415,13 +465,13 @@ async def handed(
     *,
     say: Callable[[str], None],
     pool: Callable[[], Awaitable[object]] | None = None,
-    lock: Lock = unlocked,
+    lock: Lock | None = None,
 ) -> Ended:
     """After the yes (points 11, 12 and 14): the record listing every machine still to hand over and the controller's
-    key, then each machine handed over (or checked) under lock, then, where one names the controller or the record does,
-    or the pool's mark was named (pool, a mixed fleet's, run first), the record naming it by J18's copy alone, and
-    else a hand-over left with no list dropped. Each machine said as it ends; the status J6's, done only once the list
-    is empty. Refused as planned."""
+    key, then each machine handed over (or checked) under its run lock (lock, locked by default), then, where one names
+    the controller or the record does, or the pool's mark was named (pool, a mixed fleet's, run first), the record
+    naming it by J18's copy alone, and else a hand-over left with no list dropped. Each machine said as it ends; the
+    status J6's, done only once the list is empty. Refused as planned."""
     import asyncio
 
     from ..engine import init
@@ -431,6 +481,7 @@ async def handed(
 
     record = await _recorded(home, plan.controller)
     by_name = {each.name: each for each in reaches}
+    lock = lock or locked(reaches)
     names = _listed(record, plan)
     touched = any(each.way in (HAND, CHECK) for each in plan.judged)
     if names or touched or pool is not None or record.controller == plan.controller or record.handing_over is not None:
@@ -442,8 +493,13 @@ async def handed(
     for judged in plan.judged:
         if judged.way in (HAND, CHECK) and judged.read is not None:
             reach, read, checking = by_name[judged.name], judged.read, judged.way == CHECK
-            async with lock(judged.name):
-                found = await _machine(home, plan.fleet, controller, reach, read, marker.token(read), checking=checking)
+            try:
+                async with lock(judged.name):
+                    found = await _machine(
+                        home, plan.fleet, controller, reach, read, marker.token(read), checking=checking
+                    )
+            except NotLocked as refused:
+                found = _Outcome(judged.name, refused.status, str(refused), False)
         else:
             failed = EXITS["failed" if judged.way == UNREACHED else "machine_refused"]
             found = _Outcome(judged.name, failed, judged.said, False)
@@ -483,7 +539,7 @@ async def one(
     reach: Reach,
     *,
     say: Callable[[str], None],
-    lock: Lock = unlocked,
+    lock: Lock | None = None,
 ) -> Ended:
     """At a client, a machine's typed name (decide_party's adopt, the controller its actor; point 8): that one machine
     handed over in this card's order, its marker written once by this computer with the decision's token (any: root's
@@ -505,8 +561,13 @@ async def one(
     def seen(now: str) -> None:
         say(ROOT_SEES.format(name=reach.name, now=marker.described(now)))
 
-    async with lock(reach.name):
-        found = await _machine(home, record.fleet, controller, reach, read, decision.token, listed=listed, said=seen)
+    try:
+        async with (lock or locked((reach,)))(reach.name):
+            found = await _machine(
+                home, record.fleet, controller, reach, read, decision.token, listed=listed, said=seen
+            )
+    except NotLocked as refused:
+        found = _Outcome(reach.name, refused.status, str(refused), False)
     say(found.said)
     left = await asyncio.to_thread(records.read, home)
     still = left.handing_over.machines if left is not None and left.handing_over is not None else ()
@@ -604,6 +665,22 @@ class Over:
             env=self.env,
             password=self.password,
             said=said,
+            python=PYTHON,
+            become_exe=SUDO,
+        )
+
+    async def take(self, lost: Callable[[str], None]) -> runlock.Lease | runlock.Busy | runlock.NotReached:
+        """The machine's run lock for this computer's run, its job's, never waited for (§16.10); lost called once
+        where it is lost before it is given up."""
+        return await runlock.take(
+            self.job,
+            self.target,
+            fleet=self.fleet,
+            run=self.job.id,
+            wait=False,
+            env=self.env,
+            password=self.password,
+            lost=lost,
             python=PYTHON,
             become_exe=SUDO,
         )

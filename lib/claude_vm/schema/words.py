@@ -236,6 +236,7 @@ NO_TOOL_HELP = "the tools' own descriptions say what {help} says"
 NO_TOOL_VAULT = "the vault is edited at a terminal, by the person: no tool takes or returns a secret"
 NO_TOOL_MCP = "it registers this server: the person's command"
 # §16.11
+NO_TOOL_TELL = "it tells a client's controller of a release, which an agent's tool never runs at a client"
 NO_TOOL_CONTROL = (
     "it makes the control VM with an administrator's credential asked hidden at the person's terminal, and the"
     " controller's own acts are the person's, at a terminal, each behind a passkey's approval"
@@ -936,11 +937,17 @@ _VERBS: tuple[Verb, ...] = (
                 value_words=_MACHINE,
                 example="alpha",
             ),
+            _flag(
+                "tell",
+                "Tell the controller of a release made here that it was not told of, reaching no machine: where the "
+                "fleet's record names one and lists the machine as handed over or retiring no longer",
+                refused(NO_TOOL_TELL),
+            ),
             SET,
             VERBOSE,
         ),
         rules=("release.1", "release.2"),
-        handler="engine.release:run",
+        handler="control.client.released:run",
         card="J13",
         locks="machines",
         changes=True,
@@ -1051,7 +1058,8 @@ _VERBS: tuple[Verb, ...] = (
             "unlock: the controller's passphrase, typed hidden here, to its key holder after a reboot; sync: every"
             " session a destroy saved on the controller collected into this computer's destroy_sessions_dir, and each"
             " scheduled export into its control_export_dir; reviewed: at the computer that rebuilt the controller, the"
-            " review of every device its rebuild owes ended, once each device its page lists is yours",
+            " review of every device its rebuild owes ended, once each device its page lists is yours; app: the"
+            " fleet's GitHub App made at GitHub's page, which a page this computer serves posts its manifest to",
             refused(NO_TOOL_CONTROL),
         ),
         options=(
@@ -1142,6 +1150,12 @@ _VERBS: tuple[Verb, ...] = (
                 refused(NO_TOOL_CONTROL),
             ),
             _flag("reboot", "Reboot the controller, once a person approves it", refused(NO_TOOL_CONTROL)),
+            _flag(
+                "replace",
+                "With app: replace the GitHub App the controller keeps, one deleted at GitHub or whose key is lost, "
+                "once a person approves it as a secret's replace",
+                refused(NO_TOOL_CONTROL),
+            ),
             _value(
                 "approval",
                 "approval_id",

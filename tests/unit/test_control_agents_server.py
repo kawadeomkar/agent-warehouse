@@ -501,7 +501,7 @@ def test_each_word_the_server_fills_for_an_agent_is_refused_from_its_device_or_n
     """L21b's Note: api.refused_to_agents lets a fixed word through, and a fixed(None, ...) word is the dialog's answer
     the server fills, which an agent device's own request can carry: destroy's confirm is refused by the service, no
     approval asked and no job made, as only a person types the names (L21c); release's is never asked of a controller
-    (L21's Notes, L44)."""
+    (L21's Notes, L44: dispatch runs it at the computer, test_control_released.py)."""
     filled = {
         (name, option.field)
         for name, row in VERBS.items()
@@ -515,12 +515,9 @@ def test_each_word_the_server_fills_for_an_agent_is_refused_from_its_device_or_n
     agent = {state.AGENT_DEVICE: AGENT}
     confirmed = _client(tmp_path, served, monkeypatch, "destroy", {"names": ["alpha"], "confirm": "alpha"}, **agent)
     waiting = served.rows("SELECT state FROM approvals")
-    asked = len(served.sessions)
-    released = _client(tmp_path, served, monkeypatch, "release", {"name": "alpha", "confirm": "alpha"}, **agent)
     assert filled == {("destroy", "confirm"), ("release", "confirm")}
     assert confirmed[0] == EXITS["refused"] and "an agent's request carries no typed names" in confirmed[2]
     assert waiting == [] and served.rows("SELECT count(*) FROM jobs") == [(0,)]
-    assert released[0] == EXITS["refused"] and len(served.sessions) == asked
 
 
 def test_an_approval_read_says_its_job_once_approved_and_the_controller_s_refusal_otherwise(tmp_path: Path) -> None:

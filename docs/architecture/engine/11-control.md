@@ -68,8 +68,9 @@ cuts its connection off with one refusal, and no operation may take that name, s
 page, in the service's own process, is admitted by its session's device, from the tailnet node the session was made
 from, to the page's set: every operation of a verb
 but the four kinds of thing the page may not call (what needs the administrator's credential, the first device's
-enrolment and an export's import, what carries a secret or a code, the computer's own features), written as data beside
-the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
+enrolment and an export's import, what carries a secret or a code, the computer's own features, `release` among them
+since card L44), written as data beside the table and refused by the one dispatch, so that a bug in the page's
+handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
 stream's, below) and `job.cancel`, and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
@@ -231,7 +232,7 @@ controller's fleet is opened (L46) its setting is the default and every name an 
 it makes (`tests/unit/test_control_approvals.py`, `tests/unit/test_control_settings.py`).
 
 **The command line as a client.** Where the fleet's record names a controller, `cli/dispatch.py` hands every verb but
-`init` and `install` to `lib/claude_vm/control/client/remote.py`, loaded by name as a verb's handler is, so nothing of
+`init`, `install` and `release` (its `AT_THE_COMPUTER`) to `lib/claude_vm/control/client/remote.py`, loaded by name as a verb's handler is, so nothing of
 the base imports `control/` and the client takes none of the add-on's group's packages. The client's state folder,
 `controller/` in the fleet's state folder (`client/state.py`), names the controller, its address and this computer's
 device beside the device's key and the controller's pinned host key, the account's alone, or the verb is refused in one
@@ -281,9 +282,28 @@ host's `read_job`, keys a release never removes (`tests/unit/test_control_status
 these: no host is current (there is no `▸`, a host not read counts toward the exit as a computer counts a host that
 is not current, and `--json`'s top keys are the first host's); `--only` and names choose from what the read job read
 of every host, where a computer reads only those sections and names on the current host; and the attention list is
-kept whole under `--only`. `release` is
-refused at a client: the controller holds no command that writes or removes a marker, and a release is carried out at
-the person's computer.
+kept whole under `--only`.
+
+**`release` at a client (card L44).** The controller holds no command that writes or removes a marker, so the person's
+computer releases a listed machine itself: `release` is one of `cli/dispatch.py`'s `AT_THE_COMPUTER`, and its handler,
+`lib/claude_vm/control/client/released.py`'s `run`, runs J13's steps ([§16.4](4-engine.md)) through `engine/release.py`'s
+`run`, under the machine's run lock, with the person's own sudo. Where the record names a controller, once the machine
+is released, `told` takes it off the record's hand-over list (a hand-over left with none dropped) and its retire's
+(`Retiring.finished`), and tells the controller by one call, `machine.released`, with the machine's name and identity
+(`runner.listed_identity`); `machines.yml` stays the person's, never written. The controller holds the identity to the
+name (`machine.identity` otherwise), has the key holder take that identity out of the hosts it files for the fleet key
+(`host.released`, the service's alone: a listed machine's identity, never a VM's, sealed or not; `relay.unfile` takes
+either form, while `host.unfile`, a job's grant's, refuses all but a VM's), and records the release in the audit trail;
+a key holder that did not answer, or did not give its agent the fleet key again, is `machine.unfiled`, recorded too, and
+nothing else (each `host.released` gives the agent the key again, filed or not, so a retry loads it where a reload
+failed). The same call again answers the same. Admission gives `machine.released` to a device of kind `computer` alone
+(`ROLES`, `KINDS`), never to an agent or the page, and asks no passkey: the release was the person's own. A list not
+written is said with `release <name>` as the line that does it again, and a controller not told (unreached, refused, or
+an agents' server's run, whose agent device is not admitted) with `release <name> --tell`; each exits 2, and neither
+ever undoes the release. `--tell` (`told_alone`) tells the controller alone, reaching no machine and reading no
+`machines.yml`, so a machine that no longer answers, or one taken out of `machines.yml`, is still reported; it is taken
+only where this computer's record names a controller and lists the machine on neither its hand-over nor its retire's
+list, and refused otherwise (`tests/unit/test_control_released.py`).
 
 **`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
 controller's `logs` (`lib/claude_vm/control/service/listing.py`), which starts and writes nothing: with no job, the jobs
@@ -965,7 +985,7 @@ words as a key the controller no longer takes), then goes to the last step alone
 where ssh's own refusal of the bootstrap key (`DENIED`, on `_sent`'s road where no answer came, `Unanswered`) is taken
 as the key removed (`KEY_GONE`); a refusal the controller answered, whatever its words, and any other keeps the
 hand-over and the key. A run again that sends the step itself says so (`NOW_HANDED`); `REHANDED` is for a hand-over an
-earlier run made. Once the record names the controller every verb but `init` and `install` is the controller's
+earlier run made. Once the record names the controller every verb but `init`, `install` and `release` is the controller's
 ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)'s dispatch): `aw control` with the bootstrap's options is refused `MADE`, and any verb asked of the controller
 (never `init`, `install` or `control --join`) first removes a bootstrap key a run stopped between the record and the key's removal left (`client/control.py`'s
 `unbootstrapped`, said). The run's last line (`RECORDED`) says the record names the controller, every verb is asked
@@ -1038,8 +1058,10 @@ the login. A machine this computer does not reach goes on the list only where th
 it already (`NOT_RELISTED` else), so a finished hand-over is not reopened. `handed` then writes the record's list
 (J15's `handing_over`: every machine still to hand over, an unreached one among them, never one left or naming the
 controller) with the controller's key (J13a), before the first marker and wherever the record may come to name the
-controller (`bootstrap._marked`); then each machine, under card L20a's run lock where it lands (`lock`, `unlocked`
-until then): (a) the controller's key line by J17's `keylines.add` (a line the owner edited found by its key and left;
+controller (`bootstrap._marked`); then each machine, under its run lock (cards L20a and L20e, `lock`, by default
+`locked`: each `Over`'s take with no wait; a machine another run holds, or whose take was not reached, is left
+untouched and refused (3), naming whose run holds it or why, and a lock lost during a machine's hand-over stops that machine alone where it was, its failure said,
+and the next goes on): (a) the controller's key line by J17's `keylines.add` (a line the owner edited found by its key and left;
 a copy commented out the owner's no, which leaves the machine, says so, `DECLINED`, and takes it off the list, so the
 hand-over finishes; a run again leaves it alike while the copy stands, as J17's read does not report it before the
 yes); (b) the controller's proof (its login, J5's read of the marker, `sudo -n true`, nothing else); (c) the computer,
@@ -1679,8 +1701,13 @@ not its, as a layer-2 step context; the fleet's `github_app` for a mint and a de
 each kind's own refusal until cards L46c (the reach) and L46d (deploy, status and destroy from the controller) build it.
 The App's making (`credentials.app` and `credentials.app.complete`) is wired as two jobs, each its grant, work and plan,
 their settings the fleet's layer the job was handed; a computer is admitted to both and a replace waits for a
-secret's approval (card L46f), and the word that asks them from a computer, and serves its page there, is card
-L46h's. Neither the vault nor a machine's
+secret's approval (card L46f). The word that asks them from a computer is `aw control app [--replace]`
+(`client/app.py`'s `asked`, card L46h): it asks the start with its page's port and its state's digest, waiting for the
+replace's approval as `control`'s words wait, follows the job to its form and manifest, serves its page, asks the
+complete and hands it the state and GitHub's code as its one `redirect` input on the key holder's input channel, then
+follows it to its end and says its sentence; a start or complete that ends otherwise is said in its job's words, and
+`--replace` without `app` is refused, nothing asked (`tests/unit/test_control_github_app.py`). Neither the vault nor a
+machine's
 identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
 fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
 service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows
@@ -2328,7 +2355,9 @@ before, gives the agent the fleet key again before the answer, so a filing whose
 and is a line of the release log naming the host and the key's fingerprint. `host.unfile`, on the grant of a kind
 that may (`Allowed.unfile`: a build, a deploy and a destroy), takes an identity out (`relay.unfile`, the file
 written whole in its place at 0600) and gives the agent the key again for the hosts left, a line of the release log
-too; OpenSSH's agent takes at most 1,024 hosts for a key, so a VM gone is taken out. A VM whose host key changes
+too; OpenSSH's agent takes at most 1,024 hosts for a key, so a VM gone is taken out. `host.released`, the service's
+alone and on no grant, takes a listed machine's identity out the same way once a client released it (card L44, above),
+sealed or not, a line of the release log naming the service's role; with no agent, nothing is filed and it says so. A VM whose host key changes
 under the same identity is refused `host.differs` here: the card that reaches it (L46d) files the new key after a
 person's yes, as `hostkeys.replace` does at a computer. A lock empties the agent
 with `ssh-add -D` (SIGUSR1 kills OpenSSH 9.6's agent), and so does every start that comes up sealed, since the agent

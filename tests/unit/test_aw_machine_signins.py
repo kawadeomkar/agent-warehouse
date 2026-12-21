@@ -34,6 +34,7 @@ from test_aw_login import _native
 from test_aw_login_github import QUICK
 from test_aw_machine_targets import EVERY
 from test_aw_report import _tailscale as tailscale_facts
+from test_aw_run_lock import stood_lock
 from test_aw_signin_claude import LINUX, _writer
 from test_aw_signin_github import _ctx as gh_ctx
 from test_aw_signin_github import _Run as GhRun
@@ -409,6 +410,7 @@ def test_aw_login_walks_a_listed_machine_through_the_three_sign_ins_marking_each
         return await real_read(job, target, *args, **{**more, "stand_in": roots[target.identity], "python": "python3"})
 
     monkeypatch.setattr(marker, "read", read)
+    stood_lock(monkeypatch, roots)
     monkeypatch.setattr(login, "SUDO", "sudo")
     monkeypatch.setattr(claude, "PAGE_WRITER_PATH", str(_writer(pi)))
     monkeypatch.setattr(claude, "FULL_SECONDS", 1.0)

@@ -471,7 +471,14 @@ def parts(
     writer = keyfiles.Keyfiles(opened, send or keyfiles.written, read.address, left, ended=ended)
     acting = controller.Controller(opened, approving, trail.job, writer, keys.push, name, fault=_fault("key holder"))
     page_calls = controls.Controls(
-        opened, approving, trail.act, writer, read.address, counted=made.counted, freeing=made.freeing
+        opened,
+        approving,
+        trail.act,
+        writer,
+        read.address,
+        counted=made.counted,
+        freeing=made.freeing,
+        unfile=keys.released,
     )
     operations = (
         made.follower(),

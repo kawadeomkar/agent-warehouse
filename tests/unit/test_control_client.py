@@ -1,11 +1,11 @@
 """The command line as a controller's client, lib/claude_vm/control/client/ and the switch in
 lib/claude_vm/cli/dispatch.py (docs/architecture/engine/11-control.md §16.11, card L21).
 
-Where the fleet's record names a controller, every verb but init and install is asked of it: a job's verb as its method
-with a fresh request_id, followed by sequence number to its end and exiting as the run would at a computer; cancel as
-job.cancel; logs <job> --follow as job.follow. The client reaches the controller by its state folder, the account's
-alone, over one ssh connection reading no config (-F none) with a fixed option list (the keepalives X10 asked for
-among them) on a master one key's alone, one session a call, hello first. A connection that ends is opened again and
+Where the fleet's record names a controller, every verb but init, install and release is asked of it: a job's verb as
+its method with a fresh request_id, followed by sequence number to its end and exiting as the run would at a computer;
+cancel as job.cancel; logs <job> --follow as job.follow. The client reaches the controller by its state folder, the
+account's alone, over one ssh connection reading no config (-F none) with a fixed option list (the keepalives X10 asked
+for among them) on a master one key's alone, one session a call, hello first. A connection that ends is opened again and
 followed from the last number drawn; the first Ctrl-C sends job.cancel and keeps following, the second stops following.
 """
 
@@ -265,16 +265,16 @@ def test_a_record_that_names_no_controller_switches_nothing(tmp_path: Path) -> N
 # ---------------------------------------------------------------- the switch ----
 
 
-def test_with_a_controller_s_record_every_verb_but_init_and_install_is_asked_of_it(
+def test_with_a_controller_s_record_every_verb_but_init_install_and_release_is_asked_of_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The switch, through the real _held over a fleet.json this program reads once FORMAT is CONTROLLED (raised by
-    L21b or the merge): a record naming a controller hands deploy to the client and init to its own handler; one
-    naming none hands deploy to its own."""
+    L21b or the merge): a record naming a controller hands deploy to the client and init and release (card L44) to
+    their own handlers; one naming none hands deploy to its own."""
     controlled = record.FleetRecord(record.CONTROLLED, FLEET, dict(record.KNOWN), CONTROLLER)
     alone = record.FleetRecord(record.FORMAT, FLEET, dict(record.KNOWN))
     asked = sorted(name for name, verb in VERBS.items() if dispatch.controlled(controlled, verb))
-    assert asked == sorted(set(VERBS) - {"init", "install"})
+    assert asked == sorted(set(VERBS) - {"init", "install", "release"})
     assert not any(dispatch.controlled(found, verb) for found in (alone, None) for verb in VERBS.values())
     loaded: list[tuple[str, tuple[object, ...]]] = []
 
@@ -965,7 +965,7 @@ def test_the_client_imports_nothing_the_add_on_s_group_brings() -> None:
         "for name in ('fido2', 'segno', 'starlette', 'uvicorn', 'pydantic'):\n"
         "    sys.modules[name] = None\n"
         "import claude_vm.control.client.remote, claude_vm.control.client.follow, claude_vm.control.client.status\n"
-        "import claude_vm.control.client.vault, claude_vm.control.client.hosts\n"
+        "import claude_vm.control.client.vault, claude_vm.control.client.hosts, claude_vm.control.client.released\n"
         "import claude_vm.status.model, claude_vm.status.hosts, claude_vm.status.engine, claude_vm.tui.status\n"
         "import claude_vm.cli.status_inputs\n"
     )

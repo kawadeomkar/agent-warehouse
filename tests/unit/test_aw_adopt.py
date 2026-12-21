@@ -65,6 +65,7 @@ from pki import proxmox_pki
 from test_aw_configure import TOUCHED, _tasks
 from test_aw_create import _making, _open
 from test_aw_hostkeys import RSA
+from test_aw_run_lock import stood_lock
 from vt import VT
 
 from claude_vm.engine import adoption, claims, configure, create, deploy, fleet, login, routes, template
@@ -257,6 +258,7 @@ def _stood(monkeypatch, machines: dict[str, Machine]) -> None:
             return found
 
         monkeypatch.setattr(marker, verb, stood)
+    stood_lock(monkeypatch, roots)
 
 
 def _planted(machines: dict[str, Machine], **markers: bytes) -> None:
@@ -284,6 +286,7 @@ def _adopting(
             plan = deploy.Asked(None, names, create.Plan(), parts, machines=names, **asked)
             started = await deploy.adopting(ctx, host, plan)
             assert started is not None
+            await started.held.ended()
             return started
 
     return asyncio.run(body())
@@ -369,7 +372,10 @@ def _deciding(job: jobs.Job, fleet_id: str, name: str) -> login.Deciding | None:
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=fleet_id))
             asked = login.Asked((name,), None, False, (), False, False, machines=(name,))
-            return await login.deciding(ctx, host, await routes.settle(ctx, host, vms=False), asked)
+            decided = await login.deciding(ctx, host, await routes.settle(ctx, host, vms=False), asked)
+            if decided is not None:
+                await decided.held.ended()
+            return decided
 
     return asyncio.run(body())
 
@@ -527,7 +533,7 @@ def test_a_run_that_may_write_no_marker_refuses_an_adoption_and_an_unfinished_on
     assert not _marker(machines["pi"]).exists() and _marker(machines["old"]).read_bytes() == _three("old", mine)
     assert [_writes(one) for one in machines.values()] == [0, 0, 0]
     said = [text for text in _reports(heard) if text.startswith(("pi:", "old:"))]
-    assert said == [deploy.MARKED_AT_THE_COMPUTER.format(name=name) for name in ("pi", "old")], said
+    assert sorted(said) == [deploy.MARKED_AT_THE_COMPUTER.format(name=name) for name in ("old", "pi")], said
 
 
 def test_a_marker_written_by_a_run_whose_configure_never_came_is_unfinished_and_tags_is_refused_on_it(

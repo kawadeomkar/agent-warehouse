@@ -1678,7 +1678,10 @@ def control(run: Any, **values: object) -> int:
     rebuilding = values.get(rebuilt.REBUILD) not in (None, "")
     if rebuilding and any(values.get(field) not in (None, False, "") for field in rebuilt.OTHERS):
         return _refused(rebuilt.ALONE)
-    if any(values.get(field) not in (None, False, "") for field in (*later.FIELDS, later.JOIN, later.APPROVE)):
+    if any(
+        values.get(field) not in (None, False, "")
+        for field in (*later.FIELDS, later.JOIN, later.APPROVE, later.REPLACE)
+    ):
         return later.computer(run, **values)
     if values.get("retire") is True:
         return _refused(UNBUILT)

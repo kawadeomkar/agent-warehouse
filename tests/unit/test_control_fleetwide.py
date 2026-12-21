@@ -63,8 +63,6 @@ NOT_GENERATED = {
     ("login", "verbosity"),
     ("logs", "follow"),
     ("logs", "save"),
-    ("release", "detach"),
-    ("release", "verbosity"),
     ("settings", "all"),
     ("settings", "changed"),
     ("settings", "host"),

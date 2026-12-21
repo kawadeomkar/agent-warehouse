@@ -1,8 +1,8 @@
 """control's later words at a controller's client (§16.11): unlock hands the passphrase, read hidden, to the key
 holder through the bridge's input channel; sync collects every save waiting (client/saves.py); reviewed ends a
-rebuild's review; --update, --reboot and --add-device (a link, then an agent's or an editor's key made and enrolled
-here) each wait for a person's approval; --join, on a new computer, spends a computer's link to make this computer's
-client folder; --approval reads one approval this device asked for, once."""
+rebuild's review; app makes the GitHub App, or with --replace replaces it (client/app.py); --update, --reboot and
+--add-device each wait for a person's approval; --join spends a computer's link to make this computer's client folder;
+--approval reads one approval this device asked for, once."""
 
 from __future__ import annotations
 
@@ -28,11 +28,13 @@ UPDATE: Final = "update"
 REBOOT: Final = "reboot"
 APPROVAL: Final = "approval"
 APPROVE: Final = "approve"
+REPLACE: Final = "replace"
 FIELDS: Final = (WORD, ADD_DEVICE, UPDATE, REBOOT, APPROVAL)
 JOIN: Final = "join"
 UNLOCK: Final = "unlock"
 SYNC: Final = "sync"
 REVIEWED: Final = "reviewed"
+APP: Final = "app"
 ENDED_REVIEW: Final = "devices.reviewed"
 REVIEW_ENDED: Final = (
     "The controller {controller} answers every device again: the review its rebuild owed is ended. A device revoked or"
@@ -294,6 +296,11 @@ def asked(
     if any(values.get(name) not in (None, False, "") for name in MAKING):
         print(MADE.format(**named), file=err)
         return EXITS["refused"]
+    if values.get(REPLACE) and values.get(WORD) != APP:
+        from claude_vm.control.client import app
+
+        print(app.REPLACE_ALONE, file=err)
+        return EXITS["refused"]
     given = [name for name in FIELDS if values.get(name) not in (None, False, "")]
     if len(given) != 1:
         print(ONE.format(**named), file=err)
@@ -305,6 +312,12 @@ def asked(
         return _synced(controller, control_dir, err)
     if given == [WORD] and values[WORD] == REVIEWED:
         return _reviewed(controller, control_dir, connect or transport.connect, out, err)
+    if given == [WORD] and values[WORD] == APP:
+        from claude_vm.control.client import app
+
+        replace, connected = values.get(REPLACE) is True, connect or transport.connect
+        made = {"out": out, "err": err, "browse": browse, "sleep": sleep, "clock": clock}
+        return app.asked(controller, control_dir, replace, connect=connected, opened=opened or _input, **made)
     if given == [WORD]:
         return _unlock(controller, control_dir, opened or _input, read or _hidden, out, err)
     if given == [APPROVAL]:

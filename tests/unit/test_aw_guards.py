@@ -186,6 +186,9 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/control/job/github_manifest.py": "the GitHub App's private key as GitHub's conversion gave it, read"
     " in Flow.kept alone into the job's held secrets, so that it is struck from every event, then put in the key holder"
     " on the job's own connection (card L29b): never in a file, an event or said",
+    "lib/claude_vm/control/client/app.py": "the page's state with GitHub's code (github_manifest.handed), read in"
+    " Asking.complete alone into input.put's value on the key holder's input channel, the complete's one redirect"
+    " input (card L46h): never in a call's arguments, an event or said",
     "lib/claude_vm/vendors/github.py": "a GitHub App manifest's one-time code, read in GitHub.converted to hold it to"
     " GitHub's characters and in _convert alone into the conversion's path, where GitHub's API takes it (card L29b):"
     " never in an error, which names the call with <code>, or said",
@@ -257,6 +260,7 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_release_machine.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_controller_lines.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_retiring.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_control_released.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_dry_run.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_engine_init.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_engine_init_checks.py::worker_fleet": "the same folder, for this module's tests, made the same way",

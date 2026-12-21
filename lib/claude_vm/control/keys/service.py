@@ -69,6 +69,7 @@ AGENT_LOAD: Final = "agent.load"
 KEYS_MAKE: Final = "keys.make"
 HOST_FILE: Final = "host.file"
 HOST_UNFILE: Final = "host.unfile"
+HOST_RELEASED: Final = "host.released"
 START: Final = "start"
 
 KEY_ROLES: Final = (Role.SERVICE, Role.JOB, Role.BRIDGE, Role.ROOT)
@@ -77,7 +78,7 @@ METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
         Role.SERVICE: frozenset(
             {UNLOCK, PUT, REMOVE, INPUT_PUT, APPROVED, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE}
-            | {AGENT_LOAD}
+            | {AGENT_LOAD, HOST_RELEASED}
         ),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
         Role.JOB: frozenset({REDEEM}),
@@ -119,6 +120,7 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         KEYS_MAKE: frozenset(),
         HOST_FILE: frozenset({"host", "key"}),
         HOST_UNFILE: frozenset({"host"}),
+        HOST_RELEASED: frozenset({"host"}),
     }
 )
 MADE_KEYS: Final = (store.FLEET_KEY, store.PROBE_KEY, store.HOP_KEY)
@@ -441,6 +443,7 @@ class Holder:
             KEYS_MAKE: self._keys_make,
             HOST_FILE: self._host_file,
             HOST_UNFILE: self._host_unfile,
+            HOST_RELEASED: self._host_released,
         }
 
     def peer(self, sock: socket.socket) -> Peer:
@@ -1057,8 +1060,9 @@ class Holder:
         return {"filed": filed}
 
     async def _host_unfile(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
-        """given's host taken out of the hosts filed for the fleet key (relay.unfile), where the grant's kind may take
-        one out, and the agent given the key again for those left: whether it was filed."""
+        """given's host, a VM's identity alone (checks.HOST_KEY_ALIAS_RE, never a listed machine's: host.released),
+        taken out of the hosts filed for the fleet key (relay.unfile), where the grant's kind may take one out, and the
+        agent given the key again for those left: whether it was filed."""
         import asyncio
 
         from claude_vm.control.keys import relay
@@ -1066,6 +1070,8 @@ class Holder:
         grant, host = self._grant(peer), given["host"]
         if not grant.allowed.unfile:
             raise Refused("grant.refused")
+        if not checks.HOST_KEY_ALIAS_RE.fullmatch(host):
+            raise Refused("arguments")
         if self.agent is None:
             raise Refused("agent.unloaded")
         with self._opened() as log:
@@ -1079,6 +1085,28 @@ class Holder:
                 if not await self._loaded(HOST_UNFILE):
                     raise Refused("agent.unloaded")
             self.log(grant, HOST_UNFILE, host, into=log, unfiled=unfiled)
+        return {"unfiled": unfiled}
+
+    async def _host_released(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """A listed machine's identity alone (runner.LISTED_IDENTITY) taken out of the hosts filed for the fleet key,
+        the service's once a client released it (card L44), sealed or not, the agent given the key again for those
+        left, filed or not, so a retry loads it where a reload failed: whether it was filed. With no agent, none is."""
+        import asyncio
+
+        from claude_vm.control.keys import relay
+        from claude_vm.ssh import runner
+
+        host = given["host"]
+        if not runner.LISTED_IDENTITY.fullmatch(host):
+            raise Refused("arguments")
+        if self.agent is None:
+            return {"unfiled": False}
+        with self._opened() as log:
+            async with self._serial():
+                unfiled = await asyncio.to_thread(relay.unfile, self.agent.known_hosts, host)
+                if not await self._loaded(HOST_RELEASED):
+                    raise Refused("agent.unloaded")
+            self.log(None, HOST_RELEASED, host, into=log, unfiled=unfiled, role=peer.role)
         return {"unfiled": unfiled}
 
     async def _rekey(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:

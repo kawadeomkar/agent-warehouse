@@ -65,7 +65,7 @@ HARMLESS = {
     ("control/updater/updater.py", "_drained"): (1, 0, "its try catches Exception alone"),
     ("engine/aliases.py", "forget"): (1, 1, "its try catches Refused and OSError alone"),
     ("engine/create.py", "_waited"): (0, 2, "its try catches ProxmoxError and TransportError alone"),
-    ("engine/deploy.py", "walk"): (0, 1, "its try catches the verbs' Refused and a group, never a raise of its own"),
+    ("engine/deploy.py", "_walked"): (0, 1, "its try catches the verbs' Refused and a group, never a raise of its own"),
     ("engine/fleet.py", "lost_clones"): (1, 1, "its try catches OSError alone"),
     ("engine/fleet.py", "requested"): (4, 4, "its try catches ProxmoxError and TransportError alone"),
     ("engine/init.py", "_further"): (0, 1, "its try catches hosts.Refused alone"),

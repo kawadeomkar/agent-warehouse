@@ -1510,7 +1510,9 @@ async def test_a_replace_of_the_github_app_waits_for_a_secret_s_approval_starts_
     """A start of the App's making asked to replace the App kept waits for a secret's approval, as secret.replace does,
     under the App's own verb (APP, of no machine), the page titling it; a passkey's approval starts it once, the job
     given the approval and replace, and the asker's repeat is answered with that job. A start that replaces nothing
-    and a complete each start at once, asking nothing (review 591's M2)."""
+    and a complete each start at once, asking nothing (review 591's M2). The repeat with another port, as
+    `aw control app --replace` sent again would ask, is refused request.reused, nothing more started (review 631's
+    L2)."""
     from claude_vm.control.service.page import deleting
 
     async with _service(tmp_path / "replace") as service:
@@ -1521,6 +1523,9 @@ async def test_a_replace_of_the_github_app_waits_for_a_secret_s_approval_starts_
         waiting = list(service.unit.started)
         reply = await _approve(service, approval, soft.asserted(await _challenge(service, approval), 0))
         repeat = await service.ask(MAKE_GITHUB_APP, LAPTOP, request_id="r1", **REPLACING)
+        moved = await service.ask(
+            MAKE_GITHUB_APP, LAPTOP, request_id="r1", **{**REPLACING, github_manifest.PORT: 43211}
+        )
         [(operation, state)] = await service.rows("SELECT operation, state FROM approvals")
         trail = await service.rows("SELECT outcome, detail FROM audit WHERE approval = ? ORDER BY seq", approval)
         job = str(reply["result"]["id"]) if isinstance(reply["result"], dict) else ""
@@ -1528,6 +1533,7 @@ async def test_a_replace_of_the_github_app_waits_for_a_secret_s_approval_starts_
     kept = json.loads(str(operation))
     assert again == approval and waiting == [] and service.unit.started == [job]
     assert repeat["result"] == {"id": job, "state": "running"} and state == approvals.CONSUMED
+    assert _code(moved) == "request.reused" and service.unit.started == [job]
     assert (kept["verb"], kept["machines"], kept["arguments"]) == (approvals.APP, [], REPLACING)
     assert trail[0] == (approvals.REQUIRED, str(approvals.Reason.SECRET))
     assert (inputs["arguments"], inputs["approval"]) == (REPLACING, approval)

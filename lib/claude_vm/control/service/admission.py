@@ -26,7 +26,7 @@ from claude_vm.control.service import api
 from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
 from claude_vm.control.service.controller import ADD, ENROL, FIRST, REBOOT, SET, UPDATE
-from claude_vm.control.service.controls import DEVICES, FREE, MACHINES, REMOVE, REVIEWED, RUNNING, TRAIL
+from claude_vm.control.service.controls import DEVICES, FREE, MACHINES, RELEASED, REMOVE, REVIEWED, RUNNING, TRAIL
 from claude_vm.control.service.credentials import REPLACE
 from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
@@ -79,7 +79,7 @@ BARRED: Final = MappingProxyType(
         Barred.ADMINISTRATOR: frozenset({"init", "control"}),
         Barred.ENROLMENT: frozenset({"init"}),
         Barred.SECRET: frozenset({"vault"}),
-        Barred.LAPTOP: frozenset({"code", "control", "help", "host", "install", "mcp"}),
+        Barred.LAPTOP: frozenset({"code", "control", "help", "host", "install", "mcp", "release"}),
     }
 )
 PERSONS: Final = frozenset(VERBS).difference(*BARRED.values())
@@ -102,7 +102,7 @@ ROLES: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED}
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP},
             persons=True,
         ),
@@ -114,7 +114,7 @@ KINDS: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED}
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP},
             persons=True,
         ),
