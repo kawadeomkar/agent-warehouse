@@ -636,20 +636,29 @@ async def test_set_up_names_a_missing_second_approver_and_leads_to_adding_a_phon
         adding = await shown.client.get(ADD_PHONE.partition("#")[0], headers=shown.headers)
         await shown.store.write(lambda connection: connection.execute(keyed, (b"2", "phone1")))
         phoned = await shown.client.get("/setup", headers=shown.headers)
+        revoked = "UPDATE devices SET revoked_at = 1 WHERE name = 'laptop1'"
+        await shown.store.write(lambda connection: connection.execute(revoked))
+        alone = await shown.client.get("/setup", headers=shown.headers)
     assert missing.status_code == phoned.status_code == adding.status_code == 200
     line = f'<a class="btn primary" href="{ADD_PHONE}">Add a phone</a>'
     assert _escaped(tasks.UNAPPROVED) in missing.text and line in missing.text
     assert '<option value="phone" selected>' in adding.text and 'id="add"' in adding.text
-    assert adding.text.count(" selected>") == 1
+    assert adding.text.count(" selected>") == 1 and '<details class="sect" open>' in adding.text
     assert _escaped(tasks.PHONES.format(names="phone1")) in phoned.text
-    assert tasks.UNAPPROVED[:30] not in phoned.text and line not in phoned.text
+    assert tasks.UNAPPROVED[:30] not in phoned.text and line not in phoned.text and "?add=computer" not in phoned.text
+    computer = '<a class="btn primary" href="/control?add=computer#add">Add a computer</a>'
+    assert _escaped(tasks.UNCOMPUTED) in alone.text and computer in alone.text and line not in alone.text
     two = [{"name": name, "kind": "computer", "fingerprint": "SHA256:x"} for name in ("laptop1", "laptop2")]
     keys = [{"device": "laptop1"}, {"device": "laptop2"}]
     assert tasks.approvers({"result": {"devices": two, "passkeys": keys}}) == tasks.Approvers(
-        tasks.SECOND.format(names="laptop1, laptop2"), False
+        tasks.SECOND.format(names="laptop1, laptop2"), ""
     )
     one = tasks.approvers({"result": {"devices": two, "passkeys": keys[:1]}})
-    assert one == tasks.Approvers(tasks.UNAPPROVED, True)
+    twice = tasks.approvers({"result": {"devices": two, "passkeys": keys[:1] * 2}})
+    assert one == twice == tasks.Approvers(tasks.UNAPPROVED, "phone")
+    alone = [{"name": "phone1", "kind": "computer"}, two[0]]
+    phone = tasks.approvers({"result": {"devices": alone, "passkeys": [{"device": "phone1"}]}})
+    assert phone == tasks.Approvers(tasks.UNCOMPUTED, "computer")
     assert tasks.approvers({"error": {"message": "no"}}) is None
 
 

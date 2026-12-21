@@ -940,9 +940,12 @@ with one call's `API_MOST`, under the ssh's), until it signs. `enrol.signers` na
 passkey not revoked once, never an agent. Step 9 waits the same way for a second signer beside this computer, the
 phone added by L35c's road (`device.add`, its QR code, approved by the first passkey), saying the way only where it
 is missing. Where `guest/signin`'s opener finds no browser at this computer, step 8 says beside the link the road a
-person's own computer takes, `bootstrap.headless` (card L46x, `test_control_bootstrap.py`): an SSH forward of the
-page's port to that computer's loopback through this one, never a SOCKS proxy of everything, and a Chrome of its own
-that takes the page's name to it, so the page still sees this computer's node and its own name. A no (said as no wait)
+person's own computer takes, `bootstrap.headless` (card L46x, `test_control_bootstrap.py`), in the question's `shown`
+text, which the terminal alone shows: an SSH forward of the page's port to that computer's loopback through this one
+(`ExitOnForwardFailure`, its SSH end the person's to name), never a SOCKS proxy of everything, and a Chrome of its own
+that takes the page's name to it, so the page still sees this computer's node and its own name. The device the
+`computer` step answers is refused unless it is of a device's form (`computer_device`, `keyfiles.DEVICE`), as it goes
+into those lines. A no (said as no wait)
 and waits that end in vain are refused, what was made staying; a run again makes a
 new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's identity file, 0600)
 is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient given to root's
@@ -2083,8 +2086,9 @@ end with that rewrite (`tests/unit/test_control_controller_page.py`).
 The first run's second leg is the hosting plan's task list, `lib/claude_vm/control/service/setup.py`, served at `/setup`
 by `page/tasks.py`: GitHub, how Claude signs in, the VM defaults, notifications and the first VM, each changeable later.
 Above them it reads `device.list`: while fewer than two devices hold a passkey it says a second approver is missing
-and links `/control?add=phone#add`, the controller's Add a device with A phone chosen; once there are two it names the
-phones among them (a device with no SSH key), else the others (L46w,
+and links `/control?add=phone#add`, the controller's Add a device with A phone chosen and its Devices drawn open, or,
+where the one is a phone (a device with no SSH key), a computer missing and `/control?add=computer#add`; once there are
+two it names the phones among them, else the others (L46w,
 `tests/unit/test_control_setup.py`).
 The VM defaults are the fleet's own settings (`vm_cores`, `vm_memory_mb`, `vm_disk_size`, `github_projects` and
 Remote Control's `claude_code_remote_control_permission_mode`, each field's default and choices the registry's), written
