@@ -134,7 +134,8 @@ at `EXTRA`. The file carries the service's `application_id` and its schema's ver
 another program's, or one newer than the code, is refused from its first 100 bytes, read before SQLite opens it, so
 that neither the file nor a journal or WAL beside it is written, by SQLite's own recovery either; a damaged file is
 refused too. Migrations run in order, each in a
-transaction of its own, after a backup of the file as the last release left it. Every table is `STRICT`, which needs
+transaction of its own, after a backup of the file as the last release left it: `SCHEMA_1`, then `SCHEMA_2`, which
+adds `devices.enrolled_by` (card L21n, the road's hold, below). Every table is `STRICT`, which needs
 SQLite 3.37.0, so the interpreter's own SQLite is read at open and an older one refused; a JSON document is `TEXT`,
 never queried into. Every write is a function run in one `BEGIN IMMEDIATE`, all of it or none, and a read refuses
 writes. A backup is the connection's own copy into a scratch file, synced, checked by `quick_check` and only then
@@ -459,9 +460,11 @@ refusing a session, another port of the machine and another host, and forwarding
 line. The service first checks that the editor device of that key, not revoked, holds the machine (`keyfiles.held`),
 and reads nothing before; a key that is no key is not held. A machine not held, or unknown in the newest status read
 (`Fleet.road`), is answered `road.unknown`, so the key learns of no machine it was not given. The hold is by the key
-given, not by the device asking: the store does not record which computer enrolled an editor device, so any computer
-device holding another editor's public line learns that editor's machines, though only the private key reaches them
-(review 650's L1). A held machine with no address, or not running, is answered `road.stopped` with its state, which
+given and by the device asking (card L21n): the store's second schema keeps, for each agent's and editor's device, the
+computer device that enrolled it (`devices.enrolled_by`, written by `device.enrol` as the asker), and the road answers
+an editor's key only to that computer, another computer's editor key `road.unknown` alike. An editor enrolled before
+that schema is held to no computer and answered `road.unbound`, which says its remedy: enrol it again as an editor at
+the computer (`tests/unit/test_control_code.py`, `test_control_store.py`). A held machine with no address, or not running, is answered `road.stopped` with its state, which
 the client says as the base's `code` says a stopped VM, or one with no address (L3).
 For a held machine it answers the identity,
 the address, the account (`vm_user`) and state, the machines the device holds, and the host key, which the service

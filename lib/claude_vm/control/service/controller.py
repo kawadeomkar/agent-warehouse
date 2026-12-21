@@ -454,8 +454,9 @@ class Controller:
         if held is None or taken:
             return refused(BAD_KEY, f"device:{name}")
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, approve) VALUES (?, ?, ?, ?, ?, ?)",
-            (name, kind, key, held, now, approve),
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, approve, enrolled_by) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (name, kind, key, held, now, approve, device),
         )
         connection.execute("DELETE FROM enrolments WHERE digest = ?", (digest,))
         self.audit(connection, jobs.Act(device, role, ENROL, None, "admitted", None, f"device:{name}", kind))

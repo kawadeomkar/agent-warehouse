@@ -212,7 +212,11 @@ CREATE TABLE push_subscriptions (
     added_at INTEGER NOT NULL
 ) STRICT;
 """
-MIGRATIONS: Final = (SCHEMA_1,)
+SCHEMA_2: Final = """
+ALTER TABLE devices ADD COLUMN enrolled_by INTEGER REFERENCES devices (id)
+    CHECK (enrolled_by IS NULL OR kind IN ('agent', 'editor'));
+"""
+MIGRATIONS: Final = (SCHEMA_1, SCHEMA_2)
 
 
 class Unusable(Exception):

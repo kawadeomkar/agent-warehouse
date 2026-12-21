@@ -1,13 +1,13 @@
-"""`aw code`'s road at a client (card L21g, docs/architecture/engine/11-control.md §16.11): ROAD answers a computer for
-one machine the editor device of the key given holds (keyfiles.held), checked before anything is read: its identity,
-address, account and state (main.Fleet.road), its host key (host.key, for that machine alone) and every machine held.
-One not held is UNKNOWN, as one the controller does not know; a held one with no address, or not running, STOPPED."""
+"""`aw code`'s road at a client (cards L21g and L21n, docs/architecture/engine/11-control.md §16.11): ROAD answers a
+computer for one machine held by the editor device of the key given that the computer enrolled, checked before anything
+is read: its identity, address, account and state, its host key and every machine held. One not held, or another
+computer's editor's, is UNKNOWN; an editor enrolled before the store kept its computer UNBOUND; not running STOPPED."""
 
 from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.service import api, approvals, keyfiles
@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 ROAD: Final = "machine.road"
 UNKNOWN: Final = "road.unknown"
 STOPPED: Final = "road.stopped"
+UNBOUND: Final = "road.unbound"
 STATE: Final = "state"
 NAME: Final = "name"
 KEY: Final = "key"
@@ -31,6 +32,11 @@ REFUSALS: Final[Mapping[str, api.Error]] = {
     ),
     STOPPED: api.Error(
         api.LIVE, "the controller's newest read found that machine with no address, or not running", (STATE,)
+    ),
+    UNBOUND: api.Error(
+        api.LIVE,
+        "that editor device was enrolled before the controller kept which computer enrolled it, so no computer is"
+        " answered for it: enrol it again as an editor at this computer",
     ),
 }
 
@@ -45,24 +51,32 @@ def operation(store: Store, found: Found, host_key: HostKey) -> api.Operation:
     return api.Operation(ROAD, None, functools.partial(_road, store, found, host_key), REFUSALS, own)
 
 
-def _held(key: str, connection: sqlite3.Connection) -> Sequence[str] | None:
-    """The machines the editor device of key holds, not revoked; None where no such device is, or key is no key."""
+def _held(key: str, asker: str, connection: sqlite3.Connection) -> tuple[str, ...] | str | None:
+    """The machines the editor device of key holds, not revoked, where asker's computer enrolled it; UNBOUND where it
+    was enrolled before the store kept its computer; None where no such device is, another's, or key is no key."""
     try:
         fingerprint = keyfiles.fingerprint(key)
     except ValueError:
         return None
     row = connection.execute(
-        "SELECT name FROM devices WHERE fingerprint = ? AND kind = ? AND revoked_at IS NULL",
-        (fingerprint, keyfiles.EDITOR),
+        "SELECT name, enrolled_by, enrolled_by IN (SELECT id FROM devices WHERE name = ? AND revoked_at IS NULL) "
+        "FROM devices WHERE fingerprint = ? AND kind = ? AND revoked_at IS NULL",
+        (asker, fingerprint, keyfiles.EDITOR),
     ).fetchone()
-    return None if row is None else keyfiles.held(connection).get(row[0], ())
+    if row is None:
+        return None
+    if row[1] is None:
+        return UNBOUND
+    return tuple(keyfiles.held(connection).get(row[0], ())) if row[2] else None
 
 
 async def _road(
     store: Store, found: Found, host_key: HostKey, given: Mapping[str, object], caller: api.Caller
 ) -> object:
     name, key = str(given[NAME]), str(given[KEY])
-    held = await store.read(functools.partial(_held, key))
+    held = await store.read(functools.partial(_held, key, str(caller.device)))
+    if isinstance(held, str):
+        raise api.Refused(held)
     if held is None or name not in held:
         raise api.Refused(UNKNOWN)
     machine = found(name)
