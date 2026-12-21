@@ -163,14 +163,17 @@ pi: waiting for its run lock, which fleet <the fleet's ID>'s run <its ID> (since
 ```
 
 A run with no terminal, an agent's or a control VM's job, does not wait: it changes nothing on that machine, says which
-run holds the lock and the command to run again once that run ends. A run that names several machines takes their
-locks in one order, whatever order you typed them in, so two runs never wait on each other. Once it holds the lock a
-run reads the marker again, and where it changed meanwhile it leaves the machine and asks you to run the command again.
-Should the lock be lost while the run holds it (its connection to the machine dropped, say), the run says `the run
-lock on pi was lost` with why, stops as a first Ctrl-C stops it and fails; a step already under way on the machine may
-still finish there, and a release begins no further step and leaves the marker where it is. At its end a run reads
-each machine's marker once more, and says so where another fleet's now names it. `aw code` takes no lock: it writes
-only your own work there, never what a lock guards.
+run holds the lock and the command to run again once that run ends. A run that names several machines takes their locks
+in one order, whatever order you typed them in: by each machine's own host key, the same in every fleet that reaches it,
+so two runs never wait on each other, of one fleet or of two. A machine whose key is not filed yet comes last, by its
+name, an order within one fleet alone; should two runs still wait on each other, each says whose run it waits for, and
+Ctrl-C ends the wait. Once it holds the lock a run reads the marker again, and where it changed meanwhile, or cannot be
+read, it leaves the machine and asks you to run the command again. Should the lock be lost while the run holds it (its
+connection to the machine dropped, say), the run says `the run lock on pi was lost` with why, stops as a first Ctrl-C
+stops it and fails; a step already under way on the machine may still finish there, and a release begins no further step
+and leaves the marker where it is. A release removes the marker only where it is still the one the release read. At its
+end a run reads each machine's marker once more, and says so where another fleet's now names it. `aw code` takes no
+lock: it writes only your own work there, never what a lock guards.
 
 ## Its alias, and `aw code`
 

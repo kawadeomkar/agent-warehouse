@@ -324,25 +324,35 @@ decision to change that machine and before its first change, and hold it to the 
 each machine it neither refuses nor leaves (a controller's DEPLOY job runs the same walk, with no terminal), login's
 start for each machine it signs in (`deciding`), and `aw release` before the machine's first step (and before the
 controllers' key lines it takes out alone where a run with no terminal refuses the rest); card L44 carries the take
-where it routes the release. A run takes its machines' locks in one order, by identity (deploy's `adopting` and
-login's `_decided` walk them so), so two runs that name the same machines in two orders never each hold one the other
-waits for. A take waits only for a person at a terminal (a login attended, too; an agent's run never), saying whose run it
-waits for (`WAITING`). Every take, waited or not, reads the marker again under the lock before the run writes, and
-leaves a machine whose marker is no longer the one it decided on (`MOVED`, X75's E2): between the decision's read and
-the take, a short run of another fleet's may have written its own and ended. One that does not wait leaves a machine
-another run holds (`BUSY`, naming that run by `whose` and the line to run again), and one whose take was not reached
-(`UNTAKEN`: its sudo refused, the machine gone) changes nothing there either; both are a machine refused (3) in every
-verb. A lock lost while held (its session ended, or its lease passed) is said (`LOST`, `the run lock on <name> was
+where it routes the release. A run takes its machines' locks in one order (`runlocks.ordered`, which deploy's `adopting`
+and login's `_decided` walk): by the machine's own host key, filed in the product's known-hosts file, which every fleet
+that reaches the machine reads alike, so two runs that name the same machines in two orders, of one fleet or of two,
+never each hold one the other waits for; a machine with no key filed yet (a first use at a terminal files it during the
+walk) comes after them by its name in this fleet, an order within one fleet alone. A take waits only for a person at a
+terminal (a login attended, too; an agent's run never), saying whose run it waits for (`WAITING`: its fleet, its run and
+since when), so a person can see what holds the lock and press Ctrl-C. Every take, waited or not, reads the marker again
+under the lock before the run writes, and leaves a machine whose marker is no longer the one it decided on (`MOVED`,
+X75's E2): between the decision's read and the take, a short run of another fleet's may have written its own and ended.
+A read again that does not reach the machine leaves it too, said as such (`UNREAD`). One that does not wait leaves a
+machine another run holds (`BUSY`, naming that run by `whose` and the line to run again), and one whose take was not
+reached (`UNTAKEN`: its sudo refused, the machine gone) changes nothing there either; both are a machine refused (3) in
+every verb. A lock lost while held (its session ended, or its lease passed) is said (`LOST`, `the run lock on <name> was
 lost: <why>`) and stops the run as its first Ctrl-C does (`attached.Context.stop`): what it started has the stop's
-grace, and the run ends `failed` with that why, never `cancelled`, which is a person's. That stop is not at once: a
-step already sent - an Ansible task under way, a marker write - can finish on the machine between the loss and the
-stop, and that is X75's known gap, held by `tests/unit/test_aw_attached.py` and `tests/unit/test_aw_run_lock_wired.py`
-and not closed. A release stops between its steps: once the run is stopped it begins no further step (`_stepped`),
-never removes the marker (the lock's new holder may have written its own) and takes out no key line (`HALTED`, with
-the line to run again). `aw code` takes no lock: what it writes on a listed machine (its own directory, the session
-notes and copies, a clone) is the person's work there, never the marker, the units or the accounts a lock guards. At
-the run's end, before each lock is given up, each machine's marker is read once more where the run was not stopped, and
-a marker that names another fleet now is said (`TAKEN_DURING`): a check, X75's second comparison, that changes nothing.
+grace, and the run ends `failed` with that why, never `cancelled`, which is a person's. That stop is not at once, and
+that is X75's known gap, held by `tests/unit/test_aw_attached.py` and `tests/unit/test_aw_run_lock_wired.py` and not
+closed: a step already sent - an Ansible task under way, a marker write - can finish on the machine between the loss and
+the stop; and this computer hears of a loss only when the lock's session ends, which ssh's keepalive gives up on after
+45 s (`ServerAliveInterval` 15, `ServerAliveCountMax` 3) where the machine frees the lock after a lease, 30 s, with no
+beat (a sleep, a network that left the session half-open), so for up to a quarter of a minute whole steps can begin
+under a lock another run may hold. A release stops between its steps: once the run is stopped it begins no further step
+(`_stepped`), says each it never began `skipped`, never removes the marker (the lock's new holder may have written its
+own) and takes out no key line (`HALTED`, with the line to run again); the machine ends `failed` where its lock was lost
+and `cancelled` at a person's Ctrl-C. Its removal reads the marker again just before it and removes only the one the
+release read, its own (`UNMARK_CHANGED` keeps another's), which closes that lag for the marker until card L44's
+compare-and-remove. `aw code` takes no lock: what it writes on a listed machine (its own directory, the session notes
+and copies, a clone) is the person's work there, never the marker, the units or the accounts a lock guards. At the run's
+end, before each lock is given up, each machine's marker is read once more where the run was not stopped, and a marker
+that names another fleet now is said (`TAKEN_DURING`): a check, X75's second comparison, that changes nothing.
 The hand-over takes each machine's lock with no wait at its `lock` seam ([§16.11](11-control.md)). A destroy takes none:
 it refuses every machine `machines.yml` lists, so it never changes one (`tests/unit/test_control_destroy.py` holds that
 it never calls `take`). `tests/unit/test_aw_run_lock_wired.py` holds a job and a run at a terminal taking turns, the

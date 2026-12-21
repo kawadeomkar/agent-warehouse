@@ -533,7 +533,7 @@ def test_a_run_that_may_write_no_marker_refuses_an_adoption_and_an_unfinished_on
     assert not _marker(machines["pi"]).exists() and _marker(machines["old"]).read_bytes() == _three("old", mine)
     assert [_writes(one) for one in machines.values()] == [0, 0, 0]
     said = [text for text in _reports(heard) if text.startswith(("pi:", "old:"))]
-    assert said == [deploy.MARKED_AT_THE_COMPUTER.format(name=name) for name in ("old", "pi")], said
+    assert sorted(said) == [deploy.MARKED_AT_THE_COMPUTER.format(name=name) for name in ("old", "pi")], said
 
 
 def test_a_marker_written_by_a_run_whose_configure_never_came_is_unfinished_and_tags_is_refused_on_it(

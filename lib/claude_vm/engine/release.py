@@ -565,6 +565,10 @@ UNFILED = (
 OWNERS = "{what} is not one this project made (no marker of its records it), so it is left"
 UNMARKED = "Removed its adoption marker, {path}."
 UNMARK_FAILED = "{name}: its adoption marker, {path}, was not removed ({why}): remove it as root by hand."
+UNMARK_CHANGED = (
+    "{name}: its adoption marker, {path}, changed during this release ({now} now), so it was left as it is: the party"
+    " that wrote it holds the machine."
+)
 LEFT_INSTALLED = (
     "Left on {name}, as release uninstalls nothing: the packages its deploys installed, Docker and containerd running"
     " and Tailscale's daemon among them; the third-party apt sources with their keys in /etc/apt/sources.list.d/ and"
@@ -968,7 +972,7 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
             return EXITS["refused"]
     decided = letting(fleet_id, read, given, machine=name, party=party)
     if decided.sentence:
-        report.say(ctx, key, MATTER, decided.sentence, "" if decided.go else str(again))
+        report.say(ctx, key, MATTER, decided.sentence, "" if decided.go else _typed(again))
     password = remote.Password(lambda: host.password)
     machine = Machine(ctx.job, at, env, name, hostname_of(host, name), password, SUDO, "machine")
     lines_step = (LINES_STEP, CONTROLLERS, lambda: own_lines(machine, mine))
@@ -982,7 +986,7 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
                 return EXITS["machine_refused"]
             stepped = await _stepped(ctx, key, [lines_step])
             if not stepped:
-                return _halted(ctx, key, name, again, [LINES_STEP])
+                return _halted(ctx, key, name, again, [LINES_STEP], bool(held.lost))
             [taken] = stepped
             report.say(ctx, key, MATTER, OWN_ONLY.format(name=name, clause=taken.said), "")
             if taken.failed:
@@ -1009,33 +1013,34 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
     done = await _stepped(ctx, key, walked)
     after = [ALIAS_STEP, UNMARK, *([LINES_STEP] if mine else []), *([TAILSCALE_STEP] if cut_off else [])]
     if ctx.cancelled.is_set():
-        return _halted(ctx, key, name, again, [step for step, _, _ in walked[len(done) :]] + after)
+        left = [step for step, _, _ in walked[len(done) :]] + after
+        return _halted(ctx, key, name, again, left, bool(held.lost))
     _step(ctx, key, ALIAS_STEP)
     alias = await aliases.unlist(ctx, host, target, MATTER)
     _step(ctx, key, ALIAS_STEP, alias)
     failed = [each.part for each in done if each.failed] + (["its SSH alias"] if alias == "failed" else [])
     if ctx.cancelled.is_set():
-        return _halted(ctx, key, name, again, after[1:])
+        return _halted(ctx, key, name, again, after[1:], bool(held.lost))
     _step(ctx, key, UNMARK)
     if failed and not isinstance(read, marker.Absent):
         values = {"name": name, "path": marker.PATH, "parts": " and ".join(failed), "line": again}
-        report.say(ctx, key, MATTER, filled(KEPT_MARKER, values), str(again))
+        report.say(ctx, key, MATTER, filled(KEPT_MARKER, values), _typed(again))
     elif not isinstance(read, marker.Absent):
-        gone = await marker.remove(ctx.job, at, env=env, password=password, become_exe=SUDO)
-        if isinstance(gone, marker.Done):
-            report.say(ctx, key, MATTER, UNMARKED.format(path=marker.PATH), "")
-        else:
-            why = text.one_line(getattr(gone, "reason", "") or getattr(gone, "said", "") or getattr(gone, "why", ""))
-            report.say(ctx, key, MATTER, UNMARK_FAILED.format(name=name, path=marker.PATH, why=why), "")
+        gone: object = await _still(ctx, machine, read)
+        if gone is True:
+            gone = await marker.remove(
+                ctx.job, machine.target, env=dict(machine.env), password=machine.password, become_exe=machine.become_exe
+            )
+        if not _unmarked(ctx, machine, gone):
             failed.append("its adoption marker")
     _step(ctx, key, UNMARK, "failed" if failed else "done")
     if ctx.cancelled.is_set():
-        return _halted(ctx, key, name, again, after[2:])
+        return _halted(ctx, key, name, again, after[2:], bool(held.lost))
     if mine:
         done += await _stepped(ctx, key, [lines_step])
         failed += [each.part for each in done[-1:] if each.failed]
     if ctx.cancelled.is_set():
-        return _halted(ctx, key, name, again, after[3:] if mine else after[2:])
+        return _halted(ctx, key, name, again, after[3:] if mine else after[2:], bool(held.lost))
     if cut_off and failed:
         _step(ctx, key, TAILSCALE_STEP)
         done.append(Released(TAILSCALE, filled(HELD, {"line": again}), True))
@@ -1065,15 +1070,49 @@ async def _stepped(
     return done
 
 
-def _halted(ctx: Context, key: str, name: str, again: Line, left: Sequence[str]) -> int:
-    """The run stopped (ctx.cancelled): each step of left said skipped, never begun, the marker as it is, and the end
-    said: cancelled, which a lost run lock makes failed (run_machine)."""
+async def _still(ctx: Context, machine: Machine, read: marker.Fields | marker.Unreadable) -> marker.NotReached | bool:
+    """The marker read again just before its removal (review 637's M3, until L44's compare-and-remove): True where it
+    is still read's, this release's own, to remove; False where another wrote it since, kept and said; or NotReached."""
+    now = await marker.read(ctx.job, machine.target, env=dict(machine.env))
+    if isinstance(now, marker.NotReached) or marker.token(now) == marker.token(read):
+        return now if isinstance(now, marker.NotReached) else True
+    values = {"name": machine.name, "path": marker.PATH, "now": marker.described(marker.token(now))}
+    report.say(ctx, machine.target.identity or "", MATTER, filled(UNMARK_CHANGED, values), "")
+    return False
+
+
+def _unmarked(ctx: Context, machine: Machine, gone: object) -> bool:
+    """The marker's removal said (gone, its outcome, or False where _still kept it, said already): whether it was."""
+    key = machine.target.identity or ""
+    if gone is False:
+        return False
+    if isinstance(gone, marker.Done):
+        report.say(ctx, key, MATTER, UNMARKED.format(path=marker.PATH), "")
+        return True
+    why = text.one_line(getattr(gone, "reason", "") or getattr(gone, "said", "") or getattr(gone, "why", ""))
+    report.say(ctx, key, MATTER, UNMARK_FAILED.format(name=machine.name, path=marker.PATH, why=why), "")
+    return False
+
+
+def _halted(ctx: Context, key: str, name: str, again: Line, left: Sequence[str], lost: bool) -> int:
+    """The run stopped (ctx.cancelled): each step of left said skipped, never begun, the marker as it is, and the
+    machine's end said: failed where its run lock was lost, else cancelled, a person's stop; the run's exit cancelled,
+    which run_machine makes failed for a lost lock."""
     for step in left:
         _step(ctx, key, step, "skipped")
     why = HALTED.format(name=name)
-    report.say(ctx, key, MATTER, why, str(again))
-    _ended(ctx, key, why, False)
+    report.say(ctx, key, MATTER, why, _typed(again))
+    if lost:
+        _ended(ctx, key, why, False)
+    else:
+        ctx.emit("stage", key, STAGE, outcome="cancelled")
+        ctx.emit("end", key, why, outcome="cancelled")
     return EXITS["cancelled"]
+
+
+def _typed(again: Line) -> str:
+    """again as the command a person types, for NEXT STEPS."""
+    return line(again.verb, dict(again.values), refused=False, host_flag=again.host_flag)
 
 
 def _refused(sentence: str) -> int:

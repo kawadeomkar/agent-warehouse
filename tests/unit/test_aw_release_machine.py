@@ -64,7 +64,7 @@ from test_aw_run_lock_wired import other as other
 from test_status_vms import RUNNING
 
 from claude_vm.engine import adoption, aliases, deploy, fleet, release, runlocks, signin_claude
-from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.fleet import hosts, overrides, paths, record
 from claude_vm.guest import desired, marker, remote, runlock
 from claude_vm.guest.layer2 import claude_settings, remote_control, step
 from claude_vm.guest.layer2 import github as gh_step
@@ -700,9 +700,131 @@ def test_a_release_whose_lock_is_lost_or_that_is_cancelled_at_its_first_step_beg
     assert (status, stops) == (EXITS["failed"], [lost]), said[-3000:]
     begun = _started(heard, machines["box"])
     assert begun == ["find", "marker", release.UNITS_STEP] * 2, begun
-    assert release.HALTED.format(name="box") in said, said[-3000:]
+    never = [release.CLAUDE_STEP, release.KEY_STEP, release.GITHUB_STEP, release.TAILSCALE_STEP, "alias", "unmark"]
+    assert _skipped(heard, machines["box"]) == never, _skipped(heard, machines["box"])
+    assert _halted_line(heard), [each.text for each in heard if each.kind == "next"]
     assert _marker(machines["box"]).read_bytes() == _four("box", mine)
     assert hung and isinstance(free, runlock.Lease), free
+
+
+def _skipped(heard: list[jobs.Event], one: Machine) -> list[str]:
+    return [each.text for each in heard if each.kind == "step" and each.machine == runner.listed_identity(one.name)
+            and each.data.get("outcome") == "skipped"]  # fmt: skip
+
+
+def _halted_line(heard: list[jobs.Event]) -> bool:
+    """Whether the NEXT STEPS line said with box's HALTED is the command to run, aw release box (M1 of review 637)."""
+    said = release.HALTED.format(name="box")
+    at = next(i for i, each in enumerate(heard) if each.kind == "report" and each.text == said)
+    line = next(each.text for each in heard[at:] if each.kind == "next")
+    return re.fullmatch(r"\S*aw release box", line) is not None
+
+
+def test_a_marker_another_party_wrote_during_the_release_is_kept(made, job, engine_guard, monkeypatch):
+    """M3 of review 637: box's marker rewritten by another fleet while its alias is removed (as a run that took the
+    lock this computer has not yet heard it lost would write it): read again before the removal, it is kept, said, and
+    the release fails (2)."""
+    machines = _listed(made, box={})
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _adopt_stood(monkeypatch, machines)
+    _stood(monkeypatch, machines)
+    _seams(monkeypatch, machines["box"])
+    mine = _fleet_id()
+    _planted(machines, box=_four("box", mine))
+    unlisting = aliases.unlist
+
+    async def unlist(*args, **more):
+        found = await unlisting(*args, **more)
+        _planted(machines, box=_four("box", OTHER))
+        return found
+
+    monkeypatch.setattr(aliases, "unlist", unlist)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    status, _ = _releasing(job, "box", fleet_id=mine)
+    said = _reports(heard)
+    assert status == EXITS["failed"], said[-3000:]
+    changed = f"box: its adoption marker, {marker.PATH}, changed during this release (a file whose SHA-256"
+    assert changed in said, said[-3000:]
+    assert _marker(machines["box"]).read_bytes() == _four("box", OTHER)
+
+
+@pytest.mark.parametrize("at", ["alias", "unmark", "key-lines"])
+def test_a_release_stopped_after_its_alias_its_marker_or_its_key_lines_begins_nothing_after(
+    made, job, engine_guard, monkeypatch, at
+):
+    """L1 and L2 of review 637: box's lease lost during its alias, or during its marker's removal (sent: X75's known
+    gap), or a person's Ctrl-C during the controllers' key lines: no step after begins, each said skipped and HALTED
+    said with the line; the marker removed only once its step ran; a lost lock fails (2), a Ctrl-C ends it cancelled."""
+    machines = _listed(made, box={})
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _adopt_stood(monkeypatch, machines)
+    _stood(monkeypatch, machines)
+    _seams(monkeypatch, machines["box"])
+    mine = _fleet_id()
+    _planted(machines, box=_four("box", mine))
+    leases: list[runlock.Lease] = []
+    ctxs: list[SimpleNamespace] = []
+    taking, unlisting, removing = runlock.take, aliases.unlist, marker.remove
+
+    async def kept(job, target, **more):
+        found = await taking(job, target, **more)
+        if isinstance(found, runlock.Lease):
+            leases.append(found)
+        return found
+
+    async def stopped() -> None:
+        if at == "key-lines":
+            ctxs[0].cancelled.set()
+            return
+        await leases[0].session.end()
+        await _until(ctxs[0].cancelled.is_set, "the stop")
+
+    async def unlist(*args, **more):
+        found = await unlisting(*args, **more)
+        if at == "alias":
+            await stopped()
+        return found
+
+    async def remove(*args, **more):
+        found = await removing(*args, **more)
+        if at == "unmark":
+            await stopped()
+        return found
+
+    async def own_lines(*_):
+        if at == "key-lines":
+            await stopped()
+        return release.Released(release.CONTROLLERS, "")
+
+    for module, name, function in ((runlock, "take", kept), (aliases, "unlist", unlist), (marker, "remove", remove),
+                                   (release, "own_lines", own_lines)):  # fmt: skip
+        monkeypatch.setattr(module, name, function)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+
+    async def body() -> int:
+        where = paths.home(REPO)
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            controller = record.Controller("1c1c1c1c-0000-4000-8000-000000000001", machines["box"].key)
+            named = dataclasses.replace(opened.fleet, fleet=mine, format=2, controllers=(controller,))
+            host = dataclasses.replace(opened, fleet=named)
+            ctxs.append(_ctx(job))
+            asking = release.Asking("box", True, False, False)
+            return await asyncio.wait_for(release.run_machine(ctxs[0], host, asking), 60)
+
+    status = asyncio.run(body())
+    said = _reports(heard)
+    begun = _started(heard, machines["box"])
+    skipped = [step for step in _skipped(heard, machines["box"]) if step not in begun]
+    after = ["alias", "unmark", release.LINES_STEP]
+    assert begun[-1] == at and skipped == after[after.index(at) + 1 :], (begun, skipped)
+    assert _halted_line(heard), said[-3000:]
+    assert _marker(machines["box"]).exists() == (at == "alias"), at
+    box = runner.listed_identity("box")
+    [end] = [each.data["outcome"] for each in heard if each.kind == "end" and each.machine == box]
+    cancelled = at == "key-lines"
+    assert (status, end) == ((EXITS["cancelled"], "cancelled") if cancelled else (EXITS["failed"], "failed")), said
 
 
 def test_a_machine_with_no_key_filed_is_said_and_only_its_alias_is_removed(made, job, engine_guard, monkeypatch):

@@ -6,8 +6,8 @@ Against the fake Proxmox on E4's fleet folder, F30's stand-in machines listed in
 marker read and written by J5's helper and each run lock taken by run-hold, over the stand-in ssh in a folder of the
 test's own that stands for /. In this process, in one loop: a controller's DEPLOY job, which has no terminal, and a
 person's run at one take a machine's lock in turn, the run waiting and saying whose it waits for, the job refused naming
-the run; every take reads the marker again, in identity order, and one not reached changes nothing; a run's end says a
-marker another fleet wrote during it; a run cancelled gives its locks up; a login's start leaves a machine another run
+the run; every take reads the marker again, in the host keys' order, one not reached changing nothing; a run's end says
+a marker another fleet wrote during it; a run cancelled gives its locks up; a login's start leaves a machine another run
 holds, or waits at a terminal. Through deploy's walk: a lock lost stops the run and fails it (X75's known gap).
 """
 
@@ -182,19 +182,25 @@ def test_a_run_that_waited_leaves_a_marker_changed_meanwhile_and_one_s_end_says_
     assert _marker(machines["box"]).read_bytes() == _four("box", OTHER)
 
 
-def test_takes_go_in_identity_order_each_reads_the_marker_again_and_one_not_reached_changes_nothing(
+def _keyed(machines: dict, *names: str) -> list[str]:
+    """names in the run locks' one order: by each machine's host key filed here (runlocks.ordered, review 637's M2)."""
+    return sorted(names, key=lambda name: machines[name].key)
+
+
+def test_takes_go_in_the_host_keys_order_each_reads_the_marker_again_and_one_not_reached_changes_nothing(
     made, job, engine_guard, monkeypatch
 ) -> None:
-    """Review 634's M2, M3 and M4, unattended (no wait): named pi, nas, box, the locks are taken box, nas, pi; nas's
-    take is not reached (its sudo refused), so nas is refused (3) unchanged; pi, decided on no marker, has another
-    fleet's written between the read and the take, which the read again under the lock finds, so pi is left (MOVED)."""
+    """Review 634's M2, M3 and M4, unattended (no wait): named against their host keys' order, the locks are taken in
+    it; nas's take is not reached (its sudo refused), so nas is refused (3) unchanged; pi, decided on no marker, has
+    another fleet's written between the read and the take, which the read again under the lock finds (MOVED)."""
     machines = _listed(made, "box", "nas", "pi")
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
     mine = _fleet_id()
     _planted(machines, box=_four("box", mine), nas=_four("nas", mine))
     order: list[str] = []
-    taking = runlock.take
+    taking, keyed = runlock.take, _keyed(machines, "box", "nas", "pi")
+    typed = keyed[::-1]
 
     async def take(job, target, **more):
         order.append(target.identity)
@@ -208,16 +214,17 @@ def test_takes_go_in_identity_order_each_reads_the_marker_again_and_one_not_reac
 
     async def body() -> tuple[deploy.Adopting, list[str]]:
         async with _host(mine) as host:
-            run = await asyncio.wait_for(deploy.adopting(_ctx(job), host, _asked("pi", "nas", "box", adopt=True)), 60)
+            run = await asyncio.wait_for(deploy.adopting(_ctx(job), host, _asked(*typed, adopt=True)), 60)
             assert run is not None
             kept = sorted(run.held.kept)
             await run.held.ended()
             return run, kept
 
     run, kept = asyncio.run(body())
-    box, nas, pi = (runner.listed_identity(name) for name in ("box", "nas", "pi"))
-    assert order == [box, nas, pi] and kept == [box], (order, kept)
-    on_pi, on_nas, on_box = run.decisions
+    assert order == [runner.listed_identity(name) for name in keyed], (order, keyed)
+    assert kept == [runner.listed_identity("box")], kept
+    by_name = dict(zip(typed, run.decisions, strict=True))
+    on_pi, on_nas, on_box = by_name["pi"], by_name["nas"], by_name["box"]
     untaken = runlocks.UNTAKEN.format(name="nas", why="sudo: a password is required")
     assert (on_nas.sentence, on_nas.exit) == (untaken, EXITS["machine_refused"]), on_nas
     assert on_pi.sentence.startswith(MOVED.replace("box", "pi")), on_pi
@@ -227,9 +234,46 @@ def test_takes_go_in_identity_order_each_reads_the_marker_again_and_one_not_reac
     assert _marker(machines["pi"]).read_bytes() == _three("pi", OTHER)
 
 
+def test_a_read_again_under_the_lock_that_does_not_reach_the_machine_is_said_so(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    """L3 of review 637: pi's read again under its lock not reached leaves pi, said as not read (UNREAD), never as a
+    marker that changed (MOVED), its lock given up and its marker as it was."""
+    machines = _listed(made, "pi")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    mine = _fleet_id()
+    _planted(machines, pi=_four("pi", mine))
+    reading, reads = marker.read, []
+
+    async def read(*args, **more):
+        reads.append(True)
+        if len(reads) == 2:
+            return marker.NotReached("ssh: connect to host pi port 22: Connection refused")
+        return await reading(*args, **more)
+
+    monkeypatch.setattr(marker, "read", read)
+
+    async def body() -> tuple[deploy.Adopting, dict]:
+        async with _host(mine) as host:
+            run = await asyncio.wait_for(deploy.adopting(_ctx(job), host, _asked("pi")), 60)
+            assert run is not None
+            kept = dict(run.held.kept)
+            await run.held.ended()
+            return run, kept
+
+    run, kept = asyncio.run(body())
+    [decision] = run.decisions
+    why = "ssh: connect to host pi port 22: Connection refused"
+    unread = f"pi: its marker was not read again under its run lock ({why}), so this run changes nothing there. Run "
+    assert decision.sentence.startswith(unread), decision.sentence
+    assert (decision.exit, kept) == (EXITS["machine_refused"], {}), (decision, kept)
+    assert _marker(machines["pi"]).read_bytes() == _four("pi", mine)
+
+
 def test_a_run_cancelled_while_it_waits_gives_up_the_lock_it_holds(made, job, other, engine_guard, monkeypatch):
-    """L2 of review 634 (FC): at a terminal, named nas and box, the run holds box's lock and waits for nas's, which the
-    job holds; cancelled there, it gives box's up: another run then takes box's at once."""
+    """L2 of review 634 (FC): at a terminal, named against their host keys' order, the run holds the first's lock and
+    waits for the second's, which the job holds; cancelled there, it gives the first's up: another run takes it."""
     machines = _listed(made, "box", "nas")
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
@@ -238,7 +282,7 @@ def test_a_run_cancelled_while_it_waits_gives_up_the_lock_it_holds(made, job, ot
     heard: list[jobs.Event] = []
     job.listen(heard.append)
     at: dict[str, runner.Target] = {}
-    taking = runlock.take
+    taking, (first, second) = runlock.take, _keyed(machines, "box", "nas")
 
     async def take(job, target, **more):
         at[target.identity] = target
@@ -248,43 +292,45 @@ def test_a_run_cancelled_while_it_waits_gives_up_the_lock_it_holds(made, job, ot
 
     async def body() -> object:
         async with _host(mine) as host:
-            first = await deploy.adopting(_ctx(other), host, _asked("nas"))
-            assert first is not None
+            holder = await deploy.adopting(_ctx(other), host, _asked(second))
+            assert holder is not None
             try:
-                waiting = asyncio.ensure_future(deploy.adopting(_ctx(job), host, _asked("nas", "box", terminal=True)))
+                run = deploy.adopting(_ctx(job), host, _asked(second, first, terminal=True))
+                waiting = asyncio.ensure_future(run)
                 await _until(lambda: waiting.done() or _waits(heard), "the wait said")
                 assert not waiting.done(), _reports(heard)
                 waiting.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await asyncio.wait_for(waiting, 60)
             finally:
-                await first.held.ended()
+                await holder.held.ended()
             password = remote.Password(lambda: host.password)
-            box = at[runner.listed_identity("box")]
+            freed = at[runner.listed_identity(first)]
             free = await runlock.take(
-                job, box, fleet=OTHER, run="after", wait=False, env=dict(host.environ), password=password
+                job, freed, fleet=OTHER, run="after", wait=False, env=dict(host.environ), password=password
             )
             if isinstance(free, runlock.Lease):
                 await free.release()
             return free
 
     free = asyncio.run(body())
-    assert any(text.startswith("nas: waiting for its run lock") for text in _reports(heard)), _reports(heard)
+    assert any(text.startswith(f"{second}: waiting for its run lock") for text in _reports(heard)), _reports(heard)
     assert isinstance(free, runlock.Lease), free
 
 
 def test_a_login_s_start_leaves_a_machine_whose_run_lock_another_run_holds(
     made, job, other, engine_guard, monkeypatch
 ) -> None:
-    """Q1 of card L20e: login's start takes the lock of each machine it signs in, at its decision, in identity order
-    (M2 of review 634); with no terminal pi, which another run holds, is left, said and refused (3, L1), box taken; at a
+    """Q1 of card L20e: login's start takes the lock of each machine it signs in, at its decision, in the host keys'
+    order (M2); with no terminal pi, which another run holds, is left, said and refused (3, L1), box taken; at a
     terminal it waits for that run's end and takes pi (M1). Each bounded (L3)."""
     machines = _listed(made, "pi", "box")
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _stood(monkeypatch, machines)
     mine = _fleet_id()
     _planted(machines, pi=_four("pi", mine), box=_four("box", mine))
-    asked = login.Asked(("pi", "box"), None, False, (), False, False, machines=("pi", "box"))
+    keyed = _keyed(machines, "pi", "box")
+    asked = login.Asked(tuple(keyed[::-1]), None, False, (), False, False, machines=tuple(keyed[::-1]))
     heard: list[jobs.Event] = []
     job.listen(heard.append)
     order: list[str] = []
@@ -321,7 +367,8 @@ def test_a_login_s_start_leaves_a_machine_whose_run_lock_another_run_holds(
 
     left, taken, held = asyncio.run(body())
     identity, box = runner.listed_identity("pi"), runner.listed_identity("box")
-    assert order[:2] == [box, identity] and held == sorted([box, identity]), (order, held)
+    assert order[:2] == [runner.listed_identity(name) for name in keyed], (order, keyed)
+    assert held == sorted([box, identity]), held
     assert (left.unreached, left.refused) == (0, 1) and list(left.left) == [identity], left
     assert "pi" not in left.decided.reads and "box" in left.decided.reads, left
     assert re.fullmatch(
