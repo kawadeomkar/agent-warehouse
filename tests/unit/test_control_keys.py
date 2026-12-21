@@ -119,13 +119,14 @@ TABLE = {
         "secret.put",
         "sign.jwt",
         "status.facts",
+        "status.keyed",
         "store.export",
     ],
 }
 DEVICE_TABLE = {"computer": ["input.put", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
 GRANTS = {
     "status.read": {
-        "get": ["audit_token", "hop_key", "probe_key", "vm_password"],
+        "get": ["audit_token", "hop_key", "probe_key"],
         "put": [],
         "sign": [],
         "export": False,
@@ -782,8 +783,10 @@ async def test_a_status_read_is_told_what_is_held_of_its_names_for_its_own_hosts
     """Card L46j: a read's grant, opened with the hosts it reads, is told for each of them which of status's names the
     store holds, whether the Tailscale key is an OAuth client's, and the identities filed for the fleet key; never a
     value or a key line. A host it was not opened with, another kind's grant, and a hosts list on a kind that takes
-    none are refused and logged; its hosts' own tokens alone are its, and vm_password, which a digest keys."""
+    none are refused and logged; its hosts' own tokens alone are its. Where sudo asks, it is told the VMs' password's
+    digest keyed with the host's own token, as configure keys it, never the password (review 653's H1)."""
     from claude_vm.control.keys.relay import Agent
+    from claude_vm.guest import desired
 
     folder, known = tmp_path / "keys", tmp_path / "known_hosts"
     known.write_text(
@@ -795,7 +798,8 @@ async def test_a_status_read_is_told_what_is_held_of_its_names_for_its_own_hosts
         "tailscale_auth_key": CLIENT_KEY,
         "vm_password": "a-Password-0",
     }
-    _kept(holder, {**values, "audit_token@lab": AUDIT, "audit_token@lab2": OTHER_AUDIT})
+    main = "aaaaaaaa-0000-4000-8000-00000000000a"
+    _kept(holder, {**values, "audit_token@lab": AUDIT, "audit_token@lab2": OTHER_AUDIT, "token@lab": main})
     reader = await _redeemed(holder)
     facts = await _ok(holder, reader, "status.facts", host="lab")
     assert facts == {
@@ -804,11 +808,16 @@ async def test_a_status_read_is_told_what_is_held_of_its_names_for_its_own_hosts
         "client": True,
         "filed": [FILED_B, FILED_A],
     }
-    assert await _ok(holder, reader, "secret.get", name="vm_password") == {"value": "a-Password-0", "version": 1}
+    assert _code(await _call(holder, reader, "secret.get", name="vm_password")) == "grant.refused"
+    keyed = desired.keyed(Secret(values["vm_password"]), Secret(main))
+    assert await _ok(holder, reader, "status.keyed", host="lab") == {"keyed": keyed}
+    assert keyed != desired.keyed(Secret(values["vm_password"]), Secret(AUDIT))
+    assert _code(await _call(holder, reader, "status.keyed", host="lab2")) == "grant.refused"
     assert _code(await _call(holder, reader, "status.facts", host="lab2")) == "grant.refused"
     assert _code(await _call(holder, reader, "secret.get", name="audit_token@lab2")) == "grant.refused"
     other = await _redeemed(holder, "job-2", names.RENEW_GITHUB)
     assert _code(await _call(holder, other, "status.facts", host="lab")) == "grant.refused"
+    assert _code(await _call(holder, other, "status.keyed", host="lab")) == "grant.refused"
     # Another kind's grant opened with hosts of its own (the renewal's handed machines) is told nothing of them either.
     handed = {"job_id": "job-4", "kind": names.RENEW_GITHUB, "target": "lab", "unit": _unit("job-4"), "hosts": FILED_A}
     grant = (await _ok(holder, SERVICE, "grant.open", **handed))["grant"]
@@ -820,14 +829,21 @@ async def test_a_status_read_is_told_what_is_held_of_its_names_for_its_own_hosts
     named = {**hosted, "kind": names.READ_STATUS, "hosts": FILED_A}
     assert _code(await _call(holder, SERVICE, "grant.open", **named)) == "arguments"
     written = (folder / service.LOG).read_text()
-    assert not any(value in written + json.dumps(facts) for value in (*values.values(), "AAAAC3NzaC1lZDI1NTE5AAAAIB"))
+    assert not any(
+        value in written + json.dumps(facts) for value in (*values.values(), main, "AAAAC3NzaC1lZDI1NTE5AAAAIB")
+    )
     said = [
-        (line["verb"], line["name"], line.get("refused")) for line in _log(folder) if line["verb"] == "status.facts"
+        (line["verb"], line["name"], line.get("refused"))
+        for line in _log(folder)
+        if line["verb"] in ("status.facts", "status.keyed")
     ]
     assert said == [
         ("status.facts", "lab", None),
+        ("status.keyed", "lab", None),
+        ("status.keyed", "lab2", "grant.refused"),
         ("status.facts", "lab2", "grant.refused"),
         ("status.facts", "lab", "grant.refused"),
+        ("status.keyed", "lab", "grant.refused"),
         ("status.facts", None, "grant.refused"),
     ]
 

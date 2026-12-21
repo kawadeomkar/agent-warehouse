@@ -1,8 +1,8 @@
-"""The status read job, names.READ_STATUS (cards L14, L14a, L46b): granted each host's audit token, the probe key and
-the hop's key alone, in an ssh-agent that is its own child, the hop's held to the hops' hosts; each host read by a child
-(cli/status_given.py) given its settings, token, control folder and the hop's key's public half, killed by its session
-at the deadline, its document or unread line written by atomic replace and said by an event; and the service's side:
-its row, its operation, status's own (SHOWN, L21b)."""
+"""The status read job, names.READ_STATUS (cards L14, L14a, L46b, L46j): granted its hosts' audit tokens, facts and
+password's keyed digest, the probe key and the hop's key, in an ssh-agent that is its own child, the hop's held to the
+hops' hosts; each host read by a child (cli/status_given.py) given those, its control folder and the hop's key's public
+half, killed by its session at the deadline, its document or unread line written by atomic replace and said by an
+event; and the service's side: its row, its operation, status's own (SHOWN, L21b)."""
 
 from __future__ import annotations
 
@@ -35,6 +35,8 @@ if TYPE_CHECKING:
     from claude_vm.control.service.store import Store
     from claude_vm.secret import Secret
 
+    Asked = tuple[Secret, dict[str, object]] | api.Refused
+
 ROW: Final = names.READ_STATUS
 PERIOD: Final = 900
 WATCHED: Final = 60
@@ -66,10 +68,10 @@ JOB_HOP_KEY: Final = "hop_key"
 JOB_HOPS: Final = "hops"
 HOST_KEYS: Final = "host_keys"
 HELD: Final = "held"
-PASSWORD: Final = "password"
+KEYED: Final = "keyed"
 VALUES: Final = "values"
-PASSWORD_NAME: Final = "vm_password"
-NOT_KEPT: Final = "secret.unset"
+UNWORKED: Final = "unworked"
+UNGIVEN: Final = "not read: the key holder refused the read what it reads this host with ({code})"
 OPTS: Final = "opts"
 HOP_PUBLIC: Final = "hop.pub"
 HOPS: Final = "hops"
@@ -331,8 +333,7 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
         hosts, deadline = _hosts(ctx.arguments)
         key = await ctx.secret(store.PROBE_KEY)
         hop = await _hop_key(ctx) if any(takes_hop(settings) for settings in hosts.values()) else None
-        tokens = {host: await ctx.secret(f"{store.AUDIT_TOKEN}{secrets.AT}{host}") for host in hosts if host != LISTED}
-        given = {host: await _handed(ctx, host) for host in hosts if host != LISTED}
+        asked = {host: await _ask(ctx, host) for host, one in hosts.items() if host != LISTED and UNWORKED not in one}
         socket = os.path.join(ctx.home, AGENT)
         agent = await ctx.start([SSH_AGENT, "-D", "-a", socket])
         try:
@@ -343,8 +344,7 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
                 raise Refused("The read job's ssh-agent did not take its key.")
             public = "" if hop is None else await _hop_added(ctx, hop, hosts, socket)
             reads = (
-                _read(ctx, child, host, settings, _token(tokens, host), deadline, public, given.get(host))
-                for host, settings in hosts.items()
+                _one(ctx, child, host, settings, asked.get(host), deadline, public) for host, settings in hosts.items()
             )
             landed = await asyncio.gather(*reads)
         finally:
@@ -356,17 +356,38 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
     return read
 
 
-def _token(tokens: Mapping[str, Secret], host: str) -> str | None:
-    return None if host == LISTED else tokens[host].reveal()
+async def _ask(ctx: Context, host: str) -> Asked:
+    """host's audit token and what its read is handed beside it (_handed), or the key holder's refusal of either, which
+    is that host's unread line alone (review 653's L5)."""
+    try:
+        return await ctx.secret(f"{store.AUDIT_TOKEN}{secrets.AT}{host}"), await _handed(ctx, host)
+    except api.Refused as refused:
+        return refused
+
+
+async def _one(
+    ctx: Context,
+    child: Sequence[str],
+    host: str,
+    settings: Mapping[str, Any],
+    asked: Asked | None,
+    deadline: float,
+    public: str,
+) -> bool:
+    if isinstance(asked, api.Refused):
+        return _unread(ctx, host, UNGIVEN.format(code=asked.code))
+    token, handed = (None, None) if asked is None else (asked[0].reveal(), asked[1])
+    return await _read(ctx, child, host, settings, token, deadline, public, handed)
 
 
 async def _handed(ctx: Context, host: str) -> dict[str, object]:
-    """What host's read is handed beside its settings and token (status_given's HELD, PASSWORD and VALUES, card L46j):
-    what the key holder tells the job of the fleet's secrets (Context.facts), every setting's value for a run against
-    host from the fleet's layer the service handed (Context.values, none where it handed none or it cannot be read), and
-    the VM user's password where the host's settings ask sudo for one (a digest keys it); never the vault."""
+    """What host's read is handed beside its settings and token (status_given's HELD, KEYED and VALUES, card L46j): what
+    the key holder tells the job of the fleet's secrets (Context.facts), every setting's value for a run against host
+    from the fleet's layer the service handed (Context.values, none where it handed none or it cannot be read), and
+    where they ask sudo for the VMs' password, its digest keyed as configure keys it (Context.keyed); never the
+    vault."""
     from claude_vm.control.job import main
-    from claude_vm.guest import system
+    from claude_vm.guest import desired
 
     said: dict[str, object] = {HELD: dict(await ctx.facts(host))}
     try:
@@ -374,14 +395,8 @@ async def _handed(ctx: Context, host: str) -> dict[str, object]:
     except main.Refused:
         return said
     said[VALUES] = {name: [one.value, one.layer] for name, one in values.items()}
-    asks = values.get(system.PASSWORDLESS)
-    if asks is None or asks.value is not False:
-        return said
-    try:
-        said[PASSWORD] = (await ctx.secret(PASSWORD_NAME)).reveal()
-    except api.Refused as refused:
-        if refused.code != NOT_KEPT:
-            raise
+    if desired.asks(values):
+        said[KEYED] = await ctx.keyed(host)
     return said
 
 

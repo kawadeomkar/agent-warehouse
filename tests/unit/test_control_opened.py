@@ -166,14 +166,13 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A home with a fleet's record gives its hosts (a folder no host's name dropped), the fleet's settings and each
-    host's route, one whose settings cannot be read seeded, gives each host's settings for a status read with no
-    vault opened (card L46j: fresh, a host it cannot work out handed its refusal), gives the approvals
-    list the opt-in with the machines unread and each one's state, mints for each machine found under the opt-in and
-    none without, names a request's machines whole, and gives a machine's address by its name and its place by its
-    identity with its host's hop and the controller's own rows for it (L46c, none for one with no address or whose host
-    has no host.yml) and its road by its name (L21g) from the newest read that landed its host, an older one where the
-    newest left that host unread. Review 646: a machine's place carries its record's automation account (H1) and its
-    hop's key lines from the fleet's folder (fleet/hopkeys.py), never a path nor a home's file, under the service's real
+    host's route, one unread seeded, each host's settings for a status read with no vault opened (L46j: fresh, an
+    unworked host its refusal), the approvals list the opt-in with the machines unread and each one's state, mints for
+    each machine found under the opt-in and none without, names a request's machines whole, and gives a machine's
+    address by its name and its place by its identity with its host's hop and the controller's own rows for it (L46c;
+    none without an address or a host.yml) and its road by its name (L21g) from the newest read that landed its host,
+    else an older one. Review 646: a machine's place carries its record's automation account (H1) and its hop's key
+    lines from the fleet's folder (fleet/hopkeys.py), never a path nor a home's file, under the service's real
     environment too (H2, P2)."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", agents_vm_cap=3)

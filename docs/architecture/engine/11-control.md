@@ -1333,18 +1333,21 @@ that operation (a start made again after a tick that failed, its settings change
 one resource exclusive, so a second read is refused `lock.held` while one runs; and its grant (`grant`, starter's
 `grants`, `reached`) is its kind and the hosts its settings name (the key holder's `Allowed.hosted`: a host's own
 secret, its audit token, for a host it was opened with alone), which the key holder's table allows the probe key, the
-hop's key, each of its hosts' audit token and `vm_password`, and `status.facts` for one of its hosts: which of status's
+hop's key and each of its hosts' audit token; `status.keyed` for one of its hosts, the VMs' password's digest keyed
+with that host's own token (`token@<host>`, `guest/desired.py`'s `keyed`, as configure keys it), never the password,
+which the read's grant does not allow (review 653's H1); and `status.facts` for one of its hosts: which of status's
 names (`lib/claude_vm/status/held.py`) the store holds, those held blank, whether the Tailscale key is an OAuth client's
 secret, and the identities the fleet key's known-hosts file files a key under (`relay.filed`, the fleet's, never one
 host's); never a value, and another kind or another host is refused `grant.refused`
-(`tests/unit/test_control_keys.py`). The job hands each host's child those facts (`status_given.HELD`), the layer the
-service handed it (`LAYER`) and, where the host's settings ask sudo for a password (`system.PASSWORDLESS` off), the VM
-user's password (`PASSWORD`); the child fills each VM's block from the facts (`status_given.filled`,
+(`tests/unit/test_control_keys.py`). The job hands each host's child those facts (`status_given.HELD`), the values it worked
+out for the host from the layer the service handed it (`VALUES`, `Context.values`) and, where they ask sudo for a
+password (`desired.asks`: `system.PASSWORDLESS` off), that keyed digest (`KEYED`, `Context.keyed`); the child fills each VM's block from the facts (`status_given.filled`,
 `status_inputs.held_fields`: Remote Control wanted by `remote_control.wanted`, the step's one rule), refuses a block
 left unfilled where it was handed none, and works out each VM's digest itself (`digests`). The work asks for its keys (the hop's key only where a host's route takes
 its hop, `status_read.takes_hop`, as `own_hop` judges it below; a store that keeps none, one made before card L46b,
 which gets it at the hand-over's next store step, refuses the get, and each such host is then `own_hop`'s one line,
-never the job's end), adds the keys to an `ssh-agent -D` that is its own child, its socket in the job's home, the hop's key held
+never the job's end; a host whose audit token or keyed digest the key holder refuses is that host's unread line alone,
+`status_read.UNGIVEN`, and a host whose settings the service could not work out is asked nothing), adds the keys to an `ssh-agent -D` that is its own child, its socket in the job's home, the hop's key held
 there to each hop's host key (`ssh-add -h`, `status_read.hop_keys` and `hop_words`: the key lines the hop's settings
 carry, `status_given.HOST_KEYS`, read from the fleet folder's `hop_keys` file, card L46d's `fleet/hopkeys.py`, each
 written with its label and under the name ssh looks the host up by into the job's own `HOPS` file), so the agent never
@@ -1359,17 +1362,19 @@ the hop's key alone (its public half, `status_read.HOP_PUBLIC` in the job's home
 L46b), so the VMs' forced-command probe key is never a forwarding key at the host (the host takes the hop's key for a
 forward alone by a line of its account's, which nothing on this base writes yet), and every line of it reading no ssh configuration (`-F none`) and checking the host's key in the job's
 `HOPS` file alone (`status_given.JOB_HOPS`, handed beside the hop's key), never a home's known-hosts file; the
-fleet's `hop_keys` file is written by card L19c's import, so until then a hopped read at a controller is refused;
+fleet's `hop_keys` file is written by card L19c's import, so until then a hopped read at a controller is refused, but
+a host left at `auto` whose address is no tailnet one is read directly, as the engine settles it (`route.route_rule`,
+review 653's M2);
 every connection to a VM is then a forward of that hop and never a dial of the VM, and a hop that cannot be used is the
-engine's one line about it with no VM dialled, as at a computer. A hop the job has no control folder, no host key or no hop's key for is
-refused in one line (`status_given.NO_CONTROL`), naming `aw status`. The hop's shared connection is the job's, ended with its unit.
+engine's one line about it with no VM dialled, as at a computer. A hop the job has no control folder, no hop's key or no host key for is
+refused in one line (`status_given.NO_CONTROL`), naming `aw status`, its cause in that order (review 653's M1). The hop's shared connection is the job's, ended with its unit.
 The child's `SHELL` is `/bin/sh` (`status_read.SHELL`), never the unit's: OpenSSH starts every ProxyCommand as
 `$SHELL -c`, and the job's account's shell may be `nologin`, which runs nothing; the MCP server's runs keep the
 account's own shell instead ([§7.12](../custom-code.md#712-libclaude_vmmcp--the-agents-servers-parts)), since a
 person's ssh configuration may name a ProxyCommand written for it.
 Each VM's `desired` digest is worked out in the child (`status_given.digests`, card L46j), for every VM of the host's
-pool, from the host's values in the layer the job handed, its token and the password where sudo asks: none where no
-layer was handed or it cannot be read; a pool the host's API
+pool, from the values the job worked out from the layer and, where sudo asks, the keyed digest: none where no values,
+or no digest where sudo asks, were handed; a pool the host's API
 did not list (any failure of the client, its transport's among them) leaves its names out, and one the child was not
 given is "not known", never a change to apply. A host's `end` line is written as `status-<host>.json`, said by a
 `status.landed` event. One host never fails another's read: a read past the deadline is killed with its whole session,
