@@ -322,6 +322,13 @@ def _document(recipient: str | None, slots: Mapping[str, str], kept: Mapping[str
     return json.dumps(document, indent=1) + "\n"
 
 
+def digest(document: str | bytes) -> str:
+    """The SHA-256 of document, a store's document as Store.exported gives it (or its bytes as an export carries it),
+    in hex: what the retire's hold compares with the export's (§16.11)."""
+    data = document.encode() if isinstance(document, str) else document
+    return hashlib.sha256(data).hexdigest()
+
+
 def exported_document(data: bytes) -> tuple[dict[str, str], dict[str, Kept]]:
     """The slots and secrets of data, a store's document as Store.exported gives it, with no recipient; Unreadable where
     it is not one this code wrote."""

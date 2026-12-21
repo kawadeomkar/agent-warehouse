@@ -1177,20 +1177,54 @@ for each host's own VMs on it (`mode.left`), so no VM is said twice. The control
 VMs' keys, the hold, the saves, the telling), the administrator's (`Admin`: the mark, the tokens, the control VM's
 removal) and this computer's (`Over`: the import, the proofs, the listing, step 8, standalone) are handed in: until the
 cards that give the controller's and the administrator's real acts land, `aw control --retire` stays refused unasked
-(`tests/unit/test_control_retire.py`). `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the
-person's own in place of a control VM, is out of help and the command reference until card L20g (`until`) and refused
-before anything: first with any of the control VM's options, `--rebuild` too (`ALONE`); then by name (`refusal`: this
-computer, which is `localhost`, `localhost.localdomain`, a loopback or unspecified IPv4 address in any form the resolver
-takes, or its own host name, whole or its first label (`here`); a machine `machines.yml` lists by its name or address; a
-Proxmox host of the fleet's by its folder's name or address; a controller never goes on a member of the fleet it
-drives); and otherwise as `UNBUILT`, since its installer (an enrolment in place of the clone) is card L20g's. Every plan
-of `control`'s says plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never a second copy of a
-controller beside one that runs, a control VM on Proxmox included, a lost one rebuilt from its export once it is
-stopped, which a rebuild's own plan leaves to its own words; "only a person" is a person at a terminal, where an agent
-can type what is asked but give no passkey) and, where `machines.yml` lists machines, what point 10 leaves on them:
-their root writes their marker; the last step hands each over (below), one not reached staying on the list for a run
-again; and a computer that never learnt of the controller still changes one until it is handed over, nothing it holds
-telling it so (the plan names the ways its record is brought up, never `control`).
+(`tests/unit/test_control_retire.py`).
+**The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
+computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own
+computer), keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs
+still open, and audits the hold; a hold by another computer is refused `retire.elsewhere`, naming the holder. From that
+transaction on, the one admission (`jobs._admit`) refuses every job `controller.held` but an export (`backup.export`,
+which the retire asks again inside the window where the store changed), its refusal audited alone, and the scheduler
+leaves a row so refused due, as one refused `controller.busy`. Nothing in flight is cancelled and nothing waits inside
+the answer (B2: a hold that answered only once its jobs had ended looked like a dead controller at the client's
+limit): `retire.hold` and `retire.drained`, which reads the same and writes nothing, answer at once with each open job,
+its kind, its state and what it locks, and the digest of the document the key holder's store would export, read from
+the key holder's `status` (`exported`, `keys/store.py`'s `digest`: a hash, never a value); a digest not read refuses
+`retire.undigested` with the hold standing. The computer's side (`client/hold.py`'s `held`) asks `retire.hold` once,
+then `retire.drained` each step until no job is open, saying each change of the jobs it waits for, and at its deadline
+asks once more before deciding: drained, the last answer's digest is the hold's (C3: a secret changed between the
+export and the hold is exported again); else the run stops, exit 2, naming each job left with the machines it locks,
+the hold standing for the retire run again (`tests/unit/test_control_retire_hold.py`). Nothing lifts a hold yet but
+the retire's end: a retire given up leaves the controller held, which is card L25a's left work.
+**The hand-back's wrap, read as an attacker would** (card L25a; `N-20` section 6, item 5, which leaves it to this
+reading). The hand-back gives this computer the store's identity wrapped for its age key, so that the export it is
+sealed opens every secret with no passphrase. Whoever holds that wrap and any copy of the store's ciphertexts reads
+every secret the store ever sealed to that identity, every earlier export's included, so the wrap is held to these
+rules before it is built. (1) The recipient is never a caller's word: the service and a bridge's caller are not
+trusted with a value, and a recipient of their naming takes the fleet. The key holder wraps only for the recipient the
+saves are sealed to that is this computer's, as the hand-over kept it, checked against its own device table, never a
+revoked device's. (2) The wrap is made in memory into the hand-back's export alone, never written into the store's
+file, so that no later export, backup or copy of the control VM carries it. (3) It is a release of every secret to one
+device, so it runs at a person's approval (a passkey at the page, or `approvals_cli` typed at that computer's
+terminal), never on a bridge's key alone, and is a line of the key holder's own release log. (4) Only inside the
+retire's hold, so that the store it opens is the one the computer imports, the digest the hold answers being the
+export's. (5) A retire given up after the hand-back leaves the computer able to open everything sealed so far, which
+is its own fleet's, but nothing sealed later is safe from a copy of the wrap: the store is then re-keyed (`rekey`)
+before the controller drives the fleet again. (6) The machine slot and GitHub's login stay out of it, as of every
+export (`UNEXPORTED`). The reading is this card's; the wrap itself, its verb and its export, are still to build.
+`--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
+is out of help and the command reference until card L20g (`until`) and refused before anything: first with any of the
+control VM's options, `--rebuild` too (`ALONE`); then by name (`refusal`: this computer, which is `localhost`,
+`localhost.localdomain`, a loopback or unspecified IPv4 address in any form the resolver takes, or its own host name,
+whole or its first label (`here`); a machine `machines.yml` lists by its name or address; a Proxmox host of the fleet's
+by its folder's name or address; a controller never goes on a member of the fleet it drives); and otherwise as
+`UNBUILT`, since its installer (an enrolment in place of the clone) is card L20g's. Every plan of `control`'s says
+plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never a second copy of a controller beside one
+that runs, a control VM on Proxmox included, a lost one rebuilt from its export once it is stopped, which a rebuild's
+own plan leaves to its own words; "only a person" is a person at a terminal, where an agent can type what is asked but
+give no passkey) and, where `machines.yml` lists machines, what point 10 leaves on them: their root writes their marker;
+the last step hands each over (below), one not reached staying on the list for a run again; and a computer that never
+learnt of the controller still changes one until it is handed over, nothing it holds telling it so (the plan names the
+ways its record is brought up, never `control`).
 
 The fleet's VMs on every host are handed over at the last step, before its ssh, at the computer and by the person's
 key (card L19). The fleet key's public line the store step answers (`handover.stored`'s `public`) is kept in the
