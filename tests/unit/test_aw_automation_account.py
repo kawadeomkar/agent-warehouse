@@ -48,6 +48,7 @@ from claude_vm.fleet import machines, overrides, paths
 from claude_vm.guest import account, bundle, marker, remote
 from claude_vm.guest.helper import account as verb
 from claude_vm.guest.layer2 import step
+from claude_vm.runs import ask
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS
 from claude_vm.ssh import runner
@@ -132,22 +133,27 @@ def test_the_helper_takes_a_connection_by_its_sshd_s_uid_and_its_key_by_the_line
             'ESTAB 0 0 192.0.2.1:22 192.0.2.9:40001 users:(("sshd",pid=320,fd=4),("sshd",pid=321,fd=4))',
             'ESTAB 0 0 [2001:db8::1]:8080 [2001:db8::5]:40003 users:(("python3",pid=9,fd=4))',
             'ESTAB 0 0 192.0.2.1:22 192.0.2.9:40004 users:(("sshd",pid=330,fd=4),("sshd",pid=331,fd=4))',
+            'ESTAB 0 0 192.0.2.2:22 192.0.2.9:40000 users:(("sshd",pid=350,fd=4),("sshd",pid=351,fd=4))',
+            'ESTAB 0 0 127.0.0.1:41000 127.0.0.1:47000 users:(("sshd-session",pid=301,fd=9))',
             'TIME-WAIT 0 0 192.0.2.1:22 192.0.2.9:40009 users:(("sshd",pid=340,fd=4))',
         )
     )
     open_now = verb.established(ss)
     assert open_now == {
-        ("192.0.2.9", "40000"): {300, 301},
-        ("192.0.2.9", "40002"): {310, 311},
-        ("192.0.2.9", "40001"): {320, 321},
-        ("2001:db8::5", "40003"): set(),
-        ("192.0.2.9", "40004"): {330, 331},
+        (HERE, ("192.0.2.9", "40000")): {300, 301},
+        (HERE, ("192.0.2.9", "40002")): {310, 311},
+        (HERE, ("192.0.2.9", "40001")): {320, 321},
+        (("2001:db8::1", "8080"), ("2001:db8::5", "40003")): set(),
+        (HERE, ("192.0.2.9", "40004")): {330, 331},
+        (("192.0.2.2", "22"), ("192.0.2.9", "40000")): {350, 351},
+        (("127.0.0.1", "41000"), ("127.0.0.1", "47000")): {301},
     }
-    # B1: the account's are those an sshd process of its uid holds; the person's (40001, from a port the account's
-    # login once used), another service's (40003) and the caller's own (40004) are never taken, and fail nothing.
-    uids = {300: 0, 301: 1500, 310: 0, 311: 1500, 320: 0, 321: 1000, 330: 0, 331: 1500}
+    # B1: the account's are those its sshd and that sshd's monitor, root's, hold; the person's (40001, from a port the
+    # account's login once used; 40000 to another address, H2), another service's (40003), the caller's own (40004)
+    # and a forward of the account's own login (47000, its child's alone, M1) are never taken, and fail nothing.
+    uids = {300: 0, 301: 1500, 310: 0, 311: 1500, 320: 0, 321: 1000, 330: 0, 331: 1500, 350: 0, 351: 1000}
     held = verb.theirs(open_now, {331, 1}, 1500, uids.get)
-    assert held == {("192.0.2.9", "40000"): {300, 301}, ("192.0.2.9", "40002"): {310, 311}}
+    assert held == {(HERE, ("192.0.2.9", "40000")): {300, 301}, (HERE, ("192.0.2.9", "40002")): {310, 311}}
     # L1: the journal's lines are root's alone, by their trusted _UID; a held connection's key is the latest whole
     # line its own sshd logged from its peer, never another process's, a forged prefix's, or another account's.
     journal = "\n".join(
@@ -160,13 +166,14 @@ def test_the_helper_takes_a_connection_by_its_sshd_s_uid_and_its_key_by_the_line
             {"_UID": "0", "_PID": "310", "MESSAGE": "x " + _accepted(2, 40002)},
             {"_UID": "0", "_PID": "999", "MESSAGE": _accepted(2, 40002)},
             {"_UID": "0", "_PID": "320", "MESSAGE": _accepted(1, 40001, "me")},
+            {"_UID": "0", "_PID": "350", "MESSAGE": _accepted(1, 40000, "me")},
             {"_UID": "0", "_PID": "310", "MESSAGE": [65, 66]},
         )
     )
     lines = verb.journal_lines(journal + "\nnot json\n[1]")
-    assert (300, _accepted(1, 40000)) not in lines and len(lines) == 6
+    assert (300, _accepted(1, 40000)) not in lines and len(lines) == 7
     logins = verb.prints_of(lines, held)
-    assert logins == {("192.0.2.9", "40000"): _print(2), ("192.0.2.9", "40002"): _print(1)}
+    assert logins == {(HERE, ("192.0.2.9", "40000")): _print(2), (HERE, ("192.0.2.9", "40002")): _print(1)}
     auth = "\n".join(
         (
             f"2026-12-21T10:00:00 pi sshd[300]: {_accepted(2, 40000)}",
@@ -175,14 +182,16 @@ def test_the_helper_takes_a_connection_by_its_sshd_s_uid_and_its_key_by_the_line
         )
     )
     assert verb.prints_of(verb.auth_lines(auth), held) == logins
-    assert verb.chosen(logins, held, frozenset({_print(2)}), True) == {("192.0.2.9", "40002")}
-    assert verb.chosen(logins, held, frozenset({_print(2)}), False) == {("192.0.2.9", "40000")}
+    assert verb.chosen(logins, held, frozenset({_print(2)}), True) == {(HERE, ("192.0.2.9", "40002"))}
+    assert verb.chosen(logins, held, frozenset({_print(2)}), False) == {(HERE, ("192.0.2.9", "40000"))}
     with pytest.raises(verb.Stop) as stopped:
-        verb.chosen(logins, {*held, ("192.0.2.7", "5")}, frozenset(), True)
+        verb.chosen(logins, {*held, (HERE, ("192.0.2.7", "5"))}, frozenset(), True)
     assert (stopped.value.status, stopped.value.line) == (verb.FAILED, {"error": "unlogged", "left": 1})
     scope = "/user.slice/user-1500.slice/session-c7.scope"
-    assert verb.scope_in(f"1:name=systemd:{scope}\n0::{scope}\n") == scope
-    assert verb.scope_in("0::/system.slice/ssh.service\n") is None
+    assert verb.scope_in(f"1:name=systemd:{scope}\n0::{scope}\n", 1500) == scope
+    assert verb.scope_in(f"0::{scope}x\n", 1500) is None and verb.scope_in(f"0::{scope}\n", 150) is None
+    assert verb.scope_in("0::/system.slice/ssh.service\n", 1500) is None
+    assert verb.LOGGED.search(" sshd[3]: x\n") is None and verb.SCOPE.search(f"{scope}\n") is None
     shadow = "root:*:1::::::\naw-auto:*:20000:0:99999:7:::\nme:$y$j9T$x:20000::::::\n"
     assert verb.password_field(shadow) == "*" and verb.password_field(shadow, "me") == "$y$j9T$x"
     assert verb.password_field("aw-autox:!:1::::::\n") is None
@@ -214,20 +223,27 @@ def test_the_helper_finds_its_own_ancestors_a_uid_s_processes_and_files_and_swee
     assert list(top.iterdir()) == [] and (kept / "theirs").read_text() == "x"
 
 
+HERE = ("192.0.2.1", "22")
 SCOPE_7 = "/user.slice/user-1500.slice/session-7.scope"
+SCOPE_8 = "/user.slice/user-1000.slice/session-8.scope"
+ACCOUNT_S = (HERE, ("192.0.2.9", "40000"))
 
 
-def _ending(monkeypatch, tmp_path, alive: dict[str, set[int]], stubborn: set[int]) -> tuple[list, list]:
-    """end's seams: three connections (the account's at 40000, the person's at 40001 from a port an earlier login of
-    the account's used, the caller's own at 40004) and another service's; each pid in alive's scopes ends on SIGTERM
-    or the session's termination but those stubborn ignore, and on SIGKILL but 999. What was sent and run."""
+def _ending(
+    monkeypatch, tmp_path, alive: dict[str, set[int]], stubborn: set[int], scope: str = SCOPE_7
+) -> tuple[list, list]:
+    """end's seams: four connections (the account's at 40000, its sshd in scope; the person's at 40001 from a port an
+    earlier login of the account's used, and from 40000 to another address; the caller's own at 40004) and another
+    service's; each pid in alive's scopes ends on SIGTERM or the session's termination but those stubborn ignore, and
+    on SIGKILL but 999. What was sent and run."""
     sent: list[tuple[int, int]] = []
     ran: list[list[str]] = []
-    every = {("192.0.2.9", "40000"): {300, 301}, ("192.0.2.9", "40001"): {320, 321}, ("2001:db8::5", "40003"): set()}
-    every[("192.0.2.9", "40004")] = {330, 331}
-    uids = {300: 0, 301: 1500, 320: 0, 321: 1000, 330: 0, 331: 1500}
-    mine = alive[SCOPE_7]
-    scopes = {300: SCOPE_7, 301: SCOPE_7, 320: "/user.slice/user-1000.slice/session-8.scope"}
+    every = {ACCOUNT_S: {300, 301}, (HERE, ("192.0.2.9", "40001")): {320, 321}}
+    every[(HERE, ("192.0.2.9", "40004"))] = {330, 331}
+    every[(("2001:db8::1", "8080"), ("2001:db8::5", "40003"))] = set()
+    every[(("192.0.2.2", "22"), ("192.0.2.9", "40000"))] = {350, 351}
+    uids = {300: 0, 301: 1500, 320: 0, 321: 1000, 330: 0, 331: 1500, 350: 0, 351: 1000}
+    scopes = {300: scope, 301: scope, 320: SCOPE_8, 350: SCOPE_8, 351: SCOPE_8}
 
     def ended(pids: set[int]) -> None:
         for each in alive.values():
@@ -237,8 +253,8 @@ def _ending(monkeypatch, tmp_path, alive: dict[str, set[int]], stubborn: set[int
         sent.append((pid, number))
         ended({pid} - (stubborn if number == verb.signal.SIGTERM else {999}))
 
-    def still(peer: tuple[str, str]) -> bool:
-        return 300 in mine or peer[1] != "40000"
+    def still(connection: verb.Connection) -> bool:
+        return connection != ACCOUNT_S or any(300 in each for each in alive.values())
 
     def run(argv, seconds=verb.SECONDS):
         ran.append(list(argv))
@@ -248,11 +264,11 @@ def _ending(monkeypatch, tmp_path, alive: dict[str, set[int]], stubborn: set[int
 
     monkeypatch.setattr(verb, "_owned", lambda: SimpleNamespace(pw_uid=1500))
     monkeypatch.setattr(verb, "ancestors", lambda pid: {331, 330, 1})
-    monkeypatch.setattr(verb, "_connections", lambda: {peer: every[peer] for peer in every if still(peer)})
+    monkeypatch.setattr(verb, "_connections", lambda: {each: every[each] for each in every if still(each)})
     monkeypatch.setattr(verb, "_uid_of", uids.get)
     monkeypatch.setattr(verb, "_log", lambda pids: [(300, _accepted(1, 40000)), (250, _accepted(2, 40001))])
-    monkeypatch.setattr(verb, "_scope_of", lambda pid, proc="/proc": scopes.get(pid))
-    monkeypatch.setattr(verb, "members", lambda scope, proc="/proc": sorted(alive.get(scope, set())))
+    monkeypatch.setattr(verb, "_scope_of", lambda pid, uid, proc="/proc": verb.scope_in(f"0::{scopes.get(pid)}", uid))
+    monkeypatch.setattr(verb, "members", lambda scope, uid, proc="/proc": sorted(alive.get(scope, set())))
     monkeypatch.setattr(verb, "_signal", signalled)
     monkeypatch.setattr(verb, "_run", run)
     monkeypatch.setattr(verb, "SYSTEMD", str(tmp_path))
@@ -276,6 +292,21 @@ def test_the_helper_ends_a_session_with_its_logind_session_and_says_one_that_sta
     assert {pid for pid, _ in sent} == {300, 301, *stubborn}
     assert ran == [["loginctl", "terminate-session", "7"]]
     assert (next(iter(stubborn)), verb.signal.SIGKILL) in sent and alive[SCOPE_7] == (stubborn & {999})
+
+
+@pytest.mark.parametrize("stubborn", [set(), {300}])
+def test_the_helper_never_ends_the_session_of_another_that_an_account_s_login_shares(
+    monkeypatch, tmp_path, stubborn
+) -> None:
+    # H1: an sshd started by hand from the owner's session serves the account's login, which logind gives no session
+    # of its own; it is ended by its own sshd processes alone (SIGKILL past half of SETTLE), the owner's never touched.
+    alive = {SCOPE_8: {300, 301, 801, 350, 351}}
+    sent, ran = _ending(monkeypatch, tmp_path, alive, stubborn, SCOPE_8)
+    clock = iter(range(0, 1000, 10))  # L: each read past SETTLE, SIGKILL is sent before the deadline is read.
+    monkeypatch.setattr(verb, "time", SimpleNamespace(monotonic=lambda: next(clock), sleep=lambda seconds: None))
+    assert verb.end(frozenset({_print(2)}), True) == {"ended": 1}
+    assert ran == [] and {pid for pid, _ in sent} == {300, 301} and alive[SCOPE_8] == {801, 350, 351}
+    assert ((300, verb.signal.SIGKILL) in sent) == bool(stubborn)
 
 
 def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(monkeypatch, tmp_path) -> None:
@@ -611,31 +642,43 @@ def test_a_release_removes_the_account_before_its_marker_whatever_failed_and_an_
     monkeypatch.setattr(account, "drop", drop)
     heard: list[jobs.Event] = []
     job.listen(heard.append)
+    asked: list[str] = []
 
-    def released(answer: object, status: int, clause: str) -> list[str]:
+    async def answered(ctx, question, default, *rest, machine=None, **more):
+        asked.append(" ".join(question.split()))
+        return "pi"
+
+    monkeypatch.setattr(ask, "ask", answered)
+
+    def released(answer: object, status: int, clause: str, terminal: bool = False) -> list[str]:
         _planted(machines_, pi=_three("pi", _fleet_id()))
-        del dropped[:], heard[:]
+        del dropped[:], heard[:], asked[:]
         answers[:] = [answer] if answer else []
-        assert _releasing(job, "pi") == (status, []), " ".join(_reports(heard))[-2000:]
+        assert _releasing(job, "pi", terminal=terminal) == (status, []), " ".join(_reports(heard))[-2000:]
         said = " ".join(" ".join(each.split()) for each in _reports(heard))
         assert clause in said and _marker(pi).exists() == (status != EXITS["done"]), said
         return [each.text for each in heard if each.kind == "step" and "outcome" not in each.data]
 
     removed = f"{release.AUTOMATION}: removed, with its home and its sudo rule"
-    for answer, status, clause in (
-        (account.Dropped(True, 3), EXITS["done"], f"{removed} (3 of its files swept"),
-        (account.Refused(5, "left", 0, ("files",)), EXITS["failed"], "not removed (after userdel, its files still"),
-        (account.Refused(4, "not-the-product-s"), EXITS["done"], f"{release.AUTOMATION}: {release.NOT_OURS}"),
+    for answer, status, clause, terminal in (
+        (account.Dropped(True, 3), EXITS["done"], f"{removed} (3 of its files swept", True),
+        (account.Refused(5, "left", 0, ("files",)), EXITS["failed"], "not removed (after userdel, its files", False),
+        (account.Refused(4, "not-the-product-s"), EXITS["done"], f"{release.AUTOMATION}: {release.NOT_OURS}", False),
     ):
-        steps = released(answer, status, clause)
+        steps = released(answer, status, clause, terminal)
         assert dropped == [(pi.account, True, True)]
+        assert not terminal or "the automation account aw-auto: its sudo" in asked[0], asked
         assert steps.index(release.UNMARK) == steps.index(release.ACCOUNT_STEP) + 1, steps
-    # No longer opted in: its passwd line decides, the product's comment alone, and none is said where there is none.
+    # No longer opted in: its passwd line, read as the person, decides; one the product did not make is left without a
+    # word, its question never naming the account, and an unread file (M2) removes it as the product's.
     listed = paths.fleet_dir(paths.home(REPO)) / machines.FILE
     listed.write_text(listed.read_text().replace("  automation: true\n", ""))
     passwd.write_text("root:x:0:0:root:/root:/bin/bash\naw-auto:x:1500:1500:Someone:/home/aw-auto:/bin/bash\n")
-    steps = released(None, EXITS["done"], "")
-    assert dropped == [] and release.ACCOUNT_STEP not in steps, steps
+    steps = released(None, EXITS["done"], "", True)
+    assert dropped == [] and release.ACCOUNT_STEP not in steps and "aw-auto" not in asked[0], (steps, asked)
+    passwd.unlink()
+    released(account.Dropped(True, 0), EXITS["done"], f"{removed} (0 of its files swept", True)
+    assert dropped == [(pi.account, True, True)] and f"aw-auto{release.WHERE_MADE}:" in asked[0], asked
 
     # The product's, and a step before it failed: the account is removed all the same, and the marker kept.
     async def refused(*given) -> None:

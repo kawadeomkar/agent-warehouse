@@ -984,7 +984,8 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
     first, given = letting(fleet_id, read, way, machine=name, party=party), way
     finishing = adoption.finishing(party, read, machine=name)
     if asking.terminal and not asking.agent and not finishing and not (asking.confirmed and first.go):
-        lines = ASK_ACCOUNT.format(user=target.user, where="" if target.automation else WHERE_MADE)
+        named = target.automation or await _account_made(ctx.job, at, env)
+        lines = ASK_ACCOUNT.format(user=target.user, where="" if target.automation else WHERE_MADE) if named else ""
         lines += ASK_LINES.format(count=len(mine)) if mine else ""
         question = ASK.format(held=_held(fleet_id, read, name), name=name, path=marker.PATH, lines=lines)
         answer = str(await ask.ask(ctx, question, "", machine=key)).strip(" \t")
@@ -1095,14 +1096,18 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
 
 async def _automation(ctx: Context, key: str, machine: Machine, again: Line, opted: bool) -> list[Released]:
     """The automation account's step before the marker's: an opted machine's dropped, another's only where its passwd
-    entry is the product's (or could not be read), nothing said where it has none (limit (1) of card L20d)."""
+    entry may be the product's (_account_made), nothing said where it has none or one the product did not make."""
+    if not opted and not await _account_made(machine.job, machine.target, machine.env):
+        return []
+    return await _stepped(ctx, key, [(ACCOUNT_STEP, AUTOMATION, lambda: account_dropped(machine, again))])
+
+
+async def _account_made(job: Any, target: runner.Target, env: Mapping[str, str]) -> bool:
+    """Whether target's /etc/passwd, read as its user, holds the product's aw-auto (its GECOS), or could not be read."""
     from ..guest import account
 
-    if not opted:
-        read = await machine.run(_sh(PASSWD_READ, PASSWD))
-        if _done(read) and not account.product_made(read.lines):
-            return []
-    return await _stepped(ctx, key, [(ACCOUNT_STEP, AUTOMATION, lambda: account_dropped(machine, again))])
+    read = await runner.run(job, target, _sh(PASSWD_READ, PASSWD), None, QUICK, dict(env))
+    return not _done(read) or account.product_made(read.lines)
 
 
 async def _stepped(

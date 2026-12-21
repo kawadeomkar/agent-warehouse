@@ -54,8 +54,10 @@ MAPPED = "::ffff:"
 JOURNAL = "/run/systemd/journal"
 JOURNALS = ("/usr/bin/journalctl", "/bin/journalctl")
 AUTH_LOG = "/var/log/auth.log"
-LOGGED = re.compile(r" (?:sshd|sshd-session)\[([0-9]+)\]: (.*)$")
-SCOPE = re.compile(r"/session-([A-Za-z0-9]+)\.scope$")
+LOGGED = re.compile(r" (?:sshd|sshd-session)\[([0-9]+)\]: (.*)\Z")
+SCOPE = re.compile(r"/user-([0-9]+)\.slice/session-([A-Za-z0-9]+)\.scope\Z")
+Endpoint = tuple[str, str]
+Connection = tuple[Endpoint, Endpoint]
 SYSTEMD = "/run/systemd/system"
 
 
@@ -433,17 +435,18 @@ def auth_lines(text: str) -> list[tuple[int, str]]:
     return found
 
 
-def prints_of(lines: Iterable[tuple[int, str]], held: Mapping[tuple[str, str], set[int]]) -> dict[tuple[str, str], str]:
-    """Each held connection's key: the fingerprint of the latest whole line of the account's key login from its peer
-    that one of its own sshd processes logged."""
-    found: dict[tuple[str, str], str] = {}
+def prints_of(lines: Iterable[tuple[int, str]], held: Mapping[Connection, set[int]]) -> dict[Connection, str]:
+    """Each held connection's key, by (local, peer): the fingerprint of the latest whole line of the account's key login
+    from its peer that one of its own sshd processes logged."""
+    found: dict[Connection, str] = {}
     for pid, message in lines:
         hit = ACCEPTED.fullmatch(message.rstrip())
         if hit is None or hit.group(1) != ACCOUNT:
             continue
         peer = (_address(hit.group(2)), hit.group(3))
-        if pid in held.get(peer, ()):
-            found[peer] = hit.group(4)
+        for connection, pids in held.items():
+            if connection[1] == peer and pid in pids:
+                found[connection] = hit.group(4)
     return found
 
 
@@ -452,20 +455,25 @@ def _address(text: str) -> str:
     return text[len(MAPPED) :] if text.startswith(MAPPED) and "." in text else text
 
 
-def established(text: str) -> dict[tuple[str, str], set[int]]:
-    """Each peer (address, port) of an established TCP connection in ss -Htnp's text, by the pids of sshd's processes
-    that hold it (none where ss shows none)."""
-    found: dict[tuple[str, str], set[int]] = {}
+def established(text: str) -> dict[Connection, set[int]]:
+    """Each established TCP connection in ss -Htnp's text, by (local, peer), each an (address, port), to the pids of
+    sshd's processes that hold it (none where ss shows none)."""
+    found: dict[Connection, set[int]] = {}
     for line in text.splitlines():
         fields = line.split()
         if len(fields) < 5 or fields[0] != "ESTAB":
             continue
-        host, _, port = fields[4].rpartition(":")
-        pids = found.setdefault((_address(host), port), set())
+        connection = (_endpoint(fields[3]), _endpoint(fields[4]))
+        pids = found.setdefault(connection, set())
         for name, pid in re.findall(r'\("([^"]*)",pid=([0-9]+)', " ".join(fields[5:])):
             if name in SESSIONS:
                 pids.add(int(pid))
     return found
+
+
+def _endpoint(text: str) -> Endpoint:
+    host, _, port = text.rpartition(":")
+    return _address(host), port
 
 
 def _log(pids: set[int]) -> list[tuple[int, str]]:
@@ -493,7 +501,7 @@ def _log(pids: set[int]) -> list[tuple[int, str]]:
     return [(pid, line) for pid, line in auth_lines(data.decode("utf-8", "replace")) if pid in pids]
 
 
-def _connections() -> dict[tuple[str, str], set[int]]:
+def _connections() -> dict[Connection, set[int]]:
     status, out = _run(["ss", "-Htnp"])
     if status != 0:
         raise Stop(FAILED, {"error": "ss"})
@@ -515,48 +523,55 @@ def ancestors(pid: int, proc: str = "/proc") -> set[int]:
 
 
 def theirs(
-    open_now: Mapping[tuple[str, str], set[int]],
+    open_now: Mapping[Connection, set[int]],
     own: set[int],
     uid: int,
     uid_of: Callable[[int], int | None] | None = None,
-) -> dict[tuple[str, str], set[int]]:
-    """Of open_now's connections, the account's: those an sshd process running as uid holds, none of the caller's."""
+) -> dict[Connection, set[int]]:
+    """Of open_now's connections, the account's logins: an sshd process running as uid and its monitor, root's, hold
+    each; none of the caller's, and no channel its child holds alone (a forward), which ends with its login."""
     of = uid_of or _uid_of
-    return {peer: pids for peer, pids in open_now.items() if not pids & own and any(of(pid) == uid for pid in pids)}
+    return {
+        connection: pids
+        for connection, pids in open_now.items()
+        if not pids & own and {of(pid) for pid in pids} >= {uid, 0}
+    }
 
 
 def chosen(
-    logins: Mapping[tuple[str, str], str], peers: Iterable[tuple[str, str]], prints: frozenset[str], keeping: bool
-) -> set[tuple[str, str]]:
-    """Of peers, those to end by their login's fingerprint in logins: one prints names where not keeping, one it does
-    not name where keeping. Stop, FAILED (unlogged), where a peer has no login there."""
-    unlogged = [peer for peer in peers if peer not in logins]
+    logins: Mapping[Connection, str], peers: Iterable[Connection], prints: frozenset[str], keeping: bool
+) -> set[Connection]:
+    """Of peers, the connections to end by their login's fingerprint in logins: one prints names where not keeping,
+    one it does not name where keeping. Stop, FAILED (unlogged), where one has no login there."""
+    unlogged = [each for each in peers if each not in logins]
     if unlogged:
         raise Stop(FAILED, {"error": "unlogged", "left": len(unlogged)})
-    return {peer for peer in peers if (logins[peer] in prints) != keeping}
+    return {each for each in peers if (logins[each] in prints) != keeping}
 
 
-def scope_in(text: str) -> str | None:
-    """The path of the logind session's scope among a /proc/<pid>/cgroup text's lines; None where it is in none."""
+def scope_in(text: str, uid: int) -> str | None:
+    """The path of uid's logind session scope among a /proc/<pid>/cgroup text's lines; None where it is in none of
+    uid's (another's session, which an sshd started from it shares, is never taken)."""
     for line in text.splitlines():
         path = line.split(":", 2)[-1]
-        if SCOPE.search(path):
+        found = SCOPE.search(path)
+        if found is not None and found.group(1) == str(uid):
             return path
     return None
 
 
-def _scope_of(pid: int, proc: str = "/proc") -> str | None:
+def _scope_of(pid: int, uid: int, proc: str = "/proc") -> str | None:
     try:
         with open(f"{proc}/{pid}/cgroup", "rb") as file:
             text = file.read(8192).decode("utf-8", "replace")
     except OSError:
         return None
-    return scope_in(text)
+    return scope_in(text, uid)
 
 
-def members(scope: str, proc: str = "/proc") -> list[int]:
-    """The pids of proc in the logind session scope at scope."""
-    return [int(name) for name in os.listdir(proc) if name.isdigit() and _scope_of(int(name), proc) == scope]
+def members(scope: str, uid: int, proc: str = "/proc") -> list[int]:
+    """The pids of proc in uid's logind session scope at scope."""
+    return [int(name) for name in os.listdir(proc) if name.isdigit() and _scope_of(int(name), uid, proc) == scope]
 
 
 def _signal(pid: int, number: int) -> None:
@@ -568,38 +583,44 @@ def _signal(pid: int, number: int) -> None:
 
 def end(prints: frozenset[str], keeping: bool) -> dict[str, object]:
     """The account's sessions, never the caller's own, of the keys prints names (all but those where keeping) ended:
-    taken by the uid of the sshd process holding each, its key by the line that process logged; sshd sent SIGTERM,
-    its logind session terminated, then read back (_over). Stop, FAILED, where a key cannot be told or one stays."""
-    own = ancestors(os.getpid())
-    held = theirs(_connections(), own, _owned().pw_uid)
+    each connection taken by (local, peer) and its sshd's uid, its key by the line that sshd logged; sshd sent SIGTERM,
+    its logind session, where it is the account's own, terminated; then read back (_over). Stop, FAILED, where a key
+    cannot be told or one stays."""
+    own, uid = ancestors(os.getpid()), _owned().pw_uid
+    held = theirs(_connections(), own, uid)
     logins = prints_of(_log({pid for pids in held.values() for pid in pids}), held) if held else {}
-    peers = chosen(logins, held, prints, keeping)
-    scopes = {peer: {scope for pid in held[peer] if (scope := _scope_of(pid)) is not None} for peer in peers}
-    for pid in sorted({pid for peer in peers for pid in held[peer]} - own - {1}):
+    ending = {connection: held[connection] - own - {1} for connection in chosen(logins, held, prints, keeping)}
+    scopes = {each: {s for pid in pids for s in [_scope_of(pid, uid)] if s} for each, pids in ending.items()}
+    for pid in sorted({pid for pids in ending.values() for pid in pids}):
         _signal(pid, signal.SIGTERM)
     for scope in sorted({scope for each in scopes.values() for scope in each}):
         found = SCOPE.search(scope)
         if found is not None and os.path.isdir(SYSTEMD):
-            _run(["loginctl", "terminate-session", found.group(1)])
-    return _over(scopes, own)
+            _run(["loginctl", "terminate-session", found.group(2)])
+    return _over(ending, scopes, own, uid)
 
 
-def _over(scopes: Mapping[tuple[str, str], set[str]], own: set[int]) -> dict[str, object]:
-    """Each ended session read again until its connection is closed and its scopes are empty, what stays sent SIGKILL
-    past half of SETTLE; Stop, FAILED (left), past SETTLE."""
-    start = time.monotonic()
+def _over(
+    ending: Mapping[Connection, set[int]], scopes: Mapping[Connection, set[str]], own: set[int], uid: int
+) -> dict[str, object]:
+    """Each ended connection read again until it is closed and its scopes (the account's own) are empty; past half of
+    SETTLE what stays of them, or of its own sshd processes where it has no scope, is sent SIGKILL, and past SETTLE,
+    once that is sent, Stop, FAILED (left)."""
+    start, killed = time.monotonic(), False
     while True:
         open_now = _connections()
-        staying = {scope: set(members(scope)) - own - {1} for each in scopes.values() for scope in each}
-        left = [peer for peer, each in scopes.items() if peer in open_now or any(staying[scope] for scope in each)]
+        staying = {scope: set(members(scope, uid)) - own - {1} for each in scopes.values() for scope in each}
+        left = [each for each in ending if each in open_now or any(staying[scope] for scope in scopes[each])]
         if not left:
-            return {"ended": len(scopes)}
+            return {"ended": len(ending)}
         waited = time.monotonic() - start
-        if waited > SETTLE:
-            raise Stop(FAILED, {"error": "left", "left": len(left), "ended": len(scopes) - len(left)})
+        if waited > SETTLE and killed:
+            raise Stop(FAILED, {"error": "left", "left": len(left), "ended": len(ending) - len(left)})
         if waited > SETTLE / 2:
-            for pid in sorted({pid for each in staying.values() for pid in each}):
+            bare = {pid for each in left if not scopes[each] for pid in ending[each]}
+            for pid in sorted({pid for each in staying.values() for pid in each} | bare):
                 _signal(pid, signal.SIGKILL)
+            killed = True
         time.sleep(0.1)
 
 
