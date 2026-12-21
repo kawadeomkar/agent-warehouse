@@ -1,0 +1,16 @@
+---
+# The automation account's verbs (lib/claude_vm/guest/helper/account.py, card L20d) run as root in a container that
+# boots systemd, with a real sshd, sudo, logind and userdel, standing in for an adopted machine, by driver.py over
+# `docker exec` and over the container's own ssh: experiment X73's five items end to end (docs/architecture/testing.md
+# §11.3). Its converge makes the account, and the idempotence stage holds the second make to no change;
+# MOLECULE_IMAGE runs it on another systemd.
+platforms:
+  - name: agent-warehouse-account
+    groups: [claude_vms]
+    image: "${MOLECULE_IMAGE:-geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14}"
+    pre_build_image: true
+    command: ""
+    privileged: true
+    cgroupns_mode: host
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw

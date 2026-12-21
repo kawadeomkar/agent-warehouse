@@ -898,6 +898,43 @@ account to go to. The probe reads the second account's entry (`desired.Read`'s `
 `test_aw_status_inputs.py`, `test_aw_status_pool.py` and `test_sudo.py` hold it, and the `system` scenario converges its
 container with both accounts and logs in as each.
 
+**The adopted machine's automation account** (card L20d, the add-on's, from experiment X73). A machine's
+`automation: true` in `machines.yml` (16.9) opts it in to an account of the product's, `aw-auto`, a fixed name; the
+listed target carries it (`fleet.Target.automation`), and `user` stays the owner's account and the owner's road to
+make it, take it over and release it. Where deploy's decision on such a machine is to adopt or to change it, the
+account is made whole first (`deploy._automated`): `account-make` as `aw-auto` itself, which needs no password, and
+only where that account does not answer or its `sudo -n` is refused, through `user`'s `sudo`, the run's password asked
+where sudo asks for one. A machine it cannot be made whole on is stopped and said (`NO_ACCOUNT`), nothing else changed;
+the first make says so and what the account costs (`MADE_ACCOUNT`, `account.TAKE_OVER`), and the plan of every
+opted machine holds the same sentences (`account.PLAN`, `account.TAKE_OVER`). Then every act of the product there
+goes as the account: the marker's write (J5), the system layer, `--remove-key`'s lines (J17), configure's last write
+of the marker, and every act of layer 2's as root (the step context's `root`, `layer2/step.py`), the Tailscale join's
+among them; the marker's reads before it, layer 2's acts as the person, the home and the alias stay the person's, as
+F23's automation account leaves them on a VM, and so do the sign-ins (`aw login`). `aw release` removes it through `user`'s `sudo`, after the marker, and only
+where nothing failed before it (`release.account_dropped`; `ACCOUNT_KEPT` else). The helper's verbs, in
+`lib/claude_vm/guest/helper/account.py`, run as root and refuse any other caller (`not-root`), and an account named
+`aw-auto` whose GECOS is not `agent-warehouse automation` is not the product's and is refused by name by every verb
+(`not-the-product-s`). `account-make`, given the keys (at most 64, each one line), makes the account by `useradd
+--create-home --user-group --shell /bin/bash`, sets its password field to `*` (no password opens it, and unlike `!`
+it does not bar a key's login through PAM), writes `/etc/sudoers.d/90-aw-auto` (`aw-auto ALL=(ALL:ALL) NOPASSWD: ALL`,
+0440) to a temporary name checked by `visudo -cf` before the rename, reads the rule back by `sudo -n -l -U`, and makes
+the keys exact. `account-keys` makes them exact alone: over every file `sshd -T -C user=aw-auto` names (read by
+keylines' `said_files`), the first holds exactly the keys given, 0600 in a 0700 `.ssh` of the account's, each other in
+the home is removed, and one outside the home is named and left (`left`); a first file outside the home is refused
+(`first-outside-home`). `account-end`, given `keep` or `end` (fingerprints), ends the account's sessions of the keys
+`end` names, or of every key `keep` does not: each established connection's key is told by sshd's `Accepted
+publickey` line (the journal, else `/var/log/auth.log`), its processes by `ss -tnp`, and the caller's own session is
+never one; each gets SIGTERM, and a connection still open after five seconds, one with no logged key (`unlogged`) or
+one with no process (`unmapped`) fails loudly, so a take-over never stops at a session it could not see. `account-drop`
+removes it whole: never from its own session (`own-session`), logind's sessions of it ended and every process of its
+uid sent SIGKILL first, since `userdel` refuses a busy account, then `userdel --remove`, the rule, and every file of
+its uid or group under `/tmp`, `/var/tmp` and `/dev/shm`, read back with every kind left named (`left`); an absent
+account has only its rule removed. `lib/claude_vm/guest/account.py` calls them and holds each answer to its fixed
+words and counts (`outcome`, `sentence`); L20f's hand-over and L25's retire and take-over call them too
+([§16.11](11-control.md)). `tests/unit/test_aw_automation_account.py` holds it on F30's stand-in machines and in its
+own process, and the `account` scenario holds X73's five items as root against a real sshd
+([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
+
 **Layer 1's events.** The product's stdout callback (`guest/ansible/callback_plugins/aw_events.py`) writes each event
 of the play as one line of JSON on the events pipe, whose descriptor `AGENT_WAREHOUSE_EVENTS` names and which it makes
 non-inheritable at once, and nothing on the terminal; a child started without the pipe refuses to start. The events are

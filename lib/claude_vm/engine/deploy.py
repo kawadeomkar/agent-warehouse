@@ -115,6 +115,14 @@ LINES_UNREAD = (
     " it with sudo: {line} takes one out by its fingerprint."
 )
 NOT_REACHED = "{name}: not reached, so nothing was changed on it: {why}"
+NO_ACCOUNT = (
+    "{name}: machines.yml opts it in to the automation account aw-auto, which could not be made whole, so nothing else"
+    " was changed on it: {why}"
+)
+MADE_ACCOUNT = (
+    "{name}: the automation account aw-auto was made through {user}'s sudo, root with no password and opened by the"
+    " keys vm_ssh_public_keys lists alone; the run's acts on {name} go through it from now on."
+)
 NOT_WRITTEN = (
     "{name}: its marker could not be written, so it was not taken into this fleet and nothing was changed on it: {why}"
 )
@@ -693,27 +701,67 @@ async def _adopted(
                 ctx.emit("end", target.identity, busy, outcome="failed")
                 decisions.append(_overruled(decision, busy))
                 continue
+        acting = at
+        if target.automation and decision.outcome in (ADOPTED, adoption.Outcome.CHANGE):
+            acting, why = await _automated(ctx, host, route, target, at)
+            if acting is None:
+                _stopped(ctx, target.identity, why)
+                failed += 1
+                continue
         if decision.sentence and decision.outcome is not ADOPTED:
             report.say(ctx, target.identity, "vm", decision.sentence, again)
         if decision.outcome is ADOPTED:
             data = marker.render(target.name, datetime.datetime.now().date(), fleet_id)
             password = remote.Password(lambda: host.password)
-            written = await marker.write(ctx.job, at, data, env=env, password=password)
+            written = await marker.write(ctx.job, acting, data, env=env, password=password)
             if not isinstance(written, marker.Done):
                 why = getattr(written, "reason", "") or getattr(written, "said", "") or getattr(written, "why", "")
                 _stopped(ctx, target.identity, NOT_WRITTEN.format(name=target.name, why=why))
                 failed += 1
                 continue
             report.say(ctx, target.identity, "vm", decision.sentence, "")
+            accounts = (at,) if acting is at else (at, acting)
             if given is adoption.Asked.TYPED:
-                failed += await _retired(ctx, host, target, at, read)
+                failed += max([await _retired(ctx, host, target, each, read) for each in accounts])
             if given is adoption.Asked.TYPED and isinstance(read, marker.Fields) and read.controller != marker.NONE:
-                await _strangers(ctx, host, target, at)
+                for each in accounts:
+                    await _strangers(ctx, host, target, each)
         if decision.outcome is adoption.Outcome.REFUSE:
             ctx.emit("end", target.identity, decision.sentence, outcome="failed")
         reads[target.name], how[target.name] = read, given
         decisions.append(decision)
     return failed
+
+
+async def _automated(
+    ctx: Context, host: fleet.Host, route: routes.Route, target: fleet.Target, at: runner.Target
+) -> tuple[runner.Target | None, str]:
+    """A machine that opts in (machines.yml's automation): its account made whole (account.make, the keys
+    vm_ssh_public_keys lists) as itself where it answers, else through the person's account at and its sudo, the plan
+    and the take-over said where it was made; the account's Target, which the run's acts then go through, or None and
+    why not (NO_ACCOUNT). Card L20d."""
+    from ..guest import account, remote
+
+    name, env = target.name, dict(host.environ)
+    try:
+        listed = configure.listed_settings(host, target)["vm_ssh_public_keys"].value or ()
+        assert isinstance(listed, (list, tuple))
+        lines = account.held_keys(listed)
+    except (overrides.Refused, paths.Refused, runner.Refused) as error:
+        return None, said(NO_ACCOUNT, {"name": name, "why": one_line(str(error), None).rstrip(".")})
+    [own] = await route.targets([dataclasses.replace(target, user=account.ACCOUNT)])
+    found = await account.make(ctx.job, own, lines, env=env, password=None)
+    if isinstance(found, (account.NotReached, account.SudoRefused)):
+        password = remote.Password(lambda: host.password)
+        found = await account.make(ctx.job, at, lines, env=env, password=password)
+    if not isinstance(found, account.Made):
+        assert isinstance(found, (account.Refused, account.SudoRefused, account.NotReached))
+        return None, said(NO_ACCOUNT, {"name": name, "why": one_line(account.sentence(found), None).rstrip(".")})
+    if found.made:
+        told = {"name": name, "user": target.user}
+        text = f"{MADE_ACCOUNT.format(**told)} {account.TAKE_OVER.format(**told)}."
+        report.say(ctx, target.identity, "vm", text, "")
+    return own, ""
 
 
 def _overruled(decision: adoption.PartyDecision, sentence: str) -> adoption.PartyDecision:

@@ -310,8 +310,10 @@ the layout and the choice on the new folders, each field's rule with no value sa
 writer of the current host, the literal list of `host.yml`'s fields, and the scan for 2.x's files.
 
 **The machines the owner lists: `machines.py`.** A machine that is no Proxmox VM (3.1's) is listed by hand in
-`fleet/machines.yml`, a mapping from each machine's name to its `address`, its `user`, and where wanted its `port` and
-its `repos`; the product reads it and never writes it, and `init` prints `EXAMPLE`, the block to copy. `load(home,
+`fleet/machines.yml`, a mapping from each machine's name to its `address`, its `user`, and where wanted its `port`,
+its `repos` and `automation`, true or false (`AUTOMATION`, the account of the product's it opts the machine in to,
+card L20d, [§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)); the product reads it and
+never writes it, and `init` prints `EXAMPLE`, the block to copy. `load(home,
 vms=...)` reads it with the overrides' one reader of literals (`overrides.literals`: no expression, anchor, alias or key
 given twice), so it is a plain mapping before any field is held, and returns the machines in the file's order, none
 where the file is not there. A machine's name is its SSH alias, which every connection of this computer's meets first,
@@ -328,7 +330,7 @@ line. An address is one IPv4 address or one host name (`schema/patterns.py`'s `m
 a listed machine's address to too), never a spelling ssh would read as an address
 (`checks.ADDRESS_LIKE_RE`), nor an IPv4 address no machine is reached at (all zeros, multicast, or reserved, the
 broadcast address among them; loopback is kept, for a tunnel); a user is an account alone (`hosts.ACCOUNT`); a port is 1
-to 65535; each repository is held to `--repos`' pattern. A key file is one computer's and is refused here by name, for
+to 65535; `automation` a boolean and nothing YAML could read otherwise (a string `'true'` or a 1 is refused); each repository is held to `--repos`' pattern. A key file is one computer's and is refused here by name, for
 `client.yml`; any other key is refused. Every refusal names the file and the line (where the fleet's hosts cannot be
 read, the file, and the hosts' own sentence), and never says a field's value back. The file names addresses, so in a
 checkout's `.aw/` it is refused by the tracked-file guard with the rest of the fleet's folder.

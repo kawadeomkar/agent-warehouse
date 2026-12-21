@@ -1,0 +1,285 @@
+"""The account scenario's driver: the helper's account verbs run as root on a container that boots systemd, with a
+real sshd, sudo, logind and userdel, through `docker exec` and through the container's own ssh as the engine runs them
+on a machine (card L20d, experiment X73; docs/architecture/testing.md §11.3).
+
+prepare.yml runs `driver.py prepare <container>`: sshd, logind and three keys (the person's, a controller's, an old
+one's), and two accounts of the owner's, one with sudo and one without. converge.yml runs `driver.py make <container>`:
+account-make as root with the person's key, one line of JSON, whether anything changed. verify.yml runs `driver.py
+verify <container>`: X73's five items and the refusal of an account the product did not make, each answer read as
+guest/account.py reads it; one line of JSON, the cases that failed among it, and exit 0 only where none did.
+"""
+
+from __future__ import annotations
+
+import json
+import shlex
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+sys.path.insert(0, str(REPO / "lib"))
+
+from claude_vm.guest import account, bundle, remote
+
+ACCOUNT = account.ACCOUNT
+KEYS = "/root/aw-account-keys"
+OWNER, BARE = "owner", "bare"
+NAMES = ("person", "controller", "old")
+PACKAGES = "openssh-server openssh-client sudo iproute2 procps dbus libpam-systemd"
+SSH = (
+    "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o IdentitiesOnly=yes"
+    " -o LogLevel=ERROR -o ConnectTimeout=20"
+)
+SECONDS = 20.0
+
+
+def sh(container: str, command: str, *, check: bool = True) -> str:
+    """command run by sh on container as root: what it printed, stripped. CalledProcessError where it failed."""
+    argv = ["docker", "exec", container, "sh", "-c", command]
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=600, check=check)
+    return done.stdout.strip()
+
+
+def ok(container: str, command: str) -> bool:
+    """Whether command run by sh on container as root exited 0."""
+    argv = ["docker", "exec", container, "sh", "-c", command]
+    return subprocess.run(argv, capture_output=True, timeout=120, check=False).returncode == 0
+
+
+def login(key: str, user: str = ACCOUNT) -> str:
+    return f"{SSH} -i {KEYS}/{key} {user}@127.0.0.1"
+
+
+def verb(container: str, name: str, asked: object, *, via: tuple[str, str] | None = None) -> remote.Outcome:
+    """name run with asked by the helper's script on container: as root by docker exec, or through via, (key, user),
+    a login of the container's own ssh, under sudo -n there; its outcome as remote.py gives one."""
+    started = " ".join(shlex.quote(word) for word in bundle.command())
+    argv = ["docker", "exec", "-i", container]
+    argv += ["sh", "-c", f"{login(*via)} {shlex.quote('sudo -n ' + started)}"] if via else bundle.command()
+    script = bundle.script([name], asked).encode()
+    done = subprocess.run(argv, input=script, capture_output=True, timeout=120, check=False)
+    lines = done.stdout.decode().splitlines()
+    if lines[:1] != [bundle.STARTED]:
+        return remote.NotRun(done.stderr.decode(errors="replace").strip(), sudo=via is not None)
+    return remote.Answer(done.returncode, tuple(json.loads(line) for line in lines[1:]), done.stderr.decode())
+
+
+def public(container: str, key: str) -> str:
+    return sh(container, f"cat {KEYS}/{key}.pub")
+
+
+def printed(container: str, key: str) -> str:
+    return sh(container, f"ssh-keygen -lf {KEYS}/{key}.pub").split()[1]
+
+
+def opened(container: str, key: str, seconds: int, user: str = ACCOUNT) -> bool:
+    """A session of key's as user held open in the background, sleeping seconds there: whether it came up."""
+    argv = ["docker", "exec", "-d", container, "sh", "-c", f"{login(key, user)} sleep {seconds}"]
+    subprocess.run(argv, capture_output=True, timeout=60, check=True)
+    return waited(lambda: ok(container, f"pgrep -u {user} -f 'sleep {seconds}'"))
+
+
+def alive(container: str, seconds: int, user: str = ACCOUNT) -> bool:
+    """Whether the client of user's session sleeping seconds still runs: its connection is open. The pattern's first
+    letter is bracketed, so that the shell running pgrep, whose command line holds it, is never matched."""
+    return ok(container, f"pgrep -u root -f '[{user[0]}]{user[1:]}@127.0.0.1 sleep {seconds}'")
+
+
+def waited(check: Callable[[], bool], seconds: float = SECONDS) -> bool:
+    until = time.monotonic() + seconds
+    while not check():
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def logs_in(container: str, key: str, user: str = ACCOUNT) -> bool:
+    """Whether key logs in to user and has root there with no password."""
+    return ok(container, f"{login(key, user)} sudo -n true")
+
+
+def prepare(container: str) -> None:
+    """sshd and logind running, the three keys, and the owner's two accounts, each taking the person's key."""
+    sh(container, f"apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q {PACKAGES}")
+    sh(container, "systemctl disable --now ssh.socket >/dev/null 2>&1 || true; mkdir -p /run/sshd")
+    sh(container, "systemctl enable --now ssh.service systemd-logind.service")
+    sh(container, f"mkdir -p -m 0700 {KEYS}")
+    for name in NAMES:
+        sh(container, f"[ -e {KEYS}/{name} ] || ssh-keygen -q -t ed25519 -N '' -C {name} -f {KEYS}/{name}")
+    for user in (OWNER, BARE):
+        sh(container, f"id {user} >/dev/null 2>&1 || useradd --create-home --shell /bin/bash {user}")
+        home = f"/home/{user}"
+        sh(container, f"install -d -m 0700 -o {user} -g {user} {home}/.ssh")
+        sh(container, f"install -m 0600 -o {user} -g {user} {KEYS}/person.pub {home}/.ssh/authorized_keys")
+    granted = f"/etc/sudoers.d/80-{OWNER}"
+    sh(container, f"echo '{OWNER} ALL=(ALL:ALL) NOPASSWD: ALL' > {granted} && chmod 0440 {granted}")
+
+
+def ran(container: str, name: str, asked: object, via: tuple[str, str] | None = None) -> account.Outcome:
+    """verb's outcome as guest/account.py reads it."""
+    return account.outcome(name, verb(container, name, asked, via=via))
+
+
+def cases(container: str) -> dict[str, object]:
+    """Each case by name, to what it found, and the names of those that did not hold."""
+    found: dict[str, object] = {}
+    failed: list[str] = []
+
+    def held(name: str, seen: object, holds: bool) -> None:
+        found[name] = repr(seen)
+        if not holds:
+            failed.append(name)
+
+    person, controller = public(container, "person"), public(container, "controller")
+    by_controller = printed(container, "controller")
+    home, rule = f"/home/{ACCOUNT}", f"/etc/sudoers.d/90-{ACCOUNT}"
+    keys_now = f"cat {home}/.ssh/authorized_keys"
+    keep, end = {"keep": [by_controller]}, {"end": [by_controller]}
+    as_controller = ("controller", ACCOUNT)
+
+    # The opt-in as converge made it: its passwd entry, its password field *, its rule checked by visudo and read by
+    # sudo, its keys exactly the person's, 0700 and 0600 the account's; the person in, root with no password.
+    entry = sh(container, f"getent passwd {ACCOUNT} | cut -d: -f5-7")
+    field = sh(container, f"getent shadow {ACCOUNT} | cut -d: -f2")
+    rules = sh(container, f"stat -c '%U:%G %a' {rule} && cat {rule} && visudo -c >/dev/null && sudo -l -U {ACCOUNT}")
+    modes = sh(container, f"stat -c '%U %a' {home}/.ssh {home}/.ssh/authorized_keys").splitlines()
+    whole = entry == f"agent-warehouse automation:{home}:/bin/bash" and field == "*"
+    whole &= rules.startswith(f"root:root 440\n{ACCOUNT} ALL=(ALL:ALL) NOPASSWD: ALL\n")
+    whole &= "NOPASSWD: ALL" in rules.split("\n", 2)[-1] and modes == [f"{ACCOUNT} 700", f"{ACCOUNT} 600"]
+    held("made: its entry, password field *, rule and modes", (entry, field, rules, modes), whole)
+    keyed = sh(container, keys_now) == person and logs_in(container, "person")
+    held("made: its keys the person's, root with no password", sh(container, keys_now), keyed)
+
+    # Item 1: a copy of the person's key in authorized_keys2, put there by a root before control; the keys made the
+    # controller's alone over every file sshd -T names: the copy removed, the person refused, the controller in.
+    sh(container, f"install -m 0600 -o {ACCOUNT} -g {ACCOUNT} {KEYS}/person.pub {home}/.ssh/authorized_keys2")
+    before = opened(container, "person", 601)
+    exact = ran(container, account.KEYS, {"keys": [controller]})
+    left = sh(container, f"ls -A {home}/.ssh")
+    exact_held = exact == account.Keyed(True, 1, 0) and left == "authorized_keys"
+    exact_held &= sh(container, keys_now) == controller and before
+    refused = not logs_in(container, "person") and logs_in(container, "controller")
+    held("item 1: exact over every file sshd reads", (exact, left), exact_held and refused)
+
+    # Item 2: the person's connection opened before is still open; the controller, from its own session, ends every
+    # session of another key, never its own: the person's gone, the controller's other kept, the ending read back.
+    still = alive(container, 601)
+    kept = opened(container, "controller", 602)
+    ended = ran(container, account.END, keep, as_controller)
+    gone = waited(lambda: not alive(container, 601))
+    held("item 2: a connection opened before is ended", (still, ended), still and ended == account.Ended(1) and gone)
+    held("item 2: the controller's own sessions stay", (kept, alive(container, 602)), kept and alive(container, 602))
+
+    # Item 2, loudly: a session whose sshd is stopped cannot end; the verb says one is left, and it ends once resumed.
+    parents = (
+        f"p=$(pgrep -u {ACCOUNT} -f 'sleep 602' | head -1); a=$(ps -o ppid= -p $p | tr -d ' ');"
+        f" b=$(ps -o ppid= -p $a | tr -d ' '); echo $a $b"
+    )
+    stopped = sh(container, parents).split()
+    sh(container, f"kill -STOP {' '.join(stopped)}")
+    loud = ran(container, account.END, end)
+    sh(container, f"kill -CONT {' '.join(stopped)}")
+    after = waited(lambda: not alive(container, 602))
+    held("item 2: a session left fails loudly", (stopped, loud), loud == account.Refused(5, "left", 1) and after)
+
+    # Item 3: the retire's last job puts the person's keys back beside the controller's, and the person's login is
+    # proved there; then, from the controller's own session, its other sessions ended by its fingerprint, never the
+    # one asking, which reads the answer, and the keys the person's alone.
+    back = ran(container, account.KEYS, {"keys": [controller, person]})
+    proved = logs_in(container, "person")
+    lasting = opened(container, "controller", 606)
+    out = ran(container, account.END, end, as_controller)
+    alone = ran(container, account.KEYS, {"keys": [person]}, as_controller)
+    retired = back == alone == account.Keyed(True, 0, 0) and proved and lasting and out == account.Ended(1)
+    retired &= waited(lambda: not alive(container, 606)) and not logs_in(container, "controller")
+    held("item 3: the person's keys put back and proved, the controller out", (back, alone, out), retired)
+
+    # Item 4: a dead controller holds the account's keys; the owner's account without sudo changes nothing, so only
+    # the console is left there; through the owner's account and its sudo, the person's keys made the account's.
+    dead = ran(container, account.KEYS, {"keys": [controller]})
+    bare = ran(container, account.KEYS, {"keys": [person]}, ("person", BARE))
+    unchanged = sh(container, keys_now) == controller and not logs_in(container, "person")
+    held("item 4: no sudo, nothing changed", (dead, bare), isinstance(bare, account.SudoRefused) and unchanged)
+    taken = ran(container, account.KEYS, {"keys": [person]}, ("person", OWNER))
+    over = taken == account.Keyed(True, 0, 0) and logs_in(container, "person") and not logs_in(container, "controller")
+    held("item 4: taken over through the owner's sudo", taken, over)
+    released(container, held)
+    return {"found": found, "failed": failed}
+
+
+def released(container: str, held: Callable[[str, object, bool], None]) -> None:
+    """Item 5 and the refusal by name: the account in use (a session, a process of its own outliving it, files in
+    /tmp, /var/tmp and /dev/shm) refused from its own session, then removed through the owner's sudo, its processes
+    first, and read back; the next account made takes the freed uid and finds nothing of it; an account of its name
+    the product did not make refused by make and drop alike, nothing of it changed."""
+    home, rule, person = f"/home/{ACCOUNT}", f"/etc/sudoers.d/90-{ACCOUNT}", public(container, "person")
+    uid, gid = sh(container, f"id -u {ACCOUNT}"), sh(container, f"id -g {ACCOUNT}")
+    sh(container, f"{login('person')} 'nohup setsid sleep 605 >/dev/null 2>&1 </dev/null &'")
+    files = "touch /tmp/aw-auto-a && mkdir -p /var/tmp/aw-auto-b && touch /var/tmp/aw-auto-b/c /dev/shm/aw-auto-d"
+    sh(container, f"{login('person')} {shlex.quote(files)}")
+    busy = opened(container, "person", 604)
+    logind = ok(container, "systemctl is-active --quiet systemd-logind")
+    users = "loginctl list-users --no-legend 2>/dev/null || true"
+    sessions = sh(container, users, check=False)
+    own = ran(container, account.DROP, {}, ("person", ACCOUNT))
+    there = ok(container, f"getent passwd {ACCOUNT}")
+    held("item 5: from its own session, refused", (own, there), own == account.Refused(4, "own-session") and there)
+    dropped = ran(container, account.DROP, {}, ("person", OWNER))
+    swept = isinstance(dropped, account.Dropped) and dropped.dropped and dropped.swept >= 3 and busy
+    owned = f"\\( -uid {uid} -o -gid {gid} \\) -print 2>/dev/null"
+    files_left = sh(container, f"find / -xdev {owned}; find /tmp /var/tmp /dev/shm /run {owned}", check=False)
+    left = {
+        "account": ok(container, f"getent passwd {ACCOUNT}"),
+        "group": ok(container, f"getent group {ACCOUNT}"),
+        "home": ok(container, f"test -e {home}"),
+        "rule": ok(container, f"test -e {rule}"),
+        "processes": ok(container, f"pgrep -u {uid}"),
+        "files": bool(files_left),
+        "sessions": logind and not waited(lambda: ACCOUNT not in sh(container, users, check=False)),
+        "visudo": not ok(container, "visudo -c"),
+        "connection": not waited(lambda: not alive(container, 604)),
+    }
+    seen = (dropped, left, files_left, logind, sessions)
+    held("item 5: removed whole and read back", seen, swept and not any(left.values()))
+    again = ran(container, account.DROP, {})
+    sh(container, "useradd --create-home later")
+    reused = sh(container, "id -u later") == uid and not sh(container, "find /tmp /var/tmp /dev/shm -user later -print")
+    sh(container, "userdel --remove later")
+    clean = again == account.Dropped(False) and reused
+    held("item 5: a second drop finds none, the uid taken clean", (again, reused), clean)
+
+    sh(container, f"useradd --create-home --comment Someone {ACCOUNT}")
+    shadow = sh(container, f"getent shadow {ACCOUNT}")
+    made, dropped = ran(container, account.MAKE, {"keys": [person]}), ran(container, account.DROP, {})
+    untouched = sh(container, f"getent shadow {ACCOUNT}") == shadow and not ok(container, f"test -e {rule}")
+    untouched &= not ok(container, f"test -e {home}/.ssh")
+    theirs = made == dropped == account.Refused(4, "not-the-product-s")
+    held("an account the product did not make, refused by name", (made, dropped), theirs and untouched)
+    sh(container, f"userdel --remove {ACCOUNT}")
+
+
+def main(mode: str, container: str) -> int:
+    if mode == "prepare":
+        prepare(container)
+        print(json.dumps({"prepared": True}))
+        return 0
+    if mode == "make":
+        keys = [public(container, "person")]
+        outcome = account.outcome(account.MAKE, verb(container, account.MAKE, {"keys": keys}))
+        changed = isinstance(outcome, account.Made) and (outcome.made or bool(outcome.changed) or bool(outcome.removed))
+        print(json.dumps({"outcome": repr(outcome), "changed": changed}))
+        return 0 if isinstance(outcome, account.Made) else 1
+    result = cases(container)
+    print(json.dumps(result))
+    return 1 if result["failed"] else 0
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] not in ("prepare", "make", "verify"):
+        raise SystemExit("usage: driver.py prepare|make|verify <the container's name>")
+    sys.exit(main(sys.argv[1], sys.argv[2]))

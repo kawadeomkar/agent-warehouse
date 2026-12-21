@@ -21,13 +21,13 @@ signed tag, so it holds the same files. A verb's sources keep the names a module
 verb's sources alone: the probe's five for `probe`, and for a verb of the helper's own files (`OWN`: `clones`, the
 checkouts' writer, `export`, a save's list, `present`, layer 1's states, the adoption marker's four (its read, write
 and removal, and layer 1's base read), an account's key lines' four, and the four of Claude's sign-in kept on the
-machine, the add-on's), that file, after what it imports (`NEEDS`: the key lines' reading half, `keylines_read.py`,
-and the marker's, `marker_read.py`, both of which the probe carries too; and the walk from `/` to a folder of root's,
-`walk.py`, that the marker's verbs and the run lock's share), so that the probe's script, held to reads, carries no
-writer. run-hold reads its standard input's descriptor itself (`select`), below the bootstrap's buffer: nothing is
-sent after its script until its first answer. The script defines `ansible` and `ansible.module_utils` as empty
-modules, each source put in `sys.modules` before the one that imports it, so the probe's own imports resolve on a
-machine with no Ansible.
+machine, the add-on's, and the automation account's four), that file, after what it imports (`NEEDS`: the key lines'
+reading half, `keylines_read.py`, which the account's verbs read too, and the marker's, `marker_read.py`, both of
+which the probe carries too; and the walk from `/` to a folder of root's, `walk.py`, that the marker's verbs and the
+run lock's share), so that the probe's script, held to reads, carries no writer. run-hold reads its standard input's
+descriptor itself (`select`), below the bootstrap's buffer: nothing is sent after its script until its first answer.
+The script defines `ansible` and `ansible.module_utils` as empty modules, each source put in `sys.modules` before the
+one that imports it, so the probe's own imports resolve on a machine with no Ansible.
 
 `reach.probe_script`, status's bundler of the probe for aw status, is not this module's: the two live side by side,
 held to the same document by `tests/unit/test_aw_guest_helper.py`.
@@ -112,11 +112,20 @@ OWN = {
     "signin-end": ("signin.py", "signin"),
     "signin-watch": ("signin.py", "signin"),
     "run-hold": ("runlock.py", "runlock"),
+    "account-make": ("account.py", "account"),
+    "account-keys": ("account.py", "account"),
+    "account-end": ("account.py", "account"),
+    "account-drop": ("account.py", "account"),
 }
 # §16.10
 WITH_PROBE = frozenset({"present"})
 # §16.10
-NEEDS = {"keylines": ("keylines_read",), "marker": ("marker_read", "walk"), "runlock": ("walk",)}
+NEEDS = {
+    "keylines": ("keylines_read",),
+    "marker": ("marker_read", "walk"),
+    "runlock": ("walk",),
+    "account": ("keylines_read",),
+}
 MODULES = {
     "claude_config_info": ("agent_warehouse",),
     "claude_config_carry": ("agent_warehouse",),

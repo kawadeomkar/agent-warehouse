@@ -81,6 +81,7 @@ from typing import TYPE_CHECKING
 
 from .. import sessions
 from ..fleet import overrides, registry
+from ..guest import account as automated
 from ..guest import keylines, keys, layer1, marker, remote, system, wiring
 from ..guest.layer2 import tailscale as vpn_join
 from ..pve.client import DigestMismatch, ProxmoxError
@@ -521,7 +522,9 @@ def changes(host: fleet.Host, target: fleet.Target, parts: Sequence[str]) -> tup
             value = ", ".join(map(str, found)) if isinstance(found, (list, tuple)) else found
             text = SWITCHED.get(name, SWITCHED_ANY)
             turned.append(text.format(setting=name, value=value, default=default, user=target.user, name=target.name))
-    return (*(text.format(user=target.user) for text in (*CHANGES, *some)), *turned)
+    opted = (automated.PLAN.format(user=target.user), automated.TAKE_OVER.format(name=target.name, user=target.user))
+    opted = opted if target.automation else ()
+    return (*(text.format(user=target.user) for text in (*CHANGES, *some)), *turned, *opted)
 
 
 def flag_of(host: fleet.Host, target: fleet.Target) -> str:
@@ -580,7 +583,7 @@ def settings_of(
 class Configuring:
     """One VM's configure in one run: the run's context, the host, the route, what the run asks, the target as the
     run's read found it, the failures heard, the rules its alias is written by (None: none is), and the run's line on
-    it (claims.this)."""
+    it (claims.this); as_root, what layer 2's acts as root go through where not the account's own (card L20d)."""
 
     ctx: Context
     host: fleet.Host
@@ -602,6 +605,7 @@ class Configuring:
     kept: tuple[str, str] = ("", "")
     after: tuple[str, str] | None = None
     cloud_init_failed: tuple[str, ...] = ()
+    as_root: runner.Target | None = None
 
     @property
     def name(self) -> str:
@@ -828,21 +832,26 @@ class Configuring:
         """A listed machine's configure, its marker this fleet's or written by the run's start (deploy.py), over the key
         that start read the marker by: reached as its own account, its system layer under its profile, layer 2's parts
         Tailscale last, never sent the store's key, its home, its marker's configured line (_finished), and its alias
-        (card J12). No record, no claim, no Proxmox (§16.4)."""
+        (card J12); one that opts in to aw-auto (card L20d) reached as it for the system layer, the keys, the marker and
+        layer 2's acts as root, and as its own account for the rest. No record, no claim, no Proxmox (§16.4)."""
         if self.rules is None:
             self.step("alias", "skipped")
-        reached = await self._reach()
-        await self._remove_key(reached, *await self._holding(reached))
+        automation = self.target.automation
+        reached = await self._reach(automation)
+        person = await self._reach() if automation else reached
+        holds = await self._holding(reached, person)
+        await self._remove_key(reached, *holds, person=person)
         await self._system(reached, self.plan.system_parts)
+        self.as_root = reached if automation else None
         for part in LAYER_2[:-1]:
             if part in self.plan.parts:
-                await self._layer_2(reached, part)
+                await self._layer_2(person, part)
         if TAILSCALE in self.plan.parts:
-            await self._tailscale(reached)
+            await self._tailscale(reached, person=person)
         try:
-            await self._home(reached)
+            await self._home(person)
             await self._finished(reached)
-            await self._alias(reached)
+            await self._alias(person)
         finally:
             self._say_late()
         self.ended_as = "configured"
@@ -1325,9 +1334,10 @@ class Configuring:
     def context(self, reached: runner.Target) -> steps.Context:
         from ..guest.layer2 import step as layer
 
-        cancelled, env = self.ctx.cancelled, dict(self.host.environ)
+        cancelled, env, root = self.ctx.cancelled, dict(self.host.environ), self.as_root
         password = self.password()
-        return layer.Context(self.ctx.job, reached, self.key, self.settings, env, cancelled, STAGE, SUDO, password)
+        made = layer.Context(self.ctx.job, reached, self.key, self.settings, env, cancelled, STAGE, SUDO, password)
+        return dataclasses.replace(made, root=root) if root is not None else made
 
     async def _steps(self, reached: runner.Target, ran: Sequence[steps.AnyStep]) -> None:
         """ran run on the VM in their order: Failed, the VM's own, where one failed."""

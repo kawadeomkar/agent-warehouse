@@ -661,6 +661,7 @@ that no build started.
 | `system` | the engine's system play, `playbooks/system.yml`, against a container standing in for a machine, converged by its layer-1 child as the engine starts one, never by Molecule's own Ansible: `just test system` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) |
 | `marker` | the engine's adoption marker as root: the helper's `marker-read`, `marker-write` and `marker-remove` run on a container standing in for a machine through the helper's script, as the engine sends it: `just test marker` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "An adopted machine's marker") |
 | `keeper` | the add-on's keeper of Claude's sign-in in a transient unit, as root: the helper's `signin-start`, `signin-end` and `signin-watch` and `keeper.py`'s writer run on a container that boots systemd, against the engine's stand-in `claude`: `just test keeper` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "The keeper's unit") |
+| `account` | the add-on's automation account `aw-auto` as root: the helper's `account-make`, `account-keys`, `account-end` and `account-drop` run on a container that boots systemd, against a real `sshd`, `sudo`, `logind` and `userdel`, through `docker exec` and through the container's own `ssh`, experiment X73's five items end to end: `just test account` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "The adopted machine's automation account") |
 | `job` | the add-on's job unit under the systemd of a container that boots it: the card's own unit text, `main.py` and `exit.py`, and the service's starter as the service's account, two jobs at once, each in its unit, neither reaching the other's folder: `just test job` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
 | `controller` | the add-on's controller role, `roles/controller/`, converged on a container that boots systemd, against a release laid there: the accounts, folders, tree, files and every unit of `names.UNITS` as `lib/claude_vm/control/install.py` makes them, then the sockets, `sshd`, the updater's key files, the kick, a job asked of the service and three updates live, the last refused: `just test controller` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
 
@@ -735,6 +736,24 @@ the browser's return to the callback, held to the attempt's port and state by `k
 a name already taken told by the unit loaded after `systemd-run`, and another failure of it by its own words; and after
 each, no unit loaded, no folder and no process of the account. It runs on the one image; `MOLECULE_IMAGE` runs it on
 Ubuntu 22.04's (systemd 249) or 26.04's (259).
+
+The `account` scenario runs no play on its container either: `molecule/account/driver.py`, run here with Molecule's
+Python, installs `sshd`, `sudo` and `logind` in its prepare, with three keys of root's (the person's, a controller's,
+an old one's) and two accounts of the owner's that take the person's key, one with `sudo` and one without; its converge
+runs `account-make` as root with the person's key, changed exactly when the verb changed anything, so that the
+idempotence stage holds the second to none. Its `verify.yml` runs X73's items, each answer read as
+`lib/claude_vm/guest/account.py` reads it: the account's entry, its password field `*`, its rule `0440` passing
+`visudo -c` and read by `sudo -l`; item 1, a copy of the person's key planted in `authorized_keys2` removed when the
+keys are made the controller's over every file `sshd -T` names, the person then refused; item 2, the person's
+connection opened before ended by `account-end` run from the controller's own session, which stays, and a session
+whose `sshd` is stopped told loudly as left; item 3, the person's keys put back beside the controller's and the
+person's login proved, then the person's alone and the controller's sessions ended; item 4, an owner's account without
+`sudo` changing nothing and one with it taking the account over; item 5, `account-drop` refused from the account's own
+session, then, through the owner's `sudo`, its processes ended first, the account, group, home and rule removed and its
+files swept from `/tmp`, `/var/tmp` and `/dev/shm`, nothing of its uid left anywhere, and the next account made taking
+the freed uid with nothing of it; last, an account of the name the product did not make refused by name by
+`account-make` and `account-drop` alike, nothing of it changed. It runs on the one image; `MOLECULE_IMAGE` runs it on
+another systemd.
 
 The `job` scenario runs no play on its container either. `molecule/job/driver.py`'s setup makes the service's and the
 jobs' accounts, the jobs' folder theirs at the mode the starter asks (`aw-service:aw-job` 2700), uv's own CPython of
