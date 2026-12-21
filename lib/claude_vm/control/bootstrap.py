@@ -84,14 +84,30 @@ DIFFERS: Final = (
 )
 # §16.11
 REPLAN_ASKED: Final = (
-    "{record} keeps control's plan for VMID {vmid}, {kept}, and this run gives {given}. Drop the kept plan, where"
-    " nothing of it is made yet, and make the control VM as this run gives it? (yes/no)"
+    "{record} keeps control's plan for VMID {vmid}, {kept}, and this run gives {given}. Drop the kept plan (a control"
+    " VM it made removed only once you confirm that too), and make the control VM as this run gives it? (yes/no)"
 )
-REPLAN_NAMED: Final = "{refused}; or drop that plan, where nothing of it is made yet: {line}"
+REPLAN_NAMED: Final = "{refused}; or drop that plan, a control VM it made removed once you confirm it: {line}"
 MADE_FROM: Final = (
-    "error: {record} keeps control's plan for VMID {vmid}, and the control VM {name} made from it is there: --replan"
-    " drops a plan only where nothing of it is made yet, so nothing was changed. Run control as it was planned: {line}"
+    "error: {record} keeps control's plan for VMID {vmid}, and the hand-over gave the control VM {name} made from it"
+    " the fleet's store: --replan removes a control VM only before that, so nothing was changed. Run control as it was"
+    " planned: {line}"
 )
+# §16.11
+REMOVE_ASKED: Final = (
+    "{record}'s control VM {name} (VMID {vmid}) is on the host {host}, made from the kept plan, nothing of the fleet's"
+    " on it yet. Remove it, its disks with it, after this run's yes, so that this run makes it as it gives it? (yes/no)"
+)
+UNREMOVED: Final = (
+    "error: {record} keeps control's plan for VMID {vmid}, and its control VM {name} is there: --replan removes it only"
+    " once you confirm that at a terminal, so nothing was changed. Run control as it was planned: {line}"
+)
+UNPROVEN: Final = (
+    "error: {record} keeps control's plan for VMID {vmid}, and the guest there {why}: control removes only the control"
+    " VM it made, by its VMID, name and mark, so nothing was changed. Run control as it was planned: {line}"
+)
+REMOVES: Final = "Before the clone, the control VM {name} (VMID {vmid}) the kept plan made is removed, its disks too."
+REMOVING: Final = "Removing the control VM {name} (VMID {vmid}) the kept plan made: protection off, stopped, deleted."
 UNDROPPED: Final = (
     "error: {record} keeps control's plan for VMID {vmid}, and the hand-over it began is under way: --replan drops a"
     " plan only where nothing of it is made yet, so nothing was changed. Run control as it was planned: {line}"
@@ -702,6 +718,7 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("export", ""), str)
         and isinstance(said.get("rebuild", ""), str)
         and isinstance(said.get("handing", False), bool)
+        and isinstance(said.get("storing", False), bool)
         and _replaced(said.get("old", {"vmid": 0, "mark": "0", "host": ""}))
         and isinstance(said.get("fleet_key", ""), str)
         and isinstance(said.get("handed", []), list)
@@ -844,6 +861,16 @@ def _left_behind(changed: Mapping[str, str]) -> str:
 def _changes_said(changed: Mapping[str, str], but: str = "") -> str:
     """Each host changed gives, named with how it changed, but those changed as but."""
     return ", ".join(f"{name} {how}" for name, how in changed.items() if how != but)
+
+
+def _storing(folder: Path) -> None:
+    """folder's record marked as one whose store step is sent (storing): the control VM is given the fleet's secrets,
+    and is never removed by --replan from then on (card L54; MADE_FROM)."""
+    from .. import store as atomic
+
+    said = recorded(folder)
+    if said is not None and said.get("storing") is not True:
+        atomic.replace(folder / RECORD, json.dumps({**said, "storing": True}, indent=2) + "\n", 0o600)
 
 
 def _keyed(folder: Path, public: object) -> str:
@@ -1064,19 +1091,78 @@ def prepared(folder: Path, plan: Plan) -> dict[str, Any] | None:
     return said
 
 
-def replanned(admin: Administrator, folder: Path, kept: Mapping[str, Any], waits: _Waits) -> None:
-    """Whether the record kept may be replaced, nothing of its plan made (card L46y): Refused where its hand-over began
-    (a store, a VM handed, the hand-over under way: UNDROPPED) or a guest at its VMID carries its mark or cannot be read
-    (MADE_FROM). It deletes nothing: _record replaces the record at the run's yes (review 664's H1)."""
+def replanned(admin: Administrator, folder: Path, kept: Mapping[str, Any], waits: _Waits) -> Any:
+    """Whether the record kept may be replaced, deleting nothing (card L46y; review 664's H1): None where nothing of its
+    plan is made; its control VM's configuration where the VM is made and nothing of the fleet's on it, for removed()
+    after the run's yes (card L54). Refused where its hand-over began (UNDROPPED; MADE_FROM, its store step sent) or
+    the guest at its VMID with its mark is not the record's by VMID and name, or cannot be read (UNPROVEN)."""
     from ..pve import outside
 
     filled = {"record": folder / RECORD, "vmid": kept["vmid"], "name": kept["name"], "line": _line(kept)}
     if kept.get("fleet_key") or kept.get("handed") or kept.get("handing"):
         raise Refused(printer.said(UNDROPPED, filled))
-    plan = Plan(str(kept["host"]), str(kept["node"]), 0, "", "", "", str(kept["name"]), "", "", "", bool(kept["tpm"]))
-    found = _found(admin, plan, int(kept["vmid"]), 0.0, waits, _quiet)
-    if found is not None and (found[1] is None or outside.marked(found[1].description, str(kept["mark"]))):
+    found = _found(admin, _kept_plan(kept), int(kept["vmid"]), 0.0, waits, _quiet)
+    if found is not None and found[1] is None and found[0].type == "qemu":
+        raise Refused(printer.said(UNPROVEN, {**filled, "why": "cannot be read on its node"}))
+    if found is None or found[1] is None or not outside.marked(found[1].description, str(kept["mark"])):
+        return None
+    if kept.get("storing"):
         raise Refused(printer.said(MADE_FROM, filled))
+    return _removable(found, kept, filled)
+
+
+def _kept_plan(kept: Mapping[str, Any]) -> Plan:
+    """The Plan _found reads a kept record's VMID by: its host, node and name."""
+    return Plan(str(kept["host"]), str(kept["node"]), 0, "", "", "", str(kept["name"]), "", "", "", bool(kept["tpm"]))
+
+
+def _removable(found: Any, kept: Mapping[str, Any], filled: Mapping[str, Any]) -> Any:
+    """found's configuration where the guest is the record's control VM by VMID, name and mark, on its node, in no
+    pool and no template (card L54); UNPROVEN, saying what differs, where it is not."""
+    from ..pve import outside
+
+    entry, config = found
+    why = (
+        "no longer carries the plan's mark"
+        if not outside.marked(config.description, str(kept["mark"]))
+        else "carries the plan's mark but is not on the node planned"
+        if entry.node != kept["node"]
+        else "carries the plan's mark but is in a pool"
+        if entry.pool
+        else "carries the plan's mark but is a template"
+        if config.template
+        else f"carries the plan's mark but is named {one_line(config.name, 64)}"
+        if config.name != kept["name"]
+        else ""
+    )
+    if why:
+        raise Refused(printer.said(UNPROVEN, {**filled, "why": why}))
+    return config
+
+
+def removed(admin: Administrator, folder: Path, kept: Mapping[str, Any], waits: _Waits) -> None:
+    """The control VM the kept record made removed, once the person confirmed it (card L54): its protection turned off,
+    stopped where it runs, deleted, each sent at a read that shows it the record's still (_removable), then the record
+    dropped. Changed, Refused or the task's failure ends it, what was done kept."""
+    from ..pve import outside
+
+    node, vmid = str(kept["node"]), int(kept["vmid"])
+    filled = {"record": folder / RECORD, "vmid": vmid, "name": kept["name"], "line": _line(kept)}
+
+    def read() -> tuple[Any, Any]:
+        found = _found(admin, _kept_plan(kept), vmid, 0.0, waits, _quiet)
+        if found is None or found[1] is None:
+            raise Refused(printer.said(UNPROVEN, {**filled, "why": "is gone or cannot be read"}))
+        return found[0], _removable(found, kept, filled)
+
+    entry, config = read()
+    if str(config.values.get("protection", "0")) == "1":
+        outside.configure(admin, node, vmid, {"protection": "0"}, config.digest)
+        entry, config = read()
+    if entry.status == "running":
+        admin.follow(outside.stop(admin, node, vmid, config.digest), stop=waits.stop)
+        entry, config = read()
+    admin.follow(outside.delete(admin, node, vmid, config.digest), stop=waits.stop)
 
 
 def lacking(
@@ -2271,6 +2357,7 @@ def control(run: Any, **values: object) -> int:
         async def stored(way: routes.Way, typed: Hidden, secrets: dict[str, str]) -> str:
             request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets}
             say("Making the key holder's store on the control VM, and giving it each host's two tokens.")
+            await asyncio.to_thread(_storing, folder)
             answer = await handed(ctx.job, folder, plan, handover.STORE, request, way, program)
             await asyncio.to_thread(_keyed, folder, answer.get("public"))
             return one_line(str(answer["said"]), 300)
@@ -2280,6 +2367,7 @@ def control(run: Any, **values: object) -> int:
             request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets, "device": device}
             sized, tail = rebuilt.framed(request, found)
             say("Loading the export's key holder's store and the service's store on the control VM, in that order.")
+            await asyncio.to_thread(_storing, folder)
             answer = await handed(ctx.job, folder, plan, handover.RESTORE, sized, way, program, INSTALL_MOST, tail=tail)
             await asyncio.to_thread(_keyed, folder, answer.get("public"))
             return one_line(str(answer["said"]), 300)
@@ -2605,9 +2693,10 @@ def control(run: Any, **values: object) -> int:
             said.append(printer.said(REHANDED if KEY_GONE in handed_said else NOW_HANDED, filled))
             return ended_as()
 
-        async def kept_plan(admin: Administrator) -> dict[str, Any] | None:
+        async def kept_plan(admin: Administrator) -> tuple[dict[str, Any] | None, Mapping[str, Any] | None]:
+            removing = None
             try:
-                return await asyncio.to_thread(prepared, folder, plan)
+                return await asyncio.to_thread(prepared, folder, plan), None
             except Differs as differs:
                 if values.get("replan") is not True:
                     kept, given_now = _described(differs.kept), _described(plan.kept)
@@ -2615,12 +2704,17 @@ def control(run: Any, **values: object) -> int:
                     if await ask.ask(ctx, REPLAN_ASKED.format(**filled), "no", ("yes", "no")) != "yes":
                         replan = Line("control", {**again.values, "replan": True}, host_flag="")
                         raise Refused(printer.said(REPLAN_NAMED, {"refused": str(differs), "line": replan})) from None
-                await asyncio.to_thread(replanned, admin, folder, differs.kept, _Waits(stop=ctx.stopping))
+                made = await asyncio.to_thread(replanned, admin, folder, differs.kept, _Waits(stop=ctx.stopping))
+                if made is not None:
+                    filled = {"record": folder / RECORD, **{key: differs.kept[key] for key in ("vmid", "name", "host")}}
+                    if await ask.ask(ctx, REMOVE_ASKED.format(**filled), "no", ("yes", "no")) != "yes":
+                        raise Refused(printer.said(UNREMOVED, {**filled, "line": _line(differs.kept)})) from None
+                    removing = differs.kept
                 earlier = differs.kept.get("export")
                 there = isinstance(earlier, str) and os.path.lexists(earlier)
                 left = EXPORT_LEFT.format(target=earlier) if there else ""
                 say(REPLANNED.format(record=folder / RECORD, export=left))
-            return None
+            return None, removing
 
         async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:
             for _ in range(waits):
@@ -2777,7 +2871,7 @@ def control(run: Any, **values: object) -> int:
             tokened = {each.host for each in every} if restoring is None else set(added)
             try:
                 fresh_rebuild = restoring is not None and not again_run
-                kept = None if fresh_rebuild else await kept_plan(login.admin)
+                kept, removing = (None, None) if fresh_rebuild else await kept_plan(login.admin)
                 found, at = await template.foreseen(ctx, engine, _settings(engine), terminal=True, again=again)
                 if at is None:
                     ctx.emit("stage", None, template.STAGE, outcome="skipped")
@@ -2853,11 +2947,15 @@ def control(run: Any, **values: object) -> int:
                 since_said = " ".join(part for part in (_left_behind(since), added_said, behind_said) if part)
             behind = " ".join(part for part in (_left_behind(moved), since_said) if part)
             planned = lines(based_on, vmid, built, vms, hosts, adopted, behind, rebuild_of is not None)
-            question = "\n".join([*planned, export_said, "Make it? (yes/no)"])
+            removes = [] if removing is None else [REMOVES.format(name=removing["name"], vmid=removing["vmid"])]
+            question = "\n".join([*planned, export_said, *removes, "Make it? (yes/no)"])
             if await ask.ask(ctx, question, "no", ("yes", "no")) != "yes":
                 said.append(LEFT)
                 ctx.decline(LEFT)
                 return EXITS["refused"]
+            if removing is not None:
+                say(REMOVING.format(name=removing["name"], vmid=removing["vmid"]))
+                await asyncio.to_thread(removed, login.admin, folder, removing, _Waits(stop=ctx.stopping))
             if rebuild_of is not None:
                 try:
                     await asyncio.to_thread(rebuilt.unbooted, by_host, rebuild_of.old, standing)

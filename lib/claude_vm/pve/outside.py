@@ -1,8 +1,8 @@
 """The administrator's calls of control (card L18; §16.5): on the control VM, outside the fleet's pool, a clone into no
-pool with notes of its own, its configuration written and its disk grown at the digest read, its start, one file read
-by its guest agent; the status reads' read-only token (L18c); the pool's mark named at the last step (L18j); and a
-fleet VM's cloud-init keys set to the fleet's key (L19). Each is sent once, by the client's own sending, and decides
-nothing; privileges.CONTROL_CALLS holds the rows."""
+pool with notes of its own, its configuration, disk, start, stop and deletion (L54), one file read by its guest agent;
+the status reads' read-only token (L18c); the pool's mark named at the last step (L18j); a fleet VM's cloud-init keys
+set to the fleet's key (L19). Each is sent once, by the client's own sending, and decides nothing;
+privileges.CONTROL_CALLS holds the rows."""
 
 from __future__ import annotations
 
@@ -12,7 +12,20 @@ from typing import TYPE_CHECKING, Final
 from . import answers
 from .access import Administrator
 from .answers import Malformed, Task
-from .client import DISK, NO_AGENT, REFUSED_STATUS, SIZE, VM_NAME, NoAgent, NotRunning, Refused, _node, _stopped, _vmid
+from .client import (
+    DISK,
+    NO_AGENT,
+    REFUSED_STATUS,
+    SIZE,
+    VM_NAME,
+    Changed,
+    NoAgent,
+    NotRunning,
+    Refused,
+    _node,
+    _stopped,
+    _vmid,
+)
 
 if TYPE_CHECKING:
     from ..secret import Secret
@@ -76,6 +89,28 @@ def start(admin: Administrator, node: str, vmid: int) -> Task:
     node, vmid = _node(node), _vmid(vmid)
     upid = admin._send("POST", f"{QEMU.format(node=node, vmid=vmid)}/status/start", vmid)
     return answers.task(upid, node, "start", vmid)
+
+
+def stop(admin: Administrator, node: str, vmid: int, digest: str) -> Task:
+    """POST the control VM stopped at once: the Task. Its configuration is read again first: Changed, nothing sent,
+    where it is not the one read at digest (another VM at its VMID, or a change made since)."""
+    node, vmid = _node(node), _vmid(vmid)
+    if admin.config(node, vmid).digest != digest:
+        raise Changed(vmid, "changed since the read that found it the record's control VM")
+    upid = admin._send("POST", f"{QEMU.format(node=node, vmid=vmid)}/status/stop", vmid)
+    return answers.task(upid, node, "stop", vmid)
+
+
+def delete(admin: Administrator, node: str, vmid: int, digest: str) -> Task:
+    """DELETE the control VM with its disks, those its configuration no longer lists but that carry its VMID too: the
+    Task. Proxmox's deletion takes no digest, so its configuration is read again first: Changed, nothing sent, where it
+    is not the one read at digest."""
+    node, vmid = _node(node), _vmid(vmid)
+    if admin.config(node, vmid).digest != digest:
+        raise Changed(vmid, "changed since the read that found it the record's control VM: a deletion takes no digest")
+    query = {"destroy-unreferenced-disks": "1"}
+    upid = admin._send("DELETE", QEMU.format(node=node, vmid=vmid), vmid, query=query)
+    return answers.task(upid, node, "delete", vmid)
 
 
 def read_file(admin: Administrator, node: str, vmid: int, path: str, deadline: float | None = None) -> str:
