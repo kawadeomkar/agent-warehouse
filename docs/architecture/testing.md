@@ -751,11 +751,17 @@ one ignoring SIGTERM), and then, after the account logged in from two fixed clie
 session ended as root while the owner's own login from the first port and another service's connection from the second
 stay, then the controller's login served by an `sshd` the owner started by hand in their own session ended while that
 session and that `sshd` stay, then the controller's login ended while the owner's from the very same client endpoint, to
-another of the machine's addresses, stays; item 3, the person's keys put back beside the controller's and the person's
-login proved, then the person's alone and the controller's sessions ended; item 4, an owner's account without `sudo`
-changing nothing and one with it taking the account over; item 5, a drop stopped by a unit that starts the account's
-processes again leaving it expired with no rule and no key, which `account-make` then makes whole, then `account-drop`
-refused from the account's own session, then, through the owner's `sudo`, its grant taken first and its processes ended,
+another of the machine's addresses, stays; then, beside both keys, a login of the person's gone whose `closing` logind
+session runs on with a `setsid` job and a root one through `sudo`, both ended; an `sshd` started from a login of the
+person's that serves the owner and a kept login of the controller's, refused whole (`shared`) from that kept login's
+side and as root, then, the kept one gone, refused still from a login below that `sshd` and from what a login of it left
+behind (`setsid -f`, its `ssh` gone), and ended as root, the person's login and that `sshd` gone while the owner's
+stays; and the ending run without `CAP_SYS_PTRACE` refused (`unseen`) with the person's session left; item 3, the
+person's keys put back beside the controller's and the person's login proved, then the person's alone and the
+controller's sessions ended; item 4, an owner's account without `sudo` changing nothing and one with it taking the
+account over; item 5, a drop stopped by a unit that starts the account's processes again leaving it expired with no rule
+and no key, which `account-make` then makes whole, then `account-drop` refused from the account's own session, then,
+through the owner's `sudo`, its grant taken first and its processes ended, a root one a login left through `sudo` too,
 the account, group, home and rule removed and its files swept from `/tmp`, `/var/tmp` and `/dev/shm`, nothing of its uid
 left anywhere, and the next account made taking the freed uid with nothing of it; last, an account of the name the
 product did not make refused by name by `account-make` and `account-drop` alike, nothing of it changed. It runs on the

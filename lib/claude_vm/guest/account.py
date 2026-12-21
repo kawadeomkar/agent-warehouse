@@ -34,7 +34,7 @@ IN_THE_WAY = frozenset(
 )
 FAILED = frozenset(
     {"sshd", "useradd", "password", "visudo", "rule-unread", "log", "ss", "unlogged", "left", "processes", "expire"}
-    | {"expiry", "userdel", *errno.errorcode.values()}
+    | {"expiry", "userdel", "unseen", "unaudited", "shared", *errno.errorcode.values()}
 )
 BAD = frozenset({"bad-request", "not-root"})
 WHY = {
@@ -53,7 +53,13 @@ WHY = {
     "log": "neither the journal nor /var/log/auth.log could be read for sshd's logins",
     "ss": "ss did not list the machine's connections",
     "unlogged": "{left} of its connections have no login their own sshd logged, so their key cannot be told",
-    "left": "{left} of the sessions it ended are not over: a connection or a process of their logind session stays",
+    "left": "{left} of the logins it ended are not over: a connection or a process of theirs stays",
+    "unseen": "it cannot see which sshd process holds a connection (ss -p names none, as root without CAP_SYS_PTRACE),"
+    " so it ended no session",
+    "unaudited": "{left} of the logins to end carry no audit session id (pam_loginuid), so their processes cannot be"
+    " told and it ended none",
+    "shared": "{left} of the logins to end share their processes with the caller's or with another login an sshd of"
+    " theirs serves, so it ended none",
     "expiry": "the account's expiry, set by a release that stopped, could not be taken off",
     "expire": "usermod did not expire the account, so nothing of it was removed but its sudo rule",
     "processes": "{left} of its processes did not end",
