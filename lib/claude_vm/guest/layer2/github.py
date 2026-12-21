@@ -246,7 +246,7 @@ def wanted(ctx: Context) -> Wanted:
         tuple(scopes),
         bool(_setting(ctx, "github_projects_sign_in_follows")),
         name,
-        ctx.target.account,
+        ctx.account,
         login,
         configure,
         app,

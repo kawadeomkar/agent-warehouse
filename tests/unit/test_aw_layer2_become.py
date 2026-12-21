@@ -379,3 +379,52 @@ def test_a_password_inside_the_shell_s_own_lines_hides_none_of_them(made, tmp_pa
     assert (alpha.root_home / "given").read_text() == f"{TOKEN}\n"
     assert [(call["n"], call["S"], call["read"]) for call in alpha.sudo_calls()] == [(True, False, 0), (False, True, 1)]
     assert password.taken and not password.refused
+
+
+def test_a_step_of_another_account_s_runs_as_it_through_sudo_n_and_a_root_step_as_root_as_before() -> None:
+    """Review 646's H1: a controller's reach logs in as a VM's automation account and its steps are vm_user's (the
+    context's person): each command not as root goes through the machine's sudo -n as that account, with its home; a
+    root step is root's through sudo as before; a person who is the account logged in as, or none, changes nothing,
+    and one that is no account's name is refused."""
+    identity = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
+    made = runner.machine(identity, "192.0.2.5", "aw-auto", Path("/nowhere/cp"), known_hosts=Path("/nowhere/known"))
+    stopping = threading.Event()
+    person = step.Context(None, made, identity, {}, {}, stopping, person="dev")  # type: ignore[arg-type]
+    alone = step.Context(None, made, identity, {}, {}, stopping)  # type: ignore[arg-type]
+    same = step.Context(None, made, identity, {}, {}, stopping, person="aw-auto")  # type: ignore[arg-type]
+    assert person.command(["id", "-un"]) == [remote.SUDO, "-n", "-u", "dev", "-H", "--", "id", "-un"]
+    assert person.command(["id"], as_root=True) == alone.command(["id"], as_root=True) == remote.root_command(["id"])
+    assert alone.command(["id"]) == same.command(["id"]) == ["id"]
+    assert (person.account, alone.account, same.account) == ("dev", "aw-auto", "aw-auto")
+    with pytest.raises(runner.Refused, match="^a step's person is vm_user's account name"):
+        step.Context(None, made, identity, {}, {}, stopping, person="-oProxyCommand=x")  # type: ignore[arg-type]
+
+
+@pytest.mark.anyio
+async def test_a_sign_in_s_helper_and_its_login_s_read_are_vm_user_s_as_root_alone_from_the_automation_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 646's H1: where the run logs in as the automation account and its steps are vm_user's, a sign-in's helper
+    verb as the account logged in as is refused in its own words, nothing started (its unit, as root, runs it as
+    vm_user), and the read of the login stored is vm_user's, as root."""
+    from claude_vm.guest import states
+    from claude_vm.guest.signin import claude, keeper
+
+    identity = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
+    made = runner.machine(identity, "192.0.2.5", "aw-auto", Path("/nowhere/cp"), known_hosts=Path("/nowhere/known"))
+    ctx = step.Context(None, made, identity, {}, {}, threading.Event(), person="dev")  # type: ignore[arg-type]
+    asked: dict[str, Any] = {}
+
+    async def unrun(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the helper was started as the account logged in as")
+
+    async def document(job: object, target: runner.Target, ask: dict[str, Any], **given: object) -> dict[str, object]:
+        asked.update(given, ask=ask, account=target.account)
+        return {"user": {"claude": {"login": True}}}
+
+    monkeypatch.setattr(remote, "helper", unrun)
+    monkeypatch.setattr(states, "document", document)
+    said = await keeper._verb(ctx, "start", {}, 5.0, "python3")
+    assert said == (None, {}, keeper.AS_ROOT_ALONE.format(verb="signin-start", person="dev", account="aw-auto"))
+    assert await claude.stored(ctx) is True
+    assert (asked["ask"]["user"], asked["root"], asked["account"]) == ("dev", True, "aw-auto"), asked

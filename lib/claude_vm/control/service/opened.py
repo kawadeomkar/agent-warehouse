@@ -47,7 +47,8 @@ VMID_KEY: Final = "vmid"
 HOP_ADDRESS: Final = "hop_address"
 HOP_ACCOUNT: Final = "hop_account"
 HOP_PORT: Final = "hop_port"
-HOP_KNOWN: Final = "hop_known_hosts"
+HOP_KEYS: Final = "hop_keys"
+AUTOMATION: Final = "automation"
 # §16.11
 OWN_ROWS: Final = ("vm_ssh_route", "vm_ssh_options", "network_proxy", "tls_ca_file")
 
@@ -55,7 +56,8 @@ OWN_ROWS: Final = ("vm_ssh_route", "vm_ssh_options", "network_proxy", "tls_ca_fi
 @dataclass(frozen=True)
 class Found:
     """A machine as the newest read that landed its host found it: its host, name, identity (agent-warehouse-<its
-    SMBIOS UUID>, the engine's fleet.Target.identity), VMID, state, and address, "" where it gave none."""
+    SMBIOS UUID>, the engine's fleet.Target.identity), VMID, state, address, and its record's automation account, each
+    "" where it gave none."""
 
     host: str
     name: str
@@ -63,13 +65,15 @@ class Found:
     vmid: int
     state: str
     address: str
+    automation: str = ""
 
 
 def found(host: str, report: Mapping[str, object]) -> tuple[Found, ...] | None:
-    """The VMs host's report lists, each with a name, an SMBIOS UUID and a VMID; None where it lists none it read (its
-    Proxmox unread, or no list)."""
+    """The VMs host's report lists, each with a name, an SMBIOS UUID and a VMID, its automation account where its row
+    names one of an account's form; None where it lists none it read (its Proxmox unread, or no list)."""
     from claude_vm import proxmox
     from claude_vm.pve import ownership
+    from claude_vm.schema import patterns
 
     said, vms = report.get("proxmox"), report.get("vms")
     if not isinstance(vms, list) or (isinstance(said, Mapping) and said.get("unread")):
@@ -83,10 +87,10 @@ def found(host: str, report: Mapping[str, object]) -> tuple[Found, ...] | None:
         if not (isinstance(name, str) and name and type(vmid) is int and uuid):
             continue
         state = next((one for one in (vm.get("state"), vm.get("status")) if isinstance(one, str)), "")
-        address = vm.get("address")
-        made.append(
-            Found(host, name, f"{ownership.IDENTITY}{uuid}", vmid, state, address if isinstance(address, str) else "")
-        )
+        address, automation = vm.get("address"), vm.get(AUTOMATION)
+        account = automation if isinstance(automation, str) and patterns.full("account", automation) else ""
+        identity, at = f"{ownership.IDENTITY}{uuid}", address if isinstance(address, str) else ""
+        made.append(Found(host, name, identity, vmid, state, at, account))
     return tuple(made)
 
 
@@ -315,12 +319,11 @@ class Opened:
         return found[0] if len(found) == 1 and found[0] else None
 
     def place(self, identity: str) -> dict[str, object] | None:
-        """identity's machine where it was found, its host's hop from the host's host.yml (its address, its account,
-        vm_ssh_jump else the host's own, and port), the file of the hops' host keys (HOP_KNOWN, the service's own, as a
-        status read's settings name it) and the controller's own OWN_ROWS for it; None where the machine is not one with
-        an address, or the host's host.yml or the controller's values cannot be read."""
-        from claude_vm.fleet import hosts, overrides, paths
-        from claude_vm.ssh import runner
+        """identity's machine where it was found, its record's automation account ("" for none), its host's hop from
+        the host's host.yml (its address, its account, vm_ssh_jump else the host's own, and port) and the hop's key
+        lines the fleet's folder keeps (fleet/hopkeys.py), never a path, and the controller's own OWN_ROWS for it;
+        None where the machine has no address, or the host's host.yml or the controller's values cannot be read."""
+        from claude_vm.fleet import hopkeys, hosts, overrides, paths
 
         found = [one for host in sorted(self.held) for one in self.held[host] if one.identity == identity]
         if len(found) != 1 or not found[0].address:
@@ -329,13 +332,13 @@ class Opened:
         try:
             fields = hosts.Layout(self.home, self.environ).fields(one.host)
             values = overrides.resolve(self.home, one.host, machine=one.name, environ=self.environ)
-            known = paths.user_home(self.environ) / runner.PERSONS_KNOWN_HOSTS[0].relative_to("~")
         except (hosts.Refused, paths.Refused, ValueError):
             return None
-        hop = {HOP_ADDRESS: fields.address, HOP_ACCOUNT: fields.jump or fields.ssh_user, HOP_PORT: fields.ssh_port}
-        hop[HOP_KNOWN] = str(known)
+        hop: dict[str, object] = {HOP_ADDRESS: fields.address, HOP_ACCOUNT: fields.jump or fields.ssh_user}
+        hop |= {HOP_PORT: fields.ssh_port, HOP_KEYS: list(hopkeys.read(self.home, one.host))}
         own = {row: _own(values[row].value) for row in OWN_ROWS}
-        return {HOST: one.host, NAME: one.name, ADDRESS: one.address, VMID_KEY: one.vmid, **hop, **own}
+        found = {HOST: one.host, NAME: one.name, ADDRESS: one.address, VMID_KEY: one.vmid, AUTOMATION: one.automation}
+        return {**found, **hop, **own}
 
     async def changed(self) -> None:
         import asyncio

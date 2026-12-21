@@ -619,7 +619,8 @@ token may not read is not read. A record's job that is no job's line (`pve/recor
 leaves the record unread, a problem line, never a `logs` line; another computer's run on a VM is said as a run from
 that computer since its start, with the `logs` line to run there. Its record gives its stage,
 its own repositories, whether it joined the tailnet, whether it was made with a size of its own, and whether an agent's
-run made it, each JSON row's `made_by_agent`; an unapplied change (`unapplied`) is "yes" where the record's
+run made it, each JSON row's `made_by_agent`, and the automation account it was made with, `automation` ("" for
+none), which a controller's reach logs in as (16.11); an unapplied change (`unapplied`) is "yes" where the record's
 `converged` is not the digest the host's settings and the code make now (`guest/desired.py`'s, given as `desired`),
 said with the `deploy --only configure` line that applies it, "no" where it is, and "not known" while the record keeps
 no digest to compare or the code is not read; a new token of the host's makes it "yes", until its next configure,
