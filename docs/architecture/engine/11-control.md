@@ -314,13 +314,17 @@ under NEXT STEPS at the end, and the VMs a stop leaves unbegun are named; the ru
 With no `--only`, GitHub's and Tailscale's sign-ins are said, on lines of their own, not built yet at a client (cards
 L21l and L21m), which is no failure; `--only github` or `--only tailscale`, no name (`aw status --only sign-ins` reads
 every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
-computer in these: its page opens in no browser here, as `login_desktop` is the controller's setting; no forward brings
-the browser back (card L21k); the run is no declared run with a live view; the marker of a login made and Remote
-Control's start after it are not the client's; and no VM's Claude state is read before its start. A computer reads it
-first and asks only a VM that wants a sign-in; a client starts one on each VM named: a VM signed in already shows its
-page again (Enter keeps its login), one the vault's API key signs is asked too, and one with no claude fails in the
-keeper's words. The controller's status read is no stand-in for that read, since it may be older than the VM's state
-and a client has no way past a skip it would make (`tests/unit/test_control_login.py`).
+computer in these: its page opens in no browser here, as `login_desktop` is the controller's setting; the browser comes
+back to the client itself, not over a forward: where the read gives the full page (card L21k), the client listens on
+this computer's loopback at its port, `127.0.0.1` and `::1` where there is one, says the full page in `COMES_BACK`'s
+words, answers any request but the attempt's own return 404, and posts that return, a `Secret`, as the complete's value,
+the code asked of nobody; a port held here, or no return within `RETURN_SECONDS` (5 minutes), falls back to the paste,
+and a Ctrl-C there cancels the attempt as anywhere else; the run is no declared run with a live view; the marker of a
+login made and Remote Control's start after it are not the client's; and no VM's Claude state is read before its start.
+A computer reads it first and asks only a VM that wants a sign-in; a client starts one on each VM named: a VM signed in
+already shows its page again (Enter keeps its login), one the vault's API key signs is asked too, and one with no claude
+fails in the keeper's words. The controller's status read is no stand-in for that read, since it may be older than the
+VM's state and a client has no way past a skip it would make (`tests/unit/test_control_login.py`).
 
 **`release` at a client (card L44).** The controller holds no command that writes or removes a marker, so the person's
 computer releases a listed machine itself: `release` is one of `cli/dispatch.py`'s `AT_THE_COMPUTER`, and its handler,
@@ -1891,7 +1895,14 @@ code claude refuses ends claude at once, and the attempt `failed` in claude's wo
 code posted to an attempt that is not waiting is refused `signin.not_waiting` with its state, unsent, and no job waits
 on a person. A computer and the page start and complete an attempt; an agent starts one and never completes it.
 `signin.read` answers an attempt by its ID as every device shows it (`signin.unknown` for none), to whoever may start
-one, an agent only an attempt its own start began, as it follows only its own jobs; `signin.cancel` ends a waiting
+one, an agent only an attempt its own start began, as it follows only its own jobs; to the computer whose own start
+began a waiting attempt it adds the full page and its callback's port, which no other device and no agent reads (card
+L21k). `signin.complete` takes, beside a code, the address a client's browser came back to,
+`http://localhost:<port>/callback?` and a query, one word: its job holds it to the attempt's own callback
+(`keeper.callback`, the port and the full page's `state`), refusing any other before the machine is touched, and the
+keeper sends it from the machine to claude's callback on its loopback (`keeper.returned`: `RETURNER`, the address on
+standard input alone, claude's redirect not followed), then watches claude end as a computer's forward does; an attempt
+waiting on the pipe, not in a unit, is sent nothing. `signin.cancel` ends a waiting
 attempt's claude by a job of its own, `signin.cancel` the kind, granted the hop key
 alone as the start's and the complete's are, which the keeper's end runs ([§16.10](10-guest.md)): the attempt stays
 `waiting` under that job, whose `signin` event alone moves it on from `waiting` (`cancelled`, or `failed` with why), and

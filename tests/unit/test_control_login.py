@@ -20,6 +20,7 @@ import hashlib
 import io
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -504,6 +505,113 @@ def test_an_agent_s_start_held_for_approval_says_the_approval_and_the_parser_s_v
     out, err_ = io.StringIO(), io.StringIO()
     got = remote.asked(where, tmp_path, VERBS["login"], run, reading.values, connect=whole.connect, out=out, err=err_)
     assert (got, err_.getvalue()) == (EXITS["done"], "") and claude.SIGNED.format(name="alpha") in out.getvalue()
+
+
+def _free() -> int:
+    import socket
+
+    with socket.socket() as held:
+        held.bind(("127.0.0.1", 0))
+        return int(held.getsockname()[1])
+
+
+def _whole(port: int, state_: str = "waiting") -> dict[str, object]:
+    full = f"{PAGE}&redirect_uri=http%3A%2F%2Flocalhost%3A{port}%2Fcallback".replace("&state=s", "") + "&state=s"
+    return _attempt("alpha", state_, full_page=full, port=port)
+
+
+def _browser(port: int, seen: list[tuple[str, int, str]]) -> None:
+    """A browser stood in: a stray request first, then the return to the attempt's own callback, each tried until the
+    client listens."""
+    import time
+    import urllib.error
+    import urllib.request
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for path in ("/favicon.ico", "/callback?code=c1&state=s"):
+        for _ in range(250):
+            try:
+                with opener.open(f"http://127.0.0.1:{port}{path}", timeout=5) as answered:
+                    seen.append((path, answered.status, answered.read().decode()))
+                break
+            except urllib.error.HTTPError as refused:
+                seen.append((path, refused.code, ""))
+                break
+            except OSError:
+                time.sleep(0.02)
+
+
+@pytest.mark.parametrize("case", ["the browser comes back", "the port is held here", "nothing comes back"])
+def test_a_computer_s_own_attempt_completes_by_the_browser_s_return_here_else_by_the_paste(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Card L21k: where the controller shows the attempt's full page, the client listens on this computer's loopback
+    at its port, answers a stray request 404, and posts the browser's return to the attempt's own callback as the
+    complete's value, asking no code; a port held here, or no return within RETURN_SECONDS, falls back to the paste."""
+    import socket
+    import threading
+
+    port = _free()
+    reads = [_whole(port), _attempt("alpha", "signed_in")]
+    controller = Controller({START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads})
+    seen: list[tuple[str, int, str]] = []
+    held = socket.socket()
+    if case == "the port is held here":
+        held.bind(("127.0.0.1", port))
+        held.listen()
+    elif case == "nothing comes back":
+        monkeypatch.setattr(login, "RETURN_SECONDS", 0)
+    browser = threading.Thread(target=_browser, args=(port, seen), daemon=True)
+    if case == "the browser comes back":
+        browser.start()
+    try:
+        got, out, err, prompts = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, [CODE])
+    finally:
+        held.close()
+        if browser.is_alive():
+            browser.join(10)
+    sent = [params["code"] for method, params in controller.calls if method == COMPLETE]
+    assert (got, err, controller.methods()) == (EXITS["done"], "", [START, "signin.read", COMPLETE, "signin.read"])
+    assert claude.SIGNED.format(name="alpha") in out
+    if case == "the browser comes back":
+        assert sent == [f"http://localhost:{port}/callback?code=c1&state=s"] and prompts == []
+        assert seen == [("/favicon.ico", 404, ""), ("/callback?code=c1&state=s", 200, login.BACK)]
+        assert "this run carries on by itself once your browser comes back" in out and "paste the code" not in out
+        return
+    assert sent == [CODE] and prompts == [login.CODE_PROMPT]
+    fell = login.HELD_HERE if case == "the port is held here" else login.NOT_BACK
+    assert printer.said(fell, {"name": "alpha", "port": port, "wait": login._wait()}) in out
+    assert claude.PASTE.format(name="alpha", page=PAGE, opens="") in out
+
+
+def test_a_ctrl_c_while_the_browser_is_awaited_cancels_the_attempt_and_frees_the_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L21k with L21o's M1: a Ctrl-C while the client listens for the browser's return cancels the attempt and
+    stops the run (130), and the port listened on is free again."""
+    import socket
+
+    def interrupted(servers: object, seconds: float) -> str:
+        raise KeyboardInterrupt
+
+    made: list[list[Any]] = []
+    listened = login._listened
+
+    def kept(port: int, ours: Callable[[str], object]) -> list[Any]:
+        made.append(listened(port, ours))
+        return made[-1]
+
+    monkeypatch.setattr(login, "_came", interrupted)
+    monkeypatch.setattr(login, "_listened", kept)
+    port = _free()
+    answers = {START: [_job(START, "alpha")], CANCEL: [_job(CANCEL, "alpha")], "signin.read": [_whole(port)]}
+    controller = Controller(answers)
+    got, _, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, [CODE])
+    assert (got, controller.methods()) == (EXITS["cancelled"], [START, "signin.read", CANCEL])
+    assert printer.said(login.STOPPED, {"name": "alpha"}) in err
+    assert made and made[0] and all(server.socket.fileno() == -1 for server in made[0])
+    with socket.socket() as again:
+        again.bind(("127.0.0.1", port))
 
 
 def _unused(*_: object) -> Callable[[], None]:
