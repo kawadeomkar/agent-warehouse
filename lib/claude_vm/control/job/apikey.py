@@ -56,10 +56,9 @@ Opened = Callable[[Mapping[str, object]], "Transport"]
 Settings = Callable[["Context"], Awaitable[Mapping[str, object]]]
 
 
-async def unread(ctx: Context) -> Mapping[str, object]:
-    """No settings read, so the environment's proxy and the computer's certificates: what the job's table is given
-    until the fleet's settings reach a job (the wiring's)."""
-    return {}
+async def fleet(ctx: Context) -> Mapping[str, object]:
+    """The fleet's settings, from the fleet's layer the job was handed (Context.settings)."""
+    return ctx.settings()
 
 
 def opened(settings: Mapping[str, object], env: Mapping[str, str] | None = None) -> Transport:
@@ -115,7 +114,7 @@ class Check:
     """The kind's work: the fleet's settings the API's transport is opened for, that transport, and how long, in
     seconds, the job waits for its key, looking again after step, then twice as long each time, up to LONGEST."""
 
-    settings: Settings = unread
+    settings: Settings = fleet
     transport: Opened = opened
     wait: float = WAIT
     step: float = STEP

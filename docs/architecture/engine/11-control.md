@@ -325,9 +325,21 @@ never taken here. The client (`client/settings.py`) shows the base's forms with 
 as the fleet's layer (`Read`'s `layers`, `overrides.resolve`'s), this computer's client rows beside them, the vault left
 unopened with a note and a row each host keeps said to be each host's, with no change line; `--value` and `--reset` of a client row write this computer's file as at a computer, and of a
 fleet-wide one ask `settings.set`, typed here first, waiting for an approval as `control`'s words wait; `--host`,
-`edit` and a row each host keeps are refused with nothing asked. Jobs at the controller do not read the kept settings
-yet, the agents' cap aside: the service's `Fleet` reads the fleet's home alone (L46a's first part, below), and is to read
-them as the fleet's layer. `vault` asks the
+`edit` and a row each host keeps are refused with nothing asked. The kept settings are the fleet's layer
+(`lib/claude_vm/control/layer.py`, card L46e): the rows `settings.kept` reads, each one `settings.set` would take now
+(so a row of `LISTED` took an approval, and a name `DEPLOY_REFUSED` holds that is neither listed nor widening, each
+host's row, or no setting, is never read, however it was written), are read over the fleet's `settings.yml`, each
+held to its row's type there and one it refuses left out; each host's `settings.yml` beside them, a host whose file
+cannot be read refusing its own runs alone; and no row that may hold a secret, nor a value with a secret's shape, in
+it. The service's own settings (the agents' cap, the sign-in code's time, the App's opt-in) are read through it, and
+`Jobs.launch` hands each job the layer as it stands in its inputs (`layer`, 256 KiB at most as JSON; the kept rows
+alone where no fleet is opened), from which the job works its settings out as a computer works them out from its
+files (`Context.values` and `Context.settings`, `overrides.resolve` given the layer's three files, no `client.yml`, so
+this computer's rows at their defaults); the key check's and the App's making's settings are read so, and
+the renewal's scopes and the renewal's and the mint's opt-in where no `Reach` gives them (`github.fleet_scopes`,
+`github.opted_in`). The fleet-wide values each kind's last job was handed are kept
+(`settings_handed`), and `settings` answers `stale` beside the values: each kept row the layer reads with the kinds
+whose last job was handed another value of it or none (`settings.stale`); a kind that has not run is not named. `vault` asks the
 controller's `vault` (`lib/claude_vm/control/service/lists.py`), which starts and writes nothing: the entries of the
 vault's closed list the key holder's store keeps, by name only (`Holder.held`, from the key holder's `status`; never an
 entry of the key holder's own, the fleet key's or a token it minted, and never a value), with the fleet's hosts (null
@@ -1637,8 +1649,8 @@ is kept only once they are held, and a key files' fault after a change is said a
 not its, as a layer-2 step context; the fleet's `github_app` for a mint and a deploy; the hosts opened) is
 each kind's own refusal until cards L46c (the reach) and L46d (deploy, status and destroy from the controller) build it.
 The App's making (`credentials.app` and `credentials.app.complete`) is wired as two jobs, each its grant, work and plan,
-their settings their own `unsettled` until that reach gives them; a computer is admitted to both and a replace waits
-for a secret's approval (card L46f), and the word that asks them from a computer, and serves its page there, is card
+their settings the fleet's layer the job was handed; a computer is admitted to both and a replace waits for a
+secret's approval (card L46f), and the word that asks them from a computer, and serves its page there, is card
 L46h's. Neither the vault nor a machine's
 identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
 fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
@@ -1818,8 +1830,8 @@ the job's one event; the job takes it, asks Anthropic's API once for its list of
 no model) and says accepted, refused (a 401 or a 403) or unchecked (any other answer, or none), never the API's own
 words; a key not accepted, unchecked too, is said so and neither the answer nor the key is kept. The job opens the API
 as a mint opens GitHub's, through the proxy the fleet's `network_proxy` chooses and with `tls_ca_file`'s
-certificates, from the settings its table gives it; until the fleet's settings reach a job it is given none, so it goes
-through the environment's proxy and the computer's certificates. An accepted key goes to the key holder's `secret.put`
+certificates, from the fleet's layer it was handed (L46e); both are this computer's rows, which the layer never holds, so
+at a controller it goes through the environment's proxy and the computer's certificates. An accepted key goes to the key holder's `secret.put`
 once its answer is kept and `secret.replace`'s approval of `anthropic_api_key` is spent (card L21j: a page session is
 opened only by a passkey's enrolment or sign-in, so `/setup` always has a passkey to approve with): the form's first
 save of a key asks the approval under the form's request and drops the key, saying it waits; once approved, the key

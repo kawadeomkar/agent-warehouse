@@ -119,9 +119,9 @@ Settings = Callable[["Context"], Awaitable[Mapping[str, object]]]
 Client = Callable[[Mapping[str, object]], "GitHub"]
 
 
-async def unsettled(ctx: Context) -> Mapping[str, object]:
-    """No settings read: what the job's table is given until the fleet's settings reach a job (the wiring's)."""
-    raise github.Failed("the fleet's settings do not reach a job yet, so no GitHub App is made")
+async def fleet(ctx: Context) -> Mapping[str, object]:
+    """The fleet's settings, from the fleet's layer the job was handed (Context.settings)."""
+    return ctx.settings()
 
 
 def opened(settings: Mapping[str, object]) -> GitHub:
@@ -148,7 +148,7 @@ class Start:
     """The start's work: the fleet's settings GitHub's addresses are read from, the client of the App's API for them,
     and the clock the start is kept by."""
 
-    settings: Settings = unsettled
+    settings: Settings = fleet
     client: Client = opened
     clock: Callable[[], int] = _now
 
@@ -174,7 +174,7 @@ class Complete:
     """The complete's work: the settings and client as the start's, the clock the start's age is read by, and how long
     the asking computer has to hand the state with the code (TAKE), looked for from step seconds."""
 
-    settings: Settings = unsettled
+    settings: Settings = fleet
     client: Client = opened
     clock: Callable[[], int] = _now
     take: float = TAKE

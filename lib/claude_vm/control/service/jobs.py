@@ -199,11 +199,11 @@ def _now() -> int:
 
 
 class Jobs:
-    """The jobs of store, each with its folder under folder, started by starter; audit writes an act's row in the act's
-    own transaction; step is how long a watch and a follower wait before they look again; fault is given each exception
-    a watch or a follower goes on past, with its job, one fault raises passed over; gate, where given, answers or
-    refuses a job-starting request before its admission (or admits and starts it), or returns None to let it be
-    admitted; ended, where given, is told each job closed and the state it closed in."""
+    """The jobs of store, each with its folder under folder, started by starter; audit writes an act's row in its own
+    transaction; step is how long a watch and a follower wait to look again; fault is given each exception they go on
+    past, with its job; gate, where given, answers, refuses or starts a request before its admission, or returns None
+    to admit it; ended, where given, is told each job closed and its state; layer, where given, is the fleet's layer
+    each job's inputs hold (control/layer.py), None where it cannot be read."""
 
     def __init__(
         self,
@@ -217,6 +217,7 @@ class Jobs:
         gate: Gate | None = None,
         cap: Cap | None = None,
         ended: Callable[[str, str], None] | None = None,
+        layer: Callable[[], Awaitable[Mapping[str, object] | None]] | None = None,
     ) -> None:
         self.store = store
         self.starter = starter
@@ -228,6 +229,7 @@ class Jobs:
         self.gate = gate
         self.cap = cap
         self.ended = ended
+        self.layer = layer
         self.plans: dict[str, Plan] = {}
         self.verbs: dict[str, str | None] = {}
         self.follows: dict[str, Follows] = {}
@@ -419,13 +421,18 @@ class Jobs:
         agent: bool = False,
     ) -> dict[str, object]:
         """The job admitted started through the starter, its inputs in its folder (with approved, the approval's ID and
-        the machines approved, by name, identity and VMID, where one admitted it; AGENT where an agent asked), and
-        watched: its ID and state."""
+        the machines approved, by name, identity and VMID, where one admitted it; AGENT where an agent asked; the
+        fleet's layer, kept as its kind's last where it starts), and watched: its ID and state."""
         import asyncio
+
+        from claude_vm.control import layer
+        from claude_vm.control.service import settings
 
         try:
             folder = self.folder / job
+            handed = None if self.layer is None else await self.layer()
             asked = {"method": method, "arguments": given, **(approved or {}), **({AGENT: True} if agent else {})}
+            asked |= {} if handed is None else {layer.INPUT: handed}
             inputs = json.dumps(asked, sort_keys=True, indent=2)
             await asyncio.to_thread(_made, folder, f"{inputs}\n".encode())
             handing = self.plans[method].handed if method in self.plans else None
@@ -435,6 +442,10 @@ class Jobs:
         except BaseException:
             self._watch(job)
             raise
+        if handed is not None:
+            fleet = handed.get(layer.FLEET)
+            kept = fleet if isinstance(fleet, Mapping) else {}
+            await self.store.write(functools.partial(settings.handed, method, kept, self.clock()))
         await self.store.write(functools.partial(_running, job))
         self._watch(job)
         return {"id": job, "state": "running"}

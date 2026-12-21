@@ -42,6 +42,7 @@ TABLES = {
     "audit_folds",
     "audit_sent",
     "store_swept",
+    "settings_handed",
     "schedules",
     "attention_marks",
     "editor_machines",

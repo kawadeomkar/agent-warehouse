@@ -689,6 +689,8 @@ def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
         github.expiry(login)
     with pytest.raises(github.Failed, match="no running machine"):
         asyncio.run(github.unwired(None))  # type: ignore[arg-type]
-    with pytest.raises(github.Failed, match="github_app does not reach a job"):
-        asyncio.run(github.unopted(None))  # type: ignore[arg-type]
+    layered = SimpleNamespace(settings=lambda: {"github_app": True})
+    assert asyncio.run(github.opted_in(layered)) is True  # type: ignore[arg-type]
+    off = SimpleNamespace(settings=lambda: {"github_app": "yes"})
+    assert asyncio.run(github.opted_in(off)) is False  # type: ignore[arg-type]
     assert re.fullmatch(store.GH_EXPIRES.pattern, "2026-12-11T17:28:57.655501869Z")
