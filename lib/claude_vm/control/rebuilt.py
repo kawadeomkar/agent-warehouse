@@ -8,7 +8,7 @@ import json
 import os
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -66,8 +66,8 @@ OLD_UNWRITTEN: Final = (
     " was, and nothing was made; run control --rebuild again"
 )
 OLD_HOST: Final = (
-    "Its old control VM (VMID {vmid}) is on the host {host}, none of this fleet's hosts, so it is not checked or"
-    " changed: keep it down there yourself, deleting it or never starting it again."
+    "Its old control VM (VMID {vmid}) is on the host {host}, which this rebuild does not reach, so it is not checked"
+    " or changed: keep it down there yourself, deleting it or never starting it again."
 )
 OLD_KEPT: Final = (
     "Its old control VM (VMID {vmid}) on the host {host} is stopped: it is set not to start at boot, its one change,"
@@ -101,11 +101,13 @@ REBUILT: Final = (
 
 @dataclass(frozen=True)
 class Old:
-    """The old control VM a rebuild replaces: its VMID, the mark its notes carry and the host it is on."""
+    """The old control VM a rebuild replaces: its VMID, the mark its notes carry and the host it is on; and the hosts
+    the old controller was handed, as the record kept them (name to where, bootstrap.py's _hosts_kept; card L24d)."""
 
     vmid: int
     mark: str
     host: str
+    hosts: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -283,7 +285,7 @@ def unbooted(admins: Mapping[str, Administrator], old: Old, found: Standing | No
 
 
 def old_said(old: Old, found: Standing | None, hosts: Collection[str]) -> str:
-    """What the question says of the old control VM, hosts the fleet's."""
+    """What the question says of the old control VM, hosts those of the fleet's the rebuild reaches."""
     if old.host not in hosts:
         return OLD_HOST.format(vmid=old.vmid, host=old.host)
     said = OLD_GONE if found is None else OLD_KEPT if found.marked else OLD_OTHER
