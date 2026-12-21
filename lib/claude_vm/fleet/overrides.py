@@ -861,17 +861,34 @@ def _file(path: Path, data: bytes | None, kind: str, environ: Mapping[str, str])
     text = "" if data is None else _text(data, path)
     pointed = _pointed(text, path, environ) if kind == CLIENT else None
     raw, lines = _raw(text, path)
+    return _built(path, _digest(data), raw, lines, kind, pointed, environ), raw
+
+
+def mapped(path: Path, raw: Mapping[Any, object], kind: str, environ: Mapping[str, str]) -> File:
+    """A file of kind from the plain mapping a file of it would read as, named path, each value held as there: no text
+    is made of it and read again, so a value is the mapping's own."""
+    return _built(path, MISSING, raw, {}, kind, None, environ)
+
+
+def _built(
+    path: Path,
+    digest: str,
+    raw: Mapping[object, object],
+    lines: Mapping[tuple[str, ...], int],
+    kind: str,
+    pointed: Path | None,
+    environ: Mapping[str, str],
+) -> File:
     maps = MAPS[kind]
     top = {key: value for key, value in raw.items() if key not in maps and not (kind == CLIENT and key in CLIENT_OWN)}
-    file = File(
+    return File(
         path=path,
-        digest=_digest(data),
+        digest=digest,
         settings=MappingProxyType(_settings(top, path, lines, kind, (), environ)),
         hosts=MappingProxyType(_map(raw, path, lines, kind, "hosts", environ) if "hosts" in maps else {}),
         machines=MappingProxyType(_map(raw, path, lines, kind, "machines", environ) if "machines" in maps else {}),
         own=MappingProxyType(_own(raw, pointed, path, lines, environ) if kind == CLIENT else {}),
     )
-    return file, raw
 
 
 def _host_name(host: str) -> str:

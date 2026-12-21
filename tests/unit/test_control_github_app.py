@@ -1130,7 +1130,7 @@ def test_the_two_kinds_grants_locks_and_what_each_reads_and_answers() -> None:
     """The job's table holds both kinds; the start's grant gets the App's ID and puts a start alone, the complete's gets
     the ID and the start and puts the three, neither getting the key or signing; both hold the App's own lock, held by
     no mint, for their own run. The start takes a digest, a port and replace alone, refusing before anything is read
-    until the settings reach a job. The start is kept in the key holder alone, never exported. GitHub's web address
+    where it is handed no fleet's layer. The start is kept in the key holder alone, never exported. GitHub's web address
     follows its API's; the manifest is X15's; a conversion's answer is an App only with an ID, a slug and an RSA key,
     and an owner's login only GitHub's; the client's page reads one HTTP/1 request with its headers bounded. The
     conversion and its two puts end within a stop's grace."""

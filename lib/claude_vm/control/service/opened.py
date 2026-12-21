@@ -218,6 +218,14 @@ class Opened:
         opened = await asyncio.to_thread(self._opened)
         return await asyncio.to_thread(layer.of, self.home if opened else None, kept, self.environ)
 
+    async def own(self) -> Mapping[str, object]:
+        import asyncio
+
+        from claude_vm.control import layer
+
+        opened = await asyncio.to_thread(self._opened)
+        return await asyncio.to_thread(layer.own, self.home if opened else None, self.environ)
+
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         from claude_vm.control.service import approvals
 
@@ -358,12 +366,13 @@ class Opened:
         return await asyncio.to_thread(self._read, name, host, self.kept)
 
     def _read(self, name: str, host: str | None, kept: Mapping[str, object]) -> object:
-        """name's value for host from the fleet's layer (control/layer.py), kept over the home's files; None where it
-        cannot be read."""
+        """name's value for host from the fleet's layer (control/layer.py), kept over the home's files, host's alone
+        read; None where it cannot be read."""
         from claude_vm.control import layer
 
         try:
-            return layer.resolved(layer.of(self.home, kept, self.environ), host, environ=self.environ)[name].value
+            given = layer.of(self.home, kept, self.environ, () if host is None else (host,))
+            return layer.resolved(given, host, environ=self.environ)[name].value
         except (layer.Unread, KeyError):
             return None
 

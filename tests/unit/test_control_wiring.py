@@ -183,6 +183,9 @@ class Fleet:
     async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]:
         return layer.of(None, kept)
 
+    async def own(self) -> Mapping[str, object]:
+        return {}
+
     def seeded(self, host: str) -> bool:
         return host == "lab"
 
