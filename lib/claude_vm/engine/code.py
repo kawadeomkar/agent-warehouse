@@ -70,7 +70,7 @@ import os
 import posixpath
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -1232,13 +1232,20 @@ def notes_text(values: Mapping[str, object]) -> str:
 
 
 async def window(
-    ctx: Context, host: fleet.Host, asked: Asked, *, in_deploy: bool = False, route: routes.Route | None = None
+    ctx: Context,
+    host: fleet.Host,
+    asked: Asked,
+    *,
+    in_deploy: bool = False,
+    route: routes.Route | None = None,
+    made: Callable[[Context, fleet.Host, Asked, str, routes.Route | None], Opening] | None = None,
 ) -> bool:
-    """asked's VM opened in the editor, its editor stage run, over route (settled where None): True once the window
-    opened. Failed for what stopped it, said by the stage's end; inside deploy (in_deploy) said instead with the line
-    that opens it later, and False, the stage skipped and nothing else stopped."""
+    """asked's VM opened in the editor, its editor stage run, over route (settled where None), by made's run (Opening's,
+    or a client's: control/client/code.py): True once the window opened. Failed for what stopped it, said by the
+    stage's end; inside deploy (in_deploy) said instead with the line that opens it later, and False, the stage skipped
+    and nothing else stopped."""
     try:
-        opening = Opening(ctx, host, asked, before(asked, _values(host.values)), route)
+        opening = (made or Opening)(ctx, host, asked, before(asked, _values(host.values)), route)
     except Failed as failed:
         if not in_deploy:
             raise

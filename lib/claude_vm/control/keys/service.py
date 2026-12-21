@@ -79,7 +79,7 @@ METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
         Role.SERVICE: frozenset(
             {UNLOCK, PUT, REMOVE, INPUT_PUT, APPROVED, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE}
-            | {AGENT_LOAD, HOST_RELEASED}
+            | {AGENT_LOAD, HOST_RELEASED, HOST_KEY}
         ),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
         Role.JOB: frozenset({REDEEM}),
@@ -1134,14 +1134,15 @@ class Holder:
 
     async def _host_key(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """The public key filed under given's host (relay.kept), where the grant's kind may sign through the relay and
-        its target is that host, or one of the machines it was handed (Grant.hosts); host.unfiled where none is."""
+        its target is that host, or one of the machines it was handed (Grant.hosts), or for the service, which asks it
+        only for a machine the asking editor device holds (control/service/road.py); host.unfiled where none is."""
         import asyncio
 
         from claude_vm.control.keys import relay
         from claude_vm.ssh import hostkeys
 
-        grant, host = self._grant(peer), given["host"]
-        if not grant.allowed.agent or host not in {grant.target, *grant.hosts}:
+        grant, host = None if peer.role is Role.SERVICE else self._grant(peer), given["host"]
+        if grant is not None and (not grant.allowed.agent or host not in {grant.target, *grant.hosts}):
             raise Refused("grant.refused")
         if self.agent is None:
             raise Refused("agent.unloaded")

@@ -54,6 +54,7 @@ from claude_vm.control.service import (
     notices,
     passkeys,
     retention,
+    road,
     saves,
     schedule,
     settings,
@@ -131,6 +132,7 @@ OPERATIONS = sorted(
         controls.FREE,
         controls.REVIEWED,
         controls.RELEASED,
+        road.ROAD,
         saves.LIST,
         saves.COLLECTED,
         saves.KEEP,
@@ -213,6 +215,9 @@ class Fleet:
         return None
 
     def took(self, identity: str) -> None:
+        return None
+
+    def road(self, machine: str) -> Mapping[str, object] | None:
         return None
 
     async def changed(self) -> None:

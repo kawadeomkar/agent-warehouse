@@ -214,6 +214,8 @@ class Fleet(Protocol):
 
     def taken_kept(self, identity: str) -> bool: ...
 
+    def road(self, machine: str) -> Mapping[str, object] | None: ...
+
     async def changed(self) -> None: ...
 
 
@@ -282,6 +284,9 @@ class Unopened:
 
     def taken_kept(self, identity: str) -> bool:
         return False
+
+    def road(self, machine: str) -> Mapping[str, object] | None:
+        return None
 
     async def changed(self) -> None:
         import asyncio
@@ -405,6 +410,7 @@ def parts(
         passkeys,
         push,
         retention,
+        road,
         saves,
         schedule,
         settings,
@@ -522,6 +528,7 @@ def parts(
         shown,
         listing.operation(opened, folder),
         *lists.operations(keys.held, read.hosts),
+        road.operation(opened, read.road, keys.host_key),
         *settings.operations(opened, approving, read.layer),
         credentials.operation(approving, keys.approved),
         *kinds,

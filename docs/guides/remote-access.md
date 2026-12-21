@@ -149,6 +149,25 @@ would undo what every connection holds (`RemoteCommand`, `LocalCommand`, `Forwar
 `aw settings claude_ssh_options --value ProxyJump=me@bastion.example,ServerAliveInterval=30`. A `ProxyJump` or a
 `ProxyCommand` there takes the hop's place in every alias.
 
+## With a controller: through its jump
+
+Once a [control VM](control-vm.md) runs your fleet, this computer is its client, and `aw code <vm>` asks the controller
+for the VM's road before it opens anything. It sends the public half of this computer's editor device key, never the
+private half. The controller answers only for a VM that this editor device holds: one it does not hold, one the
+controller does not know, and one it has not read yet get the same answer, and nothing is opened. The page gives an
+editor device its VMs.
+
+- **The alias** in the managed SSH config goes through the controller's jump account, `aw-jump-<controller's ID>`,
+  and offers the editor device's key. The VM's host key is the one the controller holds, filed under the VM's identity
+  in the project's known-hosts file. `aw code` itself reaches the VM the same way, for the session copy and the carry.
+- **A tailnet road** that skips the jump is not built yet: every VM goes through the jump.
+- **GitHub's device flow** from the Claude terminal is not started at a client, since only the controller can count
+  the fleet's logins. The window says so, with the `aw login` line that signs gh in through the controller.
+- **Departed VMs.** Each `aw code` at a client takes out the aliases this computer wrote through the jump for a VM the
+  editor device no longer holds, and the blocks it wrote for another controller. It removes only blocks its own writer
+  marked and recorded for a controller, never a block you wrote. A fleet without a controller leaves all of these
+  alone when it prunes, and says they are recorded elsewhere.
+
 ## Tailscale on each VM
 
 `vpn: tailscale` joins each VM to your tailnet itself ([Tailscale](tailscale.md)), which adds what a route to the LAN
