@@ -191,7 +191,8 @@ or its own host name): a controller never goes on a machine of the fleet it driv
 
 Some requests wait for your passkey: deleting a VM, any credential, adding or revoking a device, a setting the
 controller lists, an update or a reboot of the control VM, a change to the whole fleet with no names given, the start
-of a VM that is not running (as the controller's last status read found it), and, under the GitHub App opt-in alone, a later change to a machine's repository list or a push given
+of a VM that is not running (as the controller's last status read found it; one that read could not see counts as not
+running), and, under the GitHub App opt-in alone, a later change to a machine's repository list or a push given
 to it. Each makes one approval, which names what it does and every machine it touches; the page asks your passkey for
 it, and its job starts only once the approval verifies. An agent's device asks as any device does and never gives one.
 

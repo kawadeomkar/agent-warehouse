@@ -1,8 +1,8 @@
 """A job's reach of a machine by its identity (card L46c, docs/architecture/engine/11-control.md §16.11): at the place
 the service found it (its job's PLACE argument, or a renewal's facts), through its host's hop with the hop's key alone,
 in an ssh-agent that is the job's own child held to the hop's host key, the machine's key checked strictly against the
-one the key holder files under its identity, and the fleet key signing through the relay; its host's settings through
-a port that refuses until the fleet's settings reach a job (card L46e)."""
+one the key holder files under its identity, and the fleet key signing through the relay; its host's settings from
+the fleet's layer the job was handed (card L46d)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from claude_vm.control.service.opened import HOP_KNOWN
 from claude_vm.control.service.signins import PLACE
 
 if TYPE_CHECKING:
@@ -35,14 +36,15 @@ LISTEN_MOST: Final = 5.0
 KNOWN_HOSTS_MOST: Final = 1 << 20
 RELAY: Final = "SSH_AUTH_SOCK"
 AGENT_OPTION: Final = "IdentityAgent"
-UNSETTLED: Final = "The fleet's settings do not reach a job yet (card L46e), so {method} reaches no machine on {host}."
+ACCOUNT: Final = "vm_user"
+PROGRAM: Final = "ssh_executable"
 
 
 @dataclasses.dataclass(frozen=True)
 class Place:
     """Where the service found a machine (opened.Opened.place): its host, its name, its address and its VMID; its
-    host's hop from the host's host.yml (its address, account and port); and the controller's own values of this
-    computer's rows for it (opened.OWN_ROWS)."""
+    host's hop from the host's host.yml (its address, account and port) and the controller's file of the hops' host
+    keys (known_hosts); and the controller's own values of this computer's rows for it (opened.OWN_ROWS)."""
 
     host: str
     name: str
@@ -55,6 +57,7 @@ class Place:
     options: Mapping[str, str]
     proxy: str
     ca_file: str
+    known_hosts: str
 
 
 @dataclasses.dataclass(frozen=True)
@@ -69,14 +72,20 @@ class Hosted:
     ssh: str
 
 
-Settings = Callable[["Context", str, str], Awaitable[Hosted]]
+Settings = Callable[["Context", Place], Awaitable[Hosted]]
 
 
-async def unsettled(ctx: Context, host: str, machine: str) -> Hosted:
-    """No host's settings: what the reach is given until the fleet's settings reach a job."""
-    from claude_vm.control.job.main import Refused
+async def layered(ctx: Context, place: Place) -> Hosted:
+    """place's host's settings for its machine from the fleet's layer the job was handed (Context.values): its account
+    (vm_user), its settings, the ssh program (ssh_executable, else ssh), port 22, a pool VM's, and the place's file of
+    the hops' host keys; Refused where the job was handed no layer or it cannot be read."""
+    from claude_vm.ssh import runner
 
-    raise Refused(UNSETTLED.format(method=ctx.method, host=host))
+    values = ctx.values(place.host, place.name)
+    user, program = values[ACCOUNT].value, values[PROGRAM].value
+    settings = {name: value.value for name, value in values.items()}
+    ssh = program if isinstance(program, str) and program else runner.SSH_PROGRAM
+    return Hosted(place.known_hosts, str(user), settings, SSH_PORT, ssh)
 
 
 def placed(given: object) -> Place:
@@ -86,7 +95,7 @@ def placed(given: object) -> Place:
     from claude_vm.control.job.main import Refused
 
     held = given if isinstance(given, Mapping) else {}
-    words = [held.get(each) for each in ("host", "name", "address", "hop_address", "hop_account")]
+    words = [held.get(each) for each in ("host", "name", "address", "hop_address", "hop_account", HOP_KNOWN)]
     numbers = [held.get(each) for each in ("vmid", "hop_port")]
     own = [held.get(each) for each in ("vm_ssh_route", "network_proxy", "tls_ca_file")]
     options = held.get("vm_ssh_options")
@@ -99,18 +108,20 @@ def placed(given: object) -> Place:
         or not all(isinstance(each, str) for pair in options.items() for each in pair)
     ):
         raise Refused("The job was given no place for its machine: the service found none.")
-    host, name, address, hop_address, hop_account = map(str, words)
+    host, name, address, hop_address, hop_account, known_hosts = map(str, words)
     vmid, hop_port = (int(str(each)) for each in numbers)
     way, proxy, ca_file = map(str, own)
     held_options = {str(key): str(value) for key, value in options.items()}
-    return Place(host, name, address, vmid, hop_address, hop_account, hop_port, way, held_options, proxy, ca_file)
+    return Place(
+        host, name, address, vmid, hop_address, hop_account, hop_port, way, held_options, proxy, ca_file, known_hosts
+    )
 
 
 @dataclasses.dataclass(frozen=True)
 class Machines:
     """The reach of a machine by its identity (main.Reach.machine), its host's settings through settings."""
 
-    settings: Settings = unsettled
+    settings: Settings = layered
 
     async def machine(
         self, ctx: Context, identity: str, name: str | None = None, place: Mapping[str, object] | None = None
@@ -139,7 +150,7 @@ class Machines:
             key = await ctx.known(identity)
         except Answered as refused:
             raise Refused(f"No host key of {where.name}'s is filed for the fleet key ({refused.code}).") from None
-        hosted = await self.settings(ctx, where.host, where.name)
+        hosted = await self.settings(ctx, where)
         known = os.path.join(ctx.home, KNOWN.format(identity=identity))
         Path(known).write_text(f"{identity} {key}\n")
         control = os.path.dirname(ctx.control(hosted.user, hosted.vm_port))
