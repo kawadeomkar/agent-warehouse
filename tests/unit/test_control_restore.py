@@ -529,10 +529,9 @@ def test_control_reviewed_asks_devices_reviewed_by_this_computer_s_own_key(capsy
 
 def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: Path, exported, monkeypatch, capsys):
     """--rebuild beside another word, a record that hands the fleet over or names no controller, no key to the saves,
-    an export that is no plain file or is not there, a computer the export holds none of, a fleet of more hosts than
-    one (SEVERAL, until card L24d), an unfinished rebuild from another export, and a record that names no control VM:
-    each refused, the old controller never asked. An old VM of another host goes on, never looked at, said in the
-    plan."""
+    an export that is no plain file or is not there, a computer the export holds none of, an unfinished rebuild from
+    another export, and a record that names no control VM: each refused, the old controller never asked. An old VM on
+    none of the fleet's hosts goes on, never looked at, said in the plan."""
     from types import SimpleNamespace
 
     from claude_vm.control import bootstrap
@@ -566,9 +565,6 @@ def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: 
     monkeypatch.setattr(rebuilt, "answering", never)
     folder = tmp_path / "state"
     folder.mkdir()
-    with pytest.raises(bootstrap.Refused) as several:
-        bootstrap._rebuilding(None, None, folder, "x", ["pve", "pve2"])
-    assert str(several.value) == bootstrap.SEVERAL.format(hosts="pve, pve2")
     with pytest.raises(rebuilt.Refused, match="names no control VM"):
         bootstrap._rebuilding(None, None, folder, "x")
     kept = {"format": bootstrap.FORMAT, "vmid": 9001, "tpm": False, "mark": "0a1b", "rebuild": "f" * 64}
@@ -581,9 +577,9 @@ def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: 
     monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
     elsewhere = bootstrap._rebuilding(None, None, folder, "x").old
     unlooked = Host("", "running")
-    assert rebuilt.standing(unlooked, elsewhere, "pve2") is None  # type: ignore[arg-type]
+    assert rebuilt.standing({"pve2": unlooked}, elsewhere) is None  # type: ignore[dict-item]
     assert unlooked.states == ["running", "stopped"]
-    assert rebuilt.old_said(elsewhere, None, "pve2") == rebuilt.OLD_HOST.format(vmid=9001, old="x")
+    assert rebuilt.old_said(elsewhere, None, {"pve2"}) == rebuilt.OLD_HOST.format(vmid=9001, host="x")
     monkeypatch.setattr(rebuilt, "answering", never)
     monkeypatch.setattr(rebuilt, "controller_of", lambda _home, _record: state.Controller("c0", "a", "other", folder))
     with pytest.raises(rebuilt.Refused, match="no computer other not revoked"):
@@ -631,30 +627,38 @@ class Host:
         return SimpleNamespace(status=self.states.pop(0))
 
 
+class Unasked:
+    """Another host's administrator, which the old control VM's reads never reach (card L24d)."""
+
+    def __getattr__(self, name: str) -> object:
+        raise AssertionError(f"another host's administrator was asked {name}")
+
+
 def test_the_old_vm_is_left_where_its_vmid_holds_another_and_looked_at_again_after_the_yes(monkeypatch) -> None:
     """A VM at the old VMID whose notes lack the mark, even running, is said as another's and never changed; the old
     VM, stopped at the plan and started before the yes, is refused with nothing written; a write refused is said as
-    unwritten (review 620's L3, L4, L5)."""
+    unwritten (review 620's L3, L4, L5); each read and write by the old VM's own host's administrator alone, another
+    host's never asked (card L24d)."""
     from claude_vm.pve import outside
     from claude_vm.pve.answers import ProxmoxError
 
     old = rebuilt.Old(9001, "abcdef0123456789", "x")
     other = Host("notes edited by hand", "running")
-    found = rebuilt.standing(other, old, "x")  # type: ignore[arg-type]
-    rebuilt.unbooted(other, old, found)  # type: ignore[arg-type]
-    assert rebuilt.old_said(old, found, "x") == rebuilt.OLD_OTHER.format(vmid=9001)
+    found = rebuilt.standing({"y": Unasked(), "x": other}, old)  # type: ignore[dict-item]
+    rebuilt.unbooted({"y": Unasked(), "x": other}, old, found)  # type: ignore[dict-item]
+    assert rebuilt.old_said(old, found, {"x"}) == rebuilt.OLD_OTHER.format(vmid=9001, host="x")
     assert other.states == ["running", "stopped"]
     written: list[Mapping[str, object]] = []
     monkeypatch.setattr(outside, "configure", lambda _a, _n, _v, changes, _d: written.append(changes))
     started = Host(f"made {outside.MARK}{old.mark}", "stopped", "running")
-    found = rebuilt.standing(started, old, "x")  # type: ignore[arg-type]
+    found = rebuilt.standing({"y": Unasked(), "x": started}, old)  # type: ignore[dict-item]
     with pytest.raises(rebuilt.Refused) as refused:
-        rebuilt.unbooted(started, old, found)  # type: ignore[arg-type]
-    assert str(refused.value) == rebuilt.OLD_RUNS.format(vmid=9001, node="pve") and written == []
+        rebuilt.unbooted({"y": Unasked(), "x": started}, old, found)  # type: ignore[dict-item]
+    assert str(refused.value) == rebuilt.OLD_RUNS.format(vmid=9001, node="pve", host="x") and written == []
 
     def stale(*_given: object) -> None:
         raise ProxmoxError("the config changed")
 
     monkeypatch.setattr(outside, "configure", stale)
     with pytest.raises(rebuilt.Refused, match="was not set not to start at boot .the config changed."):
-        rebuilt.unbooted(Host("", "stopped"), old, found)  # type: ignore[arg-type]
+        rebuilt.unbooted({"x": Host("", "stopped")}, old, found)  # type: ignore[dict-item]
