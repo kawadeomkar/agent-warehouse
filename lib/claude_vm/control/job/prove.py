@@ -144,10 +144,7 @@ async def scan(ctx: Context) -> str:
     return "succeeded"
 
 
-type Reached = tuple[Job, runner.Target, Mapping[str, str]]
-
-
-async def reached(ctx: Context, identity: str, place: Listed, key: str) -> Reached:
+async def reached(ctx: Context, identity: str, place: Listed, key: str) -> tuple[Job, runner.Target, Mapping[str, str]]:
     """The listed machine as a job reaches it: straight to its address as its user, its key checked strictly against
     key under its identity, the fleet key signing through the relay alone; Refused where the job names no relay."""
     from pathlib import Path
@@ -178,7 +175,7 @@ async def reached(ctx: Context, identity: str, place: Listed, key: str) -> Reach
 class Prove:
     """The work of a proof: reach gives the machine as the job reaches it (reached)."""
 
-    reach: Callable[[Context, str, Listed, str], Awaitable[Reached]] = reached
+    reach: Callable[[Context, str, Listed, str], Awaitable[tuple[Job, runner.Target, Mapping[str, str]]]] = reached
 
     async def __call__(self, ctx: Context) -> str:
         from claude_vm.control.job.main import Refused
