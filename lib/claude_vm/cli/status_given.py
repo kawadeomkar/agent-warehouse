@@ -1,33 +1,41 @@
-"""The read job's child (cards L14, L14a, X32): one host's settings, or the listed machines', that host's audit token
-and the job's control folder, read as one JSON document from standard input once the process is undumpable; then the
-status engine with --emit, each machine reached by the read job's key (guest/reader.py), through the host where its VMs
-are reached through it, by the job's own hop. No file of the fleet's is read here (§16.11).
-"""
+"""The read job's child (cards L14, L14a, X32, L46j): one host's settings, or the listed machines', with its token, the
+job's control folder, what the key holder told the job of the fleet's secrets, the password where sudo asks and the
+fleet's layer, read as one JSON document from standard input once undumpable; each VM's block filled and the digests
+worked out here; then the status engine with --emit, each machine reached by the read job's key (guest/reader.py),
+through the host by the job's own hop where its VMs are. No file of the fleet's is read here (§16.11)."""
 
 from __future__ import annotations
 
 import json
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from typing import Any, Final
 
 from claude_vm.cli import status_inputs
-from claude_vm.fleet import hosts, overrides, paths
+from claude_vm.fleet import hopkeys, hosts, overrides, paths
 from claude_vm.hosts import model
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
-from claude_vm.ssh import runner
+from claude_vm.status import held as status_held
 from claude_vm.vendors import proxy
 
 MAIN: Final = "claude_vm.cli.status_given"
 TOKEN: Final = "token"
+HELD: Final = "held"
+FILED: Final = "filed"
+PASSWORD: Final = "password"
+VALUES: Final = "values"
+UNWORKED: Final = "unworked"
 OPTS: Final = "opts"
 CONTROL: Final = "cp"
 JOB_CONTROL: Final = "control"
 JOB_CONTROL_REFUSED: Final = "control_refused"
 JOB_HOP_KEY: Final = "hop_key"
+JOB_HOPS: Final = "hops"
+HOST_KEYS: Final = "host_keys"
 NO_CONFIG: Final = "-F none"
 BASE: Final = ("proxmox_template_vmid", "proxmox_template_name", "proxmox_node", "proxmox_template_rebuild")
 STDIN_MOST: Final = 1 << 22
@@ -48,10 +56,10 @@ class Refused(Exception):
         self.command = command
 
 
-def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str], key: Secret) -> dict[str, object]:
+def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str]) -> dict[str, object]:
     """host's settings as a read job's arguments carry them, LISTED's the listed machines': status_inputs.load's dict
-    (hostless's) as data, no secret and no function in it, desired worked out here for each VM of the host's pool and
-    each with settings of its own; a name it could not list, or whose digest cannot be worked out, is left out."""
+    (hostless's) as data, worked out with no vault (card L46j), so no secret and no function in it; each VM's block
+    unfilled, the vault's host keys none and desired none, which the child works out from what the job hands it."""
     from claude_vm.pve import outside
 
     opts = status_inputs.Opts(emit=True, json=True)
@@ -62,29 +70,21 @@ def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str], key: S
         assert isinstance(listed, dict)
         config["listed"] = {**listed, "home": None}
         return config
-    config = status_inputs.load(fleet, host, opts, environ=environ, key=key)
+    config = status_inputs.load(fleet, host, opts, environ=environ, unvaulted=True)
     config.pop("password")
     nothing_listed: dict[str, object] = {"home": None, "known_hosts": "", "machines": [], "refused": ""}
     config["listed"] = nothing_listed
-    pool, per_vm = config.pop("pool"), config["per_vm"]
-    assert isinstance(pool, dict) and isinstance(per_vm, dict)
-    known = paths.user_home(environ) / runner.PERSONS_KNOWN_HOSTS[0].relative_to("~")
+    pool = config.pop("pool")
+    assert isinstance(pool, dict)
     hop = config["hop"]
     assert isinstance(hop, dict)
-    config["hop"] = {**hop, "known_hosts": str(known)}
+    config["hop"] = {**hop, HOST_KEYS: list(hopkeys.read(fleet, host))}
     reached = hosts.reach(hosts.Layout(fleet, environ), model.Request(host=host, names=(), read_only=True))
     fields = reached.fields
     value = {name: one.value for name, one in overrides.resolve(fleet, host, {}, environ=environ).items()}
     at = f"[{fields.address}]" if ":" in fields.address else fields.address
     url = f"https://{at}:{fields.api_port}"
     record = pool["fleet"]
-    desired = pool["desired"]
-    digests: dict[str, str] = {}
-    for name in sorted({*per_vm, *_members(pool["client"], str(pool["pool"]))}):
-        try:
-            digests[name] = desired(name)
-        except (ValueError, OSError):
-            continue
     pool.update(
         client={
             "url": url,
@@ -96,20 +96,98 @@ def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str], key: S
         },
         base={name: value[name] for name in BASE},
         fleet=None if record is None else {"format": record.format, "fleet": record.fleet, "stores": {**record.stores}},
-        vault_keys=sorted(pool["vault_keys"]),
-        desired=digests,
+        vault_keys=[],
+        desired=None,
     )
     config["pool"] = pool
     return config
 
 
+@dataclass(frozen=True)
+class Handed:
+    """What the job hands a host's read beside its settings: what the key holder told it of the fleet's secrets (None:
+    nothing, as for the listed machines), the identities filed for the fleet key, the VM user's password where sudo
+    asks, and every setting's value for a run against the host, as the job worked it out from the fleet's layer and the
+    controller's own rows (None: none was handed)."""
+
+    held: status_held.Held | None = None
+    filed: tuple[str, ...] = ()
+    password: Secret | None = None
+    values: Mapping[str, overrides.Value] | None = None
+
+
+def handed(given: dict[str, Any]) -> Handed:
+    """HELD, PASSWORD and VALUES taken out of given, as the job hands them; Refused where one is of no such form."""
+    said, password, values = given.pop(HELD, None), given.pop(PASSWORD, None), given.pop(VALUES, None)
+    if password is not None and not isinstance(password, str):
+        raise Refused("the password is text")
+    if values is not None and not (
+        isinstance(values, dict)
+        and all(isinstance(pair, list) and len(pair) == 2 and pair[1] in overrides.LAYERS for pair in values.values())
+    ):
+        raise Refused("the settings' values are each a value and its layer")
+    filed = said.get(FILED) if isinstance(said, dict) else ()
+    if not isinstance(filed, (list, tuple)) or not all(isinstance(one, str) for one in filed):
+        raise Refused("the identities filed are a list of names")
+    try:
+        held = None if said is None else status_held.read(said)
+    except status_held.Refused as refused:
+        raise Refused(str(refused)) from None
+    return Handed(
+        held,
+        tuple(filed),
+        None if password is None else Secret(password),
+        None if values is None else {name: overrides.Value(name, *pair) for name, pair in values.items()},
+    )
+
+
+def filled(config: dict[str, Any], given: Handed) -> None:
+    """config's VM blocks the service worked out with no vault filled with what the key holder told the job
+    (status_inputs.filled), and the identities filed for the fleet key as the host keys kept; Refused where a block is
+    unfilled and the job handed nothing of it."""
+    blocks = [config.get("vm"), *(one.get("vm") for one in config.get("per_vm", {}).values())]
+    unfilled = [block for block in blocks if isinstance(block, dict) and status_inputs.UNFILLED in block]
+    if unfilled and given.held is None:
+        raise Refused("a host's read is handed what the key holder holds of the fleet's secrets")
+    for block in unfilled:
+        assert given.held is not None
+        status_inputs.filled(block, given.held)
+    pool = config.get("pool")
+    if isinstance(pool, dict) and given.held is not None:
+        pool["vault_keys"] = sorted(given.filed)
+
+
+def digests(client: Any, pool: Mapping[str, Any], own: Iterable[str], given: Handed, token: Secret) -> dict[str, str]:
+    """The digest each VM of the host's pool, and each with settings of its own, converges to now, from the host's
+    values the job handed (as status_inputs' _desired takes them), its token and the password where sudo asks: none
+    where no values were handed or the code's version cannot be read; a name whose digest cannot be worked out, or a
+    pool the API did not list, left out."""
+    from claude_vm.guest import desired
+
+    values = given.values
+    if values is None:
+        return {}
+    try:
+        version = desired.version()
+    except OSError:
+        return {}
+    found: dict[str, str] = {}
+    for name in sorted({*own, *_members(client, str(pool["pool"]))}):
+        try:
+            chosen = desired.choices(name, values, password=given.password, key=token)
+            found[name] = desired.digest(values, chosen, version)
+        except (ValueError, OSError):
+            continue
+    return found
+
+
 def _members(client: Any, pool: str) -> set[str]:
+    """The names of pool's VMs, as the client lists them (left open: the run closes it); none where it cannot."""
     from claude_vm.pve.client import ProxmoxError
     from claude_vm.vendors.transport import TransportError
 
     try:
-        with client:
-            listed = client.pool(pool)
+        listed = client.pool(pool)
     except (ProxmoxError, TransportError, OSError, ValueError):
         return set()
     return {member.name for member in listed.members if member.type == "qemu" and member.name}
@@ -139,6 +217,12 @@ def readers(config: dict[str, Any], home: str) -> None:
         one["reach"] = made(one["reach"], gate=True)
 
 
+def refused(sentence: str) -> dict[str, object]:
+    """A host's settings the service could not work out, handed to its read in their place: its sentence, which the
+    child refuses the host with, said as the host's one line."""
+    return {UNWORKED: sentence}
+
+
 def _given(text: bytes) -> tuple[dict[str, Any], Secret | None]:
     try:
         found = json.loads(text) if len(text) <= STDIN_MOST else None
@@ -152,7 +236,7 @@ def _given(text: bytes) -> tuple[dict[str, Any], Secret | None]:
     return found, None if said is None else Secret(said)
 
 
-def _pool(given: dict[str, Any], secret: Secret | None) -> Any:
+def _pool(given: dict[str, Any], secret: Secret | None, handed: Handed | None = None) -> Any:
     from claude_vm.cli import status_pool
     from claude_vm.fleet.record import FleetRecord
     from claude_vm.pve import pin, template
@@ -170,6 +254,8 @@ def _pool(given: dict[str, Any], secret: Secret | None) -> Any:
     pool["base"] = template.Base.of(pool["base"], pool=pool["pool"], host_flag=pool["host_flag"])
     pool["fleet"] = None if pool["fleet"] is None else FleetRecord(**pool["fleet"])
     pool["vault_keys"] = frozenset(pool["vault_keys"])
+    if pool["desired"] is None:
+        pool["desired"] = digests(pool["client"], pool, given.get("per_vm", {}), handed or Handed(), secret)
     pool["desired"] = known({str(name): str(digest) for name, digest in dict(pool["desired"]).items()})
     return status_pool.Pool(pool, listed)
 
@@ -186,11 +272,13 @@ def known(digests: Mapping[str, str]) -> Callable[[str], str]:
     return desired
 
 
-def own_hop(config: dict[str, Any], opts: status_inputs.Opts, control: str, refused: str = "", key: str = "") -> None:
+def own_hop(
+    config: dict[str, Any], opts: status_inputs.Opts, control: str, refused: str = "", key: str = "", known: str = ""
+) -> None:
     """config's hop made the read job's, where its host's VMs may be reached through it (vm_ssh_route host or auto) and
-    the run reads them: its socket in control, the host's key checked in its known-hosts file alone, no ssh
-    configuration, and the hop's key alone (key, its public half, the private in the job's agent); else taken out.
-    Refused in one line (NO_CONTROL), refused its why, where control or key is "" or no known-hosts file is named."""
+    the run reads them: its socket in control, its host's key checked in known alone, the job's file of the host keys
+    the settings carry (HOST_KEYS, card L46d's), no ssh configuration, and the hop's key alone; else taken out. Refused
+    in one line (NO_CONTROL), refused its why, where control, key or known is "" or the settings carry no host key."""
     from claude_vm.status import inputs, model
 
     hop = config.pop("hop", None) or {}
@@ -198,18 +286,19 @@ def own_hop(config: dict[str, Any], opts: status_inputs.Opts, control: str, refu
     if not hop or setting == "direct" or not model.status_needs_ssh(inputs.sections(opts.only)):
         return
     name = str(hop.get("name") or "the Proxmox host")
-    if not control or not hop.get("known_hosts") or not key:
+    if not control or not hop.get(HOST_KEYS) or not known or not key:
         why = refused or (
             "no control folder was given"
             if not control
-            else "its settings name no known-hosts file"
-            if not hop.get("known_hosts")
+            else "no host key of its hop is kept on the controller"
+            if not hop.get(HOST_KEYS) or not known
             else "it holds no key for the hop"
         )
         flag = str((config.get("pool") or {}).get("host_flag") or "")
         command = said("{status}", {"status": Line("status", {}, host_flag=flag)})
         raise Refused(NO_CONTROL.format(host=name, route=setting, why=why), command)
-    config["hop"] = {**hop, "key": key, "control_dir": control, "known_hosts": str(hop["known_hosts"])}
+    kept = {each: value for each, value in hop.items() if each != HOST_KEYS}
+    config["hop"] = {**kept, "key": key, "control_dir": control, "known_hosts": known}
 
 
 def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
@@ -222,11 +311,16 @@ def main(stdin: Any = None, environ: Mapping[str, str] = os.environ) -> int:
     try:
         vaultkey.undumpable()
         given, secret = _given((stdin or sys.stdin.buffer).read(STDIN_MOST + 1))
+        if UNWORKED in given:
+            raise Refused(f"not read: {given[UNWORKED]}")
         opts = _opts(given.pop(OPTS))
         control, refused = str(given.pop(JOB_CONTROL, "") or ""), str(given.pop(JOB_CONTROL_REFUSED, "") or "")
         readers(given, environ.get("HOME", "/nonexistent"))
-        own_hop(given, opts, control, refused, str(given.pop(JOB_HOP_KEY, "") or ""))
-        reader = _pool(given, secret)
+        key, known = (str(given.pop(each, "") or "") for each in (JOB_HOP_KEY, JOB_HOPS))
+        own_hop(given, opts, control, refused, key, known)
+        held = handed(given)
+        filled(given, held)
+        reader = _pool(given, secret, held)
     except (Refused, vaultkey.Failed, KeyError, TypeError, ValueError) as error:
         print(json.dumps({SAID: str(error), COMMAND: getattr(error, "command", "")}), flush=True)
         print(f"{MAIN}: {error}", file=sys.stderr)

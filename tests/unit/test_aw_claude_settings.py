@@ -54,6 +54,7 @@ from harness import LOGINS, REPO, _executable, _json_lines
 from test_aw_guest_remote import _settings as _status_settings
 from test_remote_control_unit import VALUES, _render
 
+from claude_vm.cli import status_inputs
 from claude_vm.fleet import passthrough, paths, registry, secrets
 from claude_vm.guest import states
 from claude_vm.guest.layer2 import claude_settings, remote_control, step
@@ -62,6 +63,7 @@ from claude_vm.guest.layer2.remote_control import RemoteControl
 from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+from claude_vm.status import held as status_held
 from claude_vm.status import model
 
 ROLE = REPO / "roles" / "claude_code"
@@ -742,14 +744,32 @@ def test_eligibility_rejects_any_api_key_source_and_any_other_login(status):
 
 @pytest.mark.parametrize(
     ("on", "key", "wanted"),
-    [(True, None, True), (True, API_KEY, False), (False, None, False), (False, API_KEY, False), ("true", None, False)],
+    [
+        (True, None, True),
+        (True, API_KEY, False),
+        (True, "", True),
+        (False, None, False),
+        (False, API_KEY, False),
+        ("true", None, False),
+    ],
 )
 def test_whether_remote_control_is_wanted_is_decided_in_one_place(on, key, wanted):
+    """remote_control.wanted is the one rule: the step's (remote_control_wanted), and aw status's from what is held of
+    the key, a computer's from its vault and a controller's from what its key holder tells a status read (card L46j:
+    status/held.py's facts, read back from their said form), equal for each case, a blank key one not set."""
     settings = {"claude_code_remote_control": on, "anthropic_api_key": None if key is None else Secret(key)}
     assert remote_control.remote_control_wanted(settings) is wanted
+    told = status_held.read(status_held.of({"anthropic_api_key": settings["anthropic_api_key"]}).said())
+    inputs = {
+        "claude_code_remote_control": on,
+        "github_auth_method": "auto",
+        "tailscale_auth_method": "web",
+        "tags": [],
+    }
+    assert status_inputs.held_fields(inputs, told)["claude"]["remote_control_wanted"] is wanted
     # aw status reads the same: no rule of its own.
     source = (REPO / "lib" / "claude_vm" / "cli" / "status_inputs.py").read_text()
-    assert "remote_control.remote_control_wanted(" in source and '"claude_code_remote_control"] is True' not in source
+    assert "remote_control.wanted(" in source and '"claude_code_remote_control"] is True' not in source
 
 
 # ---------------------------------------------------------------------------------------------- the path unit ---

@@ -697,9 +697,7 @@ def _forgetting(
             task.add_done_callback(watching.discard)
         return answer
 
-    from claude_vm.control.service import opened
-
-    refusals = {**operation.refusals, UNOPENED: UNOPENED_ERROR, opened.UNVAULTED: opened.UNVAULTED_ERROR}
+    refusals = {**operation.refusals, UNOPENED: UNOPENED_ERROR}
     return dataclasses.replace(operation, handler=asked, refusals=refusals)
 
 

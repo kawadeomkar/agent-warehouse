@@ -73,7 +73,9 @@ Five programs, each under an account of its own, and root's updater. What each h
 | The updater (root) | The releases, the one that runs and the one before | Installs a release whose tag no key of the signers file signed |
 
 Among the jobs, the status read job reads every host on a schedule, with the host's read-only token and a key the
-machines force to the read: it changes nothing, and holds both only while it runs. A job does not wait for you: an
+machines force to the read, and the VM user's password where sudo asks for one: it changes nothing, holds them only
+while it runs, and is told of the vault's other secrets only whether each is set. The service that starts it never
+opens the vault. A job does not wait for you: an
 approval is given before its job starts, and a Claude sign-in's attempt waits in the service for your code, which goes
 to the key holder, and a job of its own finishes it; the GitHub App's setup is two short jobs in the same way (above).
 One job still waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while
