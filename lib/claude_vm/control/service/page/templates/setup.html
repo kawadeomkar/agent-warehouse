@@ -4,7 +4,7 @@
 <p class="small"><a href="/">Fleet</a></p>
 <header class="ph"><h1>Set up your fleet</h1><span class="muted small">{{ done }} of {{ tasks|length }} done</span></header>
 <p class="muted small">Proxmox, Tailscale, the passphrase, this controller and this device were set up at your computer. Each answer here can be changed later.</p>
-{% if approvers %}<div class="note-line{% if approvers.missing %} todo{% endif %}" id="approvers"><p class="note">{{ approvers.said }}</p>{% if approvers.missing %}<a class="btn primary" href="{{ add_phone }}">Add a phone</a>{% endif %}</div>{% endif %}
+{% if approvers %}<div class="note-line{% if approvers.missing %} todo{% endif %}" id="approvers"><p class="note">{{ approvers.said }}</p>{% if approvers.missing %}<a class="btn primary" href="/control?add=phone#add">Add a phone</a>{% endif %}</div>{% endif %}
 {% if notice %}<p class="warnline bad" role="alert">{{ notice }}</p>{% endif %}
 {% for t in tasks %}
 <details class="sect task" id="{{ t.task.name }}"{% if t.opened %} open{% endif %}>

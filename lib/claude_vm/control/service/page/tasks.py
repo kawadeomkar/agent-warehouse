@@ -44,7 +44,6 @@ UNAPPROVED: Final = (
 )
 PHONES: Final = "Your phone approves too: {names}, with a passkey of its own."
 SECOND: Final = "A second approver approves too: {names}, with a passkey of its own."
-ADD_PHONE: Final = "/control?add=phone#add"
 UNFIT: Final = "The controller's store did not take the key: {message}."
 UNKEPT: Final = "{label}: not kept: {message}."
 UNSHAPED: Final = "{label}: not kept: one word of letters alone, at most 32."
@@ -88,7 +87,7 @@ def wanted(given: Mapping[str, str]) -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class Approvers:
-    """Set up's line on the approvers: what it says, and whether a second one is missing (ADD_PHONE its road)."""
+    """Set up's line on the approvers: what it says, and whether a second one is missing (its Add a phone)."""
 
     said: str
     missing: bool
@@ -191,7 +190,7 @@ def routes(page: Page, caller_of: Caller, posted: Posted, refused: Refused) -> l
             tasks = [replace(one, answers=values) if one.task.name == name else one for one in tasks]
         listed = await page.api.dispatch(api.Request(controls.DEVICES, {}), caller)
         context = {"ceremony": "", "title": "Set up", "tasks": tasks, "notice": notice, "done": done}
-        context |= {"approvers": approvers(listed), "add_phone": ADD_PHONE}
+        context |= {"approvers": approvers(listed)}
         context |= {"request_id": asking, "push_key": page.push_key or ""}
         templates = request.app.state.templates
         return templates.TemplateResponse(request, "setup.html", context, status_code=400 if problem else 200)

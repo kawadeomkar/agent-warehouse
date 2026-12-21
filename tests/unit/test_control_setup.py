@@ -59,6 +59,7 @@ ORIGIN = f"https://{NAME}"
 PHONE = "100.64.0.7"
 CANNED = "sk-ant-canned-0123456789"
 REFUSED = "sk-ant-refused-0123456789"
+ADD_PHONE = "/control?add=phone#add"
 SILENT = "sk-ant-silent-0123456789"
 UNHANDED = "sk-ant-unhanded-0123456789"
 UNCHECKED = "sk-ant-unchecked-0123456789"
@@ -632,11 +633,11 @@ async def test_set_up_names_a_missing_second_approver_and_leads_to_adding_a_phon
         await shown.store.write(lambda connection: connection.execute(computer))
         await shown.store.write(lambda connection: connection.execute(keyed, (b"1", "laptop1")))
         missing = await shown.client.get("/setup", headers=shown.headers)
-        adding = await shown.client.get(tasks.ADD_PHONE.partition("#")[0], headers=shown.headers)
+        adding = await shown.client.get(ADD_PHONE.partition("#")[0], headers=shown.headers)
         await shown.store.write(lambda connection: connection.execute(keyed, (b"2", "phone1")))
         phoned = await shown.client.get("/setup", headers=shown.headers)
     assert missing.status_code == phoned.status_code == adding.status_code == 200
-    line = f'<a class="btn primary" href="{tasks.ADD_PHONE}">Add a phone</a>'
+    line = f'<a class="btn primary" href="{ADD_PHONE}">Add a phone</a>'
     assert _escaped(tasks.UNAPPROVED) in missing.text and line in missing.text
     assert '<option value="phone" selected>' in adding.text and 'id="add"' in adding.text
     assert adding.text.count(" selected>") == 1
