@@ -22,7 +22,7 @@ from claude_vm.schema.words import PLACEHOLDER, Line
 from claude_vm.secret import Secret
 from claude_vm.text import one_line, plain_text
 
-NOT_STAGED = (export.MANIFEST, export.KEY)
+NOT_STAGED = (export.MANIFEST, export.KEY, export.HOP_KEYS)
 SAID_MOST = 100
 MOST_IMPORTED = 2 * export.MOST_TOTAL
 NOTHING = "nothing is imported"

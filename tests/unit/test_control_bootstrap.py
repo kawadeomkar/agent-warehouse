@@ -1202,10 +1202,19 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
         access.Administrator, "resources", lambda self, kind: lagging.pop() if lagging else listed(self, kind)
     )
     status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
-    imported = (control.recorded(folder) or {}).get("imported")
-    again = {**kept, "fleet_key": FLEET_KEY, "imported": imported}
-    assert (status, control.recorded(folder), lagging) == (0, again, [])
-    assert isinstance(imported, str) and len(imported) == 64
+    out, err = capsys.readouterr()
+    said = control.recorded(folder) or {}
+    imported, vault = said.get("imported"), said.get("export_vault")
+    # test: review 645's H1, the export kept is of another vault than this home's, so the last step writes it again
+    renewed = {"export": said.get("export"), "export_vault": vault, "imported": imported, "imported_vault": vault}
+    assert isinstance(vault, str) and len(vault) == 64 and vault != kept.get("export_vault")
+    again = {**kept, "fleet_key": FLEET_KEY, **renewed, "export_hosts": kept["hosts"]}
+    assert (status, lagging) == (0, [])
+    assert {key: (said.get(key), again.get(key)) for key in {*said, *again} if said.get(key) != again.get(key)} == {}
+    assert isinstance(imported, str) and len(imported) == 64 and said.get("export") != kept["export"]
+    assert control.EXPORT_VAULT_CHANGED in out and Path(str(said.get("export"))).is_file()
+    # test: review 646, the host's hop has no key in the person's known-hosts files, so the export says it carries none
+    assert export.UNKEYED.format(host="pve") in " ".join((out + err).split())
     named = [
         entry
         for entry in _pve(base, "GET", "cluster/resources", type="vm")["data"]
@@ -1542,6 +1551,8 @@ def test_a_moved_export_is_written_again_and_export_names_the_place_where_the_ho
     )
     out = capsys.readouterr().out
     assert rerun[0] == 0 and control.EXPORTED.format(target=again) in out
+    # test: review 646, the line the export ends with names the host whose hop has no key carried
+    assert export.UNKEYED.format(host="pve") in " ".join(out.split())
     assert [each for each in rerun[1] if each.endswith((control.EXPORT_ASK, control.EXPORT_AGAIN))] == [
         control.EXPORT_ASK,
         control.EXPORT_AGAIN,

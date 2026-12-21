@@ -340,6 +340,20 @@ class Opened:
         found = {HOST: one.host, NAME: one.name, ADDRESS: one.address, VMID_KEY: one.vmid, AUTOMATION: one.automation}
         return {**found, **hop, **own}
 
+    def holds(self, identity: str) -> bool | None:
+        """Whether identity's machine is the fleet's: True where a read that landed its host lists it, False where a
+        read landed every host the home holds and none lists it, None where that is not known."""
+        if any(one.identity == identity for each in self.held.values() for one in each):
+            return True
+        hosts = self._hosts()
+        return False if hosts and set(hosts) <= set(self.held) else None
+
+    def took(self, identity: str) -> None:
+        """identity kept as taken in the fleet's folder (fleet/taken.py)."""
+        from claude_vm.fleet import taken
+
+        taken.keep(self.home, identity)
+
     async def changed(self) -> None:
         import asyncio
 

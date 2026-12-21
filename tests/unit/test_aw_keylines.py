@@ -829,7 +829,9 @@ def test_the_engine_asks_the_verb_to_keep_this_computer_s_keys(monkeypatch, job)
 
 def test_only_is_refused_on_the_person_s_account_and_its_answer_held_to_its_shape(monkeypatch, job) -> None:
     """L19c: the engine's only asks keylines-only to keep the key's fingerprint on an automation account, never on
-    vm_user's (the person's), and takes its answer as removed's, or Unkept, and nothing else."""
+    vm_user's (the person's) nor where no vm_user is given, and takes its answer as removed's, or Unkept, and nothing
+    else; where sshd did not say its files, or names an AuthorizedKeysCommand, it asks nothing (Unproven, review 645's
+    M2), since no file's state could show the one key left."""
     sent: list[tuple[str, object]] = []
     answers: dict[str, object] = {keylines.CONNECTION: {"connection": None}, keylines.FILES: {"files": [WORD]}}
 
@@ -839,9 +841,17 @@ def test_only_is_refused_on_the_person_s_account_and_its_answer_held_to_its_shap
 
     monkeypatch.setattr(remote, "helper", helper)
     auto = runner.machine("agent-warehouse-machine-alpha", "192.0.2.1", "aw-auto", Path("/nonexistent"))
-    with pytest.raises(keylines.Refused, match="the person's own"):
-        asyncio.run(keylines.only(job, auto, _public(CTL), person="aw-auto", env={}))
+    for person in ("aw-auto", ""):
+        with pytest.raises(keylines.Refused, match="the person's own"):
+            asyncio.run(keylines.only(job, auto, _public(CTL), person=person, env={}))
     assert sent == []
+    unproven = []
+    for files in ({"error": "sshd"}, {"files": [WORD], "command": True}):
+        answers[keylines.FILES] = files
+        unproven.append(asyncio.run(keylines.only(job, auto, _public(CTL), person=ACCOUNT, env={})))
+    assert unproven == [keylines.Unproven(keylines.DEFAULTED), keylines.Unproven(keylines.SSHD, True)]
+    assert keylines.ONLY not in [verb for verb, _ in sent]
+    answers[keylines.FILES] = {"files": [WORD]}
     said = []
     for answer in (
         {"files": [{"file": WORD, "state": "removed", "removed": 2}]},

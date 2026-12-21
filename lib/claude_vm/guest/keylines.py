@@ -62,6 +62,7 @@ DEFAULTS_ONLY = (
     "only {files} were read on {name}, since its sshd did not say which files it reads: a file its sshd_config names"
     " elsewhere may still hold a line of the key"
 )
+UNPERSONED = "no vm_user is set for the machine, so the person's own account is not known: no key was taken off it"
 STILL_OPEN = "a connection that logged in with a removed key before its removal keeps working until it closes"
 COMMAND = (
     "{name}'s sshd also takes keys from the program its AuthorizedKeysCommand names, which this run neither reads nor"
@@ -166,6 +167,19 @@ class Added:
 @dataclasses.dataclass(frozen=True)
 class Unkept:
     """keylines-only changed nothing: no file sshd reads for the account holds a line of the key to keep."""
+
+
+@dataclasses.dataclass(frozen=True)
+class Unproven:
+    """keylines-only asked nothing: sshd did not say which files it reads (source DEFAULTED), or names an
+    AuthorizedKeysCommand (command), so no file's state shows the one key left to let in."""
+
+    source: str
+    command: bool = False
+
+    def said(self, name: str) -> tuple[str, ...]:
+        """DEFAULTS_ONLY and COMMAND, as Listed says them."""
+        return _sources(name, self.source, self.command)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -619,18 +633,23 @@ async def only(
     limits: runner.Limits = LIMITS,
     started: Callable[[Process], None] | None = None,
     stand_in: str | None = None,
-) -> Removed | Unkept | NotReached:
+) -> Removed | Unkept | Unproven | NotReached:
     """Every line of a key but key's taken out of every file sshd reads for target's account (as list finds them) by
-    keylines-only as the account, once a line of key stands in one of them: only_outcome's answer. Refused before
-    anything is asked where key is no Key, or the account is person's (vm_user's), whose keys are the person's own."""
+    keylines-only as the account, once a line of key stands in one of them: only_outcome's answer; Unproven, nothing
+    asked, where sshd did not say the files or names a command. Refused before anything is asked where key is no Key,
+    or the account is person's (vm_user's) or person is none."""
     if not isinstance(key, ssh_keys.Key):
         raise Refused("the key kept alone is given by its type and base64, a Key")
+    if not person:
+        raise Refused(UNPERSONED)
     if target.account == person:
         raise Refused(f"{person}'s keys are the person's own: only an automation account is left with one key")
     found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in)
     if isinstance(found, NotReached):
         return found
     words, source, command = found
+    if source != SSHD or command:
+        return Unproven(source, command)
     if not words:
         return NotReached(NO_FILE)
     request = {"account": target.account, "files": [*words], "keep": key.fingerprint}

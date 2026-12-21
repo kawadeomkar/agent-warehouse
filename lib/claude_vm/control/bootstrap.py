@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
 NAME: Final = names.CONTROL_VM
 RECORD: Final = "bootstrap.json"
+KEYED: Final = "keyed_export"
 KEY: Final = state.BOOTSTRAP_KEY
 FORMAT: Final = 1
 DENIED: Final = "Permission denied (publickey"
@@ -131,6 +132,22 @@ IMPORT_UNOPENED: Final = (
     " again asks it again"
 )
 UNTAKEN: Final = "The fleet's VMs keep the person's key, and this computer its vault: {why}"
+# §16.11
+EXPORT_RENEWED: Final = (
+    "The fleet's export {earlier} {why}, so it was written again at {target}, sealed with your passphrase, before the"
+    " controller imported it: keep that one apart from this computer."
+)
+EXPORT_MISSING: Final = "is not there"
+EXPORT_VAULT_CHANGED: Final = "is of the fleet's vault before it changed"
+EXPORT_HOSTS_CHANGED: Final = "is of other hosts than the fleet's now"
+EXPORT_RETYPED: Final = (
+    "error: the export written again needs its passphrase typed twice alike: what was made stays, and control run"
+    " again asks it again"
+)
+EXPORT_AGAIN_REFUSED: Final = (
+    "error: {why}: the fleet's export was not written again, so the controller imported none: what was made stays,"
+    " and control run again writes it"
+)
 FORGOTTEN: Final = (
     "This computer's copy of the bootstrap key is removed, so that a key the control VM's cloud-init writes back"
     " opens nothing."
@@ -588,17 +605,19 @@ def _made(private: Path, public: Path) -> None:
 
 
 def recorded(folder: Path) -> dict[str, Any] | None:
-    """The bootstrap's record in folder: the VMID it took, the plan it is for (Plan.kept), the mark its clone's notes
-    carry and, once written, where the fleet's export is, the fleet key's public line, the identities of the VMs
-    handed over (handed) and of those taken (taken, client/taken.py), the export's digest the controller imported
-    (imported), and the fleet's hosts the yes named (hosts, _hosts_given), with those a rebuild left behind (behind);
-    None where there is none."""
+    """The bootstrap's record in folder: the VMID, plan (Plan.kept) and mark and, once written, the export's place and
+    the vault and hosts it was of, the fleet key's line, the VMs handed and those settled (client/taken.py), the
+    import's digests, whether an export was sealed to the vault key (KEYED, fleet/export.py's keyed), and the hosts the
+    yes named with those a rebuild left behind (§16.11); None where there is none, or a record of KEYED alone, which
+    _record carries. Refused where it is no record of control's."""
     try:
         said = json.loads((folder / RECORD).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
         said = None
+    if said == {KEYED: True}:
+        return None
     if not (
         isinstance(said, dict)
         and said.get("format") == FORMAT
@@ -613,9 +632,11 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("fleet_key", ""), str)
         and isinstance(said.get("handed", []), list)
         and all(isinstance(each, str) for each in said.get("handed", []))
-        and isinstance(said.get("imported", ""), str)
-        and isinstance(said.get("taken", []), list)
-        and all(isinstance(each, str) for each in said.get("taken", []))
+        and all(isinstance(said.get(field, ""), str) for field in ("imported", "imported_vault", "export_vault"))
+        and isinstance(said.get(KEYED, False), bool)
+        and all(isinstance(said.get(field, []), list) for field in ("taken", "gone", "unaccounted", "export_hosts"))
+        and all(isinstance(each, str) for field in ("taken", "gone", "unaccounted") for each in said.get(field, []))
+        and all(_kept_host(each) for each in said.get("export_hosts", []))
         and isinstance(said.get("hosts", []), list)
         and all(_kept_host(each) for each in said.get("hosts", []))
         and isinstance(said.get("behind", []), list)
@@ -657,6 +678,8 @@ def _record(
     from .. import store as atomic
 
     said = {"format": FORMAT, **plan.kept, "vmid": vmid, "mark": secrets.token_hex(8)}
+    if _keyed_alone(folder):
+        said[KEYED] = True
     if export is not None:
         said["export"] = os.fspath(export)
     if rebuild:
@@ -800,13 +823,49 @@ def _handed(folder: Path, where: Any, controller: str, name: str, identity: str)
 
 
 def _imported(folder: Path, digest: object) -> None:
-    """The export's digest the controller imported kept in folder's record (imported), which client/taken.py reads
-    before it removes the vault."""
+    """The export's digest the controller imported kept in folder's record (imported), with the vault's digest it was
+    written of (imported_vault), which client/taken.py reads before it removes the vault."""
     from .. import store as atomic
 
     said = recorded(folder)
-    if said is not None and said.get("imported") != digest:
-        atomic.replace(folder / RECORD, json.dumps({**said, "imported": digest}, indent=2) + "\n", 0o600)
+    if said is not None:
+        written = {**said, "imported": digest, "imported_vault": said.get("export_vault", "")}
+        atomic.replace(folder / RECORD, json.dumps(written, indent=2) + "\n", 0o600)
+
+
+def _export_kept(folder: Path, vault: str) -> dict[str, Any] | None:
+    """The vault's digest an export was written of (vault) and the hosts the record keeps (_hosts_given), kept beside
+    its place in folder's record (export_vault, export_hosts): the record."""
+    from .. import store as atomic
+
+    said = recorded(folder)
+    if said is None:
+        return None
+    written = {**said, "export_vault": vault, "export_hosts": said.get("hosts", [])}
+    atomic.replace(folder / RECORD, json.dumps(written, indent=2) + "\n", 0o600)
+    return written
+
+
+def _export_stale(where: Any, said: Mapping[str, Any]) -> str:
+    """Why the export said keeps is not the fleet's as it is now (EXPORT_MISSING, EXPORT_VAULT_CHANGED,
+    EXPORT_HOSTS_CHANGED); "" where it is, or where this computer holds no vault to write one of."""
+    from ..fleet import sealed
+
+    export, vault = said.get("export"), sealed.digest(where)
+    if not vault:
+        return ""
+    if not isinstance(export, str) or not os.path.isfile(export):
+        return EXPORT_MISSING
+    if vault != said.get("export_vault"):
+        return EXPORT_VAULT_CHANGED
+    return EXPORT_HOSTS_CHANGED if said.get("export_hosts") != said.get("hosts", []) else ""
+
+
+def _keyed_alone(folder: Path) -> bool:
+    try:
+        return json.loads((folder / RECORD).read_text(encoding="utf-8")) == {KEYED: True}
+    except (OSError, ValueError):
+        return False
 
 
 def _off(where: Any, controller: str, name: str) -> None:
@@ -1592,22 +1651,42 @@ def export_target(fleet: str, given: object = None) -> Path:
 
 
 def exported(
-    where: Any, key: Secret, target: Path, passphrase: Secret, folder: Path, kept: Mapping[str, Any] | None
-) -> dict[str, Any] | None:
+    where: Any,
+    key: Secret,
+    target: Path,
+    passphrase: Secret,
+    folder: Path,
+    kept: Mapping[str, Any] | None,
+    refused: str = EXPORT_REFUSED,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[dict[str, Any] | None, str, list[str]]:
     """The fleet's export written to target, sealed with passphrase, then its place kept in the bootstrap's record
-    kept where there is one: the record. Refused, saying EXPORT_REFUSED, where the export is not written."""
+    kept where there is one: the record, the vault's digest it was written of (_export_kept keeps it), and a line for
+    each host whose hop has no key carried (export.UNKEYED). Refused, saying refused, where it is not written."""
     from .. import store as atomic
     from ..fleet import export, sealed
 
+    vault = sealed.digest(where)
     try:
-        export.write(where, key, target, passphrase=passphrase)
+        unkeyed = export.write(where, key, target, passphrase=passphrase, environ=environ)
     except (export.Refused, sealed.Refused) as error:
-        raise Refused(EXPORT_REFUSED.format(why=one_line(str(error), None).removeprefix("error: "))) from None
+        raise Refused(refused.format(why=one_line(str(error), None).removeprefix("error: "))) from None
+    lines = [export.UNKEYED.format(host=host) for host in unkeyed]
     if kept is None:
-        return None
+        return None, vault, lines
     said = {**kept, "export": os.fspath(target)}
     atomic.replace(folder / RECORD, json.dumps(said, indent=2) + "\n", 0o600)
-    return said
+    return said, vault, lines
+
+
+def _unused(target: Path) -> Path:
+    """target, else the first of target~1, target~2 and on that is not there: an export written again within the second
+    of the one before it."""
+    for number in range(1, 100):
+        if not os.path.lexists(target):
+            return target
+        target = target.with_name(f"{target.stem.rsplit('~', 1)[0]}~{number}{target.suffix}")
+    return target
 
 
 def _rebuilding(home: Any, record: Any, folder: Path, given: object) -> Rebuilding:
@@ -1876,7 +1955,10 @@ def control(run: Any, **values: object) -> int:
 
             from ..fleet import importing
 
-            export = (await asyncio.to_thread(recorded, folder) or {}).get("export")
+            kept = await asyncio.to_thread(recorded, folder) or {}
+            export, renewed = kept.get("export"), ""
+            if why := await asyncio.to_thread(_export_stale, place.home, kept):
+                export, renewed = await export_again(kept, why)
             if not isinstance(export, str) or not os.path.isfile(export):
                 return UNIMPORTED.format(export=export or "none")
             try:
@@ -1897,7 +1979,31 @@ def control(run: Any, **values: object) -> int:
             if answer.get("asked"):
                 raise Refused(IMPORT_UNOPENED)
             await asyncio.to_thread(_imported, folder, request["digest"])
-            return one_line(str(answer["said"]), 300)
+            return " ".join(part for part in (renewed, one_line(str(answer["said"]), 300)) if part)
+
+        async def export_again(kept: Mapping[str, Any], why: str) -> tuple[str, str]:
+            target = await asyncio.to_thread(_unused, export_target(fleet_record.fleet))
+            try:
+                await asyncio.to_thread(exports.checked, place.home, target)
+            except exports.Refused as refusal:
+                why = one_line(str(refusal), None).removeprefix("error: ")
+                raise Refused(EXPORT_AGAIN_REFUSED.format(why=why)) from None
+            sealing = sealed_with[0] if sealed_with else None
+            if sealing is None:
+                typed = await _passphrase(ctx, EXPORT_ASK, EXPORT_AGAIN, (EXPORT_RETYPED, EXPORT_RETYPED))
+                if isinstance(typed, str):
+                    raise Refused(typed)
+                sealed_with.append(typed)
+                sealing = typed
+            say(f"Writing the fleet's export again to {target}, as the one kept {why}.")
+            key = await asyncio.to_thread(vault_key, place, environ)
+            _, vault, unkeyed = await asyncio.to_thread(
+                exported, place.home, key, target, sealing, folder, kept, EXPORT_AGAIN_REFUSED, environ
+            )
+            await asyncio.to_thread(_export_kept, folder, vault)
+            earlier = kept.get("export") or "none"
+            renewed = EXPORT_RENEWED.format(earlier=earlier, why=why, target=target)
+            return os.fspath(target), " ".join([renewed, *unkeyed])
 
         async def took(controller: str) -> str:
             import sys
@@ -2241,6 +2347,7 @@ def control(run: Any, **values: object) -> int:
                 said.append(UNSETTLED.format(why=refusal.sentence.removeprefix("error: ").rstrip(".")))
                 return EXITS["refused"]
             earlier, target = (kept or {}).get("export"), cast("Path | None", None)
+            export_vault: str | None = None
             moved = _hosts_changed(_hosts_kept(kept), _hosts_of(every)) if kept is not None else {}
             there = isinstance(earlier, str) and os.path.lexists(earlier)
             stale = EXPORT_STALE.format(earlier=earlier, changed=_changes_said(moved)) if there and moved else ""
@@ -2304,12 +2411,14 @@ def control(run: Any, **values: object) -> int:
                     return EXITS["refused"]
                 say(f"Writing the fleet's export to {target}, before anything of the fleet or Proxmox changes.")
                 try:
-                    kept = await asyncio.to_thread(exported, place.home, vault, target, sealing, folder, kept)
+                    kept, export_vault, unkeyed = await asyncio.to_thread(
+                        exported, place.home, vault, target, sealing, folder, kept, EXPORT_REFUSED, environ
+                    )
                     sealed_with.append(sealing)
                 except Refused as refusal:
                     said.append(str(refusal))
                     return EXITS["refused"]
-                export_said = EXPORTED.format(target=target)
+                export_said = " ".join([EXPORTED.format(target=target), *unkeyed])
             public = await asyncio.to_thread(bootstrap_key, folder)
             if at is not None:
                 log = textlog.of(ctx.job)
@@ -2330,6 +2439,8 @@ def control(run: Any, **values: object) -> int:
                     await asyncio.to_thread(unpinned, folder, plan.ip)
                 kept = await asyncio.to_thread(_record, folder, plan, vmid, target, digest, old)
             kept = await asyncio.to_thread(_hosts_given, folder, _hosts_of(every), left_out)
+            if export_vault is not None:
+                kept = await asyncio.to_thread(_export_kept, folder, export_vault) or kept
             waits = _Waits(stop=ctx.stopping)
             done = await asyncio.to_thread(
                 made,
