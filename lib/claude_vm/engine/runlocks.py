@@ -1,5 +1,5 @@
 """The run locks a run holds on the machines it changes (card L20e, docs/architecture/engine/10-guest.md §16.10): each
-taken at the run's decision to change a machine, waiting only at a terminal, the marker read again where it waited;
+taken at the run's decision to change a machine, waiting only at a terminal, the marker read again under it;
 held to the run's end; a lock lost stops the run as its first Ctrl-C does (Context.stop), and fails it; at the run's
 end each machine's marker is read once more, a check only (X75's second comparison), and every lock given up."""
 
@@ -25,7 +25,7 @@ BUSY: Final = (
 )
 UNTAKEN: Final = "{name}: its run lock was not taken ({why}), so this run changes nothing there."
 MOVED: Final = (
-    "{name}: its marker changed while this run waited for its run lock, so this run changes nothing there. Run {line}"
+    "{name}: its marker changed before this run held its run lock, so this run changes nothing there. Run {line}"
     " again to decide it anew."
 )
 LOST: Final = "the run lock on {name} was lost: {why}"
@@ -65,14 +65,12 @@ class Held:
         line: Line,
     ) -> str | None:
         """name's run lock taken for this run: None once held (or held already); else the sentence that leaves the
-        machine unchanged - BUSY naming whose run where it does not wait, UNTAKEN, or MOVED where it waited and the
-        marker, read again under the lock, is no longer read's (X75's E2)."""
+        machine unchanged - BUSY naming whose run where it does not wait, UNTAKEN, or MOVED where the marker, read
+        again under the lock whether it waited or not, is no longer read's (X75's E2)."""
         if identity in self.kept:
             return None
-        waited: list[str] = []
 
         def waiting(whose: str) -> None:
-            waited.append(whose)
             report.say(self.ctx, identity, "vm", WAITING.format(name=name, whose=whose), "")
 
         def lost(why: str) -> None:
@@ -97,11 +95,10 @@ class Held:
         if isinstance(got, runlock.NotReached):
             return UNTAKEN.format(name=name, why=got.why.rstrip("."))
         self.kept[identity] = _Kept(name, at, got)
-        if waited:
-            now = await marker.read(self.ctx.job, at, env=self.env)
-            if isinstance(now, marker.NotReached) or adoption.token_of(now) != adoption.token_of(read):
-                await self.give_up(identity)
-                return said(MOVED, {"name": name, "line": line})
+        now = await marker.read(self.ctx.job, at, env=self.env)
+        if isinstance(now, marker.NotReached) or adoption.token_of(now) != adoption.token_of(read):
+            await self.give_up(identity)
+            return said(MOVED, {"name": name, "line": line})
         return None
 
     async def give_up(self, identity: str) -> None:

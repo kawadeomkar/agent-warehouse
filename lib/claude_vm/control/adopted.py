@@ -216,7 +216,7 @@ def locked(reaches: Sequence[Reach]) -> Lock:
             whose = runlock.whose(got.holder)
             raise NotLocked(_said(LOCK_HELD, name=name, whose=whose), EXITS["machine_refused"])
         if isinstance(got, runlock.NotReached):
-            raise NotLocked(_said(LOCK_UNTAKEN, name=name, why=got.why.rstrip(".")), EXITS["failed"])
+            raise NotLocked(_said(LOCK_UNTAKEN, name=name, why=got.why.rstrip(".")), EXITS["machine_refused"])
         try:
             yield got
         except asyncio.CancelledError:

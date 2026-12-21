@@ -466,22 +466,23 @@ class Asked:
 @dataclasses.dataclass(frozen=True)
 class Deciding:
     """What a login's start decided of the listed machines it names (§16.4): the decision the run's later read keeps
-    (adoption.kept), each machine's decision, each one refused or not reached, by key: its name and its sentence; and
-    the run locks of those it signs in, held to the run's end (runlocks.Held)."""
+    (adoption.kept), each machine's decision, each one refused or not reached, by key: its name and its sentence; the
+    run locks of those it signs in, held to the run's end (runlocks.Held); and how many its run lock refused (3)."""
 
     decided: adoption.Decided
     decisions: tuple[adoption.PartyDecision, ...]
     left: Mapping[str, tuple[str, str]]
     unreached: int
     held: runlocks.Held
+    refused: int = 0
 
 
 async def deciding(run: Context, host: fleet.Host, route: routes.Route, asked: Asked) -> Deciding | None:
     """Each listed machine asked read for its marker and decided (adoption.decide_party) before anything is read of its
     sign-ins: a login changes a machine, and adopts none, so only a marker of this fleet's lets one in, and an agent's
     tool is asked as such; one not reached, or refused, said and left out. Each let in takes its run lock first, waiting
-    where the run is attended alone; one whose lock is not taken is left out too. None where no listed machine is
-    named."""
+    where a person answers (a terminal, or attended); one whose lock is not taken is left out too, refused. None where
+    no listed machine is named."""
     import asyncio
 
     if not asked.machines:
@@ -503,7 +504,8 @@ async def _decided(
     found: Sequence[tuple[fleet.Target, runner.Target]],
     held: runlocks.Held,
 ) -> Deciding:
-    """deciding's walk of each machine, each it lets in under its run lock (held)."""
+    """deciding's walk of each machine in identity order, each it lets in under its run lock (held), taken in that
+    one order."""
     from ..guest import marker
 
     way = adoption.Asked.AGENT if asked.agent else adoption.Asked.PLAIN
@@ -511,8 +513,8 @@ async def _decided(
     reads: dict[str, marker.Absent | marker.Fields | marker.Unreadable] = {}
     decisions: list[adoption.PartyDecision] = []
     left: dict[str, tuple[str, str]] = {}
-    unreached = 0
-    for target, at in found:
+    unreached = refused = 0
+    for target, at in sorted(found, key=lambda pair: pair[0].identity):
         read = await marker.read(run.job, at, env=dict(host.environ))
         if isinstance(read, marker.NotReached) and runner.key_changed(read.why) and at.known_hosts is not None:
             from . import deploy
@@ -536,16 +538,16 @@ async def _decided(
             left[target.identity] = (target.name, decision.sentence)
         else:
             again = _again(target.name, asked.only, "")
-            waits = asked.attended and not asked.agent
+            waits = asked.answers and not asked.agent
             busy = await held.take(target.identity, target.name, at, read, wait=waits, line=again)
             if busy is not None:
                 report.say(run, target.identity, "vm", busy, "")
-                left[target.identity], unreached = (target.name, busy), unreached + 1
+                left[target.identity], refused = (target.name, busy), refused + 1
                 continue
         reads[target.name] = read
         decisions.append(decision)
     how = dict.fromkeys(reads, way)
-    return Deciding(adoption.Decided(host.fleet, reads, how), tuple(decisions), left, unreached, held)
+    return Deciding(adoption.Decided(host.fleet, reads, how), tuple(decisions), left, unreached, held, refused)
 
 
 def _refused(sentence: str) -> int:
@@ -643,7 +645,9 @@ async def _signing(
     status = await _queued(run, host, route, asked, found)
     if started is None or status != EXITS["done"]:
         return status
-    return adoption.run_exit(started.decisions, failed=started.unreached)
+    status = adoption.run_exit(started.decisions, failed=started.unreached)
+    held_back = started.refused and status in (EXITS["done"], EXITS["left_out"])
+    return EXITS["machine_refused"] if held_back else status
 
 
 async def _queued(

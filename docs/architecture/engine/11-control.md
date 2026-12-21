@@ -1039,8 +1039,8 @@ it already (`NOT_RELISTED` else), so a finished hand-over is not reopened. `hand
 (J15's `handing_over`: every machine still to hand over, an unreached one among them, never one left or naming the
 controller) with the controller's key (J13a), before the first marker and wherever the record may come to name the
 controller (`bootstrap._marked`); then each machine, under its run lock (cards L20a and L20e, `lock`, by default
-`locked`: each `Over`'s take with no wait; a machine another run holds is left untouched and refused (3), naming whose
-run holds it, and a lock lost during a machine's hand-over stops that machine alone where it was, its failure said,
+`locked`: each `Over`'s take with no wait; a machine another run holds, or whose take was not reached, is left
+untouched and refused (3), naming whose run holds it or why, and a lock lost during a machine's hand-over stops that machine alone where it was, its failure said,
 and the next goes on): (a) the controller's key line by J17's `keylines.add` (a line the owner edited found by its key and left;
 a copy commented out the owner's no, which leaves the machine, says so, `DECLINED`, and takes it off the list, so the
 hand-over finishes; a run again leaves it alike while the copy stands, as J17's read does not report it before the

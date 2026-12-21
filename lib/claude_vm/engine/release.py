@@ -554,6 +554,10 @@ DECLINED = "Nothing was released: the release was not confirmed."
 UNASKED = "Nothing was released: the release was not confirmed. With no terminal to ask at, {line} answers it."
 STALE = "{name}: its marker changed while the question was asked, so it is decided again."
 UNREACHED = "{name}: not reached ({why}), so nothing on it was released: {line} tries again once it answers."
+HALTED = (
+    "{name}: the run stopped, so its release began no further step, and what it had not done stays as it was (its"
+    " marker too, where it was not yet removed)."
+)
 UNFILED = (
     "{name}: no host key of it is filed here, so it is not reached and nothing on it was released: {deploy} at a"
     " terminal files its key."
@@ -976,7 +980,10 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
                 report.say(ctx, key, MATTER, busy, "")
                 _ended(ctx, key, f"{decided.sentence} {busy}", False)
                 return EXITS["machine_refused"]
-            [taken] = await _stepped(ctx, key, [lines_step])
+            stepped = await _stepped(ctx, key, [lines_step])
+            if not stepped:
+                return _halted(ctx, key, name, again, [LINES_STEP])
+            [taken] = stepped
             report.say(ctx, key, MATTER, OWN_ONLY.format(name=name, clause=taken.said), "")
             if taken.failed:
                 _ended(ctx, key, f"{decided.sentence} {CONTROLLERS}: {taken.said}", False)
@@ -998,11 +1005,17 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
         (KEY_STEP, API_KEY, lambda: key_made(_context(ctx, host, at, password))),
         (GITHUB_STEP, GITHUB, lambda: github_made(machine)),
     ]
-    done = await _stepped(ctx, key, steps if cut_off else [*steps, last])
+    walked = steps if cut_off else [*steps, last]
+    done = await _stepped(ctx, key, walked)
+    after = [ALIAS_STEP, UNMARK, *([LINES_STEP] if mine else []), *([TAILSCALE_STEP] if cut_off else [])]
+    if ctx.cancelled.is_set():
+        return _halted(ctx, key, name, again, [step for step, _, _ in walked[len(done) :]] + after)
     _step(ctx, key, ALIAS_STEP)
     alias = await aliases.unlist(ctx, host, target, MATTER)
     _step(ctx, key, ALIAS_STEP, alias)
     failed = [each.part for each in done if each.failed] + (["its SSH alias"] if alias == "failed" else [])
+    if ctx.cancelled.is_set():
+        return _halted(ctx, key, name, again, after[1:])
     _step(ctx, key, UNMARK)
     if failed and not isinstance(read, marker.Absent):
         values = {"name": name, "path": marker.PATH, "parts": " and ".join(failed), "line": again}
@@ -1016,9 +1029,13 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
             report.say(ctx, key, MATTER, UNMARK_FAILED.format(name=name, path=marker.PATH, why=why), "")
             failed.append("its adoption marker")
     _step(ctx, key, UNMARK, "failed" if failed else "done")
+    if ctx.cancelled.is_set():
+        return _halted(ctx, key, name, again, after[2:])
     if mine:
         done += await _stepped(ctx, key, [lines_step])
         failed += [each.part for each in done[-1:] if each.failed]
+    if ctx.cancelled.is_set():
+        return _halted(ctx, key, name, again, after[3:] if mine else after[2:])
     if cut_off and failed:
         _step(ctx, key, TAILSCALE_STEP)
         done.append(Released(TAILSCALE, filled(HELD, {"line": again}), True))
@@ -1036,13 +1053,27 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
 async def _stepped(
     ctx: Context, key: str, steps: Sequence[tuple[str, str, Callable[[], Awaitable[Released]]]]
 ) -> list[Released]:
-    """Each of steps run in its order, caught (caught) and its step's end emitted: what became of each."""
+    """Each of steps run in its order, caught (caught) and its step's end emitted, none begun once the run is stopped
+    (ctx.cancelled: a lost run lock or a Ctrl-C): what became of each begun."""
     done: list[Released] = []
     for step, part, work in steps:
+        if ctx.cancelled.is_set():
+            break
         _step(ctx, key, step)
         done.append(await caught(part, work()))
         _step(ctx, key, step, "failed" if done[-1].failed else "done")
     return done
+
+
+def _halted(ctx: Context, key: str, name: str, again: Line, left: Sequence[str]) -> int:
+    """The run stopped (ctx.cancelled): each step of left said skipped, never begun, the marker as it is, and the end
+    said: cancelled, which a lost run lock makes failed (run_machine)."""
+    for step in left:
+        _step(ctx, key, step, "skipped")
+    why = HALTED.format(name=name)
+    report.say(ctx, key, MATTER, why, str(again))
+    _ended(ctx, key, why, False)
+    return EXITS["cancelled"]
 
 
 def _refused(sentence: str) -> int:

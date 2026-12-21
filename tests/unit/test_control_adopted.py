@@ -368,6 +368,37 @@ def test_a_lease_lost_during_a_machine_s_hand_over_stops_that_machine_alone(tmp_
     assert leases["a"].released and leases["b"].released
 
 
+def test_a_typed_name_s_one_machine_takes_its_lock_never_waiting_and_a_held_one_is_left(tmp_path, monkeypatch):
+    """M5 and L1 of review 634 (FB, FH): one(), a typed name's one machine, takes its lock by Over.take, which asks
+    runlock for this fleet's run never waiting (a held machine never hangs a hand-over); a take not reached leaves the
+    machine untouched and refused (3), saying why."""
+    taking = adopted.Over.take
+    listed = _box("listed")
+    boxes = _boxes(listed)
+    _stand_in(monkeypatch, boxes)
+    monkeypatch.setattr(adopted.Over, "take", taking)
+    asked: list[dict] = []
+
+    async def take(job, target, **more):
+        asked.append({"identity": target.identity, **more})
+        return runlock.NotReached("sudo: a password is required")
+
+    monkeypatch.setattr(runlock, "take", take)
+    client = dataclasses.replace(
+        records.first(FLEET), controller=CONTROLLER, handing_over=records.HandingOver(CONTROLLER, ("listed",))
+    )
+    home, ctl, overs = _home(tmp_path, client), Ctl(boxes), _overs(tmp_path, boxes)
+    decision = adoption.decide_party(adoption.party_of(client), listed.read(), adoption.Asked.TYPED, machine="listed")
+    over = dataclasses.replace(overs[0], job=SimpleNamespace(id="hand-over-1"))
+    ended = asyncio.run(adopted.one(home, decision, listed.read(), ctl, over, say=lambda _: None))
+    [one] = asked
+    assert (one["identity"], one["wait"], one["run"]) == (over.target.identity, False, "hand-over-1"), one
+    assert one["fleet"] == FLEET, one
+    untaken = adopted._said(adopted.LOCK_UNTAKEN, name="listed", why="sudo: a password is required")
+    assert ended.status == EXITS["machine_refused"] and ended.said[0] == untaken, ended
+    assert (listed.acts, listed.writes) == ([], 0), (listed.acts, listed.writes)
+
+
 # ---------------------------------------------------------------- the eight stops ----
 
 # M-4's table, "The state after each stop": a's marker and lines, b's, what the computer (and a stale one) may change,

@@ -24,6 +24,7 @@ asking the plain y again; another fleet's machine refused with both values.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import hashlib
 import json
@@ -58,13 +59,13 @@ from test_aw_adopt import _stood as _adopt_stood
 from test_aw_create import _open
 from test_aw_destroy_save import _remote_control
 from test_aw_run_lock import stood_lock
-from test_aw_run_lock_wired import _asked, _ctx
+from test_aw_run_lock_wired import _asked, _ctx, _until
 from test_aw_run_lock_wired import other as other
 from test_status_vms import RUNNING
 
-from claude_vm.engine import adoption, aliases, deploy, fleet, release, signin_claude
+from claude_vm.engine import adoption, aliases, deploy, fleet, release, runlocks, signin_claude
 from claude_vm.fleet import hosts, overrides, paths
-from claude_vm.guest import desired, marker
+from claude_vm.guest import desired, marker, remote, runlock
 from claude_vm.guest.layer2 import claude_settings, remote_control, step
 from claude_vm.guest.layer2 import github as gh_step
 from claude_vm.hosts.model import Request
@@ -635,6 +636,73 @@ def test_a_release_leaves_a_machine_whose_run_lock_another_run_holds(made, job, 
     assert re.search(holds + r" nothing there\. Run \S*aw release box again once that run ends\.", said), said
     assert _changed(before, _tree(machines["box"])) == set(), said
     assert _marker(machines["box"]).read_bytes() == _four("box", mine)
+    assert _started(heard, machines["box"]) == ["find", "marker"], _started(heard, machines["box"])
+
+
+def test_a_release_whose_lock_is_lost_or_that_is_cancelled_at_its_first_step_begins_no_other(
+    made, job, engine_guard, monkeypatch
+):
+    """H1 and L2 (FF) of review 634: box's lease lost as its first step runs, the run is stopped (LOST), begins no
+    further step, keeps box's marker (the lock's next holder may have written its own) and fails; a second release,
+    cancelled at that step, gives box's lock up all the same."""
+    machines = _listed(made, box={})
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _adopt_stood(monkeypatch, machines)
+    _stood(monkeypatch, machines)
+    _seams(monkeypatch, machines["box"])
+    mine = _fleet_id()
+    _planted(machines, box=_four("box", mine))
+    leases: list[tuple[runlock.Lease, runner.Target]] = []
+    taking, hung = runlock.take, []
+
+    async def kept(job, target, **more):
+        found = await taking(job, target, **more)
+        if isinstance(found, runlock.Lease):
+            leases.append((found, target))
+        return found
+
+    async def units(ctx, *_):
+        if leases[1:]:
+            hung.append(True)
+            await asyncio.Event().wait()
+        await leases[0][0].session.end()
+        await _until(ctx.cancelled.is_set, "the stop")
+        return release.Released(release.REMOTE_CONTROL, "")
+
+    monkeypatch.setattr(runlock, "take", kept)
+    monkeypatch.setattr(release, "_units", units)
+    heard: list[jobs.Event] = []
+    job.listen(heard.append)
+    stops: list[str] = []
+
+    async def body() -> tuple[int, object]:
+        where = paths.home(REPO)
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            host = dataclasses.replace(opened, fleet=dataclasses.replace(opened.fleet, fleet=mine))
+            asking = release.Asking("box", True, False, False)
+            status = await asyncio.wait_for(release.run_machine(_ctx(job, stops), host, asking), 60)
+            again = asyncio.ensure_future(release.run_machine(_ctx(job), host, asking))
+            await _until(lambda: again.done() or bool(hung), "the second release's first step")
+            again.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait_for(again, 60)
+            password = remote.Password(lambda: host.password)
+            env = dict(host.environ)
+            box = leases[1][1]
+            free = await runlock.take(job, box, fleet=OTHER, run="after", wait=False, env=env, password=password)
+            if isinstance(free, runlock.Lease):
+                await free.release()
+            return status, free
+
+    status, free = asyncio.run(body())
+    said = _reports(heard)
+    lost = runlocks.LOST.format(name="box", why="its session ended")
+    assert (status, stops) == (EXITS["failed"], [lost]), said[-3000:]
+    begun = _started(heard, machines["box"])
+    assert begun == ["find", "marker", release.UNITS_STEP] * 2, begun
+    assert release.HALTED.format(name="box") in said, said[-3000:]
+    assert _marker(machines["box"]).read_bytes() == _four("box", mine)
+    assert hung and isinstance(free, runlock.Lease), free
 
 
 def test_a_machine_with_no_key_filed_is_said_and_only_its_alias_is_removed(made, job, engine_guard, monkeypatch):
