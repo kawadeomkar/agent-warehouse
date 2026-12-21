@@ -146,6 +146,7 @@ RECIPES = {
             Stage("system"),
             Stage("marker"),
             Stage("keeper"),
+            Stage("account"),
             Stage("job"),
             Stage("controller"),
             Stage("molecule"),
