@@ -39,6 +39,7 @@ from claude_vm.ssh import runner
 
 OTHER = "0b7d3c1e-5f2a-4b6c-9d8e-7a1f2c3b4d5e"
 ASKED = {"fleet": FLEET, "run": "deploy-1", "lease": 5.0, "wait": False}
+BEAT_LEASE = 1.0
 
 
 def _slash(tmp_path: Path) -> Path:
@@ -123,12 +124,15 @@ def test_a_lease_with_no_word_lets_the_lock_go(tmp_path) -> None:
     assert time.monotonic() - began < 3
     assert _lock(root).read_bytes() == b"", "the holder is cleared at a lapse too"
     os.close(quiet.write)
-    beating = _Holding(root, lease=0.2)
+    # Beats a fifth of a lease apart for a lease and a half: the gap a loaded runner's timer slack adds to each sleep
+    # (CI's macOS, A68) stays well inside the lease, and the lock outlives a lease only by the beats.
+    beating = _Holding(root, lease=BEAT_LEASE)
     beating.start()
     beating.until("held")
-    for _ in range(6):
+    began = time.monotonic()
+    while time.monotonic() - began < 1.5 * BEAT_LEASE:
         os.write(beating.write, b"\n")
-        time.sleep(0.1)
+        time.sleep(BEAT_LEASE / 5)
     assert beating.status is None, "a line within each lease keeps the lock"
     assert beating.released() == verb.HELD
 
