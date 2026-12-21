@@ -18,7 +18,7 @@ from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Any, Final, override
 
-from claude_vm.control import names
+from claude_vm.control import layer, names
 from claude_vm.control.job import drawn, images
 from claude_vm.control.service import api, jobs
 from claude_vm.schema import patterns, printer
@@ -402,7 +402,8 @@ class Deploy:
 
         settings, name = opened.host.values, opened.host.name
         starter = "mcp" if ctx.agent else "terminal"
-        machines = await asyncio.to_thread(_listed, values, opened.host, read.names)
+        handed = (ctx.files or {}).get(layer.LISTED)
+        machines = await asyncio.to_thread(_listed, values, opened.host, read.names, handed)
         if machines is not None:
             return _refused(machines)
         try:
@@ -592,11 +593,19 @@ def _unlisted(chosen: tuple[str, ...]) -> tuple[str, ...]:
     return ()
 
 
-def _listed(values: Mapping[str, object], host: Any, chosen: Sequence[str]) -> str | None:
-    """What a computer refuses of machines.yml's machines among chosen (fleet.listed_refusal, in host's home), then any
-    one left, which a job reaches none of (LISTED): the sentence, or None."""
+def _listed(values: Mapping[str, object], host: Any, chosen: Sequence[str], handed: object = None) -> str | None:
+    """Any of chosen that machines.yml lists, which a job reaches none of (LISTED), by the names the service handed
+    (handed, layer.LISTED; its reader's sentence where it could not read the file); where it handed none, what a
+    computer refuses of them (fleet.listed_refusal, in host's home), then any left: the sentence, or None."""
     from claude_vm.engine import fleet
 
+    if isinstance(handed, str):
+        return f"error: {handed}"
+    if isinstance(handed, list):
+        asked = {name.lower() for name in chosen}
+        every = [name for name in handed if isinstance(name, str) and name.lower() in asked]
+        listed = {"names": ", ".join(every), "be": "is" if len(every) == 1 else "are"}
+        return printer.said(LISTED, listed) if every else None
     try:
         every = fleet.listed(host.home, chosen)
     except fleet.Refused as error:

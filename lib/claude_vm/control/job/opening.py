@@ -55,7 +55,8 @@ class Fleet:
         except overrides.Refused as refused:
             raise Refused(sentence(refused)) from None
         opened = await asyncio.to_thread(connect, where, reached, values, environ=os.environ, vault=vault)
-        return images.Opened(dataclasses.replace(opened, unvaulted=UNVAULTED), _run(ctx, host), None)
+        held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx))
+        return images.Opened(held, _run(ctx, host), None)
 
     async def hosts(self, ctx: Context, host: str | None) -> Sequence[Opened | Unopened]:
         """host opened for an image's job (images.Hosts): images.Failed, naming it, where it is not; or every host the
@@ -208,6 +209,15 @@ def _values(ctx: Context, host: str, run: Mapping[str, object]) -> Mapping[str, 
         return ctx.values(host, run=run)
     except Unhanded as refused:
         raise Refused(str(refused)) from None
+
+
+def _taken(ctx: Context) -> frozenset[str]:
+    """The identities of the VMs taken the service handed (layer.TAKEN), each a VM's; none where it handed none."""
+    from claude_vm import checks
+
+    given = (ctx.files or {}).get(layer.TAKEN)
+    found = given if isinstance(given, list) else []
+    return frozenset(one for one in found if isinstance(one, str) and checks.HOST_KEY_ALIAS_RE.fullmatch(one))
 
 
 def _run(ctx: Context, host: str) -> attached.Context:

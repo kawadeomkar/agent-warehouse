@@ -22,6 +22,8 @@ FILES: Final = "fleet_files"
 RECORD: Final = "record"
 FIELDS: Final = "fields"
 ANCHOR: Final = "anchor"
+LISTED: Final = "listed"
+TAKEN: Final = "taken"
 ROWS: Final = ("network_proxy", "tls_ca_file")
 MOST: Final = 1 << 18
 FLEET: Final = "fleet"
@@ -95,13 +97,14 @@ def _host(home: paths.Home, host: str, environ: Mapping[str, str]) -> dict[str, 
 def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, Any]:
     """The fleet's files a job opens a host from beside the layer (card L46k), none a secret: its record (fleet.json,
     None where there is none or it cannot be read) and each host's host.yml as its reader takes it, with its anchor's
-    certificates (None for none), by the host's folder's name, a host whose files cannot be read None; nothing at no
+    certificates (None for none), by the host's folder's name, a host whose files cannot be read None; the names
+    machines.yml lists (LISTED, its refusal where it cannot be read) and the VMs taken (TAKEN, card L46q); nothing at no
     home. Unread where they are past MOST as JSON."""
     from claude_vm.fleet import hosts as layout
-    from claude_vm.fleet import record
+    from claude_vm.fleet import record, taken
     from claude_vm.hosts import model
 
-    found: dict[str, Any] = {RECORD: None, HOSTS: {}}
+    found: dict[str, Any] = {RECORD: None, HOSTS: {}, LISTED: [], TAKEN: []}
     if home is None:
         return found
     try:
@@ -115,6 +118,11 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
     except (layout.Refused, OSError):
         folders = list[str]()
     found[HOSTS] = {name: _fields(held, name) for name in folders if not model.name_refusal(name)}
+    found[LISTED] = _listed(home)
+    try:
+        found[TAKEN] = sorted(taken.read(home))
+    except OSError:
+        found[TAKEN] = list[str]()
     try:
         size = len(text(found))
     except (TypeError, ValueError) as error:
@@ -122,6 +130,17 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
     if size > MOST:
         raise Unread(f"the fleet's hosts' files are past {MOST} bytes, more than a job is handed")
     return found
+
+
+def _listed(home: paths.Home) -> list[str] | str:
+    """The names of the machines home's machines.yml lists, in its order (none where it is not there), or why it cannot
+    be read, its reader's sentence."""
+    from claude_vm.fleet import machines
+
+    try:
+        return [each.name for each in machines.load(home, vms=())]
+    except (machines.Refused, OSError) as error:
+        return str(error)
 
 
 def _fields(held: hosts.Layout, name: str) -> dict[str, object] | None:

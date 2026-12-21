@@ -24,11 +24,12 @@ from claude_vm.control.job import main as job_main
 from claude_vm.control.service import api, audit, jobs, main, opened, settings, store
 from claude_vm.engine import configure, fleet
 from claude_vm.engine import record as engine_record
-from claude_vm.fleet import overrides, paths, record
+from claude_vm.fleet import machines, overrides, paths, record, taken
 from claude_vm.secret import Secret
 
 ENV = {"HOME": "/nonexistent"}
 TOKEN = "ghp_" + "a1" * 18
+TAKEN = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
 PROXY = "http://proxy.example:3128"
 JOB = "0123456789abcdef"
 UUID = "5b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
@@ -113,7 +114,15 @@ async def test_a_kept_row_outranks_the_fleet_s_file_and_one_the_list_s_rule_or_i
     assert record.handed(files[layer.RECORD]) == record.read(where) and TOKEN not in layer.text(files)
     fields = {"address": "192.0.2.20", "token_user": "aw@pve", "token_id": "aw"}
     assert files[layer.HOSTS]["lab"] == {layer.FIELDS: fields, layer.ANCHOR: None} and files[layer.HOSTS]["bad"] is None
-    assert layer.files(None, ENV) == {layer.RECORD: None, layer.HOSTS: {}}
+    assert files[layer.LISTED] == [] and files[layer.TAKEN] == []
+    assert layer.files(None, ENV) == {layer.RECORD: None, layer.HOSTS: {}, layer.LISTED: [], layer.TAKEN: []}
+    # Card L46q: the names machines.yml lists (its reader's sentence where it cannot be read) and the VMs taken.
+    (paths.fleet_dir(where) / machines.FILE).write_text("pi:\n  address: 192.0.2.40\n  user: me\n")
+    taken.keep(where, TAKEN)
+    files = layer.files(where, ENV)
+    assert (files[layer.LISTED], files[layer.TAKEN]) == (["pi"], [TAKEN])
+    (paths.fleet_dir(where) / machines.FILE).write_text("pi: [\n")
+    assert isinstance(layer.files(where, ENV)[layer.LISTED], str)
     assert layer.own(None, ENV) == {} and layer.of(where, held, ENV, ("lab",))[layer.HOSTS] == {"lab": lab}
     reached = layer.resolved(json.loads(text), "lab", environ=ENV, controller={**own, "ssh_executable": "/x"})
     assert (reached["network_proxy"].value, reached["network_proxy"].layer) == (PROXY, overrides.CLIENT)

@@ -36,6 +36,7 @@ from claude_vm.secret import Secret
 
 # Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
 EACH_WORKER = {"worker_fleet"}
+TAKEN_VM = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
 
 
 @pytest.fixture(scope="module")
@@ -163,6 +164,7 @@ def test_a_deploy_s_host_opens_against_the_fake_from_what_the_service_handed_and
         assert found.unvaulted == opening.UNVAULTED
         assert fleet_keys.keep(found, "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3") == opening.UNVAULTED
         assert found.tokens[host].reveal() == vault[secrets.entry("token", host=host)].reveal()
+        assert found.taken == frozenset()
         assert not TAILSCALE & set(found.secrets) and not TAILSCALE & {entry.partition("@")[0] for entry in keys.asked}
         assert TAILSCALE <= {row.name for row in secrets.ROWS} and not TAILSCALE & service.GRANTS[names.DEPLOY].get
     allowed = service.GRANTS[names.DEPLOY].get
@@ -172,6 +174,11 @@ def test_a_deploy_s_host_opens_against_the_fake_from_what_the_service_handed_and
     again = _opened(ctx, host)
     assert again.host.home == found.home
     again.host.close()
+    # Card L46q: the VMs taken the service handed are the host's, each a VM's identity; another word is left out.
+    files = {**handed[layer.FILES], layer.TAKEN: [TAKEN_VM, "not-a-vm", 7]}  # type: ignore[dict-item]
+    ctx, job = _ctx(tmp_path / "taken", names.DEPLOY, {verbs.HOSTED: host}, keys, {**handed, layer.FILES: files})
+    with _opened(ctx, host).host as found:
+        assert found.taken == frozenset({TAKEN_VM})
 
 
 def test_a_set_word_is_held_to_the_granted_secrets_first_and_its_value_is_the_run_s(
