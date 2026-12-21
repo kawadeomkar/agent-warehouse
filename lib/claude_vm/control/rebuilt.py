@@ -25,8 +25,8 @@ OTHERS: Final = (
     "word", "add_device", "update", "reboot", "approval", "join", "approve", "retire", "export", "replace",
 )  # fmt: skip
 ALONE: Final = (
-    "error: control --rebuild takes the control VM's own options alone (--address, --gateway, --nameserver, --name"
-    " and --no-tpm): nothing was made"
+    "error: control --rebuild takes the control VM's own options alone (--address, --gateway, --nameserver, --name,"
+    " --no-tpm and --replan): nothing was made"
 )
 PASSPHRASE: Final = "The passphrase of the store the export was made from, the one that opens it:"
 UNCONTROLLED: Final = (

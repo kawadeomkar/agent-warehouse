@@ -775,7 +775,7 @@ def test_the_row_and_its_calls() -> None:
         False,
         "L22",
     )
-    making = {"address", "gateway", "nameserver", "name", "no_tpm", "export", "on"}
+    making = {"address", "gateway", "nameserver", "name", "no_tpm", "replan", "export", "on"}
     hidden = {option.field: option.until for option in check.options_of(row) if option.until is not None}
     assert hidden == {"retire": "L25", "on": "L20g"}, "review 628's M2: --on is out of help until its installer"
     assert {option.field for option in check.options_of(row) if option.until is None} == {
@@ -1207,7 +1207,7 @@ def test_a_refused_login_another_plan_a_privilege_lacking_and_an_unusable_route_
     status, asked = _control(host, pki, tmp_path / "planned", monkeypatch, right, engine_guard, **given)
     err = capsys.readouterr().err
     assert status == 1 and "keeps control's plan for VMID 9052" in err and "--address 192.0.2.41/24" in err
-    assert len(asked) == 2
+    assert len(asked) == 3 and asked[-1].endswith("as this run gives it? (yes/no)") and "--replan" in err
     monkeypatch.setattr(control, "lacking", lambda _admin: ["VM.PowerMgmt"])
     status, asked = _control(host, pki, tmp_path / "unheld", monkeypatch, right, engine_guard, **given)
     err = capsys.readouterr().err
@@ -1928,6 +1928,46 @@ def test_the_last_step_s_login_refused_left_or_lacking_keeps_what_was_made_and_s
         out = capsys.readouterr().out
         # test: review 649's L4, the first run imported this vault's export of these hosts, so none is written again
         assert again == 0 and control.IMPORTED_ALREADY in " ".join(out.split()), out
+
+
+def test_a_kept_plan_a_run_again_contradicts_is_asked_and_dropped_only_where_nothing_of_it_is_made(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L46y (X19): a plan kept with a TPM and a run again with --no-tpm: asked with both said, a no refused naming
+    --replan, the record kept; --replan drops it and makes the control VM with no TPM, at a VMID of its own; --replan
+    once the kept plan's control VM is made refused (MADE_FROM), nothing changed."""
+    given = {"address": "192.0.2.93/24", "gateway": "192.0.2.1", "name": "control-replanned", "no_tpm": True}
+    kept_plan, records = _plan("control-replanned", address="192.0.2.93/24"), {}
+    for case in ("no", "replan", "made"):
+        folder = tmp_path / case / "state" / "controller"
+        if case == "made":
+            with _admin(host, pki) as admin:
+                _made(admin, kept_plan, folder, _filed(folder, kept_plan, admin), fresh=True)
+        else:
+            assert control.prepared(folder, kept_plan) is None
+            control._record(folder, kept_plan, 9093)
+        records[case] = (folder / control.RECORD).read_text()
+    answers = {"as this run gives it? (yes/no)": "no", **YES}
+    refused, asked = _control(host, pki, tmp_path / "no", monkeypatch, answers, engine_guard, **given)
+    err = capsys.readouterr().err.strip()
+    assert refused == control.EXITS["refused"] and "and this run gives control-replanned" in asked[-1], asked
+    assert "with a virtual TPM, and this run gives" in asked[-1] and asked[-1].endswith(
+        "with no virtual TPM. Drop the "
+        "kept plan, where nothing of it is made yet, and make the control VM as this run gives it? (yes/no)"
+    )
+    assert err.startswith("error: ") and err.endswith(" --name control-replanned --no-tpm --replan"), err
+    assert "keeps control's plan for VMID 9093" in err
+    status, asked = _control(host, pki, tmp_path / "replan", monkeypatch, YES, engine_guard, **given, replan=True)
+    kept = control.recorded(tmp_path / "replan" / "state" / "controller")
+    assert status == 0 and kept is not None and (kept["tpm"], kept["vmid"] != 9093) == (False, True)
+    assert "tpmstate0" not in _config(host[0], kept["vmid"]) and not [each for each in asked if "Drop the" in each]
+    made = _control(host, pki, tmp_path / "made", monkeypatch, YES, engine_guard, **given, replan=True)[0]
+    err = capsys.readouterr().err.strip()
+    assert made == control.EXITS["refused"] and "the control VM control-replanned made from it is there" in err, err
+    assert [(tmp_path / case / "state" / "controller" / control.RECORD).read_text() for case in ("no", "made")] == [
+        records["no"],
+        records["made"],
+    ]
 
 
 def _ran_out(monkeypatch, base: str) -> list[str]:

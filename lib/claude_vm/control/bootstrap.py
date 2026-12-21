@@ -81,6 +81,21 @@ DIFFERS: Final = (
     "error: {record} keeps control's plan for VMID {vmid}, {kept}, and this run gives another: nothing was made. Run"
     " it as it was planned: {line}"
 )
+# §16.11
+REPLAN_ASKED: Final = (
+    "{record} keeps control's plan for VMID {vmid}, {kept}, and this run gives {given}. Drop the kept plan, where"
+    " nothing of it is made yet, and make the control VM as this run gives it? (yes/no)"
+)
+REPLAN_NAMED: Final = "{refused}; or drop that plan, where nothing of it is made yet: {line}"
+MADE_FROM: Final = (
+    "error: {record} keeps control's plan for VMID {vmid}, and the control VM {name} made from it is there: --replan"
+    " drops a plan only where nothing of it is made yet, so nothing was changed. Run control as it was planned: {line}"
+)
+UNDROPPED: Final = (
+    "error: {record} keeps control's plan for VMID {vmid}, and the hand-over it began is under way: --replan drops a"
+    " plan only where nothing of it is made yet, so nothing was changed. Run control as it was planned: {line}"
+)
+REPLANNED: Final = "Dropped the plan {record} kept: this run plans the control VM afresh."
 TAKEN: Final = (
     "error: VMID {vmid} was taken by another VM after the plan was said: nothing was made, and control run again plans"
     " the next free VMID"
@@ -472,6 +487,14 @@ SIZE: Final = Size(2, 4096, 16)
 
 class Refused(Exception):
     """The bootstrap stops, in one sentence; what it made before stays, and a run again goes on from it."""
+
+
+class Differs(Refused):
+    """Refused where the record keeps another plan than the run's: the record kept, which --replan drops."""
+
+    def __init__(self, sentence: str, kept: Mapping[str, Any]) -> None:
+        super().__init__(sentence)
+        self.kept = kept
 
 
 class Unanswered(Refused):
@@ -981,8 +1004,16 @@ def _line(kept: Mapping[str, Any]) -> Line:
     return Line("control", values, host_flag="")
 
 
+def _described(kept: Mapping[str, Any]) -> str:
+    tpm = "with a virtual TPM" if kept["tpm"] else "with no virtual TPM"
+    return (
+        f"{kept['name']} on {kept['node']} of the host {kept['host']} at {kept['address']}, its gateway"
+        f" {kept['gateway']} and its name server {kept['nameserver']}, {tpm}"
+    )
+
+
 def prepared(folder: Path, plan: Plan) -> dict[str, Any] | None:
-    """The record kept for plan, None where there is none yet: the folder made 0700 first. Refused, with nothing
+    """The record kept for plan, None where there is none yet: the folder made 0700 first. Differs, with nothing
     written, where the record keeps another plan (another host's among them), naming it and the command that gives it
     again."""
     os.makedirs(folder, mode=0o700, exist_ok=True)
@@ -992,14 +1023,25 @@ def prepared(folder: Path, plan: Plan) -> dict[str, Any] | None:
         return None
     kept = {field: said[field] for field in plan.kept}
     if kept != plan.kept:
-        tpm = "with a virtual TPM" if kept["tpm"] else "with no virtual TPM"
-        what = (
-            f"{kept['name']} on {kept['node']} of the host {kept['host']} at {kept['address']}, its gateway"
-            f" {kept['gateway']} and its name server {kept['nameserver']}, {tpm}"
-        )
-        filled = {"record": folder / RECORD, "vmid": said["vmid"], "kept": what, "line": _line(kept)}
-        raise Refused(printer.said(DIFFERS, filled))
+        filled = {"record": folder / RECORD, "vmid": said["vmid"], "kept": _described(kept), "line": _line(kept)}
+        raise Differs(printer.said(DIFFERS, filled), said)
     return said
+
+
+def replanned(admin: Administrator, folder: Path, kept: Mapping[str, Any], waits: _Waits) -> None:
+    """The record kept dropped, where nothing of its plan is made (card L46y): Refused, nothing changed, where its
+    hand-over began (a store, a VM handed, the hand-over under way: UNDROPPED) or a guest at its VMID carries its mark
+    or cannot be read (MADE_FROM)."""
+    from ..pve import outside
+
+    filled = {"record": folder / RECORD, "vmid": kept["vmid"], "name": kept["name"], "line": _line(kept)}
+    if kept.get("fleet_key") or kept.get("handed") or kept.get("handing"):
+        raise Refused(printer.said(UNDROPPED, filled))
+    plan = Plan(str(kept["host"]), str(kept["node"]), 0, "", "", "", str(kept["name"]), "", "", "", bool(kept["tpm"]))
+    found = _found(admin, plan, int(kept["vmid"]), 0.0, waits, _quiet)
+    if found is not None and (found[1] is None or outside.marked(found[1].description, str(kept["mark"]))):
+        raise Refused(printer.said(MADE_FROM, filled))
+    (folder / RECORD).unlink(missing_ok=True)
 
 
 def lacking(
@@ -2283,6 +2325,20 @@ def control(run: Any, **values: object) -> int:
             said.append(printer.said(REHANDED if KEY_GONE in handed_said else NOW_HANDED, filled))
             return EXITS["done"]
 
+        async def kept_plan(admin: Administrator) -> dict[str, Any] | None:
+            try:
+                return await asyncio.to_thread(prepared, folder, plan)
+            except Differs as differs:
+                if values.get("replan") is not True:
+                    kept, given_now = _described(differs.kept), _described(plan.kept)
+                    filled = {"record": folder / RECORD, "vmid": differs.kept["vmid"], "kept": kept, "given": given_now}
+                    if await ask.ask(ctx, REPLAN_ASKED.format(**filled), "no", ("yes", "no")) != "yes":
+                        replan = Line("control", {**again.values, "replan": True}, host_flag="")
+                        raise Refused(printer.said(REPLAN_NAMED, {"refused": str(differs), "line": replan})) from None
+                await asyncio.to_thread(replanned, admin, folder, differs.kept, _Waits(stop=ctx.stopping))
+            say(REPLANNED.format(record=folder / RECORD))
+            return None
+
         async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:
             for _ in range(waits):
                 request = {"device": device, "approvers": approvers, "seconds": WAIT_STEP}
@@ -2431,7 +2487,7 @@ def control(run: Any, **values: object) -> int:
             tokened = {each.host for each in every} if restoring is None else set(added)
             try:
                 fresh_rebuild = restoring is not None and not again_run
-                kept = None if fresh_rebuild else await asyncio.to_thread(prepared, folder, plan)
+                kept = None if fresh_rebuild else await kept_plan(login.admin)
                 found, at = await template.foreseen(ctx, engine, _settings(engine), terminal=True, again=again)
                 vault: Hidden | None = None
                 if restoring is None or added:
