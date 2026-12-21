@@ -74,7 +74,7 @@ from claude_vm.schema import check
 from claude_vm.schema.words import VERBS
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
-from claude_vm.vendors.transport import TimedOut, Unreachable
+from claude_vm.vendors.transport import TimedOut, Unreachable, Untrusted
 
 EACH_WORKER = {"pki", "host", "two"}
 ADMIN = "admin@pve"
@@ -3291,7 +3291,8 @@ def test_a_controller_of_two_hosts_is_rebuilt_whole_its_old_vm_read_and_kept_dow
 ) -> None:
     """Card L24d: a controller handed over over two hosts, rebuilt with the second host current, so its old control
     VM is on the other: that host's administrator lacking VM.Config.Options, which the onboot write asks (CALLS_OLD,
-    review 633's M2), or the old VM running there, the rebuild is refused before the yes with nothing made; stopped,
+    review 633's M2), or VM.Config.Cloudinit, which the last step's machine_keys asks there (review 635's M3), or the
+    old VM running there, the rebuild is refused before the yes with nothing made; stopped,
     the plan names the other host and the old VM on it, which its own administrator sets not to start at boot; the new
     control VM is made on the current host; the restore step gives each host's own new status token; both pools' marks
     and the fleet's record name the controller."""
@@ -3302,14 +3303,16 @@ def test_a_controller_of_two_hosts_is_rebuilt_whole_its_old_vm_read_and_kept_dow
     monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
     guests = (_guests(host[0]), _guests(two[0]))
     again = {"rebuild": str(made), "two": two, "current_two": True, **REBUILT_AT}
-    _copied(tmp_path / "again", tmp_path / "held")
-    permissions = access.Administrator.permissions
-    _held_back(monkeypatch, _signing(monkeypatch), host[0], "VM.Config.Options")
-    status, asked = _control(host, pki, tmp_path / "held", monkeypatch, LOGIN, engine_guard, **again)
-    lacked = {"who": ADMIN, "privileges": "VM.Config.Options", "host": "pve", "calls": control.CALLS_OLD}
-    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["refused"], control.LACKING.format(**lacked))
-    assert not any(text.endswith("Make it? (yes/no)") for text in asked)
-    monkeypatch.setattr(access.Administrator, "permissions", permissions)
+    permissions, urls = access.Administrator.permissions, _signing(monkeypatch)
+    for privilege in ("VM.Config.Options", "VM.Config.Cloudinit"):
+        _copied(tmp_path / "again", tmp_path / privilege)
+        _held_back(monkeypatch, urls, host[0], privilege)
+        status, asked = _control(host, pki, tmp_path / privilege, monkeypatch, LOGIN, engine_guard, **again)
+        lacked = {"who": ADMIN, "privileges": privilege, "host": "pve", "calls": control.CALLS_OLD}
+        said = (status, capsys.readouterr().err.strip())
+        assert said == (control.EXITS["refused"], control.LACKING.format(**lacked))
+        assert not any(text.endswith("Make it? (yes/no)") for text in asked)
+        monkeypatch.setattr(access.Administrator, "permissions", permissions)
     status, asked = _control(host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, **again)
     err = capsys.readouterr().err.strip()
     assert status == control.EXITS["refused"] and not any(text.endswith("Make it? (yes/no)") for text in asked)
@@ -3444,7 +3447,8 @@ def test_a_rebuild_compares_the_fleet_s_hosts_with_those_the_old_controller_was_
 ) -> None:
     """Review 633's M1: a controller handed over on one host, rebuilt over two. Its host now at another Proxmox under
     its kept name refuses the rebuild by name with nothing asked (REBUILD_MOVED); the host added since is said
-    (REBUILD_ADDED) and refused where the vault gives no token of its own, nothing made; given one, that token reaches
+    (REBUILD_ADDED) and refused where the vault gives no token of its own, nothing made (fleet_token's guard, which
+    stands behind engine_host's opened.connect, stood in here: review 635's L1); given one, that token reaches
     the restore step beside both status tokens, and both pools' marks name the controller; a host gone since is said
     (LEFT_BEHIND)."""
     folder, made, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
@@ -3479,3 +3483,44 @@ def test_a_rebuild_compares_the_fleet_s_hosts_with_those_the_old_controller_was_
     assert sorted(request["secrets"]) == ["audit_token@pve", f"audit_token@{TWO}", f"token@{TWO}"]
     assert request["secrets"][f"token@{TWO}"] == tokens[TWO]
     assert _marks(host, two) == (controller, controller)
+
+
+def test_a_host_that_answers_and_refuses_is_never_left_behind(
+    host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 635's M1 and M2: at the old control VM's host, a login Proxmox refuses, a first read it refuses and a
+    certificate that does not verify (Untrusted), at the login or at the first read, each refuse the rebuild before
+    the yes: the host answered, so LEAVE is never asked, and nothing is made on either host."""
+    _, made, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard, two=two)
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    guests = (_guests(host[0]), _guests(two[0]))
+    again = {"rebuild": str(made), "two": two, "current_two": True, **REBUILT_AT}
+    logged_in, permissions, urls = init_api._logged_in, access.Administrator.permissions, _signing(monkeypatch)
+    cases = {
+        "login": (ProxmoxError("authentication failure (probe)"), False),
+        "read": (ProxmoxError("permission denied (probe)"), True),
+        "untrusted": (Untrusted("certificate has expired", 10), False),
+        "untrusted-read": (Untrusted("certificate has expired", 10), True),
+    }
+    failing: list[tuple[Exception, bool]] = []
+
+    async def logging_in(url, *rest):
+        if url == host[0] and not failing[0][1]:
+            raise failing[0][0]
+        return await logged_in(url, *rest)
+
+    def reading(admin, path):
+        if failing[0][1] and urls.get(id(admin)) == host[0]:
+            raise failing[0][0]
+        return permissions(admin, path)
+
+    monkeypatch.setattr(init_api, "_logged_in", logging_in)
+    monkeypatch.setattr(access.Administrator, "permissions", reading)
+    for name, (error, at_read) in cases.items():
+        failing[:] = [(error, at_read)]
+        _copied(tmp_path / "again", tmp_path / name)
+        status, asked = _control(host, pki, tmp_path / name, monkeypatch, LOGIN, engine_guard, **again)
+        err = capsys.readouterr().err.strip()
+        assert status != 0 and err.startswith("error: ") and str(error) in err, (name, err)
+        assert not any(text.endswith((control.LEAVE, "Make it? (yes/no)")) for text in asked), name
+        assert (_guests(host[0]), _guests(two[0])) == guests, name

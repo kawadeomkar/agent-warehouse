@@ -145,11 +145,12 @@ async def signed_in(
 ) -> Login | None:
     """The administrator's client: a session its login gave, the one-time code asked where its realm asks one, or its
     token; None where a question was left. Refused (init's, its sentence said), nothing made, where Proxmox does not
-    take the login, Unanswered where it does not answer. init's and control's (control/bootstrap.py, card L18)."""
+    take the login, Unanswered where it gives no connection or none in time (a certificate that does not verify is
+    an answer). init's and control's (control/bootstrap.py, card L18)."""
     from ..pve.access import Administrator, CodeNeeded
     from ..pve.answers import ProxmoxError
     from ..pve.client import Token
-    from ..vendors.transport import TimedOut, TransportError, Unreachable
+    from ..vendors.transport import TimedOut, TransportError, Unreachable, Untrusted
 
     who = await asking.typed(ADMINISTRATOR, _administrator, "user@realm or user@realm!name")
     if not who:
@@ -169,7 +170,7 @@ async def signed_in(
             continue
         except (ProxmoxError, TransportError) as error:
             sentence = f"{one_line(str(error), 300)}: nothing was made on {address}, and nothing was written"
-            unanswered = isinstance(error, (Unreachable, TimedOut))
+            unanswered = isinstance(error, (Unreachable, TimedOut)) and not isinstance(error, Untrusted)
             raise (engine_init.Unanswered if unanswered else engine_init.Refused)(sentence) from None
         return Login(admin, who, time.monotonic())
     return None

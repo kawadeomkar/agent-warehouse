@@ -891,6 +891,13 @@ def lacking(
     return sorted({each[0] for each in unheld if not any(privilege in held for privilege in each)})
 
 
+def _lacking_there(admin: Administrator, old_there: bool) -> list[str]:
+    """What another host's administrator lacks of ELSEWHERE_CALLS, every row the last step asks there, and where the
+    old control VM is there of the onboot write's rows too (OLD_WRITE, card L24d)."""
+    missing = lacking(admin, ELSEWHERE_CALLS)
+    return sorted({*missing, *lacking(admin, *OLD_WRITE)}) if old_there else missing
+
+
 def wanted(plan: Plan, config: Mapping[str, Any], public: str) -> dict[str, str]:
     """What the control VM's configuration lacks of the plan's: each key with the value to write, none where it holds
     the plan's already; its cores and memory where fewer than SIZE's, and backup=0 on every disk."""
@@ -1755,7 +1762,7 @@ def control(run: Any, **values: object) -> int:
         from ..pve import outside
         from ..pve.answers import ProxmoxError
         from ..secret import Secret as Hidden
-        from ..vendors.transport import TimedOut, TransportError, Unreachable
+        from ..vendors.transport import TimedOut, TransportError, Unreachable, Untrusted
         from . import handover, machines
         from .client import saves as client_saves
 
@@ -2039,7 +2046,6 @@ def control(run: Any, **values: object) -> int:
 
         async def signed_there(other: _Place, admins: list[Administrator]) -> tuple[str, str]:
             old_there = rebuild_of is not None and other.host == rebuild_of.old.host
-            calls, keys = (ELSEWHERE_CALLS | OLD_WRITE[0], OLD_WRITE[1]) if old_there else (ELSEWHERE_CALLS, None)
             try:
                 signed = await init_api.signed_in(
                     engine_init._Asking(ctx), other.url, other.pinned, other.through, other.address
@@ -2050,11 +2056,11 @@ def control(run: Any, **values: object) -> int:
             if signed is None:
                 return LEFT, ""
             try:
-                missing = await asyncio.to_thread(lacking, signed.admin, calls, keys)
+                missing = await asyncio.to_thread(_lacking_there, signed.admin, old_there)
             except (Unreachable, TimedOut) as error:
                 signed.admin.close()
                 sentence = f"error: {one_line(str(error), 300)}: nothing was made on {other.address}"
-                return sentence, sentence
+                return sentence, "" if isinstance(error, Untrusted) else sentence
             except BaseException:
                 signed.admin.close()
                 raise
