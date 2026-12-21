@@ -912,7 +912,7 @@ given one (tailscale#19501). A hidden answer of the wrong shape, the key or eith
 asked again in the same run, `ASKS` times at most, each time saying its shape (`shape`: its length, the prefix an auth
 key begins with, and each character its kind refuses by place, kind and code point, never the text: X19 saw five pasted
 keys refused, unexplained); then it ends as before (`UNKEYED` with the last shape, `UNTYPED`). `runs/ask.py` takes a
-hidden answer without a bracketed paste's markers (`PASTED`), which a terminal left in that mode adds around a paste;
+hidden answer without a bracketed paste's markers (`tui/choose.py`'s `PASTED`), which a terminal left in that mode adds around a paste;
 a key typed before the question, as after a menu, is flushed by the question's change of mode. The key is sent to `tailscale up --auth-key=file:/dev/stdin` and never put on a command
 line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
 `Running` is refused saying the key was given; a node joined with no tag is logged out again and refused; then Serve to the page's socket where `serve status` names none. Each step reads what is there before it acts, so a

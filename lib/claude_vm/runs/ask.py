@@ -102,8 +102,6 @@ QUOTED = '"{answer}"'
 TYPED_CHOICE = "A number or a name, Enter for {enter}: "
 NOT_ONE = "That is not one of them: {choices}."
 NOT_ONE_EITHER = "That is not one of them either, so it takes {enter}."
-# test: tests/unit/test_aw_ask.py::test_a_hidden_answer_drops_a_paste_s_markers_and_a_key_typed_before_it
-PASTED = ("\x1b[200~", "\x1b[201~")
 
 # Each run's turn at its terminal, by its Context: one question at a time, a second waiting till the first has ended.
 _TURNS: weakref.WeakKeyDictionary[Context, asyncio.Lock] = weakref.WeakKeyDictionary()
@@ -331,7 +329,7 @@ def _said_again(out: IO[str], text: str) -> None:
 async def _answered(context: Context, built: Question, fd: int, out: IO[str]) -> str | Secret:
     """The answer at the terminal, or the default where nothing was answered."""
     if built.hidden:
-        typed = unpasted((await _line(context, fd, out, _prompt(built.text), echo=False)).rstrip("\r\n"))
+        typed = choose.unpasted((await _line(context, fd, out, _prompt(built.text), echo=False)).rstrip("\r\n"))
         return Secret(typed) if typed else built.default
     if not built.choices:
         typed = trimmed(await _line(context, fd, out, _prompt(built.text), echo=True))
@@ -339,14 +337,6 @@ async def _answered(context: Context, built: Question, fd: int, out: IO[str]) ->
     if choose.can_choose(sys.stdin, out):
         return await _menu(context, built, fd, out)
     return await _typed_choice(context, built, fd, out)
-
-
-def unpasted(typed: str) -> str:
-    """A hidden answer without a bracketed paste's markers (PASTED), a terminal's own sequences around a paste, which
-    one left in that mode by a program before adds (card L46u); anything else typed kept."""
-    for marker in PASTED:
-        typed = typed.replace(marker, "")
-    return typed
 
 
 def trimmed(line: str) -> str:
