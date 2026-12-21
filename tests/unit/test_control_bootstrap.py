@@ -721,8 +721,10 @@ def test_the_row_and_its_calls() -> None:
         "L22",
     )
     making = {"address", "gateway", "nameserver", "name", "no_tpm", "export", "on"}
+    hidden = {option.field: option.until for option in check.options_of(row) if option.until is not None}
+    assert hidden == {"retire": "L25", "on": "L20g"}, "review 628's M2: --on is out of help until its installer"
     assert {option.field for option in check.options_of(row) if option.until is None} == {
-        *making,
+        *(making - {"on"}),
         "add_device",
         "approve",
         "join",
@@ -961,7 +963,12 @@ def _control(
         async def usable(_ctx, _host, _settings, **_kwargs):
             return types.SimpleNamespace(template_id=SETTINGS["proxmox_template_vmid"]), None
 
-        opened = {name: types.SimpleNamespace(name=name, values={}) for name in ("pve", TWO)}
+        bases = {"pve": host[0], TWO: two[0] if two else ""}
+
+        def pool(at: str) -> types.SimpleNamespace:
+            return types.SimpleNamespace(pool=lambda _pool: types.SimpleNamespace(comment=_comment(bases[at])))
+
+        opened = {name: types.SimpleNamespace(name=name, values={}, pool=POOL, client=pool(name)) for name in bases}
         monkeypatch.setattr(control, "engine_host", lambda at, _environ: contextlib.nullcontext(opened[at.host]))
         monkeypatch.setattr(template, "foreseen", usable)
     asked: list[str] = []
@@ -1053,6 +1060,49 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     last = f"names the controller {named}: from this computer every verb is asked of it, and aw control sync collects"
     assert out.endswith(f"{last} the sessions a destroy saves there.")
     assert "tpmstate0" not in _config(base, vmid) and _config(base, vmid)["nameserver"] == "192.0.2.53"
+
+
+def test_a_computer_that_never_learnt_of_the_controller_and_machines_yml_unread_are_refused_before_any_question(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 628: a computer whose record names no controller where the pool's mark names one is refused (UNLEARNT)
+    before the login or the yes is asked, as is machines.yml that cannot be read (L5); a machine named as a VM of the
+    pool is refused before the yes, nothing made."""
+    base, _ = host
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD)}
+    given = {"address": "192.0.2.72/24", "gateway": "192.0.2.1", "name": "control-unlearnt"}
+    stale, held, another = tmp_path / "stale", record.first(record.new_id()), record.new_id()
+    stale.mkdir()
+    record.write(_home(stale), held)
+    pools = {each["poolid"] for each in _pve(base, "GET", "pools")["data"]}
+    _pve(base, "PUT" if POOL in pools else "POST", "pools", poolid=POOL, comment=mark.Mark(held.fleet, another).line)
+    guests = _guests(base)
+    status, asked = _control(host, pki, stale, monkeypatch, login, engine_guard, **given)
+    err = capsys.readouterr().err.strip()
+    filled = {"pool": POOL, "host": "pve", "controller": another, "file": record.path(_home(stale))}
+    unlearnt = control.printer.said(control.UNLEARNT, {**filled, "init": control.Line("init", {}, host_flag="")})
+    assert (status, asked, err) == (control.EXITS["refused"], [], unlearnt)
+    assert _guests(base) == guests and _fleet(stale) == (record.NONE, None)
+    comment = types.SimpleNamespace(comment=mark.Mark(held.fleet, another).line)
+    engine = types.SimpleNamespace(pool=POOL, client=types.SimpleNamespace(pool=lambda _pool: comment))
+    where = types.SimpleNamespace(settings={"proxmox_pool": POOL}, host="pve", home=_home(stale))
+    named = dataclasses.replace(held, format=record.CONTROLLED, controller=another)
+    assert control._unlearnt([engine], [where], held, stale / "state") == unlearnt
+    assert control._unlearnt([engine], [where], named, stale / "state") == "", "a record naming it has learnt of it"
+    unread = tmp_path / "unread"
+    (paths.fleet_dir(_home(unread)) / fleet_machines.FILE).parent.mkdir(parents=True)
+    (paths.fleet_dir(_home(unread)) / fleet_machines.FILE).write_text("pi: [\n")
+    status, asked = _control(host, pki, unread, monkeypatch, login, engine_guard, **given)
+    err = capsys.readouterr().err.strip()
+    assert (status, asked) == (control.EXITS["refused"], [])
+    assert err.startswith("error: ") and fleet_machines.FILE in err
+    twin = tmp_path / "twin"
+    (paths.fleet_dir(_home(twin)) / fleet_machines.FILE).parent.mkdir(parents=True)
+    (paths.fleet_dir(_home(twin)) / fleet_machines.FILE).write_text("pi:\n  address: 192.0.2.40\n  user: me\n")
+    status, asked = _control(host, pki, twin, monkeypatch, login, engine_guard, vms=("pi",), **given)
+    err = capsys.readouterr().err.strip()
+    assert status == control.EXITS["refused"] and not any(text.endswith("Make it? (yes/no)") for text in asked)
+    assert err.startswith("error: ") and "pi is the name of a VM of the fleet's" in err and _guests(base) == guests
 
 
 def test_a_refused_login_another_plan_a_privilege_lacking_and_an_unusable_route_are_said_and_nothing_is_asked_after(
@@ -2017,14 +2067,22 @@ def test_one_host_refusing_at_the_last_step_leaves_every_mark_unnamed(
     host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
 ) -> None:
     """Card L19b: the second host refusing at the last step leaves both pools' marks naming none and the step unsent
-    (MARK_REFUSED, LOGIN_LOST, each naming that host), every login closed."""
+    (MARK_REFUSED, LOGIN_LOST, each naming that host), every login closed; the other controller's mark put there once
+    the yes is given, as a mark there before it is refused before any question (UNLEARNT, review 628)."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.89/24", "gateway": "192.0.2.1", "name": f"control-{case}"}
     fleet_id, another = record.new_id(), record.new_id()
     record.write(_home(tmp_path), record.first(fleet_id))
     pools = {each["poolid"] for each in _pve(two[0], "GET", "pools")["data"]}
-    marked = mark.Mark(fleet_id, another if case == "mark" else mark.NONE).line
-    _pve(two[0], "PUT" if POOL in pools else "POST", "pools", poolid=POOL, comment=marked)
+    _pve(two[0], "PUT" if POOL in pools else "POST", "pools", poolid=POOL, comment=mark.Mark(fleet_id, mark.NONE).line)
+    cloned = outside.clone
+
+    def clone(*args, **kwargs):
+        if case == "mark":
+            _pve(two[0], "PUT", "pools", poolid=POOL, comment=mark.Mark(fleet_id, another).line)
+        return cloned(*args, **kwargs)
+
+    monkeypatch.setattr(outside, "clone", clone)
     logged, tried = init_api._logged_in, []
 
     async def logged_in(url, *rest):
@@ -3109,6 +3167,7 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     [tailnet] = [json.loads(each["stdin"]) for each in _calls(ssh, "tailnet")]
     assert status == 0 and asked_old == [controller], out
     assert rebuilt.asked(controller, str(made), found) in _yes(asked)
+    assert on.SECOND not in _yes(asked) and on.PERSON in _yes(asked), "review 628's M1: a rebuild says its own words"
     assert rebuilt.OLD_KEPT.format(vmid=old["vmid"]) in _yes(asked)
     after = _config(base, old["vmid"])
     assert (after.pop("onboot"), before.pop("onboot"), after.pop("digest") != before.pop("digest")) == ("0", "1", True)

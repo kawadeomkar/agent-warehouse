@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from ..engine import routes
     from ..fleet.opened import Host
+    from ..fleet.record import FleetRecord
     from ..pve.access import Administrator
     from ..pve.template import Compared
     from ..runs.attached import Context
@@ -181,6 +182,12 @@ OTHER_HOSTS: Final = (
     " pool's mark naming the controller at the last step, after this host's and before the fleet's record"
 )
 SIGNING_IN: Final = "Signing in to the host {host} as its administrator, which the hand-over of its pool and VMs asks."
+UNLEARNT: Final = (
+    "error: the pool {pool}'s mark on the host {host} names the controller {controller}, where this computer's record"
+    " of the fleet ({file}) names none: this computer never learnt of it, and control here would begin a second one."
+    " Bring the record up first: copy the fleet's folder from a computer that has it, or run {init} here, which copies"
+    " the pool's mark into it; nothing was asked or made"
+)
 MARK_REFUSED: Final = (
     "error: the pool {pool}'s mark on the host {host} cannot name the controller {controller} ({why}): what was made"
     " stays, and control run again goes on"
@@ -460,11 +467,12 @@ def lines(
     hosts: Sequence[str] = (),
     adopted: Sequence[str] = (),
     behind: str = "",
+    rebuilding: bool = False,
 ) -> list[str]:
     """The plan as the yes is asked of it: built first, where the base template is built first, vmid None where it is
     asked once the template is built, the fleet's other hosts (OTHER_HOSTS) and its VMs vms on every host handed over at
     the last step (HANDING_VMS), the hosts left behind (behind), then what it says plainly (on.said_plainly), of the
-    adopted machines too."""
+    adopted machines and a rebuild too."""
     from . import on
 
     tpm = (
@@ -487,7 +495,7 @@ def lines(
         *([OTHER_HOSTS.format(hosts=", ".join(hosts))] if hosts else []),
         *([HANDING_VMS.format(names=", ".join(vms))] if vms else []),
         *([f"  {behind}"] if behind else []),
-        *on.said_plainly(adopted),
+        *on.said_plainly(adopted, rebuilding),
     ]
 
 
@@ -1209,6 +1217,32 @@ def building(host: Host, found: Compared, at: object) -> str:
 def _settings(host: Host) -> dict[str, object]:
     """Every row's value for a run against host, as the template stage takes them (deploy's _template)."""
     return {name: value.value for name, value in host.values.items()}
+
+
+def _unlearnt(engines: Sequence[Host], every: Sequence[_Place], held: FleetRecord, folder: Path) -> str:
+    """UNLEARNT where held names no controller and a host's pool's mark names one of its fleet other than the one this
+    computer's own client record in folder names (its own run, gone on), read with the vault's token before any
+    question; "" otherwise, a pool, a mark or a client record that cannot be read left to the steps that read it."""
+    from ..engine import fleet
+    from ..fleet import mark as marks
+    from ..fleet import record as records
+
+    if held.controller != marks.NONE:
+        return ""
+    try:
+        own = (client_kept(folder) or ("",))[0]
+    except Refused:
+        own = ""
+    for engine, where in zip(engines, every, strict=True):
+        try:
+            found = marks.parse(fleet._pool(engine).comment)
+        except (fleet.Refused, marks.Refused):
+            continue
+        if found is not None and found.fleet == held.fleet and found.controller not in (marks.NONE, own):
+            filled = {"pool": str(where.settings["proxmox_pool"]), "host": where.host, "controller": found.controller}
+            filled |= {"file": records.path(where.home), "init": Line("init", {}, host_flag="")}
+            return printer.said(UNLEARNT, filled)
+    return ""
 
 
 def engine_host(place: _Place, environ: Mapping[str, str]) -> Host:
@@ -1986,10 +2020,15 @@ def control(run: Any, **values: object) -> int:
             return finished
         stack = contextlib.ExitStack()
         try:
+            await asyncio.to_thread(listed_machines.load, place.home, vms=())
             engines = [stack.enter_context(await asyncio.to_thread(engine_host, each, environ)) for each in every]
-        except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
+        except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused, listed_machines.Refused) as error:
             stack.close()
             said.append(f"error: {one_line(str(error), None).removeprefix('error: ')}")
+            return EXITS["refused"]
+        if unlearnt := await asyncio.to_thread(_unlearnt, engines, every, fleet_record, folder):
+            stack.close()
+            said.append(unlearnt)
             return EXITS["refused"]
         try:
             login = await init_api.signed_in(
@@ -2076,7 +2115,7 @@ def control(run: Any, **values: object) -> int:
             if vmid is None and at is None:
                 vmid = await asyncio.to_thread(login.admin.next_id)
             hosts = [each.host for each in others]
-            planned = lines(based_on, vmid, built, vms, hosts, adopted, _left_behind(moved))
+            planned = lines(based_on, vmid, built, vms, hosts, adopted, _left_behind(moved), rebuild_of is not None)
             question = "\n".join([*planned, export_said, "Make it? (yes/no)"])
             if await ask.ask(ctx, question, "no", ("yes", "no")) != "yes":
                 said.append(LEFT)

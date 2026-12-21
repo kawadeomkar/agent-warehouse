@@ -6,6 +6,7 @@ as UNBUILT, nothing asked or changed."""
 from __future__ import annotations
 
 import os
+import socket
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Final
 
@@ -15,7 +16,7 @@ from ..text import one_line
 if TYPE_CHECKING:
     from ..fleet.paths import Home
 
-PROXMOX: Final = ("address", "gateway", "nameserver", "name", "no_tpm")
+PROXMOX: Final = ("address", "gateway", "nameserver", "name", "no_tpm", "rebuild")
 ALONE: Final = "error: --on takes none of {flags}, which make a control VM on a Proxmox host: nothing was asked"
 MEMBER: Final = (
     "error: {machine} is {how} the fleet's machine {name} in machines.yml: a controller goes on a machine that is no"
@@ -33,12 +34,14 @@ UNBUILT: Final = (
     " scan and proof of each adopted machine, are not built (cards L20g and L20f); nothing was asked or changed"
 )
 SECOND: Final = (
-    "  Never start a second copy of the controller, from a backup or another control VM on Proxmox: no marker tells"
-    " two copies apart, so each machine would have two drivers. A dead controller's way out is its take-over alone."
+    "  Never start a second copy of the controller beside one that runs, from a backup or another control VM on"
+    " Proxmox: no marker tells two copies apart, so each machine would have two drivers. A lost control VM is rebuilt"
+    " from its export (control --rebuild) once it is stopped."
 )
 PERSON: Final = (
-    '  "Only a person" means a person at a terminal: what the controller asks a person for, an agent with a shell and'
-    " a pseudo-terminal can type too. The MCP tool never can."
+    '  "Only a person" means a person at a terminal: what is asked at a terminal (a typed name, a yes, and an approval'
+    " under approvals_cli: typed:) an agent with a shell and a pseudo-terminal can type too; a passkey it cannot give,"
+    " and the MCP tool never types."
 )
 WEAKER: Final = (
     "  The adopted machines {names} are held by their markers, which their own root can write: a root that writes"
@@ -46,30 +49,43 @@ WEAKER: Final = (
     " learnt of the controller in."
 )
 UNREACHED: Final = (
-    "  Until each is handed over, a computer that never learnt of the controller still changes it: run control again"
-    " on every computer of the fleet's."
+    "  Until each is handed over (card L20f), a computer of the fleet's that never learnt of the controller still"
+    " changes it, and nothing it holds can tell it so: its record is brought up by the fleet's folder copied from a"
+    " computer that has it, or by an init there that reads the pool's mark, which copies it in."
 )
+LOOPBACK: Final = ("localhost", "localhost.localdomain")
 
 
-def said_plainly(adopted: Sequence[str] = ()) -> list[str]:
-    """What a plan of control's says plainly: the second copy and the person (points 21 and 23) and, where the fleet
-    has adopted machines, what is weaker on them (point 10)."""
+def said_plainly(adopted: Sequence[str] = (), rebuilding: bool = False) -> list[str]:
+    """What a plan of control's says plainly: the second copy (point 21, left to a rebuild's own words where
+    rebuilding), the person (point 23) and, where the fleet has adopted machines, what is weaker on them (point 10)."""
     names = ", ".join(adopted)
-    return [SECOND, PERSON, *((WEAKER.format(names=names), UNREACHED) if adopted else ())]
+    return [*(() if rebuilding else (SECOND,)), PERSON, *((WEAKER.format(names=names), UNREACHED) if adopted else ())]
 
 
 def _bare(name: str) -> str:
     return name.casefold().removesuffix(".")
 
 
+def here(given: str) -> bool:
+    """Whether given, bare, names this computer: LOOPBACK, a loopback or unspecified IPv4 address in any form the
+    resolver takes (127.1 too), or this computer's own host name, whole or its first label."""
+    try:
+        packed = socket.inet_aton(given)
+    except OSError:
+        packed = b""
+    own = _bare(socket.gethostname())
+    return given in LOOPBACK or packed[:1] == b"\x7f" or packed == bytes(4) or given in (own, own.partition(".")[0])
+
+
 def refusal(home: Home, machine: str) -> str:
-    """Why machine may not take the controller, by name: this computer, a machine machines.yml lists (its name or
-    address) or a Proxmox host of the fleet's (its folder's name or address); "" where none names it. The fleet's
+    """Why machine may not take the controller, by name: this computer (here), a machine machines.yml lists (its name
+    or address) or a Proxmox host of the fleet's (its folder's name or address); "" where none names it. The fleet's
     files' Refused where they cannot be read."""
     from ..fleet import hosts, machines
 
     given = _bare(machine)
-    if given in ("localhost", "127.0.0.1", "::1"):
+    if here(given):
         return HERE.format(machine=machine)
     layout = hosts.Layout(home)
     for each in layout.every():

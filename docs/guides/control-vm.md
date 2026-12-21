@@ -161,18 +161,25 @@ on each, and this version does not.
 
 Machines of your own ([Machines of your own](machines.md)) are not handed over by `aw control` yet: each keeps its
 marker of the fleet with no controller. Where the fleet lists any, the plan names them and says plainly what that
-leaves: they are held by their markers, which their own root can write, so a root that writes the fleet's fields on
-one gets it changed with no yes, and a marker rolled back lets a computer that never learnt of the controller in; and
-until each is handed over, a computer of the fleet's that never learnt of the controller still changes it, so run
-`aw control` again on every computer of the fleet's. Every plan also says never to start a second copy of the
-controller, from a backup or another control VM on Proxmox (no marker tells two copies apart, so each machine would
-have two drivers, and a dead controller's way out is its take-over alone), and that "only a person" means a person at a
-terminal: an agent with a shell and a pseudo-terminal can type what is asked there too, and the MCP tool never can.
+leaves: they are held by their markers, which their own root can write, so a root that writes the fleet's fields on one
+gets it changed with no yes, and a marker rolled back lets a computer that never learnt of the controller in; and until
+each is handed over (a later version), a computer of the fleet's that never learnt of the controller still changes it,
+and nothing that computer holds can tell it so. Its record is brought up by copying the fleet's folder to it from a
+computer that has it, or by an `aw init` there that reads the pool's mark, which copies the controller in. Never run `aw
+control` there: it refuses, before it asks anything, where the pool's mark names a controller its record does not.
+
+Every plan also says never to start a second copy of the controller beside one that runs, from a backup or another
+control VM on Proxmox (no marker tells two copies apart, so each machine would have two drivers); a lost control VM is
+rebuilt from its export once it is stopped (`aw control --rebuild`, below), whose plan says so in its own words. And it
+says that "only a person" means a person at a terminal: what is asked at a terminal (a typed name, a yes, and an
+approval under `approvals_cli: typed:`) an agent with a shell and a pseudo-terminal can type too; a passkey it cannot
+give, and the MCP tool never types.
 
 A controller on a machine of your own, always on, in place of a control VM (`aw control --on <machine>`), is not built
-yet: it is refused, nothing asked or changed. It is refused first, by name, where the machine is one machines.yml lists
-(its name or its address), one of the fleet's Proxmox hosts (its name or its address) or this computer: a controller
-never goes on a machine of the fleet it drives, and never on a host itself. `--on` takes none of the control VM's options.
+yet, and help leaves it out: it is refused, nothing asked or changed. It is refused first where any of the control VM's
+options is given with it (`--rebuild` too), then by name, where the machine is one machines.yml lists (its name or its
+address), one of the fleet's Proxmox hosts (its name or its address) or this computer (`localhost`, a loopback address
+or its own host name): a controller never goes on a machine of the fleet it drives, and never on a host itself.
 
 ## Approvals at a control VM
 
