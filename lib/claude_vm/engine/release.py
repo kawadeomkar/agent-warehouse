@@ -1122,10 +1122,14 @@ def _refused(sentence: str) -> int:
     return EXITS["refused"]
 
 
-def run(given: Any, **values: object) -> int:
-    """release's handler (words.py's row): a VM refused, --confirm held to the name given (confirm.names), no
-    terminal and no --confirm refused; then run_machine as the machine's run, under its lock. The exit status: 0
-    released, 1 refused or declined, 2 failed, 3 its marker refused it, 130 cancelled."""
+Told = Callable[["Context", fleet.Host, str], Awaitable[int]]
+
+
+def run(given: Any, *, told: Told | None = None, **values: object) -> int:
+    """release's run (control/client/released.py's handler gives told): a VM refused, --confirm held to the name given
+    (confirm.names), no terminal and no --confirm refused; then run_machine as the machine's run, under its lock, and
+    told once it released the machine. The exit status: 0 released, 1 refused or declined, 2 failed, 3 its marker
+    refused it, 130 cancelled."""
     import os
     import sys
 
@@ -1183,7 +1187,8 @@ def run(given: Any, **values: object) -> int:
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
             return _refused(fleet.sentence(error))
         with host:
-            return await run_machine(ctx, host, asking)
+            status = await run_machine(ctx, host, asking)
+            return status if told is None or status != EXITS["done"] else await told(ctx, host, spelled)
 
     draft = runs.Draft(
         paths.jobs_dir(home),

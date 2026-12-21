@@ -50,7 +50,7 @@ TABLE = {
     ("job", None): ["hello"],
     ("bridge", "computer"): sorted(
         [*READS, *ACTS, "device.enrol", "save.collected", "save.list", "signin.complete", "signin.start"]
-        + ["devices.reviewed", "host", "secret.replace", "vault"]
+        + ["devices.reviewed", "host", "machine.released", "secret.replace", "vault"]
         + ["credentials.app", "credentials.app.complete"]
     ),
     ("bridge", "agent"): sorted([*READS, "host", "signin.start"]),

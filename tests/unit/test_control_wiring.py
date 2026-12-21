@@ -121,6 +121,7 @@ OPERATIONS = sorted(
         controls.REMOVE,
         controls.FREE,
         controls.REVIEWED,
+        controls.RELEASED,
         saves.LIST,
         saves.COLLECTED,
         saves.KEEP,

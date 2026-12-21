@@ -1269,8 +1269,12 @@ def test_no_module_of_the_new_engine_but_routes_and_ssh_s_own_makes_or_changes_a
     assert taken == set(OWN_ROADS), set(OWN_ROADS) - taken
     # The one module that imports by a name at run time loads a verb's handler, which the table of verbs names in cli/,
     # engine/, runs/ (logs' reader of jobs, C12), fleet/ for a verb that imports no workflow (settings, host), or the
-    # add-on's control/ for the add-on's verb alone (an L card's row); never ssh/.
-    handlers = {(verb.handler.split(".")[0], verb.card.startswith("L")) for verb in VERBS.values() if verb.handler}
+    # add-on's control/ for the add-on's verb alone (an L card's row, or release, which L44 routes); never ssh/.
+    handlers = {
+        (verb.handler.split(".")[0], verb.card.startswith("L") or verb.name == "release")
+        for verb in VERBS.values()
+        if verb.handler
+    }
     assert handlers <= {*((package, False) for package in ("cli", "engine", "runs", "fleet")), ("control", True)}
 
 

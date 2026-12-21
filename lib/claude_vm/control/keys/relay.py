@@ -134,12 +134,14 @@ def file(path: Path, host: str, key: str) -> bool:
 
 
 def unfile(path: Path, host: str) -> bool:
-    """host, a VM's identity, taken out of the known-hosts file at path (_read), the file written whole in its place
-    at 0600: whether it was filed. ValueError for a host of no such form."""
+    """host, a VM's identity or a listed machine's (card L44), taken out of the known-hosts file at path (_read), the
+    file written whole in its place at 0600: whether it was filed. ValueError for a host of neither form."""
     import tempfile
 
-    if not checks.HOST_KEY_ALIAS_RE.fullmatch(host):
-        raise ValueError("a host is filed by a VM's identity alone")
+    from claude_vm.ssh import runner
+
+    if not (checks.HOST_KEY_ALIAS_RE.fullmatch(host) or runner.LISTED_IDENTITY.fullmatch(host)):
+        raise ValueError("a host is taken out by a VM's identity or a listed machine's alone")
     named, found = host.encode(), False
     kept: list[bytes] = []
     for line in _read(path).splitlines(keepends=True):

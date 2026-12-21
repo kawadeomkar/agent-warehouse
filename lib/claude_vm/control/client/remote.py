@@ -1,8 +1,8 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
 verb asked as its method, followed to its end, drawn as at a computer (control/job/drawn.py), a destroy's saves then
 collected (client/saves.py); cancel as job.cancel; logs <job> --follow as job.follow; status, control, settings, vault,
-host, mcp and the logs' list as their client modules ask them; release and any other verb refused. An agents' server's
-run asks as the agent device it names (state.AGENT_DEVICE) or is refused, opens no page and waits on no approval."""
+host, mcp and the logs' list as their client modules ask them; any other verb refused (release: client/released.py).
+An agents' server's run asks as its agent device (state.AGENT_DEVICE) or is refused, and opens or waits on no page."""
 
 from __future__ import annotations
 

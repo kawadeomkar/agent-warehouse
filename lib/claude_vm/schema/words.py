@@ -940,7 +940,7 @@ _VERBS: tuple[Verb, ...] = (
             VERBOSE,
         ),
         rules=("release.1", "release.2"),
-        handler="engine.release:run",
+        handler="control.client.released:run",
         card="J13",
         locks="machines",
         changes=True,
