@@ -1127,10 +1127,10 @@ def rebuilds(container: str, failed: list[str]) -> dict[str, object]:
     said = _json(done.stdout.decode(errors="replace").strip().splitlines()[-1] if done.stdout.strip() else "")
     if not said.get("ok"):
         failed.append(f"the rebuild's restore: {said} {done.stderr.decode(errors='replace')[-600:]}")
+    # Read before the start: StateDirectory= chowns and chmods the folder at each start, which would hide the restore's.
+    seen = {"folder": _stat(container, names.SERVICE_STATE), "store": _stat(container, str(service_store.PATH))}
     sh(container, f"systemctl start {names.API_SOCKET_UNIT} {names.PAGE_SOCKET_UNIT} {names.SERVICE_UNIT}")
-    seen = {
-        "folder": _stat(container, names.SERVICE_STATE),
-        "store": _stat(container, str(service_store.PATH)),
+    seen |= {
         "active": sh(container, f"systemctl is-active {names.SERVICE_UNIT}"),
         "imported": docker(container, python, "-I", "-c", READ_IMPORTED, str(service_store.PATH), check=False),
     }
