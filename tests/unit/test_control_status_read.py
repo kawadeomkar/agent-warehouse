@@ -1,21 +1,22 @@
 """The status read job, lib/claude_vm/control/job/status_read.py, and its child, lib/claude_vm/cli/status_given.py
-(cards L14, L14a; docs/architecture/engine/11-control.md §16.11).
+(cards L14, L14a, L46j; docs/architecture/engine/11-control.md §16.11).
 
-The job asks the key holder for the probe key, the hop's key and each host's audit token alone, puts the keys in an
-ssh-agent that is its own child, the hop's held to the hops' hosts (card L46b), and gone with its socket once the job
-ends, and reads each host through a child whose standard input carries the host's settings and token: the child's
-document is status --json's report, read from the fake through GET alone, each VM's unapplied change and the attention
-list's todos as status --json says them, since each VM of the pool is given its desired digest and one given none is not
-known; a host whose VMs are reached through it is read through the job's own hop (lib/claude_vm/route.py): its control
-folder the job's, no ssh configuration, the host's key checked in its known-hosts file alone, the hop's key offered
-alone, every connection to a VM a forward of it, and a hop that cannot be used one line with no VM dialled; a hop the
-job has no control folder for is refused in one line; a read past its deadline is killed with its whole session, and a
-host refused, or read with no report, is its document's one unread line, each said by an event; the job succeeds where
-one host landed a read and fails where none did. Its work writes no file of the job's own. Each read compares against
-the settings as they are when it starts: its operation works them out afresh, never from its row or its asker, and a
-Proxmox API that does not answer leaves the pool's names out. The service's side: the row put only where it is missing
-or changed, a second read job refused by its lock while one runs, its grant the read's kind whatever its arguments, and
-the documents read from the job's folder as regular files whose host is their name's.
+The job asks the key holder for the probe key, the hop's key, each host's audit token and facts, and where sudo asks the
+VMs' password's keyed digest, never a value of the fleet's secrets, puts the keys in an ssh-agent that is its own child,
+the hop's held to the hops' hosts (card L46b), and gone with its socket once the job ends, and reads each host through a
+child whose standard input carries the host's settings and token: the child's document is status --json's report, read
+from the fake through GET alone, each VM's unapplied change and the attention list's todos as status --json says them,
+since each VM of the pool is given its desired digest and one given none is not known; a host whose VMs are reached
+through it is read through the job's own hop (lib/claude_vm/route.py): its control folder the job's, no ssh
+configuration, the host's key checked in the job's HOPS file alone, the hop's key offered alone, every connection to a
+VM a forward of it, and a hop that cannot be used one line with no VM dialled; a hop the job has no control folder for
+is refused in one line; a read past its deadline is killed with its whole session, and a host refused, or read with no
+report, is its document's one unread line, each said by an event; the job succeeds where one host landed a read and
+fails where none did. Its work writes no file of the job's own. Each read compares against the settings as they are when
+it starts: its operation works them out afresh, never from its row or its asker, and a Proxmox API that does not answer
+leaves the pool's names out. The service's side: the row put only where it is missing or changed, a second read job
+refused by its lock while one runs, its grant the read's kind whatever its arguments, and the documents read from the
+job's folder as regular files whose host is their name's.
 """
 
 from __future__ import annotations
@@ -115,15 +116,17 @@ NOTHING_HELD: Mapping[str, object] = {"held": [], "blank": [], "client": False, 
 
 class Holder:
     """The key holder as the job's grant reaches it: each name asked kept, answered from values or a token, a name
-    unset refused as a store that keeps none; each host told about kept in told, answered facts (card L46j)."""
+    unset refused as a store that keeps none; each host told about kept in told, answered facts, and the VMs' password
+    keyed as keyed says it (card L46j)."""
 
     def __init__(
         self,
         values: Mapping[str, str],
         unset: frozenset[str] = frozenset(),
         facts: Mapping[str, object] = NOTHING_HELD,
+        keyed: str = "",
     ) -> None:
-        self.values, self.unset, self.facts = values, unset, facts
+        self.values, self.unset, self.facts, self.keyed = values, unset, facts, keyed
         self.asked: list[str] = []
         self.told: list[str] = []
 
@@ -131,6 +134,9 @@ class Holder:
         if method == keys_service.STATUS_FACTS:
             self.told.append(str(params["host"]))
             return dict(self.facts)
+        if method == keys_service.STATUS_KEYED:
+            self.told.append(f"keyed {params['host']}")
+            return {"keyed": self.keyed}
         assert method == "secret.get"
         self.asked.append(str(params["name"]))
         if params["name"] in self.unset:
@@ -139,18 +145,18 @@ class Holder:
 
 
 def _holder(short: Path, host: str, token: Secret) -> Holder:
-    """The key holder as a read of host reaches it: the probe key, the hop's key, host's audit token and the VM user's
-    password, and what it tells of the fleet's secrets, each as the vault of the fleet at REPO holds it, as a hand-over
-    puts it in the store (card L19c)."""
+    """The key holder as a read of host reaches it: the probe key, the hop's key, host's audit token, what it tells of
+    the fleet's secrets and the VMs' password keyed with host's own token, each as the vault of the fleet at REPO holds
+    it, as a hand-over puts it in the store (card L19c)."""
+    from claude_vm.guest import desired
+
     where = paths.home(REPO)
     key = vaultkey.open(where, key_file="", key_command=())
     found = status_inputs._secrets(sealed.read(where, key) or {})
     facts = {**status_inputs._held(found).said(), "filed": sorted(sealed.host_keys(where, key))}
     keys = {store.PROBE_KEY: (short / "probe").read_text(), store.HOP_KEY: (short / "hop").read_text()}
-    password = found.get(("vm_password", None))
-    kept = {status_read.PASSWORD_NAME: password.reveal()} if password is not None else {}
-    unset = frozenset() if kept else frozenset({status_read.PASSWORD_NAME})
-    return Holder({**keys, **kept, f"audit_token@{host}": token.reveal()}, unset, facts)
+    keyed = desired.keyed(found.get(("vm_password", None)), found.get(("token", host)))
+    return Holder({**keys, f"audit_token@{host}": token.reveal()}, frozenset(), facts, keyed)
 
 
 def _layered(where: paths.Home) -> dict[str, object]:
@@ -253,8 +259,8 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     _ended(job, short)
     # Both hosts' routes are direct (the fleet fixture's): the hop's key is never asked (review 623's M1).
     asked = [store.PROBE_KEY, f"audit_token@{held.host}", "audit_token@routed"]
-    assert sorted(name for name in holder.asked if name != status_read.PASSWORD_NAME) == sorted(asked)
-    assert sorted(holder.told) == sorted([held.host, "routed"])
+    assert sorted(holder.asked) == sorted(asked)
+    assert sorted(name for name in holder.told if not name.startswith("keyed ")) == sorted([held.host, "routed"])
     refusal = status_given.Refused("its options are the run's names, only and cache, each text")
     assert sorted((kind, text, data["host"], data.get("command")) for kind, text, data in job.said) == [
         (status_read.LANDED, "", held.host, None),
@@ -427,7 +433,7 @@ async def test_each_read_compares_against_the_settings_as_they_are_when_it_start
     given, own = (cast("Mapping[str, Any]", layered[each]) for each in ("layer", "controller"))
     told = status_given.Handed(values=layer.resolved(given, held.host, controller=own))
     client = SimpleNamespace(pool=lambda pool: unanswered(cast("Proxmox", None), pool))
-    digests = status_given.digests(client, {"host": held.host, "pool": "p"}, ["alpha"], told, token)
+    digests = status_given.digests(client, {"host": held.host, "pool": "p"}, ["alpha"], told)
     assert set(digests) == {"alpha"}
 
 
@@ -437,6 +443,7 @@ def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_
     every = status_inputs.Opts(emit=True, json=True)
     api_only = status_inputs.Opts(only=API_ONLY, emit=True, json=True)
     lines = {status_given.HOST_KEYS: ["ssh-ed25519 AAAA"]}
+    monkeypatch.setattr(route, "resolved", lambda name: [str(name)])
     given = {"name": "lab", "host": "192.0.2.10", "key": "/k", "control_dir": "/s", "pinned": True, **lines}
     for setting in ("host", "auto"):
         config = {"fleet": {"route": setting}, "hop": dict(given)}
@@ -454,7 +461,8 @@ def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_
             ("/tmp/cp", given, "", "/j/hop.pub", "", unkept),
             ("/tmp/cp", given, "", "", "/j/hops", "it holds no key for the hop"),
         ]:
-            config = {"fleet": {"route": setting}, "hop": handed_hop}
+            tailnet = {"host": "100.100.0.10"} if setting == "auto" else {}
+            config = {"fleet": {"route": setting}, "hop": {**handed_hop, **tailnet}}
             with pytest.raises(status_given.Refused) as refused:
                 status_given.own_hop(config, every, control, why, key, known)
             said = (
@@ -462,6 +470,12 @@ def test_the_child_makes_the_hop_its_job_s_own_and_says_a_vm_given_no_digest_is_
                 f" the hop its own: {words}"
             )
             assert (str(refused.value), refused.value.command) == (said, "aw status")
+    # Under auto, a host the engine reads directly (no tailnet address) is read with no hop, never refused (review 653's
+    # M2); one at a tailnet address is refused above.
+    for handed_hop in (given, {**given, status_given.HOST_KEYS: []}):
+        config = {"fleet": {"route": "auto"}, "hop": dict(handed_hop)}
+        status_given.own_hop(config, every, "/tmp/cp")
+        assert config == {"fleet": {"route": "auto"}}
     for setting, opts in [("direct", every), ("host", api_only)]:
         config = {"fleet": {"route": setting}, "hop": dict(given)}
         assert status_read.takes_hop({**config, "opts": status_given.opts("/c", only=opts.only or "")}) is None
@@ -606,6 +620,61 @@ async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_re
 
 
 @pytest.mark.anyio
+async def test_a_store_keeping_no_hop_key_is_said_so_and_a_host_whose_token_is_refused_is_that_host_s_line_alone(
+    tmp_path, short
+) -> None:
+    """Review 653's M1 and L5: a routed host whose settings carry its hop's host keys, read where the store keeps no
+    hop's key, is said to hold no key for the hop, never to keep no host key; a host whose audit token the key holder
+    refuses is that host's unread line, the job reading the others all the same; an unworked host is asked nothing."""
+    routed = {
+        "opts": {},
+        "reach": {"ssh_args": ""},
+        "per_vm": {},
+        "listed": {"machines": []},
+        "fleet": {"route": "host"},
+        "hop": {"name": "lab", "host": "192.0.2.10", "host_keys": ["ssh-ed25519 AAAA"]},
+    }
+    holder = Holder({store.PROBE_KEY: (short / "probe").read_text()}, frozenset({store.HOP_KEY, "audit_token@far"}))
+    unworked = {status_read.UNWORKED: "its settings could not be worked out", "opts": {}}
+    given = status_read.arguments({"routed": routed, "far": routed, "unworked": unworked})
+    job, ctx = _context(tmp_path / "jobs", short, given, holder)
+    assert await status_read.work(_child(short))(ctx) == "failed"
+    _ended(job, short)
+    assert sorted(holder.asked) == sorted([store.PROBE_KEY, store.HOP_KEY, "audit_token@routed", "audit_token@far"])
+    said = {data["host"]: text for _kind, text, data in job.said}
+    assert said["routed"].endswith("cannot make the hop its own: it holds no key for the hop"), said
+    assert said["far"] == status_read.UNGIVEN.format(code="secret.unset")
+    assert said["unworked"] == "not read: its settings could not be worked out"
+    assert holder.told == ["routed"]
+
+
+def test_where_sudo_asks_a_password_the_child_s_digest_is_the_vaulted_read_s(held, home, tmp_path, short, pki) -> None:
+    """Review 653's H1: with sudo asking the VMs' password, the password's digest keyed with the host's own token (the
+    key holder's status.keyed, as configure's _wanted keys it) gives the child the digest the vaulted read works out;
+    one keyed with the audit token does not, and with no keyed digest handed the child works none out."""
+    from claude_vm.guest import desired
+
+    where = paths.home(REPO)
+    key = vaultkey.open(where, key_file="", key_command=())
+    sealed.put(where, key, "vm_password", Secret("a-Password-0"))
+    overrides.set(where, system.PASSWORDLESS, False, None, overrides.read(where, None).fleet.digest)
+    opts = status_inputs.Opts(emit=True, json=True)
+    vaulted = status_inputs.load(where, held.host, opts, environ=os.environ, key=key)["pool"]["desired"]("alpha")
+    layered = _layered(where)
+    given, own = (cast("Mapping[str, Any]", layered[each]) for each in ("layer", "controller"))
+    values = layer.resolved(given, held.host, controller=own)
+    holder = _holder(short, held.host, _audited(held, pki))
+    client, pool = SimpleNamespace(pool=lambda name: SimpleNamespace(members=[])), {"host": held.host, "pool": "p"}
+
+    def digests(keyed: str | None) -> dict[str, str]:
+        return status_given.digests(client, pool, ["alpha"], status_given.Handed(values=values, keyed=keyed))
+
+    assert desired.asks(values) and holder.keyed and digests(holder.keyed) == {"alpha": vaulted}
+    audit = desired.keyed(Secret("a-Password-0"), Secret(holder.values[f"audit_token@{held.host}"]))
+    assert digests(audit) != {"alpha": vaulted} and digests(None) == {}
+
+
+@pytest.mark.anyio
 async def test_the_row_is_put_where_changed_a_second_read_is_refused_by_the_lock_and_only_whole_documents_are_read(
     tmp_path,
 ) -> None:
@@ -642,8 +711,11 @@ async def test_the_row_is_put_where_changed_a_second_read_is_refused_by_the_lock
         store.AUDIT_TOKEN,
         store.PROBE_KEY,
         store.HOP_KEY,
-        "vm_password",
     }
+    # The read's plan opens its grant with the hosts its settings name (review 653's L6).
+    asked = {"arguments": status_read.arguments({"lab": {}, status_read.LISTED: {}, "far": {}})}
+    assert status_read.PLAN.reached is not None and status_read.PLAN.reached(asked) == ("far", "lab")
+    assert status_read.UNWORKED == status_given.UNWORKED
     assert status_read.reached(
         {"arguments": status_read.arguments({"lab": {}, status_read.LISTED: {}, "far": {}})}
     ) == (
@@ -709,22 +781,20 @@ def test_a_host_the_service_could_not_work_out_and_one_handed_nothing_held_are_e
 
 
 @pytest.mark.anyio
-async def test_a_host_s_read_is_handed_the_vm_user_s_password_where_its_sudo_asks_for_one_alone() -> None:
-    """Card L46j: what the job hands a host's read beside its settings: the key holder's facts always; the host's
-    values from the layer where the service handed one; the VM user's password only where the host's settings say sudo
-    asks for one (system.PASSWORDLESS false), none where they do not say, and none where the store keeps none."""
+async def test_a_host_s_read_is_handed_the_vm_password_s_keyed_digest_where_its_sudo_asks_for_one_alone() -> None:
+    """Card L46j, review 653's H1: what the job hands a host's read beside its settings: the key holder's facts always;
+    the host's values from the layer where the service handed one; the VMs' password's digest keyed as configure keys
+    it, the key holder's, only where the host's settings say sudo asks for one (system.PASSWORDLESS false), never the
+    password, which the read's grant no longer allows."""
     facts = {"held": [], "blank": [], "client": False, "filed": []}
     asked: list[str] = []
-    kept: list[str | None] = ["pw"]
 
     async def told(host: str) -> Mapping[str, object]:
         return facts
 
-    async def secret(name: str) -> Secret:
-        asked.append(name)
-        if kept[0] is None:
-            raise api.Refused(status_read.NOT_KEPT)
-        return Secret(kept[0])
+    async def keyed(host: str) -> str:
+        asked.append(host)
+        return "d" * 64
 
     def values(given: Mapping[str, overrides.Value] | None) -> Any:
         def found(host: str) -> Mapping[str, overrides.Value]:
@@ -735,12 +805,13 @@ async def test_a_host_s_read_is_handed_the_vm_user_s_password_where_its_sudo_ask
         return found
 
     said = []
-    for passwordless, kept[0] in ((False, "pw"), (True, "pw"), (None, "pw"), (False, None)):
+    for passwordless in (False, True, None):
         row = {} if passwordless is None else {system.PASSWORDLESS: overrides.Value("x", passwordless, "fleet")}
-        ctx = SimpleNamespace(facts=told, values=values(row), secret=secret)
+        ctx = SimpleNamespace(facts=told, values=values(row), keyed=keyed)
         said.append(await status_read._handed(cast("main.Context", ctx), "lab"))
     unlayered = await status_read._handed(cast("main.Context", SimpleNamespace(facts=told, values=values(None))), "lab")
-    assert [one.get(status_read.PASSWORD) for one in said] == ["pw", None, None, None]
-    assert asked == [status_read.PASSWORD_NAME] * 2 and all(one[status_read.HELD] == facts for one in said)
+    assert [one.get(status_read.KEYED) for one in said] == ["d" * 64, None, None]
+    assert asked == ["lab"] and all(one[status_read.HELD] == facts for one in said)
+    assert keys_service.PASSWORD not in keys_service.GRANTS[names.READ_STATUS].get
     assert said[0][status_read.VALUES] == {system.PASSWORDLESS: [False, "fleet"]}
     assert unlayered == {status_read.HELD: facts}

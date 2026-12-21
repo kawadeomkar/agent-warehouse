@@ -1,8 +1,8 @@
-"""The read job's child (cards L14, L14a, X32, L46j): one host's settings, or the listed machines', with its token, the
-job's control folder, what the key holder told the job of the fleet's secrets, the password where sudo asks and the
-fleet's layer, read as one JSON document from standard input once undumpable; each VM's block filled and the digests
-worked out here; then the status engine with --emit, each machine reached by the read job's key (guest/reader.py),
-through the host by the job's own hop where its VMs are. No file of the fleet's is read here (§16.11)."""
+"""The read job's child (cards L14, L14a, X32, L46j): one host's settings, or the listed machines', its token, control
+folder, what the key holder told of the fleet's secrets, the password's keyed digest where sudo asks and the host's
+values, read as one JSON document from standard input once undumpable; each VM's block filled and the digests worked
+out here; then the status engine with --emit, each machine reached by the read job's key (guest/reader.py), through
+the host by the job's own hop where its VMs are. No file of the fleet's is read here (§16.11)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ MAIN: Final = "claude_vm.cli.status_given"
 TOKEN: Final = "token"
 HELD: Final = "held"
 FILED: Final = "filed"
-PASSWORD: Final = "password"
+KEYED: Final = "keyed"
 VALUES: Final = "values"
 UNWORKED: Final = "unworked"
 OPTS: Final = "opts"
@@ -106,21 +106,21 @@ def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str]) -> dic
 @dataclass(frozen=True)
 class Handed:
     """What the job hands a host's read beside its settings: what the key holder told it of the fleet's secrets (None:
-    nothing, as for the listed machines), the identities filed for the fleet key, the VM user's password where sudo
-    asks, and every setting's value for a run against the host, as the job worked it out from the fleet's layer and the
-    controller's own rows (None: none was handed)."""
+    nothing, as for the listed machines), the identities filed for the fleet key, the VMs' password's digest keyed as
+    configure keys it where sudo asks (the key holder's status.keyed), and every setting's value for a run against the
+    host, as the job worked it out from the fleet's layer and the controller's own rows (None: none was handed)."""
 
     held: status_held.Held | None = None
     filed: tuple[str, ...] = ()
-    password: Secret | None = None
+    keyed: str | None = None
     values: Mapping[str, overrides.Value] | None = None
 
 
 def handed(given: dict[str, Any]) -> Handed:
-    """HELD, PASSWORD and VALUES taken out of given, as the job hands them; Refused where one is of no such form."""
-    said, password, values = given.pop(HELD, None), given.pop(PASSWORD, None), given.pop(VALUES, None)
-    if password is not None and not isinstance(password, str):
-        raise Refused("the password is text")
+    """HELD, KEYED and VALUES taken out of given, as the job hands them; Refused where one is of no such form."""
+    said, keyed, values = given.pop(HELD, None), given.pop(KEYED, None), given.pop(VALUES, None)
+    if keyed is not None and not isinstance(keyed, str):
+        raise Refused("the password's digest is text")
     if values is not None and not (
         isinstance(values, dict)
         and all(isinstance(pair, list) and len(pair) == 2 and pair[1] in overrides.LAYERS for pair in values.values())
@@ -136,7 +136,7 @@ def handed(given: dict[str, Any]) -> Handed:
     return Handed(
         held,
         tuple(filed),
-        None if password is None else Secret(password),
+        keyed,
         None if values is None else {name: overrides.Value(name, *pair) for name, pair in values.items()},
     )
 
@@ -157,15 +157,15 @@ def filled(config: dict[str, Any], given: Handed) -> None:
         pool["vault_keys"] = sorted(given.filed)
 
 
-def digests(client: Any, pool: Mapping[str, Any], own: Iterable[str], given: Handed, token: Secret) -> dict[str, str]:
+def digests(client: Any, pool: Mapping[str, Any], own: Iterable[str], given: Handed) -> dict[str, str]:
     """The digest each VM of the host's pool, and each with settings of its own, converges to now, from the host's
-    values the job handed (as status_inputs' _desired takes them), its token and the password where sudo asks: none
-    where no values were handed or the code's version cannot be read; a name whose digest cannot be worked out, or a
-    pool the API did not list, left out."""
+    values the job handed (as status_inputs' _desired takes them) and, where sudo asks, the password's keyed digest:
+    none where no values, or no digest where sudo asks, were handed, or the code's version cannot be read; a name whose
+    digest cannot be worked out, or a pool the API did not list, left out."""
     from claude_vm.guest import desired
 
     values = given.values
-    if values is None:
+    if values is None or (desired.asks(values) and given.keyed is None):
         return {}
     try:
         version = desired.version()
@@ -174,7 +174,7 @@ def digests(client: Any, pool: Mapping[str, Any], own: Iterable[str], given: Han
     found: dict[str, str] = {}
     for name in sorted({*own, *_members(client, str(pool["pool"]))}):
         try:
-            chosen = desired.choices(name, values, password=given.password, key=token)
+            chosen = desired.Choices(name, (given.keyed or "") if desired.asks(values) else "")
             found[name] = desired.digest(values, chosen, version)
         except (ValueError, OSError):
             continue
@@ -255,7 +255,7 @@ def _pool(given: dict[str, Any], secret: Secret | None, handed: Handed | None = 
     pool["fleet"] = None if pool["fleet"] is None else FleetRecord(**pool["fleet"])
     pool["vault_keys"] = frozenset(pool["vault_keys"])
     if pool["desired"] is None:
-        pool["desired"] = digests(pool["client"], pool, given.get("per_vm", {}), handed or Handed(), secret)
+        pool["desired"] = digests(pool["client"], pool, given.get("per_vm", {}), handed or Handed())
     pool["desired"] = known({str(name): str(digest) for name, digest in dict(pool["desired"]).items()})
     return status_pool.Pool(pool, listed)
 
@@ -277,8 +277,9 @@ def own_hop(
 ) -> None:
     """config's hop made the read job's, where its host's VMs may be reached through it (vm_ssh_route host or auto) and
     the run reads them: its socket in control, its host's key checked in known alone, the job's file of the host keys
-    the settings carry (HOST_KEYS, card L46d's), no ssh configuration, and the hop's key alone; else taken out. Refused
-    in one line (NO_CONTROL), refused its why, where control, key or known is "" or the settings carry no host key."""
+    the settings carry (HOST_KEYS, card L46d's), no ssh configuration, and the hop's key alone; else taken out, as where
+    control, key, known or a host key is missing and auto settles direct (route_rule); else Refused (NO_CONTROL)."""
+    from claude_vm import route
     from claude_vm.status import inputs, model
 
     hop = config.pop("hop", None) or {}
@@ -287,12 +288,14 @@ def own_hop(
         return
     name = str(hop.get("name") or "the Proxmox host")
     if not control or not hop.get(HOST_KEYS) or not known or not key:
+        if setting == "auto" and route.route_rule(setting, route.resolved(hop.get("host"))) == "direct":
+            return
         why = refused or (
             "no control folder was given"
             if not control
-            else "no host key of its hop is kept on the controller"
-            if not hop.get(HOST_KEYS) or not known
             else "it holds no key for the hop"
+            if not key
+            else "no host key of its hop is kept on the controller"
         )
         flag = str((config.get("pool") or {}).get("host_flag") or "")
         command = said("{status}", {"status": Line("status", {}, host_flag=flag)})
