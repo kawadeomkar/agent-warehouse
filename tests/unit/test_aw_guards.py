@@ -194,6 +194,8 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/control/client/app.py": "the page's state with GitHub's code (github_manifest.handed), read in"
     " Asking.complete alone into input.put's value on the key holder's input channel, the complete's one redirect"
     " input (card L46h): never in a call's arguments, an event or said",
+    "lib/claude_vm/status/held.py": "the key holder's secrets a status read asks of, read in of alone for whether"
+    " each is blank and the Tailscale key an OAuth client's, never sent on (card L46j)",
     "lib/claude_vm/vendors/github.py": "a GitHub App manifest's one-time code, read in GitHub.converted to hold it to"
     " GitHub's characters and in _convert alone into the conversion's path, where GitHub's API takes it (card L29b):"
     " never in an error, which names the call with <code>, or said",

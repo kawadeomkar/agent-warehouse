@@ -25,10 +25,6 @@ if TYPE_CHECKING:
     from claude_vm.fleet import paths
 
 POLL: Final = 5.0
-UNVAULTED: Final = "status.unvaulted"
-UNVAULTED_ERROR: Final = api.Error(
-    api.LIVE, "the controller's fleet is opened, but no vault is on the service's side, so no host's settings are read"
-)
 APP: Final = "github_app"
 CAP: Final = "agents_vm_cap"
 CODE_SECONDS: Final = "claude_signin_code_seconds"
@@ -185,10 +181,10 @@ def _own(value: object) -> object:
 
 class Opened:
     """The service's Fleet (main.Fleet) over the fleet at home and the status reads store keeps, whose documents
-    documents reads, answering as main.Unopened while home holds no fleet's record this program reads: a status read
-    refused (UNVAULTED); the approvals list given the opt-in, the machines unread and each one's state; a machine's
-    address None only where it is gone; a change of the home's files or a new read that succeeded seen at each
-    poll."""
+    documents reads, answering as main.Unopened while home holds no fleet's record this program reads: each host's
+    settings for a status read, worked out with no vault (card L46j); the approvals list given the opt-in, the machines
+    unread and each one's state; a machine's address None only where it is gone; a change of the home's files or a new
+    read that succeeded seen at each poll."""
 
     def __init__(
         self,
@@ -222,11 +218,37 @@ class Opened:
         return tuple(name for name in folders if not model.name_refusal(name))
 
     async def fresh(self) -> Mapping[str, Mapping[str, object]]:
+        """Each host's settings for a status read, by the host, as status_given.settings works them out with no vault
+        (card L46j), the listed machines' too where machines.yml lists one, each with the run's options; a host whose
+        cannot be worked out handed its refusal, which its read says as its one line; main.UNOPENED while home holds
+        no fleet's record."""
         import asyncio
 
         from claude_vm.control.service import main
 
-        raise api.Refused(UNVAULTED if await asyncio.to_thread(self._opened) else main.UNOPENED)
+        found = await asyncio.to_thread(self._fresh)
+        if found is None:
+            raise api.Refused(main.UNOPENED)
+        return found
+
+    def _fresh(self) -> dict[str, Mapping[str, object]] | None:
+        from claude_vm.cli import status_given, status_inputs
+        from claude_vm.control.job import status_read
+        from claude_vm.fleet import hosts as layout
+        from claude_vm.fleet import overrides, paths
+
+        hosts = self._hosts()
+        if hosts is None:
+            return None
+        listed = (status_inputs.LISTED,) if status_inputs.lists(self.home) else ()
+        found: dict[str, Mapping[str, object]] = {}
+        for host in (*hosts, *listed):
+            try:
+                settings = status_given.settings(self.home, host, environ=self.environ)
+            except (status_inputs.Refused, layout.Refused, overrides.Refused, paths.Refused) as refused:
+                settings = status_given.refused(str(refused))
+            found[host] = {**settings, status_read.OPTS: status_given.opts("")}
+        return found
 
     async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]:
         import asyncio

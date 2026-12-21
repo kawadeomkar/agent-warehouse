@@ -19,11 +19,12 @@ from typing import Any
 import pytest
 
 from claude_vm import proxmox
+from claude_vm.cli import status_given, status_inputs
 from claude_vm.control import names
 from claude_vm.control.job import github, status_read
 from claude_vm.control.service import admission, api, approvals, audit, jobs, keyfiles, main, opened, store
 from claude_vm.engine import fleet
-from claude_vm.fleet import hopkeys, hosts, paths, record
+from claude_vm.fleet import hopkeys, hosts, paths, record, sealed, vaultkey
 from claude_vm.ssh import hostkeys
 
 ALPHA, BETA, GAMMA, DELTA = (
@@ -119,7 +120,7 @@ def _ed25519(fill: int) -> str:
 
 HOP_KEY, OTHER_HOP_KEY = (_ed25519(fill) for fill in (1, 2))
 LAB = "address: 192.0.2.10\ntoken_user: aw@pve\ntoken_id: aw\njump: aw-hop\nssh_port: 2222\n"
-CLIENT = "network_proxy: none\nhosts:\n  lab:\n    vm_ssh_route: host\nvm_ssh_options:\n  ServerAliveInterval: 15\n"
+CLIENT = "network_proxy: none\nhosts:\n  lab:\n    vm_ssh_route: host\nvm_ssh_options:\n  ServerAliveInterval: '15'\n"
 
 
 def _home(root: Path, **settings: object) -> paths.Home:
@@ -136,6 +137,10 @@ def _home(root: Path, **settings: object) -> paths.Home:
     paths.client_file(where).write_text(CLIENT)
     (paths.fleet_dir(where) / paths.HOSTS / "bad" / "settings.yml").write_text("proxmox_template_route: [\n")
     return where
+
+
+def _never(*args: object, **kwargs: object) -> None:
+    raise AssertionError("the service read the vault")
 
 
 def _body(host: str, report: dict[str, Any], landed: bool = True) -> str:
@@ -158,10 +163,11 @@ async def _read(kept: store.Store, folder: Path, job: str, ended: int, **bodies:
 
 @pytest.mark.anyio
 async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_machines_its_reads_landed(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A home with a fleet's record gives its hosts (a folder no host's name dropped), the fleet's settings and each
-    host's route, one whose settings cannot be read seeded, refuses a status read (UNVAULTED), gives the approvals
+    host's route, one whose settings cannot be read seeded, gives each host's settings for a status read with no
+    vault opened (card L46j: fresh, a host it cannot work out handed its refusal), gives the approvals
     list the opt-in with the machines unread and each one's state, mints for each machine found under the opt-in and
     none without, names a request's machines whole, and gives a machine's address by its name and its place by its
     identity with its host's hop and the controller's own rows for it (L46c, none for one with no address or whose host
@@ -195,8 +201,13 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
             made.environ = environ
             homes.append(made.place(f"agent-warehouse-{ALPHA}"))
         made.environ = {"HOME": str(tmp_path)}
-        with pytest.raises(api.Refused) as refused:
-            await made.fresh()
+        # lab whole: the three settings each host sets for itself (hosts/kinds.py's always), as aw init writes them.
+        with (paths.fleet_dir(where) / paths.HOSTS / "lab" / "settings.yml").open("a") as whole:
+            whole.write("proxmox_node: pve\nproxmox_storage: local-lvm\nproxmox_bridge: vmbr0\nproxmox_pool: aw\n")
+        with monkeypatch.context() as unvaulted:
+            unvaulted.setattr(vaultkey, "open", _never)
+            unvaulted.setattr(sealed, "read", _never)
+            fresh = await made.fresh()
         (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\n")
         off, approving_off = await made.minted(), await made.approving()
     assert hosts == ("bad", "far", "lab") and (cap, seconds) == (3, 120) and made.seeded("bad")
@@ -226,7 +237,12 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
         None,
     ]
     assert homes == [places[0], places[0]]
-    assert refused.value.code == opened.UNVAULTED and made.seeded("lab") and not made.seeded("far")
+    assert sorted(fresh) == ["bad", "far", "lab"] and made.seeded("lab") and not made.seeded("far")
+    assert all(status_given.UNWORKED in fresh[host] for host in ("bad", "far")), fresh
+    lab_read = fresh["lab"]
+    assert status_given.UNWORKED not in lab_read and lab_read[status_read.OPTS] == status_given.opts("")
+    assert lab_read["hop"][status_given.HOST_KEYS] == [HOP_KEY] and status_inputs.UNFILLED in lab_read["vm"]
+    assert "known_hosts" not in lab_read["hop"] and lab_read["pool"]["desired"] is None
     assert opened.home().root == Path(names.SERVICE_STATE)
     assert (where.state, where.key_file) == (root / paths.STATE, root / paths.KEY)
 
@@ -409,7 +425,8 @@ async def test_the_fleet_opens_when_its_record_appears_and_a_record_of_a_newer_f
 ) -> None:
     """The service's parts over the fleet at a home with no record answer as Unopened (a status read refused
     UNOPENED); one of a newer format is refused by name on the service's log, once; the fleet opens at the change
-    its record makes, with no restart, and a status read is then refused with UNVAULTED's sentence."""
+    its record makes, with no restart; a status read's settings (fresh) are refused UNOPENED while it is not, and
+    are its hosts' once it is (card L46j)."""
     monkeypatch.setattr(admission, "accounts", lambda: {})
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = opened.home(root)
@@ -426,18 +443,19 @@ async def test_the_fleet_opens_when_its_record_appears_and_a_record_of_a_newer_f
         record.path(where).write_text(json.dumps(newer))
         await asyncio.wait_for(made.changed(), 1)
         refused = await made.hosts(), await made.hosts()
+        with pytest.raises(api.Refused) as unfresh:
+            await made.fresh()
         record.path(where).unlink()
         record.write(where, record.first(record.new_id()))
         await asyncio.wait_for(made.changed(), 1)
-        hosts, unvaulted = await made.hosts(), await parts.api.dispatch(asked, reading)
+        hosts, fresh = await made.hosts(), await made.fresh()
         await trail.aclose()
     said = capsys.readouterr().err
     assert unopened["error"]["data"] == {"code": main.UNOPENED}, unopened
     assert alone == (None, approvals.UNREAD, None, False) and refused == (None, None)
     assert said.count(f"{names.SERVICE}: fleet: ") == 1 and f"format {record.FORMAT + 1}" in said, said
     assert hosts == ("bad", "far", "lab")
-    assert unvaulted["error"]["data"] == {"code": opened.UNVAULTED}, unvaulted
-    assert unvaulted["error"]["message"] == opened.UNVAULTED_ERROR.message
+    assert unfresh.value.code == main.UNOPENED and sorted(fresh) == list(hosts)
 
 
 @pytest.mark.anyio

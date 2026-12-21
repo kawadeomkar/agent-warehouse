@@ -144,9 +144,15 @@ trap - EXIT
 
 
 def remote_control_wanted(settings: Mapping[str, object]) -> bool:
-    """Whether Remote Control is wanted on the machine: claude_code_remote_control, and no Anthropic API key set.
-    The one place it is decided."""
-    return settings.get("claude_code_remote_control") is True and claude_settings.api_key(settings) is None
+    """Whether Remote Control is wanted on the machine: claude_code_remote_control, and no Anthropic API key set
+    (wanted)."""
+    return wanted(settings.get("claude_code_remote_control"), claude_settings.api_key(settings) is not None)
+
+
+def wanted(remote_control: object, api_key: bool) -> bool:
+    """Whether Remote Control is wanted: claude_code_remote_control on, and no Anthropic API key set (api_key, which a
+    controller's status is told by the key holder, never its value: card L46j). The one place it is decided."""
+    return remote_control is True and not api_key
 
 
 def unit(settings: Mapping[str, object]) -> str:
