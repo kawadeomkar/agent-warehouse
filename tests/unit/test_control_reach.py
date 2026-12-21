@@ -42,7 +42,7 @@ from test_control_relay import (
 )
 from test_control_relay import _serving as _relaying
 
-from claude_vm.control import names
+from claude_vm.control import layer, names
 from claude_vm.control.job import main, reach
 from claude_vm.control.keys import relay, service, store
 from claude_vm.control.keys.relay import Agent, Relay
@@ -61,8 +61,23 @@ PLACE = {
     "host": "lab", "name": "alpha", "address": "127.0.0.1", "vmid": 100,
     "hop_address": "127.0.0.1", "hop_account": "aw-hop", "hop_port": 22,
     "vm_ssh_route": "host", "vm_ssh_options": {"identityagent": "/nowhere", "ServerAliveInterval": "15"},
-    "network_proxy": "none", "tls_ca_file": "",
+    "network_proxy": "none", "tls_ca_file": "", "hop_known_hosts": "/nowhere/known_hosts",
 }  # fmt: skip
+
+
+UNLAYERED = "The service handed the job no fleet's settings."
+
+
+class Layered:
+    """A job's Context as reach.layered reads it: its values from given, the layer the service handed (none: none)."""
+
+    def __init__(self, given: Mapping[str, object] | None) -> None:
+        self.given = given
+
+    def values(self, host: str | None = None, machine: str | None = None) -> Mapping[str, Any]:
+        if self.given is None:
+            raise main.Refused(UNLAYERED)
+        return layer.resolved(self.given, host, machine)
 
 
 class Ctx:
@@ -78,6 +93,9 @@ class Ctx:
         self.asked: list[str] = []
         self.children: list[asyncio.subprocess.Process] = []
         self.runs: list[base.Job] = []
+
+    def values(self, host: str | None = None, machine: str | None = None) -> Mapping[str, Any]:
+        raise main.Refused(UNLAYERED)
 
     async def known(self, host: str) -> str:
         self.asked.append(service.HOST_KEY)
@@ -126,8 +144,8 @@ class Ctx:
 
 
 def _settings(asked: list[str], hosted: reach.Hosted | None = None) -> reach.Settings:
-    async def settings(ctx: main.Context, host: str, machine: str) -> reach.Hosted:
-        asked.append(f"{host}/{machine}")
+    async def settings(ctx: main.Context, place: reach.Place) -> reach.Hosted:
+        asked.append(f"{place.host}/{place.name}")
         if hosted is None:
             raise main.Refused("no settings in this test")
         return hosted
@@ -142,11 +160,11 @@ def _settings(asked: list[str], hosted: reach.Hosted | None = None) -> reach.Set
 async def test_a_machine_with_no_place_another_name_or_no_key_filed_is_refused_before_anything_is_started(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A job given no place, one with no hop or with a route that is none, asked for a machine by a name the place does
-    not give (the place a renewal hands with the machine taken over the job's own argument, either way), or whose
-    machine has no key filed for the fleet key, is refused before its host's settings are asked and before any child is
-    started; a reach whose host's settings are not given (the production port, until card L46e) is refused in its own
-    words."""
+    """A job given no place, one with no hop, no file of the hops' host keys or a route that is none, asked for a
+    machine by a name the place does not give (the place a renewal hands with the machine taken over the job's own
+    argument, either way), or whose machine has no key filed for the fleet key, is refused before its host's settings
+    are asked and before any child is started; a job handed no fleet's layer, which the production reach's settings read
+    (reach.layered), is refused in its own words."""
     monkeypatch.setenv(reach.RELAY, str(tmp_path / "relay"))
     alias, said, asked = _alias(), list[str](), list[str]()
     machines = reach.Machines(_settings(asked))
@@ -159,6 +177,9 @@ async def test_a_machine_with_no_place_another_name_or_no_key_filed_is_refused_b
         with pytest.raises(main.Refused) as refused:
             await machines.machine(cast("main.Context", ctx), alias, name, place=given)
         said.append(str(refused.value))
+    unfiled = Ctx({signins.PLACE: {key: value for key, value in PLACE.items() if key != reach.HOP_KNOWN}}, tmp_path)
+    with pytest.raises(main.Refused, match="^The job was given no place for its machine: the service found none.$"):
+        await machines.machine(cast("main.Context", unfiled), alias, "alpha")
     assert (
         said[0]
         == said[1]
@@ -177,9 +198,27 @@ async def test_a_machine_with_no_place_another_name_or_no_key_filed_is_refused_b
         return "ssh-ed25519 AAAA"
 
     filed.known = known  # type: ignore[method-assign]
-    with pytest.raises(main.Refused, match="The fleet's settings do not reach a job yet") as unsettled:
+    with pytest.raises(main.Refused) as unlayered:
         await reach.Machines().machine(cast("main.Context", filed), alias, "alpha")
-    assert str(unsettled.value) == reach.UNSETTLED.format(method=names.START_SIGNIN, host="lab")
+    assert str(unlayered.value) == UNLAYERED
+
+
+@pytest.mark.anyio
+async def test_the_production_reach_takes_its_host_s_settings_from_the_layer_and_the_hops_file_from_its_place() -> None:
+    """reach.layered (card L46d): the machine's account, its settings and the ssh program from the fleet's layer for its
+    host and name, port 22, and the hops' known-hosts file its place names; a job handed no layer is refused."""
+    given = {
+        layer.FLEET: {"vm_user": "fleet-dev", "vm_default_name": "beta"},
+        layer.MACHINES: {},
+        layer.HOSTS: {"lab": {"proxmox_node": "pve-lab"}, "far": {"proxmox_node": "pve-far"}},
+    }
+    place = reach.placed(PLACE)
+    found = await reach.layered(cast("main.Context", Layered(given)), place)
+    assert (found.known_hosts, found.user, found.vm_port, found.ssh) == ("/nowhere/known_hosts", "fleet-dev", 22, "ssh")
+    assert (found.settings["proxmox_node"], found.settings["vm_default_name"]) == ("pve-lab", "beta")
+    with pytest.raises(main.Refused) as unlayered:
+        await reach.layered(cast("main.Context", Layered(None)), place)
+    assert str(unlayered.value) == UNLAYERED
 
 
 # ------------------------------------------------------------------ end to end ----
@@ -438,4 +477,4 @@ async def test_a_sign_in_s_job_run_by_the_job_s_own_table_reaches_through_the_pr
     record = json.loads((state / JOB / base.RECORD).read_text())
     said = [json.loads(line) for line in (state / JOB / jobs.EVENTS).read_text().splitlines() if line]
     assert order == ["grant.redeem", service.HOST_KEY] and record["outcome"] == "failed", (order, record)
-    assert reach.UNSETTLED.format(method=names.START_SIGNIN, host="lab") in json.dumps(said[-1]), said[-1]
+    assert UNLAYERED in json.dumps(said[-1]), said[-1]

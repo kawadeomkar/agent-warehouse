@@ -8,6 +8,7 @@ of the fleet."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import tempfile
 from pathlib import Path
@@ -75,10 +76,11 @@ def _down(vm: str) -> dict[str, object]:
 
 def test_a_machine_is_gone_only_where_a_read_that_landed_its_host_lists_it_no_more_or_its_host_is_gone() -> None:
     """A host a read landed takes that read's machines, one that came with no address keeping the one it had under its
-    identity, and one that read says unread (its node down, its configuration unread), by its VMID or its name, kept as
-    it was; a host no read landed this time keeps its machines; a host gone from the fleet takes its machines with it;
-    a host's reads folded from the oldest give the newest's machines, each with the last address any gave, one only an
-    older read listed gone, and one the newest says unread kept."""
+    identity, and one that read says unread (its node down, its configuration unread), by its VMID or its name, kept
+    with no state, never an older read's running (review 632's M3); a host no read landed this time keeps its machines;
+    a host gone from the fleet takes its machines with it; a host's reads folded from the oldest give the newest's
+    machines, each with the last address any gave, one only an older read listed gone, and one the newest says unread
+    kept."""
     alpha = opened.Found("lab", "alpha", "agent-warehouse-a", 101, "running", "10.0.0.5")
     beta = opened.Found("lab", "beta", "agent-warehouse-b", 102, "running", "10.0.0.6")
     delta = opened.Found("lab", "delta", "agent-warehouse-d", 104, "running", "10.0.0.8")
@@ -93,7 +95,8 @@ def test_a_machine_is_gone_only_where_a_read_that_landed_its_host_lists_it_no_mo
     held = opened.kept(before, landed, ("far", "lab", "new"), {"lab": said})
     kept_alpha = opened.Found("lab", "alpha", "agent-warehouse-a", 101, "stopped", "10.0.0.5")
     assert said == {"VMID 104", "eps"}
-    assert held == {"lab": (kept_alpha, again, delta, eps), "far": (gamma,)}
+    unknown = [dataclasses.replace(one, state="") for one in (delta, eps)]
+    assert held == {"lab": (kept_alpha, again, *unknown), "far": (gamma,)}
     newest = _report(_vm("alpha", ALPHA, 101, "10.0.0.9"), _vm("eps", GAMMA, 106))
     newest["attention"] = [_down("VMID 104")]
     older = _report(
@@ -190,6 +193,7 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
             **{opened.HOP_ADDRESS: "192.0.2.10", opened.HOP_ACCOUNT: "aw-hop", opened.HOP_PORT: 2222},
             **{"vm_ssh_route": "host", "vm_ssh_options": {"ServerAliveInterval": "15"}},
             **{"network_proxy": "none", "tls_ca_file": ""},
+            opened.HOP_KNOWN: str(tmp_path / ".ssh" / "known_hosts"),
         },
         None,
         None,
@@ -238,6 +242,40 @@ async def test_x29_s_cases_against_the_list_over_the_opened_fleet_every_machine_
     every = ["gamma", "twice", "alpha", "eps", "twice"]
     assert machines == {**{f"fleet-{n}": every for n in range(3)}, **{f"stopped-{n}": ["eps"] for n in range(3)}}
     assert [detail for (detail,) in why] == ["fleet", "start"] * 3 and twice
+
+
+@pytest.mark.anyio
+async def test_a_machine_its_host_s_newest_read_says_unread_is_started_only_approved_and_a_run_lists_its_host_s(
+    tmp_path: Path,
+) -> None:
+    """Review 632's M3: a machine an older read found running and its host's newest read says unread has no state, so a
+    start of it waits as a start and a renewal hands it as no running one. L1: a request's machines are those of the
+    host the service named for its run, a whole one's every machine there, and a nameless deploy's the default VM
+    (vm_default_name), which it acts on, where that host holds it; a request with no host named, every host's."""
+    folder, root = tmp_path / "jobs", tmp_path / "fleet"
+    _home(root, github_app="false", vm_default_name="eps")
+    older = _report(_vm("alpha", ALPHA, 101, "10.0.0.5"), _vm("eps", BETA, 102, "10.0.0.6"))
+    newest = {**_report(_vm("alpha", ALPHA, 101, "10.0.0.5")), "attention": [_down("eps")]}
+    far = _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        await _read(kept, folder, OLDER, 900, lab=_body("lab", older))
+        await _read(kept, folder, NEWEST, 1000, lab=_body("lab", newest), far=_body("far", far))
+        fleet = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)})
+        approving, renewing = await fleet.approving(), await fleet.renewing()
+        asked = (
+            ("deploy", {"only": "configure", "hosted": "lab"}),
+            ("deploy", {"only": "configure"}),
+            ("deploy", {"start": True, "hosted": "lab"}),
+            ("deploy", {"start": True, "hosted": "far"}),
+            ("deploy", {"names": ["gamma", "alpha"], "hosted": "far"}),
+            ("destroy", {"hosted": "lab"}),
+        )
+        listed = [[one.name for one in await fleet.machines(verb, given)] for verb, given in asked]
+    assert approving.states == {"alpha": "running", "eps": "", "gamma": "running"}
+    start = approvals.listed("deploy", {"names": ["eps"], "start": True}, approving)
+    assert start is approvals.Reason.START and approving.stopped(["eps"]) and not approving.stopped(["alpha"])
+    assert [name for name, *_ in renewing.running] == ["gamma", "alpha"]
+    assert listed == [["alpha", "eps"], ["gamma", "alpha", "eps"], ["eps"], [], ["gamma"], []]
 
 
 @pytest.mark.anyio

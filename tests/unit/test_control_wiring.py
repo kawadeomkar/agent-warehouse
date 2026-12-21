@@ -72,6 +72,7 @@ PLACE = {
     "host": "lab", "name": "alpha", "address": "192.0.2.5", "vmid": 100,
     "hop_address": "192.0.2.1", "hop_account": "aw-hop", "hop_port": 22,
     "vm_ssh_route": "auto", "vm_ssh_options": {}, "network_proxy": "environment", "tls_ca_file": "",
+    "hop_known_hosts": "/var/lib/aw-control/.ssh/known_hosts",
 }  # fmt: skip
 APP = {github_manifest.DIGEST: "d" * 64, github_manifest.PORT: 43210}
 OTHER = "f" * 39 + "e"

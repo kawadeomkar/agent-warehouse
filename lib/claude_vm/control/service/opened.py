@@ -35,6 +35,8 @@ CODE_SECONDS: Final = "claude_signin_code_seconds"
 ROUTE: Final = "proxmox_template_route"
 SEED: Final = "api"
 NAMES: Final = "names"
+DEPLOY: Final = "deploy"
+DEFAULT_NAME: Final = "vm_default_name"
 LISTED: Final = "machine"
 UNREAD: Final = "unread"
 VMID: Final = "VMID {vmid}"
@@ -45,6 +47,7 @@ VMID_KEY: Final = "vmid"
 HOP_ADDRESS: Final = "hop_address"
 HOP_ACCOUNT: Final = "hop_account"
 HOP_PORT: Final = "hop_port"
+HOP_KNOWN: Final = "hop_known_hosts"
 # §16.11
 OWN_ROWS: Final = ("vm_ssh_route", "vm_ssh_options", "network_proxy", "tls_ca_file")
 
@@ -107,8 +110,9 @@ def kept(
     unsaid: Mapping[str, Collection[str]] | None = None,
 ) -> dict[str, tuple[Found, ...]]:
     """Each of hosts' machines: landed's where a read landed its host, before's where none did, and one of before's
-    that read said unread (unsaid, by host) kept, so a machine is gone only where a read that landed its host lists it
-    no more, or its host is gone; one that landed with no address keeps the address before gave its identity."""
+    that read said unread (unsaid, by host) kept with no state (""), so a machine is gone only where a read that landed
+    its host lists it no more, or its host is gone, and is never running by an older read; one that landed with no
+    address keeps the address before gave its identity."""
     made: dict[str, tuple[Found, ...]] = {}
     for host in hosts:
         now = landed.get(host)
@@ -132,7 +136,8 @@ def _addressed(now: Sequence[Found], before: Sequence[Found]) -> tuple[Found, ..
 def _unread(now: Sequence[Found], before: Sequence[Found], said: Collection[str]) -> tuple[Found, ...]:
     listed = {one.identity for one in now}
     unlisted = [one for one in before if one.identity not in listed]
-    return tuple(one for one in unlisted if one.name in said or VMID.format(vmid=one.vmid) in said)
+    kept = (one for one in unlisted if one.name in said or VMID.format(vmid=one.vmid) in said)
+    return tuple(dataclasses.replace(one, state="") for one in kept)
 
 
 def folded(
@@ -236,13 +241,21 @@ class Opened:
         return await asyncio.to_thread(layer.own, self.home if opened else None, self.environ)
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
+        """The machines a request of verb names, each whole, in its order, of the host the service named for its run
+        (HOSTED) where it named one: a whole deploy's every machine there, and a nameless deploy's the default VM
+        (vm_default_name), which it acts on."""
+        from claude_vm.control.job.verbs import HOSTED
         from claude_vm.control.service import approvals
 
         held = await self.refresh()
+        hosted = arguments.get(HOSTED)
         named = arguments.get(NAMES)
-        every = [one for host in sorted(held) for one in held[host]]
+        every = [one for host in sorted(held) if hosted in (None, host) for one in held[host]]
         if approvals.whole(verb, arguments):
             return [approvals.Machine(one.name, one.identity, one.vmid) for one in every]
+        if verb == DEPLOY and not named:
+            default = await self._setting(DEFAULT_NAME, hosted if isinstance(hosted, str) else None)
+            named = [default] if isinstance(default, str) and default else None
         if not isinstance(named, list):
             return ()
         return [
@@ -303,9 +316,11 @@ class Opened:
 
     def place(self, identity: str) -> dict[str, object] | None:
         """identity's machine where it was found, its host's hop from the host's host.yml (its address, its account,
-        vm_ssh_jump else the host's own, and port) and the controller's own OWN_ROWS for it; None where the machine is
-        not one with an address, or the host's host.yml or the controller's values cannot be read."""
-        from claude_vm.fleet import hosts, overrides
+        vm_ssh_jump else the host's own, and port), the file of the hops' host keys (HOP_KNOWN, the service's own, as a
+        status read's settings name it) and the controller's own OWN_ROWS for it; None where the machine is not one with
+        an address, or the host's host.yml or the controller's values cannot be read."""
+        from claude_vm.fleet import hosts, overrides, paths
+        from claude_vm.ssh import runner
 
         found = [one for host in sorted(self.held) for one in self.held[host] if one.identity == identity]
         if len(found) != 1 or not found[0].address:
@@ -314,9 +329,11 @@ class Opened:
         try:
             fields = hosts.Layout(self.home, self.environ).fields(one.host)
             values = overrides.resolve(self.home, one.host, machine=one.name, environ=self.environ)
-        except (hosts.Refused, ValueError):
+            known = paths.user_home(self.environ) / runner.PERSONS_KNOWN_HOSTS[0].relative_to("~")
+        except (hosts.Refused, paths.Refused, ValueError):
             return None
         hop = {HOP_ADDRESS: fields.address, HOP_ACCOUNT: fields.jump or fields.ssh_user, HOP_PORT: fields.ssh_port}
+        hop[HOP_KNOWN] = str(known)
         own = {row: _own(values[row].value) for row in OWN_ROWS}
         return {HOST: one.host, NAME: one.name, ADDRESS: one.address, VMID_KEY: one.vmid, **hop, **own}
 
