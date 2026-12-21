@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from claude_vm.vendors.github import GitHub, Minted
 
 API: Final = "https://api.github.com"
-ASKED: Final = ("machine",)
+ASKED: Final = ("machine", "place")
 LIFE: Final = 3600
 PERIOD: Final = LIFE // 3
 NOT_FOUND: Final = 404
@@ -104,12 +104,13 @@ def api(settings: Mapping[str, object], env: Mapping[str, str]) -> GitHub:
 @dataclass(frozen=True)
 class Mint:
     """The kind's work: the one machine the mint names, as a layer-2 context riding the job's control directory, the
-    client of GitHub's API for it, and the fleet's github_app, read before the mint and again before it delivers,
-    without which nothing is minted or delivered."""
+    client of GitHub's API for it, and the fleet's github_app, read as handed before the mint (opted) and asked of the
+    service afresh before it delivers (again), without which nothing is minted or delivered."""
 
     machine: Reached = unwired
     client: Client = opened
     opted: github.Opted = github.opted_in
+    again: github.Opted = github.opted_now
 
     async def __call__(self, ctx: Context) -> str:
         import asyncio
@@ -133,7 +134,7 @@ class Mint:
         said = f"a token {may} {', '.join(minted.repositories)}, expiring {minted.expires}"
         listing = list(minted.repositories)
         ctx.emit("github.minted", identity, said, repositories=listing, push=minted.push, expires=minted.expires)
-        if not await self.opted(ctx):
+        if not await self.again(ctx):
             raise github.Failed(TURNED.format(machine=identity))
         _, failed = await github.delivered(ctx, [reached], token, undelivered_said, minted=True)
         if failed:
@@ -189,10 +190,12 @@ async def _signed(ctx: Context) -> Secret:
 
 
 def asked(arguments: Mapping[str, object]) -> str:
-    """The identity of the machine a mint names; Failed for any other arguments."""
+    """The identity of the machine a mint names, with its place where the service gave one; Failed for any other
+    arguments."""
     identity = arguments.get("machine")
-    if set(arguments) != set(ASKED) or not isinstance(identity, str) or not github.WORD.fullmatch(identity):
-        raise github.Failed(f"{names.MINT_GITHUB} takes machine alone, a machine's identity")
+    taken = {"machine"} <= set(arguments) <= set(ASKED)
+    if not taken or not isinstance(identity, str) or not github.WORD.fullmatch(identity):
+        raise github.Failed(f"{names.MINT_GITHUB} takes machine, a machine's identity, and its place alone")
     return identity
 
 

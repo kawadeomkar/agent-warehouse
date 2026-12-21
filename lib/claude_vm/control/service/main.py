@@ -175,11 +175,11 @@ def _fault(where: str) -> Callable[..., None]:
 
 
 class Fleet(Protocol):
-    """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; each host's settings for
-    a status read (fresh, until card L46d); a request's machines; what the list and the agents' cap read at each ask;
-    the identities the App mints for; what a renewal reads, handed at its start; its layer, kept read over it, and its
-    own rows (own), handed to each job; a host's seed route; a machine's address, None where unknown; and changed,
-    which suspends until the fleet may have changed since it was last called."""
+    """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; a status read's settings
+    (fresh, until card L46d); a request's machines; what the list and the agents' cap read at each ask; the App's
+    identities; a renewal's facts, handed at its start; its layer and own rows, handed to each job; a host's seed route;
+    a machine's address by its name and place by its identity, None where unknown, with no wait; and changed, which
+    suspends until the fleet may have changed since it was last called."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -204,6 +204,8 @@ class Fleet(Protocol):
     def seeded(self, host: str) -> bool: ...
 
     def address(self, machine: str) -> str | None: ...
+
+    def place(self, identity: str) -> Mapping[str, object] | None: ...
 
     async def changed(self) -> None: ...
 
@@ -262,6 +264,9 @@ class Unopened:
     def address(self, machine: str) -> str | None:
         return None
 
+    def place(self, identity: str) -> Mapping[str, object] | None:
+        return None
+
     async def changed(self) -> None:
         import asyncio
 
@@ -302,8 +307,10 @@ def grants(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | No
 
 
 def _signin_grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
-    machine = arguments.get(MACHINE)
-    return (method, machine) if isinstance(machine, str) and machine else None
+    from claude_vm.control.service import signins
+
+    identity = arguments.get(signins.IDENTITY)
+    return (method, identity) if isinstance(identity, str) and identity else None
 
 
 def mint_row(identity: str) -> str:
@@ -427,7 +434,9 @@ def parts(
         return await starting.cancel(job_id, by)
 
     scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
-    held = signins.Signins(opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving)
+    held = signins.Signins(
+        opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving, place=read.place
+    )
     listed = attention.Attention(
         opened, status_read.Documents(folder), keys.sealed, said=functools.partial(_said, made)
     )
@@ -442,7 +451,7 @@ def parts(
         *held.operations(),
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
         made.operation(names.RENEW_GITHUB, None, renewal(read), renew),
-        made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint),
+        _placing(made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint), read.place),
         made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, github_manifest.TAKES),
         made.operation(names.COMPLETE_GITHUB_APP, None, github_manifest.COMPLETE_PLAN),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
@@ -480,7 +489,12 @@ def parts(
         freeing=made.freeing,
         unfile=keys.released,
     )
+
+    async def fleet_opted(arguments: Mapping[str, object], caller: api.Caller) -> dict[str, object]:
+        return {"opted": (await read.approving()).app is True}
+
     operations = (
+        api.Operation(api.FLEET_OPTED, None, fleet_opted),
         made.follower(),
         made.canceller(cancel),
         scheduler.operation(),
@@ -562,6 +576,23 @@ async def _ended(trail: Trail, part: Ending) -> None:
 
 async def _said(made: Jobs, job: str) -> list[Mapping[str, object]]:
     return [notice.event async for notice in made.follow(job)]
+
+
+def _placing(operation: api.Operation, place: Callable[[str], Mapping[str, object] | None]) -> api.Operation:
+    """operation, one that starts a job reaching the machine its MACHINE argument names by identity, given that
+    machine's place (Fleet.place) as its PLACE argument; refused UNPLACED, the code the sign-ins' start registers, where
+    the fleet gives none."""
+    import dataclasses
+
+    from claude_vm.control.service import signins
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        where = place(str(given.get(MACHINE)))
+        if where is None:
+            raise api.Refused(signins.UNPLACED)
+        return await operation.handler({**given, signins.PLACE: dict(where)}, caller)
+
+    return dataclasses.replace(operation, handler=asked)
 
 
 def _forgetting(

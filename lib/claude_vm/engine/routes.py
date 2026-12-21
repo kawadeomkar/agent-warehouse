@@ -15,10 +15,10 @@ pass); otherwise it is put off to the first machine that takes the hop, and neve
 cannot be used stops the run (`Unusable`, a `Refused`), with the sentence that names `vm_ssh_route`, and nothing dials
 a machine: there is no fallback either way.
 
-`Route.targets(machines)` is the one function that makes a machine's SSH arguments, a `runner.Target` for each: its
-identity, its one address, the account a run logs in as and its port (a listed machine's own, from machines.yml), this
-computer's `ssh_executable` and the key its `claude_ssh_identity_file` names (none where it names none: then ssh offers
-what the person's agent and files hold), the person's own
+`Route.targets(machines)` is the one function that makes a machine's SSH arguments for a run here, a `runner.Target`
+for each: its identity, its one address, the account a run logs in as and its port (a listed machine's own, from
+machines.yml), this computer's `ssh_executable` and the key its `claude_ssh_identity_file` names (none where it names
+none: then ssh offers what the person's agent and files hold), the person's own
 `vm_ssh_options` for it (the run's; else client.yml's for that machine; else, for a VM, client.yml's for every VM: a
 listed machine takes its own alone), and, where the route
 goes through the host and the machine brings no jump of its own - a `ProxyJump`, a `-J` or a `ProxyCommand` other than
@@ -34,7 +34,9 @@ hop's login is made, once a run, and one forward of its own to the first of them
 to the machines (route.hop_forward, a connection of its own under its hard limit): a host that refuses to forward, or
 an `ssh` that cannot use it as a hop, stops the run, and every later `targets` of the run raises it again, as does one
 that waited on that forward; a machine that says nothing to it, or a login for the forward that does not finish, is
-said once and stops nothing, the machine failing alone when it is first reached. Nothing here dials a machine itself,
+said once and stops nothing, the machine failing alone when it is first reached. `controller_target` is the second
+maker, for a job at a controller (control/job/reach.py, §16.11): the machine's key checked under its identity in the
+job's own known-hosts file, marked by `target_for` as these are. Nothing here dials a machine itself,
 and no module of the new engine but this one and ssh/'s own makes a `Target` or the connections that give one, or
 changes a `Target`'s route after it was made (tests/unit/test_aw_routes.py holds it, by a scan).
 
@@ -71,7 +73,7 @@ if TYPE_CHECKING:
     from ..fleet import hosts
     from ..runs.job import Job
 
-__all__ = ["Refused", "Route", "Unusable", "Way", "host_target", "own_options", "settle", "way"]
+__all__ = ["Refused", "Route", "Unusable", "Way", "controller_target", "host_target", "own_options", "settle", "way"]
 
 # The settings the route is made from: how this computer reaches the host's machines, and the person's own options for
 # a machine's connections.
@@ -135,6 +137,27 @@ def host_target(
         identity_file=identity or None,
         ssh=program or runner.SSH_PROGRAM,
     )
+
+
+async def controller_target(
+    job: Job,
+    identity: str,
+    address: str,
+    account: str,
+    control: str,
+    *,
+    port: int,
+    known_hosts: str,
+    ssh: str,
+    settled: Mapping[str, object],
+    given: Mapping[str, str],
+    environ: Mapping[str, str],
+) -> runner.Target:
+    """A machine's Target for a job at a controller (control/job/reach.py, §16.11): its key checked strictly under its
+    identity in known_hosts, the job's own, and marked by target_for for the route settled, the hop's or none, with the
+    controller's own options given. runner.Refused, as the runner says it, for a value it does not take."""
+    made = runner.machine(identity, address, account, control, port=port, known_hosts=known_hosts, ssh=ssh)
+    return await connections.Connections(control, environ).target_for(job, made, settled, given)
 
 
 def _words(options: object) -> list[str]:
@@ -516,11 +539,11 @@ class Route:
 
     async def targets(self, machines: Sequence[fleet.Target]) -> tuple[runner.Target, ...]:
         """Each of machines as the runner reaches it, in their order: the one function that makes a machine's SSH
-        arguments (see the module's docstring). Refused where a machine has no address, its options are not what a
-        connection takes, or its own ssh would not go where the route says (nothing was dialled); Unusable where the
-        hop, needed by a machine that takes it, cannot be used, and again at every later call once a forward's verdict
-        stopped the run. Each machine is asked of its own ssh (held) before anything connects: the hop's login and the
-        forward come after every machine is held, so a machine refused there leaves nothing reached."""
+        arguments for a run here (see the module's docstring). Refused where a machine has no address, its options are
+        not what a connection takes, or its own ssh would not go where the route says (nothing was dialled); Unusable
+        where the hop, needed by a machine that takes it, cannot be used, and again at every later call once a forward's
+        verdict stopped the run. Each machine is asked of its own ssh (held) before anything connects: the hop's login
+        and the forward come after every machine is held, so a machine refused there leaves nothing reached."""
         if self.stopped:
             raise Unusable(self.stopped)
         program, identity = self.values["ssh_executable"].value, self.values[IDENTITY].value

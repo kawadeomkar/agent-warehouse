@@ -21,7 +21,7 @@ from claude_vm.control import names
 from claude_vm.control.job import github, status_read
 from claude_vm.control.service import admission, api, approvals, audit, jobs, keyfiles, main, opened, store
 from claude_vm.engine import fleet
-from claude_vm.fleet import paths, record
+from claude_vm.fleet import hosts, paths, record
 
 ALPHA, BETA, GAMMA, DELTA = (
     "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b",
@@ -107,6 +107,10 @@ def test_a_machine_is_gone_only_where_a_read_that_landed_its_host_lists_it_no_mo
     assert addresses == [("alpha", "10.0.0.9"), ("eps", "10.0.0.7"), ("delta", "10.0.0.8")] and list(folded) == ["lab"]
 
 
+LAB = "address: 192.0.2.10\ntoken_user: aw@pve\ntoken_id: aw\njump: aw-hop\nssh_port: 2222\n"
+CLIENT = "network_proxy: none\nhosts:\n  lab:\n    vm_ssh_route: host\nvm_ssh_options:\n  ServerAliveInterval: 15\n"
+
+
 def _home(root: Path, **settings: object) -> paths.Home:
     where = opened.home(root)
     (paths.fleet_dir(where) / paths.HOSTS / "lab").mkdir(parents=True)
@@ -116,6 +120,9 @@ def _home(root: Path, **settings: object) -> paths.Home:
     record.write(where, record.first(record.new_id()))
     (paths.fleet_dir(where) / "settings.yml").write_text("".join(f"{k}: {v}\n" for k, v in settings.items()))
     (paths.fleet_dir(where) / paths.HOSTS / "lab" / "settings.yml").write_text("proxmox_template_route: api\n")
+    (paths.fleet_dir(where) / paths.HOSTS / "lab" / hosts.HOST_FILE).write_text(LAB)
+    paths.client_file(where).parent.mkdir(parents=True, exist_ok=True)
+    paths.client_file(where).write_text(CLIENT)
     (paths.fleet_dir(where) / paths.HOSTS / "bad" / "settings.yml").write_text("proxmox_template_route: [\n")
     return where
 
@@ -145,11 +152,13 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
     """A home with a fleet's record gives its hosts (a folder no host's name dropped), the fleet's settings and each
     host's route, one whose settings cannot be read seeded, refuses a status read (UNVAULTED), gives the approvals
     list the opt-in with the machines unread and each one's state, mints for each machine found under the opt-in and
-    none without, names a request's machines whole, and gives a machine's address from the newest read that landed
-    its host, an older one where the newest left that host unread."""
+    none without, names a request's machines whole, and gives a machine's address by its name and its place by its
+    identity with its host's hop and the controller's own rows for it (L46c, none for one with no address or whose host
+    has no host.yml) from the newest read that landed its host, an older one where the newest left that host unread."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", agents_vm_cap=3)
-    lab, far = _report(_vm("alpha", ALPHA, 101, "10.0.0.5")), _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
+    lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5"), _vm("delta", DELTA, 104))
+    far = _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
     async with await store.Store.open(tmp_path / "s.sqlite") as kept:
         documents = status_read.Documents(folder)
         made = await opened.at(kept, documents, root, environ={"HOME": str(tmp_path)})
@@ -161,19 +170,31 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
         named = await made.machines("login", {"names": ["alpha", "ghost", "gamma"]})
         nameless = await made.machines("login", {})
         addresses = [made.address(name) for name in ("alpha", "gamma", "ghost")]
+        places = [made.place(f"agent-warehouse-{each}") for each in (ALPHA, GAMMA, DELTA, "ghost")]
         with pytest.raises(api.Refused) as refused:
             await made.fresh()
         (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\n")
         off, approving_off = await made.minted(), await made.approving()
     assert hosts == ("bad", "far", "lab") and (cap, seconds) == (3, 120) and made.seeded("bad")
-    assert minted == [f"agent-warehouse-{GAMMA}", f"agent-warehouse-{ALPHA}"] and off == ()
-    states = {"alpha": "running", "gamma": "running"}
+    assert minted == [f"agent-warehouse-{each}" for each in (GAMMA, ALPHA, DELTA)] and off == ()
+    states = {"alpha": "running", "delta": "running", "gamma": "running"}
     assert approving == approvals.Fleet(True, None, states) and approving_off == approvals.Fleet(False, None, states)
     assert named == [
         approvals.Machine("alpha", f"agent-warehouse-{ALPHA}", 101),
         approvals.Machine("gamma", f"agent-warehouse-{GAMMA}", 201),
     ]
     assert nameless == () and addresses == ["10.0.0.5", "10.0.1.5", None]
+    assert places == [
+        {
+            **{opened.HOST: "lab", opened.NAME: "alpha", opened.ADDRESS: "10.0.0.5", opened.VMID_KEY: 101},
+            **{opened.HOP_ADDRESS: "192.0.2.10", opened.HOP_ACCOUNT: "aw-hop", opened.HOP_PORT: 2222},
+            **{"vm_ssh_route": "host", "vm_ssh_options": {"ServerAliveInterval": "15"}},
+            **{"network_proxy": "none", "tls_ca_file": ""},
+        },
+        None,
+        None,
+        None,
+    ]
     assert refused.value.code == opened.UNVAULTED and made.seeded("lab") and not made.seeded("far")
     assert opened.home().root == Path(names.SERVICE_STATE)
     assert (where.state, where.key_file) == (root / paths.STATE, root / paths.KEY)
@@ -222,22 +243,24 @@ async def test_x29_s_cases_against_the_list_over_the_opened_fleet_every_machine_
 @pytest.mark.anyio
 async def test_a_renewal_reads_the_fleet_s_running_machines(tmp_path: Path) -> None:
     """What a renewal reads of the opened fleet beyond its layer: each machine the reads found running, by name and
-    identity (a stopped one none), whatever the settings say; no machine running while no fleet is opened."""
+    identity (a stopped one none), whatever the settings say, with its place, None for one with no address (review
+    632's M1); no machine running while no fleet is opened."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", github_login_scopes="[workflow]")
-    lab = _report(_vm("alpha", ALPHA, 101), {**_vm("eps", BETA, 102), "status": "stopped"})
+    lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5"), {**_vm("eps", BETA, 102), "status": "stopped"})
     async with await store.Store.open(tmp_path / "s.sqlite") as kept:
         await _read(
             kept, folder, NEWEST, 1000, lab=_body("lab", lab), far=_body("far", _report(_vm("gamma", GAMMA, 201)))
         )
         fleet = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)})
-        given = await fleet.renewing()
+        given, placed = await fleet.renewing(), fleet.place(f"agent-warehouse-{ALPHA}")
         (paths.fleet_dir(where) / "settings.yml").write_text("github_app: 3\ngithub_login_scopes: 3\n")
         unread = await fleet.renewing()
         record.path(where).unlink()
         unopened, stood_in = await fleet.renewing(), await main.Unopened().renewing()
-    running = (("gamma", f"agent-warehouse-{GAMMA}"), ("alpha", f"agent-warehouse-{ALPHA}"))
-    assert given == unread == github.Facts(running)
+    running = (("gamma", f"agent-warehouse-{GAMMA}", None), ("alpha", f"agent-warehouse-{ALPHA}", placed))
+    assert given == github.Facts(running) and isinstance(placed, dict) and placed[opened.ADDRESS] == "10.0.0.5"
+    assert [each[:2] for each in unread.running] == [each[:2] for each in running]
     assert unopened == stood_in == github.UNREAD == github.Facts(())
 
 

@@ -1088,6 +1088,8 @@ OWN_ROADS = {
     ("ssh/connections.py", "mark", "target_for"): "the one place a machine's Target is marked with its route",
     ("engine/routes.py", "maker", "host_target"): "the Proxmox host's own Target, for the hop and for root SSH",
     ("engine/routes.py", "maker", "targets"): "each machine's Target, unmarked, for target_for to give it its route",
+    ("engine/routes.py", "maker", "controller_target"): "a machine's Target for a job at a controller, its key checked"
+    " under its identity in the job's own known-hosts file, marked by target_for (control/job/reach.py, L46c)",
     ("engine/routes.py", "connections", "*"): "the run's connections, which settle the route and give each Target",
     ("cli/dispatch.py", "import", "*"): "a verb's handler, by the module the table of verbs names, cli/ or engine/",
     ("control/client/transport.py", "connections", "master"): "the shared control directory held as the base holds"

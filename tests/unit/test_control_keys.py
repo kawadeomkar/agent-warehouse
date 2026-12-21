@@ -109,7 +109,16 @@ TABLE = {
     "bridge": ["input.put", "secret.put", "unlock"],
     "job": ["grant.redeem"],
     "root": ["keys.make", "rekey", "secret.put", "slot.add", "slot.remove", "status", "unlock"],
-    "on a grant": ["host.file", "host.unfile", "input.take", "secret.get", "secret.put", "sign.jwt", "store.export"],
+    "on a grant": [
+        "host.file",
+        "host.key",
+        "host.unfile",
+        "input.take",
+        "secret.get",
+        "secret.put",
+        "sign.jwt",
+        "store.export",
+    ],
 }
 DEVICE_TABLE = {"computer": ["input.put", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
 GRANTS = {
@@ -134,7 +143,7 @@ GRANTS = {
         "unfile": False,
     },
     "signin.start": {
-        "get": [],
+        "get": ["hop_key"],
         "put": [],
         "sign": [],
         "export": False,
@@ -144,7 +153,7 @@ GRANTS = {
         "unfile": False,
     },
     "signin.complete": {
-        "get": [],
+        "get": ["hop_key"],
         "put": [],
         "sign": [],
         "export": False,
@@ -194,7 +203,7 @@ GRANTS = {
         "unfile": False,
     },
     "credentials.mint": {
-        "get": ["github_app_id"],
+        "get": ["github_app_id", "hop_key"],
         "put": [],
         "sign": ["github_app_key"],
         "export": False,

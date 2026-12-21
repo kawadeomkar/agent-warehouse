@@ -41,6 +41,7 @@ import re
 import socket
 import ssl
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -254,6 +255,11 @@ def _machine(run_job: runs.Job, made: Machine, fake: Fake, **over: object) -> st
     return step.Context(run_job, target(made), made.identity, settings, dict(os.environ), threading.Event())
 
 
+def _mint(reached: step.Context) -> github_app.Mint:
+    """A mint of reached, opted in as handed and as the service answers again."""
+    return github_app.Mint(opted=_opted(True), again=_opted(True), machine=_reaching(reached))
+
+
 def _reaching(reached: step.Context) -> github_app.Reached:
     async def one(ctx: main.Context) -> step.Context:
         return reached
@@ -357,13 +363,13 @@ async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_rep
         unheld = _machine(run_job, alpha, fake, **over)
         async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
             with pytest.raises(github.Failed, match=expected):
-                await github_app.Mint(opted=_opted(True), machine=_reaching(unheld))(ctx)
+                await _mint(unheld)(ctx)
     assert not (alpha.home / ".config" / "gh" / "fake-token").exists()
     keys.asked.clear()
     reached = _machine(run_job, alpha, fake, vm_repos=["alpha", "Zeta"])
     ran: list[main.Job] = []
     async with _context(tmp_path, keys, ran, machine=alpha.identity) as ctx:
-        assert await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx) == "succeeded"
+        assert await _mint(reached)(ctx) == "succeeded"
     first = _held(alpha)
     assert fake.reached(first) == ["alpha", "Zeta"]
     assert keys.asked == [("secret.get", store.GITHUB_APP_ID), ("sign.jwt", store.GITHUB_APP_KEY)]
@@ -379,7 +385,7 @@ async def test_a_mint_gives_its_machine_a_token_that_reaches_only_its_listed_rep
     assert first not in written and "ghs_" not in written and "eyJ" not in written
     later = _machine(run_job, alpha, fake, vm_repos=["fresh"], vm_push=True)
     async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
-        assert await github_app.Mint(opted=_opted(True), machine=_reaching(later))(ctx) == "succeeded"
+        assert await _mint(later)(ctx) == "succeeded"
     assert _held(alpha) != first and fake.reached(_held(alpha)) == ["fresh"]
     assert (fake.pushes(_held(alpha), "fresh"), fake.pushes(_held(alpha), "alpha")) == (200, 404)
 
@@ -416,7 +422,7 @@ async def test_a_mint_then_a_base_run_clones_the_machine_s_list_as_the_app_s_bot
     for listed, based in ((["alpha", "secret"], ["alpha", "secret", "Zeta"]), (["Zeta"], ["Zeta"])):
         reached = _machine(run_job, alpha, fake, vm_repos=listed, **base)
         async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
-            assert await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx) == "succeeded"
+            assert await _mint(reached)(ctx) == "succeeded"
         tokens.append(_held(alpha))
         steps = [layer2.GitHubAuth(), Clones(python="python3")]
         ran = await step.run_steps(_machine(run_job, alpha, fake, vm_repos=based, **base), steps)
@@ -462,7 +468,7 @@ async def test_under_the_opt_in_the_renewal_leaves_a_minted_machine_its_token_an
     assert _held(alpha) == login
     keys = Keys({store.GITHUB_APP_ID: APP, store.GITHUB_APP_KEY: fake.key})
     async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
-        assert await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx) == "succeeded"
+        assert await _mint(reached)(ctx) == "succeeded"
     minted, said = _held(alpha), len(_events(tmp_path))
     async with _context(tmp_path, renewing) as ctx:
         assert await github.Renew(gh=str(hub.gh), machines=_given([]), opted=_opted(True))(ctx) == "succeeded"
@@ -478,19 +484,50 @@ async def test_under_the_opt_in_the_renewal_leaves_a_minted_machine_its_token_an
     async with _context(tmp_path, renewing) as ctx:
         assert await off(ctx) == "succeeded"
     assert _delivered(_events(tmp_path)[said:]) == [(alpha.identity, "took")] and _held(alpha) == login
-    turned, said = [True, False], len(_events(tmp_path))
-
-    async def turning(ctx: main.Context) -> bool:
-        return turned.pop(0)
-
+    said = len(_events(tmp_path))
     async with _context(tmp_path, keys, machine=alpha.identity) as ctx:
         with pytest.raises(github.Failed, match="turned off while .* was minted: it is delivered to no machine"):
-            await github_app.Mint(opted=turning, machine=_reaching(reached))(ctx)
-    assert _held(alpha) == login and _delivered(_events(tmp_path)[said:]) == [] and turned == []
+            await github_app.Mint(opted=_opted(True), again=_opted(False), machine=_reaching(reached))(ctx)
+    assert _held(alpha) == login and _delivered(_events(tmp_path)[said:]) == []
+
+
+@pytest.mark.anyio
+async def test_the_mint_s_second_read_of_the_opt_in_is_the_service_s_answer_then(tmp_path: Path) -> None:
+    """The mint's opt-in read again before it delivers is asked of the service then, on its API's socket as the job's
+    account (api.FLEET_OPTED, github.opted_now), never the layer handed at the start, which here says on: off, the
+    mint delivers nothing; a refusal, an answer of no boolean or no service there fails it closed."""
+    answers: list[object] = [{"opted": True}, {"opted": False}, {"opted": "yes"}, {}, None]
+
+    async def answer(arguments: Mapping[str, object], caller: api.Caller) -> object:
+        given = answers.pop(0)
+        if given is None:
+            raise api.Refused("fleet.unread")
+        return given
+
+    async def admit(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> api.Caller:
+        return api.Caller(frozenset({api.FLEET_OPTED}), role=names.Role.JOB)
+
+    served = api.Api("3.1.0", (api.Operation(api.FLEET_OPTED, None, answer),))
+    with tempfile.TemporaryDirectory(prefix="opt-", dir="/tmp") as folder:
+        path = Path(folder) / "s"
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.bind(str(path))
+            sock.listen()
+            async with await api.serve(sock, served, admit), _context(tmp_path, Renewing()) as ctx:
+                ctx._job.api_path = path
+                said = [await github.opted_now(ctx) for _ in range(4)]
+                with pytest.raises(main.Refused, match=r"The service did not answer fleet.opted \(internal\)"):
+                    await github.opted_now(ctx)
+                assert said == [True, False, False, False] and answers == []
+                ctx._job.api_path = Path(folder) / "gone"
+                with pytest.raises(main.Refused, match="The service is not reached for fleet.opted"):
+                    await github.opted_now(ctx)
 
 
 ASKED = (
     ({"machine": "agent-warehouse-1"}, "agent-warehouse-1"),
+    ({"machine": "agent-warehouse-1", "place": {"host": "lab"}}, "agent-warehouse-1"),
+    ({"place": {"host": "lab"}}, None),
     ({}, None),
     ({"machine": "agent-warehouse-1", "repos": ["alpha"]}, None),
     ({"machine": "two words"}, None),
@@ -521,11 +558,17 @@ def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
     repositories are the machine's own list, else github_projects, less the excluded, never none; it pushes only where
     its record says push, which configure hands it as vm_push; the App's API is a setting of its own no agent may
     change; the store takes the App's ID and key as GitHub gives them; a mint with no machine reached refuses before
-    anything is read."""
-    assert main.WORK[names.MINT_GITHUB] is github_app.mint
+    anything is read. The job's table reaches its machine by identity (job/reach.py), its hop by the hop's key."""
+    worked = main.WORK[names.MINT_GITHUB]
+    assert isinstance(worked, github_app.Mint) and worked.opted is github_app.mint.opted
+    assert worked.machine is not github_app.mint.machine
     assert names.MINT_GITHUB in names.JOB_KINDS
     allowed = service.GRANTS[names.MINT_GITHUB]
-    assert (allowed.get, allowed.sign, allowed.put) == ({store.GITHUB_APP_ID}, {store.GITHUB_APP_KEY}, frozenset())
+    assert (allowed.get, allowed.sign, allowed.put) == (
+        {store.GITHUB_APP_ID, store.HOP_KEY},
+        {store.GITHUB_APP_KEY},
+        frozenset(),
+    )
     assert not allowed.export and not allowed.every_host
     assert github_app.grant(names.MINT_GITHUB, {"machine": "agent-warehouse-1"}) == (
         names.MINT_GITHUB,
@@ -540,7 +583,7 @@ def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
     assert app_api.default == github_app.API and not app_api.agent and app_api.name not in confirm.ALLOWED
     for given, expected in ASKED:
         if expected is None:
-            with pytest.raises(github.Failed, match="takes machine alone"):
+            with pytest.raises(github.Failed, match="takes machine, a machine.s identity, and its place alone"):
                 github_app.asked(given)
         else:
             assert github_app.asked(given) == expected
@@ -580,7 +623,7 @@ async def test_nothing_is_signed_or_minted_for_a_machine_off_with_no_list_or_not
     )
     for settings, identity, expected in cases:
         reached = SimpleNamespace(machine=identity, settings=settings)
-        work = github_app.Mint(opted=_opted(True), machine=_reaching(reached))  # type: ignore[arg-type]
+        work = _mint(reached)  # type: ignore[arg-type]
         async with _context(tmp_path, keys, machine="m") as ctx:
             if expected == "succeeded":
                 assert await work(ctx) == expected
@@ -598,7 +641,7 @@ async def test_nothing_is_signed_or_minted_for_a_machine_off_with_no_list_or_not
         reached = SimpleNamespace(machine="m", settings={"github_username": OWNER, "github_projects": ["a"]})
         async with _context(tmp_path, Keys(kept), machine="m") as ctx:
             with pytest.raises(github.Failed, match="no GitHub App is kept.*github_app_id.*github_app_key"):
-                await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx)  # type: ignore[arg-type]
+                await _mint(reached)(ctx)  # type: ignore[arg-type]
 
 
 class Installation:
@@ -847,7 +890,7 @@ async def test_the_owner_s_browser_makes_the_app_by_a_start_and_a_complete_and_a
     assert spent.value.status == 404
     reached = _machine(run_job, alpha, fake, vm_repos=["alpha"])
     async with _context(tmp_path, Keys(keys.kept), machine=alpha.identity) as ctx:
-        assert await github_app.Mint(opted=_opted(True), machine=_reaching(reached))(ctx) == "succeeded"
+        assert await _mint(reached)(ctx) == "succeeded"
     assert fake.reached(_held(alpha)) == ["alpha"]
 
 
@@ -1178,7 +1221,7 @@ def test_the_two_kinds_grants_locks_and_what_each_reads_and_answers() -> None:
     layered = SimpleNamespace(settings=lambda: {"github_app_api_url": "https://ghe.example/api/v3"})
     assert asyncio.run(github_manifest.fleet(layered)) == layered.settings()  # type: ignore[arg-type]
     assert github_manifest.Start().settings is github_manifest.fleet is github_manifest.Complete().settings
-    assert github_app.Mint().opted is github.opted_in
+    assert (github_app.Mint().opted, github_app.Mint().again) == (github.opted_in, github.opted_now)
     for api_url, expected in WEBSITES:
         if expected is None:
             with pytest.raises(github.Failed, match="no https:// address"):

@@ -350,7 +350,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     kinds = ["approval.approve", "approval.get", "approval.read", "health", "hello", "job.cancel", "job.follow"]
     kinds += ["scheduler.kick", "device.revoke", "enrol.link", "save.collected", "save.list", "setup.answer"]
     kinds += ["setup.tasks", "secret.replace", "enrol.signers", "saves.keep", "saves.kept", "saves.unkeep"]
-    kinds += ["push.subscribe", "store.sweep"]
+    kinds += ["push.subscribe", "store.sweep", "fleet.opted"]
     kinds += [controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL, controller.SET, controller.FIRST]
     kinds += [controls.DEVICES, controls.TRAIL, controls.RUNNING, controls.MACHINES, controls.REMOVE, controls.FREE]
     kinds += [controls.REVIEWED, controls.RELEASED]

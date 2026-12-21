@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol
 
 from claude_vm.control import names
 from claude_vm.control.keys import store
@@ -94,8 +94,28 @@ OFFERED: Final = MappingProxyType(
     }
 )
 
-Machines = Callable[["Context"], Awaitable[Sequence["Machine"]]]
-Reached = Callable[["Context", str, "str | None"], Awaitable["Machine"]]
+Machines = Callable[["Context"], Awaitable[Sequence["Running"]]]
+
+
+class Reached(Protocol):
+    """A machine reached by its identity, refused where name is given and is not its, at place where one is given
+    (main.Reach.machine)."""
+
+    def __call__(
+        self, ctx: Context, identity: str, name: str | None = None, place: Mapping[str, object] | None = None
+    ) -> Awaitable[Machine]: ...
+
+
+@dataclass(frozen=True)
+class Running:
+    """A machine the service handed the renewal running: its name and identity, and its reach, asked only where the
+    token is due there, within the delivery."""
+
+    name: str
+    identity: str
+    reach: Callable[[], Awaitable[Machine]]
+
+
 Scopes = Callable[["Context"], Awaitable[Sequence[str]]]
 Opted = Callable[["Context"], Awaitable[bool]]
 
@@ -108,8 +128,8 @@ class Failed(Exception):
     """A renewal that did not end as it should, said in one sentence."""
 
 
-async def unwired(ctx: Context) -> Sequence[Machine]:
-    """No machine reached: what the job's table is given until the fleet's riders on Context.control are wired."""
+async def unwired(ctx: Context) -> Sequence[Running]:
+    """No machine listed: Renew's own default, which works() never leaves it, refusing before gh runs."""
     raise Failed("no running machine is reached from a job yet, so nothing is refreshed that could not be delivered")
 
 
@@ -124,15 +144,22 @@ async def opted_in(ctx: Context) -> bool:
     return ctx.settings().get("github_app") is True
 
 
+async def opted_now(ctx: Context) -> bool:
+    """Whether the fleet's github_app is on as the service reads it now (Context.fleet_opted), never as handed."""
+    return await ctx.fleet_opted()
+
+
 @dataclass(frozen=True)
 class Facts:
     """What a renewal reads of the controller's fleet beyond its layer, as the service reads it at the job's start and
-    hands it in the job's inputs (FACTS): each running machine by its name and identity."""
+    hands it in the job's inputs (FACTS): each running machine by its name and identity, with its place (Opened.place),
+    None where the service found none."""
 
-    running: tuple[tuple[str, str], ...] = ()
+    running: tuple[tuple[str, str, Mapping[str, object] | None], ...] = ()
 
     def said(self) -> dict[str, object]:
-        return {"running": [{"name": name, "identity": identity} for name, identity in self.running]}
+        listed = [{"name": name, "identity": identity, "place": place} for name, identity, place in self.running]
+        return {"running": listed}
 
 
 FACTS: Final = "renewal"
@@ -146,34 +173,55 @@ def facts(ctx: Context) -> Facts:
     said = ctx.input(FACTS)
     running = said.get("running") if isinstance(said, dict) else None
     each = running if isinstance(running, list) else [None]
-    listed = [(one.get("name"), one.get("identity")) if isinstance(one, dict) else (None, None) for one in each]
-    pairs = [(name, identity) for name, identity in listed if isinstance(name, str) and isinstance(identity, str)]
-    if len(pairs) != len(each):
+    listed = [(one.get("name"), one.get("identity"), one.get("place")) if isinstance(one, dict) else () for one in each]
+    held = [
+        (one[0], one[1], one[2])
+        for one in listed
+        if one and isinstance(one[0], str) and isinstance(one[1], str) and (one[2] is None or isinstance(one[2], dict))
+    ]
+    if len(held) != len(each):
         raise Failed(UNFACTED)
-    return Facts(tuple(pairs))
+    return Facts(tuple(held))
 
 
 def running(machine: Reached) -> Machines:
-    """The running machines the service handed the renewal, each reached by machine by its identity and name; Failed
-    where one reached is another."""
+    """The running machines the service handed the renewal, each to be reached by machine by its identity and name at
+    the place handed with it, an empty one where none was."""
 
-    async def reached(ctx: Context) -> Sequence[Machine]:
-        made: list[Machine] = []
-        for name, identity in facts(ctx).running:
-            on = await machine(ctx, identity, name)
-            if on.machine != identity:
-                raise Failed(ELSEWHERE)
-            made.append(on)
-        return made
+    async def listed(ctx: Context) -> Sequence[Running]:
+        def reach(identity: str, name: str, place: Mapping[str, object] | None) -> Callable[[], Awaitable[Machine]]:
+            return lambda: machine(ctx, identity, name, place={} if place is None else place)
 
-    return reached
+        return [Running(name, identity, reach(identity, name, place)) for name, identity, place in facts(ctx).running]
+
+    return listed
+
+
+async def reached(ctx: Context, due: Sequence[Running]) -> tuple[list[Machine], list[str]]:
+    """Each machine of due reached, and the identities of those its reach refused or reached as another, each said as
+    a failed delivery with its next step (review 632's M2): one machine's failure, never the renewal's."""
+    found: list[Machine] = []
+    failed: list[str] = []
+    for each in due:
+        try:
+            on = await each.reach()
+            why = "" if on.machine == each.identity else ELSEWHERE
+        except Exception as error:
+            on, why = None, one_line(str(error) or type(error).__name__, 400)
+        if on is not None and not why:
+            found.append(on)
+            continue
+        failed.append(each.identity)
+        ctx.emit("github.delivered", each.identity, OFFERED["failed"], outcome="failed")
+        ctx.emit("next", each.identity, undelivered_said(each.identity), why=why)
+    return found, failed
 
 
 @dataclass(frozen=True)
 class Renew:
     """The kind's work: gh by its path, the running machines a delivery reaches, each a layer-2 context riding the
     job's control directory, the fleet's github_login_scopes and its github_app, each by default as the service handed
-    them (Facts), and how long gh's token and the device flow may take."""
+    them at the job's start (Facts, the layer), and how long gh's token and the device flow may take."""
 
     gh: str = GH
     machines: Machines = unwired
@@ -184,16 +232,17 @@ class Renew:
 
     async def __call__(self, ctx: Context) -> str:
         signin, deliver = asked(ctx.arguments)
+        app = await self.opted(ctx)
         asking = scoped(await self.scopes(ctx)) if signin else ()
-        reached = await self.machines(ctx)
+        listed = await self.machines(ctx)
         home = _home(private(ctx))
         try:
-            return await self._renewed(ctx, home, asking=asking, deliver=deliver, reached=reached)
+            return await self._renewed(ctx, home, asking=asking, deliver=deliver, listed=listed, app=app)
         finally:
             _removed(home)
 
     async def _renewed(
-        self, ctx: Context, home: Path, *, asking: Sequence[str], deliver: bool, reached: Sequence[Machine]
+        self, ctx: Context, home: Path, *, asking: Sequence[str], deliver: bool, listed: Sequence[Running], app: bool
     ) -> str:
         before = None
         if asking:
@@ -214,14 +263,17 @@ class Renew:
             return "cancelled"
         record = await _kept(ctx, store.GITHUB_DELIVERED)
         settled = given(record.reveal() if record is not None else "", token)
-        app = await self.opted(ctx)
-        due = [each for each in reached if not app and (deliver or each.machine not in settled)]
+        due = [each for each in listed if not app and (deliver or each.identity not in settled)]
         left = frozenset[str]() if app else settled
         if not (changed or fresh or due or left != settled):
             ctx.emit("github.renewed", CONTROLLER, "nothing to refresh", refreshed=False)
             return "succeeded"
         ctx.emit("github.renewed", CONTROLLER, f"token kept, expiring {expires}", refreshed=changed, expires=expires)
-        done, failed = await delivered(ctx, due, token)
+        found, unreached = await reached(ctx, due)
+        if ctx.stopping.is_set():
+            return "cancelled"
+        done, failed = await delivered(ctx, found, token)
+        failed = [*unreached, *failed]
         if left | done != settled:
             await ctx.put(store.GITHUB_DELIVERED, Secret(recorded(token, left | done)))
         if failed:

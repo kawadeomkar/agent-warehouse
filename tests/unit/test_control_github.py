@@ -27,7 +27,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -229,8 +229,17 @@ async def _signed_in(tmp_path: Path, hub: GitHub, keys: Keys, reached: list[step
 
 
 def _given(reached: list[step.Context]) -> github.Machines:
-    async def machines(ctx: main.Context) -> list[step.Context]:
-        return reached
+    """The renewal's running machines stood in, each reached as given wherever it is asked."""
+
+    def reach(each: step.Context) -> Callable[[], Awaitable[step.Context]]:
+        async def reaching() -> step.Context:
+            return each
+
+        return reaching
+
+    async def machines(ctx: main.Context) -> list[github.Running]:
+        named = [str(getattr(each, "settings", {}).get("vm_name", each.machine)) for each in reached]
+        return [github.Running(name, each.machine, reach(each)) for name, each in zip(named, reached, strict=True)]
 
     return machines
 
@@ -497,6 +506,69 @@ async def test_a_run_with_nothing_to_refresh_writes_nothing_and_delivers_nothing
 
 
 @pytest.mark.anyio
+async def test_a_machine_the_reach_refuses_fails_alone_after_gh_ran_and_the_others_take_the_token(
+    tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job
+) -> None:
+    """Review 632's M2: a running machine the reach refuses, or reaches as another, is that machine's failed delivery
+    with its next step and its why, said after gh has run and the machines it reaches have taken the token, the run
+    failing at its end naming it; it stays out of the record, so the next run offers it the token again."""
+    keys = Keys()
+    await _signed_in(tmp_path, hub, keys, [])
+    calls = len(hub.calls())
+    machines = _given([_machine(run_job, alpha)])
+
+    async def refused() -> step.Context:
+        raise main.Refused("beta was stopped since the service's last read.")
+
+    async def elsewhere() -> step.Context:
+        return SimpleNamespace(machine="agent-warehouse-other")  # type: ignore[return-value]
+
+    async def listed(ctx: main.Context) -> list[github.Running]:
+        beta, gamma = (
+            github.Running("beta", "agent-warehouse-beta", refused),
+            github.Running("gamma", "agent-warehouse-gamma", elsewhere),
+        )
+        return [beta, *await machines(ctx), gamma]
+
+    async with _context(tmp_path, keys) as ctx:
+        with pytest.raises(github.Failed) as failed:
+            await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=listed)(ctx)
+    assert str(failed.value) == "the token was not delivered to agent-warehouse-beta, agent-warehouse-gamma"
+    assert len(hub.calls()) > calls and _held(alpha) == keys.kept[store.GITHUB_ACCESS]
+    said = _events(tmp_path)
+    assert _delivered(said)[-3:] == [
+        ("agent-warehouse-beta", "failed"),
+        ("agent-warehouse-gamma", "failed"),
+        (alpha.identity, "took"),
+    ]
+    nexts = {event["machine"]: event["data"].get("why") for event in said if event["kind"] == "next"}
+    assert nexts == {
+        "agent-warehouse-beta": "beta was stopped since the service's last read.",
+        "agent-warehouse-gamma": github.ELSEWHERE,
+    }
+    record = github.given(keys.kept[store.GITHUB_DELIVERED], Secret(keys.kept[store.GITHUB_ACCESS]))
+    assert record == frozenset({alpha.identity})
+
+
+@pytest.mark.anyio
+async def test_an_opt_in_the_renewal_cannot_read_ends_it_before_gh_runs(tmp_path: Path, hub: GitHub) -> None:
+    """Review 632's L2: the renewal reads the opt-in it was handed before anything else, so one it cannot read ends it
+    with gh never run: no machine's token is ended by a refresh the run then fails after."""
+    keys = Keys()
+    await _signed_in(tmp_path, hub, keys, [])
+    calls, puts = len(hub.calls()), list(keys.puts)
+    hub.at(START + LIFE)
+
+    async def unread(ctx: main.Context) -> bool:
+        raise main.Refused("The service handed the job no fleet's settings.")
+
+    async with _context(tmp_path, keys) as ctx:
+        with pytest.raises(main.Refused, match="no fleet's settings"):
+            await github.Renew(opted=unread, gh=str(hub.gh), machines=_given([]))(ctx)
+    assert (len(hub.calls()), keys.puts) == (calls, puts)
+
+
+@pytest.mark.anyio
 async def test_each_machine_is_offered_the_token_by_its_own_choice_and_one_missed_takes_it_at_the_next_run(
     tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -607,33 +679,42 @@ class _Inputs:
 
 def test_a_renewal_reads_the_fleet_s_facts_the_service_handed_it_and_reaches_each_running_machine_by_identity() -> None:
     """The renewal's running machines are the facts the service wrote in its inputs (github.Facts, read of the opened
-    fleet at its start): each reached by its identity and name, one reached that is another failing the run; facts out
-    of their form, or none, fail it; the job's table with no reach reaches no running machine, and none where none
+    fleet at its start): each listed with nothing reached, and reached only when asked, by its identity, its name and
+    the place handed with it, an empty one where the service found none (review 632's M1); facts out of their form, or
+    none, fail it; the job's table with no reach takes each machine's place from its facts, and lists none where none
     runs. Its scopes and opt-in are the fleet's layer's, as every job's settings are."""
-    facts = github.Facts((("alpha", "agent-warehouse-a"), ("beta", "agent-warehouse-b")))
-    ctx, asked = _Inputs(json.loads(json.dumps(facts.said()))), list[tuple[str, str | None]]()
+    place = {"host": "lab", "name": "alpha", "address": "10.0.0.5", "vmid": 101}
+    facts = github.Facts((("alpha", "agent-warehouse-a", place), ("beta", "agent-warehouse-b", None)))
+    ctx, asked = _Inputs(json.loads(json.dumps(facts.said()))), list[tuple[str, str | None, object]]()
 
-    def reach(elsewhere: str) -> github.Reached:
-        async def reaching(ctx: main.Context, identity: str, name: str | None = None) -> step.Context:
-            asked.append((identity, name))
-            return SimpleNamespace(machine=elsewhere if name == "beta" else identity)  # type: ignore[return-value]
+    async def reaching(
+        ctx: main.Context, identity: str, name: str | None = None, place: Mapping[str, object] | None = None
+    ) -> step.Context:
+        asked.append((identity, name, place))
+        return SimpleNamespace(machine=identity)  # type: ignore[return-value]
 
-        return reaching
-
-    reached = asyncio.run(github.running(reach("agent-warehouse-b"))(ctx))  # type: ignore[arg-type]
-    assert github.facts(ctx) == facts  # type: ignore[arg-type]
-    assert [each.machine for each in reached] == ["agent-warehouse-a", "agent-warehouse-b"]
-    with pytest.raises(github.Failed, match=github.ELSEWHERE):
-        asyncio.run(github.running(reach("agent-warehouse-x"))(ctx))  # type: ignore[arg-type]
-    assert asked == [("agent-warehouse-a", "alpha"), ("agent-warehouse-b", "beta")] * 2
+    listed = asyncio.run(github.running(reaching)(ctx))  # type: ignore[arg-type]
+    assert github.facts(ctx) == facts and asked == []  # type: ignore[arg-type]
+    assert [(each.name, each.identity) for each in listed] == [
+        ("alpha", "agent-warehouse-a"),
+        ("beta", "agent-warehouse-b"),
+    ]
+    reached = [asyncio.run(each.reach()).machine for each in listed]  # type: ignore[func-returns-value]
+    assert reached == ["agent-warehouse-a", "agent-warehouse-b"]
+    assert asked == [("agent-warehouse-a", "alpha", place), ("agent-warehouse-b", "beta", {})]
     unread = _Inputs(github.UNREAD.said())
     renewal = main.WORK[names.RENEW_GITHUB]
     assert isinstance(renewal, github.Renew) and asyncio.run(renewal.machines(unread)) == []  # type: ignore[arg-type]
-    with pytest.raises(main.Refused, match="No machine is reached from a job yet, so .* reaches no alpha"):
-        asyncio.run(renewal.machines(ctx))  # type: ignore[arg-type]
+    unplaced = asyncio.run(renewal.machines(ctx))  # type: ignore[arg-type]
+    with pytest.raises(main.Refused, match="The job was given no place for its machine"):
+        asyncio.run(unplaced[1].reach())
+    bad = ({"name": "a", "identity": "i", "place": "lab"}, {"name": "a", "identity": "i", "place": []})
     for said in (None, [], {"running": 1}, {"running": [{"name": "a"}]}, {"running": [{"name": "a", "identity": 1}]}):
         with pytest.raises(github.Failed, match=github.UNFACTED):
             github.facts(_Inputs(said))  # type: ignore[arg-type]
+    for one in bad:
+        with pytest.raises(github.Failed, match=github.UNFACTED):
+            github.facts(_Inputs({"running": [one]}))  # type: ignore[arg-type]
     layered = SimpleNamespace(settings=lambda: {"github_login_scopes": ["repo"], "github_app": True})
     assert asyncio.run(github.fleet_scopes(layered)) == ["repo"]  # type: ignore[arg-type]
     off = SimpleNamespace(settings=lambda: {"github_login_scopes": "repo", "github_app": "yes"})
