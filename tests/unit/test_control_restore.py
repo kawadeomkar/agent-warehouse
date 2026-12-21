@@ -347,6 +347,28 @@ async def test_a_rebuild_onto_a_control_vm_whose_service_never_started_makes_the
     assert restore.setting(_service_store(), restore.IMPORTED) == found.digest
 
 
+def test_the_service_s_state_folder_is_taken_off_where_it_cannot_be_set_and_one_there_is_left_at_its_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A folder made whose mode cannot be set is taken off again, the step refused naming it; a folder that is there
+    already is left as it is, its mode its own (review 655's L2)."""
+    made = tmp_path / "service"
+
+    def refused(path: object, mode: int) -> None:
+        raise PermissionError(1, "refused here")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "chmod", refused)
+        with pytest.raises(handover.Unhanded) as said:
+            handover._state_folder(made, names.SERVICE)
+    assert str(said.value) == f"{made}, the service's state folder, was not made: PermissionError."
+    assert not made.exists()
+    made.mkdir(0o755)
+    made.chmod(0o755)
+    handover._state_folder(made, names.SERVICE)
+    assert stat.S_IMODE(made.stat().st_mode) == 0o755
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("failing", ["restart", "stop"])
 async def test_a_restore_stopped_at_each_unit_s_call_is_finished_by_running_it_again(
