@@ -68,8 +68,9 @@ cuts its connection off with one refusal, and no operation may take that name, s
 page, in the service's own process, is admitted by its session's device, from the tailnet node the session was made
 from, to the page's set: every operation of a verb
 but the four kinds of thing the page may not call (what needs the administrator's credential, the first device's
-enrolment and an export's import, what carries a secret or a code, the computer's own features), written as data beside
-the table and refused by the one dispatch, so that a bug in the page's handling runs in the process that refuses it.
+enrolment and an export's import, what carries a secret or a code, the computer's own features, `release` among them
+since card L44), written as data beside the table and refused by the one dispatch, so that a bug in the page's
+handling runs in the process that refuses it.
 The page holds no method of no verb but `hello`, `health`, `approval.get`, `approval.approve`, `job.follow` (its
 stream's, below) and `job.cancel`, and the bridge's
 computers and agents `hello`, `health`, `job.follow`, `job.cancel`, `host` (the hosts' names, which an agents'
@@ -292,12 +293,17 @@ is released, `told` takes it off the record's hand-over list (a hand-over left w
 (`runner.listed_identity`); `machines.yml` stays the person's, never written. The controller holds the identity to the
 name (`machine.identity` otherwise), has the key holder take that identity out of the hosts it files for the fleet key
 (`host.released`, the service's alone: a listed machine's identity, never a VM's, sealed or not; `relay.unfile` takes
-either form), and records the release in the audit trail; a key holder that did not answer is `machine.unfiled`, recorded
-too, and nothing else. The same call again answers the same. Admission gives `machine.released` to a device of kind
-`computer` alone (`ROLES`, `KINDS`), never to an agent or the page, and asks no passkey: the release was the person's
-own. A list not written or a controller not told (unreached, refused, or an agents' server's run, whose agent device is
-not admitted) is said, with `release <name>` as the line that does it again, and exits 2; neither ever undoes the
-release (`tests/unit/test_control_released.py`).
+either form, while `host.unfile`, a job's grant's, refuses all but a VM's), and records the release in the audit trail;
+a key holder that did not answer, or did not give its agent the fleet key again, is `machine.unfiled`, recorded too, and
+nothing else (each `host.released` gives the agent the key again, filed or not, so a retry loads it where a reload
+failed). The same call again answers the same. Admission gives `machine.released` to a device of kind `computer` alone
+(`ROLES`, `KINDS`), never to an agent or the page, and asks no passkey: the release was the person's own. A list not
+written is said with `release <name>` as the line that does it again, and a controller not told (unreached, refused, or
+an agents' server's run, whose agent device is not admitted) with `release <name> --tell`; each exits 2, and neither
+ever undoes the release. `--tell` (`told_alone`) tells the controller alone, reaching no machine and reading no
+`machines.yml`, so a machine that no longer answers, or one taken out of `machines.yml`, is still reported; it is taken
+only where this computer's record names a controller and lists the machine on neither its hand-over nor its retire's
+list, and refused otherwise (`tests/unit/test_control_released.py`).
 
 **`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
 controller's `logs` (`lib/claude_vm/control/service/listing.py`), which starts and writes nothing: with no job, the jobs

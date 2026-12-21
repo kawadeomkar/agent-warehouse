@@ -79,7 +79,7 @@ BARRED: Final = MappingProxyType(
         Barred.ADMINISTRATOR: frozenset({"init", "control"}),
         Barred.ENROLMENT: frozenset({"init"}),
         Barred.SECRET: frozenset({"vault"}),
-        Barred.LAPTOP: frozenset({"code", "control", "help", "host", "install", "mcp"}),
+        Barred.LAPTOP: frozenset({"code", "control", "help", "host", "install", "mcp", "release"}),
     }
 )
 PERSONS: Final = frozenset(VERBS).difference(*BARRED.values())

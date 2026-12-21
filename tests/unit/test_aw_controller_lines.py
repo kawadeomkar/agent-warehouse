@@ -13,9 +13,8 @@ and status's probe (guest/helper/status_probe.py's `authorized`); docs/architect
   alone, every login and the marker left, both values said, exit 3; Enter at a terminal leaves the machine as it is.
 - In this process, after a take by typed name of markers that named another fleet's controller: that controller's lines
   listed and offered, kept on n, taken out on y, a line of a controller the record names and this computer's own key
-  never listed, every other line byte for byte.
-- Through `aw release` at a client (a record naming a controller): 3.0's refusal of the add-on's format by name, before
-  anything, nothing on the machine changed by digest.
+  never listed, every other line byte for byte. A release at a client (card L44), through cli/dispatch.py with these
+  lines planted, is test_control_released.py's.
 """
 
 from __future__ import annotations
@@ -29,7 +28,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_kit import run_aw
 from aw_machine import SSH_FOLDER, Machine, reached_over
 from fleet_fixture import HOST, Template
 from harness import REPO
@@ -414,23 +412,3 @@ def test_after_a_take_every_line_of_another_controller_s_keys_is_listed_kept_on_
     assert f"kept: kept the key line(s) of control VM {C3}, which still log in to it with sudo:" in said, said
     assert "--remove-key" in said and f"taken: the key line(s) of control VM {C3} taken out" in said, said
     assert "(3 of ~/.ssh/authorized_keys, 1 of ~/.ssh/authorized_keys2)" in said, said
-
-
-def test_aw_release_at_a_client_is_the_computer_s_own_and_never_refused_for_its_controller(made) -> None:
-    # Card L44: a client's release is run by the person's computer itself (dispatch.AT_THE_COMPUTER), not asked of the
-    # controller, so a controller.json missing refuses nothing; the stand-in's lock refuses its sudo: pi unchanged.
-    machines = _listed(made, pi={})
-    pi = machines["pi"]
-    fleet_id = _fleet_id()
-    _planted(machines, pi=_three("pi", fleet_id))
-    _files(pi, *_ours(fleet_id))
-    found = record.path(paths.home(REPO))
-    named = [{"controller": C1, "key": _key(ACTIVE), "state": "active"}]
-    found.write_text(json.dumps({"format": 2, "fleet": fleet_id, "stores": dict(record.KNOWN), "controller": C1,
-                                 "controllers": named}))  # fmt: skip
-    before = _tree(pi)
-    ran = run_aw("release", "pi", "--confirm=pi", home=made.home, timeout=120, first_on_path=(made.root / SSH_FOLDER,))
-    said = " ".join((ran.stdout + ran.stderr).split())
-    assert ran.returncode != EXITS["refused"] and "✓ release / find" in said, said[-3000:]
-    assert "does not say how this computer reaches it" not in said, said[-3000:]
-    assert _tree(pi) == before

@@ -650,6 +650,7 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
         "rollback": words.INSTALLED_REFUSED,
         "without": words.INSTALLED_REFUSED,
         "from": words.FROM_REFUSED,
+        "tell": words.NO_TOOL_TELL,
     }
     for name, verb in VERBS.items():
         if not isinstance(verb.tools, tuple):

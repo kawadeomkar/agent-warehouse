@@ -160,6 +160,7 @@ launcher.
 | &emsp;`<name>` | The VMs; none means agent-warehouse-default [a VM's name: letters, digits, dots, underscores and hyphens, starting with a letter or a digit, e.g. alpha], held to `[A-Za-z0-9][A-Za-z0-9._,-]*` |
 | `aw release <machine>` | End the logins this project made on an adopted machine, remove its alias and this fleet's marker, and uninstall nothing |
 | &emsp;`--confirm <name>` | Release without asking, this machine only: the same name as given [an adopted machine's name: letters, digits and hyphens, starting with a letter or a digit, e.g. alpha], held to `([A-Za-z0-9][A-Za-z0-9._,-]*)?` |
+| &emsp;`--tell` | Tell the controller of a release made here that it was not told of, reaching no machine: where the fleet's record names one and lists the machine as handed over or retiring no longer |
 | &emsp;`--set <name>=<value>` | One setting's value for this run alone, never a secret, held to its type as settings --value holds it: --set &lt;name&gt;=&lt;value&gt;, once for each [a setting's name, then = and its value for this run, with no control character, e.g. vm_cores=8], held to `[a-z][a-z0-9_]*=[^\x00-\x1f\x7f]*` |
 | &emsp;`-v` | Say more of what the system layer does on each machine, -v to -vvvvv: any -v shows its stream in place of the run drawn live |
 | &emsp;`--detach` | Start the run in a session of its own and say its job's ID once it is under way: it goes on after this ends |
