@@ -26,7 +26,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_machine import also_takes, filed, machine, planted, ssh_stand_in
+from aw_machine import also_takes, filed, machine, offered, planted, ssh_stand_in
 from harness import REPO
 from test_aw_destroy import ALPHA, BETA, _fleet, _record
 from test_aw_status_pool import FLEET as STATUS_FLEET
@@ -41,9 +41,10 @@ from claude_vm.control.client import state
 from claude_vm.engine import fleet
 from claude_vm.fleet import hosts, mark, mode, paths
 from claude_vm.fleet import record as records
-from claude_vm.guest import keys
+from claude_vm.guest import keylines, keys
 from claude_vm.hosts.model import Request
 from claude_vm.pve import outside
+from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
 
 FLEET = "7c9e6679-7425-40de-944c-e07fc1f90ae7"
@@ -129,22 +130,38 @@ def test_a_retire_between_its_record_and_its_mark_is_said_refused_and_left_alone
 
 def test_status_says_a_retire_still_to_finish_beside_the_mark_s_sentence(tmp_path) -> None:
     """Between the record and the mark both lines stand in one item; once the mark says none, the retire's line alone;
-    with no retire under way, nothing."""
+    with no retire under way, nothing; and a host whose pool holds no VM on the list says no retire's line, so a fleet
+    of several hosts says each VM once."""
     held = dataclasses.replace(_retiring("alpha"), fleet=STATUS_FLEET)
-    for found, ours, said in (
-        (mark.Mark(STATUS_FLEET, CONTROLLER), held, (mark.RETIRING.format(controller=CONTROLLER)[7:], mode.left(held))),
-        (mark.Mark(STATUS_FLEET, mark.NONE), held, (mode.left(held),)),
-        (mark.Mark(STATUS_FLEET, mark.NONE), dataclasses.replace(held, retiring=None), ()),
+    alpha = [{"vmid": 101, "name": "alpha", "type": "qemu", "node": "pve"}]
+    for found, ours, members, said in (
+        (
+            mark.Mark(STATUS_FLEET, CONTROLLER),
+            held,
+            alpha,
+            (mark.RETIRING.format(controller=CONTROLLER)[7:], mode.left(held)),
+        ),
+        (mark.Mark(STATUS_FLEET, mark.NONE), held, alpha, (mode.left(held),)),
+        (mark.Mark(STATUS_FLEET, mark.NONE), held, [], ()),
+        (mark.Mark(STATUS_FLEET, mark.NONE), dataclasses.replace(held, retiring=None), alpha, ()),
     ):
         reader = status_pool.Pool({**_status_given(tmp_path), "fleet": ours})
-        answer = {"status": 200, "json": {"data": [{"comment": found.line, "members": []}]}}
+        answer = {"status": 200, "json": {"data": [{"comment": found.line, "members": members}]}}
         api = SimpleNamespace(later=lambda asked, answer=answer: answer)
-        assert reader.members(None, api, [], lambda future: future) == []
-        assert [item["level"] for item in reader.said] == (["problem"] if said else []), reader.said
-        assert all(str(part) in reader.said[0]["text"] for part in said), reader.said
+        reader.members(None, api, [], lambda future: future)
+        problems = [item for item in reader.said if item["level"] == "problem"]
+        assert len(problems) == (1 if said else 0), reader.said
+        assert all(str(part) in problems[0]["text"] for part in said), reader.said
 
 
 # ---------------------------------------------------------------- the plan ----
+
+
+def _earlier() -> records.FleetRecord:
+    """SECOND controls the fleet, while the retire of CONTROLLER still lists old (J16-537 M3's shape)."""
+    held = _retiring("old")
+    named = (*held.controllers, records.Controller(SECOND, _line(32)))
+    return dataclasses.replace(held, controller=SECOND, controllers=named)
 
 
 def _home(tmp_path: Path, held: records.FleetRecord | None = None) -> paths.Home:
@@ -181,6 +198,7 @@ def test_the_plan_s_stage_is_the_record_s_and_a_retire_with_nothing_to_retire_is
         (keyless, f"keeps no key line for the control VM {CONTROLLER}"),
         (records.first(FLEET), "no controller to retire"),
         (_retiring(), "no controller to retire"),
+        (_earlier(), "still lists old for the retire of the control VM"),
     ):
         with pytest.raises(retire.Refused) as refused:
             retire.planned(_home(tmp_path / str(len(said)), held), listed)
@@ -214,6 +232,8 @@ class World:
     told: bool = False
     off: set[str] = dataclasses.field(default_factory=set)
     unkeyable: set[str] = dataclasses.field(default_factory=set)
+    gone: set[str] = dataclasses.field(default_factory=set)
+    appeared: tuple[str, ...] = ()
     digest: str = "d1"
     calls: list[str] = dataclasses.field(default_factory=list)
     stop: str = ""
@@ -267,10 +287,12 @@ class Admin:
     def pool_comment(self, _pool: str, comment: str) -> None:
         self.world.comment = comment
 
-    async def unnamed(self, found: mark.Mark) -> str:
+    async def unnamed(self, found: mark.Mark) -> tuple[str, mark.Mark]:
         outside.pool_marked(self, "agent-warehouse", partial(mark.unnamed, found))  # type: ignore[arg-type]
         self.world.step("mark")
-        return "The pool's mark names no control VM."
+        written = mark.parse(self.world.comment)
+        assert written is not None
+        return "The pool's mark names no control VM.", written
 
     async def tokens(self) -> str:
         self.world.step("tokens")
@@ -289,9 +311,18 @@ class Over:
         self.world.step("import")
         return f"Imported {export.name}."
 
-    async def proved(self, vms: Sequence[str]) -> tuple[tuple[str, str], ...]:
-        self.world.step("proved again" if "proved" in self.world.calls else "proved")
-        return tuple((vm, "" if PERSON in self.world.vms[vm] else "Permission denied (publickey)") for vm in vms)
+    async def proved(self, vms: Sequence[str]) -> tuple[retire.Proof, ...]:
+        self.world.step("proved again" if "hold" in self.world.calls else f"proved {' '.join(vms)}")
+        return tuple(
+            retire.Proof(vm, gone=True)
+            if vm in self.world.gone
+            else retire.Proof(vm, "" if PERSON in self.world.vms[vm] else "Permission denied (publickey)")
+            for vm in vms
+        )
+
+    async def listed(self) -> tuple[str, ...]:
+        self.world.step("listed")
+        return (*(vm for vm in self.world.vms if vm not in self.world.gone), *self.world.appeared)
 
     async def unkeyed(
         self, vms: Sequence[str], found: Sequence[keys.Key], done: Callable[[str], None]
@@ -335,16 +366,18 @@ STOPS = {
     "export": (NONE, EVERY),
     "import": (NONE, EVERY),
     "keyed a": (NONE, EVERY),
+    "proved a": (NONE, EVERY),
     "keyed b": (NONE, EVERY),
-    "proved": (NONE, EVERY),
+    "proved b": (NONE, EVERY),
     "hold": (NONE, NONE),
     "synced": (NONE, NONE),
+    "listed": (NONE, NONE),
     "proved again": (NONE, NONE),
     "record": (NONE, NONE),
     "mark": (NONE, NONE),
-    "told": (NONE, NONE),
     "unkeyed a": ({"a"}, NONE),
     "unkeyed b": (EVERY, NONE),
+    "told": (EVERY, NONE),
     "tokens": (EVERY, NONE),
     "removed": (EVERY, NONE),
     "standalone": (EVERY, NONE),
@@ -355,7 +388,7 @@ STOPS = {
 def test_a_stop_after_each_step_leaves_each_vm_to_one_party_and_the_retire_again_finishes(tmp_path, monkeypatch, stop):
     """The computer changes a VM only from the mark on, once its key is out; the controller none from its hold; between
     the hold and the record nobody; each VM a party may change holds that party's key; the retire run again finishes
-    from where the record stands, the tokens made once where their stop came after them."""
+    from where it stands, no job of the held controller's run again, the tokens made again only where they stopped."""
     world = World(_home(tmp_path, _controlled()))
     _client(world.home)
     world.stop = stop
@@ -389,6 +422,9 @@ def test_a_stop_after_each_step_leaves_each_vm_to_one_party_and_the_retire_again
     assert records.read(world.home) == _retiring()
     assert not state.folder(world.home).exists()
     assert ("hold" in world.calls[ran:]) == (not recorded), world.calls
+    held_once = list(STOPS).index(stop) >= list(STOPS).index("hold")
+    assert not held_once or not any(each.startswith(("export", "keyed")) for each in world.calls[ran:]), world.calls
+    assert world.calls.index("told") > world.calls.index("unkeyed b") and world.told, world.calls
     assert world.calls.count("tokens") == (2 if stop == "tokens" else 1), world.calls
     assert world.calls[-1] == "standalone", world.calls
 
@@ -421,7 +457,7 @@ def test_a_login_not_proved_stops_before_the_hold_and_the_record(tmp_path) -> No
     assert ended.status == EXITS["failed"], ended
     assert ended.said[-1].startswith("error: b: Permission denied (publickey), so its fleet key stays"), ended.said
     assert records.read(world.home) == _controlled() and not world.held and FLEET_KEY in world.vms["b"]
-    assert world.calls[-1] == "proved" and world.comment == mark.Mark(FLEET, CONTROLLER).line
+    assert world.calls[-1] == "proved b" and world.comment == mark.Mark(FLEET, CONTROLLER).line
 
 
 def test_a_store_changed_before_the_hold_is_exported_and_imported_again(tmp_path, monkeypatch) -> None:
@@ -439,7 +475,122 @@ def test_a_store_changed_before_the_hold_is_exported_and_imported_again(tmp_path
     assert world.calls.index("export", 1) > world.calls.index("hold"), world.calls
 
 
+def test_a_key_taken_off_after_its_proof_stops_before_the_record(tmp_path, monkeypatch) -> None:
+    """Your line comes off b between its proof and the hold: the proof again stops the run, nothing recorded or
+    marked."""
+    world = World(_home(tmp_path, _controlled()))
+    _client(world.home)
+    hold = Ctl.hold
+
+    async def taken(self: Ctl) -> retire.Hold:
+        self.world.vms["b"].discard(PERSON)
+        return await hold(self)
+
+    monkeypatch.setattr(Ctl, "hold", taken)
+    ended = _run(world)
+    assert ended.said[-1].startswith("error: b: Permission denied (publickey), so its fleet key stays"), ended.said
+    assert world.calls[-1] == "proved again" and records.read(world.home) == _controlled()
+    assert world.comment == mark.Mark(FLEET, CONTROLLER).line and FLEET_KEY in world.vms["b"]
+
+
+def test_a_vm_made_while_the_hold_drained_stops_before_the_record(tmp_path) -> None:
+    """c appears in the pool while the controller drains its jobs: listed again, it stops the run before the record,
+    since it holds no key of yours; nothing recorded or marked."""
+    world = World(_home(tmp_path, _controlled()), appeared=("c",))
+    _client(world.home)
+    ended = _run(world)
+    assert ended.status == EXITS["failed"] and ended.said[-1].startswith("error: c appeared in the fleet's pools")
+    assert world.calls[-1] == "listed" and records.read(world.home) == _controlled()
+    assert world.comment == mark.Mark(FLEET, CONTROLLER).line
+
+
+def test_a_vm_gone_since_the_plan_is_said_and_left_out(tmp_path) -> None:
+    """b is no VM of the pools by its proof: said so, left off the record's list, and the retire finishes with a."""
+    world = World(_home(tmp_path, _controlled()), gone={"b"})
+    _client(world.home)
+    ended = _run(world)
+    assert ended.status == EXITS["done"], ended
+    assert retire.GONE.format(name="b") in ended.said and "unkeyed b" not in world.calls, ended.said
+    assert not any("error" in line for line in ended.said), ended.said
+
+
+def test_a_fleet_with_no_vm_stopped_before_the_mark_finishes_it_before_the_tokens(tmp_path, monkeypatch) -> None:
+    """No VM: the record names none and keeps the controller retired with no list; stopped before the mark, the mark
+    still naming it refuses this computer's changes and the copy; run again, the mark is rewritten, then the tokens."""
+    world = World(_home(tmp_path, _controlled()), vms={}, sshkeys={})
+    _client(world.home)
+    world.stop = "mark"
+    unnamed = Admin.unnamed
+
+    async def stopped(self: Admin, found: mark.Mark) -> tuple[str, mark.Mark]:
+        raise Killed("mark")
+
+    monkeypatch.setattr(Admin, "unnamed", stopped)
+    with pytest.raises(Killed):
+        _run(world)
+    held, found = records.read(world.home), mark.parse(world.comment)
+    assert held == _retiring() and found == mark.Mark(FLEET, CONTROLLER), held
+    assert mark.may_change(found, held) == mark.RETIRING.format(controller=CONTROLLER)
+    with pytest.raises(mode.Refused, match="retire"):
+        mode.copy_mark(held, found)
+    monkeypatch.setattr(Admin, "unnamed", unnamed)
+    world.stop, ran = "", len(world.calls)
+    assert _run(world).status == EXITS["done"]
+    assert world.comment == mark.Mark(FLEET, mark.NONE).line
+    assert world.calls[ran:] == ["mark", "told", "tokens", "removed", "standalone"], world.calls
+
+
+def test_after_the_mark_a_controller_that_no_longer_answers_holds_no_vm(tmp_path, monkeypatch) -> None:
+    """Stopped after the mark, the controller then gone: the run again asks nothing of it before step 8, takes the
+    fleet key out of each VM, says the tell that failed, and finishes; told is kept once it is said."""
+    world = World(_home(tmp_path, _controlled()))
+    _client(world.home)
+    world.stop = "mark"
+    with pytest.raises(Killed):
+        _run(world)
+
+    async def gone(self: Ctl, *_: object) -> str:
+        raise retire.Refused("error: the controller did not answer")
+
+    for name in ("hold", "synced", "handed_back", "keyed", "told"):
+        monkeypatch.setattr(Ctl, name, gone)
+    world.stop = ""
+    ended = _run(world)
+    assert ended.status == EXITS["done"], ended
+    assert world.vms == {"a": {PERSON}, "b": {PERSON}} and records.read(world.home) == _retiring()
+    untold = {"controller": CONTROLLER, "why": "the controller did not answer", "retire": retire.RETIRE}
+    assert printer.said(retire.UNTOLD, untold) in ended.said, ended.said
+
+
+def test_a_failed_write_of_the_record_ends_the_run_with_its_sentence(tmp_path, monkeypatch) -> None:
+    world = World(_home(tmp_path, _controlled()))
+    _client(world.home)
+
+    def refused(home: paths.Home, plan: retire.Plan) -> records.FleetRecord:
+        raise records.Refused("error: the record is another account's")
+
+    monkeypatch.setattr(retire, "_recorded", refused)
+    ended = _run(world)
+    assert ended.status == EXITS["failed"] and "the record is another account's" in ended.said[-1], ended.said
+    assert ended.said[-1].startswith(f"error: {records.path(world.home)} or the retire's own file was not written")
+
+
 # ---------------------------------------------------------------- against the fake and stand-in machines ----
+
+
+def _stood(monkeypatch, sshd: Path) -> list[bool]:
+    """keylines' listing and removal given an sshd -T of the test's (keylines' stand_in, the test's alone), which names
+    both files, as test_aw_keys gives J19's: whether each Target they were given logs in alone, in order."""
+    alone: list[bool] = []
+    for verb in ("list", "remove"):
+        real = getattr(keylines, verb)
+
+        async def stood(job, target, *args, _real=real, **more):
+            alone.append(target.alone)
+            return await _real(job, target, *args, **{**more, "stand_in": str(sshd)})
+
+        monkeypatch.setattr(keylines, verb, stood)
+    return alone
 
 
 def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_file_sshd_reads(
@@ -452,10 +603,21 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
     engine_guard,
 ) -> None:
     """alpha's record names the automation account aw, beta's none; alpha holds a copy of the fleet's line in
-    authorized_keys2. Both are proved by your key, ghost (no VM of the pool) is gone; a changing run is refused either
-    while the record's retire lists it; the fleet key comes out of every file, your line kept, each off the list."""
+    authorized_keys2. alpha is proved by your key on a login of its own; beta, which holds no line of it, is not, and
+    step 8 takes nothing from it; nor where its line stands but the login is refused (no master rides it); ghost is
+    gone. Once beta holds your line, the fleet key comes out of every file, your line kept, each off the list; a file
+    left as it was (a hard link) keeps beta on the list, said. A changing run is refused beta while it is listed."""
+    from test_aw_keylines import _sshd
+
     monkeypatch.setattr(machines, "PYTHON", "python3")
     monkeypatch.setattr(machines, "SUDO", "sudo")
+    person = keys.parsed(PERSON)
+    assert person is not None
+
+    async def own(*_: object) -> keys.Offered:
+        return keys.Offered(frozenset({person.fingerprint}))
+
+    monkeypatch.setattr(keylines, "_offered", own)
     root = tmp_path / "machines"
     for fake, _ in _fleet(home, tmp_path, pki, template=worker_fleet):
         made = {}
@@ -465,10 +627,13 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
             _record(fake, vmid, name=name, automation=automation)
             filed(made[name], Path(os.environ["HOME"]) / ".ssh" / "agent-warehouse.known_hosts")
             (made[name].home / ".ssh").mkdir(mode=0o700, exist_ok=True)
-            (made[name].home / ".ssh" / "authorized_keys").write_text(f"{PERSON}\n{PRODUCT}\n")
+        (made["alpha"].home / ".ssh" / "authorized_keys").write_text(f"{PERSON}\n{PRODUCT}\n")
+        (made["beta"].home / ".ssh" / "authorized_keys").write_text(f"{PRODUCT}\n")
         (made["alpha"].home / ".ssh" / "authorized_keys2").write_text(f"{FLEET_KEY} copied\n")
+        offered(made["alpha"], PERSON)
         also_takes(root, made["alpha"], "aw")
         engine_guard.first_on_path(ssh_stand_in(root, list(made.values())))
+        alone = _stood(monkeypatch, _sshd(tmp_path, "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2")[0])
         where = paths.home(REPO)
         found = records.read(where)
         assert found is not None
@@ -479,19 +644,35 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
         key = keys.parsed(FLEET_KEY)
         assert key is not None
         done: list[str] = []
+        beta = made["beta"].home / ".ssh"
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
             with pytest.raises(fleet.Refused) as refused:
                 fleet.requested(host, ("beta",), change=True)
             assert str(refused.value).startswith("error: beta: this computer's retire of the control VM"), refused.value
+            unowned = machines.UNOWNED.format(account="dev")
             assert asyncio.run(machines.proved(ctx, host, ("alpha", "beta", "ghost"))) == (
-                ("alpha", ""),
-                ("beta", ""),
-                ("ghost", machines.RETIRE_GONE.format(name="ghost", pool=host.pool, host=host.name)),
+                retire.Proof("alpha"),
+                retire.Proof("beta", machines.UNPROVED.format(why=unowned)),
+                retire.Proof("ghost", gone=True),
             )
+            said = asyncio.run(machines.unkeyed(ctx, host, ("beta",), (key,), done.append))
+            assert said == (machines.UNREMOVED.format(name="beta", why=unowned),) and not done, said
+            assert (beta / "authorized_keys").read_text() == f"{PRODUCT}\n"
+            (beta / "authorized_keys").write_text(f"{PERSON}\n{PRODUCT}\n")
+            offered(made["beta"], _line(192))
+            [refused_login] = asyncio.run(machines.proved(ctx, host, ("beta",)))
+            assert "Permission denied (publickey)" in refused_login.why, refused_login
+            offered(made["beta"], PERSON)
             said = asyncio.run(machines.unkeyed(ctx, host, ("alpha", "beta"), (key,), done.append))
-        assert done == ["alpha", "beta"], said
-        assert said[0].startswith(machines.REMOVED.format(name="alpha", account="aw")), said
-        assert said[1].startswith(machines.REMOVED.format(name="beta", account="dev")), said
-        for name in ("alpha", "beta"):
-            assert (made[name].home / ".ssh" / "authorized_keys").read_text() == f"{PERSON}\n", name
-        assert FLEET_KEY.split()[1] not in (made["alpha"].home / ".ssh" / "authorized_keys2").read_text()
+            assert done == ["alpha", "beta"], said
+            assert said[0].startswith(machines.REMOVED.format(name="alpha", account="aw")), said
+            assert said[1].startswith(machines.REMOVED.format(name="beta", account="dev")), said
+            for name in ("alpha", "beta"):
+                assert (made[name].home / ".ssh" / "authorized_keys").read_text() == f"{PERSON}\n", name
+            assert FLEET_KEY.split()[1] not in (made["alpha"].home / ".ssh" / "authorized_keys2").read_text()
+            (beta / "linked").write_text(f"{FLEET_KEY} linked\n")
+            os.link(beta / "linked", beta / "authorized_keys2")
+            [left] = asyncio.run(machines.unkeyed(ctx, host, ("beta",), (key,), done.append))
+        assert left.startswith("beta: the retired controller's key was not taken out (") and "hard-links" in left, left
+        assert done == ["alpha", "beta"] and FLEET_KEY in (beta / "linked").read_text()
+        assert alone and all(alone), alone

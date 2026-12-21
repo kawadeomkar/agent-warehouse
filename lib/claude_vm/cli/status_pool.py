@@ -398,15 +398,16 @@ class Pool:
         parts = [refused.removeprefix("error: ")] if refused else []
         late = _behind(comment, self.ours) if self.ours else None
         parts += [late] if late else []
-        still = mode.left(self.ours) if self.ours else None
-        parts += [still] if still else []
-        if parts:
-            self.said.append(_item("problem", "proxmox", _plain("; ".join(parts), 800)))
         members = {
             key: one
             for one in pool["members"]
             if isinstance(one, dict) and one.get("type", "qemu") == "qemu" and isinstance(key := one.get("vmid"), int)
         }
+        named = [str(one["name"]) for one in members.values() if isinstance(one.get("name"), str)]
+        still = mode.left(self.ours, named) if self.ours else None
+        parts += [still] if still else []
+        if parts:
+            self.said.append(_item("problem", "proxmox", _plain("; ".join(parts), 800)))
         self.members_of = set(members)
         by_vmid = {one.get("vmid"): one for one in self.listing}
         entries = {key: {**one, **by_vmid.get(key, {})} for key, one in members.items()}
