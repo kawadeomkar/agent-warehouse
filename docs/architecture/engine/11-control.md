@@ -1564,24 +1564,31 @@ each ask, the identities the App mints for, the seed route, a machine's address,
 controller holds no fleet, which puts no row, refuses a status read (`status.unopened`), gives an editor no machine
 and reads the fleet as unread, so each request the approvals list names waits for a person. Where the fleet's home on
 the controller (the service's state folder, `names.SERVICE_STATE`, as a home: its `fleet` folder, which the hand-over's
-import is to write, L19c) holds a fleet's record, the service reads it as `lib/claude_vm/control/service/opened.py`'s `Opened`: the hosts and the
-fleet's settings by the base's readers of a home (`fleet/hosts.py`, `overrides.resolve`), a host whose settings cannot
-be read taken as seeded, so its base template is held exclusively; and the machines, each by its identity in the
-engine's form (`agent-warehouse-<SMBIOS UUID>`, `fleet.Target.identity`, never a bare UUID), its VMID, state and
-address, only from a document that landed a read: of the newest reads that succeeded, the newest that landed each host
-the newest read asked, a host no read landed this time keeping the machines it had, a machine that came with no
-address keeping its last, so an address is `None` only where its machine is gone (a read that landed its host lists it
-no more, or its host left the home). A request's machines are those it names, whole; the approvals list is given the
-opt-in and the machines unread, since its machines are a pool's at the ask, never a document read earlier; the App
+import is to write, L19c) holds a fleet's record this program reads (`fleet/record.py`'s `read`; one of a newer format
+is said by name on the service's log), the service reads it as `lib/claude_vm/control/service/opened.py`'s `Opened`,
+which answers as `Unopened` until then and opens at the change the record makes, with no restart: the hosts (each folder
+whose name is a host's) and the fleet's settings by the base's readers of a home (`fleet/hosts.py`,
+`overrides.resolve`), a host whose settings cannot be read taken as seeded, so its base template is held exclusively;
+and the machines, each by its identity in the engine's form (`agent-warehouse-<SMBIOS UUID>`, `fleet.Target.identity`,
+never a bare UUID), its VMID, state and address, only from a document that landed a read: of the newest reads that
+succeeded, the newest that landed each host the newest read asked, a host no read landed this time keeping the machines
+it had, a machine that came with no address keeping its last, and one the read that landed its host says unread (its
+node down, its configuration unread: an `unread` line by its name or `VMID <n>`) kept as it was, so an address is `None`
+only where its machine is gone (a read that landed its host lists it no more, or its host left the home). The machines
+are held before the service's start sends the key files, the first time from every read of the newest that landed each
+host, the oldest first, so a start keeps each machine's last address and ends no editor's session. A request's machines
+are those it names, whole; the approvals list is given the opt-in and the machines unread, since its machines are a
+pool's at the ask, never a document read earlier; the App
 mints for every machine found while the opt-in is on. A status read is refused `status.unvaulted`, since its settings
 need the vault, which is not on the service's side. Its `changed` returns once the home's files or the newest read that
-succeeded differ from what it last saw, counted from the fleet's making, having held the machines again
+succeeded differ from what it last saw, counted from the fleet's making, having held the machines again; what it saw
+is kept only once they are held, and a key files' fault after a change is said as the start says it
 (`tests/unit/test_control_opened.py`). The job's `Reach` (a machine by its identity, refused where the name asked is
 not its, as a layer-2 step context; the running machines; the fleet's scopes and `github_app`; the hosts opened) is
-each kind's own refusal until card L46a's later parts build it. The App's making
-(`credentials.app` and `credentials.app.complete`) is wired as two jobs, each its grant, work and plan, their settings
-their own `unsettled` until that reach gives them; what asks for them from a computer, and serves its page there, is
-L46a's too. Neither the vault nor a machine's
+each kind's own refusal until cards L46c (the reach) and L46d (deploy, status and destroy from the controller) build it.
+The App's making (`credentials.app` and `credentials.app.complete`) is wired as two jobs, each its grant, work and plan,
+their settings their own `unsettled` until that reach gives them; what asks for them from a computer, and serves its
+page there, is card L46f's. Neither the vault nor a machine's
 identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
 fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
 service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows

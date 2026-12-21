@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import sys
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,6 +35,8 @@ ROUTE: Final = "proxmox_template_route"
 SEED: Final = "api"
 NAMES: Final = "names"
 LISTED: Final = "machine"
+UNREAD: Final = "unread"
+VMID: Final = "VMID {vmid}"
 
 
 @dataclass(frozen=True)
@@ -74,14 +77,28 @@ def found(host: str, report: Mapping[str, object]) -> tuple[Found, ...] | None:
     return tuple(made)
 
 
+def unread(report: Mapping[str, object]) -> frozenset[str]:
+    """The VMs report says it could not read, each by its unread line's subject: its name, or VMID's form (a member on
+    a node that is down, or whose configuration was not read: cli/status_pool.py)."""
+    items = report.get("attention")
+    if not isinstance(items, list):
+        return frozenset()
+    return frozenset(
+        item["vm"]
+        for item in items
+        if isinstance(item, dict) and item.get("level") == UNREAD and isinstance(item.get("vm"), str)
+    )
+
+
 def kept(
     before: Mapping[str, tuple[Found, ...]],
     landed: Mapping[str, tuple[Found, ...] | None],
     hosts: Collection[str],
+    unsaid: Mapping[str, Collection[str]] | None = None,
 ) -> dict[str, tuple[Found, ...]]:
-    """Each of hosts' machines: landed's where a read landed its host, before's where none did, so a machine is gone
-    only where a read that landed its host lists it no more, or its host is gone; one that landed with no address keeps
-    the address before gave its identity."""
+    """Each of hosts' machines: landed's where a read landed its host, before's where none did, and one of before's
+    that read said unread (unsaid, by host) kept, so a machine is gone only where a read that landed its host lists it
+    no more, or its host is gone; one that landed with no address keeps the address before gave its identity."""
     made: dict[str, tuple[Found, ...]] = {}
     for host in hosts:
         now = landed.get(host)
@@ -89,13 +106,34 @@ def kept(
             if host in before:
                 made[host] = before[host]
             continue
-        earlier = {one.identity: one.address for one in before.get(host, ()) if one.address}
-        made[host] = tuple(
-            dataclasses.replace(one, address=earlier[one.identity])
-            if not one.address and one.identity in earlier
-            else one
-            for one in now
-        )
+        earlier = before.get(host, ())
+        made[host] = (*_addressed(now, earlier), *_unread(now, earlier, (unsaid or {}).get(host, ())))
+    return made
+
+
+def _addressed(now: Sequence[Found], before: Sequence[Found]) -> tuple[Found, ...]:
+    earlier = {one.identity: one.address for one in before if one.address}
+    return tuple(
+        dataclasses.replace(one, address=earlier[one.identity]) if not one.address and one.identity in earlier else one
+        for one in now
+    )
+
+
+def _unread(now: Sequence[Found], before: Sequence[Found], said: Collection[str]) -> tuple[Found, ...]:
+    listed = {one.identity for one in now}
+    unlisted = [one for one in before if one.identity not in listed]
+    return tuple(one for one in unlisted if one.name in said or VMID.format(vmid=one.vmid) in said)
+
+
+def folded(
+    held: Mapping[str, tuple[Found, ...]], landed: Mapping[str, Sequence[Mapping[str, object]]], hosts: Collection[str]
+) -> dict[str, tuple[Found, ...]]:
+    """held carried through each host's reports in landed (newest first), the oldest first, as kept takes each."""
+    made = dict(held)
+    for depth in reversed(range(max(map(len, landed.values()), default=1))):
+        now = {host: found(host, each[depth]) for host, each in landed.items() if depth < len(each)}
+        said = {host: unread(each[depth]) for host, each in landed.items() if depth < len(each)}
+        made = kept(made, now, hosts, said)
     return made
 
 
@@ -106,24 +144,24 @@ def home(root: Path | str = names.SERVICE_STATE) -> paths.Home:
     return paths.held(root)
 
 
-def at(
+async def at(
     store: Store,
     documents: Documents,
     root: Path | str = names.SERVICE_STATE,
     environ: Mapping[str, str] = os.environ,
-) -> Opened | None:
-    """The fleet at root opened, where root holds a fleet's record; None where it holds none."""
-    from claude_vm.fleet import record
-
-    where = home(root)
-    return Opened(where, store, documents, environ) if record.path(where).is_file() else None
+    poll: float = POLL,
+) -> Opened:
+    """The fleet at root opened, its machines held from the reads that landed and its changes counted from here."""
+    made = Opened(home(root), store, documents, environ, poll)
+    await made.changed()
+    return made
 
 
 class Opened:
     """The service's Fleet (main.Fleet) over the fleet at home and the status reads store keeps, whose documents
-    documents reads: a status read refused (UNVAULTED); the approvals list given the opt-in and the fleet's machines
-    unread; a machine's address None only where it is gone; a change of the home's files or a new read that succeeded
-    seen at each poll."""
+    documents reads, answering as main.Unopened while home holds no fleet's record this program reads: a status read
+    refused (UNVAULTED); the approvals list given the opt-in and the machines unread; a machine's address None only
+    where it is gone; a change of the home's files or a new read that succeeded seen at each poll."""
 
     def __init__(
         self,
@@ -135,7 +173,8 @@ class Opened:
     ) -> None:
         self.home, self.store, self.documents, self.environ, self.poll = home, store, documents, environ, poll
         self.held: dict[str, tuple[Found, ...]] = {}
-        self._seen: tuple[object, ...] = (self._files(), None)
+        self._seen: tuple[object, ...] | None = None
+        self.open, self._seeded, self._refused = False, False, ""
 
     async def hosts(self) -> Sequence[str] | None:
         import asyncio
@@ -146,6 +185,8 @@ class Opened:
         from claude_vm.fleet import hosts
         from claude_vm.hosts import model
 
+        if not self._opened():
+            return None
         try:
             folders = hosts.Layout(self.home, self.environ).folders()
         except hosts.Refused:
@@ -153,7 +194,11 @@ class Opened:
         return tuple(name for name in folders if not model.name_refusal(name))
 
     async def fresh(self) -> Mapping[str, Mapping[str, object]]:
-        raise api.Refused(UNVAULTED)
+        import asyncio
+
+        from claude_vm.control.service import main
+
+        raise api.Refused(UNVAULTED if await asyncio.to_thread(self._opened) else main.UNOPENED)
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         from claude_vm.control.service.approvals import Machine
@@ -166,8 +211,12 @@ class Opened:
         return [Machine(one.name, one.identity, one.vmid) for name in named for one in every if one.name == name]
 
     async def approving(self) -> approvals.Fleet:
+        import asyncio
+
         from claude_vm.control.service import approvals
 
+        if not await asyncio.to_thread(self._opened):
+            return approvals.UNREAD
         app = await self._setting(APP)
         return approvals.UNREAD if not isinstance(app, bool) else approvals.Fleet(app, None)
 
@@ -187,8 +236,8 @@ class Opened:
 
     def seeded(self, host: str) -> bool:
         """Whether host takes the seed route; so too where its settings cannot be read, the base template then held
-        exclusively."""
-        return self._read(ROUTE, host) in (SEED, None)
+        exclusively; none while no fleet is opened."""
+        return self._opened() and self._read(ROUTE, host) in (SEED, None)
 
     def address(self, machine: str) -> str | None:
         found = [one.address for host in sorted(self.held) for one in self.held[host] if one.name == machine]
@@ -200,23 +249,40 @@ class Opened:
         while True:
             seen = await self._stamp()
             if seen != self._seen:
-                self._seen = seen
                 await self.refresh()
+                self._seen = seen
                 return
             await asyncio.sleep(self.poll)
 
     async def refresh(self) -> dict[str, tuple[Found, ...]]:
-        """The machines held again from the newest read that landed each host the home holds; kept as they were where
-        the home's hosts cannot be read."""
+        """The machines held again from the newest read that landed each host the home holds, the first time from every
+        read that landed it (folded), so each keeps the last address one gave it; none where no fleet is opened, and
+        kept as they were where the home's hosts cannot be read."""
         from claude_vm.control.job import status_read
 
         hosts = await self.hosts()
+        if hosts is None and not self.open:
+            self.held.clear()
+            self._seeded = False
+            return self.held
         reads = await self.store.read(status_read.reads)
-        landed = await self.documents.landed(reads)
+        landed = await self.documents.landed(reads, every=not self._seeded)
         if hosts is not None:
-            now = {host: found(host, report) for host, report in landed.items()}
-            self.held = kept(self.held, now, hosts)
+            self.held, self._seeded = folded(self.held, landed, hosts), True
         return self.held
+
+    def _opened(self) -> bool:
+        """Whether home holds a fleet's record this program reads (fleet/record.py's read), a refusal said once on the
+        service's log."""
+        from claude_vm.fleet import record
+
+        try:
+            self.open, self._refused = record.read(self.home) is not None, ""
+        except record.Refused as refused:
+            if str(refused) != self._refused:
+                print(f"{names.SERVICE}: fleet: {refused}", file=sys.stderr)
+            self.open, self._refused = False, str(refused)
+        return self.open
 
     async def _stamp(self) -> tuple[object, ...]:
         import asyncio
