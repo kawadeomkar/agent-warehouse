@@ -1055,8 +1055,10 @@ importing nothing (`_imported_now`, review 649's L4). The import step (`handover
 request's line as the restore's are) opens it through the base's one reader (`fleet/importing.py`'s `opened`,
 by the export's passphrase: typed again on a run again where the controller has not imported it yet), puts the vault's
 secrets into the key holder's store (`secret.put`, as root) and files each VM's host key from it for the fleet key
-(`host.file`, which root may ask too), never writing the vault there, nor the hops' keys (`hop_keys`, [§16.9](9-fleet.md):
-L46d's `hopkeys.keep` keeps those once it lands), then renames the export's other files into the service's state
+(`host.file`, which root may ask too), never writing the vault there. It keeps each host's hop keys of the export's
+`hop_keys` member ([§16.9](9-fleet.md)) by `hopkeys.keep(home, host, keys)`, in the staged fleet folder, so that they
+come in with it, owned by the service (`handover._hops_kept`, review 649's M1): a hop the export carries no key for
+stays refused at the controller. It then renames the export's other files into the service's state
 folder's `fleet` folder, which L46a's `Fleet` reads, and keeps the export's digest
 (`fleet-imported`), which a run again reads first. A folder of another fleet there is refused before anything is put.
 Once the record names the controller, the computer starts one job of `machine.take` (`job/take.py`) for each VM it
@@ -1786,8 +1788,8 @@ so in ssh's words and names no card (`reach.UNREACHED`, review 647's L1). The co
 `ssh_executable` of a computer's own. The hop's host keys are the place's lines (`hop_keys`), never a path: the
 controller keeps the Proxmox hosts' SSH host keys in its fleet's folder (`fleet/hopkeys.py`, `hop_keys`, one line a key
 under the host's fleet name, never an address, read back from the lines whose first field is that name alone, never
-a pattern's or a list's), which L19c's round is to write from the export: nothing writes it before then, so every
-hopped reach at a controller is refused until it does; the service hands a place its host's alone; the job writes them in its own `hop-hosts` file, which the hop's ssh checks the host against and
+a pattern's or a list's), which the import writes from the export (`handover._hops_kept`, card L19c): a host the
+export carries no key for has none there, so its hopped reach at a controller is refused; the service hands a place its host's alone; the job writes them in its own `hop-hosts` file, which the hop's ssh checks the host against and
 the agent holds the hop's key to, and the key holder's known-hosts file, a VM's identities alone (L46b), is never read
 for a host. The hop's key, which the sign-in, mint and renewal kinds now get, is given to an `ssh-agent -D` of the job's
 own, held to the

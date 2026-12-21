@@ -33,7 +33,7 @@ from claude_vm.control.keys import service, store
 from claude_vm.control.keys.service import Holder, Peer
 from claude_vm.control.names import Role
 from claude_vm.control.service.api import Refused
-from claude_vm.fleet import export, files, hosts, mark, paths, record, sealed, vaultkey
+from claude_vm.fleet import export, files, hopkeys, hosts, mark, overrides, paths, record, sealed, vaultkey
 from claude_vm.guest import keylines
 from claude_vm.guest import keys as ssh_keys
 from claude_vm.secret import Secret
@@ -94,10 +94,19 @@ def _exported(tmp_path: Path, fleet: str = FLEET) -> tuple[bytes, str]:
     host_key = _host_key()
     sealed.keep_host_keys(where, key, VM, [host_key])
     folder = paths.fleet_dir(where)
-    files.write(folder / "hosts" / "pve" / hosts.HOST_FILE, "address: 192.0.2.10\napi_port: 8006\n")
+    host = "address: 192.0.2.10\napi_port: 8006\ntoken_user: aw@pve\ntoken_id: aw\n"
+    files.write(folder / "hosts" / "pve" / hosts.HOST_FILE, host)
+    settings = "proxmox_node: pve\nproxmox_storage: local-lvm\nproxmox_bridge: vmbr0\n"
+    files.write(folder / "hosts" / "pve" / overrides.SETTINGS, settings)
+    person = tmp_path / "person"
+    (person / ".ssh").mkdir(parents=True, exist_ok=True)
+    (person / ".ssh" / "known_hosts").write_text(f"192.0.2.10 {HOP_KEY}\n")
     target = tmp_path / "fleet.age"
-    export.write(where, key, target, passphrase=Secret(PASSPHRASE))
+    assert export.write(where, key, target, passphrase=Secret(PASSPHRASE), environ={"HOME": str(person)}) == ()
     return target.read_bytes(), host_key
+
+
+HOP_KEY = " ".join(store.public(Secret(service._ed25519())).split()[:2])
 
 
 def _request(data: bytes, passphrase: str | None) -> dict[str, Any]:
@@ -134,7 +143,10 @@ async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fle
     fleet = paths.fleet_dir(paths.held(root))
     assert (fleet / record.FILE).is_file() and (fleet / "hosts" / "pve" / hosts.HOST_FILE).is_file()
     assert not (fleet / sealed.FILE).exists() and not (root / handover.STAGING).exists()
-    assert sorted(p.name for p in fleet.iterdir()) == ["fleet.json", "hosts"]
+    assert sorted(p.name for p in fleet.iterdir()) == ["fleet.json", hopkeys.FILE, "hosts"]
+    # test: review 649's M1, the export's hop key of pve is kept under pve's name, 0600, in the service's fleet folder
+    assert hopkeys.read(paths.held(root), "pve") == (HOP_KEY,) and "hop keys kept" in str(answer["said"])
+    assert hopkeys.path(paths.held(root)).stat().st_mode & 0o777 == 0o600
     assert (marks / handover.FLEET_IMPORTED).read_text().strip() == _request(data, None)["digest"]
     versions = held.names()
     calls.clear()

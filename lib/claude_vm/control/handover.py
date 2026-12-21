@@ -245,9 +245,8 @@ def imported(
 ) -> dict[str, object]:
     """The controller's import (card L19c): the export, data, opened by its passphrase through the base's reader
     (fleet/importing.py); its vault's secrets put into the key holder's store and its VMs' host keys filed for the
-    fleet key, never written here; then its other files renamed into root's fleet folder, the service's, and its
-    digest kept (FLEET_IMPORTED), which a run again reads first. Answered asked, nothing done, where it needs the
-    passphrase and was given none."""
+    fleet key, never written here; its hops' keys kept (hopkeys.keep); then its other files renamed into root's fleet
+    folder, the service's, and its digest kept (FLEET_IMPORTED). Answered asked where a passphrase is needed."""
     import hashlib
     import shutil
 
@@ -268,10 +267,11 @@ def imported(
     try:
         found = importing.opened(data, [], lambda: Secret(passphrase))
         importing._members_written(where, _vaultless(found.members))
+        hops = _hops_kept(where, found.hops)
         number = importing.held(where, found).stores["vault"]
         carried, host_keys = sealed.carried(found.members.get(sealed.FILE, b""), found.key, number)
         there = record.read(home) if paths.fleet_dir(home).exists() else None
-    except (importing.Refused, sealed.Refused, record.Refused, OSError) as error:
+    except (importing.Refused, sealed.Refused, record.Refused, OSError, ValueError) as error:
         shutil.rmtree(where.root, ignore_errors=True)
         why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
         raise Unhanded(f"{why}: nothing was imported.") from None
@@ -294,9 +294,25 @@ def imported(
     _written(marker, f"{digest}\n".encode())
     said = (
         f"The controller imported the fleet {found.fleet}: its files in the service's state folder, {len(carried)}"
-        f" secrets in the key holder's store and {len(filed)} VMs' host keys filed for the fleet key."
+        f" secrets in the key holder's store, {len(filed)} VMs' host keys filed for the fleet key and {hops} hosts' hop"
+        " keys kept."
     )
     return {"ok": True, "said": said, "imported": True}
+
+
+def _hops_kept(where: Any, member: bytes) -> int:
+    """Each host's keys in the export's hop_keys member, `<host> <type> <base64>` a line, kept in where's fleet folder
+    (hopkeys.keep, review 649's M1): the hosts kept. ValueError for a line that is not a host's key."""
+    from claude_vm.fleet import hopkeys
+    from claude_vm.ssh import hostkeys
+
+    found: dict[str, list[hostkeys.Key]] = {}
+    for line in member.decode("utf-8").splitlines():
+        host, _, key = line.partition(" ")
+        found.setdefault(host, []).append(hostkeys.parse(key))
+    for host, keys in found.items():
+        hopkeys.keep(where, host, keys)
+    return len(found)
 
 
 def _vaultless(members: Mapping[str, bytes]) -> dict[str, bytes]:
