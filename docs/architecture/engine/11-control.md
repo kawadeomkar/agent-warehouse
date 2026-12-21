@@ -1160,6 +1160,19 @@ and none writes or removes one by the base's verbs (`tests/unit/test_aw_marker_s
 `fleet.json` with what it hands; `tests/unit/test_control_adopted.py` holds the order, M-4's table of who may change
 each machine after each stop and the list at each, the refusals and the exit statuses.
 
+A machine `machines.yml` opts in to the automation account `aw-auto` (card L20d, experiment X73,
+[§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)) is acted on as that account, so the
+controller holds the account's keys, never the owner's. Card L20d builds the account and the four verbs the rest calls
+through `lib/claude_vm/guest/account.py`, each as root: `exact`, the account's keys made exactly those given over every
+file sshd reads for it (the hand-over's controller key alone, L20f; the person's put back beside it and proved, then the
+person's alone, at L25's retire); `end`, the account's sessions of other keys ended with their logind sessions, never
+the caller's own, and a session left said loudly (L20f's hand-over, from the controller's own session, so that a
+connection opened before it is gone); and `make` and `drop`, which deploy and `aw release` call at the person's
+computer. A dead controller's machine is taken over by L25 through the owner's `user` and its sudo, `exact` with the
+person's keys and `end` of the controller's: where `user` has no sudo, only the console is left, which the opt-in's plan
+says before the `y` (`account.TAKE_OVER`). The `account` scenario holds X73's five items against the built verbs
+([§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
+
 A job runs in a unit of its own: `lib/claude_vm/control/job/units.py` holds the job socket, which the service's account
 alone may open and which makes one instance of the job's template a connection, and the template, run as the job's
 account with no state directory of its own, the jobs' state folder out of its reach by path (`InaccessiblePaths=`). A

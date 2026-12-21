@@ -1,0 +1,19 @@
+---
+- name: Wait for the containers to boot
+  ansible.builtin.import_playbook: ../../tests/molecule/boot_wait.yml
+
+# sshd, sudo and logind on the container, three keys of root's (the person's, a controller's, an old one's), and two
+# accounts of the owner's, each taking the person's key: one with sudo, one without.
+- name: Prepare the container for the account's verbs
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Install sshd and make the keys and the owner's accounts
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/driver.py"
+          - prepare
+          - "{{ groups['claude_vms'] | first }}"
+      changed_when: true

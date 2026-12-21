@@ -370,9 +370,10 @@ jobs:
       - name: Molecule test (the system play)
         run: just test system
 
-  # The new engine's five scenarios of molecule/, one job each: the system play, converged in a container by its
+  # The new engine's six scenarios of molecule/, one job each: the system play, converged in a container by its
   # layer-1 child, the adoption marker, its helper's verbs run as root in a container, the add-on's keeper of Claude's
-  # sign-in, its helper's verbs run as root in a container that boots systemd, the add-on's job unit, two jobs
+  # sign-in, its helper's verbs run as root in a container that boots systemd, the add-on's automation account, its
+  # helper's verbs run as root against a real sshd in a container that boots systemd, the add-on's job unit, two jobs
   # started by the service's starter in a container that boots systemd, and the add-on's controller role, converged in
   # a container that boots systemd.
   system:
@@ -395,6 +396,13 @@ jobs:
           # The add-on's keeper of Claude's sign-in in a transient unit, its helper's verbs run as root in a container.
           - name: sign-in keeper
             type: keeper
+          # The add-on's automation account, its helper's verbs run as root against a real sshd, sudo and userdel.
+          - name: automation account
+            type: account
+          # The same on Ubuntu 26.04's image (systemd 259, whose logind names every session c<N>; OpenSSH 10).
+          - name: automation account on Ubuntu 26.04
+            type: account
+            image: geerlingguy/docker-ubuntu2604-ansible@sha256:a3f7e807e25d4a65f525fed3be030c99ca2950426a675a76e409e07511fa39dc
           # The add-on's job unit, two jobs started by the service's starter in a container that boots systemd.
           - name: job unit
             type: job
@@ -407,6 +415,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Molecule test
+        env:
+          MOLECULE_IMAGE: ${{ matrix.image }}
         run: just test ${{ matrix.type }}
 
   # Not part of the gate: started by hand alone, a manual run with trials set.

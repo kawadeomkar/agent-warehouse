@@ -16,9 +16,10 @@ events name it by (its identity), the settings (each name's value, the run's res
 child is started with, and the cancel flag (the run's `cancelled`, an object whose `is_set()` says the run is
 stopping). `run(command, ...)` is the SSH runner's one bounded call on the machine, as its account or, with `as_root`,
 through the machine's sudo by its path (`become_exe`, the stand-in's by name in a test) as guest/remote.py's
-`run_as_root` runs it: `sudo -n`, and where sudo wants a password, the run's `password` (remote.Password, the vault's
-vm_password) on standard input alone to `sudo -S -p ''`, and the step's input only once the shell sudo ran has read
-the call's word; where none is held, sudo did not take it, or the shell ran nothing, the call fails.
+`run_as_root` runs it, as `root`'s account where the context names one (an adopted machine's aw-auto, card L20d):
+`sudo -n`, and where sudo wants a password, the run's `password` (remote.Password, the vault's vm_password) on
+standard input alone to `sudo -S -p ''`, and the step's input only once the shell sudo ran has read the call's word;
+where none is held, sudo did not take it, or the shell ran nothing, the call fails.
 `emit(kind, text, **data)` is one event of the run about the machine.
 
 `run_steps(ctx, steps)` runs a machine's steps in their order: for each, unless the run is stopping, a `step` event
@@ -117,7 +118,8 @@ def held[S](one: Step[S]) -> AnyStep:
 class Context:
     """One machine's in one run: see the module's docstring. stage, the run's stage the steps' events belong to, or
     None for none; become_exe, the machine's sudo, by its path; person, vm_user where the run logs in as another (a
-    controller's reach of a VM's automation account), whom each command not as root then runs as through sudo -n."""
+    controller's reach of a VM's automation account), whom each command not as root then runs as through sudo -n;
+    root, the Target as_root runs through (target's where None)."""
 
     job: Job
     target: runner.Target
@@ -129,10 +131,12 @@ class Context:
     become_exe: str = remote.SUDO
     password: remote.Password | None = None
     person: str = ""
+    root: runner.Target | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.target, runner.Target) or self.target.identity is None:
-            raise runner.Refused("a step's machine is a machine's Target, never the Proxmox host's")
+        for each in (self.target, self.root or self.target):
+            if not isinstance(each, runner.Target) or each.identity is None:
+                raise runner.Refused("a step's machine is a machine's Target, never the Proxmox host's")
         if not isinstance(self.machine, str) or not self.machine:
             raise runner.Refused("a step's events name its machine by its key, a str")
         if not isinstance(self.settings, Mapping) or not all(isinstance(name, str) for name in self.settings):
@@ -171,13 +175,13 @@ class Context:
         handed the command as given, never person's (review 647's H1-R). Failed where it did not run."""
         if not as_root:
             return await runner.run(self.job, self.target, self.command(command), stdin, limits, dict(self.env))
-        words, env, password = _words(command), dict(self.env), self.password
+        words, env, password, root = _words(command), dict(self.env), self.password, self.root or self.target
         found = await remote.run_as_root(
-            self.job, self.target, words, stdin, limits, env, password=password, become_exe=self.become_exe
+            self.job, root, words, stdin, limits, env, password=password, become_exe=self.become_exe
         )
         if not isinstance(found, remote.NotRun):
             return found
-        raise Failed(not_run(found, self.target.account, password))
+        raise Failed(not_run(found, root.account, password))
 
 
 def _words(command: Sequence[str]) -> list[str]:

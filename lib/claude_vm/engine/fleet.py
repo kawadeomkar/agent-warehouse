@@ -202,7 +202,8 @@ class Target:
     Beside them, what refusal() reads: whether it is a template; why its configuration or record could not be read (""
     where they were); the VMIDs of the other members that carry its UUID; the MAC of its own network card, which its
     address is read on; the address another member reported too; the digest of the configuration it was read from; and
-    its sizes as the pool's listing gives them (maxcpu, maxmem, maxdisk; None where it gives none). It is for reading: a
+    its sizes as the pool's listing gives them (maxcpu, maxmem, maxdisk; None where it gives none); a listed machine's
+    automation account, aw-auto where machines.yml opts it in, else "" (card L20d). It is for reading: a
     change is made on its Owned, which a changing read gives it (owned, None in any other read) and owned() makes
     (built() and aged() an image's), from the Member its read made (member, which no constructor takes and
     dataclasses.replace leaves None: see the module's docstring)."""
@@ -229,6 +230,7 @@ class Target:
     state_unread: str = ""
     owned: Owned | None = None
     port: int = 22
+    automation: str = ""
     member: ownership.Member | None = dataclasses.field(default=None, init=False, repr=False, compare=False)
 
     @property
@@ -1045,6 +1047,7 @@ def _listed_target(machine: machines.Machine) -> Target:
         user=machine.user,
         address=machine.address,
         port=machine.port or 22,
+        automation=machines.AUTOMATION if machine.automation else "",
     )
 
 
