@@ -97,6 +97,7 @@ TABLE = {
         "devices.set",
         "grant.close",
         "grant.open",
+        "host.released",
         "input.put",
         "lock",
         "secret.approved",
@@ -888,6 +889,7 @@ async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Pa
         "devices.set": {"devices": [{"device": "laptop", "kind": "computer", "revoked": False}]},
         "device.revoke": {"device": "pad"},
         "agent.load": {},
+        "host.released": {"host": "agent-warehouse-machine-pi"},
         "lock": {},
     }
     answered = []

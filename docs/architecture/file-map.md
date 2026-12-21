@@ -367,7 +367,8 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   remote.py, a verb asked and followed; transport.py, the one ssh connection a call;
                                   follow.py, a job followed; state.py, the controller's folder; status.py, status drawn
                                   from the controller's documents (L21b); app.py, the GitHub App's page on this
-                                  computer's loopback, its redirect handed to the complete (L49)
+                                  computer's loopback, its redirect handed to the complete (L49); released.py, a
+                                  listed machine released at this computer, then the controller told (L44)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 

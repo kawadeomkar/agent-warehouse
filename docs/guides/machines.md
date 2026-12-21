@@ -211,6 +211,10 @@ A machine that does not answer is said, and only its alias is removed. Another f
 read, is released only by its name typed at a terminal. After a release `aw deploy pi` asks the first adoption's `y`
 again; take the machine out of `machines.yml` to leave it out of the fleet.
 
+With a control VM, your computer releases the machine itself, with your own sudo, as above; then it tells the control
+VM, which records the release and stops trusting the machine's host key. Where the control VM was not told, the run says
+so and ends 2: the machine stays released, and `aw release pi` again tells it.
+
 ## A mixed fleet
 
 A fleet with a Proxmox host and machines takes each by name:

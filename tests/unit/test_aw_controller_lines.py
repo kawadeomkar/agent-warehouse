@@ -416,9 +416,9 @@ def test_after_a_take_every_line_of_another_controller_s_keys_is_listed_kept_on_
     assert "(3 of ~/.ssh/authorized_keys, 1 of ~/.ssh/authorized_keys2)" in said, said
 
 
-def test_aw_release_at_a_client_is_asked_of_its_controller_and_nothing_on_the_machine_changes(made) -> None:
-    # A client's record names its controller, so release is the controller's to run (card L18j's dispatch): with no
-    # controller.json saying how to reach it, refused before anything (the coordinator's word of 2026-12-07 on J6a).
+def test_aw_release_at_a_client_is_the_computer_s_own_and_never_refused_for_its_controller(made) -> None:
+    # Card L44: a client's release is run by the person's computer itself (dispatch.AT_THE_COMPUTER), not asked of the
+    # controller, so a controller.json missing refuses nothing; the stand-in's lock refuses its sudo: pi unchanged.
     machines = _listed(made, pi={})
     pi = machines["pi"]
     fleet_id = _fleet_id()
@@ -431,8 +431,6 @@ def test_aw_release_at_a_client_is_asked_of_its_controller_and_nothing_on_the_ma
     before = _tree(pi)
     ran = run_aw("release", "pi", "--confirm=pi", home=made.home, timeout=120, first_on_path=(made.root / SSH_FOLDER,))
     said = " ".join((ran.stdout + ran.stderr).split())
-    assert ran.returncode == EXITS["refused"], said[-3000:]
-    assert f"names the controller {C1}, and" in said and "does not say how this computer reaches it" in said, said[
-        -3000:
-    ]
-    assert _tree(pi) == before and pi.calls() == []
+    assert ran.returncode != EXITS["refused"] and "✓ release / find" in said, said[-3000:]
+    assert "does not say how this computer reaches it" not in said, said[-3000:]
+    assert _tree(pi) == before
