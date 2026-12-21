@@ -121,10 +121,20 @@ NO_ACCOUNT = (
 )
 MADE_ACCOUNT = (
     "{name}: the automation account aw-auto was made through {user}'s sudo, root with no password and opened by the"
-    " keys vm_ssh_public_keys lists alone; the run's acts on {name} go through it from now on."
+    " keys vm_ssh_public_keys lists{alone}; the run's acts on {name} go through it from now on."
 )
+ALONE = " alone"
+OUTSIDE = (
+    " and by any key in the {left} file(s) its sshd also reads keys from for aw-auto outside its home, which"
+    " agent-warehouse leaves as they are"
+)
+KEYS_OUTSIDE = "{name}: the automation account aw-auto is opened by the keys vm_ssh_public_keys lists{outside}."
 NOT_WRITTEN = (
     "{name}: its marker could not be written, so it was not taken into this fleet and nothing was changed on it: {why}"
+)
+NOT_WRITTEN_MADE = (
+    "{name}: its marker could not be written, so it was not taken into this fleet; only the automation account aw-auto"
+    " was made whole on it, root with no password, and {line} removes it: {why}"
 )
 STALE = "{name}: its marker changed while the question was asked, so the answer takes nothing; it is decided again."
 WHOLE_FIRST = (
@@ -716,7 +726,9 @@ async def _adopted(
             written = await marker.write(ctx.job, acting, data, env=env, password=password)
             if not isinstance(written, marker.Done):
                 why = getattr(written, "reason", "") or getattr(written, "said", "") or getattr(written, "why", "")
-                _stopped(ctx, target.identity, NOT_WRITTEN.format(name=target.name, why=why))
+                gone = Line("release", {"name": target.name}, host_flag="")
+                values = {"name": target.name, "why": why, "line": gone}
+                _stopped(ctx, target.identity, said(NOT_WRITTEN if acting is at else NOT_WRITTEN_MADE, values))
                 failed += 1
                 continue
             report.say(ctx, target.identity, "vm", decision.sentence, "")
@@ -757,10 +769,13 @@ async def _automated(
     if not isinstance(found, account.Made):
         assert isinstance(found, (account.Refused, account.SudoRefused, account.NotReached))
         return None, said(NO_ACCOUNT, {"name": name, "why": one_line(account.sentence(found), None).rstrip(".")})
+    outside = OUTSIDE.format(left=found.left) if found.left else ""
     if found.made:
-        told = {"name": name, "user": target.user}
+        told = {"name": name, "user": target.user, "alone": outside or ALONE}
         text = f"{MADE_ACCOUNT.format(**told)} {account.TAKE_OVER.format(**told)}."
         report.say(ctx, target.identity, "vm", text, "")
+    elif outside:
+        report.say(ctx, target.identity, "vm", KEYS_OUTSIDE.format(name=name, outside=outside), "")
     return own, ""
 
 

@@ -20,20 +20,21 @@ if TYPE_CHECKING:
     from claude_vm.runs.job import Job
 
 ACCOUNT = "aw-auto"
+COMMENT = "agent-warehouse automation"
 MAKE, KEYS, END, DROP = "account-make", "account-keys", "account-end", "account-drop"
 LIMITS = runner.Limits(seconds=60)
 KEYS_MOST = 64
 LATE = 9
 TIMEOUT = "timeout"
 BAD_ANSWER = "it answered as the automation account's verbs never do"
-CHANGES = frozenset({"account", "password", "rule", "keys"})
+CHANGES = frozenset({"account", "password", "expiry", "rule", "keys"})
 KINDS = frozenset({"account", "group", "home", "rule", "processes", "files"})
 IN_THE_WAY = frozenset(
     {"absent", "not-the-product-s", "own-session", "first-outside-home", "no-file", "command", "token"}
 )
 FAILED = frozenset(
-    {"sshd", "useradd", "password", "visudo", "rule-unread", "log", "ss", "unmapped", "unlogged", "left", "processes"}
-    | {"userdel", *errno.errorcode.values()}
+    {"sshd", "useradd", "password", "visudo", "rule-unread", "log", "ss", "unlogged", "left", "processes", "expire"}
+    | {"expiry", "userdel", *errno.errorcode.values()}
 )
 BAD = frozenset({"bad-request", "not-root"})
 WHY = {
@@ -51,9 +52,10 @@ WHY = {
     "rule-unread": "sudo does not read the account's rule (is /etc/sudoers.d included?)",
     "log": "neither the journal nor /var/log/auth.log could be read for sshd's logins",
     "ss": "ss did not list the machine's connections",
-    "unmapped": "{left} of its connections could not be tied to a process (ss -p shows none)",
-    "unlogged": "{left} of its connections have no login in sshd's log, so their key cannot be told",
-    "left": "{left} of the sessions it ended are still open",
+    "unlogged": "{left} of its connections have no login their own sshd logged, so their key cannot be told",
+    "left": "{left} of the sessions it ended are not over: a connection or a process of their logind session stays",
+    "expiry": "the account's expiry, set by a release that stopped, could not be taken off",
+    "expire": "usermod did not expire the account, so nothing of it was removed but its sudo rule",
     "processes": "{left} of its processes did not end",
     "userdel": "userdel did not remove the account",
     "bad-request": "it was asked what the verb does not take",
@@ -201,6 +203,11 @@ def sentence(found: Refused | SudoRefused | NotReached) -> str:
     return WHY.get(found.reason, f"it failed ({found.reason})").format(left=found.left)
 
 
+def product_made(lines: Sequence[str]) -> bool:
+    """Whether /etc/passwd's lines of aw-auto hold the one this product makes: its comment COMMENT, word for word."""
+    return any(line.split(":")[:1] == [ACCOUNT] and line.split(":")[4:5] == [COMMENT] for line in lines)
+
+
 def held_keys(given: Sequence[object]) -> list[str]:
     """The key lines given, each one line ssh reads as a key's, every key once; Refused (runner's) otherwise."""
     lines = [each for each in given if isinstance(each, str)]
@@ -291,7 +298,7 @@ async def end(
     started: Callable[[Process], None] | None = None,
 ) -> Outcome:
     """The account's sessions on target ended, never the caller's own: of every key but those keep fingerprints, or of
-    those ending fingerprints (one of the two given); Refused (FAILED) where one is left open."""
+    those ending fingerprints (one of the two given), with their logind sessions; Refused (FAILED) where one stays."""
     if (keep is None) == (ending is None):
         raise runner.Refused("account-end keeps some keys or ends some, one of the two")
     prints = list((keep if keep is not None else ending) or ())
@@ -314,7 +321,8 @@ async def drop(
     started: Callable[[Process], None] | None = None,
 ) -> Outcome:
     """The product's account on target removed whole through another account's sudo (target's, never aw-auto): its
-    processes first, userdel, its rule, its uid's files in /tmp, /var/tmp and /dev/shm, then read back."""
+    rule, its expiry and keys first, then its processes, its uid's files in /tmp, /var/tmp and /dev/shm, userdel, then
+    read back."""
     if target.account == ACCOUNT:
         raise runner.Refused("the automation account is removed through another account, never its own session")
     return await _verb(DROP, job, target, {}, env, password, python, become_exe, limits, started)

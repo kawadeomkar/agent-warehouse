@@ -143,7 +143,8 @@ pi:
 Its next deploy that adopts or changes it makes the account through your account's `sudo`, asking your password where
 sudo asks for one: `aw-auto`, whose password field is `*`, so that no password opens it; root with no password by its
 own rule, `/etc/sudoers.d/90-aw-auto`, which `visudo` checks first; and opened by the keys `vm_ssh_public_keys` lists
-alone, made exact in every file sshd reads for it, so a key put there by hand is taken out again. The plan says so
+alone, made exact in every file sshd reads for it, so a key put there by hand is taken out again. A file of keys sshd
+reads for it outside its home is left as it is, and the deploy says how many there are. The plan says so
 before the `y`. From then on a deploy works there as `aw-auto`, asking no password: the system layer, the marker, the
 key lines and whatever the rest does as root; what it does in your home (Claude Code's settings, the clones) and the
 alias stay your account's, and `aw login`'s sign-ins still go through your account. A deploy makes it whole
@@ -227,16 +228,17 @@ aw release pi --confirm pi      # with no terminal to ask at
 ```
 
 At a terminal it asks you to type the machine's name. Then it reads the marker, takes off Remote Control's units, ends
-each login this project made there (Claude's, gh's and Tailscale's, each only where the product's marker of it
-records the login it made), takes the vault's API key out of `~/.claude/settings.json` where the product wrote it, and
-removes the alias and the marker. A machine opted in to the automation account then has it removed, through your
-account's sudo again: its processes ended first, the account, its home and its sudo rule, and every file of it in
-`/tmp`, `/var/tmp` and `/dev/shm`, so that an account made later with its number finds nothing of it; where anything
-before it failed, it is kept, and a release run again removes it. Over the tailnet the product joined it to, Tailscale's sign-out comes last, after
-the marker, so that the connection it cuts ends nothing undone. A login of your own is left, and said. What it installed stays, and the run lists
-it: the packages, Docker and containerd running among them, the apt sources with their keys, the sshd drop-ins, the
-sysctl, the files under `/etc` and `/usr/local/bin`, Claude Code, `~/.gitconfig`, the checkouts, and
-`/var/lib/agent-warehouse/`. Remove any of them by hand.
+each login this project made there (Claude's, gh's and Tailscale's, each only where the product's marker of it records
+the login it made), takes the vault's API key out of `~/.claude/settings.json` where the product wrote it, and removes
+the alias and the marker. Before the marker, the automation account is removed through your account's sudo again, where
+the machine is opted in or the account is the one the product made: its sudo rule and its keys first, then its
+processes, every file of it in `/tmp`, `/var/tmp` and `/dev/shm`, and the account with its home, so that an account made
+later with its number finds nothing of it. Where that stops, the marker stays and a release run again goes on; an
+`aw-auto` the product did not make is left, and said. Over the tailnet the product joined it to, Tailscale's sign-out
+comes last, after the marker, so that the connection it cuts ends nothing undone. A login of your own is left, and said.
+What it installed stays, and the run lists it: the packages, Docker and containerd running among them, the apt sources
+with their keys, the sshd drop-ins, the sysctl, the files under `/etc` and `/usr/local/bin`, Claude Code,
+`~/.gitconfig`, the checkouts, and `/var/lib/agent-warehouse/`. Remove any of them by hand.
 
 A machine that does not answer is said, and only its alias is removed. Another fleet's marker, or one that cannot be
 read, is released only by its name typed at a terminal. After a release `aw deploy pi` asks the first adoption's `y`

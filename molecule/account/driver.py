@@ -50,8 +50,38 @@ def ok(container: str, command: str) -> bool:
     return subprocess.run(argv, capture_output=True, timeout=120, check=False).returncode == 0
 
 
-def login(key: str, user: str = ACCOUNT) -> str:
-    return f"{SSH} -i {KEYS}/{key} {user}@127.0.0.1"
+FROM = "/usr/local/sbin/aw-from-port"
+RELAY = """import os, select, socket, sys
+port, host, to = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+link = socket.socket()
+link.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+link.bind(("127.0.0.1", port))
+link.connect((host, to))
+while True:
+    ready = select.select([0, link], [], [])[0]
+    data = os.read(0, 65536) if 0 in ready else link.recv(65536)
+    if not data:
+        break
+    if 0 in ready:
+        link.sendall(data)
+    else:
+        os.write(1, data)
+"""
+HOLD = """import socket, sys, time
+there = socket.create_server(("127.0.0.1", 0))
+link = socket.socket()
+link.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+link.bind(("127.0.0.1", int(sys.argv[1])))
+link.connect(there.getsockname())
+kept = there.accept()
+time.sleep(600)
+"""
+
+
+def login(key: str, user: str = ACCOUNT, port: int | None = None) -> str:
+    """ssh as user with key, from the client port port where given (through FROM)."""
+    relay = f' -o "ProxyCommand=python3 {FROM} {port} %h %p"' if port else ""
+    return f"{SSH}{relay} -i {KEYS}/{key} {user}@127.0.0.1"
 
 
 def verb(container: str, name: str, asked: object, *, via: tuple[str, str] | None = None) -> remote.Outcome:
@@ -76,9 +106,13 @@ def printed(container: str, key: str) -> str:
     return sh(container, f"ssh-keygen -lf {KEYS}/{key}.pub").split()[1]
 
 
-def opened(container: str, key: str, seconds: int, user: str = ACCOUNT) -> bool:
-    """A session of key's as user held open in the background, sleeping seconds there: whether it came up."""
-    argv = ["docker", "exec", "-d", container, "sh", "-c", f"{login(key, user)} sleep {seconds}"]
+def opened(
+    container: str, key: str, seconds: int, user: str = ACCOUNT, port: int | None = None, first: str = ""
+) -> bool:
+    """A session of key's as user held open in the background (from port where given), running first, then sleeping
+    seconds there: whether it came up."""
+    command = shlex.quote(f"{first}sleep {seconds}")
+    argv = ["docker", "exec", "-d", container, "sh", "-c", f"{login(key, user, port)} {command}"]
     subprocess.run(argv, capture_output=True, timeout=60, check=True)
     return waited(lambda: ok(container, f"pgrep -u {user} -f 'sleep {seconds}'"))
 
@@ -86,7 +120,7 @@ def opened(container: str, key: str, seconds: int, user: str = ACCOUNT) -> bool:
 def alive(container: str, seconds: int, user: str = ACCOUNT) -> bool:
     """Whether the client of user's session sleeping seconds still runs: its connection is open. The pattern's first
     letter is bracketed, so that the shell running pgrep, whose command line holds it, is never matched."""
-    return ok(container, f"pgrep -u root -f '[{user[0]}]{user[1:]}@127.0.0.1 sleep {seconds}'")
+    return ok(container, f"pgrep -u root -f '[{user[0]}]{user[1:]}@127.0.0.1 .*sleep {seconds}'")
 
 
 def waited(check: Callable[[], bool], seconds: float = SECONDS) -> bool:
@@ -116,6 +150,8 @@ def prepare(container: str) -> None:
         home = f"/home/{user}"
         sh(container, f"install -d -m 0700 -o {user} -g {user} {home}/.ssh")
         sh(container, f"install -m 0600 -o {user} -g {user} {KEYS}/person.pub {home}/.ssh/authorized_keys")
+    sh(container, f"cat > {FROM} <<'EOF'\n{RELAY}EOF")
+    sh(container, f"cat > {FROM}-hold <<'EOF'\n{HOLD}EOF")
     granted = f"/etc/sudoers.d/80-{OWNER}"
     sh(container, f"echo '{OWNER} ALL=(ALL:ALL) NOPASSWD: ALL' > {granted} && chmod 0440 {granted}")
 
@@ -158,7 +194,8 @@ def cases(container: str) -> dict[str, object]:
     # Item 1: a copy of the person's key in authorized_keys2, put there by a root before control; the keys made the
     # controller's alone over every file sshd -T names: the copy removed, the person refused, the controller in.
     sh(container, f"install -m 0600 -o {ACCOUNT} -g {ACCOUNT} {KEYS}/person.pub {home}/.ssh/authorized_keys2")
-    before = opened(container, "person", 601)
+    started = "setsid -f sleep 721; sudo -n setsid -f sleep 722; sleep 723 & sh -c 'trap \"\" TERM; exec sleep 724' & "
+    before = opened(container, "person", 601, first=started)
     exact = ran(container, account.KEYS, {"keys": [controller]})
     left = sh(container, f"ls -A {home}/.ssh")
     exact_held = exact == account.Keyed(True, 1, 0) and left == "authorized_keys"
@@ -174,18 +211,23 @@ def cases(container: str) -> dict[str, object]:
     gone = waited(lambda: not alive(container, 601))
     held("item 2: a connection opened before is ended", (still, ended), still and ended == account.Ended(1) and gone)
     held("item 2: the controller's own sessions stay", (kept, alive(container, 602)), kept and alive(container, 602))
+    stays = sh(container, "pgrep -a -f '[s]leep 72[1-4]' || true", check=False)
+    held("item 2: what the ended session started ended with it, root's too", stays, not stays)
 
-    # Item 2, loudly: a session whose sshd is stopped cannot end; the verb says one is left, and it ends once resumed.
-    parents = (
-        f"p=$(pgrep -u {ACCOUNT} -f 'sleep 602' | head -1); a=$(ps -o ppid= -p $p | tr -d ' ');"
-        f" b=$(ps -o ppid= -p $a | tr -d ' '); echo $a $b"
-    )
-    stopped = sh(container, parents).split()
-    sh(container, f"kill -STOP {' '.join(stopped)}")
-    loud = ran(container, account.END, end)
-    sh(container, f"kill -CONT {' '.join(stopped)}")
-    after = waited(lambda: not alive(container, 602))
-    held("item 2: a session left fails loudly", (stopped, loud), loud == account.Refused(5, "left", 1) and after)
+    # Item 2, by uid alone: the account logs in from two client ports and out; then the owner's own login holds the
+    # first and a connection of another service the second. Ending the controller's sessions as root ends its one,
+    # never the owner's, and the other service's connection neither fails the verb nor is touched.
+    tried = [ok(container, f"{login('controller', ACCOUNT, port)} true") for port in (45611, 45612)]
+    owner = opened(container, "person", 607, OWNER, 45611)
+    held_open = "ss -Htn state established '( sport = :45612 )' | grep -q ."
+    sh(container, f"setsid -f python3 {FROM}-hold 45612 >/dev/null 2>&1 </dev/null")
+    other = waited(lambda: ok(container, held_open))
+    reused = ran(container, account.END, end)
+    gone = waited(lambda: not alive(container, 602))
+    kept_both = alive(container, 607, OWNER) and ok(container, held_open)
+    by_uid = all(tried) and owner and other and reused == account.Ended(1) and gone and kept_both
+    held("item 2: by the uid of the sshd holding it", (tried, owner, other, reused, kept_both), by_uid)
+    sh(container, f"pkill -f '[a]w-from-port-hold' || true; pkill -u {OWNER} -f 'sleep 607' || true", check=False)
 
     # Item 3: the retire's last job puts the person's keys back beside the controller's, and the person's login is
     # proved there; then, from the controller's own session, its other sessions ended by its fingerprint, never the
@@ -219,6 +261,23 @@ def released(container: str, held: Callable[[str, object, bool], None]) -> None:
     the product did not make refused by make and drop alike, nothing of it changed."""
     home, rule, person = f"/home/{ACCOUNT}", f"/etc/sudoers.d/90-{ACCOUNT}", public(container, "person")
     uid, gid = sh(container, f"id -u {ACCOUNT}"), sh(container, f"id -g {ACCOUNT}")
+
+    # The grant first: a unit of the account's that systemd starts again stops the drop, after its rule, its login and
+    # its keys are gone; the unit stopped, make puts it back whole for what follows.
+    unit = "aw-auto-stays"
+    again = f"while :; do setpriv --reuid={ACCOUNT} --regid={ACCOUNT} --clear-groups sleep 900 & sleep 0.1; done"
+    sh(container, f"systemd-run --unit {unit} sh -c {shlex.quote(again)}")
+    stopped = ran(container, account.DROP, {}, ("person", OWNER))
+    expiry = sh(container, f"getent shadow {ACCOUNT} | cut -d: -f8")
+    grant = ok(container, f"test -e {rule}") or logs_in(container, "person")
+    keyed = sh(container, f"cat {home}/.ssh/authorized_keys", check=False)
+    there = ok(container, f"getent passwd {ACCOUNT}")
+    sh(container, f"systemctl stop {unit}; systemctl reset-failed {unit} 2>/dev/null || true", check=False)
+    whole = ran(container, account.MAKE, {"keys": [person]})
+    first = isinstance(stopped, account.Refused) and stopped.reason == "processes" and there and not grant
+    first &= expiry == "1" and keyed == "" and isinstance(whole, account.Made) and logs_in(container, "person")
+    held("item 5: a drop that stops leaves no grant", (stopped, expiry, grant, keyed, whole), first)
+
     sh(container, f"{login('person')} 'nohup setsid sleep 605 >/dev/null 2>&1 </dev/null &'")
     files = "touch /tmp/aw-auto-a && mkdir -p /var/tmp/aw-auto-b && touch /var/tmp/aw-auto-b/c /dev/shm/aw-auto-d"
     sh(container, f"{login('person')} {shlex.quote(files)}")
