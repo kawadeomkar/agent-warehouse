@@ -731,6 +731,7 @@ def test_the_row_and_its_calls() -> None:
         "join",
         "update",
         "reboot",
+        "replace",
         "approval",
         "rebuild",
     }
@@ -769,11 +770,13 @@ def test_a_file_is_read_on_the_agent_s_transport_and_only_whole() -> None:
 
 
 def test_the_controller_s_later_words_at_a_computer_and_the_bootstrap_s_options_at_a_client_are_refused(capsys) -> None:
-    """One row, two roads: at a computer whose fleet names no controller, unlock, sync, --add-device, --approve (card
-    L30c), --update and --reboot are refused as L22 refuses them, nothing asked; at a controller's client, the
-    bootstrap's options and --retire are refused before anything is asked of the controller."""
+    """One row, two roads: at a computer whose fleet names no controller, unlock, sync, app and --replace (card L46h),
+    --add-device, --approve (card L30c), --update and --reboot are refused as L22 refuses them, nothing asked; at a
+    controller's client, the bootstrap's options and --retire are refused before anything is asked of the
+    controller."""
     approval = {"approval": "0123456789abcdef0123456789abcdef"}
-    words = ({"word": "unlock"}, {"word": "sync"}, {"add_device": "agent"}, {"approve": "every_change"})
+    words = ({"word": "unlock"}, {"word": "sync"}, {"word": "app"}, {"replace": True}, {"add_device": "agent"})
+    words += ({"approve": "every_change"},)
     for values in (*words, {"update": "v3.0.0"}, {"reboot": True}, approval):
         status = control.control(None, address="192.0.2.20/24", gateway="192.0.2.1", **values)
         assert (status, capsys.readouterr().err.strip()) == (1, later.AT_A_COMPUTER)

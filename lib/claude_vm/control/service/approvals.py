@@ -103,9 +103,9 @@ _ID: Final = re.compile(r"[0-9a-f]{32}")
 class Reason(enum.StrEnum):
     """Why a request is on the list: a VM destroyed, a change to the whole fleet with no names, a stopped VM started,
     under the GitHub App opt-in a change to the repositories a machine's token reaches, or a push given it; any change
-    an agent's device at every_change asks; and an act of the service's own (Approvals.act): a device revoked or
-    changed, the controller's update or reboot, a device added, a setting of LISTED changed, or a fleet secret replaced
-    at the page, as the GitHub App is (APP)."""
+    an agent's device at every_change asks; an act of the service's own (Approvals.act): a device revoked or changed,
+    the controller's update or reboot, a device added, a setting of LISTED changed, or a fleet secret replaced; and the
+    GitHub App replaced (APP), a computer's job under OWN's verb."""
 
     DESTROY = "destroy"
     FLEET = "fleet"

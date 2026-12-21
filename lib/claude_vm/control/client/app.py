@@ -1,7 +1,8 @@
-"""The GitHub App's making at a controller's client (§16.11): a page on this computer's loopback whose one form posts
-the manifest the controller's start said to GitHub with a state kept here alone, its SHA-256 handed to the start; and
-GitHub's redirect back to it, whose state is checked here and handed with the code to the controller's complete. The
-client waits for the person while it serves the page; no job of the controller's does."""
+"""The GitHub App's making at a controller's client (§16.11), `aw control app [--replace]`: a page on this computer's
+loopback whose one form posts the manifest the controller's start said to GitHub with a state kept here alone, its
+SHA-256 handed to the start; and GitHub's redirect back to it, whose state is checked here and handed with the code to
+the controller's complete as its one input. The client waits for the person while it serves the page; no job of the
+controller's does."""
 
 from __future__ import annotations
 
@@ -9,18 +10,23 @@ import hashlib
 import hmac
 import html
 import secrets
+import time
 import urllib.parse
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final
+from typing import IO, TYPE_CHECKING, Final
 
+from claude_vm.control import names
 from claude_vm.control.job import github
-from claude_vm.control.job.github_manifest import BACK, FRESH, LOOPBACK, handed
+from claude_vm.control.job.github_manifest import BACK, DIGEST, EVENT, FRESH, HANDED, LOOPBACK, PORT, REPLACE, handed
 from claude_vm.secret import Secret
 
 if TYPE_CHECKING:
     import asyncio
+    from pathlib import Path
+
+    from claude_vm.control.client import control, state, transport
 
 SERVED: Final = float(FRESH)
 READ: Final = 10.0
@@ -47,6 +53,25 @@ BROKEN: Final = (
     " App GitHub made at {web}/settings/apps, then make it again"
 )
 FORM: Final = "/settings/apps/new"
+REQUEST_ID: Final = "request_id"
+INPUT_PUT: Final = "input.put"
+REPLACE_ALONE: Final = "error: --replace is a word of app's, the GitHub App it replaces: nothing was asked"
+JOBLESS: Final = "the controller answered {method} with no job's ID: no App is made"
+START_LOST: Final = (
+    "the connection to the controller ended after {method} was asked, and its job is not known here: no App is made;"
+    " ask again"
+)
+UNFOLLOWED: Final = "the controller's job {job} ({method}) was not followed to its end ({why}): no App is made here"
+ENDED: Final = "the controller's job {job} ({method}) ended {state}: {why}"
+UNSAID: Final = "the controller's job {job} ({method}) succeeded and said nothing of the App: no App is made here"
+UNHANDED: Final = (
+    "the state with GitHub's code did not reach the controller's complete ({why}), so it keeps no App: delete the App"
+    " GitHub made at {web}/settings/apps, then make it again"
+)
+STOPPED: Final = (
+    "Stopped: the controller completes no App of this run's; an App made at GitHub's page since is left there, to"
+    " delete at its settings' Apps"
+)
 
 Start = Callable[[str, int], Awaitable[tuple[str, str]]]
 Complete = Callable[[Secret], Awaitable[str]]
@@ -219,3 +244,151 @@ def shown(sentence: str) -> str:
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>agent-warehouse: the GitHub App</title>'
         f"</head><body><p>{html.escape(sentence)}</p></body></html>"
     )
+
+
+class Asking:
+    """The controller's start and complete as made() awaits them, each asked with a request_id of its own and its job
+    followed to its end: the start's form and manifest, the complete's install page, what it said kept in said. The
+    start waits for its approval where acting's controller asks one (a replace); the complete is handed its input on
+    the key holder's input channel (opened) first."""
+
+    def __init__(self, acting: control._Acting, opened: control.Opened, replace: bool) -> None:
+        self.acting, self.opened, self.replace = acting, opened, replace
+        self.said = ""
+        self.web = ""
+
+    async def start(self, digest: str, port: int) -> tuple[str, str]:
+        from claude_vm.control.client import control
+
+        params = {DIGEST: digest, PORT: port, REPLACE: self.replace, REQUEST_ID: secrets.token_hex(16)}
+        answer = control.acted(self.acting, names.MAKE_GITHUB_APP, params)
+        if answer is None:
+            raise github.Failed(START_LOST.format(method=names.MAKE_GITHUB_APP))
+        job = self.job(answer, names.MAKE_GITHUB_APP)
+        data, _ = self.followed(job, names.MAKE_GITHUB_APP, "started")
+        form, manifest = data.get("form"), data.get("manifest")
+        if not isinstance(form, str) or not isinstance(manifest, str):
+            raise github.Failed(UNSAID.format(job=job, method=names.MAKE_GITHUB_APP))
+        self.web = website(form)
+        return form, manifest
+
+    async def complete(self, given: Secret) -> str:
+        from claude_vm.control.client import transport
+
+        method = names.COMPLETE_GITHUB_APP
+        try:
+            answer = self.acting.open().call(method, {REQUEST_ID: secrets.token_hex(16)})
+        except transport.Answered as answered:
+            self.acting.drop()
+            raise github.Failed(f"the controller refused {method}: {answered.message}") from None
+        except transport.Lost as lost:
+            self.acting.drop()
+            raise github.Failed(UNHANDED.format(why=lost.why, web=self.web)) from None
+        job = self.job(answer, method)
+        try:
+            session = self.opened(self.acting.controller, self.acting.control_dir)
+            try:
+                session.call(INPUT_PUT, {"job_id": job, "name": HANDED, "value": given.reveal()})
+            finally:
+                session.close()
+        except transport.Answered as answered:
+            raise github.Failed(UNHANDED.format(why=answered.message, web=self.web)) from None
+        except transport.Lost as lost:
+            raise github.Failed(UNHANDED.format(why=lost.why, web=self.web)) from None
+        data, self.said = self.followed(job, method, "made")
+        install = data.get("install")
+        if not isinstance(install, str):
+            raise github.Failed(UNSAID.format(job=job, method=method))
+        return install
+
+    @staticmethod
+    def job(answer: object, method: str) -> str:
+        found = answer.get("id") if isinstance(answer, dict) else None
+        if not isinstance(found, str):
+            raise github.Failed(JOBLESS.format(method=method))
+        return found
+
+    def followed(self, job: str, method: str, stage: str) -> tuple[Mapping[str, object], str]:
+        """job followed to its end on connections of its own: the data and text of its App's event of stage; Failed
+        where it ends otherwise, said by the job's own why; KeyboardInterrupt where a second Ctrl-C stops following."""
+        from claude_vm.control.client import follow
+
+        acting = self.acting
+        events: list[Mapping[str, object]] = []
+        sessions: list[transport.Session] = []
+
+        def reopen() -> transport.Session:
+            sessions.append(acting.connect(acting.controller, acting.control_dir))
+            return sessions[-1]
+
+        try:
+            ended = follow.follow(job, events.append, reopen, say=lambda line: print(line, file=acting.err))
+        finally:
+            for each in sessions:
+                each.close()
+        if ended.stopped:
+            raise KeyboardInterrupt
+        if ended.skewed or ended.lost:
+            raise github.Failed(ended.skewed or UNFOLLOWED.format(job=job, method=method, why=ended.lost))
+        told = [each for each in events if each.get("kind") == EVENT and _data(each).get("state") == stage]
+        if ended.state == "succeeded" and told:
+            return _data(told[-1]), str(told[-1].get("text") or "")
+        if ended.state == "succeeded":
+            raise github.Failed(UNSAID.format(job=job, method=method))
+        ends = [str(each.get("text")) for each in events if each.get("kind") == "end" and not each.get("machine")]
+        why = (ends[-1] if ends else "").removeprefix(f"{github.Failed.__name__}: ") or "it said no more"
+        raise github.Failed(ENDED.format(job=job, method=method, state=ended.state, why=why))
+
+
+def _data(event: Mapping[str, object]) -> Mapping[str, object]:
+    data = event.get("data")
+    return data if isinstance(data, dict) else {}
+
+
+def asked(
+    controller: state.Controller,
+    control_dir: Path,
+    replace: bool,
+    *,
+    connect: control.Connect,
+    opened: control.Opened,
+    out: IO[str],
+    err: IO[str],
+    browse: control.Browse | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+    served: float = SERVED,
+) -> int:
+    """control's word app: the fleet's GitHub App made (made()), or with replace the kept one replaced once a person
+    approves it, the complete's sentence said on out and every other line on err: the exit status. Its loop is no
+    asyncio.run's, whose first Ctrl-C would wait for an await: one comes as KeyboardInterrupt wherever it lands, and
+    is said by STOPPED alone, no task it ended logged."""
+    import asyncio
+    import contextlib
+
+    from claude_vm.control.client import control
+    from claude_vm.schema.words import EXITS
+
+    acting = control._Acting(controller, control_dir, connect, sleep, clock, err, browse)
+    asking = Asking(acting, opened, replace)
+    loop = asyncio.new_event_loop()
+    task = loop.create_task(made(asking.start, asking.complete, lambda line: print(line, file=err), served=served))
+    try:
+        install = loop.run_until_complete(task)
+    except control.Ended as ended:
+        return ended.status
+    except github.Failed as failed:
+        print(f"error: {failed}", file=err)
+        return EXITS["failed"]
+    except KeyboardInterrupt:
+        loop.set_exception_handler(lambda _loop, _context: None)
+        task.cancel()
+        with contextlib.suppress(BaseException):
+            loop.run_until_complete(task)
+        print(STOPPED, file=err)
+        return EXITS["cancelled"]
+    finally:
+        loop.close()
+        acting.close()
+    print(asking.said or install, file=out)
+    return EXITS["done"]

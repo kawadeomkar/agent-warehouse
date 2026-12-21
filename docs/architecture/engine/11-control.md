@@ -1679,8 +1679,13 @@ not its, as a layer-2 step context; the fleet's `github_app` for a mint and a de
 each kind's own refusal until cards L46c (the reach) and L46d (deploy, status and destroy from the controller) build it.
 The App's making (`credentials.app` and `credentials.app.complete`) is wired as two jobs, each its grant, work and plan,
 their settings the fleet's layer the job was handed; a computer is admitted to both and a replace waits for a
-secret's approval (card L46f), and the word that asks them from a computer, and serves its page there, is card
-L46h's. Neither the vault nor a machine's
+secret's approval (card L46f). The word that asks them from a computer is `aw control app [--replace]`
+(`client/app.py`'s `asked`, card L46h): it asks the start with its page's port and its state's digest, waiting for the
+replace's approval as `control`'s words wait, follows the job to its form and manifest, serves its page, asks the
+complete and hands it the state and GitHub's code as its one `redirect` input on the key holder's input channel, then
+follows it to its end and says its sentence; a start or complete that ends otherwise is said in its job's words, and
+`--replace` without `app` is refused, nothing asked (`tests/unit/test_control_github_app.py`). Neither the vault nor a
+machine's
 identity is on the controller: a host's settings for the read and a machine's resolved settings come with that
 fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
 service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows
