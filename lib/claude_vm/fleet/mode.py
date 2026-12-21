@@ -19,6 +19,11 @@ HANDING = (
     "error: the pool's mark names the control VM {mark}, where this computer's record ({file}) is handing the fleet"
     " over to the control VM {handing}: nothing is copied into it, since a hand-over goes to one control VM"
 )
+RETIRING = (
+    "error: the pool's mark names the control VM {mark}, where this computer's record ({file}) is retiring the control"
+    " VM {retiring}: nothing is copied into it, since a retire writes the record before the mark; control --retire run"
+    " again at this computer finishes the retire"
+)
 NEWER = (
     "error: copying the pool's mark (controller={controller}) needs {file} at format {needs}, where this program writes"
     " format {writes} at most: nothing is copied, and the control VM's add-on records it"
@@ -38,12 +43,21 @@ BEHIND = {
     "added": HEAD + " behind the pool; where adding that control VM stopped half way, add it again" + WAY,
     "retired": HEAD + f" behind the pool, which no copy brings over a record naming a control VM; {ELSEWHERE}",
     "changed": HEAD + " behind the pool; where the change of control VM stopped half way, make it again" + WAY,
+    "retiring": HEAD + " ahead of the pool, whose mark is behind it: the retire of that control VM stopped between the"
+    " two, and control --retire run again at this computer finishes it",
 }
+
+# §16.11
+LEFT = (
+    "this computer's retire of the control VM {controller} has still to finish {names}: control --retire run again at"
+    " this computer finishes it"
+)
 
 
 class Refused(ValueError):
     """The mark cannot be copied into the record: another fleet's, another control VM than its hand-over's (both
-    named), a mark of none over a record naming a control VM (NAMED), or above FORMAT. Nothing is written."""
+    named), a mark naming a control VM over a record retiring one (RETIRING), a mark of none over a record naming a
+    control VM (NAMED), or above FORMAT. Nothing is written."""
 
 
 def _checked(record: records.FleetRecord, mark: marks.Mark) -> None:
@@ -56,13 +70,17 @@ def _checked(record: records.FleetRecord, mark: marks.Mark) -> None:
 def copy_mark(record: records.FleetRecord, mark: marks.Mark) -> records.FleetRecord:
     """record with the mark's controller and its hand-over kept (none once it names that control VM with no machine
     left): record itself where it names it already; at CONTROLLED where the mark names a control VM. Refused, naming
-    both, where the mark is another fleet's, names none over a record naming a control VM (NAMED), or names another
-    control VM than the hand-over's (HANDING), and where the copy's format is above record.FORMAT (NEWER)."""
+    both, where the mark is another fleet's, names none over a record naming a control VM (NAMED), names one over a
+    record retiring one (RETIRING), or another control VM than the hand-over's (HANDING), and where the copy's format is
+    above record.FORMAT (NEWER)."""
     _checked(record, mark)
     if mark.fleet != record.fleet:
         raise Refused(ANOTHER.format(mark=mark.fleet, record=record.fleet, file=records.FILE))
     if mark.controller == record.controller:
         return record
+    retire = record.retiring
+    if retire is not None and mark.controller != marks.NONE:
+        raise Refused(RETIRING.format(mark=mark.controller, file=records.FILE, retiring=retire.controller))
     if mark.controller == marks.NONE:
         raise Refused(NAMED.format(file=records.FILE, record=record.controller))
     handing = record.handing_over
@@ -80,17 +98,31 @@ def copy_mark(record: records.FleetRecord, mark: marks.Mark) -> records.FleetRec
 
 def behind(record: records.FleetRecord, mark: marks.Mark | None) -> str | None:
     """The one line of BEHIND where the mark is this fleet's and names another controller than record does, naming
-    both and, in words, the add-on's ways to bring the record up; None where they agree, or where there is no mark or
-    it is another fleet's, which mark.may_change says."""
+    both and, in words, the add-on's ways to bring the record up, or the mark's where record's retire retires it; None
+    where they agree, or where there is no mark or it is another fleet's, which mark.may_change says."""
     if mark is None:
         return None
     _checked(record, mark)
     if mark.fleet != record.fleet or mark.controller == record.controller:
         return None
-    if record.controller == marks.NONE:
+    retire = record.retiring
+    if record.controller == marks.NONE and retire is not None and retire.controller == mark.controller:
+        case, held, marked = "retiring", "no control VM", f"the control VM {mark.controller}"
+    elif record.controller == marks.NONE:
         case, held, marked = "added", "no control VM", f"the control VM {mark.controller}"
     elif mark.controller == marks.NONE:
         case, held, marked = "retired", f"the control VM {record.controller}", "none"
     else:
         case, held, marked = "changed", f"the control VM {record.controller}", f"the control VM {mark.controller}"
     return BEHIND[case].format_map({"file": records.FILE, "held": held, "marked": marked})
+
+
+def left(record: records.FleetRecord) -> str | None:
+    """LEFT where record's retire has machines still to finish (card L25), naming the controller and each; None where
+    there is no retire under way."""
+    if not isinstance(record, records.FleetRecord):
+        raise TypeError(f"a fleet's record is a FleetRecord, not a {type(record).__name__}")
+    retire = record.retiring
+    if retire is None:
+        return None
+    return LEFT.format(controller=retire.controller, names=", ".join(retire.machines))
