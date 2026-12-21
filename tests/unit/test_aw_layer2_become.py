@@ -15,6 +15,7 @@ command never reads the password, the step's input or an end of input in place o
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 import re
@@ -406,22 +407,29 @@ async def test_a_step_s_run_with_a_person_is_root_s_sudo_alone_as_root_and_the_p
 ) -> None:
     """Review 647's H1-R: the words Context.run hands the SSH runner, as its probe P1 recorded them: a root step with a
     person given is root's sudo of the command as given, never root's sudo of the person's (which ran it as vm_user);
-    one not as root the person's sudo; with no person, root's alone and the command alone."""
+    one not as root the person's sudo; with no person, root's alone and the command alone. With a root Target too
+    (card L20d), as_root goes through it alone, the command as given, and the rest as before through target."""
     identity = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
     made = runner.machine(identity, "192.0.2.5", "aw-auto", Path("/nowhere/cp"), known_hosts=Path("/nowhere/known"))
+    owner = dataclasses.replace(made, account="owner")
     ran: list[list[str]] = []
+    accounts: list[str] = []
 
-    async def recorded(job: object, target: object, command: list[str], *args: object) -> runner.Result:
+    async def recorded(job: object, target: runner.Target, command: list[str], *args: object) -> runner.Result:
         ran.append(list(command))
+        accounts.append(target.account)
         return runner.Done(0, (), "")
 
     monkeypatch.setattr(runner, "run", recorded)
-    for person in ("dev", ""):
-        ctx = step.Context(None, made, identity, {}, {}, threading.Event(), person=person)  # type: ignore[arg-type]
+    for person, root_at in (("dev", None), ("", None), ("dev", owner)):
+        given = {"person": person, "root": root_at}
+        ctx = step.Context(None, made, identity, {}, {}, threading.Event(), **given)  # type: ignore[arg-type]
         await ctx.run(["id", "-un"], as_root=True, limits=QUICK)
         await ctx.run(["id", "-un"], limits=QUICK)
     root = remote.root_command(["id", "-un"])
-    assert ran == [root, [remote.SUDO, "-n", "-u", "dev", "-H", "--", "id", "-un"], root, ["id", "-un"]]
+    dev = [remote.SUDO, "-n", "-u", "dev", "-H", "--", "id", "-un"]
+    assert ran == [root, dev, root, ["id", "-un"], root, dev]
+    assert accounts == ["aw-auto"] * 4 + ["owner", "aw-auto"]
     assert root[root.index("--") :] == ["--", "id", "-un"]
     # Review 647's M1: a step names the account it acts as (Context.account), never the one logged in as.
     layer2 = REPO / "lib" / "claude_vm" / "guest" / "layer2"
