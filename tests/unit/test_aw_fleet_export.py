@@ -119,7 +119,7 @@ def test_the_members_are_the_list_as_they_lie_and_the_computer_s_own_key_opens_n
     previous = os.umask(0)
     try:
         unkeyed = export.write(where, key, target, recipient=str(mine.to_public()), environ={"HOME": str(tmp_path)})
-        assert unkeyed == ("pve",)
+        assert unkeyed == (export.UNKEYED.format(host="pve"),)
     finally:
         os.umask(previous)
     data = target.read_bytes()
@@ -500,11 +500,20 @@ def test_the_export_carries_each_hop_s_host_keys_from_the_person_s_known_hosts_a
     known.parent.mkdir()
     known.write_text(f"{ADDRESS} ssh-ed25519 {body}\n{MACHINE_ADDRESS} ssh-ed25519 {body}\n")
     environ = {**os.environ, "HOME": str(tmp_path)}
-    assert export.hop_keys(where, environ) == (f"pve ssh-ed25519 {body}\n".encode(), ("lab",))
+    unkeyed, vouched = (export.UNKEYED.format(host=host) for host in ("lab", "pve"))
+    assert export.hop_keys(where, environ) == (f"pve ssh-ed25519 {body}\n".encode(), (unkeyed,))
+    # test: review 649's L1, a key an @revoked line names is never carried, and a CA alone is said as such
+    other = base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"o" * 32).decode()
+    revoked = f"{ADDRESS} ssh-ed25519 {body}\n@revoked * ssh-ed25519 {body}\n"
+    known.write_text(f"{revoked}@cert-authority * ssh-ed25519 {other}\n")
+    authority = export.AUTHORITY_ALONE.format(host="pve")
+    assert export.hop_keys(where, environ) == (b"", (export.AUTHORITY_ALONE.format(host="lab"), authority))
+    known.write_text(revoked)
+    assert export.hop_keys(where, environ) == (b"", (unkeyed, vouched))
     known.write_text(f"[{MACHINE_ADDRESS}]:2222 ssh-ed25519 {body}\n")
-    assert export.hop_keys(where, environ) == (f"lab ssh-ed25519 {body}\n".encode(), ("pve",))
+    assert export.hop_keys(where, environ) == (f"lab ssh-ed25519 {body}\n".encode(), (vouched,))
     mine, target = x25519.Identity.generate(), tmp_path / "fleet.age"
-    assert export.write(where, key, target, recipient=str(mine.to_public()), environ=environ) == ("pve",)
+    assert export.write(where, key, target, recipient=str(mine.to_public()), environ=environ) == (vouched,)
     members = export.read(target.read_bytes(), [Secret(str(mine))], _no_ask)
     assert members[export.HOP_KEYS] == f"lab ssh-ed25519 {body}\n".encode()
     root = tmp_path / "other"

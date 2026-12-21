@@ -123,6 +123,10 @@ UNHELD: Final = (
     " the last step can be neither sent nor confirmed: what was made stays; put that key back and run control again"
 )
 IMPORTING: Final = "Importing the fleet's export on the controller, its vault's secrets into the key holder alone."
+IMPORTED_ALREADY: Final = (
+    "The controller imported this fleet's export already, of the vault and hosts as they are now: nothing is written or"
+    " imported again."
+)
 UNIMPORTED: Final = (
     "No export of the hand-over's is kept here ({export}), so the controller imported no fleet: the fleet's VMs keep"
     " the person's key, and this computer its vault."
@@ -861,6 +865,17 @@ def _export_stale(where: Any, said: Mapping[str, Any]) -> str:
     return EXPORT_HOSTS_CHANGED if said.get("export_hosts") != said.get("hosts", []) else ""
 
 
+def _imported_now(where: Any, said: Mapping[str, Any]) -> bool:
+    """Whether the controller imported an export of the vault as it is now (imported_vault, or no vault here once the
+    take's end removed it) and of the hosts the record holds (review 649's L4): nothing to write or import again."""
+    from ..fleet import sealed
+
+    imported, vault = said.get("imported_vault"), sealed.digest(where)
+    if not isinstance(said.get("imported"), str) or not isinstance(imported, str) or not imported:
+        return False
+    return vault in ("", imported) and said.get("export_hosts") == said.get("hosts", [])
+
+
 def _keyed_alone(folder: Path) -> bool:
     try:
         return json.loads((folder / RECORD).read_text(encoding="utf-8")) == {KEYED: True}
@@ -1234,8 +1249,18 @@ def _found(admin: Administrator, plan: Plan, vmid: int, lag: float, waits: _Wait
 
 
 def _given_up(folder: Path, sentence: str) -> Refused:
-    """The record given up, as a VM that is none of its clone's holds its VMID: the refusal that says so."""
-    (folder / RECORD).unlink(missing_ok=True)
+    """The record given up, as a VM that is none of its clone's holds its VMID, but for its mark that an export was
+    sealed to the vault key (KEYED, which _record carries; review 649's L2): the refusal that says so."""
+    from .. import store as atomic
+
+    try:
+        keyed = json.loads((folder / RECORD).read_text(encoding="utf-8")).get(KEYED) is True
+    except (OSError, ValueError, AttributeError):
+        keyed = False
+    if keyed:
+        atomic.replace(folder / RECORD, json.dumps({KEYED: True}, indent=2) + "\n", 0o600)
+    else:
+        (folder / RECORD).unlink(missing_ok=True)
     return Refused(sentence)
 
 
@@ -1662,7 +1687,7 @@ def exported(
 ) -> tuple[dict[str, Any] | None, str, list[str]]:
     """The fleet's export written to target, sealed with passphrase, then its place kept in the bootstrap's record
     kept where there is one: the record, the vault's digest it was written of (_export_kept keeps it), and a line for
-    each host whose hop has no key carried (export.UNKEYED). Refused, saying refused, where it is not written."""
+    each host whose hop has no key carried (export.hop_keys). Refused, saying refused, where it is not written."""
     from .. import store as atomic
     from ..fleet import export, sealed
 
@@ -1671,7 +1696,7 @@ def exported(
         unkeyed = export.write(where, key, target, passphrase=passphrase, environ=environ)
     except (export.Refused, sealed.Refused) as error:
         raise Refused(refused.format(why=one_line(str(error), None).removeprefix("error: "))) from None
-    lines = [export.UNKEYED.format(host=host) for host in unkeyed]
+    lines = list(unkeyed)
     if kept is None:
         return None, vault, lines
     said = {**kept, "export": os.fspath(target)}
@@ -1956,6 +1981,8 @@ def control(run: Any, **values: object) -> int:
             from ..fleet import importing
 
             kept = await asyncio.to_thread(recorded, folder) or {}
+            if await asyncio.to_thread(_imported_now, place.home, kept):
+                return IMPORTED_ALREADY
             export, renewed = kept.get("export"), ""
             if why := await asyncio.to_thread(_export_stale, place.home, kept):
                 export, renewed = await export_again(kept, why)

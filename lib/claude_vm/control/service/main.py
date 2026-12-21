@@ -179,8 +179,8 @@ class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; a status read's settings
     (fresh, until card L46d); a request's machines; what the list and the agents' cap read; the App's identities; a
     renewal's facts; its layer and own rows; a host's seed route; a machine's address, place and whether it is held,
-    None where unknown, with no wait; a take kept (took); and changed, which suspends until the fleet may have changed
-    since it was last called."""
+    None where unknown, with no wait; a take kept (took) and read back (taken_kept); and changed, which suspends until
+    the fleet may have changed since it was last called."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -211,6 +211,8 @@ class Fleet(Protocol):
     def holds(self, identity: str) -> bool | None: ...
 
     def took(self, identity: str) -> None: ...
+
+    def taken_kept(self, identity: str) -> bool: ...
 
     async def changed(self) -> None: ...
 
@@ -277,6 +279,9 @@ class Unopened:
 
     def took(self, identity: str) -> None:
         return None
+
+    def taken_kept(self, identity: str) -> bool:
+        return False
 
     async def changed(self) -> None:
         import asyncio
@@ -508,6 +513,7 @@ def parts(
 
     operations = (
         api.Operation(api.FLEET_OPTED, None, fleet_opted),
+        _taken_read(read),
         made.follower(),
         made.canceller(cancel),
         scheduler.operation(),
@@ -631,6 +637,20 @@ def _taking(operation: api.Operation, made: Jobs, read: Fleet, watching: set[asy
         return answer
 
     return dataclasses.replace(operation, handler=asked, refusals={**operation.refusals, take.GONE: GONE_ERROR})
+
+
+def _taken_read(read: Fleet) -> api.Operation:
+    """api.TAKEN: whether the fleet's folder keeps the machine as taken (Fleet.taken_kept), which the computer reads
+    back before it records a take (review 649's L3)."""
+    import asyncio
+
+    from claude_vm import checks
+
+    async def taken(given: Mapping[str, object], caller: api.Caller) -> dict[str, object]:
+        return {"taken": await asyncio.to_thread(read.taken_kept, str(given[MACHINE]))}
+
+    own = {MACHINE: api.Own("value", checks.HOST_KEY_ALIAS_RE.fullmatch, needed=True)}
+    return api.Operation(api.TAKEN, None, taken, {}, own)
 
 
 async def _took(made: Jobs, read: Fleet, job: str, machine: str) -> None:
