@@ -414,8 +414,7 @@ async def test_a_signature_whose_line_cannot_be_written_is_never_sent_on_and_is_
 ) -> None:
     """Review 473, L1 and L2: the sign's line is written before the agent's answer is sent on, so a release log that
     cannot be written (a folder where its file is) sends the caller nothing; and that failure is the key holder's fault,
-    where only the caller's leaving is passed over. The agent here answers every message with failure. The fault is
-    waited for while the relay serves, as its end would abort a handler still running."""
+    where only the caller's leaving is passed over. The agent here answers every message with failure."""
     faults: list[tuple[str, str]] = []
     holder = _holder(tmp_path / "keys")
     holder.fault = lambda method, error: faults.append((method, type(error).__name__))
@@ -435,10 +434,6 @@ async def test_a_signature_whose_line_cannot_be_written_is_never_sent_on_and_is_
     try:
         async with _serving(Relay(holder, short / "fake"), short) as path:
             said = await _said(path, _message(relay.SIGN, b"key", b"data", tail=b"\x00\x00\x00\x00"))
-            for _ in range(500):
-                if faults:
-                    break
-                await asyncio.sleep(0.01)
     finally:
         fake.close()
         fake.abort_clients()

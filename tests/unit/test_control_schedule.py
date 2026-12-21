@@ -809,8 +809,9 @@ async def test_the_health_record_says_each_of_its_parts(tmp_path: Path) -> None:
         assert ((await record.record())["firewall"], reports) == (None, [])
         await service.store.write(
             lambda connection: connection.executemany(
-                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
-                [("phone", "agent", "k1", "f1"), ("laptop", "computer", "k2", "f2")],
+                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by)"
+                " VALUES (?, ?, ?, ?, 0, (SELECT id FROM devices WHERE name = 'laptop'))",
+                [("laptop", "computer", "k2", "f2"), ("phone", "agent", "k1", "f1")],
             )
         )
         asked = record.operation().handler

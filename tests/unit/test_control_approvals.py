@@ -38,6 +38,7 @@ from claude_vm.runs import job as runs_job
 RP = "control.example.test"
 ORIGIN = f"https://{RP}"
 NOW = 1_800_000_000
+BY_COMPUTER = "(SELECT min(id) FROM devices WHERE kind = 'computer' AND ?2 IN ('agent', 'editor'))"
 FLEET = {
     "alpha": approvals.Machine("alpha", "4a1f0c3e-0000-4000-8000-00000000000a", 4010),
     "beta": approvals.Machine("beta", "4a1f0c3e-0000-4000-8000-00000000000b", 4011),
@@ -98,7 +99,8 @@ class Unit:
 def _put(connection: sqlite3.Connection) -> None:
     for name, kind in (("laptop1", "computer"), ("phone1", "computer"), ("agent1", "agent"), ("editor1", "editor")):
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by)"
+            f" VALUES (?, ?, ?, ?, 0, {BY_COMPUTER})",
             (name, kind, f"ssh-ed25519 {name}", f"SHA256:{name}"),
         )
 
@@ -1341,7 +1343,8 @@ async def test_an_agent_at_every_change_waits_for_each_change_and_one_at_destruc
         soft = Soft()
         await _enrolled(service, soft)
         await service.write(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, approve) VALUES (?, ?, ?, ?, 0, ?)",
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, approve, enrolled_by)"
+            f" VALUES (?, ?, ?, ?, 0, ?, {BY_COMPUTER})",
             "agent2",
             "agent",
             "ssh-ed25519 agent2",
