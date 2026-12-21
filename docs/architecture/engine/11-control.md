@@ -852,8 +852,9 @@ line first, so a kept plan whose VM was deleted pins its clone's new key, every 
 a VM the run did not clone keeps the refusal, which names that address's line alone and `ssh-keygen -R` to remove it,
 never the file: `client/state.py` refuses every later run without it once the fleet names a controller. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
-folder holds it (`tests/unit/test_control_bootstrap.py`); the login is closed once the VM is made, and the last step
-signs in again for the pool's mark alone (below). Then step 4 installs
+folder holds it (`tests/unit/test_control_bootstrap.py`); each host's login is kept for the run, in memory alone,
+and closed at its end, so the last step asks no administrator while Proxmox still takes the ticket (card L46v, from
+X19: `renewed`, below). Then step 4 installs
 the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
 a repository that is no `https://` address, which the control VM could not clone, are refused before anything is asked)
 by the updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, by the route a run settles for the host
@@ -991,7 +992,7 @@ fleet's folder copied from a computer that has it, or an `init` here that reads 
 [§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), never at the last
 step's `MARK_REFUSED` after a control VM was made. A fleet of several hosts is handed over whole (card L19b, review 606's
 M3): the control VM is made on the current host, and every other host (`reached.others`, each read as `--host` reads
-it: `_place`) is signed in to as its administrator before the yes, again at the last step, its privileges checked
+it: `_place`) is signed in to as its administrator before the yes, that login kept for the last step, its privileges checked
 against the calls control sends there alone (`ELSEWHERE_CALLS`: the read-only token, the pool's mark, the VMs' keys; at
 a rebuild, the old control VM's host for its `onboot` write too, `CALLS_OLD`); the plan names them (`OTHER_HOSTS`). The
 hosts the yes names are kept in the bootstrap's record (`hosts`), each by
@@ -1042,7 +1043,9 @@ The fleet's record carries the hand-over (card L18j, format 2, `CONTROLLED`, whi
 `controller.json` names, with the fleet's VMs still to hand over (`handing_over`, below), and once the step answers, or its key is taken as removed,
 the pool's mark names the controller first (card L18j, review 605's H1), then the record names it, the hand-over done;
 the bootstrap's record keeps its VMID, plan and mark alone. The mark is the administrator's to write, so the last step
-signs in again (`init_api.signed_in`, `lacking` checked; a login Proxmox refuses `LOGIN_LOST`, one left `UNMARKED`, a
+takes each host's login of the run's start, its ticket renewed (`renewed`: a ticket lasts two hours, a token's login
+lasts), and signs in again only where Proxmox no longer takes it, saying so (`EXPIRED`), or where the run began at
+the last step, a run again (`init_api.signed_in`, `lacking` checked on every road; a login Proxmox refuses `LOGIN_LOST`, one left `UNMARKED`, a
 privilege lacking `LACKING_MARK`, each with the control VM made and the hand-over kept, which a run again finishes), reads
 the pool's comment and holds it to `mark.named` before the step is sent (this fleet's mark, of none or of this
 controller; another fleet's, another controller's or none at all refused `MARK_REFUSED`, nothing sent), and after the
