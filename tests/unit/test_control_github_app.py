@@ -152,14 +152,19 @@ def fake(tmp_path: Path) -> Iterator[Fake]:
 
 class Keys:
     """The key holder, stood in: secret.get, secret.put and sign.jwt on a dict, held to the grant of kind as the key
-    holder holds it, a value put to its store's rule, a put of a name in refused refused, the JWT signed by the key
-    holder's own code, and input.take from inputs, each once; every call kept in asked."""
+    holder holds it, a value put to its store's rule, a put of a name in refused refused, a get of one in unread
+    refused, the JWT signed by the key holder's own code, and input.take from inputs, each once; every call kept in
+    asked."""
 
     def __init__(
-        self, kept: Mapping[str, str], kind: str = names.MINT_GITHUB, refused: frozenset[str] = frozenset()
+        self,
+        kept: Mapping[str, str],
+        kind: str = names.MINT_GITHUB,
+        refused: frozenset[str] = frozenset(),
+        unread: frozenset[str] = frozenset(),
     ) -> None:
         self.kept = dict(kept)
-        self.refused = refused
+        self.refused, self.unread = refused, unread
         self.asked: list[tuple[str, str]] = []
         self.signed: list[str] = []
         self.allowed = service.GRANTS[kind]
@@ -171,6 +176,8 @@ class Keys:
         name = params["name"]
         assert isinstance(name, str)
         self.asked.append((method, name))
+        if method == "secret.get" and name in self.unread:
+            raise api.Refused("internal")
         if method in ("secret.get", "sign.jwt") and name in self.allowed.get | self.allowed.sign:
             if name not in self.kept:
                 raise api.Refused("secret.unset")
@@ -1391,21 +1398,54 @@ async def test_a_complete_that_raises_anything_else_is_said_by_its_kind_and_one_
 
 
 APPROVAL = "a" * 32
+REFUSAL = "this device may not ask it"
+STAND_IN = "the stand-in has nothing more to say"
+WORD_MOST = 30
+NAMED = "GitHub refused the code its redirect brought (404): delete the App GitHub made at {web}/settings/apps"
+SKEWED = (
+    "error: the controller ctl.example runs release 3.9.0, whose API is schema 9; this aw speaks schema 1: bring the"
+    " two to one release"
+)
 APPROVAL_PAGE = f"https://ctl.example/approvals/{APPROVAL}"
 KEPT_ID = "kept-app-id"  # a kept secret is masked wherever it is said: no digit of an address
 
 
 class Served:
-    """The controller stood in for the client's word app, in this process: credentials.app and
-    credentials.app.complete each answered with a job of its own, run at its job.follow as a job of that kind on keys
-    held to its grant, in a context under folder on a thread of its own, its events relayed and its end said as the
-    job says it; input.put on the input channel puts the complete's input; a replace waits for approval.read to give
-    it; refusing, a method answered as the controller refuses one. Every call kept in calls, by channel."""
+    """The controller stood in for the client's word app, in this process: credentials.app and credentials.app.complete
+    each answered with a job of its own, run at its job.follow as a job of that kind on keys held to its grant, in a
+    context under folder on a thread of its own, its events relayed and its end said as the job says it; the input
+    channel opened, or unopened raised; input.put on it puts the complete's input, or raises unput before, or put_then
+    after, the put; a replace waits for approval.read to give it where approves, and no approval is read elsewhere;
+    refusing, a method answered as the controller refuses one; job.cancel ends the job followed cancelled. Each of a
+    method's faults by its set: its first answer lost and its repeat spent (lost), an answer with no job (jobless), its
+    follow met by a controller of another schema (skewed), interrupted by Ctrl-Cs (presses), lost before its end
+    (unended) or run whole and then closed lost with no end of its own (endless). With most, each connection ends after
+    that many calls. Every call kept in calls, by channel."""
 
     def __init__(
-        self, folder: Path, keys: Keys, settings: github_manifest.Settings, refusing: str | None = None
+        self,
+        folder: Path,
+        keys: Keys,
+        settings: github_manifest.Settings,
+        refusing: str | None = None,
+        approves: bool = False,
     ) -> None:
-        self.folder, self.keys, self.refusing = folder, keys, refusing
+        self.folder, self.keys, self.refusing, self.approves = folder, keys, refusing, approves
+        self.lost: set[str] = set()
+        self.jobless: set[str] = set()
+        self.skewed: set[str] = set()
+        self.unended: set[str] = set()
+        self.endless: set[str] = set()
+        self.presses: dict[str, int] = {}
+        self.pressing = 0
+        self.spent: set[object] = set()
+        self.ran: set[str] = set()
+        self.cancels: list[str] = []
+        self.unput: Exception | None = None
+        self.put_then: BaseException | None = None
+        self.unopened: Exception | None = None
+        self.most: int | None = None
+        self.connects = 0
         self.works: dict[str, Callable[[main.Context], Awaitable[str]]] = {
             names.MAKE_GITHUB_APP: github_manifest.Start(settings=settings),
             names.COMPLETE_GITHUB_APP: github_manifest.Complete(settings=settings),
@@ -1417,10 +1457,45 @@ class Served:
         self.started: dict[str, tuple[str, dict[str, object]]] = {}
         self.reads = 0
 
-    def connect(self, controller: client_state.Controller, control_dir: Path) -> Served:
-        return self
+    def connect(self, controller: client_state.Controller, control_dir: Path) -> Served | Served.Bridge:
+        self.connects += 1
+        return self if self.most is None else Served.Bridge(self, self.most)
+
+    class Bridge:
+        """One connection of the bridge to served, ended after most calls or once closed, as a session that died while
+        the person was at GitHub."""
+
+        def __init__(self, served: Served, most: int) -> None:
+            self.served, self.left = served, most
+
+        @property
+        def hello(self) -> transport.Hello:
+            return self.served.hello
+
+        def send(self, method: str, params: Mapping[str, object]) -> int:
+            if self.left <= 0:
+                raise transport.Lost("the session ended while the person was at GitHub")
+            self.left -= 1
+            return self.served.send(method, params)
+
+        def answer(self, ident: int) -> object:
+            return self.served.answer(ident)
+
+        def call(self, method: str, params: Mapping[str, object]) -> object:
+            return self.answer(self.send(method, params))
+
+        def notice(self) -> dict[str, object]:
+            return self.served.notice()
+
+        def close(self) -> None:
+            self.left = 0
+
+        def end(self) -> None:
+            self.left = 0
 
     def opened(self, controller: client_state.Controller, control_dir: Path) -> Served.Input:
+        if self.unopened is not None:
+            raise self.unopened
         return Served.Input(self)
 
     class Input:
@@ -1433,7 +1508,11 @@ class Served:
             self.served.calls.append(("input", method, dict(params)))
             assert method == client_app.INPUT_PUT and params["name"] == github_manifest.HANDED
             assert params["job_id"] in self.served.started
+            if self.served.unput is not None:
+                raise self.served.unput
             self.served.keys.inputs[github_manifest.HANDED] = str(params["value"])
+            if self.served.put_then is not None:
+                raise self.served.put_then
             return {}
 
         def close(self) -> None:
@@ -1446,18 +1525,42 @@ class Served:
 
     def _answered(self, method: str, params: dict[str, object]) -> object:
         if method == self.refusing:
-            return transport.Answered("role.refused", "this device may not ask it", {})
+            return transport.Answered("role.refused", REFUSAL, {})
         if method == client_control.READ:
+            assert self.approves, "no approval is read here"
             self.reads += 1
             return {"approval": APPROVAL, "state": "pending" if self.reads == 1 else "approved", "link": APPROVAL_PAGE}
         if method == names.MAKE_GITHUB_APP and params.get(github_manifest.REPLACE) and self.reads < 2:
             return transport.Answered(client_control.REQUIRED, "waits", {"approval": APPROVAL, "link": APPROVAL_PAGE})
+        if method in self.works and params.get("request_id") in self.spent:
+            return transport.Answered(client_control.REUSED, "this request was asked already", {})
+        if method in self.jobless:
+            return {"state": "running"}
         if method in self.works:
             job = f"{len(self.started) + 1:016x}"
             self.started[job] = (method, {name: each for name, each in params.items() if name != "request_id"})
+            if method in self.lost:
+                self.lost.discard(method)
+                self.spent.add(params.get("request_id"))
+                return transport.Lost("the connection ended once the start was asked")
             return {"id": job, "state": "running"}
+        if method == follow.CANCEL:
+            self.cancels.append(str(params["id"]))
+            self.notices = [{"method": follow.ENDED, "params": {"id": params["id"], "state": "cancelled"}}]
+            return {"sent": True}
         if method == follow.FOLLOW:
-            self.notices += self._ran(str(params["id"]))
+            job = str(params["id"])
+            kind = self.started[job][0]
+            if kind in self.skewed:
+                return transport.Skewed(SKEWED)
+            if job not in self.ran:
+                self.ran.add(job)
+                ran = self._ran(job)
+                if kind in self.endless:
+                    ended = {"method": follow.ENDED, "params": {"id": job, "state": "lost"}}
+                    ran = [each for each in ran[:-1] if each["params"]["event"]["kind"] != "end"] + [ended]
+                self.notices += ran[:-1] if kind in self.unended else ran
+                self.pressing = self.presses.get(kind, 0)
             return {}
         raise AssertionError(method)
 
@@ -1489,8 +1592,11 @@ class Served:
         return self.answer(self.send(method, params))
 
     def notice(self) -> dict[str, object]:
+        if self.pressing:
+            self.pressing -= 1
+            raise KeyboardInterrupt
         if not self.notices:
-            raise transport.Lost("the stand-in has nothing more to say")
+            raise transport.Lost(STAND_IN)
         return self.notices.pop(0)
 
     def close(self) -> None:
@@ -1512,14 +1618,43 @@ class Said(io.StringIO):
         return super().write(text)
 
 
-def _app(served: Served, folder: Path, **values: object) -> tuple[int, str, Said]:
-    """`aw control app` asked at a client of the controller served stands in: its status, out and err."""
-    out, err = io.StringIO(), Said()
+def _app(served: Served, folder: Path, fake: Fake | None = None, **values: object) -> tuple[int, str, Said]:
+    """`aw control app` asked at a client of the controller served stands in, on a clock each sleep advances, so that a
+    wait fails at its bound and never hangs (review 639's L6), on a thread of its own joined for WORD_MOST seconds, so
+    that a word that hangs fails its test (review 643's M2), and with the owner's browser where fake is given: its
+    status, out and err."""
+    out, err, now = io.StringIO(), Said(), [0.0]
+    ended: list[int] = []
+    raised: list[BaseException] = []
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    def word() -> None:
+        try:
+            ended.append(client_control.asked(
+                controller, folder, values, connect=served.connect, opened=served.opened, out=out, err=err,
+                sleep=sleep, clock=lambda: now[0],
+            ))  # fmt: skip
+        except BaseException as error:
+            raised.append(error)
+
     controller = client_state.Controller("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "ctl.example", "laptop1", folder)
-    status = client_control.asked(
-        controller, folder, values, connect=served.connect, opened=served.opened, out=out, err=err, sleep=lambda _: None
-    )
-    return status, out.getvalue(), err
+    browser = _browsing(fake, err)[0] if fake is not None else None
+    asking = threading.Thread(target=word, daemon=True)
+    asking.start()
+    asking.join(WORD_MOST)
+    if raised:
+        raise raised[0]
+    assert ended, f"aw control app did not end within {WORD_MOST} s: {err.getvalue()}"
+    if browser is not None:
+        browser.join(30)
+    return ended[0], out.getvalue(), err
+
+
+async def _unserved(ctx: main.Context) -> Mapping[str, object]:
+    """The fleet's settings of a GitHub no test reaches: for a start, which reads them and asks GitHub nothing."""
+    return {"github_app_api_url": "https://ghe.example/api/v3", "tls_ca_file": "", "network_proxy": "none"}
 
 
 def _browsing(fake: Fake, err: Said) -> tuple[threading.Thread, dict[str, object]]:
@@ -1538,14 +1673,23 @@ def _browsing(fake: Fake, err: Said) -> tuple[threading.Thread, dict[str, object
 
 
 def test_aw_control_app_makes_the_app_through_the_controller_s_start_and_complete_and_the_owner_s_browser(
-    tmp_path: Path, fake: Fake
+    tmp_path: Path, fake: Fake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Card L46h: the client's word asks the start with its page's port and its state's digest, follows it to the
     manifest, serves the page the owner's browser makes the App from, asks the complete, hands it GitHub's redirect on
     the key holder's input channel alone and follows it to its end, the App's ID and key kept in the key holder and its
-    sentence said. No approval is asked, and neither the state nor the code is said or sent in any argument."""
+    sentence said. No approval is asked, and neither the state nor the code is said or sent in any argument. The
+    page listens on this computer's loopback alone (review 639's L1)."""
     keys = Keys({}, names.MAKE_GITHUB_APP)
     served = Served(tmp_path, keys, _settings(fake))
+    hosts: list[object] = []
+    serving = asyncio.start_server
+
+    async def bound(*args: object, **kwargs: object) -> asyncio.Server:
+        hosts.append(args[1])
+        return await serving(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(asyncio, "start_server", bound)
     out, err = io.StringIO(), Said()
     controller = client_state.Controller("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "ctl.example", "laptop1", tmp_path)
     browser, seen = _browsing(fake, err)
@@ -1586,7 +1730,7 @@ def test_aw_control_app_makes_the_app_through_the_controller_s_start_and_complet
         + err.getvalue()
         + json.dumps([params for _, method, params in served.calls if method != "input.put"])
     )
-    assert state not in said and CODE not in said
+    assert state not in said and CODE not in said and hosts == ["127.0.0.1"]
 
 
 def test_aw_control_app_replace_waits_for_its_approval_then_puts_a_new_app_over_the_kept_one(
@@ -1596,7 +1740,7 @@ def test_aw_control_app_replace_waits_for_its_approval_then_puts_a_new_app_over_
     says the approval and its page, reads it until a person gives it and asks the start again with its request_id;
     the complete then puts the new App's key and ID over the kept ones."""
     keys = Keys({store.GITHUB_APP_ID: KEPT_ID, store.GITHUB_APP_KEY: "the kept key"}, names.MAKE_GITHUB_APP)
-    served = Served(tmp_path, keys, _settings(fake))
+    served = Served(tmp_path, keys, _settings(fake), approves=True)
     out, err = io.StringIO(), Said()
     controller = client_state.Controller("6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "ctl.example", "laptop1", tmp_path)
     browser, seen = _browsing(fake, err)
@@ -1625,13 +1769,11 @@ def test_aw_control_app_replace_waits_for_its_approval_then_puts_a_new_app_over_
     assert err.getvalue().splitlines()[0] == linked
 
 
-def test_aw_control_app_s_refusals_say_one_line_and_serve_no_page_past_a_start_that_fails(
-    tmp_path: Path, fake: Fake
-) -> None:
+def test_aw_control_app_s_refusals_say_one_line_and_serve_no_page_past_a_start_that_fails(tmp_path: Path) -> None:
     """--replace without app, or beside another word, is refused with nothing asked; a start the controller refuses is
     said in its words; a start whose job fails, an App kept and no replace asked, or fails after saying its manifest,
-    ends the word in the job's own sentence before any page is said."""
-    nothing = Served(tmp_path / "none", Keys({}), _settings(fake))
+    ends the word in the job's own sentence before any page is said. No GitHub is reached, and none runs."""
+    nothing = Served(tmp_path / "none", Keys({}), _unserved)
     for values in ({"replace": True}, {"word": "unlock", "replace": True}):
         status, out, err = _app(nothing, tmp_path, **values)
         assert (status, out, err.getvalue(), nothing.calls) == (
@@ -1640,20 +1782,20 @@ def test_aw_control_app_s_refusals_say_one_line_and_serve_no_page_past_a_start_t
             client_app.REPLACE_ALONE + "\n",
             [],
         )
-    refusing = Served(tmp_path / "refused", Keys({}), _settings(fake), refusing=names.MAKE_GITHUB_APP)
+    refusing = Served(tmp_path / "refused", Keys({}), _unserved, refusing=names.MAKE_GITHUB_APP)
     status, out, err = _app(refusing, tmp_path, word="app")
     said = client_control.REFUSED.format(
         controller="6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", message="this device may not ask it"
     )
     assert (status, out, err.getvalue().splitlines()) == (EXITS["refused"], "", [said])
-    kept = Served(tmp_path / "kept", Keys({store.GITHUB_APP_ID: KEPT_ID}, names.MAKE_GITHUB_APP), _settings(fake))
+    kept = Served(tmp_path / "kept", Keys({store.GITHUB_APP_ID: KEPT_ID}, names.MAKE_GITHUB_APP), _unserved)
     status, out, err = _app(kept, tmp_path, word="app")
     why = client_app.ENDED.format(
         job="0000000000000001", method=names.MAKE_GITHUB_APP, state="failed", why=github_manifest.KEPT
     )
     assert (status, out, err.getvalue()) == (EXITS["failed"], "", f"error: {why}\n")
     assert [method for _, method, _ in kept.calls] == [names.MAKE_GITHUB_APP, follow.FOLLOW]
-    late = Served(tmp_path / "late", Keys({}, names.MAKE_GITHUB_APP), _settings(fake))
+    late = Served(tmp_path / "late", Keys({}, names.MAKE_GITHUB_APP), _unserved)
     real = late.works[names.MAKE_GITHUB_APP]
 
     async def failing(ctx: main.Context) -> str:
@@ -1696,3 +1838,159 @@ def test_a_ctrl_c_while_the_complete_is_asked_stops_the_word_saying_what_is_left
         socket.create_connection((client_app.LOOPBACK, urllib.parse.urlsplit(page).port), timeout=5).close()
     gc.collect()
     assert [record.getMessage() for record in caplog.records if record.name == "asyncio"] == []
+
+
+def test_a_ctrl_c_in_either_follow_or_a_job_ended_cancelled_exits_cancelled_saying_what_is_left(
+    tmp_path: Path, fake: Fake
+) -> None:
+    """Review 639's M1: a Ctrl-C in the start's follow, pressed once (its job cancelled) or twice (no longer
+    followed), ends the word as cancelled saying STOPPED, its made task never run again (the hang the builder found,
+    failed by _app's bound); from the complete's input put on, the complete may keep the App all the same, and the
+    word says so with the App to delete where it did not and the command that says which (AGAIN): pressed in the
+    complete's follow, here once the complete kept it, as one converted under its shield does, or as the put's answer
+    is read (review 643's U2)."""
+    ended = []
+    cases = (
+        (names.MAKE_GITHUB_APP, 1, None),
+        (names.MAKE_GITHUB_APP, 2, None),
+        (names.COMPLETE_GITHUB_APP, 1, None),
+        (names.COMPLETE_GITHUB_APP, 0, KeyboardInterrupt()),
+    )
+    for kind, presses, put_then in cases:
+        keys = Keys({}, names.MAKE_GITHUB_APP)
+        served = Served(tmp_path / f"{kind}-{presses}", keys, _settings(fake))
+        served.presses[kind], served.put_then = presses, put_then
+        complete = kind == names.COMPLETE_GITHUB_APP
+        status, out, err = _app(served, tmp_path, fake if complete else None, word="app")
+        lines = err.getvalue().splitlines()
+        said = tuple(lines[-2:] if complete else lines[-1:])
+        ended.append((status, out, said, len(served.cancels), store.GITHUB_APP_ID in keys.kept))
+    stopped, handed = client_app.STOPPED, client_app.HANDED_STOPPED.format(web=fake.base)
+    assert ended == [
+        (EXITS["cancelled"], "", (stopped,), 1, False),
+        (EXITS["cancelled"], "", (stopped,), 1, False),
+        (EXITS["cancelled"], "", (handed, client_app.again()), 1, True),
+        (EXITS["cancelled"], "", (handed, client_app.again()), 0, False),
+    ]
+
+
+def test_aw_control_app_asks_the_complete_on_a_session_of_its_own_after_the_person_was_at_github(
+    tmp_path: Path, fake: Fake
+) -> None:
+    """Review 639's M2: the start's session is closed once the start is asked, so the complete, asked after the person
+    was at GitHub for as long as it took, connects afresh: here each connection ends after its first call, as one that
+    died meanwhile, and the App is made all the same, on four connections (the start, its follow, the complete and
+    its follow)."""
+    keys = Keys({}, names.MAKE_GITHUB_APP)
+    served = Served(tmp_path, keys, _settings(fake))
+    served.most = 1
+    status, out, err = _app(served, tmp_path, fake, word="app")
+    assert (status, served.connects) == (EXITS["done"], 4), err.getvalue()
+    assert keys.kept[store.GITHUB_APP_ID] == APP and out.startswith("the GitHub App agent-warehouse-fake is made")
+
+
+def test_aw_control_app_s_failures_after_github_made_the_app_each_name_it_and_none_before_names_one(
+    tmp_path: Path, fake: Fake
+) -> None:
+    """Review 639's M3 and L2, review 643's M1, L1 and L2: once GitHub made the App, every failure of the client's
+    own, and every end of the complete's job whose own words do not, names it at <web>/settings/apps: kept by the
+    controller nowhere where the complete was refused, answered with no job or never handed its input, and otherwise
+    not known here, AGAIN then said. The start's failures of the client's own say no App is made, its answer lost
+    and its repeat spent saying it in START_LOST, and a controller of another schema is said once as it is. The fake
+    GitHub converts its one code once, so the complete unended keeps the App and the endless one is refused at GitHub,
+    unseen by the word. A complete's end that names the App itself is said in its own words alone."""
+    web, complete, start = fake.base, names.COMPLETE_GITHUB_APP, names.MAKE_GITHUB_APP
+    unkept, unknown = client_app.UNKEPT.format(web=web), client_app.UNKNOWN.format(web=web)
+
+    def ran(name: str, change: Callable[[Served], None], browsed: bool = True) -> tuple[int, str, bool, bool]:
+        keys = Keys({}, start, unread=frozenset({store.GITHUB_APP_STARTED}) if name == "unread" else frozenset())
+        served = Served(tmp_path / name, keys, _settings(fake))
+        change(served)
+        status, _, err = _app(served, tmp_path, fake if browsed else None, word="app")
+        lines = err.getvalue().splitlines()
+        failed = [line for line in lines if line.startswith("error: ")][-1]
+        return status, failed, lines[-1] == client_app.again(), store.GITHUB_APP_ID in keys.kept
+
+    def unsaying(served: Served) -> None:
+        async def said_nothing(ctx: main.Context) -> str:
+            return "succeeded"
+
+        served.works[complete] = said_nothing
+
+    def naming(served: Served) -> None:
+        async def refused_at_github(ctx: main.Context) -> str:
+            raise github.Failed(NAMED.format(web=web))
+
+        served.works[complete] = refused_at_github
+
+    cases = {
+        "refused": (lambda served: setattr(served, "refusing", complete), True),
+        "jobless": (lambda served: served.jobless.add(complete), True),
+        "unopened": (lambda served: setattr(served, "unopened", transport.Lost("the relay ended")), True),
+        "unput": (lambda served: setattr(served, "unput", transport.Answered("arguments", "arguments", {})), True),
+        "unput-lost": (lambda served: setattr(served, "unput", transport.Lost("the relay ended")), True),
+        "put-lost": (lambda served: setattr(served, "put_then", transport.Lost("the relay ended")), True),
+        "unended": (lambda served: served.unended.add(complete), True),
+        "endless": (lambda served: served.endless.add(complete), True),
+        "unread": (lambda served: None, True),
+        "skewed-complete": (lambda served: served.skewed.add(complete), True),
+        "unsaid": (unsaying, True),
+        "named": (naming, True),
+        "start-lost": (lambda served: served.lost.add(start), False),
+        "start-jobless": (lambda served: served.jobless.add(start), False),
+        "skewed": (lambda served: served.skewed.add(start), False),
+    }
+    said = {name: ran(name, change, browsed) for name, (change, browsed) in cases.items()}
+    made, failed = "0000000000000002", EXITS["failed"]
+    lost = client_app.UNCONFIRMED.format(why="the relay ended") + unknown
+    assert said == {
+        "refused": (
+            failed,
+            "error: " + client_app.REFUSED.format(method=complete, message=REFUSAL) + unkept,
+            False,
+            False,
+        ),
+        "jobless": (failed, "error: " + client_app.JOBLESS.format(method=complete) + unkept, False, False),
+        "unopened": (failed, "error: " + client_app.UNHANDED.format(why="the relay ended", web=web), False, False),
+        "unput": (failed, "error: " + client_app.UNHANDED.format(why="arguments", web=web), False, False),
+        "unput-lost": (failed, "error: " + lost, True, False),
+        "put-lost": (failed, "error: " + lost, True, False),
+        "unended": (
+            failed,
+            "error: " + client_app.UNFOLLOWED.format(job=made, method=complete, why=STAND_IN) + unknown,
+            True,
+            True,
+        ),
+        "endless": (
+            failed,
+            "error: "
+            + client_app.ENDED.format(job=made, method=complete, state="lost", why="it said no more")
+            + unknown,
+            True,
+            False,
+        ),
+        "unread": (
+            failed,
+            "error: "
+            + client_app.ENDED.format(job=made, method=complete, state="failed", why="Refused: internal")
+            + unknown,
+            True,
+            False,
+        ),
+        "unsaid": (failed, "error: " + client_app.UNSAID.format(job=made, method=complete) + unknown, True, False),
+        "skewed-complete": (failed, SKEWED + unknown, True, False),
+        "named": (
+            failed,
+            "error: " + client_app.ENDED.format(job=made, method=complete, state="failed", why=NAMED.format(web=web)),
+            False,
+            False,
+        ),
+        "start-lost": (failed, "error: " + client_app.START_LOST.format(method=start), False, False),
+        "start-jobless": (
+            failed,
+            "error: " + client_app.JOBLESS.format(method=start) + client_app.UNMADE,
+            False,
+            False,
+        ),
+        "skewed": (failed, SKEWED + client_app.UNMADE, False, False),
+    }

@@ -1741,9 +1741,20 @@ both and a replace waits for a secret's approval (card L46f). The word that asks
 waiting for the replace's approval as `control`'s words wait, follows the job to its form and manifest, serves its page,
 asks the complete and hands it the state and GitHub's code as its one `redirect` input on the key holder's input
 channel, then follows it to its end and says its sentence; a start or complete that ends otherwise is said in its job's
-words, and `--replace` without `app` is refused, nothing asked (`tests/unit/test_control_github_app.py`). Neither the
-vault nor a machine's identity is on the controller: a host's settings for the read and a machine's resolved settings
-come with that fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in memory only, so the
+words, and `--replace` without `app` is refused, nothing asked (`tests/unit/test_control_github_app.py`). The start's
+session is closed once the start is asked, so the complete, asked after the person was at GitHub, connects afresh
+(review 639's M2). Once GitHub made the App, every failure of the word's own, and every end of the complete's job whose
+own words do not, names it at `<web>/settings/apps` by what the complete holds: no App kept where it was refused or
+answered with no job, or its input was refused or never reached the input channel (`UNKEPT`, `UNHANDED`), and not known
+here from the input's put on (`UNKNOWN`), `aw control app` then said as the command that says which (`AGAIN`: a start
+where one is kept fails `KEPT`); the start's own failures say no App is made, and its job's ends are said in the job's
+words (review 639's M3, review 643's M1). A Ctrl-C in either follow, or a job of either followed to a cancelled end,
+exits 130 (`EXITS["cancelled"]`, as `remote.py`'s `EXIT_OF` gives a cancelled job), said by `STOPPED` before the
+complete's input is put and by `HANDED_STOPPED`, which names the App, from then on; in the replace's approval wait it is
+`control`'s own sentence (review 639's M1). A controller of another schema met by a follow is said in its own sentence,
+once. Neither the vault nor a machine's identity is on the controller: a host's settings for the read and a machine's
+resolved settings come with that fleet (`tests/unit/test_control_wiring.py`). The key holder keeps the device table in
+memory only, so the
 service gives it the devices not revoked (`devices.set`; it reads a device absent as revoked, so the table never grows
 with the revoked) on every connection it makes to it, holds one connection open from its
 start and makes another after the key holder ends one, so a key holder started again is given the table at once; a
