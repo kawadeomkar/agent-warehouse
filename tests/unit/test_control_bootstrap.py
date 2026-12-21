@@ -1934,8 +1934,8 @@ def test_a_kept_plan_a_run_again_contradicts_is_asked_and_dropped_only_where_not
     host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
     """Card L46y (X19): a plan kept with a TPM and a run again with --no-tpm: asked with both said, a no refused naming
-    --replan, the record kept; --replan drops it and makes the control VM with no TPM, at a VMID of its own; --replan
-    once the kept plan's control VM is made refused (MADE_FROM), nothing changed."""
+    --replan, the record kept; a yes drops it and makes the control VM with no TPM, at a VMID of its own; --replan,
+    asking nothing, once the kept plan's control VM is made refused (MADE_FROM), nothing changed."""
     given = {"address": "192.0.2.93/24", "gateway": "192.0.2.1", "name": "control-replanned", "no_tpm": True}
     kept_plan, records = _plan("control-replanned", address="192.0.2.93/24"), {}
     for case in ("no", "replan", "made"):
@@ -1957,17 +1957,34 @@ def test_a_kept_plan_a_run_again_contradicts_is_asked_and_dropped_only_where_not
     )
     assert err.startswith("error: ") and err.endswith(" --name control-replanned --no-tpm --replan"), err
     assert "keeps control's plan for VMID 9093" in err
-    status, asked = _control(host, pki, tmp_path / "replan", monkeypatch, YES, engine_guard, **given, replan=True)
+    status, asked = _control(host, pki, tmp_path / "replan", monkeypatch, YES, engine_guard, **given)
     kept = control.recorded(tmp_path / "replan" / "state" / "controller")
     assert status == 0 and kept is not None and (kept["tpm"], kept["vmid"] != 9093) == (False, True)
-    assert "tpmstate0" not in _config(host[0], kept["vmid"]) and not [each for each in asked if "Drop the" in each]
-    made = _control(host, pki, tmp_path / "made", monkeypatch, YES, engine_guard, **given, replan=True)[0]
+    assert (
+        "tpmstate0" not in _config(host[0], kept["vmid"]) and len([each for each in asked if "Drop the" in each]) == 1
+    )
+    made, asked = _control(host, pki, tmp_path / "made", monkeypatch, YES, engine_guard, **given, replan=True)
     err = capsys.readouterr().err.strip()
     assert made == control.EXITS["refused"] and "the control VM control-replanned made from it is there" in err, err
+    assert not [each for each in asked if "Drop the" in each]
     assert [(tmp_path / case / "state" / "controller" / control.RECORD).read_text() for case in ("no", "made")] == [
         records["no"],
         records["made"],
     ]
+
+
+def test_a_kept_plan_whose_hand_over_began_is_never_dropped(tmp_path: Path) -> None:
+    """Card L46y: a record keeping a store, a VM handed or a hand-over under way is refused (UNDROPPED) before
+    Proxmox is read, in this process, the record kept."""
+    plan = _plan("control-handed", address="192.0.2.95/24")
+    for field in ("fleet_key", "handed", "handing"):
+        folder = tmp_path / field
+        assert control.prepared(folder, plan) is None
+        control._record(folder, plan, 9095)
+        kept = {**(control.recorded(folder) or {}), field: "given"}
+        with pytest.raises(control.Refused) as refused:
+            control.replanned(None, folder, kept, control._Waits())  # pyrefly: ignore[bad-argument-type]
+        assert "the hand-over it began is under way" in str(refused.value) and (folder / control.RECORD).exists()
 
 
 def _ran_out(monkeypatch, base: str) -> list[str]:
