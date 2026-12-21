@@ -50,7 +50,6 @@ FLEET = "7c9e6679-7425-40de-944c-e07fc1f90ae7"
 OTHER = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
 CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 SECOND = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
-EACH_WORKER = {"worker_fleet"}
 
 
 def _line(seed: int, comment: str = "") -> str:
