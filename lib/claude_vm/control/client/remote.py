@@ -191,7 +191,9 @@ def asked(
         from claude_vm.control.client import login
 
         agent = agents_device(controller)
-        return login.asked(controller, control_dir, plain, connect=connect, out=out, err=err, agent=agent)
+        return login.asked(
+            controller, control_dir, plain, connect=connect, out=out, err=err, agent=agent, detach=bool(run.detach)
+        )
     job = plain.get(JOB)
     following = verb.name == "logs" and isinstance(job, str) and plain.get("follow") is True and not plain.get("save")
     if verb.name == "logs" and not following:

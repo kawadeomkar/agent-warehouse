@@ -389,6 +389,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         answers = {method: await _read(page, caller, method) for method in reads}
         drawn = control(page.name.partition(".")[0], answers, clock())
         context = {"title": "Controller", "ceremony": "control", "control": drawn}
+        context |= {"adding": request.query_params.get("add", "")}
         context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE, "held_note": HELD_NOTE}
         context |= {"review_note": printer.said(REVIEW_NOTE, {"reviewed": REVIEWED})}
         context |= {"passkey_note": PASSKEY_NOTE, "restart_wait": RESTART_WAIT, "free_note": FREE_NOTE}

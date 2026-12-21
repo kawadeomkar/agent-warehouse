@@ -350,7 +350,7 @@ def test_a_connection_that_ends_is_opened_again_and_followed_from_the_last_numbe
 def test_the_first_ctrl_c_cancels_the_job_and_keeps_following_and_the_second_stops_following() -> None:
     session = Fake([_event(1), _event(2), _ended("cancelled")], interrupts=(2,))
     ended, drawn, said, _ = _followed(session)
-    assert ended == follow.Followed("cancelled", 2) and drawn == ["step 1", "step 2"]
+    assert ended == follow.Followed("cancelled", 2, interrupted=True) and drawn == ["step 1", "step 2"]
     assert [method for method, _ in session.calls] == [follow.FOLLOW, follow.CANCEL]
     assert said == [follow.CANCELLING.format(job=JOB)]
     twice = Fake([_event(1), _event(2), _ended("cancelled")], interrupts=(2, 3))
@@ -370,7 +370,7 @@ def test_a_ctrl_c_while_the_follow_waits_for_its_answer_cancels_and_keeps_follow
     sent, and the job is followed to its end."""
     session = Fake([_event(1), _ended("cancelled")], answers={follow.FOLLOW: KeyboardInterrupt()})
     ended, drawn, said, _ = _followed(session)
-    assert ended == follow.Followed("cancelled", 1) and drawn == ["step 1"]
+    assert ended == follow.Followed("cancelled", 1, interrupted=True) and drawn == ["step 1"]
     assert [method for method, _ in session.calls] == [follow.FOLLOW, follow.CANCEL]
     assert said == [follow.CANCELLING.format(job=JOB)]
 

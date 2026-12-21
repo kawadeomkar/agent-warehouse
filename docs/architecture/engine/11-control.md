@@ -286,21 +286,30 @@ kept whole under `--only`.
 
 **`login` at a client (card L21e).** `login` is no job of its own, since a job for the whole queue would wait on a
 person: the client (`lib/claude_vm/control/client/login.py`) signs each VM it names in to Claude, one after another,
-through the sign-in's operations below. For each it asks `signin.start`, follows its job to its end, and reads the
-attempt (`signin.read`). A waiting attempt's page is said in the base's words, never opened here, and the code is read
-hidden at the terminal and sent only as `signin.complete`'s argument; that job is followed and the attempt read again,
-claude asking the whole code again where it does. Enter alone, a blank code, or no terminal cancels the attempt
-(`signin.cancel`) and skips the VM; a Ctrl-C at the code cancels it and stops the run (130). A refusal, a lost
-connection, a refused code or an attempt that ended unsigned fails that VM alone, in claude's words where it gave some,
-and the next VM goes on. An agent's device starts the attempt and says its link and that a person completes it on the
-page, asking no code. Each VM left signed out keeps its `aw login <name> --only claude` line, said under NEXT STEPS at
-the end, and the run exits 2 where any VM failed, else 0. With no `--only`, GitHub's and Tailscale's sign-ins are said,
-on lines of their own, not built yet at a client (cards L21l and L21m), which is no failure; `--only github` or `--only
-tailscale`, no name (`aw status --only sign-ins` reads every VM's), and `--host`, `--set` or `--take-over-past` are
-refused with nothing asked. A client is not a computer in these: its page opens in no browser here, as `login_desktop`
-is the controller's setting; no forward brings the browser back (card L21k); the run is no declared run with a live
-view; and the marker of a login made and Remote Control's start after it are not the client's
-(`tests/unit/test_control_login.py`).
+through the sign-in's operations below. With nobody to ask (no terminal the run holds) it starts nothing and says each
+VM skipped in the base's words, as a computer does; an agent's device needs no terminal. For each VM it asks
+`signin.start`, follows its job to its end, and reads the attempt (`signin.read`), again for a while where the job's end
+has not reached it yet. A job that ended other than succeeded is said with its last failed step's words (else its end's)
+and the `aw logs <job>` line. A waiting attempt's page is said in the base's words, never opened here, and the code is
+read hidden at the terminal and sent only as `signin.complete`'s argument; that job is followed and the attempt read
+again, claude asking the whole code again where it does. A code the controller refuses for its form
+(`signin.complete.code:value`) is said and asked again, the attempt still waiting. Enter alone or a blank code cancels
+the attempt (`signin.cancel`, its job followed) and skips the VM; a Ctrl-C at the code cancels it and stops the run
+(130). One Ctrl-C while a job is followed asks `job.cancel` of it, as `follow` does, and once that job has ended stops
+the run too, the attempt cancelled; a second stops following. A cancel that misses (its job ended other than succeeded,
+or the controller refused it or could not be reached) is said in `UNCANCELLED`'s words, at Enter and at a Ctrl-C alike:
+claude then waits on the VM until its deadline. A refusal, a lost connection, a refused code or an attempt that ended
+unsigned fails that VM alone, in claude's words where it gave some, the attempt cancelled where it still could wait, and
+the next VM goes on; a controller that cannot be reached at all is said once, in every verb's words at a client, and the
+run stops (1). An agent's device starts the attempt and says its link and that a person completes it on the page, asking
+no code. Each VM left signed out, a VM stopped at among them, keeps its `aw login <name> --only claude` line, said under
+NEXT STEPS at the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0. With no
+`--only`, GitHub's and Tailscale's sign-ins are said, on lines of their own, not built yet at a client (cards L21l and
+L21m), which is no failure; `--only github` or `--only tailscale`, no name (`aw status --only sign-ins` reads every
+VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
+computer in these: its page opens in no browser here, as `login_desktop` is the controller's setting; no forward brings
+the browser back (card L21k); the run is no declared run with a live view; and the marker of a login made and Remote
+Control's start after it are not the client's (`tests/unit/test_control_login.py`).
 
 **`release` at a client (card L44).** The controller holds no command that writes or removes a marker, so the person's
 computer releases a listed machine itself: `release` is one of `cli/dispatch.py`'s `AT_THE_COMPUTER`, and its handler,
@@ -822,7 +831,8 @@ a pool, a template or unmarked, and one whose node does not give its configurati
 configuration is written only where it lacks
 the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account
 `names.BOOTSTRAP` with a key made here, `onboot`, `protection`, the guest agent, `backup=0` on every disk, since a
-backup would carry the store, a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`, and `SIZE`'s cores and
+backup would carry the store (Proxmox takes none on `tpmstate0`, so every backup holds the TPM's state, from which the
+machine slot, below, does not open without the disk), a `tpmstate0` volume on `proxmox_storage` unless `--no-tpm`, and `SIZE`'s cores and
 memory, X17's trial size of 2 cores and 4 GiB, where it has fewer); its disk `proxmox_vm_disk` is grown to `SIZE`'s
 16 GiB before its first start; it is started where it does not run; cloud-init's
 `/var/lib/cloud/instance/boot-finished` is read through the agent every 2 s for 300 s at most, as `pve/agent.py` waits
@@ -929,7 +939,11 @@ seconds at most a call (the step reads `enrol.signers` a `PAUSE` apart; `WAIT_ST
 with one call's `API_MOST`, under the ssh's), until it signs. `enrol.signers` names each computer not revoked with a
 passkey not revoked once, never an agent. Step 9 waits the same way for a second signer beside this computer, the
 phone added by L35c's road (`device.add`, its QR code, approved by the first passkey), saying the way only where it
-is missing. A no (said as no wait) and waits that end in vain are refused, what was made staying; a run again makes a
+is missing. Where `guest/signin`'s opener finds no browser at this computer, step 8 says beside the link the road a
+person's own computer takes, `bootstrap.headless` (card L46x, `test_control_bootstrap.py`): an SSH forward of the
+page's port to that computer's loopback through this one, never a SOCKS proxy of everything, and a Chrome of its own
+that takes the page's name to it, so the page still sees this computer's node and its own name. A no (said as no wait)
+and waits that end in vain are refused, what was made staying; a run again makes a
 new link where no passkey signs yet. Step 10: this computer's key to the saves (`saves_key`, age's identity file, 0600)
 is made in its client folder where none is (`client/saves.py`'s `ensured`), and its recipient given to root's
 `saves.keep` (`service/saves.py`): where the controller keeps it, nothing changes, and the answer counts the recovery
@@ -1613,8 +1627,9 @@ with that wiring (`tests/unit/test_control_images.py`).
 
 The attention list is `lib/claude_vm/control/service/attention.py`, a view and never text kept: it is derived each time
 it is asked from the newest succeeded status read job's documents (a read that failed or still runs is not read), each
-host's report as `status --json` prints it, and from the store, which says the controller sealed, or its seal unread,
-and the newest job that ended of each row that started jobs, and else of each kind, where it failed or was lost, with
+host's report as `status --json` prints it, and from the store, which says the controller sealed, or its seal unread
+(said as the key holder past its start limit, with where its remedy is, where systemd's `Result` for its socket is
+`service-start-limit-hit`: `starter.limited`), and the newest job that ended of each row that started jobs, and else of each kind, where it failed or was lost, with
 the command that shows its log: the service's own items, which name no VM; and from the events of the newest image build
 that succeeded or failed of each host a row still names, that host's base template where its repair waits for a
 computer, with the repair's command. A build's failure and repair are listed only while its host's row is, so a host
@@ -1785,7 +1800,8 @@ code claude refuses ends claude at once, and the attempt `failed` in claude's wo
 code posted to an attempt that is not waiting is refused `signin.not_waiting` with its state, unsent, and no job waits
 on a person. A computer and the page start and complete an attempt; an agent starts one and never completes it.
 `signin.read` answers an attempt by its ID as every device shows it (`signin.unknown` for none), to whoever may start
-one; `signin.cancel` ends a waiting attempt's claude by a job of its own, `signin.cancel` the kind, granted the hop key
+one, an agent only an attempt its own start began, as it follows only its own jobs; `signin.cancel` ends a waiting
+attempt's claude by a job of its own, `signin.cancel` the kind, granted the hop key
 alone as the start's and the complete's are, which the keeper's end runs ([§16.10](10-guest.md)): the attempt stays
 `waiting` under that job, whose `signin` event alone moves it on from `waiting` (`cancelled`, or `failed` with why), and
 an attempt not waiting is refused `signin.not_waiting` (card L21e). A computer and the page cancel one, an agent never.
@@ -2066,6 +2082,10 @@ end with that rewrite (`tests/unit/test_control_controller_page.py`).
 
 The first run's second leg is the hosting plan's task list, `lib/claude_vm/control/service/setup.py`, served at `/setup`
 by `page/tasks.py`: GitHub, how Claude signs in, the VM defaults, notifications and the first VM, each changeable later.
+Above them it reads `device.list`: while fewer than two devices hold a passkey it says a second approver is missing
+and links `/control?add=phone#add`, the controller's Add a device with A phone chosen; once there are two it names the
+phones among them (a device with no SSH key), else the others (L46w,
+`tests/unit/test_control_setup.py`).
 The VM defaults are the fleet's own settings (`vm_cores`, `vm_memory_mb`, `vm_disk_size`, `github_projects` and
 Remote Control's `claude_code_remote_control_permission_mode`, each field's default and choices the registry's), written
 through `settings.set` under the session's caller, so its checks, its audit and the approval a listed or widening one
@@ -2190,7 +2210,11 @@ by none but its own; `tests/unit/test_control_push.py` holds it to those RFCs' o
 each request a stand-in push service records. The signing key is a credential of the service's unit,
 `agent-warehouse-push` by `ImportCredential=` (no separate unit for notifications), which `main.signing` reads from the
 unit's credentials folder; with none no push is made, and one that is there but cannot be read, or is no P-256 private
-key, is said once and no push is made. The request leaves the controller by a send function alone, which is open point
+key, is said once and no push is made; but on systemd 255's system manager an `ImportCredential=` credential that
+does not decrypt fails the unit's start (243/CREDENTIALS), as the machine slot's does (below), so a push credential
+that stops decrypting would take the service down, and one sealed to the TPM needs `DeviceAllow=/dev/tpmrm0 rw` beside
+the unit's `PrivateDevices=yes`, as the slot's drop-in has: the card that makes the push credential (open point 17)
+holds both. The request leaves the controller by a send function alone, which is open point
 17 (from the VM itself, or by a host's relay), not chosen here, and whose contract is one POST of the request to its URL
 as given, no redirect followed (one would hand the VAPID token to another origin), and the answer's status alone read,
 waited for 30 seconds at most: until it is, the service runs with none, `setup.tasks` says notifications cannot start
@@ -2509,15 +2533,31 @@ is unsealed: `systemd-creds encrypt` seals the secret to the host's key file and
 with a working TPM, and `auto` then seals to the host's key alone without a word (experiment X33). A TPM whose libraries
 are missing is refused, never sealed past; with no TPM the slot rests on the host's key file alone. The key is read back
 from the credential's header (its first 16 bytes name the key's type), and a credential on another key than the one
-named is refused. Then the slot goes into the store, the key is recorded in a root's file the health record reads
+named is refused, one on the TPM alone above all: the slot is never sealed to the TPM without the host's key file
+(`/var/lib/systemd/credential.secret`, on the control VM's disk), so the TPM's state alone opens nothing. That is what
+keeps the slot out of a backup: Proxmox takes no `backup=0` on `tpmstate0` (PVE 9.2, experiment X19's case 6), so every
+`vzdump` of the control VM holds its TPM's state (a SeaBIOS VM, it has no `efidisk0`), and its disk, `backup=0`, is
+left out. Then the
+slot goes into the store, the key is recorded in a root's file the health record reads
 (`none` where no slot is made) and, last, a drop-in of the key holder's unit names the credential in
 `ImportCredential=`, which finds it by name in systemd's credential store, so the drop-in exists only while the slot and
-the credential do; a removal takes the drop-in out first and the credential last. A make that fails takes out what it
+the credential do; a removal takes the drop-in out first and the credential last. Where the slot rests on the TPM the
+drop-in also has `DeviceAllow=/dev/tpmrm0 rw`: systemd decrypts a credential in the unit's cgroup, under its device
+policy, which `PrivateDevices=yes` closes, so without it every start of the key holder after the slot is sealed fails
+(`/dev/tpmrm0: Operation not permitted`, status 243/CREDENTIALS: X19's fourth bug, on systemd 255), an update's restart
+and a reboot alike. The device policy is all it opens: the unit keeps `PrivateDevices=yes` and its whole sandbox, whose
+private `/dev` holds no TPM, so the key holder itself cannot open it (read on systemd 255 with a device the policy
+closes, 2026-12-21: refused at the credential's read with 243 alone, read with `DeviceAllow=`, and absent from the
+unit's `/dev`). The floor is the control VM's image, Ubuntu 24.04 with systemd 255: `ImportCredential=` is
+systemd 254's, and on 250 to 253 a slot would be made that its key holder never reads, which nothing refuses, since no
+release on the product's path runs one. A make that fails takes out what it
 wrote, the slot included, and tells systemd again once the drop-in is out; one where a slot is there is refused. A
-credential that no longer decrypts (the VM's TPM state or the host's key lost) is passed over by `ImportCredential=` and
-the key holder starts sealed, for the passphrase, where `LoadCredentialEncrypted=` would fail the unit's start (status
-243): so it was in a user's manager on systemd 259; 255's user manager searches no credential store of the user's, and
-the system manager's case is the add-on's scenario. The key holder refuses a re-key while the machine slot exists
+credential that no longer decrypts (the VM's TPM state or the host's key lost) was passed over by `ImportCredential=`
+in a user's manager on systemd 259, the key holder starting sealed, for the passphrase; under systemd 255's system
+manager it fails the unit's start (status 243/CREDENTIALS, read on a lane, 2026-12-21), as `LoadCredentialEncrypted=`
+would, until systemd's start limit, which the page's fleet screen says with the guide's way out: the attention list's
+`keys.limited`, read from the key holder's socket, whose `Result` is then `service-start-limit-hit` while the service's
+stays at its last failure's (`exit-code`), read on systemd 255 (review 658's H1). The key holder refuses a re-key while the machine slot exists
 (`slot.machine`), since a re-key keeps the passphrase's slot alone: root takes the slot out, re-keys and makes it again.
 At its start the key holder opens the store by the machine slot where the credential is in its credentials folder, and
 otherwise by the identity systemd hands back from the unit's descriptor store: under "ask me after every restart" (no

@@ -33,6 +33,7 @@ FIELD_LIMIT: Final = 120
 LINE_LIMIT: Final = 400
 SEALED: Final = "sealed"
 UNREAD: Final = "seal.unread"
+LIMITED: Final = "keys.limited"
 COPIED: Final = "passkey.copied"
 BROKEN: Final = "audit.broken"
 LARGE: Final = "store.large"
@@ -57,6 +58,11 @@ SEALED_SAID: Final = (
     "the controller is sealed: nothing scheduled runs and no job is given a secret until the store is unlocked"
 )
 UNREAD_SAID: Final = "the controller cannot tell whether its store is sealed: the key holder did not answer"
+LIMITED_SAID: Final = (
+    "the key holder failed its last starts, and systemd starts it no more: as root on the control VM, journalctl -u"
+    f" {names.KEYS_UNIT} says why, and where its machine slot does not open, the guide's \"The machine slot's way out\""
+    " says what to do"
+)
 COPIED_SAID: Final = (
     "passkey {passkey} of {device} signed with a counter that did not rise: two approvals sent out of order or a "
     "restored key do that, and so does a copy: where neither of the first is so, revoke it and enrol a new one"
@@ -166,11 +172,13 @@ def stored(
     copied: Sequence[tuple[str, str]] = (),
     size: int = 0,
     review: bool = False,
+    limited: bool = False,
 ) -> list[Item]:
     """The items the store and the seal say: the controller sealed, or its seal unread (None), each job of ended, one
     that ended failed or lost, with the command that shows its log, each passkey of copied, by its audit subject and
     its device, one not revoked whose counter did not rise, the store's size, in bytes, once it is half the bound an
-    export carries (fleet/export.py's MOST_STORE) or more, and the review of every device an import owes (card L24b)."""
+    export carries (fleet/export.py's MOST_STORE) or more, and the review of every device an import owes (card L24b); a
+    seal unread said as the key holder's start limit where limited."""
     from claude_vm.fleet import export
 
     items = [Item(SEALED, CONTROLLER, line("problem", SEALED_SAID))] if sealed else []
@@ -179,7 +187,8 @@ def stored(
     if 2 * size >= export.MOST_STORE:
         said = LARGE_SAID.format(size=size >> 20, most=export.MOST_STORE >> 20)
         items.append(Item(LARGE, CONTROLLER, line("problem", said)))
-    items += [Item(UNREAD, CONTROLLER, line("problem", UNREAD_SAID))] if sealed is None else []
+    unread = (LIMITED, LIMITED_SAID) if limited else (UNREAD, UNREAD_SAID)
+    items += [Item(unread[0], CONTROLLER, line("problem", unread[1]))] if sealed is None else []
     for job, kind, state in ended:
         said = f"job {job}, {kind}, ended {state}"
         items.append(Item(f"{JOBS}.{state}", job, line("problem", said, _logs(job))))
@@ -246,21 +255,25 @@ class Attention:
         sealed: schedule.Sealed,
         clock: Callable[[], int] = _now,
         said: Said | None = None,
+        limited: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         self.store = store
         self.documents = documents
         self.sealed = sealed
         self.clock = clock
         self.said = said
+        self.limited = limited
 
     async def items(self) -> list[Item]:
         """Every item now, ranked by level as status ranks them, each with its dismissal where it has one."""
         newest, ended, copied, marks, built, exported, size, review = await self.store.read(_known)
         sealed = await self._sealed()
+        limited = sealed is None and await self._limited()
         said = await self.documents.read(newest[0]) if newest is not None else {}
         repaired = [item for job in built for item in repairs(await self.said(job))] if self.said is not None else []
         breaks = broken(await self.said(exported)) if self.said is not None and exported is not None else []
-        listed = [*stored(sealed, ended, copied, size, review is not None), *documented(said), *repaired, *breaks]
+        listed = [*stored(sealed, ended, copied, size, review is not None, limited), *documented(said)]
+        listed += [*repaired, *breaks]
         items = sorted(listed, key=lambda item: LEVELS.index(item.line["level"]))
         return [replace(item, dismissed_at=marks.get((item.kind, item.machine))) for item in items]
 
@@ -269,6 +282,12 @@ class Attention:
             return bool(await self.sealed())
         except Exception:
             return None
+
+    async def _limited(self) -> bool:
+        try:
+            return self.limited is not None and await self.limited()
+        except Exception:
+            return False
 
     async def dismiss(self, kind: str, machine: str) -> bool:
         """The item of kind and machine marked dismissed, where it is on the list now: whether it is."""

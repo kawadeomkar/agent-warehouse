@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import dataclasses
+import functools
 import json
 import tempfile
 from pathlib import Path
@@ -22,7 +23,7 @@ from claude_vm import proxmox
 from claude_vm.cli import status_given, status_inputs
 from claude_vm.control import names
 from claude_vm.control.job import github, status_read
-from claude_vm.control.service import admission, api, approvals, audit, jobs, keyfiles, main, opened, store
+from claude_vm.control.service import admission, api, approvals, audit, jobs, keyfiles, main, opened, starter, store
 from claude_vm.engine import fleet
 from claude_vm.fleet import hopkeys, hosts, paths, record, sealed, vaultkey
 from claude_vm.ssh import hostkeys
@@ -425,7 +426,8 @@ async def test_the_fleet_opens_when_its_record_appears_and_a_record_of_a_newer_f
     """The service's parts over the fleet at a home with no record answer as Unopened (a status read refused
     UNOPENED); one of a newer format is refused by name on the service's log, once; the fleet opens at the change
     its record makes, with no restart; a status read's settings (fresh) are refused UNOPENED while it is not, and
-    are its hosts' once it is (card L46j)."""
+    are its hosts' once it is (card L46j). Its attention list asks systemd whether the key holder is past its start
+    limit (card L46p)."""
     monkeypatch.setattr(admission, "accounts", lambda: {})
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = opened.home(root)
@@ -435,6 +437,7 @@ async def test_the_fleet_opens_when_its_record_appears_and_a_record_of_a_newer_f
         trail = await audit.Trail.open(kept, path=str(tmp_path / "no-journal"))
         made = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)}, STEP)
         parts = main.parts(kept, trail, "control.stand-in.ts.net", "3.1.0", made)
+        limited = parts.attention.limited
         unopened = await parts.api.dispatch(asked, reading)
         alone = await made.hosts(), await made.approving(), await made.minted(), made.seeded("lab")
         _home(root)
@@ -455,6 +458,8 @@ async def test_the_fleet_opens_when_its_record_appears_and_a_record_of_a_newer_f
     assert said.count(f"{names.SERVICE}: fleet: ") == 1 and f"format {record.FORMAT + 1}" in said, said
     assert hosts == ("bad", "far", "lab")
     assert unfresh.value.code == main.UNOPENED and sorted(fresh) == list(hosts)
+    assert isinstance(limited, functools.partial) and limited.func is starter.limited
+    assert limited.args == (names.KEYS_SOCKET_UNIT,)
 
 
 @pytest.mark.anyio

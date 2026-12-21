@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 START: Final = names.START_SIGNIN
 COMPLETE: Final = names.COMPLETE_SIGNIN
-READ: Final = "signin.read"
+READ: Final = names.READ_SIGNIN
 CANCEL: Final = names.CANCEL_SIGNIN
 EVENT: Final = "signin"
 CODE: Final = "code"
@@ -54,7 +54,7 @@ STATES: Final = (*OPEN, *ENDED)
 TAKEN: Final = "signin.taken"
 NO_MACHINE: Final = "signin.no_machine"
 UNKNOWN: Final = "signin.unknown"
-NOT_WAITING: Final = "signin.not_waiting"
+NOT_WAITING: Final = names.NOT_WAITING_SIGNIN
 UNSENT: Final = "signin.unsent"
 UNPLACED: Final = "machine.no_address"
 STARTS: Final[Mapping[str, api.Error]] = {
@@ -338,7 +338,8 @@ class Signins:
         ]
 
     async def recover(self) -> None:
-        """Each attempt the service's last run left starting or completing watched again from its job's first event."""
+        """Each attempt the service's last run left starting or completing, or waiting under a cancel's job, watched
+        again from its job's first event."""
         for attempt, job in await self.store.read(_unsettled):
             self._watch(attempt, job)
 
@@ -363,7 +364,9 @@ class Signins:
         return await self.complete(str(arguments[ATTEMPT]), code, str(arguments[jobs.REQUEST_ID]), caller)
 
     async def _read(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
-        found = await self.read(str(arguments[ATTEMPT]))
+        attempt = str(arguments[ATTEMPT])
+        readable = await self.store.read(functools.partial(_readable, attempt, caller))
+        found = await self.read(attempt) if readable else None
         if found is None:
             raise api.Refused(UNKNOWN)
         return found
@@ -579,11 +582,27 @@ def chain(job: str) -> str:
     return f"{SIGNIN}:{job}:"
 
 
+def _readable(attempt: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:
+    """Whether caller reads attempt: the page and a person's device any, an agent's only one its own start began, as
+    an agent follows only its own jobs (jobs._followable); an unknown attempt is the store's to say."""
+    if caller.device is None:
+        return True
+    query = "SELECT id, kind = 'agent' FROM devices WHERE name = ? AND revoked_at IS NULL"
+    asker = connection.execute(query, (caller.device,)).fetchone()
+    if asker is None or not asker[1]:
+        return asker is not None
+    rows = connection.execute(
+        "SELECT arguments FROM jobs WHERE kind = ? AND device = ? AND instr(arguments, ?) > 0",
+        (START, asker[0], attempt),
+    ).fetchall()
+    return any(isinstance(said := json.loads(given), dict) and said.get(ATTEMPT) == attempt for (given,) in rows)
+
+
 def _of_job(job: str, connection: sqlite3.Connection) -> list[Attempt | None]:
     rows = connection.execute(
-        "SELECT arguments FROM jobs WHERE (id = ? AND kind IN (?, ?)) OR (kind = ? AND substr(request_id, 1, ?) = ?) "
-        "ORDER BY created_at, rowid",
-        (job, START, COMPLETE, START, len(chain(job)), chain(job)),
+        "SELECT arguments FROM jobs WHERE (id = ? AND kind IN (?, ?, ?)) "
+        "OR (kind = ? AND substr(request_id, 1, ?) = ?) ORDER BY created_at, rowid",
+        (job, START, COMPLETE, CANCEL, START, len(chain(job)), chain(job)),
     ).fetchall()
     attempts: list[str] = []
     for (given,) in rows:

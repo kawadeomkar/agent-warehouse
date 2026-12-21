@@ -29,15 +29,16 @@ UNCANCELLED: Final = "The controller {release} cannot stop a job from here: foll
 
 @dataclass(frozen=True)
 class Followed:
-    """How a follow ended: the job's state where it ended, the last sequence number drawn, and why it ended short:
-    stopped by a second Ctrl-C (or a first the controller cannot act on), lost past TRIES, or a reopen that met a
-    controller of another schema (skewed, its sentence)."""
+    """How a follow ended: the job's state where it ended, the last sequence number drawn, whether a first Ctrl-C was
+    pressed before it ended (interrupted), and why it ended short: stopped by a second Ctrl-C (or a first the
+    controller cannot act on), lost past TRIES, or a reopen that met a controller of another schema (skewed)."""
 
     state: str | None
     seq: int
     stopped: bool = False
     lost: str = ""
     skewed: str = ""
+    interrupted: bool = False
 
 
 def follow(
@@ -83,7 +84,7 @@ def follow(
             if message.get("method") == ENDED:
                 state = params.get("state")
                 if isinstance(state, str) and state in ENDS:
-                    return Followed(state, last)
+                    return Followed(state, last, interrupted=interrupts > 0)
                 raise Lost("the controller stopped relaying the job before it ended")
             seq, event = params.get("seq"), params.get("event")
             if message.get("method") == EVENT and type(seq) is int and seq > last and isinstance(event, dict):

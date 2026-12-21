@@ -62,7 +62,7 @@ from claude_vm.control.job import backup as exporting
 from claude_vm.engine import fleet, init_api, report, routes, template
 from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.fleet import machines as fleet_machines
-from claude_vm.guest import keylines
+from claude_vm.guest import keylines, signin
 from claude_vm.hosts import model
 from claude_vm.pve import access, client, outside, ownership, pin, privileges
 from claude_vm.pve import record as pve_record
@@ -2388,7 +2388,10 @@ def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_
         ("last", {"passkey": [LINKED], "approvers": [ONE, UNAPPROVED, APPROVED]}, ""),
     )
     seen = []
+    road = control.headless(LINKED["link"], "laptop")
     for run, steps, _ in runs:
+        found = [] if run in ("first", "last") else ["open", LINKED["link"]]
+        monkeypatch.setattr(signin, "opener", lambda page, env, found=found: found)
         if run != "first":
             shutil.copytree(tmp_path / "first" / "state", tmp_path / run / "state")
         answers = {"enrolled there? (yes/no)": "no", **login} if run == "first" else login
@@ -2398,7 +2401,7 @@ def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_
         waits = [(each["approvers"], each["seconds"]) for each in _sent(ssh, "approvers")]
         said, reported[:] = reported[:], []
         shown = f"{linked}\n{control.LINK_ASKED}" in asked
-        seen.append((status, err.strip(), shown, control.SECOND in said, waits, len(_sent(ssh, "saves"))))
+        seen.append((status, err.strip(), shown, control.SECOND in said, waits, len(_sent(ssh, "saves")), road in said))
         handed = f"{COMPUTED['said']} {RENAMED['said']} {ONE['said']} {APPROVED['said']} {KEPT['said']}" in out
         files = [path for path in (tmp_path / run).rglob("*") if path.is_file() and ssh not in path.parents]
         token = LINKED["link"].split("#")[1]
@@ -2408,12 +2411,27 @@ def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_
         assert [each["argv"][-1] for each in _calls(ssh, "passkey")] == [shlex.join([*control.HANDOVER, "passkey"])]
     failed, most = control.EXITS["failed"], control.WAIT_STEP
     assert seen == [
-        (failed, control.UNLINKED, True, False, [], 0),
-        (failed, unpasskeyed, True, False, [(1, most)] * control.PASSKEY_WAITS, 0),
-        (failed, runs[2][2], True, True, [(1, most), (2, 0), (2, most)], 0),
-        (0, "", True, True, [(1, most), (2, 0), (2, most)], 1),
+        (failed, control.UNLINKED, True, False, [], 0, True),
+        (failed, unpasskeyed, True, False, [(1, most)] * control.PASSKEY_WAITS, 0, False),
+        (failed, runs[2][2], True, True, [(1, most), (2, 0), (2, most)], 0, False),
+        (0, "", True, True, [(1, most), (2, 0), (2, most)], 1, True),
     ]
     assert handed and LINKED["said"] not in out
+
+
+def test_a_computer_with_no_browser_is_told_a_port_forward_and_a_chrome_of_its_own_with_this_run_s_names() -> None:
+    """Card L46x: the page's port forwarded to the person's loopback through this computer, never a SOCKS proxy, and a
+    Chrome that takes the page's name to it; each command parses, its names this run's."""
+    said = control.headless(LINKED["link"], "laptop", "build-box")
+    page = "aw-control.tail0000.ts.net"
+    forward, browser = (line.strip() for line in said.splitlines() if line.startswith("    "))
+    assert shlex.split(forward) == ["ssh", "-N", "-L", f"127.0.0.1:{control.FORWARD}:{page}:443", "build-box"]
+    words = shlex.split(browser)
+    assert words[:5] == ["open", "-na", "Google Chrome", "--args", "--user-data-dir=$HOME/.aw-page-laptop"]
+    assert words[5:] == [f"--host-resolver-rules=MAP {page} 127.0.0.1:{control.FORWARD}"]
+    assert "-D" not in shlex.split(forward) and "SOCKS" not in said and LINKED["link"].split("#")[1] not in said
+    assert "enrolled as laptop" in said and said.count("laptop") == 4
+    assert socket.gethostname() in control.headless(LINKED["link"], "laptop")
 
 
 def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(

@@ -417,6 +417,7 @@ def parts(
         settings,
         setup,
         signins,
+        starter,
     )
     from claude_vm.control.service.page import app as page_app
     from claude_vm.control.service.page import guard, stream
@@ -462,7 +463,11 @@ def parts(
         opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving, place=read.place
     )
     listed = attention.Attention(
-        opened, status_read.Documents(folder), keys.sealed, said=functools.partial(_said, made)
+        opened,
+        status_read.Documents(folder),
+        keys.sealed,
+        said=functools.partial(_said, made),
+        limited=functools.partial(starter.limited, names.KEYS_SOCKET_UNIT),
     )
     watching: set[asyncio.Task[None]] = set()
     waiting = saves.Saves(opened, trail.act, folder, approving, kept=lambda: backup.due(scheduler, scheduler.clock()))
