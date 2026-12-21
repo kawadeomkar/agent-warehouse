@@ -38,7 +38,8 @@ DISK: Final = "Under 2 GiB free on the controller's disk."
 REVOKE_NOTE: Final = (
     "Revoking asks your passkey. The device's connections to the controller and its sign-ins here end at once, and its"
     " next login fails once its key file is rewritten, a moment later. An editor's forwards to machines through the"
-    " jump end with that rewrite."
+    " jump end with that rewrite. A computer's editor devices, enrolled at it, stay: revoke each of them too where its"
+    " key went with the computer."
 )
 HELD_NOTE: Final = (
     "A machine taken from an editor is closed to it once its key file is rewritten: the editor's forwards through the"

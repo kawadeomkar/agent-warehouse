@@ -35,6 +35,8 @@ CREATE TABLE devices (
     added_at INTEGER NOT NULL,
     revoked_at INTEGER,
     approve TEXT NOT NULL DEFAULT 'destructive_only' CHECK (approve IN ('destructive_only', 'every_change')),
+    enrolled_by INTEGER REFERENCES devices (id),
+    CHECK ((kind IN ('agent', 'editor')) = (enrolled_by IS NOT NULL)),
     CHECK (approve = 'destructive_only' OR kind = 'agent'),
     CHECK ((public_key IS NULL) = (fingerprint IS NULL)),
     CHECK (public_key IS NOT NULL OR node IS NOT NULL),
@@ -212,11 +214,7 @@ CREATE TABLE push_subscriptions (
     added_at INTEGER NOT NULL
 ) STRICT;
 """
-SCHEMA_2: Final = """
-ALTER TABLE devices ADD COLUMN enrolled_by INTEGER REFERENCES devices (id)
-    CHECK (enrolled_by IS NULL OR kind IN ('agent', 'editor'));
-"""
-MIGRATIONS: Final = (SCHEMA_1, SCHEMA_2)
+MIGRATIONS: Final = (SCHEMA_1,)
 
 
 class Unusable(Exception):

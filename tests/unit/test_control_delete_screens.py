@@ -24,7 +24,7 @@ from typing import Any, cast
 
 import httpx2
 import pytest
-from test_control_approvals import RP, Soft, Unit
+from test_control_approvals import BY_COMPUTER, RP, Soft, Unit
 
 from claude_vm.control import names
 from claude_vm.control.job import verbs
@@ -152,7 +152,8 @@ async def _browser(tmp_path: Path, fleet: Sequence[str] = ("pve", "nuc")) -> Asy
             ("laptop1", "computer", None),
         ):
             connection.execute(
-                "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, ?, 0)",
+                "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at, enrolled_by)"
+                f" VALUES (?, ?, ?, ?, ?, 0, {BY_COMPUTER})",
                 (name, kind, node, f"ssh-ed25519 {name}", f"SHA256:{name}"),
             )
 

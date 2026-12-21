@@ -487,7 +487,8 @@ async def test_the_service_s_start_sends_the_key_files_with_each_machine_s_last_
             fleet = await opened.at(kept, status_read.Documents(folder), where.root, {"HOME": str(tmp_path)}, STEP)
             units = wiring.Units(Path(short), wiring.Keyholder(), job.WORK)
             async with wiring._service(tmp_path, Path(short), units, fleet, monkeypatch, sent) as made:
-                await made.store.write(lambda c: held._put([("ed1", "editor", held.EDITOR, None)], c, held=[editor]))
+                rows = [("phone1", "computer", None, None), ("ed1", "editor", held.EDITOR, None)]
+                await made.store.write(lambda c: held._put(rows, c, held=[editor]))
                 await main.started(made)
                 await asyncio.sleep(20 * STEP)
                 left = await made.store.read(

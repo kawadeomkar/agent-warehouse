@@ -38,6 +38,7 @@ KEY, OTHER = _key(1), _key(2)
 ACTS = frozenset({controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL, controller.SET})
 LAPTOP = api.Caller(ACTS, 1000, Role.BRIDGE, "laptop1")
 PHONE = api.Caller(ACTS, 1000, Role.BRIDGE, "phone1")
+PHONE2 = api.Caller(ACTS, 1000, Role.BRIDGE, "phone2")
 PAGE = api.Caller(frozenset({approvals.GET, approvals.APPROVE}), None, Role.SERVICE, "laptop1")
 REVOKE = "device.revoke"
 REVOKER = api.Caller(ACTS | {REVOKE}, 1000, Role.BRIDGE, "laptop1")
@@ -328,6 +329,13 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
         editor = (await acts.ask(controller.ADD, kind="editor", request_id="e1"))["result"]
         assert isinstance(editor, dict)
         tries = [await acts.ask(controller.ENROL, token=str(editor["token"]), key=key) for key in [KEY] + ["x"] * 5]
+        phoned = "INSERT INTO devices (name, kind, node, added_at) VALUES ('phone2', 'computer', 'nPHONE2', 0)"
+        await acts.store.write(lambda connection: connection.execute(phoned))
+        keyless = _approval(await acts.ask(controller.ADD, PHONE2, kind="editor", request_id="e3"))
+        await acts.approve(keyless)
+        at_phone = (await acts.ask(controller.ADD, PHONE2, kind="editor", request_id="e3"))["result"]
+        assert isinstance(at_phone, dict)
+        unkeyed = await acts.ask(controller.ENROL, PHONE2, token=str(at_phone["token"]), key=_key(4))
         last = _approval(await acts.ask(controller.ADD, kind="editor", request_id="e2"))
         await acts.approve(last)
         expiring = (await acts.ask(controller.ADD, kind="editor", request_id="e2"))["result"]
@@ -358,6 +366,7 @@ async def test_a_device_s_link_is_minted_once_approved_and_single_use_and_its_en
     assert [_code(each) for each in tries] == [controller.BAD_KEY] * passkeys.ATTEMPTS + [controller.UNKNOWN]
     assert _code(expired) == controller.UNKNOWN
     assert ("device.enrol", "admitted", f"device:{device}") in audit_rows
+    assert _code(unkeyed) == controller.KEYLESS and controller.ENROLMENT[controller.KEYLESS].message.endswith("there")
 
 
 @pytest.mark.anyio
@@ -484,9 +493,11 @@ async def test_root_writes_the_first_computer_s_row_with_its_key_and_node_once_a
     async with _acts(tmp_path, fails, signed=False) as acts:
 
         def put(connection: sqlite3.Connection) -> None:
+            connection.execute("UPDATE devices SET enrolled_by = id WHERE enrolled_by IS NOT NULL")
             connection.execute("DELETE FROM devices WHERE kind = 'computer'")
             connection.execute(
-                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, 'agent', ?, ?, 0)",
+                "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by)"
+                " VALUES (?, 'agent', ?, ?, 0, (SELECT min(id) FROM devices))",
                 ("agent2", third, keyfiles.fingerprint(third)),
             )
 

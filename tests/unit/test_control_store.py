@@ -51,7 +51,6 @@ TABLES = {
     "push_subscriptions",
 }
 LATER = "CREATE TABLE later (id INTEGER PRIMARY KEY) STRICT;"
-VERSION = len(store.MIGRATIONS)
 LIB = Path(__file__).resolve().parents[2] / "lib"
 
 
@@ -152,14 +151,17 @@ def test_a_new_store_has_every_table_strict_its_pragmas_and_its_marks(tmp_path) 
     assert [child.name for child in state.iterdir()] == ["store.sqlite"]
 
 
-DEVICE = "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) VALUES "
+DEVICE = "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at, enrolled_by) VALUES "
 ROWS = {
-    "a key with no fingerprint": DEVICE + "('k1', 'computer', 'ssh-ed25519 k', NULL, NULL, 0, NULL)",
-    "neither a key nor a node": DEVICE + "('k2', 'computer', NULL, NULL, NULL, 0, NULL)",
-    "an editor's node": DEVICE + "('e1', 'editor', 'ssh-ed25519 e', 'SHA256:e', 'nEDITOR1', 0, NULL)",
-    "an agent's node": DEVICE + "('a1', 'agent', 'ssh-ed25519 a', 'SHA256:a', 'nAGENT1', 0, NULL)",
-    "a live device's node": DEVICE + "('p2', 'computer', NULL, NULL, 'nPHONE1', 0, NULL)",
-    "a revoked device's node": DEVICE + "('p3', 'computer', NULL, NULL, 'nGONE1', 0, NULL)",
+    "a key with no fingerprint": DEVICE + "('k1', 'computer', 'ssh-ed25519 k', NULL, NULL, 0, NULL, NULL)",
+    "neither a key nor a node": DEVICE + "('k2', 'computer', NULL, NULL, NULL, 0, NULL, NULL)",
+    "an editor's node": DEVICE + "('e1', 'editor', 'ssh-ed25519 e', 'SHA256:e', 'nEDITOR1', 0, NULL, 1)",
+    "an agent's node": DEVICE + "('a1', 'agent', 'ssh-ed25519 a', 'SHA256:a', 'nAGENT1', 0, NULL, 1)",
+    "a live device's node": DEVICE + "('p2', 'computer', NULL, NULL, 'nPHONE1', 0, NULL, NULL)",
+    "a revoked device's node": DEVICE + "('p3', 'computer', NULL, NULL, 'nGONE1', 0, NULL, NULL)",
+    "an editor enrolled by none": DEVICE + "('e2', 'editor', 'ssh-ed25519 f', 'SHA256:f', NULL, 0, NULL, NULL)",
+    "a computer enrolled by one": DEVICE + "('k3', 'computer', 'ssh-ed25519 c', 'SHA256:c', NULL, 0, NULL, 1)",
+    "an editor enrolled by a computer": DEVICE + "('e3', 'editor', 'ssh-ed25519 g', 'SHA256:g', NULL, 0, NULL, 1)",
     "a session of no node": "INSERT INTO sessions VALUES (x'01', 1, NULL, 0, 1)",
 }
 
@@ -168,11 +170,11 @@ def test_a_node_is_a_computer_s_one_among_live_devices_and_a_device_needs_a_key_
     """A node is a person's computer's (a phone is one), so an editor or an agent never gets a session; a node is
     unique among the devices not revoked alone, so a revoked phone can be enrolled again; a key comes with its
     fingerprint, and a device with neither key nor node is none; a session names the node it was made from (review
-    495's M1, M3 and M5: each row breaks one rule, or none)."""
+    495's M1, M3 and M5); an agent or an editor names the device that enrolled it, a computer none (L21n)."""
 
     def put(connection: sqlite3.Connection) -> None:
-        connection.execute(DEVICE + "('phone1', 'computer', NULL, NULL, 'nPHONE1', 0, NULL)")
-        connection.execute(DEVICE + "('gone1', 'computer', NULL, NULL, 'nGONE1', 0, 5)")
+        connection.execute(DEVICE + "('phone1', 'computer', NULL, NULL, 'nPHONE1', 0, NULL, NULL)")
+        connection.execute(DEVICE + "('gone1', 'computer', NULL, NULL, 'nGONE1', 0, 5, NULL)")
 
     async def tried() -> dict[str, str]:
         said = {}
@@ -193,6 +195,9 @@ def test_a_node_is_a_computer_s_one_among_live_devices_and_a_device_needs_a_key_
         "an agent's node": "CHECK constraint failed",
         "a live device's node": "UNIQUE constraint failed: devices.node",
         "a revoked device's node": "stored",
+        "an editor enrolled by none": "CHECK constraint failed",
+        "a computer enrolled by one": "CHECK constraint failed",
+        "an editor enrolled by a computer": "stored",
         "a session of no node": "NOT NULL constraint failed: sessions.node",
     }
 
@@ -218,10 +223,10 @@ def test_a_start_backs_up_the_file_before_its_first_migration(tmp_path) -> None:
 
     asyncio.run(older())
     asyncio.run(_opened(path, (*store.MIGRATIONS, LATER)))
-    backup = state / f"store.v{VERSION}.sqlite"
-    assert sorted(child.name for child in state.iterdir()) == ["store.sqlite", backup.name]
-    assert _header(backup) == (store.APPLICATION_ID, VERSION, "ok")
-    assert _header(path) == (store.APPLICATION_ID, VERSION + 1, "ok")
+    backup = state / "store.v1.sqlite"
+    assert sorted(child.name for child in state.iterdir()) == ["store.sqlite", "store.v1.sqlite"]
+    assert _header(backup) == (store.APPLICATION_ID, 1, "ok")
+    assert _header(path) == (store.APPLICATION_ID, 2, "ok")
     copy = sqlite3.connect(backup)
     try:
         assert _setting(copy, "kept") == '"yes"'
@@ -230,49 +235,13 @@ def test_a_start_backs_up_the_file_before_its_first_migration(tmp_path) -> None:
         copy.close()
 
 
-def test_the_second_schema_holds_each_editor_enrolled_before_it_to_no_computer_and_keeps_the_rest(tmp_path) -> None:
-    """Card L21n: SCHEMA_2 adds the computer that enrolled an agent's or an editor's device; on a store of SCHEMA_1 an
-    editor already there is held to none, its row and machines kept, after the backup of the first version."""
-    state = _state(tmp_path)
-    path = state / "store.sqlite"
-    editor = "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES ('ed1', 'editor', 'k', 'f', 0)"
-
-    def first(connection: sqlite3.Connection) -> None:
-        connection.execute("INSERT INTO devices (name, kind, node, added_at) VALUES ('laptop1', 'computer', 'n1', 0)")
-        connection.execute(editor)
-        connection.execute("INSERT INTO editor_machines (device, machine) VALUES (2, 'alpha')")
-
-    def computer(connection: sqlite3.Connection) -> None:
-        connection.execute("UPDATE devices SET enrolled_by = 1 WHERE name = 'laptop1'")
-
-    async def run() -> list[tuple[object, ...]]:
-        async with await store.Store.open(path, (store.SCHEMA_1,)) as opened:
-            await opened.write(first)
-        async with await store.Store.open(path) as opened:
-            rows = await opened.read(
-                lambda c: c.execute(
-                    "SELECT name, enrolled_by, (SELECT count(*) FROM editor_machines WHERE device = devices.id) "
-                    "FROM devices ORDER BY id"
-                ).fetchall()
-            )
-            with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
-                await opened.write(computer)
-        return rows
-
-    rows = asyncio.run(run())
-    assert store.MIGRATIONS[:2] == (store.SCHEMA_1, store.SCHEMA_2)
-    assert rows == [("laptop1", None, 0), ("ed1", None, 1)]
-    assert _header(state / "store.v1.sqlite") == (store.APPLICATION_ID, 1, "ok")
-    assert _header(path) == (store.APPLICATION_ID, VERSION, "ok")
-
-
 def test_a_migration_that_fails_leaves_the_version_before(tmp_path) -> None:
     state = _state(tmp_path)
     path = state / "store.sqlite"
     asyncio.run(_opened(path))
     with pytest.raises(sqlite3.OperationalError, match="no such table"):
         asyncio.run(_opened(path, (*store.MIGRATIONS, LATER + "INSERT INTO nowhere VALUES (1);")))
-    assert _header(path) == (store.APPLICATION_ID, VERSION, "ok")
+    assert _header(path) == (store.APPLICATION_ID, 1, "ok")
     copy = sqlite3.connect(path)
     try:
         assert copy.execute("SELECT count(*) FROM sqlite_schema WHERE name = 'later'").fetchone()[0] == 0
@@ -286,7 +255,7 @@ def test_a_newer_file_is_refused_and_left_unchanged(tmp_path) -> None:
     path = state / "store.sqlite"
     asyncio.run(_opened(path, (*store.MIGRATIONS, LATER)))
     before = _folder(path)
-    with pytest.raises(store.Unusable, match=f"at version {VERSION + 1}, newer than this release's {VERSION}"):
+    with pytest.raises(store.Unusable, match="at version 2, newer than this release's 1"):
         asyncio.run(_opened(path))
     assert _folder(path) == before
 
@@ -355,11 +324,11 @@ def _id_with_wal(path: Path) -> None:
 
 
 def _newer_with_journal(path: Path) -> None:
-    _left(path, store.APPLICATION_ID, VERSION + 1, "DELETE")
+    _left(path, store.APPLICATION_ID, 2, "DELETE")
 
 
 def _newer_with_wal(path: Path) -> None:
-    _left(path, store.APPLICATION_ID, VERSION + 1, "WAL")
+    _left(path, store.APPLICATION_ID, 2, "WAL")
 
 
 def _zeros_with_journal(path: Path) -> None:
@@ -389,7 +358,7 @@ def _short(path: Path) -> None:
         (_id0_with_journal, "its application_id is 0"),
         (_id_with_journal, "its application_id is 1234"),
         (_id_with_wal, "keeps a write-ahead log"),
-        (_newer_with_journal, f"at version {VERSION + 1}, newer than this release's {VERSION}"),
+        (_newer_with_journal, "at version 2, newer than this release's 1"),
         (_newer_with_wal, "keeps a write-ahead log"),
     ],
 )
@@ -449,7 +418,7 @@ def test_a_kill_between_two_statements_of_a_transaction_leaves_the_earlier_state
             return await opened.read(lambda c: (_setting(c, "kept"), _setting(c, "big")))
 
     assert asyncio.run(after()) == ("1", None)
-    assert _header(path) == (store.APPLICATION_ID, VERSION, "ok")
+    assert _header(path) == (store.APPLICATION_ID, 1, "ok")
     assert not (state / "store.sqlite-journal").exists()
 
 
@@ -505,7 +474,7 @@ def test_the_backup_of_a_store_under_write_passes_quick_check(tmp_path) -> None:
             return await opened.read(lambda c: c.execute("SELECT count(*) FROM settings").fetchone()[0])
 
     assert asyncio.run(run()) == 20
-    assert _header(target) == (store.APPLICATION_ID, VERSION, "ok")
+    assert _header(target) == (store.APPLICATION_ID, 1, "ok")
     copy = sqlite3.connect(target)
     try:
         assert {row[0] for row in copy.execute("SELECT name FROM settings")} == {f"n{n}" for n in range(12)}
@@ -594,7 +563,7 @@ def test_a_backup_before_a_migration_that_fails_stops_the_migration(tmp_path, mo
     _unreadable(monkeypatch)
     with pytest.raises(store.Unusable, match="failed its check"):
         asyncio.run(_opened(path, (*store.MIGRATIONS, LATER)))
-    assert _header(path) == (store.APPLICATION_ID, VERSION, "ok")
+    assert _header(path) == (store.APPLICATION_ID, 1, "ok")
     assert [child.name for child in state.iterdir()] == ["store.sqlite"]
 
 
@@ -664,7 +633,7 @@ def test_a_store_whose_first_migration_was_killed_opens_from_its_journal(tmp_pat
             return await opened.read(lambda c: _setting(c, "big"))
 
     assert asyncio.run(after()) is None
-    assert _header(state / "store.sqlite") == (store.APPLICATION_ID, VERSION, "ok")
+    assert _header(state / "store.sqlite") == (store.APPLICATION_ID, 1, "ok")
     assert sorted(child.name for child in state.iterdir()) == ["store.sqlite"]
 
 
