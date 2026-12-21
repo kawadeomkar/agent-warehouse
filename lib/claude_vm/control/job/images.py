@@ -82,7 +82,15 @@ class Opened:
     keys: tuple[str, ...] = ()
 
 
-Hosts = Callable[["Context", str | None], Awaitable[Sequence[Opened]]]
+@dataclasses.dataclass(frozen=True)
+class Unopened:
+    """A host of a collection that was not opened: its name and why, one sentence; its line is its own (§16.11)."""
+
+    name: str
+    why: str
+
+
+Hosts = Callable[["Context", str | None], Awaitable[Sequence[Opened | Unopened]]]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -113,8 +121,8 @@ class Filing:
         return await self.route.take(target, alone)
 
 
-async def unwired(ctx: Context, host: str | None) -> Sequence[Opened]:
-    """No host opened: what the kinds are given until the controller's fleet is opened from a job."""
+async def unwired(ctx: Context, host: str | None) -> Sequence[Opened | Unopened]:
+    """No host opened: the refusing default of a kind built with no reach (production's is opening.Fleet's hosts)."""
     raise Failed("no host is opened from a job yet, so no image is built or collected")
 
 
@@ -204,7 +212,7 @@ class Build:
         if set(ctx.arguments) != {HOST} or not isinstance(host, str) or not patterns.full("current_host", host):
             raise Failed(f"{ctx.method} takes the host it builds on, and nothing else")
         opened = await self.hosts(ctx, host)
-        others = sorted({each.host.name for each in opened} - {host})
+        others = sorted({each.host.name for each in opened if isinstance(each, Opened)} - {host})
         for other in others:
             ctx.emit(SAID, other, ANOTHER.format(other=other, host=host))
         if others:
@@ -225,12 +233,16 @@ class Collect:
 
 
 async def _each(
-    ctx: Context, opened: Sequence[Opened], work: Callable[[Context, Opened], Awaitable[bool]], unworked: str
+    ctx: Context, opened: Sequence[Opened | Unopened], work: Callable[[Context, Opened], Awaitable[bool]], unworked: str
 ) -> str:
     if not opened:
         raise Failed("no host is opened")
     ended: list[bool] = []
     for each in opened:
+        if isinstance(each, Unopened):
+            ctx.emit(SAID, each.name, unworked.format(why=each.why.rstrip(".") + "."))
+            ended.append(False)
+            continue
         ctx.register(each.run.job)
         try:
             ended.append(await work(ctx, each))

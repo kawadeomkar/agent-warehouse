@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Final
 from claude_vm.control import layer
 
 if TYPE_CHECKING:
-    from claude_vm.control.job.images import Opened
+    from claude_vm.control.job.images import Opened, Unopened
     from claude_vm.control.job.main import Context
     from claude_vm.fleet import hosts, paths
     from claude_vm.runs import attached
@@ -23,7 +23,7 @@ HOME: Final = "fleet"
 RUNS: Final = "runs"
 UNSET: Final = "secret.unset"
 # §16.11
-UNVAULTED: Final = "no vault is opened at a controller, and a job's machine's key is the key holder's to file"
+UNVAULTED: Final = "no vault is opened at a controller, so a job keeps no machine's key in it"
 UNHANDED: Final = "The service handed the job no fleet's record (fleet.json), so no host is opened from it."
 UNNAMED: Final = "{host} is not the host the job's grant names ({target}), so it is not opened"
 UNREAD: Final = "{host}'s host.yml was not handed to the job: the service could not read it"
@@ -57,22 +57,38 @@ class Fleet:
         opened = await asyncio.to_thread(connect, where, reached, values, environ=os.environ, vault=vault)
         return images.Opened(dataclasses.replace(opened, unvaulted=UNVAULTED), _run(ctx, host), None)
 
-    async def hosts(self, ctx: Context, host: str | None) -> Sequence[Opened]:
-        """host opened for an image's job (images.Hosts), or every host the service handed where None: images.Failed,
-        naming the host, where one is not opened."""
+    async def hosts(self, ctx: Context, host: str | None) -> Sequence[Opened | Unopened]:
+        """host opened for an image's job (images.Hosts): images.Failed, naming it, where it is not; or every host the
+        service handed where None, one not opened its own line (images.Unopened). The hosts opened are closed where
+        another raises."""
         from claude_vm.control.job import images
         from claude_vm.fleet.opened import Refused, sentence
 
         given = ctx.files
         handed = given.get(layer.HOSTS) if given is not None else None
         named = [host] if host is not None else sorted(handed) if isinstance(handed, Mapping) else []
-        found = []
+        found: list[Opened | Unopened] = []
         for name in named:
             try:
                 found.append(await self.opened(ctx, name, ()))
             except Refused as refused:
-                raise images.Failed(f"{name} was not opened: {sentence(refused)}") from None
+                why = f"{name} was not opened: {sentence(refused)}"
+                if host is not None:
+                    raise images.Failed(why) from None
+                found.append(images.Unopened(name, why))
+            except BaseException:
+                _closed(found)
+                raise
         return found
+
+
+def _closed(found: Sequence[Opened | Unopened]) -> None:
+    """Each host of found opened, closed."""
+    from claude_vm.control.job import images
+
+    for each in found:
+        if isinstance(each, images.Opened):
+            each.host.close()
 
 
 def _target(ctx: Context) -> str | None:

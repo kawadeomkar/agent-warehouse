@@ -184,6 +184,9 @@ def test_a_vault_or_a_known_hosts_file_that_cannot_be_read_is_said_and_ends_noth
     none = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="")
     assert fleet_keys.keep(none, IDENTITY) == ""
     assert fleet_keys.keep(SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why"), IDENTITY) == "why"
+    # Review 661's L1: and replace says it too, for a listed machine's key.
+    unkept = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why")
+    assert fleet_keys.replace(unkept, IDENTITY, [], None) == "why"  # type: ignore[arg-type]
     assert fleet_keys.taken(none, [OTHER]) == ""
     assert sealed.host_keys(opened.home, opened.vault_key) == {}
     runner.KNOWN_HOSTS.expanduser().chmod(0)

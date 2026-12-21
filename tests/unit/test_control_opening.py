@@ -43,7 +43,7 @@ def worker_fleet(tmp_path_factory) -> Template:
     return Template(tmp_path_factory.mktemp("worker-fleet"))
 
 
-TAILSCALE = frozenset({"tailscale_api_key", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
+TAILSCALE = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
 
 
 class Keys:
@@ -164,6 +164,7 @@ def test_a_deploy_s_host_opens_against_the_fake_from_what_the_service_handed_and
         assert fleet_keys.keep(found, "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3") == opening.UNVAULTED
         assert found.tokens[host].reveal() == vault[secrets.entry("token", host=host)].reveal()
         assert not TAILSCALE & set(found.secrets) and not TAILSCALE & {entry.partition("@")[0] for entry in keys.asked}
+        assert TAILSCALE <= {row.name for row in secrets.ROWS} and not TAILSCALE & service.GRANTS[names.DEPLOY].get
     allowed = service.GRANTS[names.DEPLOY].get
     assert keys.asked and all(entry.partition("@")[0] in allowed for entry in keys.asked), keys.asked
     assert opened.run.job.read()["host"] == host and opened.route is None
@@ -253,6 +254,46 @@ def test_an_image_build_at_a_controller_opens_its_host_and_judges_its_template_a
     assert images.OFF in said or any("template" in str(text) for text in said), said
     ctx, _ = _ctx(tmp_path / "collect", names.COLLECT_IMAGES, {}, Keys(names.COLLECT_IMAGES, host, vault), handed)
     collected = asyncio.run(opening.Fleet().hosts(ctx, None))
-    assert [each.host.name for each in collected] == [host]
+    assert [cast("images.Opened", each).host.name for each in collected] == [host]
     for each in collected:
-        each.host.close()
+        cast("images.Opened", each).host.close()
+
+
+def test_a_host_a_collection_cannot_open_is_its_own_line_and_one_that_raises_closes_those_opened(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 661's M2: a collection opens every host the service handed; one it cannot open (its files unread, here)
+    is that host's line, the others collected and the job failed at its end (§16.11); an opening that raises closes
+    the hosts already opened."""
+    host, vault, handed = _host(), _vault(), _handed()
+    files = cast("dict[str, Any]", handed[layer.FILES])
+    handed = {**handed, layer.FILES: {**files, layer.HOSTS: {**files[layer.HOSTS], "zz": None}}}
+    _unvaulted(monkeypatch)
+    worked: list[str] = []
+
+    async def collected(ctx: object, each: images.Opened) -> bool:
+        worked.append(each.host.name)
+        return True
+
+    monkeypatch.setattr(images, "collected", collected)
+    ctx, job = _ctx(tmp_path, names.COLLECT_IMAGES, {}, Keys(names.COLLECT_IMAGES, host, vault), handed)
+    assert asyncio.run(images.Collect(hosts=opening.Fleet().hosts)(ctx)) == images.FAILED
+    assert worked == [host]
+    said = [(event["machine"], event["text"]) for event in job.events.said]
+    unread = opening.UNREAD.format(host="zz")
+    assert ("zz", images.UNTENDED.format(why=f"zz was not opened: {unread}.")) in said, said
+    closed: list[str] = []
+    monkeypatch.setattr(fleet.Host, "close", lambda self: closed.append(self.name))
+
+    class Raising(opening.Fleet):
+        async def opened(self, ctx: job_main.Context, host: str, words: Any) -> images.Opened:
+            if host == "zz":
+                raise OSError("the job's home is full")
+            return await super().opened(ctx, host, words)
+
+    ctx, _ = _ctx(tmp_path / "raising", names.COLLECT_IMAGES, {}, Keys(names.COLLECT_IMAGES, host, vault), handed)
+    with pytest.raises(OSError, match="home is full"):
+        asyncio.run(Raising().hosts(ctx, None))
+    assert closed == [host]

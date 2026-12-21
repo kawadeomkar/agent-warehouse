@@ -243,7 +243,8 @@ class Failed(Exception):
 
 
 async def unopened(ctx: Context, host: str, words: Sequence[str]) -> images.Opened:
-    """No host opened: what the kinds are given until the controller's fleet is opened from a job."""
+    """No host opened: the refusing default of a kind built with no reach, production's deploy and destroy until cards
+    L46q and L46r (§16.11)."""
     raise Failed(f"no host is opened for a run from a job yet, so {ctx.method} runs on none")
 
 

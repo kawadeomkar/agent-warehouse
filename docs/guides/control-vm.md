@@ -75,10 +75,11 @@ Five programs, each under an account of its own, and root's updater. What each h
 Among the jobs, the status read job reads every host on a schedule, with the host's read-only token and a key the
 machines force to the read, and the VM user's password where sudo asks for one: it changes nothing, holds them only
 while it runs, and is told of the vault's other secrets only whether each is set. The service that starts it never opens
-the vault. A deploy, a destroy and the golden image's build and collection open their Proxmox host as `aw deploy` does
-at a computer, but with no vault: the service hands the job the fleet's record and the host's `host.yml` and anchor,
-none of them a secret, and the job asks the key holder for the secrets its kind is granted alone. The files a run writes
-go to the job's own folder and go with it, but for a machine's SSH host key, which the key holder files. A job does not
+the vault. The golden image's build and collection open their Proxmox host as `aw deploy` does at a computer, but
+with no vault: the service hands the job the fleet's record and the host's `host.yml` and anchor, none of them a
+secret, and the job asks the key holder for the secrets its kind is granted alone. The files a run writes go to the
+job's own folder and go with it. A deploy and a destroy at the control VM are refused for now: they open their host the
+same way once they can also see machines.yml, your aliases and the fleet's other hosts. A job does not
 wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in the service for your
 code, which goes to the key holder, and a job of its own finishes it; the GitHub App's setup is two short jobs in the
 same way (above). One job still waits for you, holding its lock while it does: GitHub's first sign-in, for up to about
