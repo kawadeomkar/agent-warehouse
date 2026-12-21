@@ -1028,9 +1028,9 @@ class Reach(Protocol):
 def works(reach: Reach | None = None) -> Mapping[str, Work]:
     """Each kind of job's work by its method, each reaching its machines and hosts through reach, the one reach every
     kind shares; with none, the sign-ins', the renewal's and the mint's machines reached at their places by their
-    identities (reach.Machines), the mint's opt-in asked of the service again before it delivers, the hosts of a
-    verb's run and of the images' kinds opened from what the service handed the job (opening.Fleet), and each other
-    kind its own defaults."""
+    identities (reach.Machines), the mint's opt-in asked of the service again before it delivers, the images' kinds'
+    hosts opened from what the service handed the job (opening.Fleet), and each other kind its own defaults: deploy and
+    destroy refuse (verbs.unopened) until cards L46q and L46r switch them on (§16.11)."""
     if reach is None:
         found, fleet = Machines(), Fleet()
 
@@ -1049,8 +1049,8 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.BUILD_IMAGES: images.Build(hosts=fleet.hosts),
                 names.COLLECT_IMAGES: images.Collect(hosts=fleet.hosts),
                 names.EXPORT_BACKUP: backup.work,
-                names.DEPLOY: verbs.Deploy(opened=fleet.opened),
-                names.DESTROY: verbs.Destroy(opened=fleet.opened),
+                names.DEPLOY: verbs.Deploy(),
+                names.DESTROY: verbs.Destroy(),
                 names.TAKE_MACHINE: taking.Take(machine=found.machine),
             }
         )

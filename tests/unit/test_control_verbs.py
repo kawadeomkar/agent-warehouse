@@ -642,10 +642,19 @@ def test_a_job_whose_run_s_record_lacks_a_word_of_its_clones_writes_none_of_them
         assert jobs.cloned(named) is None
 
 
-def test_with_no_reach_a_deploy_job_opens_its_host_from_what_the_service_handed() -> None:
-    """Card L46k: the kind's host is opening.Fleet's (tests/unit/test_control_opening.py), never verbs.unopened."""
-    worked = job_main.WORK[names.DEPLOY]
-    assert isinstance(worked, verbs.Deploy) and isinstance(getattr(worked.opened, "__self__", None), opening.Fleet)
+def test_with_no_reach_deploy_and_destroy_refuse_and_the_images_open_their_hosts_from_what_the_service_handed() -> None:
+    """Review 661's H1: at a controller the fleet's name guards read nothing yet (no machines.yml, no alias file, no
+    other host's token in the job's home), so production's deploy and destroy keep refusing (verbs.unopened) until
+    cards L46q and L46r; the images' kinds open their hosts through opening.Fleet (tests/unit/test_control_opening.py).
+    """
+    for kind, made in ((names.DEPLOY, verbs.Deploy), (names.DESTROY, verbs.Destroy)):
+        worked = job_main.WORK[kind]
+        assert isinstance(worked, made) and worked.opened is verbs.unopened
+        with pytest.raises(verbs.Failed, match="no host is opened for a run from a job yet"):
+            asyncio.run(worked.opened(Ctx({"names": ["alpha"]}), HOST, ()))  # type: ignore[arg-type]
+    for kind, made in ((names.BUILD_IMAGES, images.Build), (names.COLLECT_IMAGES, images.Collect)):
+        worked = job_main.WORK[kind]
+        assert isinstance(worked, made) and isinstance(getattr(worked.hosts, "__self__", None), opening.Fleet)
 
 
 HELD = verbs.HELD.format(name="alpha")
