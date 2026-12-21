@@ -3,7 +3,7 @@
 # boots systemd, with a real sshd, sudo, logind and userdel, standing in for an adopted machine, by driver.py over
 # `docker exec` and over the container's own ssh: experiment X73's five items end to end (docs/architecture/testing.md
 # §11.3). Its converge makes the account, and the idempotence stage holds the second make to no change;
-# MOLECULE_IMAGE runs it on another systemd.
+# MOLECULE_IMAGE runs it on another systemd: CI runs it on Ubuntu 26.04's too (.github/workflows/ci.yml).
 platforms:
   - name: agent-warehouse-account
     groups: [claude_vms]

@@ -367,6 +367,15 @@ def test_every_molecule_scenario_the_justfile_orders_is_a_job_of_ci_s_and_none_t
     assert {entry["type"] for entry in JOBS["system"]["strategy"]["matrix"]["include"]} == set(parts.values())
     runs = [step["run"] for step in JOBS["system"]["steps"] if "run" in step]
     assert runs == ["just test ${{ matrix.type }}"]
+    # The automation account runs again on Ubuntu 26.04's image, pinned by digest (review 648): its logind names every
+    # session c<N>, which 24.04's does not.
+    images = {entry["type"]: entry.get("image") for entry in JOBS["system"]["strategy"]["matrix"]["include"]}
+    again = [entry for entry in JOBS["system"]["strategy"]["matrix"]["include"] if entry.get("image")]
+    assert [entry["type"] for entry in again] == ["account"] and images
+    assert re.fullmatch(r"geerlingguy/docker-ubuntu2604-ansible@sha256:[0-9a-f]{64}", again[0]["image"])
+    assert [step.get("env") for step in JOBS["system"]["steps"] if "run" in step] == [
+        {"MOLECULE_IMAGE": "${{ matrix.image }}"}
+    ]
     canary = [step["run"] for step in JOBS["canary"]["steps"] if "run" in step and "just test" in step["run"]]
     assert canary == ["just test system"]
     every = "\n".join(step.get("run", "") for job in JOBS.values() for step in job.get("steps", []))

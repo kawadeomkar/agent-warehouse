@@ -199,8 +199,24 @@ def test_the_helper_takes_a_connection_by_its_sshd_s_uid_and_its_key_by_the_line
     assert verb.prints_of(linked, verb.established(zoned)) == {(("fe80::1", "22"), ("fe80::9", "40005")): _print(4)}
     assert verb.leader_prints([*linked, (362, _accepted(5, 1)), (360, "x")], {360}) == {360: _print(4)}
     assert [verb.audit_of(each) for each in ("7\n", "4294967295", "", "-1")] == [7, None, None, None]
-    assert verb.session_fields("# x\nUID=1500\nUSER=aw-auto\nLEADER=300\nSTATE=closing\n") == (1500, 300)
-    assert verb.session_fields("UID=1500\n") is None
+    session = "# x\nUID=1500\nUSER=aw-auto\nLEADER=300\nSTATE=closing\nCLASS=user\nSCOPE=session-c1.scope\n"
+    assert verb.session_fields(session) == (1500, 300, "session-c1.scope")
+    # M1: every session of the user class whatever its name, never the user manager's (manager, 26.04's c2).
+    assert verb.session_fields(session.replace("CLASS=user", "CLASS=manager")) is None
+    assert verb.session_fields("UID=1500\nCLASS=user\n") is None and verb.session_fields("UID=1\nLEADER=2\n") is None
+    cgroups = "0::/user.slice/user-1500.slice/session-c1.scope\n1:name=systemd:/a:b/x/\n9:cpu:/\n"
+    assert verb.scopes_of(cgroups) == {"session-c1.scope", "x"}
+    # A session's logins are the ids its scope's processes of the account's loginuid carry (never the owner's login,
+    # 11, an sshd of it serves), else its scope's name (a login with no id); one with no process left, or of another
+    # uid, is none to end.
+    each = [(1500, 260, "session-c1.scope"), (1500, 261, "session-c2.scope"), (1500, 262, "session-c3.scope")]
+    each += [(1000, 263, "session-c4.scope"), (1500, 264, "session-c5.scope"), (1500, 265, "")]
+    scoped = {10: {"session-c1.scope"}, 11: {"session-c1.scope", "x"}, 12: {"session-c3.scope"}}
+    scoped |= {13: {"session-c4.scope"}, 14: {"session-c5.scope"}, 15: {"session-c5.scope"}, 16: {"session-c1.scope"}}
+    audits, loginuids = {10: 7, 11: 7, 13: 8, 14: 9, 15: 10, 16: 11}, {10: 1500, 11: 1500, 13: 1000, 14: 1500, 16: 1000}
+    loginuids[15] = 1500
+    got = verb.sessions_of(each, scoped, audits, loginuids, 1500)
+    assert got == [(7, 260), ("session-c3.scope", 262), (9, 264), (10, 264)]
     assert verb.capable("CapEff:\t000001ffffffffff\n") and not verb.capable("CapEff:\t00000000a80425fb\n")
     shadow = "root:*:1::::::\naw-auto:*:20000:0:99999:7:::\nme:$y$j9T$x:20000::::::\n"
     assert verb.password_field(shadow) == "*" and verb.password_field(shadow, "me") == "$y$j9T$x"
@@ -234,12 +250,21 @@ def test_the_helper_finds_its_own_ancestors_a_uid_s_processes_and_files_and_swee
     # logind's folder: its session files read, never a FIFO beside them, which would wait for a writer.
     sessions = tmp_path / "sessions"
     sessions.mkdir()
-    (sessions / "12").write_text("UID=1500\nLEADER=260\nSTATE=closing\n")
-    (sessions / "c3").write_text("UID=1500\nLEADER=261\n")
+    (sessions / "12").write_text("UID=1500\nLEADER=260\nSTATE=closing\nCLASS=user\nSCOPE=session-12.scope\n")
+    (sessions / "c3").write_text("UID=1500\nLEADER=261\nCLASS=user\nSCOPE=session-c3.scope\n")
+    (sessions / "c4").write_text("UID=1500\nLEADER=262\nCLASS=manager\nSCOPE=session-c4.scope\n")
     os.mkfifo(sessions / "13")
     os.mkfifo(sessions / "12.ref")
-    assert verb._logind(str(sessions)) == [(12, 1500, 260)]
+    held = os.open(sessions / "13", os.O_RDONLY | os.O_NONBLOCK)
+    writer = os.open(sessions / "13", os.O_WRONLY)
+    os.write(writer, b"UID=1500\nLEADER=263\nCLASS=user\nSCOPE=session-13.scope\n")
+    os.close(writer)
+    try:
+        assert verb._logind(str(sessions)) == [(1500, 260, "session-12.scope"), (1500, 261, "session-c3.scope")]
+    finally:
+        os.close(held)
     assert all(pid > 0 and aid != verb.UNSET for pid, aid in verb._audits().items())
+    assert os.getpid() in verb._scoped() and verb.UNSET not in verb._loginuids().values()
 
 
 HERE = ("192.0.2.1", "22")
@@ -261,16 +286,29 @@ def _ending(monkeypatch, stubborn: set[int]) -> SimpleNamespace:
     alive: dict[int | None, set[int]] = {7: {300, 301, 721, 722, *stubborn}, 8: {320, 321}, 9: {330, 331}}
     alive.update({10: {350, 351}, 12: {731, 732}, 13: {741}})
     uids = {300: 0, 301: 1500, 320: 0, 321: 1000, 330: 0, 331: 1500, 350: 0, 351: 1000, 340: 0, 341: 1000, 342: 1500}
-    sessions = [(7, 1500, 300), (8, 1000, 320), (9, 1500, 330), (12, 1500, 260), (13, 1500, 270)]
+    uids |= {343: 1000, 344: 1000}
+    sessions = [(1500, 300, "session-7.scope"), (1000, 320, "session-8.scope"), (1500, 330, "session-9.scope")]
+    sessions += [(1500, 260, "session-c12.scope"), (1500, 270, "session-13.scope"), (1500, 275, "session-c16.scope")]
     lines = [(300, _accepted(1, 40000)), (250, _accepted(2, 40001)), (260, _accepted(3, 1)), (270, _accepted(2, 2))]
-    lines.append((340, _accepted(2, 40007)))
+    lines += [(340, _accepted(2, 40007)), (265, _accepted(3, 3)), (266, _accepted(3, 4)), (275, _accepted(3, 5))]
+    scopes: dict[str, int | set[int]] = {"session-7.scope": 7, "session-8.scope": 8, "session-9.scope": 9}
+    scopes |= {"session-c12.scope": 12, "session-13.scope": 13, "session-c16.scope": set()}
     world = SimpleNamespace(sent=[], alive=alive, every=every, own={331, 330, 1}, capable=True, ssh=False)
+    world.sessions, world.scopes, world.joining = sessions, scopes, set()
 
     def signalled(pid: int, number: int) -> None:
         world.sent.append((pid, number))
+        alive[7] |= world.joining
         if pid not in (stubborn if number == verb.signal.SIGTERM else {999}):
             for each in alive.values():
                 each.discard(pid)
+
+    def scoped() -> dict[int, set[str]]:
+        found: dict[int, set[str]] = {}
+        for name, members in scopes.items():
+            for pid in alive.get(members, set()) if isinstance(members, int) else members:
+                found.setdefault(pid, set()).add(name)
+        return found
 
     def still() -> dict:
         return {each: pids for each, pids in every.items() if not pids or pids & set().union(*alive.values())}
@@ -280,6 +318,9 @@ def _ending(monkeypatch, stubborn: set[int]) -> SimpleNamespace:
     monkeypatch.setattr(verb, "_connections", still)
     monkeypatch.setattr(verb, "_audits", lambda: {pid: aid for aid, pids in alive.items() if aid for pid in pids})
     monkeypatch.setattr(verb, "_logind", lambda: sessions)
+    monkeypatch.setattr(verb, "_scoped", scoped)
+    loginuids = {pid: 1000 if aid in (8, 10) else 1500 for aid, pids in alive.items() if aid for pid in pids}
+    monkeypatch.setattr(verb, "_loginuids", lambda: loginuids | dict.fromkeys(world.joining | {336, 343}, 1500))
     monkeypatch.setattr(verb, "_capable", lambda: world.capable)
     monkeypatch.setattr(verb, "_over_ssh", lambda own: world.ssh)
     monkeypatch.setattr(verb, "_uid_of", uids.get)
@@ -306,14 +347,19 @@ def test_the_helper_ends_each_login_by_its_audit_session_closing_ones_too_and_sa
     assert world.alive[12] == set() and world.alive[13] == {741} and world.alive[9] == {330, 331}
 
 
-@pytest.mark.parametrize("road", ["served", "kept", "caller", "unaudited", "unseen", "blind", "stubborn"])
+ROADS = ["served", "kept", "caller", "unaudited", "unseen", "blind", "stubborn", "other", "joined", "session", "bare"]
+
+
+@pytest.mark.parametrize("road", ROADS)
 def test_the_helper_ends_nothing_of_a_login_it_cannot_tell_apart_or_see_and_kills_before_its_deadline(
     monkeypatch, road
 ) -> None:
     # H1: a login sharing its id with one its sshd serves (an sshd started from it, loginuid kept), another's or a kept
     # one of the account's, or with the caller, is refused whole, as one with no id; M2: no CAP_SYS_PTRACE, or no line
-    # of the caller's sshd, sees nothing.
-    world = _ending(monkeypatch, {300} if road == "stubborn" else set())
+    # of the caller's sshd, sees nothing. Review 648: a process of another real uid in the login (P3), or one joining it
+    # after its SIGTERM, refuses it before any SIGKILL; a session of the caller's id led by another (P2) is shared, and
+    # one whose processes carry no id is unaudited.
+    world = _ending(monkeypatch, {300} if road in ("stubborn", "joined") else set())
     if road in ("served", "kept"):
         world.every[SERVED] = {340, 341 if road == "served" else 342}
         world.alive[7] |= world.every[SERVED]
@@ -323,6 +369,18 @@ def test_the_helper_ends_nothing_of_a_login_it_cannot_tell_apart_or_see_and_kill
     elif road == "unaudited":
         world.alive[7] -= {300, 301}
         world.alive[None] = {300, 301}
+    elif road == "other":
+        world.alive[7].add(343)
+    elif road == "joined":
+        world.joining.add(344)
+    elif road == "session":
+        world.alive[9].add(336)
+        world.sessions.append((1500, 265, "session-c14.scope"))
+        world.scopes["session-c14.scope"] = {336}
+    elif road == "bare":
+        world.alive[None] = {337}
+        world.sessions.append((1500, 266, "session-c15.scope"))
+        world.scopes["session-c15.scope"] = {337}
     world.capable = road != "unseen"
     world.ssh = road == "blind"
     if road == "blind":
@@ -335,7 +393,10 @@ def test_the_helper_ends_nothing_of_a_login_it_cannot_tell_apart_or_see_and_kill
         return
     with pytest.raises(verb.Stop) as stopped:
         verb.end(frozenset({_print(2)}), True)
-    error = {"served": "shared", "kept": "shared", "caller": "shared", "blind": "unseen"}.get(road, road)
+    error = {"blind": "unseen", "bare": "unaudited", "unaudited": "unaudited", "unseen": "unseen"}.get(road, "shared")
+    if road == "joined":
+        assert world.sent and all(number == verb.signal.SIGTERM for _, number in world.sent) and 344 in world.alive[7]
+        world.sent.clear()
     assert stopped.value.line["error"] == error and world.sent == [], stopped.value.line
 
 
@@ -354,6 +415,7 @@ def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(
     monkeypatch.setattr(verb, "_uid_of", lambda pid: 0)
     monkeypatch.setattr(verb, "_unruled", lambda: calls.append("rule"))
     monkeypatch.setattr(verb, "exact", lambda entry, keys, sshd=verb.SSHD: calls.append(("keys", *keys)) or {})
+    ended_of = verb._ended
     monkeypatch.setattr(verb, "_ended", lambda uid, aids: calls.append(("processes", *aids)) or ended.pop(0))
     audit_ids = verb._audit_ids
     monkeypatch.setattr(verb, "_audit_ids", lambda uid: {7})
@@ -369,12 +431,31 @@ def test_the_helper_s_drop_takes_the_grant_away_first_and_sweeps_before_userdel(
     del calls[:]
     assert verb.drop() == {"dropped": True, "swept": 0}
     assert calls == [*grant, *verb.SWEPT, "userdel --remove aw-auto", *verb.SWEPT]
-    # Low: the drop's logins are the account's processes' audit ids and its logind sessions', never the caller's own.
-    monkeypatch.setattr(verb, "processes", lambda uid: [501, 502])
-    monkeypatch.setattr(verb, "_audits", lambda: {501: 7, 502: 9, 600: 7, 700: 9, 800: 12})
-    monkeypatch.setattr(verb, "_logind", lambda: [(12, 1500, 0), (14, 1000, 0)])
-    monkeypatch.setattr(verb, "ancestors", lambda pid: {700})
+    # Review 648's item 5: userdel stopped by a process of the account's is said as processes.
+    entry = pwd.struct_passwd(("aw-auto", "x", 1500, 1500, verb.COMMENT, str(tmp_path), "/bin/bash"))
+    ended[:] = [True, True]
+    monkeypatch.setattr(verb, "_entry", lambda: entry)
+    monkeypatch.setattr(verb, "_run", lambda argv, seconds=verb.SECONDS: (1 if argv[0] == "userdel" else 0, b""))
+    for found, stays in (({"error": "processes", "left": 1}, [5]), ({"error": "userdel"}, [])):
+        monkeypatch.setattr(verb, "processes", lambda uid, stays=stays: stays)
+        with pytest.raises(verb.Stop) as stopped:
+            verb.drop()
+        assert stopped.value.line == found
+    # H1: the drop's logins are the ids a process of the account's loginuid carries (7, 12), never the caller's own
+    # (16), nor the owner's login (9) that holds a process of the account's (sudo -u aw-auto) or another's (14).
+    audits = {501: 7, 502: 9, 600: 7, 700: 9, 800: 12, 900: 14, 950: 16}
+    living = set(audits)
+    monkeypatch.setattr(verb, "_audits", lambda: {pid: aid for pid, aid in audits.items() if pid in living})
+    loginuids = {501: 1500, 502: 1000, 600: 1500, 700: 1000, 800: 1500, 900: 1000, 950: 1500}
+    monkeypatch.setattr(verb, "_loginuids", lambda: loginuids)
+    monkeypatch.setattr(verb, "ancestors", lambda pid: {950})
     assert audit_ids(1500) == {7, 12}
+    # Even given the owner's id, the drop kills the account's processes and its logins' alone, never the owner's 700.
+    killed: list[int] = []
+    monkeypatch.setattr(verb, "processes", lambda uid: sorted(living & {501, 502}))
+    monkeypatch.setattr(verb, "_signal", lambda pid, number: killed.append(pid) or living.discard(pid))
+    monkeypatch.setattr(verb, "time", SimpleNamespace(monotonic=lambda: 0.0, sleep=lambda seconds: None))
+    assert ended_of(1500, {7, 9}) and killed == [501, 502, 600] and 700 in living
 
 
 def test_a_rule_visudo_refuses_is_never_put_in_place(monkeypatch, tmp_path) -> None:
