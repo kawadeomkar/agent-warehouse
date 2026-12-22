@@ -127,6 +127,7 @@ __all__ = [
     "Target",
     "address",
     "aged",
+    "alone_key",
     "building",
     "built",
     "chosen_refusal",
@@ -490,12 +491,28 @@ def open_machines(
     first = overrides.run_values(words, secrets=(), environ=environ)
     values = overrides.resolve(home, LISTED, first, machine=machine, environ=environ)
     if key is None:
-        key_file, key_command = overrides.vault_key(values)
-        key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ, aside=aside)
+        key = alone_key(home, environ, values, aside=aside)
     vault = sealed.read(home, key) or {}
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
     values = overrides.resolve(home, LISTED, run, machine=machine, environ=environ)
     return machines_alone(home, values, environ=environ, vault=vault, vault_key=key)
+
+
+def alone_key(
+    home: paths.Home,
+    environ: Mapping[str, str],
+    values: Mapping[str, overrides.Value] | None = None,
+    *,
+    aside: vaultkey.Aside | None = None,
+    terminal: bool = True,
+) -> Secret:
+    """The vault key of a fleet of machines alone, by the listed machines' settings (values, where resolved already):
+    the one way such a fleet's key is opened (review 692's L4), with vaultkey.open's aside, terminal and refusals."""
+    values = overrides.resolve(home, LISTED, environ=environ) if values is None else values
+    key_file, key_command = overrides.vault_key(values)
+    return vaultkey.open(
+        home, key_file=key_file, key_command=key_command, environ=environ, aside=aside, terminal=terminal
+    )
 
 
 def key_ready(
