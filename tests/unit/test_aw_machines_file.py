@@ -299,6 +299,7 @@ def _writes(tree: ast.AST) -> list[str]:
 
 
 CARRIERS = {
+    "lib/claude_vm/control/layer.py": "the service hands a job the file's text as it lies, read by _listed (card L58)",
     "lib/claude_vm/fleet/export.py": "init --export carries the file into an export as it lies, read by _file (D14)",
 }
 

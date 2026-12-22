@@ -1407,7 +1407,7 @@ def deploy(run: Any, **values: object) -> int:
             read,
             settings,
             environ,
-            listing=lambda chosen: _listing(values, home, chosen),
+            listing=lambda chosen: listed_among(values, home, chosen),
             many=many,
             host_name=host_name,
             starter=str(starter["kind"]),
@@ -1468,8 +1468,9 @@ def deploy(run: Any, **values: object) -> int:
     return runs.run(draft, body)
 
 
-def _listing(values: Mapping[str, object], home: paths.Home, chosen: tuple[str, ...]) -> tuple[str, ...]:
-    """The machines.yml lists among chosen at a computer, as the fleet refuses them (fleet.chosen_refusal): Unread."""
+def listed_among(values: Mapping[str, object], home: paths.Home, chosen: tuple[str, ...]) -> tuple[str, ...]:
+    """The machines machines.yml lists among chosen, as the fleet refuses them (fleet.chosen_refusal), at a computer
+    and in a controller's job (control/job/verbs.py, home's handed text): Unread."""
     try:
         machine = fleet.chosen_refusal("deploy", values, home, chosen)
         listed = fleet.listed_names(home, chosen)

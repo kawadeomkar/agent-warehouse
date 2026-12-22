@@ -640,11 +640,14 @@ class Layout:
         """Of names, those whose alias records one of the fleet's hosts, and that host: where each VM is. A name with
         no alias, or one recording a host the fleet does not have, is none of them. any_case: an alias matches a name in
         any letters' case, as ssh matches a host's name."""
-        path = self.alias_file()
-        try:
-            text = path.read_text(encoding="utf-8") if path else ""
-        except (OSError, UnicodeDecodeError):
-            text = ""
+        if self.home.handed is not None:
+            text = self.home.handed.aliases
+        else:
+            path = self.alias_file()
+            try:
+                text = path.read_text(encoding="utf-8") if path else ""
+            except (OSError, UnicodeDecodeError):
+                text = ""
         from claude_vm.proxmox import ssh_config_blocks
 
         known = {name for name in self.folders() if not model.name_refusal(name)}
