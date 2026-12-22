@@ -624,12 +624,13 @@ async def test_a_read_past_its_deadline_is_killed_with_its_session_a_host_not_re
 
 @pytest.mark.anyio
 async def test_a_store_keeping_no_hop_key_is_said_so_and_a_host_whose_token_is_refused_is_that_host_s_line_alone(
-    tmp_path, short
+    tmp_path, short, monkeypatch
 ) -> None:
     """Review 653's M1 and L5: a routed host whose settings carry its hop's host keys, read where the store keeps no
-    hop's key, is said to hold no key for the hop, never to keep no host key; a host whose audit token the key holder
-    refuses is that host's unread line, the job reading the others all the same, and so is a host whose facts it
-    refuses (review 654's L3); an unworked host is asked nothing."""
+    hop's key, is said to hold no key for the hop, never to keep no host key, on every system (Context.control's Linux
+    road, its refusal elsewhere test_control_job's); a host whose audit token the key holder refuses is that host's
+    unread line, the job reading the others all the same, and so is a host whose facts it refuses (review 654's L3); an
+    unworked host is asked nothing."""
     routed = {
         "opts": {},
         "reach": {"ssh_args": ""},
@@ -644,6 +645,14 @@ async def test_a_store_keeping_no_hop_key_is_said_so_and_a_host_whose_token_is_r
     unworked = {status_read.UNWORKED: "its settings could not be worked out", "opts": {}}
     given = status_read.arguments({"routed": routed, "far": routed, "near": routed, "unworked": unworked})
     job, ctx = _context(tmp_path / "jobs", short, given, holder)
+    linux = ctx.control
+
+    def control(account: str, port: int = 22) -> str:
+        with monkeypatch.context() as on:
+            on.setattr(sys, "platform", "linux")
+            return linux(account, port)
+
+    ctx.control = control
     assert await status_read.work(_child(short))(ctx) == "failed"
     _ended(job, short)
     tokens = ["audit_token@routed", "audit_token@far", "audit_token@near"]
