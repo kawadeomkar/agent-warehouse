@@ -310,6 +310,53 @@ def test_the_controller_s_own_route_for_a_host_and_its_hop_s_host_keys_are_hande
     assert layer.files(where, ENV)[layer.HOSTS]["lab"][layer.HOP_KEYS] == [line]
 
 
+def test_one_vm_has_one_road_from_a_controller_its_sign_in_s_ssh_line_and_its_deploy_s_the_same(tmp_path: Path) -> None:
+    """Review 695's L5: the controller's own vm_ssh_options, client.yml's for every machine and for one, are handed to
+    a deploy job (own's ROWS and MACHINES) and read from that layer alone (routes.own_options); the line a deploy job
+    builds for a VM and the one a sign-in builds from its place (service/opened.py's place, reach.Machines) are the
+    same, the person's IdentityAgent put aside in both (layer.unsigned): the sign-in names the job's relay, the deploy
+    signs through it (SSH_AUTH_SOCK)."""
+    import asyncio
+    import dataclasses
+
+    from claude_vm.control.job import reach
+    from claude_vm.engine import routes
+    from claude_vm.ssh import runner
+
+    where, identity, address, relay = _home(tmp_path / "fleet"), f"agent-warehouse-{UUID}", "192.0.2.21", "/relay"
+    client = paths.client_file(where)
+    every = "vm_ssh_options:\n  ServerAliveInterval: '15'\n  identityagent: /elsewhere\n"
+    one = "machines:\n  lab/alpha:\n    vm_ssh_options:\n      Compression: 'yes'\n"
+    client.write_text(client.read_text() + every + one)
+    service = opened.Opened(where, cast("Any", None), cast("Any", None), ENV)
+    service.held = {"lab": (opened.Found("lab", "alpha", identity, 101, "running", address),)}
+    place = reach.placed(service.place(identity))
+    own = json.loads(layer.text(layer.own(where, ENV)))
+    given = json.loads(layer.text(layer.of(where, {}, ENV)))
+    assert own[layer.MACHINES] == {"lab/alpha": {"vm_ssh_options": {"Compression": "yes"}}}, own
+    assert own["vm_ssh_options"] == {"ServerAliveInterval": "15"}, own
+    handed = paths.Handed("", "", "", lambda host: layer.layers(given, host, ENV, controller=own))
+    home = dataclasses.replace(paths.held(tmp_path / "job"), handed=handed)
+    values = layer.resolved(given, "lab", environ=ENV, controller=own)
+    vm = fleet.Target(
+        kind=fleet.KIND, name="alpha", identity=identity, host="lab", node="pve", vmid=101, user="dev", address=address
+    )
+    deploying = routes.own_options(home, "lab", values, ENV, vm)
+    signing = {**layer.unsigned(place.options), reach.AGENT_OPTION: relay}
+
+    async def line(options: Mapping[str, str]) -> list[str]:
+        target = await routes.controller_target(
+            cast("Any", None), identity, address, "dev", str(tmp_path), known_hosts=str(tmp_path / "known"), ssh="ssh",
+            settled={"route": "direct", "hop": {}, "policy": "yes"}, given=options, environ=ENV,
+        )  # fmt: skip
+        return runner.options(target)
+
+    signed, deployed = asyncio.run(line(signing)), asyncio.run(line(deploying))
+    assert " ".join(signed).replace(f" -o {reach.AGENT_OPTION}={relay}", "") == " ".join(deployed), (signed, deployed)
+    assert "Compression=yes" in deployed, deployed
+    assert not any(each.lower().startswith("identityagent=") for each in deployed), deployed
+
+
 def test_a_job_takes_the_layer_from_its_inputs(tmp_path: Path) -> None:
     """The layer and the controller's own rows the service writes into a job's inputs are the ones its context reads;
     inputs with none give none."""

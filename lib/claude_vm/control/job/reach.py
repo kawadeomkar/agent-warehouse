@@ -13,6 +13,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
+from claude_vm.control import layer
 from claude_vm.control.service.opened import AUTOMATION, HOP_KEYS
 from claude_vm.control.service.signins import PLACE
 
@@ -35,7 +36,7 @@ SSH_PORT: Final = 22
 LISTEN_STEP: Final = 0.02
 LISTEN_MOST: Final = 5.0
 RELAY: Final = "SSH_AUTH_SOCK"
-AGENT_OPTION: Final = "IdentityAgent"
+AGENT_OPTION: Final = layer.AGENT_OPTION
 ACCOUNT: Final = "vm_user"
 UNGRANTED: Final = (
     "{account} on {name} may not become {person} through sudo -n, so no step of {person}'s runs there; the automation"
@@ -176,8 +177,7 @@ class Machines:
             hop, agent = await _hopped(ctx, await ctx.secret(store.HOP_KEY), where, control)
             settled, env = {**settled, "route": "host", "hop": hop}, {**env, RELAY: agent}
         run = run_of(ctx, identity, where.name, where.host)
-        given = {option: value for option, value in where.options.items() if option.lower() != AGENT_OPTION.lower()}
-        given[AGENT_OPTION] = relay
+        given = {**layer.unsigned(where.options), AGENT_OPTION: relay}
         target = await routes.controller_target(
             run, identity, where.address, hosted.user, control, port=hosted.vm_port, known_hosts=known,
             ssh=runner.SSH_PROGRAM, settled=settled, given=given, environ=env,
@@ -246,7 +246,7 @@ async def hopped(
     public half offered alone, its host's keys hop_keys' lines alone, written in the job's own file, and the socket of
     the job's own ssh-agent for that host, given the private half held to the hop's host key, once a job, named in the
     settings where signs (a deploy's, card L59b): Refused where hop_keys holds none, and where the agent did not take
-    the key, that agent ended and its socket gone, never reused."""
+    the key; that agent, or one whose ask was cancelled first, ended and its socket gone, never reused."""
     import asyncio
     import contextlib
 
@@ -273,21 +273,27 @@ async def hopped(
     labelled = "".join(f"{HOP_LABEL.format(n)} {key.text}\n" for n, key in enumerate(held))
     Path(hosts).write_text(labelled + "".join(f"{name} {key.text}\n" for key in held))
     agent = await ctx.start([SSH_AGENT, "-D", "-a", socket])
-    for _ in range(int(LISTEN_MOST / LISTEN_STEP)):
-        if os.path.exists(socket) or agent.returncode is not None:
-            break
-        await asyncio.sleep(LISTEN_STEP)
-    if not os.path.exists(socket):
-        raise Refused("The job's ssh-agent for the hop did not listen.")
-    added = await ctx.start([SSH_ADD, *hop_words(len(held), hosts)], piped=True, env={**os.environ, RELAY: socket})
-    with contextlib.suppress(TimeoutError):
-        await asyncio.wait_for(added.communicate(hop.reveal().encode()), LISTEN_MOST)
-    if added.returncode == 0:
-        return dict(settings), socket
-    for child in (added, agent):
-        with contextlib.suppress(ProcessLookupError):
-            child.kill()
-        await child.wait()
-    with contextlib.suppress(FileNotFoundError):
-        os.unlink(socket)
-    raise Refused("The job's ssh-agent for the hop did not take the hop's key.")
+    started = [agent]
+    try:
+        for _ in range(int(LISTEN_MOST / LISTEN_STEP)):
+            if os.path.exists(socket) or agent.returncode is not None:
+                break
+            await asyncio.sleep(LISTEN_STEP)
+        if not os.path.exists(socket):
+            raise Refused("The job's ssh-agent for the hop did not listen.")
+        words = [SSH_ADD, *hop_words(len(held), hosts)]
+        started.append(await ctx.start(words, piped=True, env={**os.environ, RELAY: socket}))
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(started[-1].communicate(hop.reveal().encode()), LISTEN_MOST)
+        if started[-1].returncode == 0:
+            return dict(settings), socket
+        raise Refused("The job's ssh-agent for the hop did not take the hop's key.")
+    except BaseException:
+        for child in started:
+            with contextlib.suppress(ProcessLookupError):
+                child.kill()
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(socket)
+        for child in started:
+            await child.wait()
+        raise

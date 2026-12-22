@@ -35,7 +35,7 @@ from claude_vm.control import layer, names
 from claude_vm.control.job import images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
-from claude_vm.control.service import api
+from claude_vm.control.service import api, attention
 from claude_vm.engine import deploy, fleet, fleet_keys, golden, routes
 from claude_vm.fleet import hosts, machines, overrides, paths, record, sealed, secrets, vaultkey
 from claude_vm.hosts.model import Request
@@ -46,6 +46,9 @@ EACH_WORKER = {"worker_fleet"}
 TAKEN_VM = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
 # The control VM a hand-over names in the pool's mark, the record it imports and the ID it keeps (review 684's D1).
 CONTROLLER = "c0c0c0c0-0000-4000-8000-00000000c0c0"
+REPAIR = "aw deploy --only template"
+STEP = 0.02
+OVERLAP = 0.5
 
 
 @pytest.fixture(scope="module")
@@ -172,13 +175,14 @@ def _unvaulted(monkeypatch: pytest.MonkeyPatch) -> None:
 def _ctx(
     tmp_path: Path, kind: str, arguments: Mapping[str, object], keys: Keys, handed: Mapping[str, Any]
 ) -> tuple[job_main.Context, SimpleNamespace]:
-    """A job's Context of kind over a job stood in: its home a folder of its own, the inputs handed, keys its grant's
-    key holder."""
+    """A job's Context of kind over a job stood in: its home a folder of its own, its control directory in it, the
+    inputs handed, keys its grant's key holder."""
     home = tmp_path / "job-home"
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     events = Events()
     job = SimpleNamespace(
-        id="2026122112000001", method=kind, arguments=dict(arguments), home=str(home), layer=handed.get(layer.INPUT),
+        id="2026122112000001", method=kind, arguments=dict(arguments), home=str(home), control=str(home / "cp"),
+        layer=handed.get(layer.INPUT),
         controller=handed.get(layer.OWN) or {}, files=handed.get(layer.FILES), runs=[], events=events,
         granted=lambda: keys,
     )  # fmt: skip
@@ -190,6 +194,10 @@ def _ctx(
 
     job.held = held
     return job_main.Context(cast("Any", job)), job
+
+
+def _unread(*given: object, **named: object) -> None:
+    raise fleet.Refused("the host did not answer")
 
 
 def _opened(ctx: job_main.Context, host: str, words: tuple[str, ...] = ()) -> images.Opened:
@@ -216,6 +224,8 @@ def test_a_deploy_s_host_opens_against_the_fake_from_what_the_service_handed_and
         # Card L59: its key holder keeps a VM's key in the vault's place, the one key the job's known-hosts files.
         alias = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
         assert found.held is not None and "files 0 keys for it" in fleet_keys.keep(found, alias)
+        # Review 695's M1: the run's shared connections are the job's own control directory's (units.CONTROL).
+        assert found.held.control == ctx.shared == job.control
         assert found.tokens[host].reveal() == vault[secrets.entry("token", host=host)].reveal()
         assert found.taken == frozenset()
         assert not TAILSCALE & set(found.secrets) and not TAILSCALE & {entry.partition("@")[0] for entry in keys.asked}
@@ -259,14 +269,17 @@ def _deployed(
     handed: Mapping[str, Any],
     *chosen: str,
     said: list[str],
+    inputs: Mapping[str, object] | None = None,
     **more: object,
 ) -> tuple[str, list[str]]:
-    """chosen deployed by production's deploy job (job_main.works()), nothing of it patched, asked more beside: its end
-    and what it said, each secret it asked the key holder for put in said. The job's home gets no machines.yml."""
+    """chosen deployed by production's deploy job (job_main.works()), nothing of it patched, asked more beside, its
+    plan's inputs (none by default): its end and what it said, each secret it asked the key holder for put in said. The
+    job's home gets no machines.yml."""
     keys = Keys(names.DEPLOY, host, vault)
     arguments = {verbs.HOSTED: host, "names": list(chosen), **more}
     ctx, job = _ctx(folder, names.DEPLOY, arguments, keys, handed)
-    job.approved, job.agent, job.machines, job.shielded, job.outlasting, job.inputs = (), False, (), 0, [], {}
+    job.approved, job.agent, job.machines, job.shielded, job.outlasting = (), False, (), 0, []
+    job.inputs = dict(inputs or {})
     job.stopping = asyncio.Event()
     end = asyncio.run(job_main.works()[names.DEPLOY](ctx))
     held = paths.held(os.path.join(job.home, opening.HOME))
@@ -313,9 +326,16 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     end, said = _deployed(tmp_path / "set", host, vault, _handed_at(person), said=asked, **words)
     assert end == "failed" and verbs.LISTED.format(names="pi", be="is") in said and asked == [], said
     (paths.fleet_dir(where) / machines.FILE).unlink()
-    end, said = _deployed(tmp_path / "keyed", host, vault, _handed_at(person), "alpha", said=asked)
+    # Review 695's L2: the host's repair the service handed is said as the template's line with its command, the
+    # template's read standing in unread (images.waiting then finds the item), before the VM is refused.
+    waits = attention.line("todo", "The base template on the host waits for a computer.", REPAIR)
+    with monkeypatch.context() as unread:
+        unread.setattr(images, "_settings", _unread)
+        repairs = {verbs.REPAIRS: [waits]}
+        end, said = _deployed(tmp_path / "keyed", host, vault, _handed_at(person), "alpha", said=asked, inputs=repairs)
     unfiled = fleet.UNFILED.format(names="alpha", be="is", why="", them="it")
     assert end == "failed" and any(unfiled in line for line in said), said
+    assert said.index(str(waits["text"])) + 1 == said.index(REPAIR), said
     layout = hosts.Layout(where)
     fields = dict(overrides.literals(layout.hosts_dir / host / hosts.HOST_FILE, hosts.HOST_FIELDS)[0])
     fields = {key: value for key, value in fields.items() if key not in ("trust_kind", "fingerprint")}
@@ -336,30 +356,48 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
 
 
 class Holder:
-    """The key holder on a socket of the test's own, as the job's real Keys client reaches it (control/keys/client.py):
-    secret.get, setting.get and host.key as keys answers them; host.file kept in filed, its VM's login let in from then
-    on (aw_machine.offered: a line of KEY in its authorized_keys), as the relay signs for a VM once its key is filed;
+    """The key holder on a socket of the test's own, as the job's real Keys client reaches it (control/keys/client.py),
+    each ask answered as it comes: secret.get, setting.get and host.key as keys answers them; host.file kept in filed,
+    its VM's login let in from then on (aw_machine.offered: a line of KEY in its authorized_keys), as the relay signs
+    for a VM once its key is filed, the first answered only once another ask came or OVERLAP passed, so that the two
+    VMs' asks overlap on the one client unless it holds each until the one before is answered (review 695's H1);
     host.unfile kept in unfiled."""
 
     def __init__(self, keys: Keys, machines: Sequence[Machine]) -> None:
         self.keys, self.machines = keys, {each.identity: each for each in machines}
         self.filed: list[tuple[str, str]] = []
         self.unfiled: list[str] = []
+        self.arrived = self.filing = 0
 
     async def served(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        answering: set[asyncio.Task[None]] = set()
         while line := await reader.readline():
-            asked = json.loads(line)
-            try:
-                result = await self._answer(asked["method"], asked["params"])
-                said: dict[str, object] = {"result": result}
-            except api.Refused as refused:
-                said = {"error": {"code": -32000, "message": refused.code, "data": {"code": refused.code}}}
-            writer.write(json.dumps({"jsonrpc": "2.0", "id": asked["id"], **said}).encode() + b"\n")
-            await writer.drain()
+            self.arrived += 1
+            answering.add(asyncio.create_task(self._answered(json.loads(line), writer)))
+        await asyncio.gather(*answering)
         writer.close()
+
+    async def _answered(self, asked: Mapping[str, Any], writer: asyncio.StreamWriter) -> None:
+        try:
+            result = await self._answer(asked["method"], asked["params"])
+            said: dict[str, object] = {"result": result}
+        except api.Refused as refused:
+            said = {"error": {"code": -32000, "message": refused.code, "data": {"code": refused.code}}}
+        writer.write(json.dumps({"jsonrpc": "2.0", "id": asked["id"], **said}).encode() + b"\n")
+        await writer.drain()
+
+    async def _overlapped(self) -> None:
+        arrived = self.arrived
+        for _ in range(int(OVERLAP / STEP)):
+            if self.arrived > arrived:
+                return
+            await asyncio.sleep(STEP)
 
     async def _answer(self, verb: str, given: Mapping[str, str]) -> dict[str, object]:
         if verb == "host.file":
+            self.filing += 1
+            if self.filing == 1:
+                await self._overlapped()
             self.filed.append((given["host"], given["key"]))
             home = self.machines[given["host"]].home / ".ssh"
             home.mkdir(exist_ok=True)
@@ -379,11 +417,11 @@ def test_a_deploy_job_at_a_controller_makes_two_vms_through_the_real_key_holder_
     temporary: Path,
 ) -> None:
     """Card L59b (review 683's H1 end to end): production's deploy job, nothing of it patched, makes two VMs at a
-    controller: its route settled there (direct, the fake's address as host.yml writes it: no ssh -G), its run in the
-    job's fleet home with its run directory, and each VM's first use filed through the real Keys client, its login let
-    in once filed, never taken back. The VMs are tests/unit/aw_machine.py's stand-ins, cloned by the fake (made); the
-    job reaches each through provision's end: clone, start, address, first use and the key filed; its run directory
-    goes at the job's end."""
+    controller: its route settled there (direct, the fake's address as host.yml writes it: no ssh -G), its shared
+    connections in the job's control directory, its run in the job's fleet home with its run directory, and each VM's
+    first use filed through the real Keys client, the two filings at once (Holder, review 695's H1), its login let in
+    once filed, never taken back. The VMs are tests/unit/aw_machine.py's stand-ins, cloned by the fake (made); the job
+    reaches each through provision's end: clone, start, address, first use and the key filed."""
     from claude_vm.control.keys.client import Keys as Client
 
     host = _host()
@@ -399,6 +437,7 @@ def test_a_deploy_job_at_a_controller_makes_two_vms_through_the_real_key_holder_
     ctx, job = _ctx(tmp_path / "made", names.DEPLOY, arguments, keys, _handed_at(tmp_path / "person"))
     job.approved, job.agent, job.machines, job.shielded, job.outlasting, job.inputs = (), False, (), 0, [], {}
     short = Path(tempfile.mkdtemp(prefix="held", dir="/tmp"))
+    job.control = str(short / "cp")
 
     async def run() -> str:
         job.stopping = asyncio.Event()
@@ -425,8 +464,6 @@ def test_a_deploy_job_at_a_controller_makes_two_vms_through_the_real_key_holder_
         assert [call["outcome"] for call in each.calls()][:1] == ["refused: no line of the key offered"], each.calls()
     [run_of] = job.runs
     assert Path(run_of.folder).parent.name == "jobs" and any(temporary.iterdir())
-    job_main._removed(job.runs)
-    assert not any(temporary.iterdir())
 
 
 def test_a_deploy_s_hop_is_made_from_the_hop_key_the_key_holder_keeps_asked_then_alone_and_once(

@@ -460,6 +460,11 @@ class Context:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(name, dir_fd=self._job.folder)
 
+    @property
+    def shared(self) -> str:
+        """The job's own control directory (units.CONTROL), every shared connection of its runs' in it (§16.11)."""
+        return self._job.control
+
     def control(self, account: str, port: int = units.SSH_PORT) -> str:
         """The path of the job's shared connection to a machine reached as account at port, its folder made the job's
         alone; Refused off Linux and where the path does not fit (units.fits)."""

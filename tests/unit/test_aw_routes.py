@@ -325,11 +325,12 @@ def test_through_the_host_each_vm_takes_the_hop_after_the_product_s_own_options(
 
 
 def test_a_controller_s_job_settles_with_no_ssh_configuration_and_goes_through_the_hop_its_key_holder_makes(
-    made_fleet, short, run, stand_ins
+    made_fleet, short, run, stand_ins, addresses
 ):
     """Card L59b (§16.11): a controller's job's host (Host.held) settles vm_ssh_route by route.py's rule alone, no
-    ssh -G read: direct asks the key holder for no hop; host takes the hop the key holder makes for the control
-    directory (Held.hop), once, and every line of it reads no ssh configuration and signs by the job's own agent
+    ssh -G read: direct asks the key holder for no hop, nor does auto for a host.yml address on the LAN; host, and auto
+    for one on a tailnet, take the hop the key holder makes for the job's own control directory (Held.control, review
+    695's M1 and M2), once, and every line of it reads no ssh configuration and signs by the job's own agent
     (IdentityAgent), the hop's first and each VM's ProxyCommand; a key holder that makes none leaves the route
     unusable."""
     from claude_vm.fleet.opened import Held
@@ -345,12 +346,15 @@ def test_a_controller_s_job_settles_with_no_ssh_configuration_and_goes_through_t
         )
         return dict(settings)
 
-    def held(hop: Callable[[str], dict[str, object]] | None) -> Held:
-        return Held(lambda identities: {}, lambda identity, key: True, lambda identity: True, hop)
+    control = short / "cp"
 
-    async def settled(hop: Callable[[str], dict[str, object]] | None) -> routes.Route:
+    def held(hop: Callable[[str], dict[str, object]] | None) -> Held:
+        return Held(lambda identities: {}, lambda identity, key: True, lambda identity: True, hop, str(control))
+
+    async def settled(hop: Callable[[str], dict[str, object]] | None, address: str = "") -> routes.Route:
         with _host(short) as host:
-            return await routes.settle(run, dataclasses.replace(host, held=held(hop)))
+            fields = dataclasses.replace(host.fields, address=address or host.fields.address)
+            return await routes.settle(run, dataclasses.replace(host, held=held(hop), fields=fields))
 
     async def body() -> runner.Target:
         found = await settled(made_hop)
@@ -364,11 +368,18 @@ def test_a_controller_s_job_settles_with_no_ssh_configuration_and_goes_through_t
     assert direct.settled["route"] == "direct" and asked == [] and stand_ins.pve.calls() == []
     _set(ROUTE, "host")
     alpha_at = asyncio.run(body())
-    assert asked == [str(short / ".ansible" / "cp")]
+    assert asked == [str(control)] and alpha_at.control_dir == control
+    _set(ROUTE, "auto")
+    # test: auto taken as host whatever the address (route_rule's addresses not read)
+    assert asyncio.run(settled(made_hop, LAN)).settled["route"] == "direct" and asked == [str(control)]
+    # test: auto taken as direct whatever the address (review 695's F3)
+    hopped = asyncio.run(settled(made_hop, TAILNET))
+    assert (hopped.settled["route"], hopped.settled["addresses"]) == ("host", [TAILNET]), hopped.settled
+    assert asked == [str(control)] * 2, asked
     for argv in [call["argv"] for call in stand_ins.pve.calls()] + [_proxy(alpha_at).split()]:
         assert f"IdentityAgent={agent}" in argv and argv[argv.index("-F") + 1] == "none", argv
     with pytest.raises(routes.Unusable, match="the key holder gives no hop to the VMs of pve"):
-        asyncio.run(settled(None))
+        asyncio.run(settled(None, TAILNET))
 
 
 # ---------------------------------------------------------------- a hop that cannot be used ----

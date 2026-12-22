@@ -69,7 +69,7 @@ class Fleet:
             raise Refused(sentence(refused)) from None
         values = {**values, **await managed(ctx, host)}
         opened = await asyncio.to_thread(connect, where, reached, values, environ=os.environ, vault=vault)
-        keys = _held(ctx, asyncio.get_running_loop(), functools.partial(_hop, ctx, host, opened.fields))
+        keys = _held(ctx, asyncio.get_running_loop(), functools.partial(_hop, ctx, host, opened.fields), ctx.shared)
         held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx), held=keys)
         return images.Opened(held, _run(ctx, where, host), None)
 
@@ -280,11 +280,13 @@ def _held(
     ctx: Context,
     loop: asyncio.AbstractEventLoop,
     hopping: Callable[[str], Coroutine[Any, Any, Mapping[str, object]]] | None = None,
+    control: str = "",
 ) -> Held:
     """The key holder as the job's run asks it from a worker thread (fleet.opened.Held, card L59): each VM's key its
     grant names (Context.known), one it files none of or names not left out; a key filed (Context.file), Differs where
-    it holds another (Q6), taken back (Context.unfile); the hop hopping makes, once a control directory (card L59b).
-    fleet.Refused where it answers otherwise, waits past HELD_SECONDS (the ask then cancelled), or is asked on loop."""
+    it holds another (Q6), taken back (Context.unfile); the hop hopping makes, once a control directory, and the job's
+    own control directory (card L59b). fleet.Refused where it answers otherwise, waits past HELD_SECONDS (the ask then
+    cancelled), or is asked on loop."""
     import asyncio
     import concurrent.futures
 
@@ -338,7 +340,7 @@ def _held(
             made[control] = asked(lambda: hopping(control))
         return made[control]
 
-    return Held(keys, file, unfile, None if hopping is None else hop)
+    return Held(keys, file, unfile, None if hopping is None else hop, control)
 
 
 async def _hop(ctx: Context, host: str, fields: hosts.HostFile, control: str) -> Mapping[str, object]:
