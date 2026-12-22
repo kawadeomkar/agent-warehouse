@@ -15,6 +15,8 @@ from claude_vm.control import names
 from claude_vm.control.job import take
 from claude_vm.control.service import jobs
 from claude_vm.control.service.signins import PLACE
+from claude_vm.schema import printer
+from claude_vm.schema.words import Line
 
 if TYPE_CHECKING:
     from claude_vm.control.job.images import Opened
@@ -203,7 +205,6 @@ async def _recorded(ctx: Context, held: _Held, seen: bool) -> bool:
 
     from claude_vm.engine import configure
     from claude_vm.guest.layer2 import tailscale as layer
-    from claude_vm.schema import printer
     from claude_vm.text import one_line
 
     vm = held.vm
@@ -216,8 +217,9 @@ async def _recorded(ctx: Context, held: _Held, seen: bool) -> bool:
         await asyncio.to_thread(configure.record_joined, held.opened.host.client, vm.owned, vpns)
     except Exception as error:
         why = one_line(str(error), None) or type(error).__name__
-        deploy = printer.line("deploy", {"names": [vm.name], "tags": EVENT}, refused=False, host_flag="")
-        said = UNRECORDED.format(machine=vm.name, why=f"{why.rstrip('.')}.", deploy=deploy)
+        made = Line("deploy", {"names": [vm.name], "tags": EVENT}, host_flag="")
+        deploy = printer.line(made.verb, made.values, refused=False, host_flag=made.host_flag)
+        said = printer.said(UNRECORDED, {"machine": vm.name, "why": f"{why.rstrip('.')}.", "deploy": made})
         ctx.emit(EVENT, held.identity, said, state=NONE, left=deploy)
         return False
     return True
