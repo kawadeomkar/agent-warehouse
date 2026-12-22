@@ -44,6 +44,7 @@ from claude_vm.control.keys import store as keys_store
 from claude_vm.control.keys.service import Holder
 from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, attention, audit, controls
+from claude_vm.control.service import saves as saves_service
 from claude_vm.control.service import store as service_store
 from claude_vm.control.service.page import control as page_control
 from claude_vm.fleet import export, mark, paths, record, sealed
@@ -108,11 +109,15 @@ def _rows(connection: sqlite3.Connection) -> None:
         audit.append(audit.Entry(1, "laptop", "test.act", audit.ADMITTED, f"row {each}"), 1 + each, connection)
 
 
-async def _store(folder: Path, computer: str = "laptop") -> bytes:
-    """_rows in a store of the service's, with computer a computer device of its own where it is not laptop."""
+async def _store(folder: Path, computer: str = "laptop", saves: str = "") -> bytes:
+    """_rows in a store of the service's, with computer a computer device of its own where it is not laptop, and saves
+    the recipients its saves are sealed to where given (saves.recipients, which the restore's keep reads: card L73)."""
     folder.mkdir(parents=True)
     async with await service_store.Store.open(folder / "store.sqlite") as opened:
         await opened.write(_rows)
+        if saves:
+            kept = "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, 1)"
+            await opened.write(lambda connection: connection.execute(kept, (saves_service.RECIPIENTS, saves)))
         if computer != "laptop":
             added = "INSERT INTO devices (name, kind, public_key, fingerprint, added_at)"
             added += " VALUES (?, 'computer', ?, ?, 1)"
@@ -139,10 +144,12 @@ def _sealed(store: bytes, document: str, to: object, head: Mapping[str, object] 
 
 @pytest.fixture
 def exported(tmp_path: Path) -> tuple[bytes, object, str, bytes]:
-    """A control VM's export sealed to a computer's key: the export, the key, the old recipient and its store."""
-    store = asyncio.run(_store(tmp_path / "service-old"))
+    """A control VM's export sealed to a computer's key, _laptop's, which its saves are sealed to with a recovery key's:
+    the export, the key, the old recipient and its store."""
+    key = _laptop()
+    recovery = sealed.age().x25519.Identity.generate().to_public()
+    store = asyncio.run(_store(tmp_path / "service-old", saves=f"{key.to_public()} {recovery}"))
     document, recipient = _document(tmp_path / "keys-old")
-    key = sealed.age().x25519.Identity.generate()
     return _sealed(store, document, key), key, recipient, store
 
 
@@ -512,21 +519,25 @@ async def test_a_rebuilt_controller_keeps_the_computer_that_rebuilt_it_and_its_h
     _, secrets = keys_store.exported_document(str(said["store"]).encode())
     assert keys_store._opened(identity, "audit_token@lab", secrets["audit_token@lab"]).reveal() == NEW_AUDIT
     with pytest.raises(age.DecryptError):
-        age.decrypt(str(said["wrap"]).encode(), [_laptop()])
+        age.decrypt(str(said["wrap"]).encode(), [age.x25519.Identity.generate()])
 
 
 @pytest.mark.anyio
 async def test_a_rebuild_that_kept_no_computer_is_refused_its_hand_back_as_unkept_with_the_way_on(
     tmp_path: Path, exported, monkeypatch
 ) -> None:
-    """Card L73: a restore whose computer the key holder refuses (a recipient whose checksum fails) stops at the keep,
-    the service's store the export's already, so the rebuilt controller keeps none and its hand-back is refused
-    wrap.unkept, the sentence saying to run control --rebuild again at the computer that ran it; that run again keeps
-    the computer, and the hand-back is wrapped."""
-    data, key, _, _ = exported
+    """Card L73: a restore whose computer the key holder refuses (a recipient whose checksum fails, which the export's
+    saves name beside this computer's) stops at the keep, the service's store the export's already, so the rebuilt
+    controller keeps none and its hand-back is refused
+    wrap.unkept, the sentence naming the roads that exist (review 698's M1): a making stopped before its keep run again
+    at the computer that ran it, and a made controller's rebuild from its last export with its control VM stopped; that
+    run again keeps the computer, and the hand-back is wrapped."""
+    _, key, _, _ = exported
+    computer = str(key.to_public())
+    store = await _store(tmp_path / "service-unsummed", saves=f"{computer} {_unsummed(computer)}")
+    data = _sealed(store, _document(tmp_path / "keys-unsummed")[0], key)
     found = restore.opened(data, [Secret(str(key))])
     units = Units(_folders(tmp_path, monkeypatch))
-    computer = str(key.to_public())
     with pytest.raises(handover.Unhanded) as stopped:
         await _restored(units, *_framed(found, computer=_unsummed(computer)), tmp_path)
     assert str(stopped.value) == "The key holder refused computer.keep: arguments."
@@ -535,9 +546,44 @@ async def test_a_rebuild_that_kept_no_computer_is_refused_its_hand_back_as_unkep
     refused = await _handed_back(units)
     assert _code(refused) == "wrap.unkept"
     sentence = refused["error"]["message"]
-    assert "control --rebuild at its restore step" in sentence and "again at the computer that ran it" in sentence
+    assert "stopped before it kept one is run again at the computer that ran it" in sentence
+    assert "rebuilt from its last export with its control VM stopped (control --rebuild)" in sentence
     assert (await _restored(units, *_framed(found, computer=computer), tmp_path))["imported"] is False
     assert (await _handed_back(units))["result"]["recipient"] == computer
+
+
+@pytest.mark.anyio
+async def test_the_restore_keeps_only_a_computer_and_a_key_the_export_holds_on_a_first_run_and_a_run_again(
+    tmp_path: Path, exported, monkeypatch
+) -> None:
+    """Review 698's L1, its probes P1 and P2: a device the export's store holds as no computer not revoked and keyed, or
+    a recipient its saves are not sealed to, is refused once the key holder is open (review 609's M2) and before the
+    service's store or the keep, on a first run (the service never stopped, its store as it was, nothing kept) and on a
+    run again, the store the export's already (the kept computer left as it was)."""
+    data, key, _, _ = exported
+    found = restore.opened(data, [Secret(str(key))])
+    units = Units(_folders(tmp_path, monkeypatch))
+    other = str(sealed.age().x25519.Identity.generate().to_public())
+    unreviewed = restore.UNREVIEWED.format(device="nobody").removeprefix("error: ") + "."
+    unsaved = restore.UNSAVED.removeprefix("error: ") + "."
+    sized, document, packed = _framed(found)
+    empty = _service_store()
+
+    async def refused(request: dict) -> str:
+        with pytest.raises(handover.Unhanded) as said:
+            await _restored(units, request, document, packed, tmp_path)
+        return str(said.value)
+
+    assert await refused({**sized, "device": "nobody"}) == unreviewed
+    assert await refused({**sized, "device": "phone"}) == unreviewed.replace("nobody", "phone")
+    assert await refused({**sized, "computer": other}) == unsaved
+    assert units.calls == [("restart", names.KEYS_UNIT)] and _service_store() == empty
+    assert not (units.folder / keys_service.COMPUTER).exists()
+    assert (await _restored(units, sized, document, packed, tmp_path))["imported"]
+    kept = (units.folder / keys_service.COMPUTER).read_bytes()
+    assert await refused({**sized, "device": "nobody"}) == unreviewed  # P1: on a run again
+    assert await refused({**sized, "computer": other}) == unsaved  # P2: on a run again
+    assert (units.folder / keys_service.COMPUTER).read_bytes() == kept
 
 
 def test_the_restore_s_request_is_its_line_then_exactly_the_sizes_it_names(monkeypatch, capsys) -> None:
@@ -734,7 +780,7 @@ def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: 
             rebuilt.read(path, client)
     found = restore.opened(data, [Secret(str(key))])
     monkeypatch.setattr(rebuilt, "controller_of", lambda _home, _record: client)
-    monkeypatch.setattr(rebuilt, "read", lambda _path, _client: found)
+    monkeypatch.setattr(rebuilt, "read", lambda _path, _client: (found, str(key.to_public())))
 
     def never(_client: object, _dir: object) -> bool:
         raise AssertionError("the old controller was asked")

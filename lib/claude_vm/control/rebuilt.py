@@ -132,9 +132,10 @@ class Refused(Exception):
     """Why the rebuild is not made, one sentence."""
 
 
-def read(path: Path, controller: state.Controller) -> restore.Restored:
+def read(path: Path, controller: state.Controller) -> tuple[restore.Restored, str]:
     """The export at path, a control VM's, opened with this computer's key to controller's saves and checked
-    (restore.opened); Refused, saying why, where there is no key, the file is not read or is no such export."""
+    (restore.opened), and that key's recipient; Refused, saying why, where there is no key, the file is not read or is
+    no such export."""
     from claude_vm.control import restore
     from claude_vm.control.client import saves
     from claude_vm.fleet import export
@@ -148,7 +149,7 @@ def read(path: Path, controller: state.Controller) -> restore.Restored:
         raise Refused(UNKEYED.format(path=controller.folder / saves.KEY))
     data = _source(path, export.MOST_SOURCE)
     try:
-        return restore.opened(data, [Secret(str(key))])
+        return restore.opened(data, [Secret(str(key))]), saves.recipient_of(key)
     except restore.Refused as refused:
         raise Refused(str(refused)) from None
 

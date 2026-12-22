@@ -716,9 +716,12 @@ and cleared (`restore.cleared`: page sessions, enrolments, push subscriptions an
 setting `devices.review` owed to this computer's device, the digest kept as `import.digest`, a trail row
 `controller.import`), written whole where the service opens it (`store.PATH`) by a rename with the service stopped; a
 store that keeps that digest already is not written again, and one that cannot be read refuses the step. Last, root
-keeps at the key holder the device and the recipient the request names, this computer's and its key to the saves,
-which opened the export (`computer.keep`, as the hand-over's saves step keeps them), so that the rebuilt controller's
-hand-back is wrapped for the computer that rebuilt it; a run again keeps them again (card L73). A new control
+keeps at the key holder the device and the recipient the request names, this computer's and the key to the saves that
+`rebuilt.read` opened the export with (`computer.keep`, as the hand-over's saves step keeps them), so that the rebuilt
+controller's hand-back is wrapped for the computer that rebuilt it; a run again keeps them again (card L73). Once the
+key holder is open, and before the service's store is written or anything kept, on a first run and a run again alike,
+the export's store is checked against its head and both against it (`restore.kept_for`): the device a computer not revoked and keyed (`reviewer`), the recipient one its saves are
+sealed to (`saves.recipients`), so the kept computer is the export's, never the request's word alone. A new control
 VM's service has never started, so its unit's `StateDirectory=` has not made the service's folder: the step makes it as
 the unit does, 0700 and the service account's, in the folder the role makes, and leaves an existing one as it is; the
 store written there is the service account's, 0600, so that the service starts on it (card L46o). Beside it the step
@@ -1353,9 +1356,12 @@ identity, which is why the re-key is owed (rule 5), kept in `retire.json` (`reti
 (`tests/unit/test_control_retire_wrap.py`). Rule 3's approval, the asking device and the revoked check are the service's
 word (`grant.open` and the device table are the service's), so a service taken over can release with no person
 approving, though only to the recipient root kept. A kept computer revoked or lost refuses every hand-back
-(`wrap.device`) until a hand-over keeps another. A controller rebuilt from an export keeps the computer that rebuilt
-it, at the restore step (card L73), never one the service names; one whose making stopped before the step that keeps
-refuses the hand-back `wrap.unkept`, whose sentence says to run that `control` again at its computer. At the import, the hand-back's one proof
+(`wrap.device`) until another is kept, which at a controller made already is only by rebuilding it from its last
+export with its control VM stopped (`control --rebuild`). A controller rebuilt from an export keeps the computer that
+rebuilt it, at the restore step (card L73), never one the service names. None kept refuses the hand-back
+`wrap.unkept`, whose sentence names the two roads that exist: a `control` or `control --rebuild` stopped before it kept
+one is run again at the computer that ran it, and a controller made already keeps one again by that rebuild. At the
+import, the hand-back's one proof
 of origin is that it opens with this computer's saves key, whose recipient the service's own store keeps too
 (`service/saves.py`'s `saves.recipients`), and age says nothing of who sealed: so a service taken over can hand the
 import a hand-back of its own making (review 694's L7). It gains nothing by it: it can already put any secret on its own

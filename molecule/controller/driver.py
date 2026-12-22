@@ -1824,22 +1824,25 @@ def _export(folder: Path) -> tuple[bytes, str]:
 
     from claude_vm.control.job import backup as exporting
     from claude_vm.control.keys import store as keys_store
-    from claude_vm.control.service import audit
+    from claude_vm.control.service import audit, saves
     from claude_vm.fleet import export, sealed
     from claude_vm.secret import Secret
 
     added = "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, 'computer', ?, ?, 1)"
 
+    key = sealed.age().x25519.Identity.generate()
+    saved = "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, 1)"
+
     async def made() -> None:
         async with await service_store.Store.open(folder / "store.sqlite") as opened:
             await opened.write(lambda each: each.execute(added, (REBUILDER, f"ssh-ed25519 {REBUILDER}", "SHA256:r")))
+            await opened.write(lambda each: each.execute(saved, (saves.RECIPIENTS, str(key.to_public()))))
             entry = audit.Entry(1, REBUILDER, "scenario.rebuild", audit.ADMITTED, "a row of the trail")
             await opened.write(lambda each: audit.append(entry, 1, each))
 
     asyncio.run(made())
     store = (folder / "store.sqlite").read_bytes()
     holder = keys_store.Store.create(folder / "keys", {keys_store.PASSPHRASE: Secret(REBUILD_PASSPHRASE)})
-    key = sealed.age().x25519.Identity.generate()
     plain = exporting.archive(export.packed(store), holder.exported(), dict(exporting.head(store)), time.time())
     return exporting.sealed(plain, (str(key.to_public()),)), str(key)
 

@@ -208,11 +208,11 @@ def restored(
     run: Run | None = None,
     keys_folder: Path = Path(names.KEYS_STATE),
 ) -> dict[str, object]:
-    """The rebuild's store (card L24b): the export's key holder's document loaded where it keeps no store and opened by
-    the passphrase, before anything of the export's service store is read (review 609's M2); then as stored; then the
-    service, stopped, given the export's store checked and cleared (restore.cleared) unless it keeps it already, the
-    request's controller its own ID beside it (record.SELF_FILE, card L72); then root's computer.keep of the request's
-    device and recipient (card L73); the tailnet step starts it once the old name is the controller's (joined)."""
+    """The rebuild's store (card L24b): the export's key holder's document loaded where it keeps none and opened by the
+    passphrase before the export's service store is read (review 609's M2); then as stored; then that store checked,
+    and the request's device and recipient against it (restore.kept_for, card L73); the service, stopped, given it
+    cleared unless it keeps it already, its own ID beside it (record.SELF_FILE, card L72); then root's computer.keep
+    of the device and recipient; the tailnet step starts it once the old name is the controller's (joined)."""
     import subprocess
 
     from claude_vm.control import restore
@@ -238,14 +238,15 @@ def restored(
     key, public = _filled(ask, make, slot, machine, secrets)
     path = service_stores.PATH
     taken = _imported(path) == digest
-    if not taken:
-        store = _unpacked(packed)
-        try:
-            restore.checked(store, head)
-            cleared = restore.cleared(store, digest, int(time.time()), device)
-        except restore.Refused as refused:
-            raise Unhanded(f"{one_line(str(refused), 300).removeprefix('error: ')}.") from None
-        del store
+    store = _unpacked(packed)
+    try:
+        restore.checked(store, head)
+        restore.kept_for(store, device, computer)
+        cleared = None if taken else restore.cleared(store, digest, int(time.time()), device)
+    except restore.Refused as refused:
+        raise Unhanded(f"{one_line(str(refused), 300).removeprefix('error: ')}.") from None
+    del store
+    if cleared is not None:
         _ran(run, [*SYSTEMCTL, "stop", names.SERVICE_UNIT], b"", SERVICE_MOST, "systemctl stop")
         path.with_name(f"{path.name}-journal").unlink(missing_ok=True)
         _state_folder(path.parent, names.SERVICE)
