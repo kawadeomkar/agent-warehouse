@@ -38,8 +38,12 @@ END: Final = "job.ended"
 UNKNOWN: Final = "job.unknown"
 FOLLOWED: Final = "job.followed"
 FOLLOWS: Final = "job.follows_most"
-OWN_ONLY: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {"signin": ("held", ("full_page", "port"))}
-OWN_KINDS: Final = frozenset({names.START_SIGNIN})
+OWN_ONLY: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {
+    "signin": ("held", ("full_page", "port")),
+    "tailscale": ("", ("page",)),
+}
+OWN_KINDS: Final = frozenset({names.START_SIGNIN, names.START_TAILSCALE})
+WITHHELD: Final = "<a page shown to the computer that asked for it alone>"
 CANCEL: Final = "job.cancel"
 OVER: Final = "job.over"
 CANCELLING: Final = "cancelling"
@@ -757,14 +761,17 @@ def _asker(caller: api.Caller, connection: sqlite3.Connection) -> tuple[int | No
 
 def withheld(notice: Notice) -> Notice:
     """notice as anyone reads it but the computer whose own start its job is (_whole): the fields OWN_ONLY names of its
-    event's kind struck, a sign-in's full page and its callback's port (card L21k, review 674's H1)."""
-    data = notice.event.get("data")
+    event's kind struck (in its data, or within one of its fields), and WITHHELD for each in its text: a sign-in's full
+    page and its callback's port (card L21k, review 674's H1), Tailscale's sign-in page (card L21m)."""
+    data, said = notice.event.get("data"), notice.event.get("text")
     within, struck = OWN_ONLY.get(str(notice.event.get("kind")), ("", ()))
-    inner = data.get(within) if isinstance(data, Mapping) else None
+    inner = (data.get(within) if within else data) if isinstance(data, Mapping) else None
     if not struck or not isinstance(data, Mapping) or not isinstance(inner, Mapping):
         return notice
     kept = {name: value for name, value in inner.items() if name not in struck}
-    return Notice(notice.seq, {**notice.event, "data": {**data, within: kept}})
+    for value in (inner.get(name) for name in struck):
+        said = said.replace(value, WITHHELD) if isinstance(said, str) and isinstance(value, str) and value else said
+    return Notice(notice.seq, {**notice.event, "text": said, "data": {**data, within: kept} if within else kept})
 
 
 def _whole(job: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:

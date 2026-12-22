@@ -85,9 +85,10 @@ name, where the fleet has another Proxmox host (the job holds no other host's to
 host key the control VM does not hold yet. Run those from a computer of the fleet's. A destroy at the control VM is
 refused for now. A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt
 waits in the service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's
-setup is two short jobs in the same way (above). One job still waits for you, holding its lock while it does: GitHub's
-first sign-in, for up to about 15 minutes while you enter its code at GitHub's page. Making it two jobs, one that starts
-it and one that finishes it, is not built yet.
+setup is two short jobs in the same way (above), and so is a VM's Tailscale sign-in at a client: one job leaves its page
+for your browser and ends, and another, asked each time you press Enter, reads once whether the VM is signed in. One job
+still waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while you enter
+its code at GitHub's page. Making it two jobs, one that starts it and one that finishes it, is not built yet.
 
 ## Making one
 

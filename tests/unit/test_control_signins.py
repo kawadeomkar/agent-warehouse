@@ -1111,6 +1111,126 @@ def test_returner_sends_the_return_to_claude_s_callback_on_the_machine_s_loopbac
     assert (ran.returncode, seen) == (own if address != "another's" else (3, [])), ran.stdout
 
 
+TAILSCALE_CASES = ["off", "a page", "a page not tailscale's", "elsewhere", "checked, not yet", "checked, signed in"]
+
+
+@pytest.mark.parametrize("case", [*TAILSCALE_CASES, "checked, unsettled"])
+def test_tailscale_s_start_job_ends_with_its_page_marked_pending_and_its_check_job_reads_the_node_once(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Card L21m: the start's job runs one keyless tailscale up and ends with the page tailscaled keeps, held to
+    Tailscale's own, the sign-in marked pending; a page of another's is shown to nobody and fails it; Tailscale off says
+    so; the check's job reads the node once, marking its node key where it is signed in; a machine reached that is
+    not the one named is refused. Neither waits."""
+    from claude_vm.control.job import tailscale as joining
+    from claude_vm.guest.layer2 import tailscale as layer
+    from claude_vm.guest.signin import tailscale as web
+
+    alias = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
+    page = "https://evil.example/a/1" if case == "a page not tailscale's" else "https://login.tailscale.com/a/0f"
+    want = SimpleNamespace(name="alpha", chosen=case != "off", server="", tags=("tag:agent",), method="web")
+    backend = "Running" if case in ("checked, signed in", "checked, unsettled") else "NeedsLogin"
+    found = SimpleNamespace(installed=True, signed_in=backend == "Running", backend=backend, node_key="nodekey:1")
+    marks, started, said = [], [], []
+
+    async def read(step: object, wanted: object) -> object:
+        return found
+
+    async def start(step: object, wanted: object) -> str:
+        started.append(page)
+        return page
+
+    async def mark(step: object, wanted: object, content: str) -> None:
+        marks.append(content)
+
+    async def settle(step: object, wanted: object, was: object) -> object:
+        return SimpleNamespace(**{**vars(was), "signed_in": case != "checked, unsettled"})
+
+    async def reached(ctx: object, identity: str) -> object:
+        other = "f" * 40 if case == "elsewhere" else identity
+        return SimpleNamespace(target=SimpleNamespace(identity=other), job=None, settings={})
+
+    monkeypatch.setattr(layer, "wanted", lambda step, keyless: want)
+    monkeypatch.setattr(layer, "read", read)
+    monkeypatch.setattr(layer, "mark", mark)
+    monkeypatch.setattr(layer, "settle", settle)
+    monkeypatch.setattr(layer, "reported", lambda found, want, joined: ("alpha: Tailscale signed in.", ""))
+    monkeypatch.setattr(web, "held", lambda step: (600, True))
+    monkeypatch.setattr(web, "possible", lambda found, want: True)
+    monkeypatch.setattr(web, "_start", start)
+    ctx = SimpleNamespace(arguments={"machine": alias}, register=lambda job: None)
+    ctx.emit = lambda kind, machine, text, **data: said.append((kind, machine, text, data))
+    work = joining.Web(machine=reached, starts=not case.startswith("checked"))
+    if case == "elsewhere":
+        with pytest.raises(main.Refused):
+            asyncio.run(work(ctx))
+        assert said == started == marks == []
+        return
+    ended = asyncio.run(work(ctx))
+    [(kind, machine, text, data)] = said
+    assert (kind, machine) == (joining.EVENT, alias)
+    states = {
+        "off": ("succeeded", "none", [], []),
+        "a page": ("succeeded", "waiting", [page], [layer.PENDING]),
+        "a page not tailscale's": ("failed", "none", [page], []),
+        "checked, not yet": ("succeeded", "waiting", [], []),
+        "checked, signed in": ("succeeded", "signed_in", [], ["nodekey:1"]),
+        "checked, unsettled": ("succeeded", "waiting", [], []),
+    }
+    assert (ended, data["state"], started, marks) == states[case]
+    if case == "a page":
+        assert data == {"state": "waiting", "page": page, "timeout": 600} and page in text
+    else:
+        assert "page" not in data and "evil.example" not in text
+
+
+def test_tailscale_s_page_reaches_the_computer_whose_start_it_is_alone() -> None:
+    """Card L21m with review 674's H1: a tailscale.start job's page, in its event's data and its words, is relayed
+    whole to the person's computer whose own start it is, and struck for another computer, an agent and the page."""
+    connection = _kept("waiting")
+    ids = dict(connection.execute("SELECT name, id FROM devices").fetchall())
+    connection.execute(
+        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES ('t1', ?, 'succeeded', ?,"
+        " 't1', '{}', 0)",
+        (names.START_TAILSCALE, ids["laptop1"]),
+    )
+    page = "https://login.tailscale.com/a/0123456789ab"
+    event = {"kind": "tailscale", "text": f"alpha: sign in to Tailscale at {page} now", "data": {"page": page}}
+    callers = (LAPTOP, AGENT, api.Caller(METHODS, 1000, Role.BRIDGE, "agent1", agent=True), PAGE)
+    assert [jobs._whole("t1", caller, connection) for caller in callers] == [True, False, False, False]
+    struck = jobs.withheld(jobs.Notice(1, {**event, "data": {**event["data"], "state": "waiting"}})).event
+    assert struck["data"] == {"state": "waiting"}
+    assert struck["text"] == f"alpha: sign in to Tailscale at {jobs.WITHHELD} now"
+
+
+@pytest.mark.parametrize("held", [1, 0, 2])
+def test_tailscale_s_jobs_are_asked_by_a_vm_s_name_and_given_its_one_machine_s_identity(held: int) -> None:
+    """Card L21m: the service gives a Tailscale job the identity of the one machine of the name asked, as a sign-in's
+    start finds it; none or several of that name is refused signin.no_machine, no job started."""
+    from claude_vm.control.service import main as served
+
+    given: list[Mapping[str, object]] = []
+
+    async def handler(arguments: Mapping[str, object], caller: object) -> object:
+        given.append(arguments)
+        return {"job_id": "j"}
+
+    async def machines(verb: str, arguments: Mapping[str, object]) -> list[object]:
+        assert (verb, arguments) == ("login", {"names": ["alpha"]})
+        found = [SimpleNamespace(name="alpha", identity=f"{n}" * 40) for n in range(held)]
+        return [SimpleNamespace(name="beta", identity="e" * 40), *found]
+
+    operation = api.Operation(names.START_TAILSCALE, None, handler)  # type: ignore[arg-type]
+    named = served._naming(operation, SimpleNamespace(machines=machines))  # type: ignore[arg-type]
+    if held != 1:
+        with pytest.raises(api.Refused) as refused:
+            asyncio.run(named.handler({"machine": "alpha", "request_id": "r"}, LAPTOP))
+        assert refused.value.code == signins.NO_MACHINE and given == []
+        return
+    assert asyncio.run(named.handler({"machine": "alpha", "request_id": "r"}, LAPTOP)) == {"job_id": "j"}
+    assert given == [{"machine": "0" * 40, "request_id": "r"}]
+
+
 def test_a_cancel_s_job_shows_the_attempt_it_cancels() -> None:
     """Review 652's L4: the jobs page's attempts of a job (of_job) are those of its start, complete and cancel alike."""
     connection = _kept("cancelled")
