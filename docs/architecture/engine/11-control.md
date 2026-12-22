@@ -814,9 +814,11 @@ state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark
 notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
 run again giving another plan, at another host too, is refused before anything is written (`prepared`'s `Differs`),
 unless the person drops the kept plan for it: asked with both plans said (`REPLAN_ASKED`), or given `--replan`, and
-refused naming `--replan` otherwise (card L46y, from X19). `replanned` drops it only where nothing of it is made: no
+refused naming `--replan` otherwise (card L46y, from X19). `replanned` lets it go only where nothing of it is made: no
 store, no VM handed, no hand-over under way (`UNDROPPED`), and no guest at its VMID that carries its mark or cannot be
-read (`MADE_FROM`); then the run plans afresh, a new VMID and a new mark.
+read (`MADE_FROM`); then the run plans afresh, a new VMID and a new mark, and deletes nothing before its `yes`:
+`_record` replaces the record then, carrying its `keyed_export` mark and a rebuild's digest and old control VM, so a
+run that ends before its `yes` leaves every later `--rebuild` as it was (review 664's H1 and M1).
 
 Every hand-over is exported first (card L19a; review 607's M1: a fleet with no VM too, since card L19c's controller
 imports it), so that a hand-over stopped anywhere leaves a fleet the person rebuilds. The vault's key is opened once,
@@ -852,8 +854,9 @@ waited on); and only then is its
 ed25519 host key read through the agent (`/etc/ssh/ssh_host_ed25519_key.pub`) and pinned in the state folder's
 `known_hosts` by its address, another key filed for that address refused (the file's line for the address alone is
 read, review 552's L6: step 7 files the controller's own line beside it). A clone this run sends drops that address's
-line first, so a kept plan whose VM was deleted pins its clone's new key, every other line kept (card L46t, from X19);
-a VM the run did not clone keeps the refusal, which names that address's line alone and `ssh-keygen -R` to remove it,
+line first, so a kept plan whose VM was deleted pins its clone's new key, every other line kept (card L46t, from X19),
+and files it again where the clone finds a VM there after all (`Exists`, review 664's L1); a VM the run did not clone
+keeps the refusal, which names that address's line alone and `ssh-keygen -R` to remove it,
 never the file: `client/state.py` refuses every later run without it once the fleet names a controller. The administrator's credential - the password, the one-time code, the ticket and its CSRF value - is held in
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
 folder holds it (`tests/unit/test_control_bootstrap.py`); each host's login is kept for the run, in memory alone,
@@ -909,9 +912,11 @@ single-use, tagged and pre-authorised, which the person pastes, hidden, asked on
 no `HaveNodeKey`, as the guest's own step takes it: a node with a login (`Stopped`, `NeedsMachineAuth`, an ended login),
 a `NoState` or `Starting` still there at the bound, and a status naming no state are each refused by name and never
 given one (tailscale#19501). A hidden answer of the wrong shape, the key or either passphrase's first (`_hidden`), is
-asked again in the same run, `ASKS` times at most, each time saying its shape (`shape`: its length, the prefix an auth
-key begins with, and each character its kind refuses by place, kind and code point, never the text: X19 saw five pasted
-keys refused, unexplained); then it ends as before (`UNKEYED` with the last shape, `UNTYPED`). `runs/ask.py` takes a
+asked in the same run `ASKS` times in all, each refusal's shape shown before it is asked again (`shape`: its length
+but a passphrase's, the prefix an auth key begins with, and each character its kind refuses by place, kind and code
+point, never the text: X19 saw five pasted keys refused, unexplained), at the terminal alone, through `ask`'s `shown`,
+in no event, record or log, since a passphrase pasted at the key's prompt would be kept by its shape (review 664's M2);
+then it ends as before (`UNKEYED`, `UNTYPED`). `runs/ask.py` takes a
 hidden answer without a bracketed paste's markers (`tui/choose.py`'s `PASTED`), which a terminal left in that mode adds around a paste;
 a key typed before the question, as after a menu, is flushed by the question's change of mode. The key is sent to `tailscale up --auth-key=file:/dev/stdin` and never put on a command
 line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
