@@ -1822,6 +1822,48 @@ def test_a_rewrite_ends_the_jump_s_sessions_of_each_key_it_takes_an_address_from
     assert (said["ended"], said["unread"], said["missed"], ended) == ({}, 6, 0, [])
 
 
+def test_a_machine_of_the_person_s_own_holds_each_key_to_the_tailnet_and_the_owner_s_networks(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 692's M2: under the inputs' OWN each line of both key files takes from= the tailnet's ranges and the
+    networks of the owner's interface first, a file so written is equal at the next ask, and the jump's lines read
+    back are read without it, so a rewrite still ends the sessions of a key it takes an address from."""
+    ip = host.root / "ip"
+    said = "2: eth0    inet 192.0.2.9/24 brd 192.0.2.255 scope global eth0\\n2: eth0    inet6 2001:db8::9/64 scope"
+    ip.write_text(f"#!/bin/sh\n[ \"$*\" = '-o address show dev eth0' ] && printf '{said}\\n'\n")
+    ip.chmod(0o755)
+    host.place.inputs.write_text(json.dumps({"name": NAME, "owner": "eth0", "own": True}))
+    lost: list[frozenset[str]] = []
+    monkeypatch.setattr(updater, "_ends", lambda _place, taken, _written: lost.append(taken) or {})
+    host.place = dataclasses.replace(host.place, ip=str(ip))
+    files = _holding(*HOLDERS)
+    assert host.ask(request="keyfiles", files=files)["written"] == [JUMP, BRIDGE]
+    held = 'from="100.64.0.0/10,fd7a:115c:a1e0::/48,192.0.2.0/24,2001:db8::/64",'
+    for path, lines in files.items():
+        assert (host.place.keys / Path(path).name).read_text() == "".join(f"{held}{line}\n" for line in lines)
+    assert host.ask(request="keyfiles", files=files)["written"] == []
+    narrowed = _holding(HOLDERS[1]._replace(machines=("beta",)), HOLDERS[2])
+    assert host.ask(request="keyfiles", files=narrowed)["written"] == [JUMP, BRIDGE]
+    assert lost[-1] == keyfiles.lost(files[JUMP], narrowed[JUMP]) and lost[-1]
+    host.place.inputs.write_text(json.dumps({"name": NAME, "own": True}))
+    assert host.ask(request="keyfiles", files=files)["written"] == [JUMP, BRIDGE]
+    assert (host.place.keys / Path(JUMP).name).read_text().startswith('from="100.64.0.0/10,fd7a:115c:a1e0::/48",')
+
+
+def test_a_machine_of_the_person_s_own_whose_address_is_the_tailnet_s_names_no_owner_interface(forge: Forge) -> None:
+    """Review 692's M1: under OWN, an address tailscale0 holds names no owner's interface, which the role would take
+    for the person's own network."""
+    ip = forge.host.root / "ip"
+    ip.write_text(f"#!/bin/sh\necho '5: tailscale0    inet {ADDRESS}/32 scope global tailscale0'\n")
+    ip.chmod(0o755)
+    forge.release("v1.0.0", 1)
+    request = {"version": "v1.0.0", "repository": str(forge.bare), "signers": forge.signers, "name": NAME}
+    request |= {"agents": "agents0", "address": ADDRESS, updater.OWN: "yes"}
+    answered = updater.installing(json.dumps(request).encode(), dataclasses.replace(forge.host.place, ip=str(ip)))
+    assert answered["ok"] is True, answered
+    assert _played(forge)[-1]["given"]["controller_owner_interface"] == ""
+
+
 def test_a_jump_s_file_renamed_before_a_later_step_fails_is_named_written_and_its_sessions_ended(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
