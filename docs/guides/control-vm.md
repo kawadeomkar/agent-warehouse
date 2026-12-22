@@ -86,14 +86,15 @@ host key the control VM does not hold, such as one made from a computer since. R
 The control VM hands a deploy the SSH host keys of the VMs it names alone, and is to keep the key of each VM a deploy
 there makes once a deploy there can reach a VM, which it cannot yet; a VM whose key is not the one kept is never given a
 new one by a deploy: it fails, naming the VM. The VMs' password is asked only by a deploy that reaches the VMs it names,
-`--check` among them, never by `--only template` or `--only ssh-config`. A destroy at the control VM is refused for now. A job does not wait for you: an approval is given before its
-job starts, and a Claude sign-in's attempt waits in the service for your code, which goes to the key holder, and a job
-of its own finishes it; the GitHub App's setup is two short jobs in the same way (above), and so is a VM's Tailscale
-sign-in at a client: one job leaves its page for your browser and ends, and another, asked each time you press Enter,
-reads once whether the VM is signed in. One job still waits for you, holding its lock while it does: GitHub's first
-sign-in, for up to about 15 minutes while you enter its code at GitHub's page, which `aw login <names> --only github` at
-your computer asks where the controller keeps no GitHub login yet, then gives the token to the VMs named. It stays one
-job: making it two would need a new way for the controller to keep a sign-in going between jobs, which it does not have.
+`--check` among them, never by `--only template` or `--only ssh-config`. A destroy at the control VM is refused for now.
+A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in the
+service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's setup is two
+short jobs in the same way (above), and so is a VM's Tailscale sign-in at a client: one job leaves its page for your
+browser and ends, and another, asked each time you press Enter, reads once whether the VM is signed in. One job still
+waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while you enter its
+code at GitHub's page, which `aw login <names> --only github` at your computer asks where the controller keeps no GitHub
+login yet, then gives the token to the VMs named. It stays one job: making it two would need a new way for the
+controller to keep a sign-in going between jobs, which it does not have.
 
 ## Making one
 
