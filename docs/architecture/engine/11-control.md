@@ -870,7 +870,9 @@ guest at that VMID by its own configuration, never the listing's lagging name: a
 waited out as `create` waits, 600 s at most, the run's stop heeded and the listing's lag of 15 s waited after the
 clone's `Exists`. A VM whose notes carry the mark is the control VM, whatever its name; any guest at a VMID this run
 filed itself, a container, and a VM with neither the mark nor the plan's name are another's: nothing of it is changed,
-the record is given up and said so, and the next run plans a free VMID. One named as the plan but on another node, in
+the record is given up and said so, and the next run plans a free VMID; the record keeps what `_record` carries
+alone (`_carried`: the export's mark, and a rebuild's digest and old control VM, so a rebuild run again after the
+listing's race still knows the old VM: card L64). One named as the plan but on another node, in
 a pool, a template or unmarked, and one whose node does not give its configuration, is refused, the record kept. The
 configuration is written only where it lacks
 the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account

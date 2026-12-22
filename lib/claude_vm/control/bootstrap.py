@@ -698,15 +698,15 @@ def recorded(folder: Path) -> dict[str, Any] | None:
     """The bootstrap's record in folder: the VMID, plan (Plan.kept) and mark and, once written, the export's place and
     the vault and hosts it was of, the fleet key's line, the VMs handed and those settled (client/taken.py), the
     import's digests, whether an export was sealed to the vault key (KEYED, fleet/export.py's keyed), and the hosts the
-    yes named with those a rebuild left behind (§16.11); None where there is none, or a record of KEYED alone, which
-    _record carries. Refused where it is no record of control's."""
+    yes named with those a rebuild left behind (§16.11); None where there is none, or a record of what _record carries
+    alone (_carried: KEYED, a rebuild's digest and old control VM). Refused where it is no record of control's."""
     try:
         said = json.loads((folder / RECORD).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
         said = None
-    if said == {KEYED: True}:
+    if _carried(said):
         return None
     if not (
         isinstance(said, dict)
@@ -738,6 +738,18 @@ def recorded(folder: Path) -> dict[str, Any] | None:
     ):
         raise Refused(f"error: {folder / RECORD} is no record of control's: remove it only once no VM is at its VMID")
     return said
+
+
+def _carried(said: object) -> bool:
+    """Whether said is a record of what _record carries alone, as _given_up leaves it (card L64)."""
+    return (
+        isinstance(said, dict)
+        and bool(said)
+        and said.keys() <= {KEYED, "rebuild", "old"}
+        and said.get(KEYED, True) is True
+        and isinstance(said.get("rebuild", ""), str)
+        and ("old" not in said or _replaced(said["old"]))
+    )
 
 
 def _replaced(old: object) -> bool:
@@ -986,7 +998,7 @@ def _replaced_record(folder: Path) -> dict[str, Any]:
         return {}
     if not isinstance(said, dict):
         return {}
-    kept = {field: said[field] for field in ("rebuild", "old") if field in said and "format" in said}
+    kept = {field: said[field] for field in ("rebuild", "old") if field in said}
     return {**kept, KEYED: True} if said.get(KEYED) is True else kept
 
 
@@ -1470,16 +1482,14 @@ def _found(admin: Administrator, plan: Plan, vmid: int, lag: float, waits: _Wait
 
 
 def _given_up(folder: Path, sentence: str) -> Refused:
-    """The record given up, as a VM that is none of its clone's holds its VMID, but for its mark that an export was
-    sealed to the vault key (KEYED, which _record carries; review 649's L2): the refusal that says so."""
+    """The record given up, as a VM that is none of its clone's holds its VMID, but for what _record carries: its mark
+    that an export was sealed to the vault key (KEYED; review 649's L2), and a rebuild's digest and old control VM, so a
+    rebuild run again still knows that VM (card L64): the refusal that says so."""
     from .. import store as atomic
 
-    try:
-        keyed = json.loads((folder / RECORD).read_text(encoding="utf-8")).get(KEYED) is True
-    except (OSError, ValueError, AttributeError):
-        keyed = False
-    if keyed:
-        atomic.replace(folder / RECORD, json.dumps({KEYED: True}, indent=2) + "\n", 0o600)
+    carried = _replaced_record(folder)
+    if carried:
+        atomic.replace(folder / RECORD, json.dumps(carried, indent=2) + "\n", 0o600)
     else:
         (folder / RECORD).unlink(missing_ok=True)
     return Refused(sentence)
@@ -1999,13 +2009,14 @@ def _rebuilding(home: Any, record: Any, folder: Path, given: object) -> Rebuildi
         restore.reviewer(found.store, client.device)
     except restore.Refused as refused:
         raise rebuilt.Refused(str(refused)) from None
-    kept = recorded(folder)
-    rebuild = (kept or {}).get("rebuild", "")
-    again = rebuild == found.digest
+    kept: dict[str, Any] = recorded(folder) or _replaced_record(folder)
+    rebuild = kept.get("rebuild", "")
+    again, alone = rebuild == found.digest, bool(kept) and "format" not in kept
     if not again and rebuild and (folder / KEY).exists():
         raise rebuilt.Refused(rebuilt.OTHER.format(record=folder / RECORD, kept=rebuild[:16]))
-    old = (kept or {}).get("old") if again else kept and {field: kept[field] for field in ("vmid", "mark", "host")}
-    if old and not again:
+    whole = kept and not alone and {field: kept[field] for field in ("vmid", "mark", "host")}
+    old = kept.get("old") if again or alone else whole
+    if old and not again and not alone:
         old["hosts"] = _hosts_kept(kept)
     if not old:
         raise rebuilt.Refused(rebuilt.UNRECORDED.format(record=folder / RECORD))
