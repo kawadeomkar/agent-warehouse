@@ -1179,22 +1179,23 @@ removal) and this computer's (`Over`: the import, the proofs, the listing, step 
 cards that give the controller's and the administrator's real acts land, `aw control --retire` stays refused unasked
 (`tests/unit/test_control_retire.py`).
 **The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
-computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own
-computer), keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs
-still open, and audits the hold; a hold by another computer is refused `retire.elsewhere`, naming the holder. From that
-transaction on, the one admission (`jobs._admit`) refuses every job `controller.held` but an export (`backup.export`,
-which the retire asks again inside the window where the store changed), its refusal audited alone, and the scheduler
-leaves a row so refused due, as one refused `controller.busy`. Nothing in flight is cancelled and nothing waits inside
-the answer (B2: a hold that answered only once its jobs had ended looked like a dead controller at the client's
-limit): `retire.hold` and `retire.drained`, which reads the same and writes nothing, answer at once with each open job,
-its kind, its state and what it locks, and the digest of the document the key holder's store would export, read from
-the key holder's `status` (`exported`, `keys/store.py`'s `digest`: a hash, never a value); a digest not read refuses
-`retire.undigested` with the hold standing. The computer's side (`client/hold.py`'s `held`) asks `retire.hold` once,
-then `retire.drained` each step until no job is open, saying each change of the jobs it waits for, and at its deadline
-asks once more before deciding: drained, the last answer's digest is the hold's (C3: a secret changed between the
-export and the hold is exported again); else the run stops, exit 2, naming each job left with the machines it locks,
-the hold standing for the retire run again (`tests/unit/test_control_retire_hold.py`). Nothing lifts a hold yet but
-the retire's end: a retire given up leaves the controller held, which is card L25a's left work.
+computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
+keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,
+and audits the hold; a hold by another computer is refused `retire.elsewhere`, naming the holder. From that transaction
+on, the one admission (`jobs._admit`) refuses every job `controller.held` but an export (`backup.export`, which the
+retire asks again inside the window where the store changed) and the retire's own key job for a VM a drained job made
+(`retire.keyed`, the card's step 6, where the holding computer asks it; review 665's H1), its refusal audited alone, and
+the scheduler leaves a row so refused due, as one refused `controller.busy`. Nothing in flight is cancelled and nothing
+waits inside the answer (B2: a hold that answered only once its jobs had ended looked like a dead controller at the
+client's limit): `retire.hold` and `retire.drained`, which reads the same and writes nothing, answer at once with each
+open job, its kind, its state and what it locks, and the digest of the document the key holder's store would export,
+read from the key holder's `status` (`exported`, `keys/store.py`'s `digest`: a hash, never a value); a digest not read
+refuses `retire.undigested` with the hold standing. The computer's side (`client/hold.py`'s `held`) asks `retire.hold`
+once, then `retire.drained` each step until no job is open, saying each change of the jobs it waits for, and at its
+deadline asks once more before deciding: drained, the last answer's digest is the hold's (C3: a secret changed between
+the export and the hold is exported again); else the run stops, exit 2, naming each job left with the machines it locks,
+the hold standing for the retire run again (`tests/unit/test_control_retire_hold.py`). Nothing lifts a hold yet but the
+retire's end: a retire given up leaves the controller held, which is card L25a's left work.
 **The hand-back's wrap, read as an attacker would** (card L25a; `N-20` section 6, item 5, which leaves it to this
 reading). The hand-back gives this computer the store's identity wrapped for its age key, so that the export it is
 sealed opens every secret with no passphrase. Whoever holds that wrap and any copy of the store's ciphertexts reads
