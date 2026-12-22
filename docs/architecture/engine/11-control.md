@@ -1350,7 +1350,9 @@ the guest helper's `bootstrap-make` making `names.BOOTSTRAP` with the bootstrap 
 the host key that first use took pinned (`bootstrap.pinned`); one not made is said (`UNENROLLED`), exit 2, and a run
 again goes on. Then the store's passphrase, and control's half (`_half`, card L60) at a `Where` with no Proxmox host and
 no host's secrets, over a direct way: the release, the store, the tailnet, this computer enrolled, the passkey, the
-saves and the last step as a control VM's, said as `HANDED_ON`. Every plan of `control`'s says
+saves and the last step as a control VM's, said as `HANDED_ON`. At its last step a name the fleet's record hands over
+that `machines.yml` does not list, which only a Proxmox host could hold, is refused (`UNHOSTED_LEFT`), never dropped by
+`machines.split`, which has no first host to give it to. Every plan of `control`'s says
 plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never a second copy of a controller beside one
 that runs, a control VM on Proxmox included, a lost one rebuilt from its export once it is stopped, which a rebuild's
 own plan leaves to its own words; "only a person" is a person at a terminal, where an agent can type what is asked but
