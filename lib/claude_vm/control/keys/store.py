@@ -372,6 +372,13 @@ def exported_document(data: bytes) -> tuple[dict[str, str], dict[str, Kept]]:
     return slots, kept
 
 
+def exported_secrets(data: bytes, identity: Identity) -> dict[str, Secret]:
+    """Each secret of data, a store's document as Store.exported gives it, opened with identity, the store's, by its
+    entry: the retire's import at the computer (card L63). Unreadable where data is no such document or an entry does
+    not open with identity."""
+    return {entry: _opened(identity, entry, kept) for entry, kept in exported_document(data)[1].items()}
+
+
 def _parsed(data: bytes, exported: bool = False) -> tuple[str | None, dict[str, str], dict[str, Kept]]:
     if len(data) > MOST:
         raise Unreadable(f"the key holder's store is over {MOST} bytes")

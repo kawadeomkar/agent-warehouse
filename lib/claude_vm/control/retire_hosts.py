@@ -1,26 +1,96 @@
-"""control --retire's acts as each of the fleet's hosts' administrators (card L25b, §16.11): unnamed, the pool's mark on
-every host rewritten to name no control VM (fleet/mark.py's unnamed, through pve/outside.py's pool_marked), each pool
-read and compared before any is written, then each written in order, the current host's first, and every one read
-again once all are. A mark naming none already is left, so a retire stopped between two hosts finishes run again."""
+"""control --retire's acts as each of the fleet's hosts' administrators (cards L25b and L63, §16.11): Admin, each
+host's administrator signed in once for the run (its login renewed or asked again), its privileges read before its call;
+unnamed, the pool's mark on every host rewritten to name no control VM, every pool compared before any is written, the
+current host's first, and each read again; tokens, the fleet's token made again and the status reads' deleted; removed,
+the control VM the record keeps deleted at its host and its tailnet device by the node's ID, or named for the person."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from claude_vm.control import retire
 from claude_vm.fleet import mark as marks
+from claude_vm.schema import printer
 from claude_vm.text import one_line
 
 if TYPE_CHECKING:
+    from claude_vm.fleet.paths import Home
     from claude_vm.pve.access import Administrator
+    from claude_vm.secret import Secret
 
 UNNAMED: Final = "The pool's mark names no control VM now: {pools}."
 REWRITTEN: Final = "{host}'s pool {pool}, rewritten"
 LEFT_AS_IT_WAS: Final = "{host}'s pool {pool}, which named none already"
 STILL: Final = "read again, it holds {found}, not this fleet's mark naming none"
 REFUSED: Final = "error: the pool {pool}'s mark on the host {host} cannot be rewritten to name no control VM ({why})"
+SIGNING_IN: Final = "Signing in to the host {host} as its administrator, which the retire's {step} asks there."
+EXPIRED: Final = (
+    "The host {host}'s administrator's login from earlier in this run has run out ({why}): signing in again for the"
+    " retire's {step}."
+)
+UNSIGNED: Final = (
+    "error: the login of the host {host}'s administrator was left, which the retire's {step} asks: what was done stays,"
+    " and {retire} run again goes on"
+)
+LOGIN_LOST: Final = (
+    "error: the host {host}'s administrator could not sign in ({why}): what was done stays, and {retire} run again"
+    " signs in again"
+)
+LACKING: Final = (
+    "error: the administrator {who} lacks {privileges} on the host {host}'s /, which the retire's {step} asks there"
+    " (pve/privileges.py's CONTROL_CALLS {calls}): what was done stays, and {retire} run again as an administrator who"
+    " holds them goes on"
+)
+MARK_STEP: Final = "mark"
+TOKENS_STEP: Final = "tokens"
+REMOVAL_STEP: Final = "removal of the control VM"
+TOKENS: Final = (
+    "Each host's token the fleet runs on is made again, its new secret sealed in this computer's vault, and the status"
+    " reads' token deleted, so that the copies the retired controller held open nothing: {hosts}."
+)
+TOKEN_SAID: Final = "{host}'s {token} made again and {audit} {gone}"
+UNVAULTED: Final = (
+    "error: this computer's vault does not open ({why}), and the retire seals each host's token made again in it:"
+    " nothing was made again, and {retire} run again goes on"
+)
+UNTOKENED: Final = (
+    "error: the host {host}'s token {token} was not made again ({why}): what was done stays, and {retire} run again"
+    " makes it anew"
+)
+UNKEPT: Final = (
+    "error: the host {host}'s token {token} was made again, and its new secret was not sealed in this computer's vault"
+    " ({why}): every run there is refused until {retire} run again makes it anew"
+)
+VM_REMOVED: Final = (
+    "The control VM {name} (VMID {vmid}) is deleted on the host {host} with its disks, its protection turned off and"
+    " stopped first."
+)
+VM_GONE: Final = "The control VM {name} (VMID {vmid}) is no guest of the host {host}'s now: {why}."
+UNRECORDED_VM: Final = (
+    "No record of the control VM is kept here ({record}), so the retire cannot tell which guest it is: delete it"
+    " yourself at its host, and its device from your tailnet."
+)
+HOSTLESS_VM: Final = (
+    "The control VM {name} (VMID {vmid}) is on the host {host}, which is no host of the fleet's now: delete it yourself"
+    " there, and its device from your tailnet."
+)
+UNPROVEN: Final = (
+    "error: {record} keeps the control VM {name} at VMID {vmid}, and the guest there {why}: the retire removes only the"
+    " control VM control made, by its VMID, name and mark, so nothing was changed there; once it is, {line} run again"
+    " goes on"
+)
+HALF_REMOVED: Final = (
+    "error: {record} keeps the control VM {name} at VMID {vmid}, and after the retire {done} the guest there {why}: it"
+    " went no further, and what was done stays; {line} run again reads it again"
+)
+DEVICE: Final = "The control VM's tailnet device {name}: {said}."
+STOPPED: Final = "error: {why}: what was done stays, and {retire} run again goes on"
+DEVICE_UNKEPT: Final = (
+    "The control VM's tailnet device {name} was not deleted: {record} keeps no ID of its node, which a device is"
+    " deleted by alone: delete it yourself in your tailnet's admin console."
+)
 
 
 @dataclass(frozen=True)
@@ -76,3 +146,208 @@ def _none(comment: str, mark: marks.Mark) -> marks.Mark:
         held = "no mark" if found is None else "another fleet's" if found.fleet != mark.fleet else found.controller
         raise marks.Refused(STILL.format(found=held))
     return found
+
+
+SignIn = Callable[[Any], Awaitable[Any]]
+
+
+def signing_in(ctx: Any) -> SignIn:
+    """The sign-in Admin asks each host's administrator by: init_api.signed_in at the run's terminal."""
+
+    async def sign_in(place: Any) -> Any:
+        from claude_vm.engine import init as engine_init
+        from claude_vm.engine import init_api
+
+        return await init_api.signed_in(engine_init._Asking(ctx), place.url, place.pinned, place.through, place.address)
+
+    return sign_in
+
+
+class Admin:
+    """retire.Admin over places, each host of the fleet as control/bootstrap.py's _place reads it, the current host's
+    first: each host's administrator signed in by sign_in (init_api.signed_in at the run's terminal) once for the run,
+    the vault's key from key, the tailnet's API from api (engine/release.py's api_of) and the waits of the run's stop;
+    close() ends every login."""
+
+    def __init__(
+        self,
+        home: Home,
+        places: Sequence[Any],
+        sign_in: SignIn,
+        key: Callable[[], Secret],
+        api: Callable[[], Any],
+        *,
+        waits: Any = None,
+        say: Callable[[str], None] = lambda _: None,
+    ) -> None:
+        from claude_vm.control import bootstrap
+
+        self.home, self.places, self.sign_in, self.key, self.api = home, tuple(places), sign_in, key, api
+        self.waits = waits if waits is not None else bootstrap._Waits()
+        self.say = say
+        self.logins: dict[str, Any] = {}
+
+    def close(self) -> None:
+        for login in self.logins.values():
+            login.admin.close()
+        self.logins.clear()
+
+    def __enter__(self) -> Admin:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    async def _admin(self, place: Any, step: str, calls: Sequence[Any]) -> Administrator:
+        """place's administrator, signed in once for the run (its login renewed, or asked again where it ran out), and
+        holding the privileges calls ask (bootstrap.lacking's): retire.Refused, saying what to do, where not."""
+        import asyncio
+
+        from claude_vm.control import bootstrap
+        from claude_vm.engine import init as engine_init
+
+        filled = {"host": place.host, "step": step, "retire": retire.RETIRE}
+        login = self.logins.pop(place.host, None)
+        if login is not None:
+            why = await asyncio.to_thread(bootstrap.renewed, login)
+            if why:
+                login.admin.close()
+                login = None
+                self.say(EXPIRED.format(**filled, why=why))
+        if login is None:
+            self.say(SIGNING_IN.format(**filled))
+            try:
+                login = await self.sign_in(place)
+            except engine_init.Refused as refusal:
+                why = refusal.sentence.removeprefix("error: ").partition(": nothing was made on ")[0]
+                raise retire.Refused(printer.said(LOGIN_LOST, {**filled, "why": why})) from None
+            if login is None:
+                raise retire.Refused(printer.said(UNSIGNED, filled))
+        self.logins[place.host] = login
+        missing = await asyncio.to_thread(bootstrap.lacking, login.admin, *calls)
+        if missing:
+            named = ", ".join(sorted(calls[0]))
+            lacked = {**filled, "who": login.who, "privileges": ", ".join(missing), "calls": named}
+            raise retire.Refused(printer.said(LACKING, lacked))
+        return login.admin
+
+    async def unnamed(self, mark: marks.Mark) -> tuple[str, marks.Mark]:
+        """retire.Admin's unnamed: every host signed in, then unnamed over their pools."""
+        import asyncio
+
+        pools = []
+        for place in self.places:
+            admin = await self._admin(place, MARK_STEP, ({"pool_marked"},))
+            pools.append(Pool(place.host, str(place.settings["proxmox_pool"]), admin))
+        return await asyncio.to_thread(unnamed, pools, mark)
+
+    async def tokens(self) -> str:
+        """retire.Admin's tokens (step 9): the vault opened first, then on each host the token the fleet runs on made
+        again (outside.token_again) and its secret sealed in the vault at once, then the status reads' token deleted
+        where it is there (outside.unaudited). retire.Refused where the vault does not open, before any is made again,
+        or where a host refuses, what was done staying, a run again making each anew."""
+        import asyncio
+
+        from claude_vm.fleet import sealed
+        from claude_vm.pve import outside
+        from claude_vm.pve.answers import ProxmoxError
+        from claude_vm.vendors.transport import TransportError
+
+        try:
+            key = await asyncio.to_thread(self.key)
+            if not await asyncio.to_thread(sealed.opens, self.home, key):
+                raise sealed.Refused(f"{sealed.path(self.home)} is not there, or its key does not open it")
+        except (sealed.Refused, OSError, ValueError) as error:
+            why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
+            raise retire.Refused(printer.said(UNVAULTED, {"why": why, "retire": retire.RETIRE})) from None
+        said: list[str] = []
+        for place in self.places:
+            admin = await self._admin(place, TOKENS_STEP, ({"token_again", "unaudited"},))
+            user, name = place.fields.token_user, place.fields.token_id
+            filled = {"host": place.host, "token": f"{user}!{name}", "retire": retire.RETIRE}
+            try:
+                secret = await asyncio.to_thread(outside.token_again, admin, user, name)
+            except (outside.Taken, ProxmoxError, TransportError) as error:
+                why = one_line(str(error), 300).rstrip(".")
+                raise retire.Refused(printer.said(UNTOKENED, {**filled, "why": why})) from None
+            try:
+                await asyncio.to_thread(sealed.put, self.home, key, "token", secret, host=place.host)
+            except (sealed.Refused, OSError, ValueError) as error:
+                why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
+                raise retire.Refused(printer.said(UNKEPT, {**filled, "why": why})) from None
+            try:
+                gone = await asyncio.to_thread(outside.unaudited, admin, user, name)
+            except (ProxmoxError, TransportError) as error:
+                why = one_line(str(error), 300).rstrip(".")
+                audit = {**filled, "token": f"{user}!{outside.AUDIT}", "why": why}
+                raise retire.Refused(printer.said(UNTOKENED, audit)) from None
+            audit = f"{user}!{outside.AUDIT}"
+            said.append(TOKEN_SAID.format(**filled, audit=audit, gone="deleted" if gone else "gone already"))
+        return TOKENS.format(hosts="; ".join(said))
+
+    async def removed(self) -> str:
+        """retire.Admin's removed (step 10): the control VM bootstrap.json keeps deleted at its host as the replan's
+        removal deletes it (bootstrap.removed), one no guest of its host's now, or a guest at its VMID with none of its
+        mark, said as gone; then its tailnet device deleted by its node's ID (engine/release.py's device), or named for
+        the person. retire.Refused where the guest there is another, or a host refuses, what was done staying."""
+        import asyncio
+
+        from claude_vm.control import bootstrap
+        from claude_vm.control.client import state
+        from claude_vm.pve.answers import ProxmoxError
+        from claude_vm.vendors.transport import TransportError
+
+        folder = state.folder(self.home)
+        record = folder / bootstrap.RECORD
+        try:
+            kept = await asyncio.to_thread(bootstrap.recorded, folder)
+        except bootstrap.Refused as refusal:
+            raise retire.Refused(str(refusal)) from None
+        if kept is None:
+            return UNRECORDED_VM.format(record=record)
+        filled = {"name": kept["name"], "vmid": kept["vmid"], "host": kept["host"]}
+        place = next((each for each in self.places if each.host == kept["host"]), None)
+        if place is None:
+            vm = HOSTLESS_VM.format(**filled)
+        else:
+            admin = await self._admin(place, REMOVAL_STEP, bootstrap.REMOVE_CALLS)
+            try:
+                vm = await asyncio.to_thread(_vm_removed, admin, folder, kept, self.waits)
+            except bootstrap.Refused as refusal:
+                raise retire.Refused(str(refusal)) from None
+            except (ProxmoxError, TransportError) as error:
+                why = one_line(str(error), 300).rstrip(".")
+                raise retire.Refused(printer.said(STOPPED, {"why": why, "retire": retire.RETIRE})) from None
+        return f"{vm} {await asyncio.to_thread(_device, kept, record, self.api)}"
+
+
+def _vm_removed(admin: Administrator, folder: Any, kept: Mapping[str, Any], waits: Any) -> str:
+    """The control VM kept removed through admin, its host's (bootstrap.removed, with the retire's sentences): what is
+    said of it, gone where no guest of the host's is at its VMID, or one is that carries none of its mark."""
+    from claude_vm.control import bootstrap
+    from claude_vm.pve import outside
+
+    filled = {"name": kept["name"], "vmid": kept["vmid"], "host": kept["host"]}
+    found = bootstrap._found(admin, bootstrap._kept_plan(kept), int(kept["vmid"]), 0.0, waits, bootstrap._quiet)
+    if found is None:
+        return VM_GONE.format(**filled, why="it was deleted already")
+    entry, config = found
+    if entry.type != "qemu" or (config is not None and not outside.marked(config.description, str(kept["mark"]))):
+        return VM_GONE.format(**filled, why="the guest at its VMID carries none of its mark, so it was deleted already")
+    bootstrap.removed(admin, folder, kept, waits, (UNPROVEN, HALF_REMOVED, retire.RETIRE))
+    return VM_REMOVED.format(**filled)
+
+
+def _device(kept: Mapping[str, Any], record: Any, api: Callable[[], Any]) -> str:
+    """The control VM's tailnet device, which kept's TAILNET names, deleted by its node's ID through Tailscale's API on
+    this computer (release.device, under its name alone), or named for the person: what is said."""
+    from claude_vm.control import bootstrap
+    from claude_vm.engine import release
+
+    tailnet = kept.get(bootstrap.TAILNET) or {}
+    name = str(tailnet.get("name") or kept["name"])
+    if not tailnet:
+        return DEVICE_UNKEPT.format(name=name, record=record)
+    said, _ = release.device(api(), tailnet["node"], name.partition(".")[0], (), "control VM")
+    said = said.removeprefix("logged out; ").removeprefix("logged out, but ")
+    return DEVICE.format(name=name, said=said)

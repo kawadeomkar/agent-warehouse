@@ -394,7 +394,32 @@ never locked out of the fleet.
 
 ## Leaving a control VM
 
-`aw control --retire`, which gives the fleet back to this computer and removes the control VM, is not built yet, and
-is refused; nor is making a control VM again from its scheduled export. Until they are, keep apart from this computer, with the
-recovery key, the export `aw control` wrote before its hand-over, which holds the fleet as it was then, and the
-scheduled exports `aw control sync` collects, which hold the control VM's own stores.
+`aw control --retire` gives the fleet back to this computer and removes the control VM. Its steps are built, but the
+command is still refused until its command line is, and so is making a control VM again from its scheduled export.
+Until they are, keep apart from this computer, with the recovery key, the export `aw control` wrote before its
+hand-over, which holds the fleet as it was then, and the scheduled exports `aw control sync` collects, which hold the
+control VM's own stores.
+
+When it runs, it goes in this order, each step kept as done, so that a retire stopped anywhere goes on from there when
+you run it again:
+
+1. The control VM hands the fleet back: an export sealed to this computer's key to its saves, holding the fleet's
+   secrets and the host key of every VM it made. This computer imports it into the fleet's vault, making the vault and
+   its key where there are none, and files each VM's host key in `~/.ssh/agent-warehouse.known_hosts` where none is
+   filed. A key filed there that differs from the control VM's stops the retire with nothing written: a changed key is
+   yours to look into. Once you know which is the VM's, take its line out of that file or keep it, and run the retire
+   again.
+2. Each VM is given your keys back, and this computer proves it logs in to each with them, so that a VM the control
+   VM made after the hand-over is proved too; one it cannot log in to stops the retire before anything changes.
+3. The control VM is held and its jobs drained; then the fleet's record, and every host's pool mark, say the fleet
+   has no control VM.
+4. The control VM's key is taken out of every VM. A VM that is not reached stays on the retire's list, said, until a
+   run again reaches it, and nothing below runs before the list is empty.
+5. As each host's administrator, the same one `aw control` signs in as, asked once for the run and again only where a
+   login runs out: the token the fleet runs on is made again, its new secret sealed in this computer's vault, and the
+   status reads' token deleted, so that nothing the control VM held opens anything.
+6. The control VM is deleted at its host, its protection turned off and stopped first, and its device deleted from
+   your tailnet through Tailscale's API; where this computer kept no ID of the device, it is named for you to delete in
+   your tailnet's admin console.
+7. This computer forgets the control VM: its folder of the controller's address, keys and record goes. If you
+   registered the agents' server with an agent device, `aw mcp` registers it again without one.
