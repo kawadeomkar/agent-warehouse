@@ -197,6 +197,8 @@ EXPORT_RENEWED: Final = (
 EXPORT_MISSING: Final = "is not there"
 EXPORT_VAULT_CHANGED: Final = "is of the fleet's vault before it changed"
 EXPORT_HOSTS_CHANGED: Final = "is of other hosts than the fleet's now"
+EXPORT_MACHINES_CHANGED: Final = "is of the fleet's machines.yml before it changed"
+IMPORTED_FIELDS: Final = ("imported", "imported_vault", "imported_machines")
 EXPORT_RETYPED: Final = (
     "error: the export written again needs its passphrase typed twice alike: what was made stays, and control run"
     " again asks it again"
@@ -231,6 +233,12 @@ ADOPTED_UNHANDED: Final = (
     " again goes on from them."
 )
 ADOPTED_STOPPED: Final = "{name}: the run stopped before it, so it stays on the hand-over's list as it was."
+UNREAD_NAMES: Final = "machines.yml lists"
+UNLISTED_NOW: Final = (
+    "{name}: machines.yml lists it no longer, so it is taken off the hand-over's list, nothing changed on it; its"
+    " marker still names this fleet: list it again and {release} gives it up."
+)
+HANDED_WHOLE: Final = "No machine is left on the hand-over's list: the VMs' take goes on."
 KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
 UNMARKED: Final = (
     "error: the login of the host {host}'s administrator was left, and the last step names the controller in each"
@@ -739,7 +747,7 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("fleet_key", ""), str)
         and isinstance(said.get("handed", []), list)
         and all(isinstance(each, str) for each in said.get("handed", []))
-        and all(isinstance(said.get(field, ""), str) for field in ("imported", "imported_vault", "export_vault"))
+        and all(isinstance(said.get(field, ""), str) for field in (*IMPORTED_FIELDS, "export_vault", "export_machines"))
         and isinstance(said.get(KEYED, False), bool)
         and all(isinstance(said.get(field, []), list) for field in ("taken", "gone", "unaccounted", "export_hosts"))
         and all(isinstance(each, str) for field in ("taken", "gone", "unaccounted") for each in said.get(field, []))
@@ -963,25 +971,39 @@ def _imported(folder: Path, digest: object) -> None:
     said = recorded(folder)
     if said is not None:
         written = {**said, "imported": digest, "imported_vault": said.get("export_vault", "")}
+        written["imported_machines"] = said.get("export_machines", "")
         atomic.replace(folder / RECORD, json.dumps(written, indent=2) + "\n", 0o600)
 
 
-def _export_kept(folder: Path, vault: str) -> dict[str, Any] | None:
-    """The vault's digest an export was written of (vault) and the hosts the record keeps (_hosts_given), kept beside
-    its place in folder's record (export_vault, export_hosts): the record."""
+def _export_kept(folder: Path, vault: str, listed: str = "") -> dict[str, Any] | None:
+    """The vault's and machines.yml's digests an export was written of (vault, listed: _listed_digest) and the hosts
+    the record keeps (_hosts_given), kept beside its place in folder's record (export_vault, export_machines,
+    export_hosts): the record."""
     from .. import store as atomic
 
     said = recorded(folder)
     if said is None:
         return None
-    written = {**said, "export_vault": vault, "export_hosts": said.get("hosts", [])}
+    written = {**said, "export_vault": vault, "export_machines": listed, "export_hosts": said.get("hosts", [])}
     atomic.replace(folder / RECORD, json.dumps(written, indent=2) + "\n", 0o600)
     return written
 
 
+def _listed_digest(where: Any) -> str:
+    """The SHA-256 of the fleet's machines.yml at where, in hex; "" where there is none (review 663's M7)."""
+    import hashlib
+
+    from ..fleet import machines, paths
+
+    try:
+        return hashlib.sha256((paths.fleet_dir(where) / machines.FILE).read_bytes()).hexdigest()
+    except FileNotFoundError:
+        return ""
+
+
 def _export_stale(where: Any, said: Mapping[str, Any]) -> str:
     """Why the export said keeps is not the fleet's as it is now (EXPORT_MISSING, EXPORT_VAULT_CHANGED,
-    EXPORT_HOSTS_CHANGED); "" where it is, or where this computer holds no vault to write one of."""
+    EXPORT_HOSTS_CHANGED, EXPORT_MACHINES_CHANGED); "" where it is, or where this computer holds no vault."""
     from ..fleet import sealed
 
     export, vault = said.get("export"), sealed.digest(where)
@@ -991,18 +1013,22 @@ def _export_stale(where: Any, said: Mapping[str, Any]) -> str:
         return EXPORT_MISSING
     if vault != said.get("export_vault"):
         return EXPORT_VAULT_CHANGED
-    return EXPORT_HOSTS_CHANGED if said.get("export_hosts") != said.get("hosts", []) else ""
+    if said.get("export_hosts") != said.get("hosts", []):
+        return EXPORT_HOSTS_CHANGED
+    return EXPORT_MACHINES_CHANGED if said.get("export_machines", "") != _listed_digest(where) else ""
 
 
 def _imported_now(where: Any, said: Mapping[str, Any]) -> bool:
     """Whether the controller imported an export of the vault as it is now (imported_vault, or no vault here once the
-    take's end removed it) and of the hosts the record holds (review 649's L4): nothing to write or import again."""
+    take's end removed it), of the hosts the record holds (review 649's L4) and of machines.yml as it is now
+    (imported_machines, review 663's M7): nothing to write or import again."""
     from ..fleet import sealed
 
     imported, vault = said.get("imported_vault"), sealed.digest(where)
     if not isinstance(said.get("imported"), str) or not isinstance(imported, str) or not imported:
         return False
-    return vault in ("", imported) and said.get("export_hosts") == said.get("hosts", [])
+    hosts = said.get("export_hosts") == said.get("hosts", [])
+    return vault in ("", imported) and hosts and said.get("imported_machines", "") == _listed_digest(where)
 
 
 def _replaced_record(folder: Path) -> dict[str, Any]:
@@ -2124,7 +2150,6 @@ async def adopted_over(
     from .client import handing
 
     folder = state.folder(home)
-    listed = [each.name for each in await asyncio.to_thread(listed_machines.load, home, vms=())]
     pooled: list[bool] = []
 
     async def named() -> None:
@@ -2132,9 +2157,19 @@ async def adopted_over(
         if pool is not None:
             await pool()
 
+    try:
+        listed = [each.name for each in await asyncio.to_thread(listed_machines.load, home, vms=())]
+        unlisted = await asyncio.to_thread(_unlisted, home, controller, listed)
+    except (listed_machines.Refused, Refused) as error:
+        await named()
+        why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
+        filled = {"names": UNREAD_NAMES, "why": why, "control": Line("control", {}, host_flag="")}
+        return EXITS["failed"], printer.said(ADOPTED_UNHANDED, filled)
+    released = {each: Line("release", {"name": each}, host_flag="") for each in unlisted}
+    gone = [printer.said(UNLISTED_NOW, {"name": each, "release": again}) for each, again in released.items()]
     if not listed:
         await named()
-        return EXITS["done"], ""
+        return EXITS["done"], " ".join(gone)
     public_line = (await asyncio.to_thread(recorded, folder) or {}).get("fleet_key")
     key = keys.parsed(public_line) if isinstance(public_line, str) else None
     if key is None:
@@ -2150,7 +2185,8 @@ async def adopted_over(
         ) as overs:
             held = {each.name: each.held for each in overs}
             relayed = handing.Relayed(controller, client, paths.control_dir(environ), held)
-            plan = await adopted.planned(home, relayed, overs)
+            stop = partial(_stopped_before, ctx.stopping)
+            plan = await adopted.planned(home, relayed, overs, stop)
             taking = adopted.locked(overs)
 
             @contextlib.asynccontextmanager
@@ -2169,8 +2205,37 @@ async def adopted_over(
             await named()
         why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
         filled = {"names": ", ".join(listed), "why": why, "control": Line("control", {}, host_flag="")}
-        return EXITS["failed"], printer.said(ADOPTED_UNHANDED, filled)
-    return ended.status, " ".join(ended.said)
+        return EXITS["failed"], " ".join([*gone, printer.said(ADOPTED_UNHANDED, filled)])
+    return ended.status, " ".join([*gone, *ended.said])
+
+
+def _vms_left(left: Sequence[str], adopted: Sequence[str]) -> tuple[str, ...]:
+    """The names on the hand-over's list left that adopted (machines.yml's names) holds not, compared as the record
+    compares them (casefold; review 663's L2): the VMs a run again hands over."""
+    names = {each.casefold() for each in adopted}
+    return tuple(each for each in left if each.casefold() not in names)
+
+
+def _stopped_before(stopping: Any, name: str) -> str | None:
+    """What is said of name, a machine the run reaches no further once stopping is set (review 663's L3)."""
+    return ADOPTED_STOPPED.format(name=name) if stopping.is_set() else None
+
+
+def _unlisted(where: Any, controller: str, listed: Sequence[str]) -> tuple[str, ...]:
+    """The machines the fleet's record, naming controller, still hands over to it that listed (machines.yml's) holds
+    no longer, each taken off that list (_off; review 671's L2); none where the record names no controller yet."""
+    from ..fleet import record as records
+
+    try:
+        found = records.read(where)
+    except records.Refused as refusal:
+        raise Refused(str(refusal)) from None
+    held = found.handing_over if found is not None and found.controller == controller else None
+    names = {each.casefold() for each in listed}
+    gone = tuple(each for each in (held.machines if held is not None else ()) if each.casefold() not in names)
+    for each in gone:
+        _off(where, controller, each)
+    return gone
 
 
 def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mapping[str, str]) -> int:
@@ -2213,6 +2278,7 @@ def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mappin
             now = await asyncio.to_thread(records.read, home)
             client = await asyncio.to_thread(state.switch, home, now)
             if client is not None and (now is None or now.handing_over is None):
+                said.append(HANDED_WHOLE)
                 _, lines = await asyncio.to_thread(
                     taken.take, client, paths.control_dir(environ), home, environ, err=sys.stderr
                 )
@@ -2445,10 +2511,11 @@ def _half(half: Half) -> Halves:
             sealing = typed
         say(f"Writing the fleet's export again to {target}, as the one kept {why}.")
         key = await asyncio.to_thread(at_fleet.key)
+        listed = await asyncio.to_thread(_listed_digest, home)
         _, vault, unkeyed = await asyncio.to_thread(
             exported, home, key, target, sealing, folder, kept, EXPORT_AGAIN_REFUSED, environ
         )
-        await asyncio.to_thread(_export_kept, folder, vault)
+        await asyncio.to_thread(_export_kept, folder, vault, listed)
         kept_apart(target, unkeyed)
         earlier = kept.get("export") or "none"
         renewed = EXPORT_RENEWED.format(earlier=earlier, why=why, target=target)
@@ -2532,8 +2599,8 @@ def _half(half: Half) -> Halves:
             raise Refused(UNKEYED_FLEET.format(record=folder / RECORD))
         held = await asyncio.to_thread(records.read, home)
         left = held.handing_over.machines if before and held and held.handing_over else ()
-        adopted_names = {each.name for each in await asyncio.to_thread(listed_machines.load, home, vms=())}
-        left = tuple(name for name in left if name not in adopted_names)
+        adopted_now = await asyncio.to_thread(listed_machines.load, home, vms=())
+        left = _vms_left(left, [each.name for each in adopted_now])
         told: list[str] = []
         here: set[str] = set()
         try:
@@ -3091,6 +3158,7 @@ def control(run: Any, **values: object) -> int:
                 return EXITS["refused"]
             earlier, target = (kept or {}).get("export"), cast("Path | None", None)
             export_vault: str | None = None
+            export_listed = ""
             moved = _hosts_changed(_hosts_kept(kept), _hosts_of(every)) if kept is not None else {}
             there = isinstance(earlier, str) and os.path.lexists(earlier)
             stale = EXPORT_STALE.format(earlier=earlier, changed=_changes_said(moved)) if there and moved else ""
@@ -3157,6 +3225,7 @@ def control(run: Any, **values: object) -> int:
                     said.append(sealing)
                     return EXITS["refused"]
                 say(f"Writing the fleet's export to {target}, before anything of the fleet or Proxmox changes.")
+                export_listed = await asyncio.to_thread(_listed_digest, place.home)
                 try:
                     kept, export_vault, unkeyed = await asyncio.to_thread(
                         exported, place.home, vault, target, sealing, folder, kept, EXPORT_REFUSED, environ
@@ -3191,7 +3260,7 @@ def control(run: Any, **values: object) -> int:
                 kept = await asyncio.to_thread(_record, folder, plan, vmid, target, digest, old)
             kept = await asyncio.to_thread(_hosts_given, folder, _hosts_of(every), left_out)
             if export_vault is not None:
-                kept = await asyncio.to_thread(_export_kept, folder, export_vault) or kept
+                kept = await asyncio.to_thread(_export_kept, folder, export_vault, export_listed) or kept
             waits = _Waits(stop=ctx.stopping)
             done = await asyncio.to_thread(
                 made,

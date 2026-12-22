@@ -1350,12 +1350,14 @@ the last ssh go (`tests/unit/test_control_machines.py` against the fake and F30'
 run again with a VM made between the runs).
 
 The hand-over ends with the controller running the fleet by the fleet key alone (card L19c). Before the last ssh the
-computer sends the export it wrote (or kept) to the import step; where the one kept is not there, or is of a vault or
-hosts other than the fleet's now (the vault's digest and the hosts it was written of kept beside `export` in the
-bootstrap's record), it is written again first, its passphrase asked where this run has not, and the line says so
-(review 645's H1 and L2). Where the controller imported an export of the vault as it is now (or the take's end removed
-it) and of the hosts the record holds (`imported`, `imported_vault`), the last step answers at once, writing and
-importing nothing (`_imported_now`, review 649's L4). The import step (`handover.py`'s `import`, its bytes framed after the
+computer sends the export it wrote (or kept) to the import step; where the one kept is not there, or is of a vault,
+hosts or a `machines.yml` other than the fleet's now (the vault's and `machines.yml`'s digests and the hosts it was
+written of kept beside `export` in the bootstrap's record), it is written again first, its passphrase asked where this
+run has not, and the line says so (review 645's H1 and L2, review 663's M7: the controller scans and proves each adopted
+machine where its own copy of `machines.yml` says). Where the controller imported an export of the vault and
+`machines.yml` as they are now (or the take's end removed the vault) and of the hosts the record holds (`imported`,
+`imported_vault`, `imported_machines`), the last step answers at once, writing and importing nothing (`_imported_now`,
+review 649's L4). The import step (`handover.py`'s `import`, its bytes framed after the
 request's line as the restore's are) opens it through the base's one reader (`fleet/importing.py`'s `opened`,
 by the export's passphrase: typed again on a run again where the controller has not imported it yet), puts the vault's
 secrets into the key holder's store (`secret.put`, as root) and files each VM's host key from it for the fleet key
@@ -1402,9 +1404,12 @@ hook (a rebuild's last step names them alone): each machine reached by the perso
 it (`client/handing.py`'s `reaches`, the fleet opened with no Proxmox host, sudo's password the vault's; one that
 opts in as its automation account, card L20d), and the controller's two acts as jobs this computer starts as its
 client (`Relayed`, a machine not scanned yet scanned before its proof), the record naming the controller with the
-machines left on its list (`bootstrap._marked`), a stop leaving each machine not yet begun as it was (`handed`'s
-`lock`, `ADOPTED_STOPPED`), its exit status J6's (`bootstrap.adopted_over`), and a run again going on from them (the
-VMs' list keeps no adopted name, `vms_handed`). The run again is the client's: the record names the controller, so
+machines left on its list (`bootstrap._marked`), a stop leaving each machine not yet begun as it was, neither scanned
+nor locked once it came (`planned`'s `stop` and `handed`'s `lock`, `ADOPTED_STOPPED`; review 663's L3), its exit status
+J6's (`bootstrap.adopted_over`, which says a `machines.yml` out of its shape as `ADOPTED_UNHANDED`, review 671's L1), and
+a run again going on from them (the VMs' list keeps no adopted name, compared by casefold, `_vms_left`). A name the
+list still holds that `machines.yml` lists no longer is taken off it and said with the way to give the machine up
+(`UNLISTED_NOW`, review 671's L2); a list so left empty finishes the hand-over (`HANDED_WHOLE`). The run again is the client's: the record names the controller, so
 `control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
 on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
 `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take; while the list is not
@@ -1416,7 +1421,11 @@ the host key this computer holds under the machine's name that the scan showed, 
 machine's listed identity (`host.file`, its grant's `Allowed.file`, that grant's target alone, and a listed identity
 by no other grant than one that names it), then a login through the relay as the account listed, `aw-auto` where
 `machines.yml` opts the machine in, J5's read of its marker and `sudo -n true`, nothing else; each locks the machine
-exclusively. A machine whose sudo asks that account a password is never handed over: its proof fails at every run,
+exclusively. A proof that fails takes out the key it filed (`host.unfile`, which a proof's grant may ask for its own
+machine alone), so a machine re-keyed under its name is proved afresh; a key filed already for another (`host.differs`,
+a machine handed over then re-keyed) is said with its way out, `aw release` then `aw deploy` adopting it again
+(`OTHER_FILED`), and one filed for another machine (`host.elsewhere`, two machines of one image) in its own sentence
+(`ELSEWHERE_FILED`; review 663's M3). A machine whose sudo asks that account a password is never handed over: its proof fails at every run,
 whatever the vault holds (review 663's M6). Neither is a
 hand-over step: the bootstrap account is closed at the last step, and a run again, or a client's typed name, has no
 other way in than the API. `tests/unit/test_control_prove.py` holds the two works, their arguments and the computer's

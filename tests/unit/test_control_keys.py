@@ -224,7 +224,7 @@ GRANTS = {
         "every_host": False,
         "agent": True,
         "file": True,
-        "unfile": False,
+        "unfile": True,
         "handed": False,
         "hosted": False,
         "facts": False,

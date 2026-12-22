@@ -1120,6 +1120,7 @@ HANDING_OVER = {
     ],
     "claude_vm.control.bootstrap.adopted_over": [
         "adopted.handed(home, plan, key, relayed, overs, say=say, pool=hook, lock=lock)",
+        "asyncio.to_thread(_unlisted, home, controller, listed)",
     ],
     "claude_vm.control.client.remote.client": [
         "bootstrap.adopted_again(run, where, record, environ)",
