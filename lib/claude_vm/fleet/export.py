@@ -67,10 +67,6 @@ NOT_OPENED_HERE = (
     " than this computer opens now: it is busy, so run it again once it is not, or slower, so open it on a computer"
     " about as fast: nothing is read"
 )
-HOSTLESS = (
-    "error: the fleet has no host's folder, and an import reads no fleet of machines alone yet: back up the fleet's"
-    " folder and its key file instead: no export is written"
-)
 NOT_YOURS = "error: the export is sealed to a key, and none of the keys here opens it: nothing is read"
 NO_PASSPHRASE = "error: the export is sealed with a passphrase, and none was given: nothing is read"
 NO_TERMINAL = (
@@ -123,18 +119,6 @@ def _file(found: Path) -> bytes | None:
     if len(data) > MOST_MEMBER:
         raise Refused(f"error: {_said(found)} is larger than an export carries: no export is written")
     return data
-
-
-def _hostless(where: paths.Home) -> bool:
-    """Whether fleet/hosts/ holds no folder that is no dot-file, a link counted as one: what each name is, and a file
-    in its place, are the write's to refuse (_host_folders)."""
-    try:
-        entries = list(os.scandir(paths.fleet_dir(where) / overrides.HOSTS))
-    except FileNotFoundError:
-        return True
-    except NotADirectoryError:
-        return False
-    return not any(not entry.name.startswith(".") and (entry.is_dir() or entry.is_symlink()) for entry in entries)
 
 
 def _host_folders(where: paths.Home) -> list[str]:
@@ -391,12 +375,11 @@ def _outside(target: Path, place: str | os.PathLike[str]) -> str:
 def checked(where: paths.Home, target: Path) -> record.FleetRecord:
     """The record of the fleet at where, once target is a place an export may be written: not there, and in neither
     the fleet's folder nor a git work tree, which a person copies or a commit may publish. Refused, saying a place
-    outside, where it is none, or where there is no fleet or no host's folder in it (HOSTLESS)."""
+    outside, where it is none, or where there is no fleet; a fleet of machines alone, with no host's folder, as one
+    with hosts (card L71)."""
     found = record.read(where)
     if found is None:
         raise Refused(f"error: {_said(record.path(where))} is not there: there is no fleet here to export")
-    if _hostless(where):
-        raise Refused(HOSTLESS)
     if os.path.lexists(target):
         raise Refused(f"error: {_said(target)} is there already, and an export never writes over a file")
     folder = paths.fleet_dir(where)

@@ -1321,8 +1321,8 @@ def _fleet(at: Path) -> tuple[str, str | None]:
 
 
 def _vault(home: paths.Home) -> Secret:
-    """home's vault key, the vault made holding the host's token where there is no key, with the host's folder an
-    export needs (card L19a's export, card L24's HOSTLESS)."""
+    """home's vault key, the vault made holding the host's token where there is no key, with the host's folder the
+    token is of (card L19a's export)."""
     if home.key_file.exists():
         return Secret(home.key_file.read_text(encoding="ascii").strip())
     (paths.fleet_dir(home) / overrides.HOSTS / "pve").mkdir(parents=True, exist_ok=True)
@@ -1816,6 +1816,31 @@ def test_a_run_again_goes_to_the_adopted_hand_over_with_no_option_but_the_bootst
         assert (status == 0) == (values in ({}, making)), values
     assert again == [held, held]
     capsys.readouterr()
+
+
+def test_adopted_again_opens_a_fleet_of_machines_alone_by_the_listed_machines_settings(monkeypatch, capsys) -> None:
+    """Card L71 (review 687's H4, its second half): control at the computer of a fleet with no host's folder, whose
+    record names its controller and still hands pi over, opens the vault by the listed machines' settings, never
+    refused as a fleet with no host yet, and goes on to the adopted machines' hand-over (stood in)."""
+    monkeypatch.setattr(record, "FORMAT", record.CONTROLLED)
+    where, named = paths.home(REPO), record.new_id()
+    handing = record.HandingOver(named, ("pi",))
+    held = record.FleetRecord(record.CONTROLLED, record.new_id(), record.KNOWN, named, handing)
+    record.write(where, held)
+    key = vaultkey.make_key(paths.key_file(where))
+    sealed.create(where, key)
+    met: list[object] = []
+
+    async def over(_ctx, home, controller, _environ, opened, *, say, pool=None):
+        met.append((home, controller, opened().reveal(), pool))
+        return control.EXITS["done"], "handed"
+
+    monkeypatch.setattr(control, "adopted_over", over)
+    monkeypatch.setattr(client_state, "switch", lambda *_: None)
+    status = control.adopted_again(None, where, held, dict(os.environ))
+    out = capsys.readouterr()
+    assert (status, out.out, out.err) == (control.EXITS["done"], "handed\n", ""), out
+    assert met == [(where, named, key.reveal(), None)]
 
 
 def _rendered(name: str, day: datetime.date, fleet_id: str) -> bytes:
