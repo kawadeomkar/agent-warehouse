@@ -367,6 +367,23 @@ def test_sshd_reads_each_account_s_key_file_and_runs_no_look_up_program() -> Non
     ]
 
 
+def test_a_machine_of_the_person_s_own_keeps_sshd_s_settings_but_for_the_add_on_s_two_accounts() -> None:
+    """Review 687's H6: under control --on the drop-in sets nothing outside the bridge's and the jump's Match blocks,
+    each of which holds the password and keepalive lines; the table is the person's machine's (upkeep.table's own),
+    and the plan keeps own among its inputs, which the updater makes it again from."""
+    lines = _lines(install.drop_in((), own=True))
+    bridge, jump = lines.index(f"Match User {names.BRIDGE}"), lines.index(f"Match User {names.JUMP}")
+    sshd = ["PasswordAuthentication no", "KbdInteractiveAuthentication no", "ClientAliveInterval 15"]
+    assert bridge == 0 and lines[-1] == "Match all"
+    for block in (lines[bridge + 1 : jump], lines[jump + 1 : -1]):
+        assert [line.strip() for line in block][:3] == sshd
+    files = {each["path"]: each for each in install.files("agents0", "eth0", own=True)}
+    assert files[names.FIREWALL]["content"] == upkeep.table("agents0", "eth0", own=True)
+    assert files[names.SSHD_DROP_IN]["content"] == install.drop_in((), own=True)
+    plan = install.plan(RELEASE, NAME, "agents0", "eth0", systemd=255, own=True)
+    assert _given(plan)["own"] is True and install.plan(RELEASE, systemd=255, **_given(plan)) == plan
+
+
 def test_the_files_are_the_upkeep_s_and_an_interface_out_of_form_is_refused() -> None:
     files = {each["path"]: each for each in install.files("vmbr1", "eth0")}
     assert files[names.FIREWALL]["content"] == upkeep.table("vmbr1", "eth0")
@@ -395,7 +412,7 @@ def test_the_role_reads_every_part_of_the_plan_through_its_lookup() -> None:
     unread = [key for key in plan if f"controller_plan.{key}" not in tasks]
     assert unread == []
     spec = yaml.safe_load((REPO / "roles" / "controller" / "meta" / "argument_specs.yml").read_text())
-    given = ("release", "name", "bridge", "owner_interface", "listen")
+    given = ("release", "name", "bridge", "owner_interface", "listen", "own")
     assert set(spec["argument_specs"]["main"]["options"]) == {f"controller_{each}" for each in given}
 
 
@@ -487,7 +504,7 @@ def test_the_inputs_file_makes_the_plan_again_and_two_releases_differ_in_what_an
     """
     plan = install.plan(RELEASE, systemd=255, **GIVEN)
     assert set(install.INPUTS) | {"release", "systemd", "run"} == set(inspect.signature(install.plan).parameters)
-    assert _given(plan) == {**GIVEN, "distribution": "ubuntu", "machine": "x86_64"}
+    assert _given(plan) == {**GIVEN, "distribution": "ubuntu", "machine": "x86_64", "own": False}
     assert install.plan(RELEASE, systemd=255, **_given(plan)) == plan
     later = install.plan("1.3.0", systemd=255, **_given(plan))
     assert later != plan and updater.differs(install.plan("1.3.0", systemd=255, **GIVEN), later) == []

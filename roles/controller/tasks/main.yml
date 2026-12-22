@@ -19,7 +19,8 @@
   ansible.builtin.set_fact:
     controller_plan: >-
       {{ lookup('controller_install', release=controller_release, name=controller_name, agents=controller_bridge,
-                owner=controller_owner_interface, listen=controller_listen, systemd=controller_systemd | int,
+                owner=controller_owner_interface, listen=controller_listen, own=controller_own | bool,
+                systemd=controller_systemd | int,
                 distribution=ansible_facts.distribution, codename=ansible_facts.distribution_release,
                 machine=ansible_facts.architecture, run=controller_run_said.stdout) }}
 
