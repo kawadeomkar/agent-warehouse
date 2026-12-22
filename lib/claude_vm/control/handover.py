@@ -95,6 +95,9 @@ UNOPENED: Final = (
     " again."
 )
 WAITS: Final = "The key holder takes no passphrase for {seconds} s after the last that failed: run control again then."
+BUSY: Final = (
+    "The key holder was too busy to try the passphrase, and counted no wrong one: run control again in a minute."
+)
 UNTAGGED: Final = (
     "The control VM joined the tailnet as no tagged node, so it was logged out again: make a single-use key that is"
     " tagged and pre-authorised (the guide, A control VM), and run control again with it."
@@ -498,6 +501,8 @@ def _opened(ask: Ask, passphrase: str) -> None:
             raise Unhanded(UNOPENED) from None
         if refused.code == "unlock.wait":
             raise Unhanded(WAITS.format(seconds=refused.facts.get("seconds", "some"))) from None
+        if refused.code == "unlock.busy":
+            raise Unhanded(BUSY) from None
         raise Unhanded(f"The key holder refused unlock: {refused.code}.") from None
     except (OSError, ValueError) as error:
         raise Unhanded(f"The key holder was not reached ({type(error).__name__}).") from None

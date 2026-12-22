@@ -326,6 +326,24 @@ async def test_the_slot_is_made_used_at_the_key_holder_s_start_and_removed(
     assert slots.opened(Holder({}, folder), tmp_path / "credentials") is None
 
 
+@pytest.mark.usefixtures("quick")
+def test_a_machine_slot_age_refuses_as_busy_at_the_start_leaves_the_store_sealed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder, credentials = tmp_path / "keys", tmp_path / "credentials"
+    store.Store.create(folder, {store.PASSPHRASE: Secret(PASSPHRASE), store.MACHINE: Secret("made up machine l70")})
+    credentials.mkdir()
+    (credentials / names.SLOT_CREDENTIAL_NAME).write_text("made up machine l70")
+
+    def busy(wrapped: str, secret: Secret) -> object:
+        raise api.Refused("unlock.busy")
+
+    monkeypatch.setattr(store, "_unwrapped", busy)
+    holder = Holder({}, folder)
+    assert slots.opened(holder, credentials) is None
+    assert holder.store is not None and holder.store.sealed
+
+
 @pytest.mark.anyio
 @pytest.mark.usefixtures("quick")
 @pytest.mark.parametrize(
