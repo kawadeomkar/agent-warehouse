@@ -1099,10 +1099,10 @@ def _environ(scratch: Path) -> dict[str, str]:
 
 def _fleet(container: str, address: str, scratch: Path) -> dict[str, Any]:
     """A fleet made as a person makes one (tests/unit/fleet_fixture.py's initialised): host.yml's port, token and
-    address and the route pinned direct, written through their writers before aw init runs with no prompt against the
-    fake, its storage, bridge, node and pool set where init left them unset; then the fleet's export, sealed with
-    EXPORT_PASSPHRASE as control writes it (bootstrap.exported), and the host's read-only token, as control makes it
-    (outside.audit_token)."""
+    address and the route pinned direct, written before aw init runs with no prompt against the fake, its storage,
+    bridge, node and pool set where init left them unset; the export, sealed with EXPORT_PASSPHRASE as control writes
+    it, the host's read-only token as control makes it (outside.audit_token), and the pool's mark naming a control VM's
+    ID, as control's names it, before the firewall's reload shuts this side out of the fake."""
     from claude_vm import trust
     from claude_vm.fleet import export, hosts, mark, overrides, paths, record, vaultkey
     from claude_vm.pve import access, outside, pin
@@ -1142,8 +1142,12 @@ def _fleet(container: str, address: str, scratch: Path) -> dict[str, Any]:
         audit = outside.audit_token(admin, USER, TOKEN)
     finally:
         admin.close()
+    controller = record.new_id()
+    _pve(base, "PUT", "pools", poolid=POOL, comment=mark.Mark(fleet, controller).line)
     sh(container, f"systemctl reload {names.FIREWALL_UNIT}")
-    return {"fleet": fleet, "secret": pki["secret"], "audit": audit.reveal(), "export": target.read_bytes()}
+    exported = target.read_bytes()
+    found = {"fleet": fleet, "secret": pki["secret"], "audit": audit.reveal(), "export": exported}
+    return found | {"controller": controller}
 
 
 def _step(
@@ -1212,18 +1216,25 @@ def stores(container: str, address: str, fleet: dict[str, Any], failed: list[str
     return said
 
 
+def import_asked(data: bytes, controller: str) -> dict[str, object]:
+    """The import's first request for the export data, as control sends it (bootstrap's imported): no passphrase yet,
+    the control VM's ID controller (card L66)."""
+    digest = hashlib.sha256(data).hexdigest()
+    return {"digest": digest, "export": len(data), "passphrase": None, "controller": controller}
+
+
 def imports(container: str, address: str, at: str, fleet: dict[str, Any], failed: list[str]) -> dict[str, object]:
     """L19c: the export imported over the tailnet as control sends it, its passphrase asked of a first request with
     none; a passphrase that does not open it refused, nothing imported; stopped part way by the key holder not
     reached, its socket closed (its secrets not put, no fleet folder in the service's state folder, the import's
     staging left there, which the run again sweeps); after control's run again of the store, the export's own
-    imported, the fleet's files in the service's state folder, the service's, the staging gone; run again, held
-    already."""
+    imported, the fleet's files in the service's state folder, the service's, the staging gone, its record naming the
+    control VM and that ID kept beside it (L66); run again, held already."""
     from claude_vm.control import handover
     from claude_vm.fleet import paths, record
 
     data = fleet["export"]
-    request = {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": None}
+    request = import_asked(data, fleet["controller"])
     said = {"unsealed": _step(container, address, handover.IMPORT, request, data, at)}
     if said["unsealed"] != {"ok": True, "asked": True, "said": handover.UNSEALED}:
         failed.append(f"the import with no passphrase: {said['unsealed']}")
@@ -1257,8 +1268,12 @@ def imports(container: str, address: str, at: str, fleet: dict[str, Any], failed
     if sh(container, staging) == "there":
         failed.append(f"the import's staging is still in {names.SERVICE_STATE} after the run again")
     found = _json(docker(container, "cat", str(record.path(held)), check=False))
-    if found.get("fleet") != fleet["fleet"]:
+    if found.get("fleet") != fleet["fleet"] or found.get("controller") != fleet["controller"]:
         failed.append(f"the service's fleet record after the import: {found}")
+    own = f"{names.SERVICE_STATE}/{record.SELF_FILE}"
+    kept = {"id": sh(container, f"cat {own} 2>&1"), "stat": _stat(container, own)}
+    if kept != {"id": fleet["controller"], "stat": f"{names.SERVICE} {names.SERVICE} 600"}:
+        failed.append(f"the control VM's own ID after the import: {kept}")
     owner = _stat(container, str(paths.fleet_dir(held))).split()[:1]
     if owner != [names.SERVICE]:
         failed.append(f"the imported fleet folder's owner: {owner}")
