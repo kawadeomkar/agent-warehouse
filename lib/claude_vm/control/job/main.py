@@ -255,6 +255,21 @@ class Context:
         said = await self._job.granted().ask("secret.get", {"name": name})
         return self._job.held(said.get("value"))
 
+    async def setting(self, name: str) -> dict[str, object]:
+        """A fleet's setting the key holder keeps (setting.get), a mapping, where the grant's kind reads it, each of its
+        strings with a secret's shape (service/settings.py's secret) struck from every event from here on."""
+        from claude_vm.control.service.settings import secret
+        from claude_vm.fleet.overrides import strings
+
+        said = await self._job.granted().ask("setting.get", {"name": name})
+        value = said.get("value")
+        if not isinstance(value, dict):
+            raise Refused("The key holder answered no setting.")
+        for text in strings(value):
+            if secret([text]):
+                self._job.held(text)
+        return value
+
     async def put(self, name: str, value: Secret) -> int:
         """value kept as name in the key holder's store, where the grant's kind allows; the version it is kept as."""
         said = await self._job.granted().ask("secret.put", {"name": name, "value": value.reveal()})

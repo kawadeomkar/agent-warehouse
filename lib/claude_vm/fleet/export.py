@@ -58,13 +58,13 @@ NAME_SAID = 100
 AGE = b"age-encryption.org/v1\n"
 PASSPHRASE = b"-> scrypt "
 FACTOR = re.compile(rb"-> scrypt [A-Za-z0-9+/]{22} ([1-9][0-9]?)\Z")
-EXCESSIVE = "Excessive work"
 USTAR = b"ustar\x00"
 
 NOT_OPENED = "error: the export does not open with the passphrase given: nothing is read"
 NOT_OPENED_HERE = (
     "error: the export's work factor, 2^{factor}, which the computer that sealed it set by how fast it was, is more"
-    " than this computer opens: open it on a computer about as fast: nothing is read"
+    " than this computer opens now: it is busy, so run it again once it is not, or slower, so open it on a computer"
+    " about as fast: nothing is read"
 )
 HOSTLESS = (
     "error: the fleet has no host's folder, and an import reads no fleet of machines alone yet: back up the fleet's"
@@ -578,11 +578,11 @@ def _opened(source: bytes, keys: Sequence[Secret], ask: Callable[[], Secret | No
         if passphrase is None:
             raise Refused(NO_PASSPHRASE)
         try:
-            return pyrage.passphrase.decrypt(source, passphrase.reveal())
-        except pyrage.DecryptError as error:
+            return sealed.by_passphrase(source, passphrase.reveal())
+        except sealed.Excessive:
             factor = FACTOR.match(lines[1])
-            if factor is not None and EXCESSIVE in str(error):
-                raise Refused(NOT_OPENED_HERE.format(factor=int(factor[1]))) from None
+            raise Refused(NOT_OPENED if factor is None else NOT_OPENED_HERE.format(factor=int(factor[1]))) from None
+        except pyrage.DecryptError:
             raise Refused(NOT_OPENED) from None
     try:
         identities = [pyrage.x25519.Identity.from_str(key.reveal()) for key in keys]

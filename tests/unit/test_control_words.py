@@ -157,6 +157,7 @@ def test_unlock_is_refused_before_anything_is_asked_where_no_passphrase_is_typed
         (lambda: PASSPHRASE, transport.Answered("unlock.wait", "that slot opens again after a wait", {"seconds": "4"})),
         (lambda: PASSPHRASE, transport.Answered("store.none", "no store", {})),
         (lambda: PASSPHRASE, transport.Answered(control.UNLOADED, "the agent did not take it", {})),
+        (lambda: PASSPHRASE, transport.Answered("unlock.busy", "busy or slower", {})),
     ):
         out, err = io.StringIO(), io.StringIO()
         fake = Fake({control.UNLOCK: [answer]})
@@ -175,6 +176,7 @@ def test_unlock_is_refused_before_anything_is_asked_where_no_passphrase_is_typed
     assert said[0] == control.NO_TERMINAL + "\n" and said[1] == control.EMPTY + "\n"
     assert "in 4 seconds" in said[2] and "no store" in said[3]
     assert said[4] == control.UNLOADED_SAID.format(controller=CONTROLLER, message="the agent did not take it") + "\n"
+    assert said[5] == control.BUSY.format(controller=CONTROLLER) + "\n"
 
 
 def test_the_passphrase_is_read_at_the_terminal_hidden_and_never_without_one(monkeypatch: pytest.MonkeyPatch) -> None:

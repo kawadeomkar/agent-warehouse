@@ -102,10 +102,16 @@ class Ctx:
     """A job's Context as a kind's work reads it, stood in: its method, arguments, approval's machines, whether an agent
     asked, its stop, the runs it registers and its events, numbered as the job's event file numbers them, at time 0."""
 
-    def __init__(self, arguments: Mapping[str, object], approved: tuple[str, ...] = (), agent: bool = False) -> None:
+    def __init__(
+        self,
+        arguments: Mapping[str, object],
+        approved: tuple[str, ...] = (),
+        agent: bool = False,
+        inputs: Mapping[str, object] | None = None,
+    ) -> None:
         self.method, self.id = names.DEPLOY, ID
         self.arguments = {**arguments, verbs.HOSTED: HOST}
-        self.approved, self.agent = approved, agent
+        self.approved, self.agent, self.inputs = approved, agent, inputs or {}
         self.files: Mapping[str, object] | None = None
         self.stopping = asyncio.Event()
         self.runs: list[object] = []
@@ -113,6 +119,9 @@ class Ctx:
 
     def settings(self, host: str | None = None, machine: str | None = None) -> dict[str, object]:
         return dict(NAMED)
+
+    def input(self, name: str) -> object:
+        return self.inputs.get(name)
 
     def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
         seq = len(self.events) + 1
@@ -763,6 +772,53 @@ def test_under_the_opt_in_a_first_list_for_a_vm_held_by_now_is_refused_unless_th
     assert (HELD in said) == (status != 0)
 
 
+STOPPED = verbs.STOPPED.format(name="alpha")
+
+
+@pytest.mark.parametrize(
+    ("running", "approval", "check", "status"),
+    [
+        (False, None, False, EXITS["refused"]),
+        (True, None, False, 0),
+        (False, "a" * 32, False, 0),
+        (False, None, True, 0),
+    ],
+)
+def test_a_start_let_in_unapproved_because_its_vm_ran_is_refused_where_the_vm_runs_no_longer(
+    monkeypatch, running, approval, check, status
+) -> None:
+    """L46g's run-time check (card L59c): a deploy --start each VM of which ran at the ask waits for no approval, so
+    the job, let in with none, reads its VMs again as it runs and refuses one no longer running, by its name exactly as
+    a run takes it (ALPHA running is not alpha), the run never walked; an approval of the start, or a --check, which
+    starts nothing, walks it."""
+    from claude_vm.control.service import approvals
+    from claude_vm.engine import deploy, fleet
+
+    walks: list[object] = []
+    walked = fleet.requested
+
+    async def walk(run: object, host: object, asked: object) -> int:
+        walks.append(asked)
+        return 0
+
+    monkeypatch.setattr(deploy, "walk", walk)
+
+    def requested(*given: object, **reading: object) -> object:
+        if reading == {"change": False, "addresses": False}:
+            vms = (SimpleNamespace(name="alpha", running=running), SimpleNamespace(name="ALPHA", running=True))
+            return SimpleNamespace(targets=vms)
+        return walked(*given, **reading)
+
+    monkeypatch.setattr(fleet, "requested", requested)
+    inputs = {} if approval is None else {approvals.APPROVAL: approval}
+    ctx = Ctx({"names": ["alpha"], "start": True, "check": check}, inputs=inputs)
+    asyncio.run(_deploy(_host(), Run("/started-job"))(ctx))  # type: ignore[arg-type]
+    said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
+    assert ctx.events[-1]["data"]["exit"] == status
+    assert (STOPPED in said) == (status != 0)
+    assert len(walks) == (status == 0)
+
+
 def test_the_job_s_approved_machines_and_its_agent_are_what_its_inputs_carry(tmp_path: Path) -> None:
     said = []
     for agent in ({jobs.AGENT: True}, {}):
@@ -983,7 +1039,7 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
     allowed = service.GRANTS[names.DEPLOY]
     api_rows = {"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"}
     rows = frozenset(row.name for row in secrets.ROWS) - api_rows
-    assert allowed == service.Allowed(rows, agent=True, file=True, handed=True)
+    assert allowed == service.Allowed(rows, agent=True, file=True, handed=True, settings=frozenset({store.MANAGED}))
     holder = _unsealed(tmp_path / "keys")
     _kept(holder, {"token@lab": HOST_UUID, "token@nuc": HOST_UUID, "vm_password": PASSWORD, "audit_token@lab": AUDIT})
     peer = await _redeemed(holder, "job-1", names.DEPLOY)

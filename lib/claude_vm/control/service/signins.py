@@ -106,7 +106,11 @@ def _now() -> int:
 
 
 def _locks(given: Mapping[str, object]) -> jobs.Locks:
-    return {jobs.machine(str(given.get(IDENTITY))): jobs.Mode.EXCLUSIVE}
+    """What a sign-in's job holds: its machine by identity, and the VM its place names as a deploy naming it holds it
+    (verbs.placed)."""
+    from claude_vm.control.job import verbs
+
+    return {jobs.machine(str(given.get(IDENTITY))): jobs.Mode.EXCLUSIVE, **verbs.placed(given.get(PLACE))}
 
 
 PLAN: Final = jobs.Plan(_locks, lambda given: [SIGNIN])

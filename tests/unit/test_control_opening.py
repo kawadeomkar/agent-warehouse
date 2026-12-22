@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -53,28 +54,33 @@ TAILSCALE = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tail
 class Keys:
     """The key holder as a job's grant reaches it (keys/service.py's secret.get): a name the grant's kind does not
     allow, or a host's of another host's but for a grant of every host's, refused grant.refused; one it keeps no value
-    of secret.unset; each asked kept in asked; refused, the entries refused with their codes. host.key answers
-    grant.refused, as for a deploy the service handed no VM (card L59)."""
+    of secret.unset; each asked kept in asked, a setting asked (setting.get, Allowed.settings) in settings; refused, the
+    entries refused with their codes. host.key answers grant.refused, as for a deploy the service handed no VM (card
+    L59)."""
 
     def __init__(self, kind: str, target: str, kept: Mapping[str, Secret], refused: Mapping[str, str] | None = None):
         self.kind, self.target, self.kept, self.refused = kind, target, kept, dict(refused or {})
         self.asked: list[str] = []
+        self.settings: list[str] = []
 
     async def ask(self, verb: str, given: Mapping[str, str]) -> dict[str, object]:
         if verb == "host.key":
             raise api.Refused("grant.refused")
-        assert verb == "secret.get", verb
+        assert verb in ("secret.get", "setting.get"), verb
         entry = given["name"]
-        self.asked.append(entry)
+        (self.asked if verb == "secret.get" else self.settings).append(entry)
         name, at, owner = entry.partition(secrets.AT)
         allowed = service.GRANTS[self.kind]
-        if name not in allowed.get or (at and not allowed.every_host and owner != self.target):
+        if name not in (allowed.get if verb == "secret.get" else allowed.settings) or (
+            at and not allowed.every_host and owner != self.target
+        ):
             raise api.Refused("grant.refused")
         if entry in self.refused:
             raise api.Refused(self.refused[entry])
         if entry not in self.kept:
             raise api.Refused("secret.unset")
-        return {"value": self.kept[entry].reveal(), "version": 1}
+        value = self.kept[entry].reveal()
+        return {"value": value if verb == "secret.get" else json.loads(value), "version": 1}
 
 
 class Events:
@@ -659,6 +665,40 @@ def test_the_map_holds_the_grant_s_rows_alone_and_a_refused_one_is_said_by_its_e
     ctx, _ = _ctx(tmp_path, names.DESTROY, {verbs.HOSTED: host}, keys, handed)
     with pytest.raises(fleet.Refused, match=f"the key holder gave the job no {password} \\(grant.refused\\)"):
         _opened(ctx, host)
+
+
+MANAGED = {"env": {"ANTHROPIC_API_KEY": "sk-ant-" + "l59c" * 6}, "theme": "dark"}
+
+
+def test_a_deploy_s_host_carries_the_claude_code_settings_the_key_holder_keeps_and_no_other_kind_asks_them(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card L59c (review 630's M2): a deploy's host carries the fleet's claude_code_settings as the key holder keeps
+    them (setting.get), as the fleet's file would set them, never the default in their place; none kept is the default;
+    a refusal other than unset refuses the host by the setting's name; a string of a secret's shape in them is struck
+    from the job's events; a kind that writes none (a destroy) never asks."""
+    host, vault, handed = _host(), _vault(), _handed()
+    _unvaulted(monkeypatch)
+    kept = {**vault, "claude_code_settings": Secret(json.dumps(MANAGED))}
+    found = []
+    for given in (kept, vault):
+        ctx, job = _ctx(tmp_path, names.DEPLOY, {verbs.HOSTED: host}, Keys(names.DEPLOY, host, given), handed)
+        with _opened(ctx, host).host as opened:
+            value = opened.values["claude_code_settings"]
+            found.append((value.value, value.layer, [secret.reveal() for secret in job.events.secrets]))
+    struck = MANAGED["env"]["ANTHROPIC_API_KEY"]
+    assert found[0][:2] == (MANAGED, overrides.FLEET) and struck in found[0][2] and "dark" not in found[0][2]
+    assert (dict(found[1][0]), found[1][1], struck in found[1][2]) == ({}, overrides.DEFAULT, False)
+    keys = Keys(names.DEPLOY, host, kept, {"claude_code_settings": "store.sealed"})
+    ctx, _ = _ctx(tmp_path, names.DEPLOY, {verbs.HOSTED: host}, keys, handed)
+    with pytest.raises(fleet.Refused, match="the key holder gave the job no claude_code_settings \\(store.sealed\\)"):
+        _opened(ctx, host)
+    keys = Keys(names.DESTROY, host, kept)
+    ctx, _ = _ctx(tmp_path, names.DESTROY, {verbs.HOSTED: host}, keys, handed)
+    with _opened(ctx, host).host as opened:
+        assert dict(opened.values["claude_code_settings"].value) == {} and keys.settings == []
 
 
 def test_a_host_the_grant_does_not_name_or_the_service_did_not_hand_is_refused(

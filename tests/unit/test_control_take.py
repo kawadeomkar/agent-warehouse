@@ -82,9 +82,9 @@ def _host_key() -> str:
     return " ".join(store.public(Secret(service._ed25519())).split()[:2])
 
 
-def _exported(tmp_path: Path, fleet: str = FLEET) -> tuple[bytes, str]:
-    """A fleet of one host, two secrets and a VM's host key in its vault, exported sealed with PASSPHRASE: its
-    bytes and the host key."""
+def _exported(tmp_path: Path, fleet: str = FLEET, managed: str = "") -> tuple[bytes, str]:
+    """A fleet of one host, two secrets and a VM's host key in its vault, and managed its settings.yml's text, exported
+    sealed with PASSPHRASE: its bytes and the host key."""
     where = paths.held(tmp_path / "computer")
     record.write(where, record.first(fleet))
     key = vaultkey.make_key(paths.key_file(where))
@@ -98,6 +98,8 @@ def _exported(tmp_path: Path, fleet: str = FLEET) -> tuple[bytes, str]:
     files.write(folder / "hosts" / "pve" / hosts.HOST_FILE, host)
     settings = "proxmox_node: pve\nproxmox_storage: local-lvm\nproxmox_bridge: vmbr0\n"
     files.write(folder / "hosts" / "pve" / overrides.SETTINGS, settings)
+    if managed:
+        files.write(folder / overrides.SETTINGS, managed)
     person = tmp_path / "person"
     (person / ".ssh").mkdir(parents=True, exist_ok=True)
     (person / ".ssh" / "known_hosts").write_text(f"192.0.2.10 {HOP_KEY}\n")
@@ -107,6 +109,30 @@ def _exported(tmp_path: Path, fleet: str = FLEET) -> tuple[bytes, str]:
 
 
 HOP_KEY = " ".join(store.public(Secret(service._ed25519())).split()[:2])
+MANAGED = "claude_code_settings:\n  theme: dark\n  env:\n    KEEP: '1'\n"
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("", {}),
+        (MANAGED, {store.MANAGED: '{"env":{"KEEP":"1"},"theme":"dark"}'}),
+        (f"claude_code_settings:\n  big: {'x' * store.MANAGED_MOST}\n", None),
+    ],
+)
+def test_an_import_puts_the_fleet_s_claude_code_settings_where_the_key_holder_keeps_them_or_refuses_them(
+    tmp_path: Path, text: str, kept: dict[str, str] | None
+) -> None:
+    """Card L59c (review 630's M2): what the key holder keeps for a deploy's grant is the export's settings.yml's
+    claude_code_settings, as JSON's compact text; one its rule refuses (past MANAGED_MOST) refuses the import."""
+    where = paths.held(tmp_path / "export")
+    if text:
+        files.write(paths.fleet_dir(where) / overrides.SETTINGS, text)
+    if kept is None:
+        with pytest.raises(ValueError, match="claude_code_settings in the export's settings.yml is not"):
+            handover._managed(where)
+    else:
+        assert handover._managed(where) == kept
 
 
 def _request(data: bytes, passphrase: str | None) -> dict[str, Any]:
@@ -117,7 +143,7 @@ def _request(data: bytes, passphrase: str | None) -> dict[str, Any]:
 async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fleet_folder_and_never_the_vault(
     tmp_path: Path,
 ) -> None:
-    data, host_key = _exported(tmp_path)
+    data, host_key = _exported(tmp_path, managed=MANAGED)
     agent = _Agent(tmp_path / "keys" / "known_hosts")
     holder = Holder({}, tmp_path / "keys", agent=agent)  # type: ignore[arg-type]
     ask, calls = _asking(holder, asyncio.get_running_loop())
@@ -139,11 +165,12 @@ async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fle
     held = holder.store
     assert held is not None and held.get("anthropic_api_key")[0].reveal() == API_KEY
     assert held.get("token@pve")[0].reveal() == TOKEN
+    assert held.get(store.MANAGED)[0].reveal() == '{"env":{"KEEP":"1"},"theme":"dark"}'
     assert f"{VM} {host_key}" in agent.known_hosts.read_text()
     fleet = paths.fleet_dir(paths.held(root))
     assert (fleet / record.FILE).is_file() and (fleet / "hosts" / "pve" / hosts.HOST_FILE).is_file()
     assert not (fleet / sealed.FILE).exists() and not (root / handover.STAGING).exists()
-    assert sorted(p.name for p in fleet.iterdir()) == ["fleet.json", hopkeys.FILE, "hosts"]
+    assert sorted(p.name for p in fleet.iterdir()) == sorted(["fleet.json", hopkeys.FILE, "hosts", overrides.SETTINGS])
     # test: review 649's M1, the export's hop key of pve is kept under pve's name, 0600, in the service's fleet folder
     assert hopkeys.read(paths.held(root), "pve") == (HOP_KEY,) and "hop keys kept" in str(answer["said"])
     assert hopkeys.path(paths.held(root)).stat().st_mode & 0o777 == 0o600
