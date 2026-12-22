@@ -362,13 +362,16 @@ class Context:
         if run not in self._job.runs:
             self._job.runs.append(run)
 
-    async def exported(self) -> str:
-        """The key holder's store as its document, ciphertext alone, where the grant's kind allows (store.export)."""
+    async def exported(self) -> tuple[str, dict[str, str]]:
+        """The key holder's store as its document, ciphertext alone, and the public host key it files under each VM's
+        identity, where the grant's kind allows (store.export)."""
         said = await self._job.granted().ask("store.export", {})
-        document = said.get("store")
+        document, hosts = said.get("store"), said.get("hosts")
         if not isinstance(document, str):
             raise Refused("The key holder answered no store.")
-        return document
+        if not isinstance(hosts, dict) or not all(isinstance(each, str) for each in (*hosts, *hosts.values())):
+            raise Refused("The key holder answered no host keys of the fleet's VMs.")
+        return document, hosts
 
     async def fleet_opted(self) -> bool:
         """The fleet's github_app as the service reads it now (api.FLEET_OPTED, asked on its API's socket as the job's

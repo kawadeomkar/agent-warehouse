@@ -1,7 +1,8 @@
 """The retire's hold at the controller (card L25a, §16.11): retire.hold keeps the asking computer's device as the
-holder (jobs.HOLD) in the transaction that reads the jobs still open, from which only an export and the holder's own
-key job (jobs.KEYED) are admitted (jobs._admit); retire.drained reads the same and writes nothing. Each answers at
-once: the jobs open, each with what it locks, and the digest of the key holder's store as an export carries it."""
+holder (jobs.HOLD) in the transaction that reads the jobs still open and cancels the sign-ins waiting, from which only
+an export and the holder's own key job (jobs.KEYED) are admitted (jobs._admit); retire.drained reads the same and writes
+nothing. Each answers at once: the jobs open, each with what it locks, and the digest of the hand-back (keys/store.py's
+handed). retire.lift, a passkey's act at the page or any computer, lifts the hold (card L62)."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from claude_vm.control.service import api, jobs
+from claude_vm.control.service import api, approvals, jobs
 from claude_vm.control.service.audit import ADMITTED
 
 if TYPE_CHECKING:
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 
 HOLD: Final = "retire.hold"
 DRAINED: Final = "retire.drained"
+LIFT: Final = "retire.lift"
 ELSEWHERE: Final = "retire.elsewhere"
 UNHELD: Final = "retire.unheld"
 UNDIGESTED: Final = "retire.undigested"
@@ -71,13 +73,51 @@ def operations(
     return (api.Operation(HOLD, None, hold, HOLDING), api.Operation(DRAINED, None, drained, DRAINING))
 
 
+def lift(approving: approvals.Approvals, store: Store) -> api.Operation:
+    """retire.lift, a passkey's act its asker's repeat runs (review 673's M4), needing no word of the holding
+    computer's: the hold lifted whoever holds it, its holder answered, None where none held."""
+
+    async def lifted(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        return {"holder": await store.write(lifted_hold)}
+
+    return approving.act(LIFT, approvals.Act(_free, lifted, approvals.Reason.CONTROLLER), {}, {})
+
+
+def lifted_hold(connection: sqlite3.Connection, device: str | None = None) -> str | None:
+    """The hold lifted where device holds it (any holder where device is None), in connection's transaction: the
+    holder it lifted, None where none."""
+    holder = jobs.holder(connection)
+    if holder is None or (device is not None and holder != device):
+        return None
+    connection.execute("DELETE FROM settings WHERE name = ?", (jobs.HOLD,))
+    return holder
+
+
+def _free(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
+    return None
+
+
 def _hold(device: str, now: int, connection: sqlite3.Connection) -> Mapping[str, object] | str:
     holder = jobs.holder(connection)
     if holder is None:
         connection.execute("INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)", (jobs.HOLD, device, now))
     elif holder != device:
         return holder
-    return _open(connection)
+    return {**_open(connection), "cancelled": _cancelled(now, connection)}
+
+
+def _cancelled(now: int, connection: sqlite3.Connection) -> list[str]:
+    """Each sign-in waiting for a code, not expired and under no open job (a cancel's), cancelled: its machine, in
+    the order they began (L25's step 2, review 673's L6)."""
+    states = ", ".join("?" * len(jobs.OPEN))
+    rows = connection.execute(
+        "SELECT id, machine FROM signins WHERE state = 'waiting' AND (expires_at IS NULL OR expires_at > ?)"
+        f" AND job NOT IN (SELECT id FROM jobs WHERE state IN ({states})) ORDER BY created_at, id",
+        (now, *jobs.OPEN),
+    ).fetchall()
+    ending = "UPDATE signins SET state = 'cancelled', ended_at = ? WHERE id = ?"
+    connection.executemany(ending, [(now, attempt) for attempt, _ in rows])
+    return [str(machine) for _, machine in rows]
 
 
 def _open(connection: sqlite3.Connection) -> dict[str, object]:

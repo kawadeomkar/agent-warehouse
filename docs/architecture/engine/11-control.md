@@ -1114,70 +1114,74 @@ the pool's comment and holds it to `mark.named` before the step is sent (this fl
 controller; another fleet's, another controller's or none at all refused `MARK_REFUSED`, nothing sent), and after the
 step reads and writes it again (`pve/outside.py`'s `pool_marked`, `Pool.Audit` and `Pool.Allocate` among
 `CONTROL_CALLS`), closing the login on every road. A run stopped between the mark and the record finds the mark named
-and the record handing over, and `aw control` run again finishes it: it sends the last step (`KEY_GONE`) and writes
-both again, which hold already for the mark. Meanwhile `aw init` and every changing verb at this computer are refused,
-at each host whose mark names the controller, by `may_change`, whose sentence there (`mark.FINISHING`) names `control`
-run again; a host whose mark is still none (a stop between two hosts' marks) takes them until the run again, which
-lists every host's VMs again and hands over what they made before it names that host's mark (review 614's M1)
+and the record handing over, and `aw control` run again finishes it: it sends the last step (`KEY_GONE`) and writes both
+again, which hold already for the mark. Meanwhile `aw init` and every changing verb at this computer are refused, at
+each host whose mark names the controller, by `may_change`, whose sentence there (`mark.FINISHING`) names `control` run
+again; a host whose mark is still none (a stop between two hosts' marks) takes them until the run again, which lists
+every host's VMs again and hands over what they made before it names that host's mark (review 614's M1)
 ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); `init` never copies a
-mark of none over a record that names a controller. A run again
-with the hand-over under way asks nothing and first checks that it goes to the controller `controller.json` names
-(`ELSEWHERE` otherwise), that `bootstrap_key` is there, is an ed25519 key and is the key its `.pub` names, refused
-`UNHELD` with the hand-over kept where it is not (review 601's M1: ssh refuses a missing or another key in the same
-words as a key the controller no longer takes), then goes to the last step alone, at the name `controller.json` keeps,
-where ssh's own refusal of the bootstrap key (`DENIED`, on `_sent`'s road where no answer came, `Unanswered`) is taken
-as the key removed (`KEY_GONE`); a refusal the controller answered, whatever its words, and any other keeps the
-hand-over and the key. A run again that sends the step itself says so (`NOW_HANDED`); `REHANDED` is for a hand-over an
-earlier run made. Once the record names the controller every verb but `init`, `install` and `release` is the controller's
-([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)'s dispatch): `aw control` with the bootstrap's options is refused `MADE`, and any verb asked of the controller
-(never `init`, `install` or `control --join`) first removes a bootstrap key a run stopped between the record and the key's removal left (`client/control.py`'s
-`unbootstrapped`, said). The run's last line (`RECORDED`) says the record names the controller, every verb is asked
-of it, and `aw control sync` collects the sessions a destroy saves there. Adopted machines are handed over
-below (card L20b; their markers [§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)).
-`--retire` (card L25, `control/retire.py`) is the hand-over's reverse, run at the computer, its order written so that a
-stop at any step is finished by running it again and at every stop at most one party can change each VM (`N-23` section
-13, point 17; X76's order). `planned` reads where this computer's record stands: a record naming a control VM is a
-retire to begin (`FRESH`, the VMs listed as the hand-over lists them); `controller: none` with the record's retire under
-way (J16's `retiring`) goes on from the mark (`LISTED`); one with no list and the retired controller's client folder
-still there has the last steps left (`CLOSING`); no record, a hand-over under way, an earlier retire's list still
-standing beside a control VM (`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a)
-and nothing to retire are refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and
-each step before the record kept as done in the client folder's `retire.json` (the export's digest, each VM keyed, the
-hold): the hand-back (an export of the controller's store sealed to this computer's key) and its import; for each VM a
-job of the controller's puts the person's keys back on the account its fleet key is on and into `sshkeys`, and this
-computer proves its login to it, one not reached named and left with its new `sshkeys`, one no longer in the pools said
-and left out (`GONE`). Then the hold, which answers at once and is polled until the jobs drain (both acts passed in);
-from the hold on, none of those steps is asked again, a run again included. Where the store's digest the hold answers
-differs from the export's, it is exported and imported again; the saves are collected; a VM of the plan that no step has
-keyed (one a drained job made, which a run again plans) is keyed by the held controller as the retire's own job (the
-card's step 2) and proved; the VMs are listed again (`Over.listed`), a VM made while the jobs drained stopping the run
-before the record (`APPEARED`), since it holds no key of the person's, for the run again to key as above; and each login
-is proved again, a login not proved stopping the run before the record (`UNPROVED`). No VM goes on the record that is
-not keyed and proved, or not reached and left with its new `sshkeys`. A proof is a login of its own
-(`runner.Target.alone`, `ControlPath=none`, never a master's that still lives) that lists the key lines of every file
-`sshd` reads for the account (`keylines.list`), and a line of a key this computer's `ssh` offers must stand in one of
-them (`machines.UNOWNED`), as `keylines.only` asks before it takes a line out. Then the record (step 7): `controller:
-none`, the controller kept as `retired` with its key line and every VM on the retire's list, one write; then, unless
-kept as done (`marked`), as the administrator, the pool's mark rewritten to none (`fleet/mark.py`'s `unnamed`, compared
-first like `named`, a mark naming none already left), and the mark it wrote copied into the record through J18's
+mark of none over a record that names a controller. A run again with the hand-over under way asks nothing and first
+checks that it goes to the controller `controller.json` names (`ELSEWHERE` otherwise), that `bootstrap_key` is there, is
+an ed25519 key and is the key its `.pub` names, refused `UNHELD` with the hand-over kept where it is not (review 601's
+M1: ssh refuses a missing or another key in the same words as a key the controller no longer takes), then goes to the
+last step alone, at the name `controller.json` keeps, where ssh's own refusal of the bootstrap key (`DENIED`, on
+`_sent`'s road where no answer came, `Unanswered`) is taken as the key removed (`KEY_GONE`); a refusal the controller
+answered, whatever its words, and any other keeps the hand-over and the key. A run again that sends the step itself says
+so (`NOW_HANDED`); `REHANDED` is for a hand-over an earlier run made. Once the record names the controller every verb
+but `init`, `install` and `release` is the controller's
+([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)'s dispatch): `aw control` with the bootstrap's options
+is refused `MADE`, and any verb asked of the controller (never `init`, `install` or `control --join`) first removes a
+bootstrap key a run stopped between the record and the key's removal left (`client/control.py`'s `unbootstrapped`,
+said). The run's last line (`RECORDED`) says the record names the controller, every verb is asked of it, and `aw control
+sync` collects the sessions a destroy saves there. Adopted machines are handed over below (card L20b; their markers
+[§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)). `--retire` (card L25,
+`control/retire.py`) is the hand-over's reverse, run at the computer, its order written so that a stop at any step is
+finished by running it again and at every stop at most one party can change each VM (`N-23` section 13, point 17; X76's
+order). `planned` reads where this computer's record stands: a record naming a control VM is a retire to begin (`FRESH`,
+the VMs listed as the hand-over lists them); `controller: none` with the record's retire under way (J16's `retiring`)
+goes on from the mark (`LISTED`); one with no list and the retired controller's client folder still there has the last
+steps left (`CLOSING`); no record, a hand-over under way, an earlier retire's list still standing beside a control VM
+(`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a) and nothing to retire are
+refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
+kept as done in the client folder's `retire.json` (the export's digest, each VM keyed, the hold): the hand-back (an
+export of the controller's store sealed to this computer's key) and its import; for each VM a job of the controller's
+puts the person's keys back on the account its fleet key is on and into `sshkeys`, and this computer proves its login to
+it, one not reached named and left with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
+the hold, which answers at once and is polled until the jobs drain (both acts passed in); from the hold on, none of
+those steps is asked again, a run again included. Where the store's digest the hold answers differs from the export's,
+it is exported and imported again; the saves are collected; a VM of the plan that no step has keyed (one a drained job
+made, which a run again plans) is keyed by the held controller as the retire's own job (the card's step 2) and proved;
+the VMs are listed again (`Over.listed`), a VM made while the jobs drained stopping the run before the record
+(`APPEARED`), since it holds no key of the person's, for the run again to key as above; and each login is proved again,
+a login not proved stopping the run before the record (`UNPROVED`). No VM goes on the record that is not keyed and
+proved, or not reached and left with its new `sshkeys`. A proof is a login of its own (`runner.Target.alone`,
+`ControlPath=none`, never a master's that still lives) that lists the key lines of every file `sshd` reads for the
+account (`keylines.list`), and a line of a key this computer's `ssh` offers must stand in one of them
+(`machines.UNOWNED`), as `keylines.only` asks before it takes a line out. Then the record (step 7): `controller: none`,
+the controller kept as `retired` with its key line and every VM on the retire's list, one write; then, unless kept as
+done (`marked`), as the administrator, the pool's mark rewritten to none (`fleet/mark.py`'s `unnamed`, compared first
+like `named`, a mark naming none already left), and the mark it wrote copied into the record through J18's
 `mark_copied`. Step 8 is this computer's alone, asking nothing of the controller: each VM on the list is proved again as
 above and has the retired controller's key taken out of every file `sshd` reads for that account by J17's writer over
 that listing (`machines.unkeyed`), read back, and leaves the list (`Retiring.finished`); one not proved or reached, or a
 file left as it was (another's, a hard link), stays on it and is said. Then the controller is told it is retired
-(`told`), once: a tell that fails is said, and the run goes on. A VM left ends the run there with exit 2 (`LEFT`). Only
-once the list is empty are the tokens made again (step 9, H-8: after the mark) and the control VM removed (step 10),
-each kept as done once it is, so that a run again after it does neither again (one stopped inside the act does it again:
-the tokens are made anew), and last this computer made standalone, its client folder gone. A record writer's refusal
-ends the run with exit 2 and its sentence (`UNWRITTEN`). Between the record and the mark the rule every changing run
-reads says the retire run again (`mark.RETIRING`), for a record keeping the mark's control VM as retired whether its
-list stands or not (`mark.retires`, so a fleet with no VM is held alike), and the copy of a mark naming that control VM
-into the record is refused (`mode.RETIRING`, review 537's M1) while `behind` reads it as the mark behind; a changing run
-is refused a VM still on the list (`engine/fleet.py`'s `retire_refusal`), and `status` says the retire still to finish
-for each host's own VMs on it (`mode.left`), so no VM is said twice. The controller's acts (`Held`: the hand-back, the
-VMs' keys, the hold, the saves, the telling), the administrator's (`Admin`: the mark, the tokens, the control VM's
-removal) and this computer's (`Over`: the import, the proofs, the listing, step 8, standalone) are handed in: until the
-cards that give the controller's and the administrator's real acts land, `aw control --retire` stays refused unasked
-(`tests/unit/test_control_retire.py`).
+(`told`), once: a tell that fails is said, and the run goes on: where a VM is left, the run again tells it, and where
+none is, the control VM is removed next, so nothing needs to (`UNTOLD_REMOVED`, review 665's L1). A VM left ends the run
+there with exit 2 (`LEFT`). Only once the list is empty are the tokens made again (step 9, H-8: after the mark) and the
+control VM removed (step 10), each kept as done once it is, so that a run again after it does neither again (one stopped
+inside the act does it again: the tokens are made anew), and last this computer made standalone, its client folder gone.
+A record writer's refusal ends the run with exit 2 and its sentence (`UNWRITTEN`). Between the record and the mark the
+rule every changing run reads says the retire run again (`mark.RETIRING`), for a record keeping the mark's control VM as
+retired whether its list stands or not (`mark.retires`, so a fleet with no VM is held alike; where no list names it,
+`kept_retired`, the record cannot tell a retire stopped before the mark from a mark set back by hand after one finished,
+and the sentences say both plainly: `RETIRED_MARK`, `mode.RETIRED_COPY`, review 665's L3), and the copy of a mark naming
+that control VM into the record is refused (`mode.RETIRING`, review 537's M1) while `behind` reads it as the mark
+behind; a changing run is refused a VM still on the list (`engine/fleet.py`'s `retire_refusal`), and `status` says the
+retire still to finish for each host's own VMs on it (`mode.left`), so no VM is said twice. The controller's acts
+(`Held`: the hand-back, the VMs' keys, the hold, the saves, the telling), the administrator's (`Admin`: the mark, the
+tokens, the control VM's removal) and this computer's (`Over`: the import, the proofs, the listing, step 8, standalone)
+are handed in: until the cards that give the controller's and the administrator's real acts land, `aw control --retire`
+stays refused unasked (`tests/unit/test_control_retire.py`).
 **The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
 computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
 keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,
@@ -1185,23 +1189,30 @@ and audits the hold; a hold by another computer is refused `retire.elsewhere`, n
 on, the one admission (`jobs._admit`) refuses every job `controller.held` but an export (`backup.export`, which the
 retire asks again inside the window where the store changed) and the retire's own key job for a VM a drained job made
 (`retire.keyed`, the card's step 6, where the holding computer asks it over its bridge; review 665's H1, review 673's
-L1), its refusal audited alone, and the scheduler leaves a row so refused due, as one refused `controller.busy`. Nothing
-in flight is cancelled and nothing waits inside the answer (B2: a hold that answered only once its jobs had ended looked
-like a dead controller at the client's limit): `retire.hold` and `retire.drained`, which reads the same and writes
-nothing, answer at once with each open job, its kind, its state and what it locks, and the digest of the document the
-key holder's store would export, read from the key holder's `status` (`exported`, `keys/store.py`'s `digest`: a hash,
-never a value); a digest not read refuses `retire.undigested` with the hold standing. The computer's side
-(`client/hold.py`'s `held`) asks `retire.hold` once, then `retire.drained` each step until no job is open, saying each
-change of the jobs it waits for, and at its deadline asks once more before deciding: drained, the last answer's digest
-is the hold's (C3: a secret changed between the export and the hold is exported again); else the run stops, exit 2,
-naming each job left with the machines it locks, the hold standing for the retire run again
-(`tests/unit/test_control_retire_hold.py`). Nothing lifts a hold yet but the retire's end: a retire given up leaves the
-controller held, which card L62's lift is for. While held, the scheduler starts no row (`schedule.tick`), so nothing is
-refused or audited each minute, and a secret is not replaced (`secret.replace` refused `controller.held`, review 673's
-M5), since the retire has taken the store's digest. An answer the computer does not get (a lost session, one it cannot
-read) is read again once over a new session (`retire.drained`, which writes nothing), and the run stops saying what it
-found: the hold standing (`STANDS`, as `retire.undigested` says), none (`UNHELD`), or that the controller may be held
-(`MAYBE`), never that it did not hold where the hold stands (review 673's M3).
+L1), its refusal audited alone. Nothing in flight is cancelled and nothing waits inside the answer (B2: a hold that
+answered only once its jobs had ended looked like a dead controller at the client's limit): `retire.hold` and
+`retire.drained`, which reads the same and writes nothing, answer at once with each open job, its kind, its state and
+what it locks, and the digest of the hand-back, read from the key holder's `status` (`exported`, `keys/store.py`'s
+`handed`: a hash, never a value): of the document its store would export and of the public host key it files beside it
+for each VM, which the export carries (review 673's M2: a VM a drained job made, its key filed after the hand-back's
+export, changes it, so the retire exports again); a digest not read refuses `retire.undigested` with the hold standing.
+The computer's side (`client/hold.py`'s `held`) asks `retire.hold` once, then `retire.drained` each step until no job is
+open, saying each change of the jobs it waits for, and at its deadline asks once more before deciding: drained, it asks
+`retire.hold` once more, whose digest is the hold's (C3: a secret changed between the export and the hold is exported
+again); else the run stops, exit 2, naming each job left with the machines it locks, the hold standing for the retire
+run again (`tests/unit/test_control_retire_hold.py`). A retire given up leaves the controller held until the hold is
+lifted (card L62, review 673's M4): `retire.lift`, a passkey's act at the page or at any computer, which needs no word
+of the holding computer's, lifts it and names its holder; revoking the holding computer lifts it in the revoke's own
+transaction; and a controller rebuilt from an export taken while held comes back unheld (`restore.cleared`). Each hold
+cancels, in its transaction, each Claude sign-in waiting for a code that has not expired and is under no open job (L25's
+step 2, review 673's L6), and names its machine in its answer, which the computer says: a code given then would be
+refused `controller.held`, and the claude left waiting on the VM ends at its own deadline. While held, the scheduler
+starts no row (`schedule.tick`), so nothing is refused or audited each minute, and a secret is not replaced
+(`secret.replace` refused `controller.held`, review 673's M5), since the retire has taken the store's digest. An answer
+the computer does not get (a lost session, one it cannot read) is read again once over a new session (`retire.drained`,
+which writes nothing), and the run stops saying what it found: the hold standing (`STANDS`, as `retire.undigested`
+says), none (`UNHELD`), or that the controller may be held (`MAYBE`), never that it did not hold where the hold stands
+(review 673's M3).
 **The hand-back's wrap, read as an attacker would** (card L25a; `N-20` section 6, item 5, which leaves it to this
 reading). The hand-back gives this computer the store's identity wrapped for its age key, so that the export it is
 sealed opens every secret with no passphrase. Whoever holds that wrap and any copy of the store's ciphertexts reads
@@ -1232,8 +1243,10 @@ host key of a VM the controller made after the hand-over: the controller files e
 (`keys/relay.py`'s `kept`), which neither the store's document (`Store.exported`) nor a controller's export
 (`fleet/export.py`'s `CONTROLLER_TOP`) carries, and this computer's proof checks a VM's key strictly against its own
 file, never taking one at first use, so such a VM is not proved and the retire stops before the record (`UNPROVED`,
-`tests/unit/test_control_retire.py`). The hand-back is to carry the keys the key holder files, public keys alone, and
-the import to file each where none is, refusing one filed that differs (cards L62's and L63's).
+`tests/unit/test_control_retire.py`). Every controller's export, so the hand-back too, now carries the keys the key
+holder files, public keys alone (`fleet/export.py`'s `vm_host_keys`, card L62: the key holder's `store.export` answers
+them beside the store, `relay.filed_keys`); the import is to file each where none is, refusing one filed that differs
+(card L63).
 `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
 is out of help and the command reference until card L20g (`until`) and refused before anything: first with any of the
 control VM's options, `--rebuild` too (`ALONE`); then by name (`refusal`: this computer, which is `localhost`,
