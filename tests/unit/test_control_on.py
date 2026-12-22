@@ -6,8 +6,8 @@ made-up name of its own, and machines.yml written by the test.
 
 - By name: this computer (localhost, a loopback or unspecified address, its own host name), a machine machines.yml
   lists (its name or its address, in any case and with a trailing dot) and the fleet's Proxmox host (its folder's name
-  or its address); a fleet with a Proxmox host is refused as not built (card L20h), nothing asked or changed; a
-  control VM's option (--rebuild too) given with --on; machines.yml that cannot be read.
+  or its address); a control VM's option (--rebuild too) given with --on; machines.yml that cannot be read. A fleet
+  with a Proxmox host (card L20h) is tests/unit/test_control_bootstrap.py's, against its fake Proxmox.
 - The install (card L20g) on a fleet with no Proxmox host: the plan and the yes, the probe, the real export, the
   enrolment, then control's half at a Where with no host; the enrolment's account made by the person's SSH and its
   host key pinned; review 687's round: the probe strict against a pinned key and refusing what no enrolment passes, a
@@ -87,7 +87,6 @@ def test_control_on_is_refused_before_anything_and_says_why_first(home, capsys) 
     assert checks.check("control", {"on": "ctl.example.net"}) is None
     cases = [
         ({"on": "pi"}, on.MEMBER.format(machine="pi", how="the name of", name="pi")),
-        ({"on": "ctl.example.net"}, on.HOSTED),
         ({"on": "pi", "address": "192.0.2.20/24", "no_tpm": True}, on.ALONE.format(flags="--address and --no-tpm")),
         ({"on": "ctl.example.net", "rebuild": "~/controller.age"}, on.ALONE.format(flags="--rebuild")),
     ]

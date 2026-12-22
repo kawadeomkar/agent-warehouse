@@ -1,14 +1,16 @@
-"""control --on <machine> (cards L20c and L20g, §16.11): the controller on another always-on machine, refused by name
-where that machine is a member of the fleet or its Proxmox host; installed on a fleet's with no Proxmox host by the
-bootstrap account made through the person's own SSH and sudo, then control's own half (bootstrap._half); and what a plan
-of control's says plainly of a controller (N-23 section 13's points 10, 21 and 23)."""
+"""control --on <machine> (cards L20c, L20g and L20h, §16.11): the controller on another always-on machine, refused by
+name where that machine is a member of the fleet or its Proxmox host; installed by the bootstrap account made through
+the person's own SSH and sudo, the fleet's Proxmox hosts driven as control's own Proxmox part drives them but for the
+VM's making, then control's own half (bootstrap._half); and what a plan of control's says plainly of a controller
+(N-23 section 13's points 10, 21 and 23)."""
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import socket
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from ..schema import printer
@@ -32,9 +34,6 @@ HOST: Final = (
 HERE: Final = (
     "error: {machine} names this computer: a controller goes on another machine that is always on, so nothing was asked"
 )
-HOSTED: Final = (
-    "error: control --on for a fleet with a Proxmox host is not built yet (card L20h): nothing was asked or changed"
-)
 UNRESOLVED: Final = "error: {machine} is not reached as your ssh resolves it ({why}): nothing was asked"
 PLANNED: Final = (
     "The controller {name} goes on {machine}, at {address}, reached by your own SSH as {user}, port {port}:",
@@ -52,6 +51,11 @@ PLANNED: Final = (
     " node",
     "  what stays as it was: your interfaces, your firewall, your apt's upgrade settings, your other services, and"
     " sshd's password settings for every other account",
+)
+HOSTS: Final = (
+    "  the fleet's Proxmox hosts, {hosts}, handed over to it: each one's administrator signed in to now and again at"
+    " the last step, its read-only token for the status reads made, its two tokens given to the key holder, and its"
+    " pool's mark naming the controller at the last step, before the fleet's record"
 )
 NAME: Final = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")
 NAMELESS: Final = (
@@ -189,8 +193,7 @@ def refusal(home: Home, machine: str) -> str:
 
 def control(run: Any, values: Mapping[str, object], environ: Mapping[str, str], root: os.PathLike[str]) -> int:
     """control --on's handler: refused where a control VM's option is given with it, where the fleet's files cannot be
-    read, where refusal names the machine, or where the fleet has a Proxmox host (HOSTED, card L20h); else installed.
-    The exit status."""
+    read, or where refusal names the machine; else installed. The exit status."""
     import sys
 
     from ..fleet import hosts, machines, paths
@@ -201,7 +204,7 @@ def control(run: Any, values: Mapping[str, object], environ: Mapping[str, str], 
     else:
         try:
             home = paths.home(root, environ)
-            sentence = refusal(home, str(values["on"])) or (HOSTED if hosts.Layout(home).every() else "")
+            sentence = refusal(home, str(values["on"]))
             if not sentence:
                 return installed(run, home, str(values["on"]), values, environ)
         except (paths.Refused, hosts.Refused, machines.Refused) as error:
@@ -286,14 +289,15 @@ async def resolved(job: Any, machine: str, environ: Mapping[str, str], program: 
 
 
 def installed(run: Any, home: Home, machine: str, values: Mapping[str, object], environ: Mapping[str, str]) -> int:
-    """The controller installed on machine, of a fleet with no Proxmox host (card L20g): refused first where there is
-    no terminal, no screen for the passkey's link (but where a record hands over) or no controller's name (named);
-    then the plan and the yes, the export, the bootstrap account made by the person's SSH and sudo (enrolled), then
-    bootstrap._half at a Where with no host, its words said of the machine (spoken). The exit status."""
+    """The controller installed on machine (cards L20g and L20h): refused first where there is no terminal, no screen
+    for the passkey's link (but where a record hands over), no controller's name (named), or where the fleet's Proxmox
+    hosts cannot be read or one's token has the audit token's name; then the plan and the yes, the export, the bootstrap
+    account made by the person's SSH and sudo (enrolled), then bootstrap._half at a Where of the fleet's hosts, none
+    for a fleet with none, its words said of the machine (spoken). The exit status."""
     import sys
 
     from .. import runs
-    from ..fleet import paths
+    from ..fleet import hosts, opened, overrides, paths
     from ..fleet import record as records
     from ..runs import ask, textlog
     from ..schema.words import Line
@@ -319,10 +323,16 @@ def installed(run: Any, home: Home, machine: str, values: Mapping[str, object], 
     if unnamed:
         print(unnamed, file=sys.stderr)
         return EXITS["refused"]
+    try:
+        every = bootstrap.places(environ) if hosts.Layout(home, environ).every() else ()
+    except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
+        return bootstrap._refused(str(error))
+    if taken := bootstrap.audit_taken(every):
+        return bootstrap._refused(taken)
     told: list[str] = []
 
     async def body(ctx: Any) -> int:
-        return await _body(ctx, home, (machine, name), fleet_record, values, environ, told)
+        return await _body(ctx, home, (machine, name, every), fleet_record, values, environ, told)
 
     draft = runs.Draft(
         paths.jobs_dir(home),
@@ -342,7 +352,7 @@ def installed(run: Any, home: Home, machine: str, values: Mapping[str, object], 
         return EXITS["refused"]
     noun, again = spoken(machine, values)
     for each in told:
-        print(bootstrap.worded(each, noun, again), file=sys.stderr if status else sys.stdout)
+        print(bootstrap.worded(each, noun, again, bool(every)), file=sys.stderr if status else sys.stdout)
     return status
 
 
@@ -381,15 +391,16 @@ def second(folder: Any, plan: Any, machine: str) -> str:
 async def _body(
     ctx: Any,
     home: Home,
-    given: tuple[str, str],
+    given: tuple[str, str, tuple[Any, ...]],
     fleet_record: Any,
     values: Mapping[str, object],
     environ: Mapping[str, str],
     said: list[str],
 ) -> int:
-    """installed's run, of the machine given and the controller's name: the machine resolved and refused where it may
-    not take the controller; a record handing over sent its last step again (rehanded); else the checks no enrolment
-    passes (probed), the plan and the yes, then _made, OPEN said where a cancel ends it once the enrolment began."""
+    """installed's run, of the machine given, the controller's name and the fleet's Proxmox hosts: the machine resolved
+    and refused where it may not take the controller; a record handing over sent its last step again (rehanded); else
+    the checks no enrolment passes (probed), each host signed in (_hosted), the plan and the yes, then _made, OPEN said
+    where a cancel ends it once the enrolment began; each host's login kept to the end closed then."""
     import asyncio
 
     from ..engine import fleet as fleets
@@ -401,15 +412,16 @@ async def _body(
     from .client import state
 
     b = bootstrap
-    machine, name = given
+    machine, name, every = given
     folder = state.folder(home)
     try:
-        host = await asyncio.to_thread(fleets.open_machines, home, (), environ)
+        opened = await asyncio.to_thread(b.vault_key, every[0], environ) if every else None
+        host = await asyncio.to_thread(fleets.open_machines, home, (), environ, key=opened)
         adopted = [each.name for each in await asyncio.to_thread(listed_machines.load, home, vms=())]
     except init_machines.OPENING as error:
         said.append(f"error: {one_line(str(error), None).removeprefix('error: ')}: nothing was asked")
         return EXITS["refused"]
-    with host:
+    with host, _closed({}) as logins:
         key = host.vault_key
         assert key is not None
         program = str(host.values["ssh_executable"].value or b.SSH)
@@ -428,7 +440,7 @@ async def _body(
             said.append(refused)
             return EXITS["refused"]
         noun, again = spoken(machine, values)
-        where = b.Where(home, (), environ, lambda: key, {})
+        where = b.Where(home, every, environ, lambda: key, logins, False)
         half = b.Half(ctx, where, plan, folder, program, values, said, fleet_record, None, None, None, [], noun, again)
         if fleet_record.handing_over is not None:
             return await b._half(half).rehanded(fleet_record.handing_over.controller)
@@ -442,9 +454,17 @@ async def _body(
         if isinstance(reaching, str):
             said.append(reaching)
             return EXITS["refused"]
+        signed = await _hosted(ctx, half) if every else None
+        if isinstance(signed, str):
+            said.append(signed)
+            return EXITS["refused"]
         filled = {**reached._asdict(), "name": name, "account": names.BOOTSTRAP, "folder": folder}
         filled["known_hosts"] = folder / state.KNOWN_HOSTS
         planned = [each.format(**filled) for each in PLANNED]
+        if signed is not None:
+            hosts = HOSTS.format(hosts=", ".join(each.host for each in every))
+            planned += b.handing_lines(hosts, signed.vms, signed.behind)
+            adopted = signed.adopted
         question = [*planned, *said_plainly(adopted), b.EXPORTING.format(target=target), "Install it? (yes/no)"]
         if await ask.ask(ctx, "\n".join(question), "no", ("yes", "no")) != "yes":
             said.append(b.LEFT)
@@ -456,25 +476,30 @@ async def _body(
         half.sealed_with.append(sealing)
         enrolling = [False]
         try:
-            return await _made(ctx, half, (machine, target, key), (host, reached, reaching), enrolling)
+            return await _made(ctx, half, (machine, target, key), (host, reached, reaching, signed), enrolling)
         except BaseException:
             _open(said, machine, enrolling[0], EXITS["failed"])
             raise
 
 
 async def _made(
-    ctx: Any, half: Any, given: tuple[str, Any, Any], reach: tuple[Any, Reached, Probed], enrolling: list[bool]
+    ctx: Any,
+    half: Any,
+    given: tuple[str, Any, Any],
+    reach: tuple[Any, Reached, Probed, Signed | None],
+    enrolling: list[bool],
 ) -> int:
-    """_body's run past the yes, of the machine, the export's target and the vault's key given: the record, the export
-    and the bootstrap account made (enrolled), then control's half; OPEN said after each refusal past the enrolment,
-    and enrolling[0] true from the enrolment on, for _body's OPEN where a cancel ends it (review 692's L2)."""
+    """_body's run past the yes, of the machine, the export's target and the vault's key given: the record, its hosts
+    among it, the export and the bootstrap account made (enrolled), each host's audit token (_audited), then control's
+    half; OPEN said after each refusal past the enrolment, and enrolling[0] true from the enrolment on, for _body's OPEN
+    where a cancel ends it (review 692's L2)."""
     import asyncio
 
     from ..engine import routes as roads
     from . import bootstrap as b
 
     machine, target, key = given
-    host, reached, reaching = reach
+    host, reached, reaching, signed = reach
     said, sealing, plan, folder = half.said, half.sealed_with[-1], half.plan, half.folder
     home, environ = half.where.home, half.where.environ
     made = False
@@ -482,7 +507,7 @@ async def _made(
         await asyncio.to_thread(folder.mkdir, 0o700, True, True)
         if await asyncio.to_thread(b.prepared, folder, plan) is None:
             await asyncio.to_thread(b._record, folder, plan, 0)
-        kept = await asyncio.to_thread(b._hosts_given, folder, {}, ())
+        kept = await asyncio.to_thread(b._hosts_given, folder, b._hosts_of(half.where.every), ())
         exported = await asyncio.to_thread(
             b.exported, home, key, target, sealing, folder, kept, b.EXPORT_REFUSED, environ
         )
@@ -503,10 +528,92 @@ async def _made(
     if isinstance(typed, str):
         said.append(typed)
         return _open(said, machine, True, EXITS["refused"])
+    secrets: dict[str, str] | int = {} if signed is None else await _audited(ctx, half, signed)
+    if isinstance(secrets, int):
+        return _open(said, machine, True, secrets)
     head = {"name": plan.name, "vmid": None, "address": plan.ip, "folder": folder}
     head["exported"] = " ".join([b.EXPORTED.format(target=target), *exported[2]])
-    status = await b._half(half).answered(roads.Way(()), typed, {}, head)
+    status = await b._half(half).answered(roads.Way(()), typed, secrets, head)
     return _open(said, machine, True, status)
+
+
+class Signed(NamedTuple):
+    """The fleet's Proxmox hosts signed in before the yes (_hosted): their administrators, as Where.every orders them,
+    the fleet token of each, the fleet's VMs and listed machines the last step hands over, and the hosts an earlier
+    plan named that are gone (bootstrap._left_behind)."""
+
+    admins: list[Any]
+    tokens: list[Any]
+    vms: list[str]
+    adopted: list[str]
+    behind: str
+
+
+async def _hosted(ctx: Any, half: Any) -> Signed | str:
+    """The fleet's Proxmox hosts before the plan's question (card L20h), as control's Proxmox part drives them but for
+    the VM's making: each opened and its pool's mark read (bootstrap.hosts_opened), each administrator signed in for
+    the last step's calls alone (signed_elsewhere), the fleet tokens read and the VMs listed; or the refusal."""
+    import asyncio
+
+    from ..fleet import machines as listed_machines
+    from ..fleet import overrides, sealed
+    from ..pve.answers import ProxmoxError
+    from ..vendors.transport import TransportError
+    from . import bootstrap as b
+    from . import machines
+
+    where, folder = half.where, half.folder
+    with contextlib.ExitStack() as stack:
+        engines = await b.hosts_opened(stack, where.every, where.environ, half.fleet_record, folder)
+        if isinstance(engines, str):
+            return engines
+        admins: list[Any] = []
+        try:
+            say = b.sayer(ctx, half.noun, half.again)
+            refused = await b.signed_elsewhere(ctx, where.every, admins, [], where.logins, say)
+            if refused:
+                return refused
+            kept = await asyncio.to_thread(b.recorded, folder)
+            tokened = {each.host for each in where.every}
+            tokens = await asyncio.to_thread(b.fleet_tokens, where.every, where.key(), tokened)
+            done = (kept or {}).get("handed", [])
+            vms, adopted = await asyncio.to_thread(b.handing_over, engines, where.home, done)
+        except (b.Refused, overrides.Refused, sealed.Refused, machines.Refused, listed_machines.Refused) as error:
+            return f"error: {one_line(str(error), None).removeprefix('error: ')}"
+        except (ProxmoxError, TransportError) as error:
+            return f"error: {one_line(str(error), 300)}: nothing was made"
+    gone = b._hosts_changed(b._hosts_kept(kept), b._hosts_of(where.every)) if kept is not None else {}
+    return Signed(admins, tokens, vms, adopted, b._left_behind(gone))
+
+
+async def _audited(ctx: Any, half: Any, signed: Signed) -> dict[str, str] | int:
+    """Each host's audit token made as its administrator after the store's passphrase, as control makes it
+    (bootstrap.audit_tokens): the secrets the store step gives the key holder, or the exit status, its refusal said."""
+    from ..pve import outside
+    from ..pve.answers import ProxmoxError
+    from ..vendors.transport import TransportError
+    from . import bootstrap as b
+
+    every = half.where.every
+    try:
+        audited = await b.audit_tokens(every, signed.admins, b.sayer(ctx, half.noun, half.again))
+    except outside.Taken as taken:
+        half.said.append(f"error: {taken}, so control deleted nothing: what was made stays")
+        return EXITS["refused"]
+    except (ProxmoxError, TransportError) as error:
+        half.said.append(f"error: {one_line(str(error), 300)}: what was made stays, and control run again goes on")
+        return EXITS["failed"]
+    return b.host_secrets(every, signed.tokens, audited)
+
+
+@contextlib.contextmanager
+def _closed(logins: dict[str, Any]) -> Generator[dict[str, Any]]:
+    """logins, each one's administrator closed at the end, as control's own body closes its logins."""
+    try:
+        yield logins
+    finally:
+        for login in logins.values():
+            login.admin.close()
 
 
 def _open(said: list[str], machine: str, made: bool, status: int) -> int:
