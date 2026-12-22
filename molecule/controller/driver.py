@@ -33,6 +33,7 @@ sys.path.insert(0, str(REPO / "lib"))
 from claude_vm.control import bootstrap, install, names
 from claude_vm.control.client import jump as client_jump
 from claude_vm.control.client import state as client_state
+from claude_vm.control.job import drawn, opening
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys.service import STATUS
 from claude_vm.control.service import api, jobs, keyfiles
@@ -833,6 +834,16 @@ def _json(text: str) -> dict[str, object]:
     return found if isinstance(found, dict) else {"unread": text}
 
 
+def _said(text: str) -> list[str]:
+    """What a job's events file (jobs.EVENTS) says it said (drawn.SAID), each line's text."""
+    found: list[str] = []
+    for line in text.splitlines():
+        event = _json(line)
+        if event.get("kind") == drawn.SAID:
+            found.append(str(event.get("text")))
+    return found
+
+
 def _restarted(container: str) -> str:
     sockets = f"{names.API_SOCKET_UNIT} {names.PAGE_SOCKET_UNIT}"
     sh(container, f"systemctl reset-failed {names.SERVICE_UNIT} {sockets}; systemctl restart {names.SERVICE_UNIT}")
@@ -843,8 +854,8 @@ def job(container: str, failed: list[str]) -> dict[str, object]:
     """L17c, X30's B0: a computer's device asks the service for a deploy through the bridge, the service under its
     unit as the role installs it (no drop-in, RestrictSUIDSGID= whole), its fleet alone stood in (opened.at) by a hook
     of the release's site-packages, as the scenario's controller holds no fleet's record (L19c writes it); the job is
-    admitted, its folder made, its unit started and its grant redeemed, and it ends failed with its exit record, no
-    host being opened for a run from a job."""
+    admitted, its folder made, its unit started and its grant redeemed, and it ends failed with its exit record,
+    refused before any host is opened, as the stand-in hands it no fleet's record (opening.UNHANDED, card L58)."""
     python = install.python(RELEASE)
     public = " ".join(docker(container, "cat", f"{KEY}.pub").split()[:2])
     site = docker(container, python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")
@@ -871,9 +882,10 @@ def job(container: str, failed: list[str]) -> dict[str, object]:
         if held != {"folder": f"{names.SERVICE} {names.JOB} 1770", "inputs": f"{names.SERVICE} {names.JOB} 640"}:
             failed.append(f"the job's folder and inputs: {held}")
         record = _json(docker(container, "cat", f"{folder}/{runs.RECORD}", check=False))
-        if record.get("outcome") != "failed" or "no host is opened" not in str(record.get("why")):
-            failed.append(f"the job's exit record: {record}")
-        said |= held | {"record": record}
+        told = _said(docker(container, "cat", f"{folder}/{jobs.EVENTS}", check=False))
+        if record.get("outcome") != "failed" or not any(opening.UNHANDED in line for line in told):
+            failed.append(f"the job's exit record: {record}, and what it said: {told}")
+        said |= held | {"record": record, "told": told}
     finally:
         sh(container, f"rm -f {' '.join(hooks)} {site}/__pycache__/scenario_fleet.*")
         docker(container, python, "-I", "-c", DEVICE_ROW, LAPTOP, public, "gone", user=names.SERVICE, check=False)
