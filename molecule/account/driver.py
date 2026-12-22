@@ -428,20 +428,28 @@ def named(container: str, held: Callable[[str, object, bool], None], keep: objec
 def bootstrapped(container: str, held: Callable[[str, object, bool], None]) -> None:
     """control --on's enrolment (card L20g): bootstrap-make through the owner's sudo with a key of the computer's makes
     aw-bootstrap as aw-auto is made, the key in and root with no password; made again it changes nothing; the
-    hand-over's expiry (control/handover.py's EXPIRED) keeps the key out."""
+    hand-over's expiry (control/handover.py's EXPIRED) keeps the key out, and bootstrap-make refuses the account it
+    closed, which stays closed (review 687's H3); made, the account expires two days on (H2's day at least)."""
     named = account.BOOTSTRAP
     key, rule = public(container, "old"), f"/etc/sudoers.d/90-{named}"
     made = ran(container, account.BOOTSTRAP_MAKE, {"keys": [key]}, ("person", OWNER))
     entry = sh(container, f"getent passwd {named} | cut -d: -f5-7")
     rules = sh(container, f"stat -c '%U:%G %a' {rule} && cat {rule}")
+    expiry = sh(container, f"getent shadow {named} | cut -d: -f8")
     whole = isinstance(made, account.Made) and made.made
     whole &= entry == f"agent-warehouse bootstrap:/home/{named}:/bin/bash"
     whole &= rules == f"root:root 440\n{named} ALL=(ALL:ALL) NOPASSWD: ALL" and logs_in(container, "old", named)
-    held("bootstrap: made through the owner's sudo, the key in, root with no password", (made, entry, rules), whole)
+    whole &= expiry == str(int(sh(container, "date +%s")) // 86400 + 2)
+    told = (made, entry, rules, expiry)
+    held("bootstrap: made through the owner's sudo, the key in, root with no password, two days' expiry", told, whole)
     again = ran(container, account.BOOTSTRAP_MAKE, {"keys": [key]}, ("person", OWNER))
     sh(container, f"usermod --expiredate 1 {named}")
     closed = again == account.Made(False, (), 0, 0) and not logs_in(container, "old", named)
     held("bootstrap: made again it changes nothing; expired, the key is out", again, closed)
+    reopened = ran(container, account.BOOTSTRAP_MAKE, {"keys": [key]}, ("person", OWNER))
+    still = sh(container, f"getent shadow {named} | cut -d: -f8")
+    shut = reopened == account.Refused(4, "closed") and still == "1" and not logs_in(container, "old", named)
+    held("bootstrap: an account a hand-over closed is refused, and stays closed", (reopened, still), shut)
 
 
 def released(container: str, held: Callable[[str, object, bool], None]) -> None:

@@ -38,6 +38,8 @@ RULE_LINE = b"aw-auto ALL=(ALL:ALL) NOPASSWD: ALL\n"
 PASSWORD = "*"
 SHADOW = "/etc/shadow"
 EXPIRES = 7
+DAY = 86400
+BOOTSTRAP_DAYS = 2
 SWEPT = ("/tmp", "/var/tmp", "/dev/shm")
 SESSIONS = ("sshd", "sshd-session", "sshd-auth")
 DEADLINE = 40.0
@@ -394,13 +396,18 @@ def _shadow_field(at: int = 1, named: Named = AUTOMATION) -> str | None:
 
 def make(keys: list[str], sshd: str = SSHD, named: Named = AUTOMATION) -> dict[str, object]:
     """The account made where missing (useradd), refused where one of its name is not the product's; its password field
-    `*`, no expiry (a drop that stopped sets one), its sudo rule (and sudo reading it), its keys exactly keys: what was
-    made and changed. named the account, the automation account's by default."""
+    `*`, no expiry (a drop that stopped sets one), but BOOTSTRAP's a day away, and refused where it passed (a hand-over
+    closed it: card L20g), its sudo rule (and sudo reading it), its keys exactly keys: what was made and changed. named
+    the account, the automation account's by default."""
     account = named.account
     entry = _entry(named)
     made = entry is None
     if entry is not None and not product_s(entry, named):
         raise Stop(IN_THE_WAY, {"error": "not-the-product-s"})
+    epoch_day = int(time.time() // DAY)
+    closes = _shadow_field(EXPIRES, named) if entry is not None and named == BOOTSTRAP else None
+    if closes and closes.isdigit() and int(closes) <= epoch_day:
+        raise Stop(IN_THE_WAY, {"error": "closed"})
     if entry is None:
         status, _ = _run(
             ["useradd", "--create-home", "--user-group", "--shell", "/bin/bash", "--comment", named.comment, account]
@@ -414,9 +421,10 @@ def make(keys: list[str], sshd: str = SSHD, named: Named = AUTOMATION) -> dict[s
         if status != 0 or _shadow_field(1, named) != PASSWORD:
             raise Stop(FAILED, {"error": "password"})
         changed.append("password")
-    if _shadow_field(EXPIRES, named):
-        status, _ = _run(["usermod", "--expiredate", "", account])
-        if status != 0 or _shadow_field(EXPIRES, named):
+    expiry = str(epoch_day + BOOTSTRAP_DAYS) if named == BOOTSTRAP else ""
+    if (_shadow_field(EXPIRES, named) or "") != expiry:
+        status, _ = _run(["usermod", "--expiredate", expiry, account])
+        if status != 0 or (_shadow_field(EXPIRES, named) or "") != expiry:
             raise Stop(FAILED, {"error": "expiry"})
         changed.append("expiry")
     if _rule(named):

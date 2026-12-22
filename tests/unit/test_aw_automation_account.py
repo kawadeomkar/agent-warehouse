@@ -53,6 +53,7 @@ from claude_vm.guest.layer2 import step
 from claude_vm.runs import ask
 from claude_vm.runs import job as jobs
 from claude_vm.schema.words import EXITS
+from claude_vm.secret import Secret
 from claude_vm.ssh import runner
 
 __all__ = ["job", "made", "pki"]
@@ -590,16 +591,21 @@ def test_a_rule_visudo_refuses_is_never_put_in_place(monkeypatch, tmp_path) -> N
 def test_bootstrap_make_makes_control_on_s_bootstrap_account_as_make_makes_the_automation_one(
     monkeypatch, capsys
 ) -> None:
-    """Card L20g: the helper's bootstrap verb, as root, makes aw-bootstrap by its own name, comment and rule."""
+    """Card L20g: the helper's bootstrap verb, as root, makes aw-bootstrap by its own name, comment and rule, its expiry
+    two days on, never none (review 687's H2); an account whose expiry has passed, which a hand-over closed, is refused
+    with nothing run (H3)."""
     ran: list[list[str]] = []
     made: list[pwd.struct_passwd] = []
     comment = "agent-warehouse bootstrap"
     entry = pwd.struct_passwd(("aw-bootstrap", "x", 7, 7, comment, "/home/aw-bootstrap", "/bin/bash"))
+    shadow = {1: "*", verb.EXPIRES: ""}
 
     def run(argv, seconds=verb.SECONDS):
         ran.append(list(argv))
         if argv[0] == "useradd":
             made.append(entry)
+        if argv[:2] == ["usermod", "--expiredate"]:
+            shadow[verb.EXPIRES] = argv[2]
         return 0, b"(ALL : ALL) NOPASSWD: ALL"
 
     def named(account_name):
@@ -613,14 +619,38 @@ def test_bootstrap_make_makes_control_on_s_bootstrap_account_as_make_makes_the_a
     monkeypatch.setattr(verb.os, "geteuid", lambda: 0)
     monkeypatch.setattr(verb, "_run", run)
     monkeypatch.setattr(verb.pwd, "getpwnam", named)
-    monkeypatch.setattr(verb, "_shadow_field", lambda at=1, named=verb.AUTOMATION: "*" if at == 1 else "")
+    monkeypatch.setattr(verb, "_shadow_field", lambda at=1, named=verb.AUTOMATION: shadow[at])
     monkeypatch.setattr(verb, "_rule", lambda named=verb.AUTOMATION: rules.append(named) or True)
     monkeypatch.setattr(verb, "exact", lambda found, keys, sshd=verb.SSHD: {"changed": True, "removed": 0, "left": 0})
+    monkeypatch.setattr(verb.time, "time", lambda: 20000 * 86400 + 5)
     assert verb.main("bootstrap", {"keys": [PERSON]}) == verb.DONE
     line = json.loads(capsys.readouterr().out)
     useradd = ["useradd", "--create-home", "--user-group", "--shell", "/bin/bash", "--comment", comment, "aw-bootstrap"]
-    assert ran == [useradd, ["sudo", "-n", "-l", "-U", "aw-bootstrap"]] and rules == [verb.BOOTSTRAP]
-    assert line["made"] is True and line["changed"] == ["account", "rule", "keys"]
+    expiry = ["usermod", "--expiredate", "20002", "aw-bootstrap"]
+    assert ran == [useradd, expiry, ["sudo", "-n", "-l", "-U", "aw-bootstrap"]] and rules == [verb.BOOTSTRAP]
+    assert line["made"] is True and line["changed"] == ["account", "expiry", "rule", "keys"]
+    ran.clear()
+    shadow[verb.EXPIRES] = "1"
+    assert verb.main("bootstrap", {"keys": [PERSON]}) == verb.IN_THE_WAY
+    assert json.loads(capsys.readouterr().out) == {"error": "closed"} and ran == [] and shadow[verb.EXPIRES] == "1"
+    assert account.outcome(account.BOOTSTRAP_MAKE, _answer(4, {"error": "closed"})) == account.Refused(4, "closed")
+    assert "sudo userdel -r aw-bootstrap" in account.sentence(account.Refused(4, "closed"))
+
+
+def test_bootstrap_sends_the_helper_s_bootstrap_verb_with_the_keys_through_the_person_s_sudo(monkeypatch) -> None:
+    """Review 687's M4 (fault A): account.bootstrap asks the helper's bootstrap-make, as root, with the keys given and
+    the person's sudo password, never account-make."""
+    sent: list[tuple[object, ...]] = []
+
+    async def helper(job, target, name, *, asked, as_root, password, **_):
+        sent.append((target, name, asked, as_root, password))
+        return _answer(0, {"made": True, "changed": ["account"], "removed": 0, "left": 0})
+
+    monkeypatch.setattr(remote, "helper", helper)
+    password = remote.Password(lambda: Secret("sudo"))
+    found = asyncio.run(account.bootstrap(None, "target", (PERSON,), env={}, password=password))
+    assert found == account.Made(True, ("account",), 0, 0)
+    assert sent == [("target", account.BOOTSTRAP_MAKE, {"keys": [PERSON]}, True, password)]
 
 
 def test_the_helper_s_verbs_refuse_what_they_do_not_take_and_never_run_unless_root(monkeypatch, capsys) -> None:
