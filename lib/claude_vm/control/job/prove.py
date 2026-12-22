@@ -5,6 +5,7 @@ signing through the relay, J5's read of its marker and sudo -n true, nothing els
 
 from __future__ import annotations
 
+import contextlib
 import os
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -36,7 +37,16 @@ UNPLACED: Final = "The job was given no place for its machine: the controller's 
 UNSCANNED: Final = "ssh-keyscan answered no host key of {name} at {address} port {port}"
 SCAN_SAID: Final = "{name} answers at {address} port {port} with {count} host keys"
 UNRELAYED: Final = "The job's unit names no relay for the fleet key (SSH_AUTH_SOCK)."
-OTHER_FILED: Final = "the controller files another host key for {name} than this computer holds ({code})"
+OTHER_FILED: Final = (
+    "the controller files another host key for {name} than this computer holds, and a machine's key is never replaced"
+    " there: {release} gives it up, then {deploy} adopts it again"
+)
+ELSEWHERE_FILED: Final = (
+    "the controller files the host key {name} shows for another machine already, and a key is filed for one machine"
+    " alone: {name} needs a host key of its own (one made from another's image shares it)"
+)
+FILED: Final = {"host.differs": OTHER_FILED, "host.elsewhere": ELSEWHERE_FILED}
+UNFILED: Final = "the controller could not file {name}'s host key ({code})"
 UNREACHED: Final = "{name} was not reached as {user} with the fleet key ({why})"
 UNSUDO: Final = "{user} on {name} may not run sudo -n true ({why})"
 SAID: Final = "{name} answered to the fleet key as {user}, its marker read and sudo -n true run"
@@ -173,23 +183,37 @@ async def reached(ctx: Context, identity: str, place: Listed, key: str) -> tuple
 
 @dataclass(frozen=True)
 class Prove:
-    """The work of a proof: reach gives the machine as the job reaches it (reached)."""
+    """The work of a proof: reach gives the machine as the job reaches it (reached); the key it filed is taken out
+    again where the proof fails (review 663's M3)."""
 
     reach: Callable[[Context, str, Listed, str], Awaitable[tuple[Job, runner.Target, Mapping[str, str]]]] = reached
 
     async def __call__(self, ctx: Context) -> str:
         from claude_vm.control.job.main import Refused
         from claude_vm.control.service.api import Refused as Answered
-        from claude_vm.guest import marker, remote
-        from claude_vm.ssh import runner
-        from claude_vm.text import one_line
 
         identity, key = asked(ctx.arguments, PROVE_ASKED), keyed(ctx.arguments)
         place = placed(ctx.arguments.get(PLACE))
         try:
-            await ctx.file(identity, key)
+            filed = await ctx.file(identity, key)
         except Answered as refused:
-            raise Refused(OTHER_FILED.format(name=place.name, code=refused.code)) from None
+            raise Refused(filed_said(place.name, refused.code)) from None
+        try:
+            await self._proved(ctx, identity, place, key)
+        except Exception:
+            if filed:
+                with contextlib.suppress(Answered):
+                    await ctx.unfile(identity)
+            raise
+        ctx.emit(PROVED, identity, SAID.format(name=place.name, user=place.user))
+        return "succeeded"
+
+    async def _proved(self, ctx: Context, identity: str, place: Listed, key: str) -> None:
+        from claude_vm.control.job.main import Refused
+        from claude_vm.guest import marker, remote
+        from claude_vm.ssh import runner
+        from claude_vm.text import one_line
+
         run, target, env = await self.reach(ctx, identity, place, key)
         read = await marker.read(run, target, env=env)
         if isinstance(read, marker.NotReached):
@@ -199,5 +223,13 @@ class Prove:
         if not (isinstance(found, runner.Done) and found.status == 0):
             why = one_line(getattr(found, "said", "") or getattr(found, "why", "") or type(found).__name__, 300)
             raise Refused(UNSUDO.format(name=place.name, user=place.user, why=why))
-        ctx.emit(PROVED, identity, SAID.format(name=place.name, user=place.user))
-        return "succeeded"
+
+
+def filed_said(name: str, code: str) -> str:
+    """Why the proof of name did not file its host key, the key holder's refusal code said (FILED, else UNFILED)."""
+    from claude_vm.schema import printer
+    from claude_vm.schema.printer import Line
+
+    sentence = FILED.get(code, UNFILED)
+    release, deploy = Line("release", {"name": name}, host_flag=""), Line("deploy", {"names": [name]}, host_flag="")
+    return printer.said(sentence, {"name": name, "code": code, "release": release, "deploy": deploy})

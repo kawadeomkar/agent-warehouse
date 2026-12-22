@@ -33,7 +33,7 @@ from claude_vm.control.keys import service, store
 from claude_vm.control.keys.service import Holder, Peer
 from claude_vm.control.names import Role
 from claude_vm.control.service.api import Refused
-from claude_vm.fleet import export, files, hopkeys, hosts, mark, overrides, paths, record, sealed, vaultkey
+from claude_vm.fleet import export, files, hopkeys, hosts, machines, mark, overrides, paths, record, sealed, vaultkey
 from claude_vm.guest import keylines
 from claude_vm.guest import keys as ssh_keys
 from claude_vm.secret import Secret
@@ -635,6 +635,13 @@ def test_the_export_kept_is_written_again_where_it_is_missing_or_of_another_vaul
     assert bootstrap._export_stale(where, {**said, "hosts": [*hosts, {"name": "two", "at": "y"}]}) == (
         bootstrap.EXPORT_HOSTS_CHANGED
     )
+    # test: review 663's M7, an export of machines.yml before it changed is written again, the controller's copy with it
+    listed = paths.fleet_dir(where) / machines.FILE
+    listed.write_text("pi:\n  address: 192.0.2.40\n  user: me\n")
+    assert bootstrap._export_stale(where, said) == bootstrap.EXPORT_MACHINES_CHANGED
+    said = bootstrap._export_kept(folder, sealed.digest(where), bootstrap._listed_digest(where)) or {}
+    assert bootstrap._export_stale(where, said) == ""
+    listed.unlink()
     (tmp_path / "fleet.age").unlink()
     assert bootstrap._export_stale(where, said) == bootstrap.EXPORT_MISSING
     vault = sealed.path(where).read_bytes()
@@ -662,7 +669,8 @@ def test_the_export_kept_is_written_again_where_it_is_missing_or_of_another_vaul
 
 def test_an_import_done_of_the_vault_and_hosts_as_they_are_is_not_written_or_imported_again(tmp_path: Path) -> None:
     """Review 649's L4: where the controller imported an export of this vault as it is now (or the take's end removed
-    it) and of the hosts the record holds, the last step answers at once (bootstrap._imported_now)."""
+    it), of the hosts the record holds and of machines.yml as it is (review 663's M7), the last step answers at once
+    (bootstrap._imported_now)."""
     from claude_vm.control import bootstrap
 
     where, _controller = _computer(tmp_path)
@@ -674,5 +682,10 @@ def test_an_import_done_of_the_vault_and_hosts_as_they_are_is_not_written_or_imp
     assert not bootstrap._imported_now(where, {**said, "hosts": [*hosts, {"name": "two", "at": "y"}]})
     assert not bootstrap._imported_now(where, {key: value for key, value in said.items() if key != "imported"})
     assert not bootstrap._imported_now(where, {**said, "imported_vault": ""})
+    listed = paths.fleet_dir(where) / machines.FILE
+    listed.write_text("pi:\n  address: 192.0.2.40\n  user: me\n")
+    assert not bootstrap._imported_now(where, said)
+    assert bootstrap._imported_now(where, {**said, "imported_machines": bootstrap._listed_digest(where)})
+    listed.unlink()
     sealed.path(where).unlink()
     assert bootstrap._imported_now(where, said)

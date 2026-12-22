@@ -1281,6 +1281,7 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
     imported, vault = said.get("imported"), said.get("export_vault")
     # test: review 645's H1, the export kept is of another vault than this home's, so the last step writes it again
     renewed = {"export": said.get("export"), "export_vault": vault, "imported": imported, "imported_vault": vault}
+    renewed["imported_machines"] = said.get("export_machines")
     assert isinstance(vault, str) and len(vault) == 64 and vault != kept.get("export_vault")
     again = {**kept, "fleet_key": FLEET_KEY, **renewed, "export_hosts": kept["hosts"], "storing": True}
     assert (status, lagging) == (0, [])
@@ -1602,6 +1603,66 @@ def test_the_adopted_machines_are_handed_over_at_the_last_step_and_one_whose_pro
     found = record.read(_home(again))
     assert found is not None and (found.controller, found.handing_over) == (named, None)
     assert not sealed.path(_home(again)).exists() and taken.UNVAULTED.split(":")[0] in out, out
+    # test: review 671's L2, the list emptied finishes the take and says so
+    assert control.HANDED_WHOLE in out, out
+
+
+def test_the_vms_a_run_again_hands_over_leave_out_each_adopted_name_in_any_case() -> None:
+    """Review 663's L2: the VMs' list on a run again leaves out the adopted machines' names compared by casefold, as
+    the record's list and adopted.py compare them."""
+    assert control._vms_left(("alpha", "Pi", "BOX"), ["pi", "box"]) == ("alpha",)
+
+
+def test_a_run_again_s_hand_over_drops_a_name_gone_from_machines_yml_says_one_unshaped_and_scans_none_after_a_stop(
+    tmp_path, monkeypatch
+) -> None:
+    """Review 671's L1 and L2 and 663's L3, at adopted_over itself: a name the record still hands over that
+    machines.yml lists no longer is taken off the list with a sentence (the list left empty dropped); a machines.yml
+    that no longer holds its shape is said, never raised; and once a stop comes, no machine after it is scanned."""
+    home, fleet_id, named = _home(tmp_path), record.new_id(), record.new_id()
+    every = ("pi", "box", "cat")
+    listing = paths.fleet_dir(home) / fleet_machines.FILE
+
+    def held(*machines: str) -> None:
+        first = record.first(fleet_id)
+        over = record.HandingOver(named, machines)
+        record.write(home, dataclasses.replace(first, format=record.CONTROLLED, controller=named, handing_over=over))
+
+    def over(ctx: types.SimpleNamespace) -> tuple[int, str]:
+        given = (ctx, home, named, {"HOME": str(tmp_path)}, lambda: Secret("key"))
+        return asyncio.run(control.adopted_over(*given, say=lambda text: None))  # type: ignore[arg-type]
+
+    held(*every, "gone")
+    listing.write_text("".join(f"{name}:\n  address: 192.0.2.4{at}\n  user: me\n" for at, name in enumerate(every)))
+    day = datetime.date(2026, 12, 1)
+    made = {name: _Adopted(name, _rendered(name, day, fleet_id), ["ssh-ed25519 AAAAperson me@x"]) for name in every}
+    asked = _adopting(monkeypatch, made)
+    monkeypatch.setattr(control, "recorded", lambda folder: {"fleet_key": FLEET_KEY})
+    from claude_vm.control.client import handing
+
+    scanning, ctx = handing.ran, types.SimpleNamespace(stopping=asyncio.Event())
+
+    def stopped(kind, params, *rest):
+        ctx.stopping.set()
+        return scanning(kind, params, *rest)
+
+    monkeypatch.setattr(handing, "ran", stopped)
+    status, said = over(ctx)
+    release = control.Line("release", {"name": "gone"}, host_flag="")
+    gone = control.printer.said(control.UNLISTED_NOW, {"name": "gone", "release": release})
+    assert status == control.EXITS["failed"] and said.startswith(gone), said
+    assert asked == [(names.SCAN_MACHINE, "pi")] and control.ADOPTED_STOPPED.format(name="cat") in said
+    found = record.read(home)
+    assert found is not None and found.handing_over == record.HandingOver(named, every)
+    listing.write_text("pi: [\n")
+    status, said = over(types.SimpleNamespace(stopping=asyncio.Event()))
+    unread = f"The adopted machines {control.UNREAD_NAMES} were not handed over"
+    assert status == control.EXITS["failed"] and said.startswith(unread), said
+    held("gone")
+    listing.write_text("")
+    assert over(types.SimpleNamespace(stopping=asyncio.Event())) == (control.EXITS["done"], gone)
+    found = record.read(home)
+    assert found is not None and (found.controller, found.handing_over) == (named, None)
 
 
 def test_a_run_again_goes_to_the_adopted_hand_over_with_no_option_but_the_bootstrap_s(tmp_path, monkeypatch, capsys):

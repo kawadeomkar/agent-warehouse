@@ -337,11 +337,13 @@ def _blob(line: str) -> bytes:
         return b""
 
 
-async def planned(home: Home, controller: Controller, reaches: Sequence[Reach]) -> Plan:
-    """The plan before the yes (points 12, 13 and 16): each machine's marker read by this computer and, where it is
-    this fleet's naming none or controller, the controller's scan of its host key compared with the one this computer
-    holds under its name; a machine unreached, showing another key, or of another marker named and changed by nobody.
-    Refused, nothing asked of any machine, where the record names, or hands the fleet over to, another controller."""
+async def planned(
+    home: Home, controller: Controller, reaches: Sequence[Reach], stop: Callable[[str], str | None] | None = None
+) -> Plan:
+    """The plan before the yes (points 12, 13 and 16): each machine's marker read here and, where this fleet's naming
+    none or controller, the controller's scan compared with the host key held; a machine unreached, showing another
+    key, of another marker, or after a stop (stop's sentence for it, review 663's L3) reached no further. Refused,
+    nothing asked of any machine, where the record names, or hands the fleet over to, another controller."""
     from ..engine import adoption
     from ..fleet import record as records
 
@@ -352,7 +354,12 @@ async def planned(home: Home, controller: Controller, reaches: Sequence[Reach]) 
         raise Refused(str(fault)) from None
     held = {each.casefold() for each in (record.handing_over.machines if record.handing_over is not None else ())}
     unnamed = record.controller == records.NONE
-    judged = [await _judged(party, controller, each, unnamed or each.name.casefold() in held) for each in reaches]
+    judged: list[Judged] = []
+    for each in reaches:
+        listing = unnamed or each.name.casefold() in held
+        stopped = stop(each.name) if stop is not None else None
+        found = Judged(each.name, UNREACHED, None, stopped, listing) if stopped else None
+        judged.append(found or await _judged(party, controller, each, listing))
     return Plan(record.fleet, controller.id, tuple(judged))
 
 
