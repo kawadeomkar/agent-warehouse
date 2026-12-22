@@ -260,11 +260,12 @@ says that "only a person" means a person at a terminal: what is asked at a termi
 approval under `approvals_cli: typed:`) an agent with a shell and a pseudo-terminal can type too; a passkey it cannot
 give, and the MCP tool never types.
 
-A controller on a machine of your own, always on, in place of a control VM (`aw control --on <machine>`), is not built
-yet, and help leaves it out: it is refused, nothing asked or changed. It is refused first where any of the control VM's
-options is given with it (`--rebuild` too), then by name, where the machine is one machines.yml lists (its name or its
-address), one of the fleet's Proxmox hosts (its name or its address) or this computer (`localhost`, a loopback address
-or its own host name): a controller never goes on a machine of the fleet it drives, and never on a host itself.
+A controller on a machine of your own, always on, in place of a control VM (`aw control --on <machine>`), is not ready
+yet, and help leaves it out: for a fleet with a Proxmox host it is refused, nothing asked or changed. It is refused
+first where any of the control VM's options is given with it (`--rebuild` too), then by name, where the machine is one
+machines.yml lists (its name or its address), one of the fleet's Proxmox hosts (its name or its address) or this
+computer (`localhost`, a loopback address or its own host name): a controller never goes on a machine of the fleet it
+drives, and never on a host itself.
 
 ## Approvals at a control VM
 

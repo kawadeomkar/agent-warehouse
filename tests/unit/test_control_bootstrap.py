@@ -794,7 +794,7 @@ def test_the_row_and_its_calls() -> None:
     )
     making = {"address", "gateway", "nameserver", "name", "no_tpm", "replan", "export", "on"}
     hidden = {option.field: option.until for option in check.options_of(row) if option.until is not None}
-    assert hidden == {"retire": "L25", "on": "L20g"}, "review 628's M2: --on is out of help until its installer"
+    assert hidden == {"retire": "L25", "on": "L20i"}, "review 628's M2: --on is out of help until its run in containers"
     assert {option.field for option in check.options_of(row) if option.until is None} == {
         *(making - {"on"}),
         "add_device",
