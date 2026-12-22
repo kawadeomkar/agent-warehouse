@@ -45,7 +45,7 @@ from claude_vm.guest import keylines, keys
 from claude_vm.hosts.model import Request
 from claude_vm.pve import outside
 from claude_vm.schema import printer
-from claude_vm.schema.words import EXITS
+from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 
 FLEET = "7c9e6679-7425-40de-944c-e07fc1f90ae7"
 OTHER = "0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
@@ -164,10 +164,15 @@ def _earlier() -> records.FleetRecord:
     return dataclasses.replace(held, controller=SECOND, controllers=named)
 
 
-def _home(tmp_path: Path, held: records.FleetRecord | None = None) -> paths.Home:
+def _home(tmp_path: Path, held: records.FleetRecord | None = None, *, keys: bool = True) -> paths.Home:
+    """A home of held's record, its fleet's settings.yml listing a key of the person's in vm_ssh_public_keys where keys
+    (retire.KEYLESS refuses a fresh retire else)."""
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
     if held is not None:
         records.write(home, held)
+    if keys:
+        paths.fleet_dir(home).mkdir(parents=True, exist_ok=True)
+        (paths.fleet_dir(home) / "settings.yml").write_text(f"vm_ssh_public_keys: [{_line(9, 'me@desk')!r}]\n")
     return home
 
 
@@ -210,6 +215,44 @@ def test_the_plan_s_stage_is_the_record_s_and_a_retire_with_nothing_to_retire_is
     closing = _home(tmp_path / "closing", _retiring())
     _client(closing)
     assert retire.planned(closing, listed) == retire.Plan(FLEET, CONTROLLER, FLEET_KEY, (), retire.CLOSING)
+
+
+def test_a_fresh_retire_whose_fleet_files_leave_vm_ssh_public_keys_at_its_default_is_refused_naming_its_line(
+    tmp_path,
+) -> None:
+    """Review 697's M1 (its probe P5): the setting's default is this computer's ~/.ssh/id_ed25519.pub, which the key
+    job at the controller cannot read, so where the fleet's settings.yml (the one file that may set it) sets no
+    vm_ssh_public_keys a fresh retire is refused, exit 1, before the VMs are listed, naming the line that lists the
+    person's keys, even with that file here; so is one that lists none, or the fleet key alone under a person's
+    comment; a fleet settings.yml it cannot read is refused in the reader's words; set, it plans."""
+    user = tmp_path / "user"
+    (user / ".ssh").mkdir(parents=True)
+    (user / ".ssh" / "id_ed25519.pub").write_text(_line(9, "me@desk") + "\n")
+    environ = {"HOME": str(user)}
+    asked: list[str] = []
+
+    def listed() -> tuple[str, ...]:
+        asked.append("listed")
+        return ("alpha",)
+
+    def refused(home: paths.Home) -> str:
+        with pytest.raises(retire.Refused) as stopped:
+            retire.planned(home, listed, environ=environ)
+        assert stopped.value.status == EXITS["refused"] and asked == []
+        return stopped.value.sentence
+
+    home = _home(tmp_path / "home", _controlled(), keys=False)
+    line = Line("settings", {"name": "vm_ssh_public_keys", "value": PLACEHOLDER}, host_flag="")
+    assert refused(home) == printer.said(retire.KEYLESS, {"line": line})
+    settings = paths.fleet_dir(home) / "settings.yml"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text("vm_ssh_public_keys: [\n")
+    assert refused(home).startswith(f"error: {settings}")
+    for listed_ in ("[]", f"[{_line(64, 'me@laptop')!r}]"):
+        settings.write_text(f"vm_ssh_public_keys: {listed_}\n")
+        assert refused(home) == printer.said(retire.KEYLESS, {"line": line}), listed_
+    settings.write_text(f"vm_ssh_public_keys: [{_line(9)!r}]\n")
+    assert retire.planned(home, listed, environ=environ).vms == ("alpha",) and asked == ["listed"]
 
 
 # ---------------------------------------------------------------- the order, with stand-ins ----
@@ -804,7 +847,7 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
             assert product.read_text().splitlines() == unfiled
             identity, _, carried = made["alpha"].line.partition(" ")
             handed = handed_back(tmp_path / "handed.age", _saves_key(where), {identity: carried})
-            assert "1 VM(s)' host keys filed" in handback.imported(where, CONTROLLER, handed, os.environ)
+            assert "1 VM(s)' host keys filed" in handback.imported(where, CONTROLLER, handed, os.environ).said
             assert asyncio.run(machines.proved(ctx, host, ("alpha",))) == (retire.Proof("alpha"),)
             unshown = machines.UNPROVED.format(why=machines.UNSHOWN)
             for said in ("authorizedkeysfile .ssh/authorized_keys\\nauthorizedkeyscommand /usr/bin/keys %%u", None):

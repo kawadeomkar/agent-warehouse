@@ -715,7 +715,10 @@ the status reads' new token as the store step's; only then the service's store, 
 and cleared (`restore.cleared`: page sessions, enrolments, push subscriptions and approvals no job spent removed, the
 setting `devices.review` owed to this computer's device, the digest kept as `import.digest`, a trail row
 `controller.import`), written whole where the service opens it (`store.PATH`) by a rename with the service stopped; a
-store that keeps that digest already is not written again, and one that cannot be read refuses the step. A new control
+store that keeps that digest already is not written again, and one that cannot be read refuses the step. Last, root
+keeps at the key holder the device and the recipient the request names, this computer's and its key to the saves,
+which opened the export (`computer.keep`, as the hand-over's saves step keeps them), so that the rebuilt controller's
+hand-back is wrapped for the computer that rebuilt it; a run again keeps them again (card L73). A new control
 VM's service has never started, so its unit's `StateDirectory=` has not made the service's folder: the step makes it as
 the unit does, 0700 and the service account's, in the folder the role makes, and leaves an existing one as it is; the
 store written there is the service account's, 0600, so that the service starts on it (card L46o). Beside it the step
@@ -1215,14 +1218,18 @@ order). `planned` reads where this computer's record stands: a record naming a c
 the VMs listed as the hand-over lists them); `controller: none` with the record's retire under way (J16's `retiring`)
 goes on from the mark (`LISTED`); one with no list and the retired controller's client folder still there has the last
 steps left (`CLOSING`); no record, a hand-over under way, an earlier retire's list still standing beside a control VM
-(`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a) and nothing to retire are
-refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
+(`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a), a fresh retire whose fleet
+`settings.yml` leaves `vm_ssh_public_keys` at its default (`KEYLESS`, review 697: the default is the computer's own
+`~/.ssh/id_ed25519.pub`, which a job at the controller cannot read, so the line that lists the person's keys is named)
+and nothing to retire are refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
 kept as done in the client folder's `retire.json` (the digest of what the import opened, ruling 694; each VM keyed; the
 hold): the hand-back (an export of the controller's store sealed to this computer's key) and its import; for each VM a
-job of the controller's (`retire.keyed`, `control/job/keyed.py`, card L68b) makes its `sshkeys` the person's
-(`vm_ssh_public_keys`), the fleet key's line taken out by its key (review 656), and where the VM runs puts each of them
-on the account its fleet key is on (the helper's `keylines-add` given a person's own line, never one of the product's
-comment); a stopped VM is not started, and takes them at its next start. This computer then proves its login to it, one
+job of the controller's (`retire.keyed`, `control/job/keyed.py`, card L68b) gives its `sshkeys` the person's keys
+(`vm_ssh_public_keys`) beside every other key they held, the fleet key's line taken out by its key (review 656) and the
+fleet key left out of the person's under any comment (review 697), and where the VM runs puts each of them on the
+account its fleet key is on (the helper's `keylines-add` given a person's own line, every character printable, never
+one of the product's comment); a stopped VM is not started, and since no `aw` run starts a VM on the retire's list, the
+person starts it in Proxmox itself and runs the retire again. This computer then proves its login to it, one
 not reached named and left
 with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
 the hold, which answers at once and is polled until the jobs drain (both acts passed in); from the hold on, none of
@@ -1346,8 +1353,9 @@ identity, which is why the re-key is owed (rule 5), kept in `retire.json` (`reti
 (`tests/unit/test_control_retire_wrap.py`). Rule 3's approval, the asking device and the revoked check are the service's
 word (`grant.open` and the device table are the service's), so a service taken over can release with no person
 approving, though only to the recipient root kept. A kept computer revoked or lost refuses every hand-back
-(`wrap.device`) until a hand-over keeps another. A controller rebuilt from an export keeps no computer until a
-hand-over's saves step runs again, so its hand-back is refused `wrap.unkept`. At the import, the hand-back's one proof
+(`wrap.device`) until a hand-over keeps another. A controller rebuilt from an export keeps the computer that rebuilt
+it, at the restore step (card L73), never one the service names; one whose making stopped before the step that keeps
+refuses the hand-back `wrap.unkept`, whose sentence says to run that `control` again at its computer. At the import, the hand-back's one proof
 of origin is that it opens with this computer's saves key, whose recipient the service's own store keeps too
 (`service/saves.py`'s `saves.recipients`), and age says nothing of who sealed: so a service taken over can hand the
 import a hand-back of its own making (review 694's L7). It gains nothing by it: it can already put any secret on its own

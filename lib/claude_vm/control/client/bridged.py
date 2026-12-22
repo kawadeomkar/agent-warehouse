@@ -160,14 +160,16 @@ class Bridged:
             return opened[-1]
 
         try:
-            return hold.held(session, self.controller.controller, say=self.say, again=again)
+            return hold.held(
+                session, self.controller.controller, say=self.say, again=again, clock=self.clock, sleep=self.sleep
+            )
         finally:
             for each in opened:
                 each.close()
 
     def _handed(self) -> Path:
-        """retire.handed asked, waited for through its approval, its job followed; then its save of HANDBACK's kind
-        fetched unopened (saves.handed_back)."""
+        """The hand-back (names.RETIRE_HANDED) asked, waited for through its approval, its job followed; then its
+        save of HANDBACK's kind fetched unopened (saves.handed_back)."""
         import secrets
 
         from claude_vm.control.client import control
@@ -207,8 +209,8 @@ class Bridged:
             raise self._said(UNHANDED, failed) from None
 
     def _keyed(self, vm: str) -> retire.Keyed:
-        """retire.keyed asked for vm by its name and followed: what its job said and whether it reached vm; a VM the
-        fleet holds no more said as GONE, for the proof to leave out."""
+        """The key job (names.RETIRE_KEYED) asked for vm by its name and followed: what its job said and whether it
+        reached vm; a VM the fleet holds no more said as GONE, for the proof to leave out."""
         import secrets
 
         from claude_vm.control.client import remote

@@ -153,6 +153,7 @@ OPERATIONS = sorted(
         retiring.HOLD,
         retiring.DRAINED,
         retiring.LIFT,
+        retiring.TOLD,
         *names.JOB_KINDS,
     }
 )
@@ -680,6 +681,50 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     said[names.COMPLETE_GITHUB_APP] = "no state with GitHub's code was handed"
     assert app_locks == 0 and unattended["error"]["data"]["code"] == approvals.UNATTENDED
     assert all(why.startswith("failed:") and said[method] in why for method, why in ended.items()), ended
+
+
+@pytest.mark.anyio
+async def test_the_key_job_is_asked_by_a_vm_s_name_and_started_for_the_one_vm_of_it_by_identity(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """retire.keyed asked by the VM's name, as Bridged asks it (review 697's L1): its job started under the grant of
+    the one machine of that name, by identity, placed where it is; a name no machine has refused signin.no_machine, no
+    job started."""
+    held, fleet = Keyholder(), _Aliased()
+    fleet.placed = {ALIAS: PLACE}
+
+    async def stood(ctx: job.Context) -> str:
+        raise job.Refused("the stand-in keys nothing")
+
+    units = Units(short, held, {**job.works(Reach()), names.RETIRE_KEYED: stood})
+    async with (
+        _serving(short / "keys.sock", held.connected),
+        _service(tmp_path, short, units, fleet, monkeypatch) as made,
+    ):
+        asked = {"machine": "alpha", jobs.REQUEST_ID: "r-keyed"}
+        reply = await made.api.dispatch(api.Request(names.RETIRE_KEYED, asked), CALLER)
+        result = reply.get("result")
+        assert isinstance(result, dict), reply
+        ended = await _ended(made, str(result.get("id")))
+        nobody = {"machine": "nobody", jobs.REQUEST_ID: "r-nobody"}
+        refused = await made.api.dispatch(api.Request(names.RETIRE_KEYED, nobody), CALLER)
+        started = await made.store.read(
+            lambda connection: connection.execute(
+                "SELECT arguments FROM jobs WHERE kind = ?", (names.RETIRE_KEYED,)
+            ).fetchall()
+        )
+    await units.aclose()
+    assert ended == "failed" and refused["error"]["data"] == {"code": signins.NO_MACHINE}, refused
+    keyed = [(json.loads(each)["machine"], json.loads(each)[signins.PLACE]) for (each,) in started]
+    assert keyed == [(ALIAS, PLACE)]
+    assert units.opened == [(names.RETIRE_KEYED, (names.RETIRE_KEYED, ALIAS))]
+
+
+class _Aliased(Fleet):
+    """The fleet, its machine alpha known by an identity of a VM's form, as a key job's grant takes it."""
+
+    async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
+        return [approvals.Machine("alpha", ALIAS, 100)] if arguments.get("names") == ["alpha"] else []
 
 
 async def _locked(made: main.Parts, resource: str) -> int:
