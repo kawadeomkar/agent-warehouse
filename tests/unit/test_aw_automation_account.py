@@ -592,8 +592,8 @@ def test_bootstrap_make_makes_control_on_s_bootstrap_account_as_make_makes_the_a
     monkeypatch, capsys
 ) -> None:
     """Card L20g: the helper's bootstrap verb, as root, makes aw-bootstrap by its own name, comment and rule, its expiry
-    two days on, never none (review 687's H2); an account whose expiry has passed, which a hand-over closed, is refused
-    with nothing run (H3)."""
+    two days on, never none (review 687's H2); an account a hand-over closed, or one whose expiry passed, is refused
+    with nothing run (H3), each in words of its own (review 692's L6)."""
     ran: list[list[str]] = []
     made: list[pwd.struct_passwd] = []
     comment = "agent-warehouse bootstrap"
@@ -634,7 +634,12 @@ def test_bootstrap_make_makes_control_on_s_bootstrap_account_as_make_makes_the_a
     assert verb.main("bootstrap", {"keys": [PERSON]}) == verb.IN_THE_WAY
     assert json.loads(capsys.readouterr().out) == {"error": "closed"} and ran == [] and shadow[verb.EXPIRES] == "1"
     assert account.outcome(account.BOOTSTRAP_MAKE, _answer(4, {"error": "closed"})) == account.Refused(4, "closed")
-    assert "sudo userdel -r aw-bootstrap" in account.sentence(account.Refused(4, "closed"))
+    assert "sudo userdel" not in account.sentence(account.Refused(4, "closed"))
+    shadow[verb.EXPIRES] = "19999"
+    assert verb.main("bootstrap", {"keys": [PERSON]}) == verb.IN_THE_WAY
+    assert json.loads(capsys.readouterr().out) == {"error": "expired"} and ran == []
+    assert account.outcome(account.BOOTSTRAP_MAKE, _answer(4, {"error": "expired"})) == account.Refused(4, "expired")
+    assert "sudo userdel -r aw-bootstrap" in account.sentence(account.Refused(4, "expired"))
 
 
 def test_bootstrap_sends_the_helper_s_bootstrap_verb_with_the_keys_through_the_person_s_sudo(monkeypatch) -> None:

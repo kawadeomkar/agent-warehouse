@@ -429,7 +429,8 @@ def bootstrapped(container: str, held: Callable[[str, object, bool], None]) -> N
     """control --on's enrolment (card L20g): bootstrap-make through the owner's sudo with a key of the computer's makes
     aw-bootstrap as aw-auto is made, the key in and root with no password; made again it changes nothing; the
     hand-over's expiry (control/handover.py's EXPIRED) keeps the key out, and bootstrap-make refuses the account it
-    closed, which stays closed (review 687's H3); made, the account expires two days on (H2's day at least)."""
+    closed, which stays closed (review 687's H3), and one whose expiry passed as expired (review 692's L6); made, the
+    account expires two days on (H2's day at least)."""
     named = account.BOOTSTRAP
     key, rule = public(container, "old"), f"/etc/sudoers.d/90-{named}"
     made = ran(container, account.BOOTSTRAP_MAKE, {"keys": [key]}, ("person", OWNER))
@@ -450,6 +451,11 @@ def bootstrapped(container: str, held: Callable[[str, object, bool], None]) -> N
     still = sh(container, f"getent shadow {named} | cut -d: -f8")
     shut = reopened == account.Refused(4, "closed") and still == "1" and not logs_in(container, "old", named)
     held("bootstrap: an account a hand-over closed is refused, and stays closed", (reopened, still), shut)
+    sh(container, f"usermod --expiredate 2 {named}")
+    lapsed = ran(container, account.BOOTSTRAP_MAKE, {"keys": [key]}, ("person", OWNER))
+    left = sh(container, f"getent shadow {named} | cut -d: -f8")
+    stays = lapsed == account.Refused(4, "expired") and left == "2" and not logs_in(container, "old", named)
+    held("bootstrap: an account whose expiry passed is refused as expired, and stays so", (lapsed, left), stays)
 
 
 def released(container: str, held: Callable[[str, object, bool], None]) -> None:
