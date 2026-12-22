@@ -27,7 +27,8 @@ paths:
   - "tests/unit/interrupts.py"
   - "lib/claude_vm/engine/{code,golden}.py"
   - "lib/claude_vm/cli/status_inputs.py"
-  - "lib/claude_vm/engine/{signin_tailscale,configure}.py"
+  - "lib/claude_vm/engine/{signin_tailscale,signin_claude,signin_github,configure}.py"
+  - "lib/claude_vm/control/{client/login,job/signin,service/signins}.py"
   - "tests/unit/test_aw_{signin,tailscale}*.py"
 ---
 

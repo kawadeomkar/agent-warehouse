@@ -21,7 +21,8 @@ paths:
   - "lib/claude_vm/golden.py"
   - "playbooks/generalize.yml"
   - "playbooks/tasks/golden_*.yml"
-  - "lib/claude_vm/control/client/saves.py"
+  - "lib/claude_vm/control/client/{saves,status}.py"
+  - "lib/claude_vm/engine/{certificate,init_api}.py"
 ---
 
 The fleet on Proxmox: the templates, a golden one among them, a VM's creation, its name, size and record, a destroy's
