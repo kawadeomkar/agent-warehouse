@@ -293,8 +293,8 @@ class Context:
         return str(said.get("keyed") or "")
 
     async def unfile(self, host: str) -> bool:
-        """host, a VM's identity, taken out of the hosts the fleet key signs for through the relay, where the grant's
-        kind may take one out: whether it was filed."""
+        """host, a VM's identity (or a proof's own listed machine's), taken out of the hosts the fleet key signs for
+        through the relay, where the grant's kind may take one out: whether it was filed."""
         said = await self._job.granted().ask("host.unfile", {"host": host})
         return said.get("unfiled") is True
 

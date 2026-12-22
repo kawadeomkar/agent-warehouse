@@ -696,7 +696,7 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
     assert filing == [names.PROVE_MACHINE, names.BUILD_IMAGES, names.DEPLOY]
     assert all(allowed.agent for allowed in service.GRANTS.values() if allowed.file)
     unfiling = [kind for kind, allowed in service.GRANTS.items() if allowed.unfile]
-    assert unfiling == [names.BUILD_IMAGES, names.DEPLOY, names.DESTROY]
+    assert unfiling == [names.PROVE_MACHINE, names.BUILD_IMAGES, names.DEPLOY, names.DESTROY]
     build = await _redeemed(holder, "job-1", names.BUILD_IMAGES)
     assert build.peer is not None
     assert await _ok(holder, build.peer, "host.file", host=alias, key=host) == {"filed": True}
@@ -773,7 +773,7 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
 async def test_a_listed_machine_s_host_key_is_filed_by_a_proof_s_grant_and_its_key_read_back(tmp_path: Path) -> None:
     """Card L20f: a proof's grant files an adopted machine's host key under its listed identity, once, the agent given
     the key for it beside a VM's, and reads it back by host.key; a line of the release log names it. Another machine's
-    identity or a VM's it files never."""
+    identity or a VM's it files or takes out never; its own it takes out."""
     folder, listed, alias = tmp_path / "keys", "agent-warehouse-machine-pi", _alias()
     loading = Loading(folder / "known_hosts")
     holder = Holder({ME: Role.JOB}, folder, group=lambda pid: _group("job-1"), agent=loading)  # type: ignore[arg-type]
@@ -796,6 +796,11 @@ async def test_a_listed_machine_s_host_key_is_filed_by_a_proof_s_grant_and_its_k
     assert _code(await _call(holder, proof.peer, "host.file", host=other_listed, key=other)) == "arguments"
     assert _code(await _call(holder, proof.peer, "host.file", host=_alias(), key=other)) == "grant.refused"
     assert relay.filed(folder / "known_hosts") == (alias, listed)
+    # test: review 663's M3, a proof's grant takes out its own machine's key alone, as a failed proof does
+    assert _code(await _call(holder, proof.peer, "host.unfile", host=other_listed)) == "grant.refused"
+    assert _code(await _call(holder, proof.peer, "host.unfile", host=alias)) == "grant.refused"
+    assert await _ok(holder, proof.peer, "host.unfile", host=listed) == {"unfiled": True}
+    assert relay.filed(folder / "known_hosts") == (alias,) and loading.loads[-1] == (alias,)
 
 
 @pytest.mark.anyio

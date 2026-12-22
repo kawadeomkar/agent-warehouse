@@ -51,11 +51,12 @@ class _Process:
 class _Ctx:
     """A job's context of the test's own: its arguments, what it started, the keys it filed and its events."""
 
-    def __init__(self, arguments: Mapping[str, object], out: bytes = b"", filed: str = "") -> None:
+    def __init__(self, arguments: Mapping[str, object], out: bytes = b"", filed: str = "", now: bool = True) -> None:
         self.arguments = dict(arguments)
-        self.out, self.refused = out, filed
+        self.out, self.refused, self.now = out, filed, now
         self.started: list[list[str]] = []
         self.filed: list[tuple[str, str]] = []
+        self.unfiled: list[str] = []
         self.events: list[tuple[str, str | None, str, dict[str, object]]] = []
 
     async def start(self, argv: list[str], **_: object) -> _Process:
@@ -66,6 +67,10 @@ class _Ctx:
         if self.refused:
             raise Answered(self.refused)
         self.filed.append((host, key))
+        return self.now
+
+    async def unfile(self, host: str) -> bool:
+        self.unfiled.append(host)
         return True
 
     def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
@@ -122,13 +127,25 @@ async def test_the_proof_files_the_key_held_logs_in_reads_the_marker_and_runs_su
         prove.UNSUDO.format(name="pi", user="dev", why="sudo: a password is required"),
     ]
     for end in ends:
+        failed = _Ctx(asked)
         with pytest.raises(job_main.Refused) as refused:
-            await work(_Ctx(asked))  # type: ignore[arg-type]
+            await work(failed)  # type: ignore[arg-type]
         assert str(refused.value) == end
-    with pytest.raises(job_main.Refused) as refused:
-        await work(_Ctx(asked, filed="host.differs"))  # type: ignore[arg-type]
-    assert str(refused.value) == prove.OTHER_FILED.format(name="pi", code="host.differs")
-    assert len(reached) == 3
+        # test: review 663's M3, a failed proof takes out the key it filed, so a machine re-keyed is proved afresh
+        assert failed.unfiled == [PI]
+    reads.append(marker.NotReached("Connection refused"))
+    before = _Ctx(asked, now=False)
+    with pytest.raises(job_main.Refused):
+        await work(before)  # type: ignore[arg-type]
+    assert before.unfiled == []
+    for code, said in (("host.differs", " pi gives it up, then "), ("host.elsewhere", "a host key of its own")):
+        refusing = _Ctx(asked, filed=code)
+        with pytest.raises(job_main.Refused) as refused:
+            await work(refusing)  # type: ignore[arg-type]
+        assert str(refused.value) == prove.filed_said("pi", code) and said in str(refused.value)
+        assert refusing.unfiled == []
+    assert prove.filed_said("pi", "store.sealed") == prove.UNFILED.format(name="pi", code="store.sealed")
+    assert len(reached) == 4
 
 
 def test_a_scan_and_a_proof_name_a_listed_machine_alone_a_proof_its_host_key_and_each_locks_that_machine() -> None:
