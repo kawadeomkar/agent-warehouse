@@ -4322,6 +4322,7 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     assert tail == found.document + found.packed and request["digest"] == found.digest
     assert (request["seq"], request["hash"], request["passphrase"]) == (found.seq, found.hashed, STORE_PASSPHRASE)
     assert list(request["secrets"]) == ["audit_token@pve"] and request["device"] == client_state_device(folder)
+    assert request["controller"] == controller, "card L72: the ID the restore keeps, which the pool's mark names"
     assert (agent / client_state.KNOWN_HOSTS).read_bytes() == (folder / client_state.KNOWN_HOSTS).read_bytes()
     assert {"rebuild", "handing", "old"} & kept.keys() == set()
     assert (tailnet[handover.FREED], tailnet["hostname"]) == (full, full.partition(".")[0])

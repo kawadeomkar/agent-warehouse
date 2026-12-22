@@ -2555,6 +2555,7 @@ def _half(half: Half) -> Halves:
     async def restored(way: routes.Way, typed: Hidden, secrets: dict[str, str], found: Restored) -> str:
         device = "" if rebuild_of is None else rebuild_of.device
         request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets, "device": device}
+        request["controller"] = fleet_record.controller
         sized, tail = rebuilt.framed(request, found)
         say("Loading the export's key holder's store and the service's store on the control VM, in that order.")
         await asyncio.to_thread(_storing, folder)

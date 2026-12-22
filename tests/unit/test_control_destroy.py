@@ -27,7 +27,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fleet_fixture import Template
+from fleet_fixture import Template, mark_pool
 from harness import REPO, _pve, _pve_vm
 from pki import proxmox_pki
 from test_aw_destroy import ALPHA, GAMMA, Fake, _fleet, _join, _record, _uuid
@@ -38,12 +38,12 @@ from test_control_verbs import Made, a_minute_on, unclocked
 
 from claude_vm.control import names
 from claude_vm.control.client import remote
-from claude_vm.control.job import drawn, images, verbs
+from claude_vm.control.job import drawn, images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, jobs
 from claude_vm.engine import aliases, destroy, fleet, routes
-from claude_vm.fleet import hosts, paths
+from claude_vm.fleet import hosts, mark, paths, record
 from claude_vm.fleet import machines as listing
 from claude_vm.guest import marker, runlock
 from claude_vm.hosts.model import Request
@@ -74,8 +74,12 @@ def worker_fleet(tmp_path_factory) -> Template:
 
 @pytest.fixture
 def fake(home, tmp_path, pki, worker_fleet) -> Iterator[Fake]:
-    """A whole fleet against the fake: alpha and beta running and gamma stopped, each with a record of its own."""
+    """A whole fleet against the fake: alpha and beta running and gamma stopped, each with a record of its own, its
+    pool's mark naming the control VM as the hand-over leaves it (test_control_opening.py's handed_over_at: L72)."""
+    from test_control_opening import handed_over_at
+
     for found, _ in _fleet(home, tmp_path, pki, template=worker_fleet):
+        handed_over_at(found.base)
         yield found
 
 
@@ -109,21 +113,38 @@ def _host_name() -> str:
     return hosts.reach(hosts.Layout(paths.home(REPO)), Request()).host.name
 
 
-def _opening(run: Run, opened: list[str] | None = None) -> verbs.Open:
-    """The stand-in reach: host opened as a computer opens it for a run, with the run's --set words."""
+def _opening(run: Run, folder: Path, opened: list[str] | None = None) -> verbs.Open:
+    """The reach a destroy job takes at the controller (opening.Fleet's opened), from what the service hands after the
+    hand-over (test_control_opening.py's jobs, card L72), its job's home in folder, with the run's --set words; its key
+    holder files a host key (FILED) for each VM of the fleet's, as the hand-over's import files the vault's."""
 
-    async def opening(ctx: object, name: str, words: object) -> images.Opened:
-        where = paths.home(REPO)
-        reached = hosts.reach(hosts.Layout(where), Request(host=name))
+    async def reach(ctx: object, name: str, words: object) -> images.Opened:
+        from test_control_opening import Keys, _ctx, _vault
+        from test_control_opening import _handed as _service_handed
+
         assert isinstance(words, tuple)
-        host = await asyncio.to_thread(
-            fleet.open_for_run, where, reached, words, dict(os.environ), aside=contextlib.nullcontext
-        )
+        keys = Keys(names.DESTROY, name, _vault())
+        asked = keys.ask
+
+        async def ask(verb: str, given: Mapping[str, str]) -> dict[str, object]:
+            if verb != "host.key":
+                return await asked(verb, given)
+            if not given["host"].startswith(IDENTITY):
+                raise api.Refused("host.unfiled")
+            return {"key": FILED}
+
+        keys.ask = ask  # type: ignore[method-assign]
+        job, _ = _ctx(folder, names.DESTROY, {verbs.HOSTED: name}, keys, _service_handed())
+        found = await opening.Fleet().opened(job, name, words)
         if opened is not None:
             opened.append(name)
-        return images.Opened(host, run, None)
+        return images.Opened(found.host, run, None)
 
-    return opening
+    return reach
+
+
+# The host key the stand-in key holder files for each VM, as the hand-over's import files the vault's (card L66).
+FILED = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
 
 
 def _approved(fake: Fake, vmid: int, name: str) -> dict[str, object]:
@@ -171,7 +192,7 @@ def _at_the_controller(values: Mapping[str, object], words: list[str], machines:
     arguments = {**values, "set": words, verbs.HOSTED: _host_name()}
     inputs = {"method": names.DESTROY, "arguments": arguments, "approval": "a" * 32, "machines": machines}
     with _run("controller") as run, tempfile.TemporaryDirectory(prefix="l21c-", dir="/tmp") as folder:
-        events = asyncio.run(_job(Path(folder), inputs, verbs.Destroy(_opening(run))))
+        events = asyncio.run(_job(Path(folder), inputs, verbs.Destroy(_opening(run, Path(folder) / "reach"))))
     out, err = io.StringIO(), io.StringIO()
     drawer = remote.Drawer(out, err, clock=lambda: 0.0, declaring=names.DESTROY in remote.DECLARING)
     for event in events:
@@ -181,13 +202,19 @@ def _at_the_controller(values: Mapping[str, object], words: list[str], machines:
     return drawer.exit, out.getvalue(), err.getvalue()
 
 
-def _at_a_computer(monkeypatch: pytest.MonkeyPatch, values: Mapping[str, object], words: list[str]):
-    """values run by engine/destroy.py's destroy at a computer with no terminal, the run ended as runs/attached.py ends
-    it: the exit, standard output and error."""
+def _at_a_computer(fake: Fake, monkeypatch: pytest.MonkeyPatch, values: Mapping[str, object], words: list[str]):
+    """values run by engine/destroy.py's destroy at a computer with no terminal, before the hand-over (the pool's mark
+    naming no control VM for its run), the run ended as runs/attached.py ends it: the exit, standard output and
+    error."""
+    from test_control_opening import handed_over_at
+
     from claude_vm import runs as base
     from claude_vm.runs import attached
 
     out, err = io.StringIO(), io.StringIO()
+    held = record.read(paths.home(REPO))
+    assert held is not None
+    mark_pool(fake.base, held.fleet, controller=mark.NONE)
     with _run("computer") as run, monkeypatch.context() as patch:
 
         def ran(draft: object, body: Callable[[object], Awaitable[int]]) -> int:
@@ -202,6 +229,7 @@ def _at_a_computer(monkeypatch: pytest.MonkeyPatch, values: Mapping[str, object]
         patch.setattr(live, "Live", functools.partial(live.Live, clock=lambda: 0.0))
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             status = destroy.destroy(SimpleNamespace(set=words, verbosity=0), **values)
+    handed_over_at(fake.base)
     return status, out.getvalue(), err.getvalue()
 
 
@@ -242,7 +270,7 @@ def test_a_destroy_job_drawn_at_its_client_says_and_exits_what_destroy_says_at_a
         monkeypatch.setattr(routes, "settle", _unreached)
     monkeypatch.setattr(marker, "remove", _unmarked)
     monkeypatch.setattr(runlock, "take", _unlocked)
-    here = _at_a_computer(monkeypatch, values, words)
+    here = _at_a_computer(fake, monkeypatch, values, words)
     if case == "deleted":
         assert ALPHA not in fake.listed()
         _made_again(fake, ALPHA, "alpha", running=True)
@@ -268,7 +296,7 @@ def test_a_destroy_job_naming_a_listed_machine_beside_a_vm_is_refused_as_at_a_co
     monkeypatch.setattr(marker, "remove", _unmarked)
     monkeypatch.setattr(runlock, "take", _unlocked)
     values = {"names": ["alpha", "pi"], "confirm": "alpha,pi"}
-    here = _at_a_computer(monkeypatch, values, OFF)
+    here = _at_a_computer(fake, monkeypatch, values, OFF)
     pi = {"name": "pi", "identity": f"{IDENTITY}{'0' * 32}", "vmid": 1}
     there = _at_the_controller(values, OFF, [_approved(fake, ALPHA, "alpha"), pi])
     assert unclocked(there) == unclocked(here), _diff(there, here)
@@ -308,8 +336,8 @@ def _stopped(fake: Fake, name: str, vmid: int, sent: Callable[[], bool], grace: 
     try:
         ladder = attached._Ladder(base)
         try:
-            kind = verbs.Destroy(_opening(ladder.ctx))  # type: ignore[arg-type]
             with tempfile.TemporaryDirectory(prefix="l21c-", dir="/tmp") as folder:
+                kind = verbs.Destroy(_opening(ladder.ctx, Path(folder) / "reach"))  # type: ignore[arg-type]
                 return asyncio.run(_job(Path(folder), inputs, kind, stop, grace))
         finally:
             ladder.loop.close()

@@ -1219,6 +1219,18 @@ def test_the_controller_scenario_s_import_asks_what_the_control_vm_s_import_take
     assert handover._import_request(asked, data) == (asked["digest"], None, controller)
 
 
+def test_the_controller_scenario_s_rebuild_asks_what_the_control_vm_s_restore_takes() -> None:
+    """Card L72: the driver's restore request is one handover's restore takes (RESTORE_FIELDS, the control VM's own ID
+    a fleet ID), as control's own is, so the scenario's rebuild restores, never stops at UNRESTORED."""
+    from claude_vm.control import restore
+
+    found = restore.Restored(b"", b"packed", b"{}", 0, "a" * 64, None, 0, None, "b" * 64)
+    driver, controller = _driver(), record.new_id()
+    asked, tail = driver.restore_asked(found, controller)
+    said = handover._restore_request(asked, tail[: asked["document"]], tail[asked["document"] :])
+    assert said == (found.digest, (0, found.hashed), driver.REBUILDER, controller)
+
+
 def test_a_running_release_no_order_places_is_refused_before_anything_is_fetched(host: Host) -> None:
     """The coordinator's word on L17a: a release whose version is no tag cannot be told older or newer, so an update
     from it is refused, never taken for newer, nothing fetched or switched."""

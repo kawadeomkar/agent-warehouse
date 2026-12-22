@@ -32,11 +32,13 @@ from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
-from harness import _pve
+from fleet_fixture import mark_pool
+from harness import ENGINE_POOL, _pve
 from test_aw_create import DIGEST
 from test_aw_engine_golden import BUILD_PREFIX, PREFIX, THIS_KEY, Lab, lab, pki, where  # noqa: F401
 from test_aw_engine_template import API_GRANTS, FREE, Api, _ApiRun, api  # noqa: F401
 from test_control_keys import HOST_UUID, _kept
+from test_control_opening import CONTROLLER
 from test_control_relay import SERVICE, _call, _code, _group, _ok, _unit
 from test_control_schedule import Read, _service
 
@@ -49,7 +51,7 @@ from claude_vm.control.service import api as served
 from claude_vm.control.service import attention, schedule
 from claude_vm.engine import golden, template
 from claude_vm.engine.record import Record
-from claude_vm.fleet import secrets
+from claude_vm.fleet import mark, secrets
 from claude_vm.fleet.overrides import Value
 from claude_vm.pve import privileges
 from claude_vm.pve import record as block
@@ -61,6 +63,16 @@ LONG = "l" * 31
 OLD = "2026-11-01T00:00:00Z"
 BUILD, COLLECT = names.BUILD_IMAGES, names.COLLECT_IMAGES
 FLEET = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7FleetsTestKeyDoNotUse0000000000000000000 aw-fleet"
+FLEET_ID = "f1ee7000-0000-4000-8000-00000000f1ee"
+
+
+@pytest.fixture(autouse=True)
+def handed_over(request: pytest.FixtureRequest) -> None:
+    """The pool's mark of a test's fake naming the control VM, as a hand-over leaves it, since these jobs run only at
+    a controller (test_control_opening.py's CONTROLLER, card L72)."""
+    for name, base in (("lab", lambda found: found.base), ("api", lambda found: found.fleet.base)):
+        if name in request.fixturenames:
+            mark_pool(base(request.getfixturevalue(name)), FLEET_ID, controller=CONTROLLER)
 
 
 class Ctx:
@@ -343,6 +355,8 @@ def test_on_the_root_ssh_route_the_build_job_compares_by_gets_and_builds_the_gol
     _recorded(lab)
     baked, run = _baked(monkeypatch, lab, files=BUILD_VM), Run()
     _no_root(monkeypatch)
+    [pool] = _pve(lab.base, "GET", "pools", poolid=ENGINE_POOL)["data"]
+    assert mark.parse(pool["comment"]) == mark.Mark(FLEET_ID, CONTROLLER)
     _set(lab.host, **{golden.SETTING: True})
     ctx, ended = _built(lab.host, run=run, keys=(FLEET,), route=SHARED)
     assert ended == images.SUCCEEDED and ctx.runs == [run.job], ctx.events
