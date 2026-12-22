@@ -369,8 +369,9 @@ def test_sshd_reads_each_account_s_key_file_and_runs_no_look_up_program() -> Non
 
 def test_a_machine_of_the_person_s_own_keeps_sshd_s_settings_but_for_the_add_on_s_two_accounts() -> None:
     """Review 687's H6: under control --on the drop-in sets nothing outside the bridge's and the jump's Match blocks,
-    each of which holds the password and keepalive lines; the table is the person's machine's (upkeep.table's own),
-    and the plan keeps own among its inputs, which the updater makes it again from."""
+    each of which holds the password and keepalive lines; there is no firewall, no apt policy, nor nftables or
+    unattended-upgrades to install (review 692's H3, M2), and the plan keeps own among its inputs, which the updater
+    makes it again from."""
     lines = _lines(install.drop_in((), own=True))
     bridge, jump = lines.index(f"Match User {names.BRIDGE}"), lines.index(f"Match User {names.JUMP}")
     sshd = ["PasswordAuthentication no", "KbdInteractiveAuthentication no", "ClientAliveInterval 15"]
@@ -378,10 +379,18 @@ def test_a_machine_of_the_person_s_own_keeps_sshd_s_settings_but_for_the_add_on_
     for block in (lines[bridge + 1 : jump], lines[jump + 1 : -1]):
         assert [line.strip() for line in block][:3] == sshd
     files = {each["path"]: each for each in install.files("agents0", "eth0", own=True)}
-    assert files[names.FIREWALL]["content"] == upkeep.table("agents0", "eth0", own=True)
+    assert names.FIREWALL not in files and names.UNATTENDED not in files
     assert files[names.SSHD_DROP_IN]["content"] == install.drop_in((), own=True)
     plan = install.plan(RELEASE, NAME, "agents0", "eth0", systemd=255, own=True)
+    vm = install.plan(RELEASE, NAME, "agents0", "eth0", systemd=255)
     assert _given(plan)["own"] is True and install.plan(RELEASE, systemd=255, **_given(plan)) == plan
+    assert plan["firewall"] is None and names.FIREWALL_UNIT not in plan["started"]
+    assert names.FIREWALL_UNIT not in {each["name"] for each in plan["units"]}
+    assert set(vm["packages"]) - set(plan["packages"]) == set(install.MACHINE_WIDE)
+    assert {each["path"] for each in vm["files"]} - {each["path"] for each in plan["files"]} == {
+        names.FIREWALL,
+        names.UNATTENDED,
+    }
 
 
 def test_the_files_are_the_upkeep_s_and_an_interface_out_of_form_is_refused() -> None:
@@ -402,12 +411,18 @@ def test_the_files_are_the_upkeep_s_and_an_interface_out_of_form_is_refused() ->
 
 
 def test_the_role_reads_every_part_of_the_plan_through_its_lookup() -> None:
-    """The plan is plain data, the lookup's return; a part the role never reads is an install nobody applies."""
+    """The plan is plain data, the lookup's return; a part the role never reads is an install nobody applies. The
+    lookup takes every input the role gives it, own among them (review 692's controller scenario)."""
     plan = install.plan(RELEASE, NAME, "vmbr1", systemd=255)
     assert json.loads(json.dumps(plan)) == plan
     lookup = load_module("roles/controller/lookup_plugins/controller_install.py", "controller_install", register=False)
     given = {"release": RELEASE, "name": NAME, "agents": "vmbr1", "owner": "", "listen": [], "systemd": 255}
     assert lookup.LookupModule().run([], **given, run="tmpfs") == [plan]
+    own = install.plan(RELEASE, NAME, "vmbr1", systemd=255, own=True)
+    assert lookup.LookupModule().run([], **given, run="tmpfs", own=True) == [own]
+    call = TASKS.read_text().partition("lookup('controller_install', ")[2].partition("}}")[0]
+    passed = re.findall(r"\b([a-z]+)=", call)
+    assert set(passed) == lookup.TAKES and lookup.TAKES <= set(inspect.signature(install.plan).parameters)
     tasks = TASKS.read_text()
     unread = [key for key in plan if f"controller_plan.{key}" not in tasks]
     assert unread == []
@@ -457,8 +472,16 @@ def test_the_polkit_rule_lets_the_service_s_account_stop_a_job_s_unit_and_nothin
     assert sum("polkit.Result.YES" in line for line in rule) == 1
 
 
+ADDING = "Add Tailscale's and GitHub CLI's apt repositories where the machine has no source of its own for one"
+
+
 def _tasks() -> dict[str, dict[str, Any]]:
-    return {task["name"]: task for task in yaml.safe_load(TASKS.read_text())}
+    """The role's tasks by name, each of a block's and its rescue's among them."""
+    found: dict[str, dict[str, Any]] = {}
+    for task in yaml.safe_load(TASKS.read_text()):
+        found[task["name"]] = task
+        found |= {each["name"]: each for each in (*task.get("block", ()), *task.get("rescue", ()))}
+    return found
 
 
 def test_the_updater_applies_the_role_s_units_tree_and_restarts_read_by_the_release_s_own_python(
@@ -559,12 +582,54 @@ def test_the_role_writes_each_repository_from_the_plan_and_its_key_by_the_sha_25
     assert tasks["Install what managing an apt repository needs"]["ansible.builtin.apt"]["name"] == (
         "{{ controller_plan.repository_packages }}"
     )
-    written = tasks["Add Tailscale's and GitHub CLI's apt repositories"]["ansible.builtin.deb822_repository"]
-    read = {key for key, value in written.items() if str(value).startswith("{{ item.")}
+    adding = tasks[ADDING]
+    written = adding["ansible.builtin.deb822_repository"]
+    read = {key for key, value in written.items() if str(value).startswith("{{ item.0.")}
     assert read == {"name", "uris", "suites", "components", "architectures"}
-    assert set(written) - read == {"types", "signed_by", "state"} and written["signed_by"].endswith("item.key) }}")
+    assert set(written) - read == {"types", "signed_by", "state"} and written["signed_by"].endswith("item.0.key) }}")
     checked = tasks["Assert each vendored key is the one the plan names"]
     assert "hash('sha256') == item.sha256" in checked["ansible.builtin.assert"]["that"][0]
+
+
+def test_a_source_the_machine_has_for_a_repository_s_uri_is_used_and_none_left_by_a_role_that_fails() -> None:
+    """Review 692's H2: the role reads each repository's URI in the machine's apt sources but its own file, adds the
+    repository only where none names it (apt refuses one URI two sources sign apart), and a run that fails removes the
+    repositories it added, then fails as the step did."""
+    tasks = _tasks()
+    plan = install.plan(RELEASE, NAME, "vmbr1")
+    tailscale, github = plan["repositories"]
+    assert tailscale["held"] == "^[^#]*https://pkgs[.]tailscale[.]com/stable/ubuntu"
+    assert github["held"] == "^[^#]*https://cli[.]github[.]com/packages"
+    assert tailscale["file"] == "/etc/apt/sources.list.d/tailscale.sources"
+    read = tasks["Read the apt sources of each repository's URI the machine has but the role's own"]
+    sources = ["--include=*.list", "--include=*.sources", "{{ item.held }}", "/etc/apt"]
+    assert read["ansible.builtin.command"]["argv"] == ["grep", "-rlsE", *sources]
+    assert read["failed_when"] == "controller_sources.rc > 1" and read["changed_when"] is False
+    adding = tasks[ADDING]
+    assert adding["when"] == "item.1.stdout_lines | reject('equalto', item.0.file) | list | length == 0"
+    assert adding["loop"] == "{{ controller_plan.repositories | zip(controller_sources.results) | list }}"
+    removing = tasks["Remove each apt repository this run added"]
+    assert removing["ansible.builtin.deb822_repository"] == {"name": "{{ item.item.0.name }}", "state": "absent"}
+    assert "selectattr('changed')" in removing["loop"]
+    assert "ansible.builtin.fail" in tasks["Fail as the repositories or the packages did"]
+
+
+def test_a_machine_of_the_person_s_own_takes_no_firewall_and_no_ssh_socket_check() -> None:
+    """Review 692's M1 and M2: under own the FreeBind and nftables.service asserts are skipped, and the firewall's
+    reads and its load run only where the plan has a firewall."""
+    tasks = _tasks()
+    asserts = (
+        "Assert ssh.socket binds the tailnet's address before it exists",
+        "Assert nftables.service is not enabled",
+    )
+    for name in asserts:
+        assert tasks[name]["when"] == "not controller_own | bool"
+    for name in (
+        "Read the firewall's table as loaded",
+        "Load the firewall's file into its running table",
+        "Read the firewall's table as loaded now, changed where the load changed it",
+    ):
+        assert tasks[name]["when"] == "controller_plan.firewall is not none"
 
 
 def test_a_run_stopped_part_way_is_finished_by_the_next() -> None:
@@ -575,7 +640,7 @@ def test_a_run_stopped_part_way_is_finished_by_the_next() -> None:
     sshd = tasks["Reload sshd, changed where it last read its configuration before its drop-in was written"]
     load = tasks["Load the firewall's file into its running table"]
     argv = ["systemctl", "try-reload-or-restart", "{{ controller_plan.firewall.unit }}"]
-    assert load["ansible.builtin.command"]["argv"] == argv and "when" not in load
+    assert load["ansible.builtin.command"]["argv"] == argv and load["when"] == "controller_plan.firewall is not none"
     assert sshd["ansible.builtin.command"]["argv"] == ["systemctl", "try-reload-or-restart", "ssh.service"]
     assert "when" not in sshd and "controller_drop_in_stat.stat.mtime" in sshd["changed_when"]
     after = tasks["Read the firewall's table as loaded now, changed where the load changed it"]

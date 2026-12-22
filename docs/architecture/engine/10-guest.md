@@ -930,8 +930,9 @@ before the rename, reads the rule back by `sudo -n -l -U`, and makes the keys ex
 --on`'s bootstrap account `aw-bootstrap` the same way (GECOS `agent-warehouse bootstrap`, rule
 `/etc/sudoers.d/90-aw-bootstrap`; card L20g, [§16.11](11-control.md)), its key the one the computer made, through the
 person's `sudo` in place of cloud-init, its expiry two days on in place of none (a day at least: review 687's H2),
-and refuses (`closed`) an account whose expiry has passed, which a hand-over closed, changing nothing; the hand-over
-closes it whole, as it does a control VM's. `account-keys` makes them exact
+and refuses an account whose expiry has passed, changing nothing: `closed` where a hand-over closed it (its expiry
+1), `expired` where a run that stopped left it to lapse (review 692's L6); the hand-over closes it whole, as it does a
+control VM's. `account-keys` makes them exact
 alone: over every file `sshd -T -C user=aw-auto` names (read by keylines' `said_files`), the first holds exactly the
 keys given, 0600 in a 0700 `.ssh` of the account's, each other in the home is removed, and one outside the home is named
 and left (`left`, which deploy says beside `MADE_ACCOUNT`, or alone as `KEYS_OUTSIDE`); a first file outside the home is

@@ -247,18 +247,21 @@ def files(
     bridge: str, owner: str | None = None, listen: Sequence[str] = (), own: bool = False
 ) -> tuple[dict[str, str], ...]:
     """Every file the role writes, root's: sshd's drop-in, the bridge's command, the firewall's table, needrestart's
-    line, unattended-upgrades', the bridge's ARP setting and polkit's rule, the drop-in and table a machine of the
-    person's where own (control --on); Refused for an interface the table cannot name."""
+    line, unattended-upgrades', the bridge's ARP setting and polkit's rule; where own (control --on), own's drop-in and
+    neither the table nor unattended-upgrades' (review 692's H3, M2). Refused for an interface the table cannot name."""
     try:
-        table = upkeep.table(bridge, owner, own)
+        table = None if own else upkeep.table(bridge, owner)
     except upkeep.Refused as refused:
         raise Refused(str(refused)) from None
+    machine_wide = () if table is None else (
+        _file(names.FIREWALL, table, validate=f"{upkeep.NFT} -c -f %s"),
+        _file(names.UNATTENDED, upkeep.UNATTENDED),
+    )  # fmt: skip
     return (
         _file(names.SSHD_DROP_IN, drop_in(listen, own), validate=f"{SSHD} -t -f %s"),
         _file(names.BRIDGE_COMMAND, bridge_command(), PROGRAM),
-        _file(names.FIREWALL, table, validate=f"{upkeep.NFT} -c -f %s"),
+        *machine_wide,
         _file(names.NEEDRESTART, upkeep.needrestart()),
-        _file(names.UNATTENDED, upkeep.UNATTENDED),
         _file(names.SYSCTL, sysctl(bridge)),
         _file(names.POLKIT, polkit()),
     )
@@ -445,6 +448,8 @@ STARTED: Final = (
 RESTARTED: Final = (names.SSH_AGENT_UNIT, names.SERVICE_UNIT, names.KEYS_UNIT)
 INPUTS: Final = ("name", "agents", "owner", "listen", "distribution", "codename", "machine", "own")
 REPOSITORY_PACKAGES: Final = ("python3-debian",)
+MACHINE_WIDE: Final = ("nftables", "unattended-upgrades")
+SOURCES: Final = "/etc/apt/sources.list.d"
 KEYS: Final = {
     "tailscale.asc": "53c6f7dfbd774839d9f37e6c5022ba952108aba9a0e556a56f292a9eb605d7cf",
     "github-cli.asc": "646d8f1c22253108b85a6d4e9f7e4294fd77985079e990a933846ae96cd866b9",
@@ -465,6 +470,7 @@ def repositories(distribution: str, codename: str, machine: str = "x86_64") -> l
     ]
     return [
         {**each, "components": "main", "architectures": deb_arch(machine), "key": key, "sha256": KEYS[key]}
+        | {"file": f"{SOURCES}/{each['name']}.sources", "held": "^[^#]*" + each["uris"].replace(".", "[.]")}
         for each, key in zip(found, KEYS, strict=True)
     ]
 
@@ -495,10 +501,11 @@ def plan(
     key, value = arp(agents)
     given = {"name": name, "agents": agents, "owner": owner or None, "listen": list(listen)}
     given |= {"distribution": distribution, "codename": codename, "machine": machine, "own": own}
+    firewall = {"path": names.FIREWALL, "unit": names.FIREWALL_UNIT, "family": "inet", "table": names.TABLE}
     return {
         "repository_packages": list(REPOSITORY_PACKAGES),
         "repositories": repositories(distribution, codename, machine),
-        "packages": [*PACKAGES, "tailscale", "gh"],
+        "packages": [*(each for each in PACKAGES if not (own and each in MACHINE_WIDE)), "tailscale", "gh"],
         "groups": list(groups()),
         "accounts": [dict(each) for each in accounts()],
         "folders": list(folders()),
@@ -509,13 +516,14 @@ def plan(
         "units": [
             {"name": unit, "path": f"{SYSTEM_UNITS}/{unit}", "content": text}
             for unit, text in units(release, name, systemd).items()
+            if not (own and unit == names.FIREWALL_UNIT)
         ],
-        "started": list(STARTED),
+        "started": [unit for unit in STARTED if not (own and unit == names.FIREWALL_UNIT)],
         "restarted": list(RESTARTED),
         "key_files": {names.BRIDGE: names.AUTHORIZED_KEYS, names.JUMP: names.JUMP_AUTHORIZED_KEYS},
         "admin": names.ROOT,
         "drop_in": names.SSHD_DROP_IN,
-        "firewall": {"path": names.FIREWALL, "unit": names.FIREWALL_UNIT, "family": "inet", "table": names.TABLE},
+        "firewall": None if own else firewall,
         "sysctl": {"path": names.SYSCTL, "key": key, "value": value},
         "current": names.CURRENT,
         "release": release_folder(release),

@@ -2457,6 +2457,7 @@ def worded(text: str, noun: str = VM_NOUN, again: Line | None = None) -> str:
     pairs = [("The control VM", noun[:1].upper() + noun[1:]), ("the control VM", noun), (" (VMID 0)", "")]
     pairs += [(" (VMID None)", ""), ("control run again", "{line} run again")]
     pairs += [("run control again", "run {line} again"), ("control's run again", "{line} run again")]
+    pairs += [("the administrator's login or the yes", "the yes")]
     sentence = text.replace("{", "{{").replace("}", "}}")
     for old, new in pairs:
         sentence = sentence.replace(old, new)

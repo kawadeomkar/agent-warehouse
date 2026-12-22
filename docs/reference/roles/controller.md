@@ -16,7 +16,7 @@ Makes the add-on's five accounts and their groups, its folders, the tree the upd
 | `controller_bridge` | str |  | **Required.** The agents' bridge, the interface on which nothing of the control VM answers. |
 | `controller_owner_interface` | str | `""` | The one interface beside the tailnet on which the owner may reach sshd; none where empty. |
 | `controller_listen` | list of `str` | `[]` | The addresses sshd listens on, a ListenAddress line each; every address where empty. A change applies at the control VM's next boot, when ssh.socket is made from them. |
-| `controller_own` | bool | `false` | Whether the machine is the person's own (control --on), whose sshd keeps its password settings but for the add-on's accounts, and whose firewall holds the controller's own port alone. |
+| `controller_own` | bool | `false` | Whether the machine is the person's own (control --on), whose sshd keeps its password settings but for the add-on's accounts, and which takes no firewall, no apt policy and no ssh.socket check. |
 
 ## Internal values
 
@@ -42,8 +42,13 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 | Make the install's plan from the release's names | `ansible.builtin.set_fact` |  |
 | Install what managing an apt repository needs | `ansible.builtin.apt` |  |
 | Assert each vendored key is the one the plan names | `ansible.builtin.assert` |  |
-| Add Tailscale's and GitHub CLI's apt repositories | `ansible.builtin.deb822_repository` |  |
-| Install the control VM's packages, Tailscale and gh among them | `ansible.builtin.apt` |  |
+| Read the apt sources of each repository's URI the machine has but the role's own | `ansible.builtin.command` |  |
+| Add Tailscale's and GitHub CLI's apt repositories, each the machine has no source of its own for, and the packages | block |  |
+| &emsp;Add Tailscale's and GitHub CLI's apt repositories where the machine has no source of its own for one | `ansible.builtin.deb822_repository` | <code>item.1.stdout_lines &#124; reject('equalto', item.0.file) &#124; list &#124; length == 0</code> |
+| &emsp;Install the control VM's packages, Tailscale and gh among them | `ansible.builtin.apt` |  |
+| &emsp;*rescue:* | | |
+| &emsp;&emsp;Remove each apt repository this run added | `ansible.builtin.deb822_repository` |  |
+| &emsp;&emsp;Fail as the repositories or the packages did | `ansible.builtin.fail` |  |
 | Make the add-on's groups | `ansible.builtin.group` |  |
 | Make the add-on's five accounts | `ansible.builtin.user` |  |
 | Make the add-on's folders | `ansible.builtin.file` |  |
@@ -64,8 +69,8 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 | Reload sshd, changed where it last read its configuration before its drop-in was written | `ansible.builtin.command` |  |
 | Read whether ssh.socket binds an address before it is assigned | `ansible.builtin.command` |  |
 | Read whether nftables.service is enabled | `ansible.builtin.command` |  |
-| Assert ssh.socket binds the tailnet's address before it exists | `ansible.builtin.assert` |  |
-| Assert nftables.service is not enabled | `ansible.builtin.assert` |  |
+| Assert ssh.socket binds the tailnet's address before it exists | `ansible.builtin.assert` | <code>not controller_own &#124; bool</code> |
+| Assert nftables.service is not enabled | `ansible.builtin.assert` | <code>not controller_own &#124; bool</code> |
 | Write the add-on's units | `ansible.builtin.copy` |  |
 | Read whether systemd holds an older text of any of the add-on's units | `ansible.builtin.command` |  |
 | Reload systemd's units where it holds an older text of one | `ansible.builtin.systemd_service` | <code>'yes' in controller_units_read.stdout_lines</code> |
@@ -74,9 +79,9 @@ each file. Generated from the task files, so a task added, renamed or removed sh
 | Name no service to restart yet | `ansible.builtin.set_fact` |  |
 | Name each running service whose process started before its unit was written | `ansible.builtin.set_fact` | <code>item.0.stdout is search('^ActiveState=active$', multiline=True) and item.1.stat.mtime &#124; int > item.0.stdout &#124; regex_search('^ExecMainStartTimestamp=@[0-9]+$', multiline=True) &#124; default('@0', true) &#124; split('@') &#124; last &#124; int</code> |
 | Restart each running service whose process is older than its unit | `ansible.builtin.command` | <code>controller_stale &#124; length > 0</code> |
-| Read the firewall's table as loaded | `ansible.builtin.command` |  |
-| Load the firewall's file into its running table | `ansible.builtin.command` |  |
-| Read the firewall's table as loaded now, changed where the load changed it | `ansible.builtin.command` |  |
+| Read the firewall's table as loaded | `ansible.builtin.command` | <code>controller_plan.firewall is not none</code> |
+| Load the firewall's file into its running table | `ansible.builtin.command` | <code>controller_plan.firewall is not none</code> |
+| Read the firewall's table as loaded now, changed where the load changed it | `ansible.builtin.command` | <code>controller_plan.firewall is not none</code> |
 | Enable and start the firewall, the sockets and the timers | `ansible.builtin.systemd_service` |  |
 
 ```mermaid
@@ -96,9 +101,16 @@ classDef rescue stroke:#665352,stroke-width:2px;
   Read_the_file_system__run_is_on1-->|Task| Make_the_install_s_plan_from_the_release_s_names2[make the install s plan from the release s names]:::task
   Make_the_install_s_plan_from_the_release_s_names2-->|Task| Install_what_managing_an_apt_repository_needs3[install what managing an apt repository needs]:::task
   Install_what_managing_an_apt_repository_needs3-->|Task| Assert_each_vendored_key_is_the_one_the_plan_names4[assert each vendored key is the one the plan names]:::task
-  Assert_each_vendored_key_is_the_one_the_plan_names4-->|Task| Add_Tailscale_s_and_GitHub_CLI_s_apt_repositories5[add tailscale s and github cli s apt repositories]:::task
-  Add_Tailscale_s_and_GitHub_CLI_s_apt_repositories5-->|Task| Install_the_control_VM_s_packages__Tailscale_and_gh_among_them6[install the control vm s packages  tailscale and<br>gh among them]:::task
-  Install_the_control_VM_s_packages__Tailscale_and_gh_among_them6-->|Task| Make_the_add_on_s_groups7[make the add on s groups]:::task
+  Assert_each_vendored_key_is_the_one_the_plan_names4-->|Task| Read_the_apt_sources_of_each_repository_s_URI_the_machine_has_but_the_role_s_own5[read the apt sources of each repository s uri the<br>machine has but the role s own]:::task
+  Read_the_apt_sources_of_each_repository_s_URI_the_machine_has_but_the_role_s_own5-->|Block Start| Add_Tailscale_s_and_GitHub_CLI_s_apt_repositories__each_the_machine_has_no_source_of_its_own_for__and_the_packages6_block_start_0[[add tailscale s and github cli s apt repositories <br>each the machine has no source of its own for  and<br>the packages]]:::block
+  Add_Tailscale_s_and_GitHub_CLI_s_apt_repositories__each_the_machine_has_no_source_of_its_own_for__and_the_packages6_block_start_0-->|Task| Add_Tailscale_s_and_GitHub_CLI_s_apt_repositories_where_the_machine_has_no_source_of_its_own_for_one0[add tailscale s and github cli s apt repositories<br>where the machine has no source of its own for one<br>When: **item 1 stdout lines   reject  equalto   item 0<br>file    list   length    0**]:::task
+  Add_Tailscale_s_and_GitHub_CLI_s_apt_repositories_where_the_machine_has_no_source_of_its_own_for_one0-->|Task| Install_the_control_VM_s_packages__Tailscale_and_gh_among_them1[install the control vm s packages  tailscale and<br>gh among them]:::task
+  Install_the_control_VM_s_packages__Tailscale_and_gh_among_them1-.->|End of Block| Add_Tailscale_s_and_GitHub_CLI_s_apt_repositories__each_the_machine_has_no_source_of_its_own_for__and_the_packages6_block_start_0
+  Install_the_control_VM_s_packages__Tailscale_and_gh_among_them1-->|Rescue Start| Add_Tailscale_s_and_GitHub_CLI_s_apt_repositories__each_the_machine_has_no_source_of_its_own_for__and_the_packages6_rescue_start_0[add tailscale s and github cli s apt repositories <br>each the machine has no source of its own for  and<br>the packages]:::rescue
+  Add_Tailscale_s_and_GitHub_CLI_s_apt_repositories__each_the_machine_has_no_source_of_its_own_for__and_the_packages6_rescue_start_0-->|Task| Remove_each_apt_repository_this_run_added0[remove each apt repository this run added]:::task
+  Remove_each_apt_repository_this_run_added0-->|Task| Fail_as_the_repositories_or_the_packages_did1[fail as the repositories or the packages did]:::task
+  Fail_as_the_repositories_or_the_packages_did1-.->|End of Rescue Block| Add_Tailscale_s_and_GitHub_CLI_s_apt_repositories__each_the_machine_has_no_source_of_its_own_for__and_the_packages6_block_start_0
+  Fail_as_the_repositories_or_the_packages_did1-->|Task| Make_the_add_on_s_groups7[make the add on s groups]:::task
   Make_the_add_on_s_groups7-->|Task| Make_the_add_on_s_five_accounts8[make the add on s five accounts]:::task
   Make_the_add_on_s_five_accounts8-->|Task| Make_the_add_on_s_folders9[make the add on s folders]:::task
   Make_the_add_on_s_folders9-->|Task| Install_the_tree_the_updater_and_the_key_files__check_run_from__root_s_alone10[install the tree the updater and the key files <br>check run from  root s alone]:::task
@@ -118,8 +130,8 @@ classDef rescue stroke:#665352,stroke-width:2px;
   Read_when_sshd_s_drop_in_was_written23-->|Task| Reload_sshd__changed_where_it_last_read_its_configuration_before_its_drop_in_was_written24[reload sshd  changed where it last read its<br>configuration before its drop in was written]:::task
   Reload_sshd__changed_where_it_last_read_its_configuration_before_its_drop_in_was_written24-->|Task| Read_whether_ssh_socket_binds_an_address_before_it_is_assigned25[read whether ssh socket binds an address before it<br>is assigned]:::task
   Read_whether_ssh_socket_binds_an_address_before_it_is_assigned25-->|Task| Read_whether_nftables_service_is_enabled26[read whether nftables service is enabled]:::task
-  Read_whether_nftables_service_is_enabled26-->|Task| Assert_ssh_socket_binds_the_tailnet_s_address_before_it_exists27[assert ssh socket binds the tailnet s address<br>before it exists]:::task
-  Assert_ssh_socket_binds_the_tailnet_s_address_before_it_exists27-->|Task| Assert_nftables_service_is_not_enabled28[assert nftables service is not enabled]:::task
+  Read_whether_nftables_service_is_enabled26-->|Task| Assert_ssh_socket_binds_the_tailnet_s_address_before_it_exists27[assert ssh socket binds the tailnet s address<br>before it exists<br>When: **not controller own   bool**]:::task
+  Assert_ssh_socket_binds_the_tailnet_s_address_before_it_exists27-->|Task| Assert_nftables_service_is_not_enabled28[assert nftables service is not enabled<br>When: **not controller own   bool**]:::task
   Assert_nftables_service_is_not_enabled28-->|Task| Write_the_add_on_s_units29[write the add on s units]:::task
   Write_the_add_on_s_units29-->|Task| Read_whether_systemd_holds_an_older_text_of_any_of_the_add_on_s_units30[read whether systemd holds an older text of any of<br>the add on s units]:::task
   Read_whether_systemd_holds_an_older_text_of_any_of_the_add_on_s_units30-->|Task| Reload_systemd_s_units_where_it_holds_an_older_text_of_one31[reload systemd s units where it holds an older<br>text of one<br>When: **yes  in controller units read stdout lines**]:::task
@@ -128,9 +140,9 @@ classDef rescue stroke:#665352,stroke-width:2px;
   Read_when_each_release_service_s_unit_was_written33-->|Task| Name_no_service_to_restart_yet34[name no service to restart yet]:::task
   Name_no_service_to_restart_yet34-->|Task| Name_each_running_service_whose_process_started_before_its_unit_was_written35[name each running service whose process started<br>before its unit was written<br>When: **item 0 stdout is search   activestate active   <br>multiline true  and item 1 stat mtime   int   item<br>0 stdout   regex search   execmainstarttimestamp  <br>0 9      multiline true    default   0   true   <br>split        last   int**]:::task
   Name_each_running_service_whose_process_started_before_its_unit_was_written35-->|Task| Restart_each_running_service_whose_process_is_older_than_its_unit36[restart each running service whose process is<br>older than its unit<br>When: **controller stale   length   0**]:::task
-  Restart_each_running_service_whose_process_is_older_than_its_unit36-->|Task| Read_the_firewall_s_table_as_loaded37[read the firewall s table as loaded]:::task
-  Read_the_firewall_s_table_as_loaded37-->|Task| Load_the_firewall_s_file_into_its_running_table38[load the firewall s file into its running table]:::task
-  Load_the_firewall_s_file_into_its_running_table38-->|Task| Read_the_firewall_s_table_as_loaded_now__changed_where_the_load_changed_it39[read the firewall s table as loaded now  changed<br>where the load changed it]:::task
+  Restart_each_running_service_whose_process_is_older_than_its_unit36-->|Task| Read_the_firewall_s_table_as_loaded37[read the firewall s table as loaded<br>When: **controller plan firewall is not none**]:::task
+  Read_the_firewall_s_table_as_loaded37-->|Task| Load_the_firewall_s_file_into_its_running_table38[load the firewall s file into its running table<br>When: **controller plan firewall is not none**]:::task
+  Load_the_firewall_s_file_into_its_running_table38-->|Task| Read_the_firewall_s_table_as_loaded_now__changed_where_the_load_changed_it39[read the firewall s table as loaded now  changed<br>where the load changed it<br>When: **controller plan firewall is not none**]:::task
   Read_the_firewall_s_table_as_loaded_now__changed_where_the_load_changed_it39-->|Task| Enable_and_start_the_firewall__the_sockets_and_the_timers40[enable and start the firewall  the sockets and the<br>timers]:::task
   Enable_and_start_the_firewall__the_sockets_and_the_timers40-->End
 ```

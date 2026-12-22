@@ -1345,35 +1345,44 @@ link but where the fleet's record hands over (`NO_SCREEN`, as `control`), and wi
 `--name`'s, else the machine's first label; an address names none, `NAMELESS`; a name is a host name's one label,
 `UNNAMED`). Its run resolves the machine as the person's `ssh -G` does, by the fleet's `ssh_executable` (`resolved`,
 `ssh/resolved.py`'s `-G` of their own `~/.ssh/config`: its IPv4 address, account and port) and refuses an alias, an
-address of this computer's or one a listed machine's name resolves to (`aliased`), and a record of another plan
+address of this computer's (one a socket binds to here, `local`) or one a listed machine's name resolves to
+(`aliased`), and a record of another plan
 (`second`: control `--on`'s for another machine, `ON_DIFFERS`, with its own line and the bootstrap account's removal;
 a control VM's, `DIFFERS`). A fleet's record handing over goes to control's half's `rehanded` before any question, as
 `control`'s does, where a name the record hands over that `machines.yml` does not list, which only a Proxmox host could
-hold, is refused (`UNHOSTED_LEFT`), never dropped by `machines.split`, which has no first host to give it to. Else the
-plan (`PLANNED`: the controller and the machine, the bootstrap account and its expiry, its host key taken at this first
-connection and pinned for its address in the state folder's `known_hosts` or checked against the one pinned there, the
-steps after, and what it changes there, below) and the yes. Then `probed`, before anything is asked or made there: the
-machine reached by the run's route as a listed machine at its port, strict against the key pinned for its address
-where one is (`KEY_DIFFERS`), else taking its key at this first use, running `systemctl is-enabled nftables.service`;
-refused where it is not reached (`UNPROBED`), its key is no ed25519 key (`NOT_ED25519`) or `nftables.service` is
-enabled (`NFTABLES`, the controller role's own refusal). Then the export, written by `export.checked` and
+hold, is refused (`UNHOSTED_LEFT`), never dropped by `machines.split`, which has no first host to give it to. Then
+`probed`, before anything is asked or made there: the machine reached by the run's route as a listed machine at its
+port, strict against the key pinned for its address where one is (`KEY_DIFFERS`), else taking its key at this first
+use, running `PROBE`, which says Tailscale's state and each interface that holds the address; refused where it is not
+reached (`UNPROBED`), its key is no ed25519 key (`NOT_ED25519`), its Tailscale has a login (`LOGGED_IN`: the step
+after would take the person's node for the controller's; one the folder's record accounts for, a run again's, goes on)
+or cannot be read (`TAILNET_UNREAD`), or no one interface holds the address (`UNHELD`, the updater's own refusal). Else
+the plan (`PLANNED`: the controller and the machine, the bootstrap account and its expiry, its host key taken at this
+first connection and pinned for its address in the state folder's `known_hosts` or checked against the one pinned
+there, the steps after, what it changes there and what stays as it was, below) and the yes. Then the export, written by `export.checked` and
 `export.write` as the control VM's run writes it (a fleet of machines alone exports, card L71); the bootstrap key and
 the bootstrap's record (VMID 0, the machine's port kept where it is not 22, every ssh of the bootstrap's at that port,
 `Plan.port`); then `enrolled`: the person's sudo password asked hidden (sent only where sudo asks one, never kept), the
 guest helper's `bootstrap-make` making `names.BOOTSTRAP` with the bootstrap key alone and an expiry two days on, never
-none, refusing one whose expiry has passed, which a hand-over closed ([§16.10](10-guest.md)), over the Target past the
-probe, which checks the key it took, and that key pinned (`bootstrap.pinned`); one not made is said (`UNENROLLED`),
-exit 2, and a run again goes on. Then the store's passphrase, and control's half (`_half`, card L60) at a `Where` with no
+none, refusing one whose expiry has passed, closed where a hand-over closed it and expired where it ran out
+([§16.10](10-guest.md)), over the Target past the probe, which checks the key it took, and that key pinned
+(`bootstrap.pinned`); one not made is said (`UNENROLLED`), exit 2, and a run again goes on; one the machine stopped
+answering in once the helper ran may be made (`UNSURE`), as a pin that cannot be written leaves it made. Then the store's passphrase, and control's half (`_half`, card L60) at a `Where` with no
 Proxmox host and no host's secrets, over a direct way: the release, the store, the tailnet, this computer enrolled, the
 passkey, the saves and the last step as a control VM's, said as `HANDED_ON`, each of its words said of the machine and
-of `control --on`'s line (`bootstrap.worded`, through `Half`'s `noun` and `again`). Each refusal once the account is
-made says it stays until its expiry and the command that removes it now (`OPEN`, `removal`). What `--on` changes on the
-machine is the controller's accounts, folders, packages and units, `sshd`'s settings for its own two accounts alone
-(`install.drop_in`'s `own`: the password and keepalive lines in the bridge's and the jump's `Match User` blocks, none
-outside them), and one `nftables` table of its own that accepts by default and holds the controller's own port, HTTPS
-(Tailscale Serve's), to the tailnet and the interface it is reached on (`upkeep.table`'s `own`): its interfaces, its
-other services and `sshd`'s password settings for every other account stay as they were, the hand-over naming no agents'
-bridge (the updater's `OWN`, kept in the inputs). The hand-over closes the bootstrap account whole: its key files, its
+of `control --on`'s line (`bootstrap.worded`, through `Half`'s `noun` and `again`). Each refusal once the account may
+be made, and a cancel or an interrupt there, says it stays until its expiry and the command that removes it now
+(`OPEN`, `removal`). What `--on` changes on the machine is the controller's accounts, folders, packages and units; the
+apt sources of Tailscale and GitHub's CLI, each added only where the machine has no source of its own for its URI,
+which apt then installs from, and removed again by a role that fails after adding it; `sshd`'s settings for its own two
+accounts alone (`install.drop_in`'s `own`: the password and keepalive lines in the bridge's and the jump's `Match User`
+blocks, none outside them), whose key lines answer only from the tailnet's ranges and the networks of the interface it
+is reached on (the updater's `from=`, `_held_from`, read back without it); and Tailscale joined, a node this run did not
+join never logged out (`handover.UNJOINED`). Its interfaces, its firewall (no table, `nftables` not installed, and the
+role's `ssh.socket` and `nftables.service` checks skipped), apt's upgrade settings (no `names.UNATTENDED`,
+`unattended-upgrades` not installed: the person's own), its other services and `sshd`'s password settings for every
+other account stay as they were, the hand-over naming no agents' bridge and, where the address is `tailscale0`'s, no
+owner's interface (the updater's `OWN`, kept in the inputs). The hand-over closes the bootstrap account whole: its key files, its
 sudo rule and its expiry (`handover.hand`). Every plan of `control`'s says
 plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never a second copy of a controller beside one
 that runs, a control VM on Proxmox included, a lost one rebuilt from its export once it is stopped, which a rebuild's
@@ -2867,7 +2876,7 @@ a patch under `names.PYTHONS` the minor link no longer points to, and those that
 (`NEEDRESTART-SVC`) as running a library an update replaced. A job's instance is never named there: a job runs its patch
 and its libraries until it ends, and its next start takes the new ones. **The system** patches itself by
 unattended-upgrades as Ubuntu ships it, from the security origins, with the periodic runs on and no automatic reboot
-(`names.UNATTENDED`); needrestart's one line (`names.NEEDRESTART_OVERRIDE`, in `names.NEEDRESTART`) leaves every unit of
+(`names.UNATTENDED`), but on a machine of the person's own, whose upgrades stay the person's (`install.MACHINE_WIDE`); needrestart's one line (`names.NEEDRESTART_OVERRIDE`, in `names.NEEDRESTART`) leaves every unit of
 the product to the product, a job's instance among them, since its restart would end the job or seal the store. **The
 firewall** is one nftables table of the product's own (`names.TABLE`), in one file (`names.FIREWALL`) that declares,
 deletes and defines it in one transaction, so a second load replaces it; its unit (`names.FIREWALL_UNIT`), before the
@@ -2881,7 +2890,7 @@ but the agents' bridge. No other ICMP type is taken, so nothing answers on the b
 listener report) and no agent there gives the controller a route. Tailscale's own chains never touch the table, nor its
 restart, and Serve needs no rule, its traffic taken in `tailscaled`'s netstack before any kernel hook. `report` says
 whether the table is loaded, by nft's word, and `"none"` where no firewall is installed by design (no `names.FIREWALL`,
-on a machine not the product's own), so that a missing table is never taken for one; the health record carries that,
+on a machine not the product's own, control `--on`'s), so that a missing table is never taken for one; the health record carries that,
 the units to restart and whether an update was cut short from the updater's report, asked on its socket (`tests/unit/test_control_upkeep.py`,
 `test_control_updater.py`).
 

@@ -129,6 +129,9 @@ APT = "apt-get"
 APT_LOCK = 600.0
 FIRST_TAKES = ("version", "repository", "signers", "name", "agents", "address")
 OWN = "own"
+TAILNET = "tailscale0"
+TAILNET_RANGES = ("100.64.0.0/10", "fd7a:115c:a1e0::/48")
+HELD_FROM = re.compile(r'from="[^"]*",')
 ROLE = "controller"
 SYSTEM_PYTHON = "/usr/bin/python3"
 PLAY = (
@@ -694,6 +697,11 @@ def keys(place: Place, files: dict[str, list[str]]) -> dict[str, Any]:
     for path in KEY_FILES:
         if not all(check.check(path, line) for line in files[path]):
             raise Refused(f"A line for {path} is not in its one form: nothing is written.")
+    held = _held_from(place)
+
+    def text(lines: list[str]) -> str:
+        return check.text([f"{held}{line}" for line in lines])
+
     for path, account in KEY_FILES.items():
         if place.groups.get(path, -1) < 0:
             raise Refused(f"There is no account {account} to read {path}: nothing is written.")
@@ -701,11 +709,12 @@ def keys(place: Place, files: dict[str, list[str]]) -> dict[str, Any]:
     busy = "Another request writes the key files: ask again when it has ended."
     written: list[str] = []
     with _locked(place, place.keys, "no key file is written", busy) as folder:
-        lost = check.lost(_present(folder, names.JUMP_AUTHORIZED_KEYS_NAME), files[names.JUMP_AUTHORIZED_KEYS])
+        present = [HELD_FROM.sub("", line, count=1) for line in _present(folder, names.JUMP_AUTHORIZED_KEYS_NAME)]
+        lost = check.lost(present, files[names.JUMP_AUTHORIZED_KEYS])
         try:
-            _each(place, folder, files, check.text, written)
+            _each(place, folder, files, text, written)
         except OSError as error:
-            written = _renamed(place, folder, check.text(files[names.JUMP_AUTHORIZED_KEYS]), lost, written)
+            written = _renamed(place, folder, text(files[names.JUMP_AUTHORIZED_KEYS]), lost, written)
             before = ", ".join(written) or "none"
             said = f"The updater failed: {_plain(str(error))}. Key files written before it: {before}."
             return {"ok": False, "said": said, "written": written, **_ends(place, lost, written)}
@@ -716,6 +725,36 @@ def keys(place: Place, files: dict[str, list[str]]) -> dict[str, Any]:
     if ended.get("missed"):
         said += f" Sessions of the jump whose end failed: {ended['missed']}."
     return {"ok": True, "said": said, "written": written, **ended}
+
+
+def _held_from(place: Place) -> str:
+    """The option each key line takes first on a machine of the person's own (OWN, review 692's M2): from= the
+    tailnet's ranges and the networks of the owner's interface the inputs name; "" elsewhere. Refused, nothing
+    written, where ip cannot read that interface."""
+    try:
+        given = _inputs(place)
+    except Refused:
+        return ""
+    if given.get(OWN) is not True:
+        return ""
+    held = list(TAILNET_RANGES)
+    owner = given.get("owner")
+    if isinstance(owner, str) and owner:
+        said = _out([place.ip, "-o", "address", "show", "dev", owner], "/", "ip address show")
+        try:
+            held += _networks(said)
+        except ValueError:
+            raise Refused(f"ip says an address of {owner} out of its form: nothing is written.") from None
+    return f'from="{",".join(dict.fromkeys(held))}",'
+
+
+def _networks(said: str) -> list[str]:
+    """The network of each address ip -o address says; ValueError where one is out of its form."""
+    import ipaddress
+
+    rows = [line.split() for line in said.splitlines()]
+    held = [words[3] for words in rows if len(words) > 3 and words[2] in ("inet", "inet6")]
+    return [str(ipaddress.ip_interface(each).network) for each in held]
 
 
 def _present(folder: int, name: str) -> list[str]:
@@ -1247,6 +1286,8 @@ def first(place: Place, request: Mapping[str, str], handing: bool = False) -> di
             "controller_listen": [],
             "controller_own": request.get(OWN) == "yes",
         }
+        if variables["controller_own"] and variables["controller_owner_interface"] == TAILNET:
+            variables |= {"controller_owner_interface": ""}
         if handing and not variables["controller_own"]:
             variables |= {"controller_bridge": variables["controller_owner_interface"]}
             variables |= {"controller_owner_interface": ""}

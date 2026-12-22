@@ -9,13 +9,11 @@ from collections.abc import Mapping
 from typing import Final
 
 from claude_vm.control import names
-from claude_vm.control.updater.updater import PATCH
+from claude_vm.control.updater.updater import PATCH, TAILNET
 
 LOOPBACK: Final = "lo"
-TAILNET: Final = "tailscale0"
 WIREGUARD: Final = 41641
 SSH: Final = 22
-HTTPS: Final = 443
 NEIGHBOURS: Final = ("nd-neighbor-solicit", "nd-neighbor-advert")
 ROUTERS: Final = ("nd-router-advert", "mld-listener-query")
 NFT: Final = "/usr/sbin/nft"
@@ -32,11 +30,11 @@ class Refused(ValueError):
     """An interface the table cannot name, said in one sentence."""
 
 
-def table(bridge: str, owner: str | None = None, own: bool = False) -> str:
+def table(bridge: str, owner: str | None = None) -> str:
     """The firewall's one file: names.TABLE declared, deleted and defined in one transaction. Input dropped but for
     loopback, established and related traffic, SSH and echo on the tailnet and owner (the owner's interface, if any),
-    NEIGHBOURS everywhere, and ROUTERS and WireGuard's port on all but bridge; where own (control --on), HTTPS alone
-    dropped from all but the tailnet and owner. Refused where bridge or owner is not an interface's name, or taken."""
+    NEIGHBOURS everywhere, and ROUTERS and WireGuard's port on all but bridge. Refused where bridge or owner is not an
+    interface's name, or is taken."""
     answering = [TAILNET, *([] if owner is None else [owner])]
     for interface in (bridge, *answering[1:]):
         if not INTERFACE.match(interface):
@@ -45,8 +43,6 @@ def table(bridge: str, owner: str | None = None, own: bool = False) -> str:
             raise Refused(f"{interface} is no interface the owner or the agents' bridge can name.")
     if owner == bridge:
         raise Refused("The owner's interface cannot be the agents' bridge, where nothing answers.")
-    if own:
-        return _own_table(answering)
     rules = ["ct state established,related accept", f'iifname "{LOOPBACK}" accept']
     for interface in answering:
         rules += [f'iifname "{interface}" tcp dport {SSH} accept']
@@ -61,21 +57,6 @@ def table(bridge: str, owner: str | None = None, own: bool = False) -> str:
         f"table inet {names.TABLE} {{\n"
         "  chain input {\n"
         "    type filter hook input priority filter; policy drop;\n"
-        f"{body}"
-        "  }\n"
-        "}\n"
-    )
-
-
-def _own_table(answering: list[str]) -> str:
-    rules = [f'iifname "{interface}" tcp dport {HTTPS} accept' for interface in answering]
-    body = "".join(f"    {rule}\n" for rule in (*rules, f"tcp dport {HTTPS} drop"))
-    return (
-        f"table inet {names.TABLE}\n"
-        f"delete table inet {names.TABLE}\n"
-        f"table inet {names.TABLE} {{\n"
-        "  chain input {\n"
-        "    type filter hook input priority filter; policy accept;\n"
         f"{body}"
         "  }\n"
         "}\n"
