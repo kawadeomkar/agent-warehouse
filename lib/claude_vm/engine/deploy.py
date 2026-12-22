@@ -12,7 +12,7 @@ import sys
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ..fleet import hosts, overrides, paths, sealed
 from ..guest import keys, marker
@@ -240,6 +240,25 @@ class Asked:
     agent: bool = False
     marking: bool = True
     decided: adoption.Decided | None = None
+    handing: Handing | None = None
+
+
+class Handing(Protocol):
+    """At a client (card L44b, §16.11), a listed machine's adopt by its controller: seen before its question (the
+    sentence that stops it, or ""), then handed in place of the marker's write (its exit status, J6's); the run
+    configures nothing, which is the controller's."""
+
+    async def seen(self, target: fleet.Target, at: runner.Target, key: hostkeys.Key | None) -> str: ...
+
+    async def handed(
+        self,
+        ctx: Context,
+        host: fleet.Host,
+        target: fleet.Target,
+        at: runner.Target,
+        read: marker.Absent | marker.Fields | marker.Unreadable,
+        decision: adoption.PartyDecision,
+    ) -> int: ...
 
 
 def _refused(sentence: str) -> int:
@@ -645,6 +664,11 @@ async def _adopted(
         )
         question = asking and first_decision.question in (adoption.Question.YES, adoption.Question.NAME)
         changing = first_decision.outcome is not adoption.Outcome.REFUSE
+        handing = asked.handing if question or first_decision.outcome is adoption.Outcome.ADOPT else None
+        if handing is not None and (why := await handing.seen(target, at, key)):
+            _stopped(ctx, target.identity, why)
+            failed += 1
+            continue
         if (question or first_decision.outcome is adoption.Outcome.ADOPT) and (
             why := await _base(ctx, first, target.name, env, strict=not fresh)
         ):
@@ -652,6 +676,8 @@ async def _adopted(
             failed += 1
             continue
         shown = _shown(target, at, key)
+        if asked.handing is not None:
+            shown += said(adoption.HANDOVER.strip(), {"rc": party.controller}) + "\n"
         token, answered = adoption.token_of(read), False
         if question:
             changes = "\n".join(
@@ -687,6 +713,10 @@ async def _adopted(
                 report.say(ctx, target.identity, "vm", STALE.format(name=target.name), "")
                 read, given = now, way
         decision = adoption.decide_party(party, read, given, machine=target.name)
+        if asked.handing is not None and decision.outcome is adoption.Outcome.CHANGE:
+            reads[target.name], how[target.name] = read, given
+            decisions.append(decision)
+            continue
         unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
         if not asked.marking and (decision.outcome is ADOPTED or unfinished):
             text = said(MARKED_AT_THE_COMPUTER, {"name": target.name})
@@ -720,7 +750,16 @@ async def _adopted(
                 continue
         if decision.sentence and decision.outcome is not ADOPTED:
             report.say(ctx, target.identity, "vm", decision.sentence, again)
-        if decision.outcome is ADOPTED:
+        if decision.outcome is ADOPTED and asked.handing is not None:
+            status = await asked.handing.handed(ctx, host, target, acting, read, decision)
+            if status != EXITS["done"]:
+                if status == EXITS["machine_refused"]:
+                    decisions.append(_overruled(decision, ""))
+                else:
+                    failed += 1
+                continue
+            report.say(ctx, target.identity, "vm", decision.sentence, "")
+        elif decision.outcome is ADOPTED:
             data = marker.render(target.name, datetime.datetime.now().date(), fleet_id)
             password = remote.Password(lambda: host.password)
             written = await marker.write(ctx.job, acting, data, env=env, password=password)
@@ -1218,6 +1257,10 @@ async def _walked(ctx: Context, host: fleet.Host, asked: Asked, held: list[runlo
                 )
             return EXITS["cancelled"] if ctx.cancelled.is_set() else EXITS["done"]
         started = await adopting(ctx, host, asked) if asked.stage != ALIASES else None
+        if asked.handing is not None:
+            if started is not None:
+                held.append(started.held)
+            return EXITS["done"] if started is None else adoption.run_exit(started.decisions, failed=started.failed)
         if started is not None:
             held.append(started.held)
             asked = dataclasses.replace(asked, decided=started.decided)
@@ -1318,6 +1361,7 @@ def asked_of(
     terminal: bool = False,
     attended: bool = False,
     source: tuple[str, str] | None = None,
+    handing: Handing | None = None,
 ) -> Asked:
     """What a deploy of values asks (read), the host's settings resolved, at a computer or a controller's job alike:
     the VMs chosen, listing giving the machines.yml lists among them (and refusing as the fleet refuses them); Unread,
@@ -1370,6 +1414,7 @@ def asked_of(
         machines=listed,
         adopt=values.get("adopt") is True,
         agent=starter == "mcp",
+        handing=handing,
     )
 
 
@@ -1385,10 +1430,10 @@ def title_of(values: Mapping[str, object], host_name: str, many: bool) -> str:
     return line("deploy", values, refused=True, host_flag=None if values.get("host") else host_name if many else "")
 
 
-def deploy(run: Any, **values: object) -> int:
+def deploy(run: Any, *, handing: Handing | None = None, **values: object) -> int:
     """deploy's handler (words.py's row): --remove-key refused outside a configure, then the links the form asks (walk),
     under each VM's lock, or, for --only template and for a configure or an --only ssh-config that names none, the
-    fleet's. The exit status."""
+    fleet's; handing, a client's (Handing), adopts alone. The exit status."""
     refused = refusal(values)
     if refused is not None:
         return _refused(refused)
@@ -1432,6 +1477,7 @@ def deploy(run: Any, **values: object) -> int:
             terminal=asks(stage),
             attended=getattr(run, "attended", False) is True,
             source=getattr(run, "source", None),
+            handing=handing,
         )
     except Unread as unread:
         return _refused(unread.sentence)

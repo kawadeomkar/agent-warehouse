@@ -385,6 +385,24 @@ ever undoes the release. `--tell` (`told_alone`) tells the controller alone, rea
 only where this computer's record names a controller and lists the machine on neither its hand-over nor its retire's
 list, and refused otherwise (`tests/unit/test_control_released.py`).
 
+**`deploy` at a client naming a listed machine (card L44b).** The person's computer adopts a machine new to the fleet
+and hands it over in the same command, so no marker ever names a controller that cannot log in to it.
+`lib/claude_vm/control/client/remote.py` hands a `deploy` that names a machine `machines.yml` lists to
+`lib/claude_vm/control/client/adopting.py`'s `run` first (an agents' device's run is not: the controller's job refuses
+it). It sends `machines.yml` where the controller's copy is another (`bootstrap._relisted`, the call `machines.listed`),
+so the controller's record holds the machine before anything on it changes; a send that fails stops the run before any
+machine. Then `engine/deploy.py`'s own adopting runs for the listed machines named alone, with a `Handing` (`AtClient`):
+J7's `y` (its question names the hand-over), J9's typed name, `--adopt` unattended and the host key's first use are
+deploy's own ([§16.4](4-engine.md)). Before the question, the controller's scan of the machine (`machine.scan`) is
+compared with the host key this computer sees; a machine the controller does not reach, or reaches with another key, is
+named and changed by nobody. After the yes, in place of the marker's write, `adopted.one` hands that one machine over
+under the run's own run lock: the controller's key line, the controller's proof (`machine.prove`, which files the key
+held), then the marker written once by the compare-and-write, naming the controller; a proof that fails takes the line
+out again and writes no marker. The run configures nothing: the configure of the machines handed over, with the rest of
+the names and never `--adopt`, is the controller's `deploy` job, whose deploy of a listed machine is still refused
+(`verbs.LISTED`) until it is built. The exit status is the worse of the two (`tests/unit/test_control_adopting.py`,
+`tests/unit/test_aw_controller_lines.py`).
+
 **`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
 controller's `logs` (`lib/claude_vm/control/service/listing.py`), which starts and writes nothing: with no job, the jobs
 the caller may follow, newest first, 200 at most, each with its kind, state, start, end, the device that asked and its

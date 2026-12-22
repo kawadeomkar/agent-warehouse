@@ -1,8 +1,8 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
-verb asked as its method, followed to its end, drawn as at a computer (control/job/drawn.py), a destroy's saves then
-collected (client/saves.py); cancel as job.cancel (UNNAMED with no job); logs <job> --follow as job.follow; status,
-control, settings, vault, host, login, mcp and the logs' list as their modules ask them; code run here (client/code.py);
-any other verb refused. An agents' server asks as its agent device or is refused, and is refused code (AGENTS_CODE)."""
+verb asked as its method, followed to its end, drawn as at a computer (control/job/drawn.py), a deploy's listed machines
+adopted here first (client/adopting.py), a destroy's saves collected (client/saves.py); cancel as job.cancel; logs <job>
+--follow as job.follow; status, control, settings, vault, host, login, mcp and the logs' list as their modules ask them;
+code run here (client/code.py); any other verb refused. An agents' server asks as its agent device, never code."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ JOB_OWN: Final = "job."
 DECLARING: Final = frozenset({"deploy", "destroy"})
 JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
 JOBS: Final = frozenset({"deploy", "destroy"})
+DEPLOY: Final = "deploy"
 CONTROL: Final = "control"
 MCP: Final = "mcp"
 CODE: Final = "code"
@@ -153,7 +154,25 @@ def client(
 
         return code.word(where, controller, paths.control_dir(environ), run, values, environ)
     browse = None if agents_device(controller) else control.browse
+    if verb.name == DEPLOY:
+        from claude_vm.control.client import adopting
+
+        here = adopting.run(where, record, controller, run, values, environ)
+        if here is not None:
+            status, rest = here
+            if rest is None:
+                return status
+            there = asked(controller, paths.control_dir(environ), verb, run, rest, browse=browse)
+            return _worse(status, there)
     return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
+
+
+def _worse(here: int, there: int) -> int:
+    """The worse of a deploy's two exit statuses, its adoption here and its job at the controller (J6's order)."""
+    for meaning in ("cancelled", "failed", "refused", "machine_refused", "left_out"):
+        if EXITS[meaning] in (here, there):
+            return EXITS[meaning]
+    return EXITS["done"]
 
 
 def handing_adopted(record: FleetRecord) -> bool:
