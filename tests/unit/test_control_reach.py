@@ -283,6 +283,8 @@ async def test_a_job_reaches_its_machine_by_identity_through_the_hop_signed_by_t
             async with _relaying(Relay(holder, agent), short) as relayed:
                 monkeypatch.setenv(reach.RELAY, str(relayed))
                 on = await reach.Machines(_settings([], hosted)).machine(cast("main.Context", ctx), alias, "alpha")
+                # The hop's agent named by its lines alone: every ssh's agent the relay, as a deploy's (L-A).
+                assert on.env[reach.RELAY] == str(relayed), on.env[reach.RELAY]
                 ran.append(await on.run(["echo", "reached"], limits=runner.Limits()))
                 hop_alone = await asyncio.to_thread(
                     _signed_by,
@@ -426,6 +428,8 @@ async def test_two_hosts_reached_in_one_job_are_each_handed_their_own_hop_agent_
     handed = [reach.hop_file(ctx.home, reach.HOP_HOSTS, each.host) for each in (lab, far)]
     assert all(hosts in argv for argv, hosts in zip(ctx.added, handed, strict=True))
     assert [settings["known_hosts"] for settings, _ in reached] == [handed[0], handed[1], handed[0]]
+    # test: a sign-in's hop lines naming no agent, which a deploy's name (review 696's L-A)
+    assert [settings.get("agent") for settings, _ in reached] == sockets
     for keyless in (dataclasses.replace(lab, host="none", hop_keys=()), dataclasses.replace(lab, hop_keys=("x y",))):
         with pytest.raises(main.Refused, match="^No host key of none's is kept for its hop|^No host key of lab's"):
             await reach._hopped(cast("main.Context", ctx), hop, keyless, "cp")

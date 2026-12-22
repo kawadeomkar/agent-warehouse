@@ -408,9 +408,8 @@ def operation(
     """method (names.DEPLOY or names.DESTROY) as the service serves it: made's job-starting operation of its verb, its
     host named (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds
     several; a destroy given the recipients sealed reads (SEALED), never the client's; a deploy the machines it names
-    as machines reads them (NAMED_VMS, its grant's, card L59), and its template's repairs as repairs lists them
-    (REPAIRS); refused with refusals(method)'s codes, and a destroy whose work opens no host (built) with UNBUILT
-    before anything is asked (card L67)."""
+    as machines reads them (NAMED_VMS, card L59) and its template's repairs as repairs lists them (REPAIRS); refused
+    with refusals(method)'s codes, a destroy whose work opens no host (built) with UNBUILT first (card L67)."""
     planned = plan() if method == names.DEPLOY else destroying()
     if method == names.DEPLOY and machines is not None:
         planned = dataclasses.replace(planned, inputs=functools.partial(named, machines, repairs), reached=reached)

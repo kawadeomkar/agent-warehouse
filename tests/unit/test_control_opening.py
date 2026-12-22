@@ -272,9 +272,9 @@ def _deployed(
     inputs: Mapping[str, object] | None = None,
     **more: object,
 ) -> tuple[str, list[str]]:
-    """chosen deployed by production's deploy job (job_main.works()), nothing of it patched, asked more beside, its
-    plan's inputs (none by default): its end and what it said, each secret it asked the key holder for put in said. The
-    job's home gets no machines.yml."""
+    """chosen deployed by production's deploy job (job_main.works()), patched in nothing but what its caller stands in,
+    asked more beside, its plan's inputs (none by default): its end and what it said, each secret it asked the key
+    holder for put in said. The job's home gets no machines.yml."""
     keys = Keys(names.DEPLOY, host, vault)
     arguments = {verbs.HOSTED: host, "names": list(chosen), **more}
     ctx, job = _ctx(folder, names.DEPLOY, arguments, keys, handed)
@@ -288,7 +288,7 @@ def _deployed(
     return end, [str(event["text"]) for event in job.events.said]
 
 
-def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against_the_fake_with_nothing_patched(
+def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against_the_fake(
     fake: Fake,  # noqa: F811
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -298,7 +298,8 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     refused; the managed SSH config's, a name another host's alias records refused; another host, which a job cannot
     ask, refused by name, as is one whose files the service could not read; and a VM whose host key the job does not
     file refused by name. machines.yml is never written into the job's home. A name none of them refuses goes on to the
-    route, whose ssh -G a test's stand-in refuses (the next test settles it direct)."""
+    route, whose ssh -G a test's stand-in refuses (the next test settles it direct). Nothing of the job is patched but
+    the template's read in the repair's case, stood in unread (review 696's L-B)."""
     host, vault, where, person = _host(), _vault(), _where(), tmp_path / "person"
     _unvaulted(monkeypatch)
     (paths.fleet_dir(where) / machines.FILE).write_text(LISTED)

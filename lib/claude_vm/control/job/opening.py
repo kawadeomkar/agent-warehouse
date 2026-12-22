@@ -366,7 +366,7 @@ async def _hop(ctx: Context, host: str, fields: hosts.HostFile, control: str) ->
         raise Refused(UNHOPPED.format(code=refused.code, host=host)) from None
     hop_at = (fields.address, fields.jump or fields.ssh_user, fields.ssh_port)
     try:
-        settings, _ = await reach.hopped(ctx, key, host, hop_at, kept, control, signs=True)
+        settings, _ = await reach.hopped(ctx, key, host, hop_at, kept, control)
     except Unreached as refused:
         raise Refused(str(refused)) from None
     return settings

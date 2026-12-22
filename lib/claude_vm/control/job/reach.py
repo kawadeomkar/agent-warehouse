@@ -174,8 +174,8 @@ class Machines:
         env = {**os.environ, "SHELL": status_read.SHELL}
         dialled = await asyncio.to_thread(route.addresses_of, where.hop_address, LISTEN_MOST)
         if route.route_rule(where.route, dialled) == "host":
-            hop, agent = await _hopped(ctx, await ctx.secret(store.HOP_KEY), where, control)
-            settled, env = {**settled, "route": "host", "hop": hop}, {**env, RELAY: agent}
+            hop, _ = await _hopped(ctx, await ctx.secret(store.HOP_KEY), where, control)
+            settled = {**settled, "route": "host", "hop": hop}
         run = run_of(ctx, identity, where.name, where.host)
         given = {**layer.unsigned(where.options), AGENT_OPTION: relay}
         target = await routes.controller_target(
@@ -239,14 +239,12 @@ async def hopped(
     hop_at: tuple[str, str, int],
     hop_keys: Sequence[str],
     control: str,
-    *,
-    signs: bool = False,
 ) -> tuple[dict[str, object], str]:
     """The hop's settings for host (route.hop_settings), reached at hop_at (its address, account and port), its key's
     public half offered alone, its host's keys hop_keys' lines alone, written in the job's own file, and the socket of
-    the job's own ssh-agent for that host, given the private half held to the hop's host key, once a job, named in the
-    settings where signs (a deploy's, card L59b): Refused where hop_keys holds none, and where the agent did not take
-    the key; that agent, or one whose ask was cancelled first, ended and its socket gone, never reused."""
+    the job's own ssh-agent for that host, given the private half held to the hop's host key, once a job, named in
+    every line of the hop's (IdentityAgent; review 696's L-A): Refused where hop_keys holds none, and where the agent
+    did not take the key; that agent, or one whose ask was cancelled first, ended and its socket gone, never reused."""
     import asyncio
     import contextlib
 
@@ -265,7 +263,7 @@ async def hopped(
     public, socket, hosts = (hop_file(ctx.home, each, host) for each in (HOP_PUBLIC, HOP_AGENT, HOP_HOSTS))
     settings = route.hop_settings(
         runner.SSH_PROGRAM, account, address, port, public, control, host, pinned=True, known_hosts=hosts,
-        agent=socket if signs else "",
+        agent=socket,
     )  # fmt: skip
     if os.path.exists(socket):
         return dict(settings), socket
