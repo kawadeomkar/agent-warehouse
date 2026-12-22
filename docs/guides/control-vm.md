@@ -276,15 +276,19 @@ says that "only a person" means a person at a terminal: what is asked at a termi
 approval under `approvals_cli: typed:`) an agent with a shell and a pseudo-terminal can type too; a passkey it cannot
 give, and the MCP tool never types.
 
-A controller on a machine of your own, always on, in place of a control VM (`aw control --on <machine>`), is not ready
-yet, and help leaves it out. In a fleet with Proxmox hosts it signs in as each host's administrator before its plan, as
-`aw control` does, makes no VM there, only each host's read-only token for the status reads, and at its last step hands
-each host's pool and VMs over to the controller on your machine. It refuses, before it asks anything, a machine whose Tailscale is already signed in or
-whose address no one interface holds. On that machine it would change the controller's own accounts, folders, packages
-and units; Tailscale's and GitHub CLI's apt sources, each added only where the machine has none of its own for it;
-sshd's settings for its two accounts alone, whose keys answer only from the tailnet and the network you reach it on;
-and Tailscale, which it signs in. Your interfaces, your firewall, your apt's upgrade settings, your other services and
-sshd's password settings for every other account stay as they were.
+A controller can run on a machine of your own, always on, in place of a control VM: `aw control --on <machine>`, where
+`<machine>` is a name your `~/.ssh/config` resolves (`aw control --on ctl`, its account one with `sudo`). Its run asks
+what a control VM's asks, the export's passphrase, the key holder's, the Tailscale auth key, the passkey at the link it
+shows and the recovery key written down, and your `sudo` password on that machine once, and hands every machine of
+`machines.yml` over to the controller; one it cannot reach, off say, stays to hand over, and `aw control --on <machine>`
+run again finishes it, asking nothing. In a fleet with Proxmox hosts it signs in as each host's administrator before its
+plan, as `aw control` does, makes no VM there, only each host's read-only token for the status reads, and at its last
+step hands each host's pool and VMs over to the controller on your machine. It refuses, before it asks anything, a
+machine whose Tailscale is already signed in or whose address no one interface holds. On that machine it changes the
+controller's own accounts, folders, packages and units; Tailscale's and GitHub CLI's apt sources, each added only where
+the machine has none of its own for it; sshd's settings for its two accounts alone, whose keys answer only from the
+tailnet and the network you reach it on; and Tailscale, which it signs in. Your interfaces, your firewall, your apt's
+upgrade settings, your other services and sshd's password settings for every other account stay as they were.
 
 ## Approvals at a control VM
 

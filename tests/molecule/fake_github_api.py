@@ -42,7 +42,8 @@ repository here, answering as GitHub did in experiment X15:
                          the repositories a minted token reaches
   /<name>/<repo>.git/info/refs?service=git-<upload|receive>-pack, POST /<name>/<repo>.git/git-<...>-pack
                          git's fetch and push over smart HTTP, the token as Basic's password: 401
-                         asking for one without; git upload-pack or receive-pack on the bare
+                         asking for one without, but for a fetch of a repository not private, as
+                         GitHub serves a public one; git upload-pack or receive-pack on the bare
                          repository in <git_root>
 
 A minted token reaches only its repositories: any other is 404, as GitHub answers, on the API and on
@@ -222,9 +223,10 @@ class Handler(BaseHTTPRequestHandler):
             return None
 
     def _git(self, url, body):
-        """git's fetch or push of /<owner>/<repo>.git as GitHub answers it (X15): 401 asking for a token without one;
-        404 for a repository the token does not reach; 403 for a push by a minted token without contents: write; else
-        git upload-pack's or receive-pack's own answer from the bare repository."""
+        """git's fetch or push of /<owner>/<repo>.git as GitHub answers it (X15): a fetch of a repository not private
+        with no token, as a public one is cloned (a release's, card L20i); else 401 asking for a token without one; 404
+        for a repository the token does not reach; 403 for a push by a minted token without contents: write; else git
+        upload-pack's or receive-pack's own answer from the bare repository."""
         owner, _, rest = url.path[1:].partition("/")
         name, _, tail = rest.partition(".git/")
         service = parse_qs(url.query).get("service", [""])[0] if tail == "info/refs" else tail
@@ -232,7 +234,8 @@ class Handler(BaseHTTPRequestHandler):
             self._bytes(404, b"Not Found\n")
             return
         token = self._pushed_with()
-        if token is None or token == "bad-token":
+        public = token is None and service != RECEIVE and name in {repo["name"] for repo in repos(private_too=False)}
+        if not public and (token is None or token == "bad-token"):
             self._bytes(401, b"Authentication failed\n", headers=[("WWW-Authenticate", 'Basic realm="GitHub"')])
             return
         held = MINTED.get(token)

@@ -1,0 +1,24 @@
+---
+# M-4's and X72's cases against what control --on left, then the second machine started and the run again, by
+# driver.py, which exits 0 only where every case held.
+- name: Verify control --on
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run the cases
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/driver.py"
+          - verify
+          - "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/on"
+      register: on_verified
+      changed_when: true
+      failed_when: false
+
+    - name: Assert every case held
+      ansible.builtin.assert:
+        that: (on_verified.stdout_lines | last | from_json).failed == []
+        fail_msg: "{{ on_verified.stdout_lines | last | default(on_verified.stderr) }}"
+        quiet: true

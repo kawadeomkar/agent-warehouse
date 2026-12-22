@@ -796,9 +796,9 @@ def test_the_row_and_its_calls() -> None:
     )
     making = {"address", "gateway", "nameserver", "name", "no_tpm", "replan", "export", "on"}
     hidden = {option.field: option.until for option in check.options_of(row) if option.until is not None}
-    assert hidden == {"retire": "L25", "on": "L20i"}, "review 628's M2: --on is out of help until its run in containers"
+    assert hidden == {"retire": "L25"}, "review 628's M2: --on is in help once its run in containers passes (L20i)"
     assert {option.field for option in check.options_of(row) if option.until is None} == {
-        *(making - {"on"}),
+        *making,
         "add_device",
         "approve",
         "join",
@@ -1554,7 +1554,7 @@ def _adopting(monkeypatch, made: dict[str, _Adopted]) -> list[tuple[str, str]]:
         machine = by_identity[str(params[prove.MACHINE])]
         asked.append((kind, machine.name))
         if kind == names.SCAN_MACHINE:
-            return ({"kind": prove.SCANNED, prove.KEYS: [MACHINE_HOST]},)
+            return ({"kind": prove.SCANNED, "data": {prove.KEYS: [MACHINE_HOST]}},)
         if machine.stops:
             runs[-1].stopping.set()  # type: ignore[attr-defined]
         return "Permission denied (publickey)." if machine.shut or not machine.keyed() else ()

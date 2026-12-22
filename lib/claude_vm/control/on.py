@@ -491,8 +491,9 @@ async def _made(
 ) -> int:
     """_body's run past the yes, of the machine, the export's target and the vault's key given: the record, its hosts
     among it, the export and the bootstrap account made (enrolled), each host's audit token (_audited), then control's
-    half; OPEN said after each refusal past the enrolment, and enrolling[0] true from the enrolment on, for _body's OPEN
-    where a cancel ends it (review 692's L2)."""
+    half; OPEN said after each refusal past the enrolment while the bootstrap key is kept (the half's last step closes
+    the account, then removes it: card L20i), and enrolling[0] true from the enrolment on, for _body's OPEN where a
+    cancel ends it (review 692's L2)."""
     import asyncio
 
     from ..engine import routes as roads
@@ -536,7 +537,7 @@ async def _made(
     head = {"name": plan.name, "vmid": None, "address": plan.ip, "folder": folder}
     head["exported"] = " ".join([b.EXPORTED.format(target=target), *exported[2]])
     status = await b._half(half).answered(roads.Way(()), typed, secrets, head)
-    return _open(said, machine, True, status)
+    return _open(said, machine, await asyncio.to_thread((folder / b.KEY).exists), status)
 
 
 class Signed(NamedTuple):

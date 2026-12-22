@@ -74,10 +74,13 @@
       when: item.1.stdout_lines | reject('equalto', item.0.file) | list | length == 0
       register: controller_repositories
 
+    # On a machine of the person's own, no package's recommends: iptables', which Tailscale's depends on, recommends
+    # nftables, a machine-wide firewall the plan leaves out there (install.MACHINE_WIDE, card L20i).
     - name: Install the control VM's packages, Tailscale and gh among them
       ansible.builtin.apt:
         name: "{{ controller_plan.packages }}"
         state: present
+        install_recommends: "{{ false if controller_own | bool else omit }}"
         update_cache: "{{ controller_repositories is changed }}"
   rescue:
     - name: Remove each apt repository this run added

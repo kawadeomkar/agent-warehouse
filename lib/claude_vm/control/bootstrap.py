@@ -2773,7 +2773,9 @@ def worded(text: str, noun: str = VM_NOUN, again: Line | None = None, signed: bo
         return text
     named = [(f"The control VM {name}", f"The controller {name} on {noun}")] if name else []
     named += [(f"the control VM {name}", f"the controller {name} on {noun}")] if name else []
+    control = printer.said("{control}", {"control": Line("control", {}, host_flag="")})
     pairs = [*named, ("The control VM", noun[:1].upper() + noun[1:]), ("the control VM", noun), (" (VMID 0)", "")]
+    pairs += [(f"{control} run again", "{line} run again"), (f"{control} goes on", "{line} goes on")]
     pairs += [(" (VMID None)", ""), ("control run again", "{line} run again")]
     pairs += [("run control again", "run {line} again"), ("control's run again", "{line} run again")]
     pairs += [] if signed else [("the administrator's login or the yes", "the yes")]
