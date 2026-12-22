@@ -56,6 +56,7 @@ from claude_vm.ssh import runner
 __all__ = ["agent", "short"]
 
 NOLOGIN = "/usr/sbin/nologin"
+HUNG = -100
 
 PLACE = {
     "host": "lab", "name": "alpha", "address": "127.0.0.1", "vmid": 100,
@@ -361,13 +362,16 @@ def test_each_host_s_hop_files_are_the_job_s_own_and_two_hosts_never_share_one()
 
 
 class Child:
-    """A child of the job's, stood in: an ssh-agent that runs until killed, or an ssh-add that exits code."""
+    """A child of the job's, stood in: an ssh-agent that runs until killed, or an ssh-add that exits code (HUNG: one
+    that never answers)."""
 
     def __init__(self, code: int | None) -> None:
         self.code, self.killed = code, False
         self.returncode: int | None = None
 
     async def communicate(self, given: bytes | None = None) -> tuple[bytes, bytes]:
+        if self.code == HUNG:
+            await asyncio.Event().wait()
         self.returncode = self.code
         return b"", b""
 
@@ -430,15 +434,29 @@ async def test_two_hosts_reached_in_one_job_are_each_handed_their_own_hop_agent_
 @pytest.mark.anyio
 async def test_a_hop_agent_that_did_not_take_the_hop_s_key_is_ended_and_never_reused(tmp_path: Path) -> None:
     """Review 640's L2: an agent whose ssh-add failed is killed and its socket removed, so the next machine on that
-    host starts another and is refused in the same clear words, never handed the agent that holds no key."""
-    ctx, hop = Hops(tmp_path, [1, 1]), Secret(service._ed25519())
+    host starts another and is refused in the same clear words, never handed the agent that holds no key. Review 695:
+    so is one whose ask was cancelled while ssh-add ran (the key holder's bound at a deploy), and the next ask starts
+    another, which takes the key."""
+    ctx, hop = Hops(tmp_path, [1, 1, HUNG, 0]), Secret(service._ed25519())
     lab, _, _ = _hops()
     for _ in range(2):
         with pytest.raises(main.Refused) as refused:
             await reach._hopped(cast("main.Context", ctx), hop, lab, "cp")
         assert str(refused.value) == "The job's ssh-agent for the hop did not take the hop's key."
     assert len(ctx.agents) == 2 and all(child.killed for child in ctx.children[::2])
-    assert not os.path.exists(reach.hop_file(ctx.home, reach.HOP_AGENT, lab.host))
+    socket = reach.hop_file(ctx.home, reach.HOP_AGENT, lab.host)
+    assert not os.path.exists(socket)
+    asking = asyncio.create_task(reach._hopped(cast("main.Context", ctx), hop, lab, "cp"))
+    for _ in range(100):
+        if len(ctx.added) == 3:
+            break
+        await asyncio.sleep(0.01)
+    asking.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asking
+    assert ctx.children[-2].killed and ctx.children[-1].killed and not os.path.exists(socket)
+    assert (await reach._hopped(cast("main.Context", ctx), hop, lab, "cp"))[1] == socket
+    assert len(ctx.agents) == 4 and not ctx.children[-2].killed
 
 
 def _print(public: str) -> str:

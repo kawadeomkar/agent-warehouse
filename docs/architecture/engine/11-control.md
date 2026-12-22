@@ -445,11 +445,14 @@ no reach key either: a host's address and jump account (`host.yml`) ride in the 
 and ssh options at a controller with them as the controller's own rows. The service's own settings (the agents' cap,
 the sign-in code's time, the App's opt-in) are read through it, the one host a setting is asked for read alone, and
 `Jobs.launch` hands each job the layer as it stands in its inputs (`layer`, 256 KiB at most as JSON; the kept rows
-alone where no fleet is opened), with the controller's own values of `network_proxy` and `tls_ca_file` beside it
-(`controller`, read from the client.yml of the service's home, never in the layer), the inputs written compact; from
-them the job works its settings out as a computer works them out from its files (`Context.values` and
-`Context.settings`, `overrides.resolve` given the layer's two files and a `client.yml` of the controller's two rows
-alone, every other row of this computer's at its default); the key check's and the App's making's settings are read
+alone where no fleet is opened), with the controller's own values beside it (`controller`, read from the client.yml
+of the service's home, never in the layer): `network_proxy`, `tls_ca_file` and `vm_ssh_options` (`layer.ROWS`), the
+hosts map's `vm_ssh_route` (`layer.HOSTED_ROWS`) and the machines map's `vm_ssh_options` (`layer.MACHINE_ROWS`), a
+person's `IdentityAgent` among the options put aside (`layer.unsigned`: a VM signs through the job's relay), the inputs
+written compact; from them the job works its settings out as a computer works them out from its files
+(`Context.values` and `Context.settings`, `overrides.resolve` given the layer's two files and a `client.yml` of the
+controller's own rows alone, every other row of this computer's at its default), so that a deploy reaches a VM by the
+road a sign-in takes to it (review 695's L5, `tests/unit/test_control_layer.py`); the key check's and the App's making's settings are read
 so, and the renewal's scopes and opt-in and the mint's opt-in where no `Reach` gives it (`github.fleet_scopes`,
 `github.opted_in`). A job reads one inputs document: what a kind's plan gives beside its arguments (`Plan.inputs`, the
 renewal's running machines) is written in it with the layer. A status read's settings are the service's `fresh`, worked out with
@@ -2426,7 +2429,10 @@ grant gets the hop's key (`store.HOP_KEY`, Q7), asked only then and once a contr
 of the job's own held to the hop's host key (`reach.hopped`, as a sign-in's), its host keys the lines the service hands
 with `host.yml` (`layer.HOP_KEYS`, `fleet/hopkeys.py`), at `host.yml`'s address, port and jump (else `ssh_user`); every
 line of the hop's reads no ssh configuration (`-F none`), offers its key alone and signs by that agent
-(`route.hop_settings`' `agent`, `IdentityAgent`), while a VM's own line signs through the relay. The image build's route
+(`route.hop_settings`' `agent`, `IdentityAgent`), while a VM's own line signs through the relay. An agent whose
+`ssh-add` failed, or whose ask was cancelled first, is ended and its socket removed, so a later ask starts another and
+is never handed one that holds no key. Its shared connections are in the job's own control directory (`Held.control`,
+`units.CONTROL`, `/tmp/cp`), where `Job._masters` closes each at the job's end. The image build's route
 stays none (`images.Opened.route`). A deploy job at a controller makes a VM through to its provision's end
 (`tests/unit/test_control_opening.py`, `tests/unit/test_aw_routes.py`). An unopened host of a collection is that
 host's line (`images.Unopened`), the

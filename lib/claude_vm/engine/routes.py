@@ -315,7 +315,8 @@ async def _settled(run: Run, host: _Held, vms: bool) -> Route:
     setting = host.values[SETTING].value
     try:
         fields = host.fields
-        made = connections.Connections(paths.control_dir(host.environ), host.environ)
+        control = paths.control_dir(host.environ) if host.held is None else host.held.control
+        made = connections.Connections(control, host.environ)
         if not host.proxmox:
             settled = _direct(str(setting or "auto"))
         elif host.held is not None:

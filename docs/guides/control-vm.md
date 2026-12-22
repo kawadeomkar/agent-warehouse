@@ -85,10 +85,10 @@ name, where the fleet has another Proxmox host (the job holds no other host's to
 host key the control VM does not hold, such as one made from a computer since. Run those from a computer of the fleet's.
 The control VM hands a deploy the SSH host keys of the VMs it names alone, and keeps the key of each VM a deploy there
 makes; a VM whose key is not the one kept is never given a new one by a deploy: it fails, naming the VM. A deploy there
-reaches its VMs by the control VM's own `vm_ssh_route` for the host (its client.yml), never your computer's: through
-the host, it logs in there with the hop's key the control VM keeps, checked against the host keys it holds for that
-host; a template that waits for a computer's repair is said with the command that repairs it, never offered. The VMs'
-password is asked only by a deploy that reaches the VMs it names,
+reaches its VMs by the control VM's own `vm_ssh_route` for the host and its `vm_ssh_options` (its client.yml), as a
+sign-in there does, never your computer's: through the host, it logs in there with the hop's key the control VM
+keeps, checked against the host keys it holds for that host; a template that waits for a computer's repair is said with
+the command that repairs it, never offered. The VMs' password is asked only by a deploy that reaches the VMs it names,
 `--check` among them, never by `--only template` or `--only ssh-config`. A destroy at the control VM is refused for now,
 before it asks for the machines' names.
 A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in the

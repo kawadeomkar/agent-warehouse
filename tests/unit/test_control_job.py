@@ -537,14 +537,18 @@ async def test_the_work_s_temporary_directory_and_every_child_s_are_the_runtime_
 ) -> None:
     """L45: a base run's directory is made in the unit's runtime directory (rundir.parent, by tempfile's own), which is
     the job's home by default and every child's TMPDIR and HOME, whatever the child is given; tempfile's directory is
-    given back once the work ends."""
+    given back once the work ends, and the job's end removes each run directory it made (review 695's L1)."""
     state, runtime = _state(tmp_path)
     runtime.chmod(0o700)
     before = tempfile.gettempdir()
     seen: dict[str, object] = {}
+    directories: list[Path] = []
 
     async def work(context: main.Context) -> str:
         seen["parent"], seen["home"] = rundir.parent(), context.home
+        made = runs.create(tmp_path / "base", "deploy", "deploy alpha", "pve", ["alpha"], {"kind": "detach"}, False)
+        directories.append(rundir.make(made))
+        context.register(made)
         told = [sys.executable, "-I", "-c", "import os, tempfile; print(tempfile.gettempdir(), os.environ['HOME'])"]
         child = await context.start(told, env={"TMPDIR": str(tmp_path), "HOME": "/elsewhere"}, output=True)
         seen["child"] = (await child.communicate())[0].decode().split()
@@ -565,6 +569,7 @@ async def test_the_work_s_temporary_directory_and_every_child_s_are_the_runtime_
     assert await asyncio.wait_for(running, 10) == 0
     writer.close()
     assert seen == {"parent": str(runtime), "home": str(runtime), "child": [str(runtime), str(runtime)]}
+    assert [each.parent for each in directories] == [runtime] and not directories[0].exists()
     assert tempfile.gettempdir() == before
     assert json.loads((state / JOB / runs.RECORD).read_text())["outcome"] == "succeeded"
 
