@@ -6,11 +6,13 @@ The exit is the one a computer's run gives."""
 
 from __future__ import annotations
 
+import contextlib
+import os
 import re
 import secrets
 import sys
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from pathlib import Path
 from typing import IO, Any, Final, NoReturn, override
 
@@ -92,6 +94,12 @@ HELD_HERE: Final = (
     "{name}: port {port} is held on this computer, so the browser cannot come back here: paste the code below instead."
 )
 NOT_BACK: Final = "{name}: the browser did not come back within {wait}: paste the code below instead."
+INSTEAD: Final = "{name}: or paste the code the page shows here, or press Enter for the paste's prompt."
+ERRED: Final = (
+    "{name}: the browser came back with Claude's refusal ({said}), so nothing was sent: open the page again and paste"
+    " the code it shows below."
+)
+TYPED: Final = "\n"
 CODE_PROMPT: Final = f"{claude.CODE} "
 
 Connect = Callable[[state.Controller, Path], transport.Session]
@@ -162,6 +170,7 @@ def asked(
     there = ask.terminal() is not None if answers is None else answers
     queue = _Queue(controller, control_dir, connect or transport.connect, out, err, read or control._hidden)
     queue.agent, queue.answers = agent, there
+    queue.desk, queue.typing = not os.environ.get("SSH_CONNECTION"), ask.terminal()
     return queue.signed(names)
 
 
@@ -206,6 +215,8 @@ class _Queue:
         self.controller, self.control_dir, self.connect = controller, control_dir, connect
         self.out, self.err, self.read = out, err, read
         self.agent, self.answers, self.interrupted, self.reached = False, True, False, False
+        self.desk = True
+        self.typing: int | None = None
         self.left: list[str] = []
         self.made: list[transport.Session] = []
 
@@ -302,8 +313,7 @@ class _Queue:
                 return True
             if state_ in MOVING:
                 print(printer.said(MOVED, {"name": name, "state": state_, "line": line}), file=self.err)
-                self._given_up(name, attempt, line)
-                return False
+                return self._given_up(name, attempt, line)
             if state_ != "waiting":
                 return self._ended(name, found, line)
             if self.agent:
@@ -320,6 +330,9 @@ class _Queue:
                     except transport.Answered as answered:
                         if answered.code != FORM:
                             raise
+                        if not back.reveal().startswith("http://localhost:"):
+                            print(printer.said(UNFORMED, {"name": name}), file=self.out)
+                            found = {**found, "again": True}
                     else:
                         noted = self._after(sent)
                         found = self._read(attempt)
@@ -344,27 +357,37 @@ class _Queue:
                 print(claude.AGAIN.format(name=name, said=said), file=self.out)
 
     def _returned(self, name: str, found: Mapping[str, object]) -> Secret | None:
-        """Where the controller showed the attempt's full page, this computer's loopback listened on at its port for the
-        browser's one return to the attempt's own callback (keeper.callback): its address; None for the paste, where
-        the port is held here or nothing came back within RETURN_SECONDS."""
+        """Where the controller showed the attempt's full page and the run is not over SSH (desk), this computer's
+        loopback listened on at its port, and the terminal read, for the browser's return to the attempt's own callback
+        (keeper.callback): its address, or a code pasted meanwhile; None for the paste's prompt, where the port is held
+        here, Enter was pressed, Claude's refusal came back, or nothing came back within RETURN_SECONDS."""
         from claude_vm.guest.signin import keeper
 
         full, port = found.get("full_page"), found.get("port")
-        if not (isinstance(full, str) and full and type(port) is int and 0 < port < 65536):
+        if not (self.desk and isinstance(full, str) and full and type(port) is int and 0 < port < 65536):
             return None
         signin = claude.Signin("", "", name, "waiting", full_page=full, port=port)
-        servers = _listened(port, lambda path: keeper.callback(signin, Secret(f"http://localhost:{port}{path}")))
+        servers = _listened(port, lambda path: _back(signin, path))
         if not servers:
             print(printer.said(HELD_HERE, {"name": name, "port": port}), file=self.out)
             return None
         wait = _wait()
         try:
             print(claude.COMES_BACK.format(name=name, page=plain_text(full), opens="", wait=wait), file=self.out)
-            came = _awaited(servers, time.monotonic() + RETURN_SECONDS)
+            if self.typing is not None:
+                print(INSTEAD.format(name=name), file=self.out)
+            with _quiet(self.typing):
+                came = _awaited(servers, time.monotonic() + RETURN_SECONDS, self.typing)
         finally:
             _closed(servers)
-        if came:
+        if came == TYPED:
+            typed = self.read("")
+            return pasted(Secret(typed)) if typed else None
+        if came and keeper.callback(signin, Secret(f"http://localhost:{port}{came}")) is not None:
             return Secret(f"http://localhost:{port}{came}")
+        if came:
+            print(printer.said(ERRED, {"name": name, "said": _erred(signin, came)}), file=self.out)
+            return None
         print(printer.said(NOT_BACK, {"name": name, "wait": wait}), file=self.out)
         return None
 
@@ -537,6 +560,50 @@ def _wait() -> str:
     return f"{RETURN_SECONDS // 60} minutes" if RETURN_SECONDS >= 120 else f"{RETURN_SECONDS} seconds"
 
 
+def _back(signin: claude.Signin, path: str) -> bool:
+    """Whether path is the attempt signin's return: to its own callback (keeper.callback), or Claude's refusal of it
+    (_erred)."""
+    from claude_vm.guest.signin import keeper
+
+    return keeper.callback(signin, Secret(f"http://localhost:{signin.port}{path}")) is not None or bool(
+        _erred(signin, path)
+    )
+
+
+def _erred(signin: claude.Signin, path: str) -> str:
+    """Claude's refusal path brought back, an OAuth error to /callback with the attempt's own state (card L21k, review
+    674's L5), said plainly; "" for any other path."""
+    import urllib.parse
+
+    url = urllib.parse.urlsplit(path)
+    query = urllib.parse.parse_qs(url.query, keep_blank_values=True)
+    state = urllib.parse.parse_qs(urllib.parse.urlsplit(signin.full_page).query).get("state", [])
+    error = query.get("error", [""])[0]
+    if url.path != "/callback" or not error or len(state) != 1 or query.get("state") != state:
+        return ""
+    described = query.get("error_description", [""])[0]
+    return one_line(plain_text(f"{error}: {described}" if described else error), 200)
+
+
+def _quiet(typing: int | None) -> contextlib.AbstractContextManager[None]:
+    """The terminal typing is, where it is one, with its echo off while the browser is awaited, so that a code pasted
+    meanwhile is not shown."""
+    return _unechoed(typing) if typing is not None and os.isatty(typing) else contextlib.nullcontext()
+
+
+@contextlib.contextmanager
+def _unechoed(typing: int) -> Generator[None]:
+    import termios
+
+    kept = termios.tcgetattr(typing)
+    quiet = [*kept[:3], kept[3] & ~termios.ECHO, *kept[4:]]
+    termios.tcsetattr(typing, termios.TCSANOW, quiet)
+    try:
+        yield
+    finally:
+        termios.tcsetattr(typing, termios.TCSANOW, kept)
+
+
 def _listened(port: int, ours: Callable[[str], object]) -> list[Any]:
     """HTTP servers on this computer's loopback at port, one a family (IPv6 where there is one), each taking a GET of
     a path ours holds as the return, answered BACK, any other NOT_OURS; [] where port is held here on either."""
@@ -558,7 +625,7 @@ def _listened(port: int, ours: Callable[[str], object]) -> list[Any]:
         timeout = QUIET
 
         def do_GET(self) -> None:
-            kept = ours(self.path) is not None
+            kept = bool(ours(self.path))
             if kept and isinstance(self.server, Server):
                 self.server.came = self.path
             body = (BACK if kept else NOT_OURS).encode()
@@ -585,31 +652,40 @@ def _listened(port: int, ours: Callable[[str], object]) -> list[Any]:
     return made
 
 
-def _came(servers: Sequence[Any], seconds: float) -> str:
-    """One request taken by each of servers that has one within seconds: the path of the browser's return, else ""."""
+def _came(servers: Sequence[Any], seconds: float, typing: int | None = None) -> str:
+    """One request taken by each of servers that has one within seconds: the path of the browser's return; TYPED
+    where a line waits at the terminal typing instead; else ""."""
     import selectors
 
     with selectors.DefaultSelector() as chosen:
-        _served(chosen, servers, seconds)
-    return next((server.came for server in servers if server.came), "")
+        typed = _served(chosen, servers, seconds, typing)
+    return TYPED if typed else next((server.came for server in servers if server.came), "")
 
 
-def _served(chosen: Any, servers: Sequence[Any], seconds: float) -> None:
-    """servers registered with chosen, a selector, and one request taken by each that has one within seconds: a loop
-    of its own, out of _came's with (tests/unit/test_aw_back_edges.py)."""
+def _served(chosen: Any, servers: Sequence[Any], seconds: float, typing: int | None) -> bool:
+    """servers, and the terminal typing where there is one, registered with chosen, a selector, and one request taken
+    by each server that has one within seconds: whether a line waits at the terminal. A loop of its own, out of _came's
+    with (tests/unit/test_aw_back_edges.py)."""
     import selectors
 
     for server in servers:
         chosen.register(server, selectors.EVENT_READ, server)
+    if typing is not None:
+        chosen.register(typing, selectors.EVENT_READ, None)
+    typed = False
     for key, _ in chosen.select(seconds):
-        key.data.handle_request()
+        if key.data is None:
+            typed = True
+        else:
+            key.data.handle_request()
+    return typed
 
 
-def _awaited(servers: Sequence[Any], until: float) -> str:
-    """The path of the browser's return to one of servers, taken a STEP at a time until the monotonic clock passes
-    until; "" where none came."""
+def _awaited(servers: Sequence[Any], until: float, typing: int | None = None) -> str:
+    """The path of the browser's return to one of servers, or TYPED for a line at the terminal typing, taken a STEP
+    at a time until the monotonic clock passes until; "" where neither came."""
     while time.monotonic() < until:
-        came = _came(servers, STEP)
+        came = _came(servers, STEP, typing)
         if came:
             return came
     return ""

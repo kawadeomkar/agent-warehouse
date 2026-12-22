@@ -63,15 +63,16 @@ async def _complete(reach: Reach, ctx: main.Context) -> str:
     attempt = str(ctx.arguments[ATTEMPT])
     held = held_of(ctx.arguments.get(HELD))
     code = await ctx.take(CODE)
-    on = await _reached(reach, ctx)
-    told = functools.partial(_told, ctx, attempt, 0)
-    if not keeper.returning(code):
-        signin = await keeper.complete(on, held, code, told=told)
-        return "succeeded" if signin.state in KEPT else "failed"
-    if keeper.callback(held, code) is None:
+    returning = keeper.returning(code)
+    if returning and keeper.callback(held, code) is None:
         from claude_vm.control.job import main
 
         raise main.Refused("The address given is not the attempt's own callback.")
+    on = await _reached(reach, ctx)
+    told = functools.partial(_told, ctx, attempt, 0)
+    if not returning:
+        signin = await keeper.complete(on, held, code, told=told)
+        return "succeeded" if signin.state in KEPT else "failed"
     signin = await keeper.returned(on, held, code, told=told)
     return "succeeded" if signin.state == "signed_in" else "failed"
 

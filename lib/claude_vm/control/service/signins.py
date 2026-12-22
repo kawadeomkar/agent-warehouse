@@ -201,7 +201,8 @@ class Attempt:
     def shown(self, now: int, whole: bool = False) -> dict[str, object]:
         """What every device shows: the link claude printed, the expiry, the state (expired once the service's own
         deadline has passed), claude's words, whether it asks for the whole code again, and the start offered again
-        once it ended unsigned; whole, a waiting attempt's full page and its callback's port besides (card L21k)."""
+        once it ended unsigned; whole, a waiting attempt's full page and its callback's port besides, one held in its
+        unit alone (card L21k)."""
         state = self.state
         if state == "waiting" and self.expires_at is not None and now >= self.expires_at:
             state = "expired"
@@ -216,7 +217,7 @@ class Attempt:
             "said": self.said,
             "again": again,
             "offered": offered,
-        } | (_whole(self.held) if whole and state == "waiting" else {})
+        } | (_whole(self.held) if whole and state == "waiting" and self.held.get("unit") else {})
 
 
 class Signins:
@@ -372,7 +373,8 @@ class Signins:
     async def _read(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         attempt = str(arguments[ATTEMPT])
         readable = await self.store.read(functools.partial(_readable, attempt, caller))
-        whole = readable and await self.store.read(functools.partial(_begun_by, attempt, caller, "computer"))
+        person = caller.role is names.Role.BRIDGE and not caller.agent
+        whole = readable and person and await self.store.read(functools.partial(_begun_by, attempt, caller, "computer"))
         found = await self.read(attempt, whole) if readable else None
         if found is None:
             raise api.Refused(UNKNOWN)

@@ -133,13 +133,14 @@ aw login alpha --only github
 ```
 
 With a control VM, `aw login <name>` signs each VM in to Claude through the controller, one after another: it prints the
-sign-in page and carries on by itself once your browser comes back to this computer, or asks for the code the page shows
-where it cannot, and NEXT STEPS lists the VMs left signed out as above. GitHub's and Tailscale's sign-ins are not run
-there yet, and it says so on a line of its own, which is not a failure; Enter alone at the code cancels that VM's
-sign-in and goes on to the next, and Ctrl-C, there or while it waits on the controller, lets what the controller is
-doing for that VM end, cancels its sign-in and stops the run; Ctrl-C again while it cancels stops the run at once, the
-cancel going on there. A sign-in that could not be cancelled is said so, and ends by itself at its deadline. It asks
-each VM named, even one signed in already: Enter alone keeps that VM's login.
+sign-in page and carries on by itself once your browser comes back to this computer, where the run is not itself over
+SSH; while it waits you can paste the code the page shows instead, or press Enter for the paste's prompt, and where the
+browser cannot come back it asks for the code at once, and NEXT STEPS lists the VMs left signed out as above. GitHub's
+and Tailscale's sign-ins are not run there yet, and it says so on a line of its own, which is not a failure; Enter alone
+at the code cancels that VM's sign-in and goes on to the next, and Ctrl-C, there or while it waits on the controller,
+lets what the controller is doing for that VM end, cancels its sign-in and stops the run; Ctrl-C again while it cancels
+stops the run at once, the cancel going on there. A sign-in that could not be cancelled is said so, and ends by itself
+at its deadline. It asks each VM named, even one signed in already: Enter alone keeps that VM's login.
 
 ## Stopping a run
 

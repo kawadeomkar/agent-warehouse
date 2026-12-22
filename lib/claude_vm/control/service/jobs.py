@@ -38,6 +38,8 @@ END: Final = "job.ended"
 UNKNOWN: Final = "job.unknown"
 FOLLOWED: Final = "job.followed"
 FOLLOWS: Final = "job.follows_most"
+OWN_ONLY: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {"signin": ("held", ("full_page", "port"))}
+OWN_KINDS: Final = frozenset({names.START_SIGNIN})
 CANCEL: Final = "job.cancel"
 OVER: Final = "job.over"
 CANCELLING: Final = "cancelling"
@@ -273,6 +275,10 @@ class Jobs:
         row = await self.store.read(functools.partial(_state, job))
         return None if row is None else row[0]
 
+    async def whole(self, job: str, caller: api.Caller) -> bool:
+        """Whether caller reads job's events whole (_whole)."""
+        return await self.store.read(functools.partial(_whole, job, caller))
+
     async def followable(self, job: str, caller: api.Caller) -> str | None:
         """None where caller may follow job, as job.follow admits it; else the code that refuses it, job.unknown for a
         job there is not or an ID not of a job's form."""
@@ -343,10 +349,11 @@ class Jobs:
         destroys = frozenset(each for each, verb in self.verbs.items() if verb == DESTROYS)
         return Capped(0, None, (), destroys)
 
-    async def follow(self, job: str, after: int = 0) -> AsyncGenerator[Notice]:
+    async def follow(self, job: str, after: int = 0, whole: bool = True) -> AsyncGenerator[Notice]:
         """Each event of the job numbered past after, in order and once, as its job appends it, until the job has ended
-        and every event written before its end is said; a line is said once its newline is written, and passed over
-        where more than LINE_MOST bytes of it were read before its newline. ValueError for an ID not of a job's form."""
+        and every event written before its end is said, withheld unless whole; a line is said once its newline is
+        written, and passed over where more than LINE_MOST bytes of it were read before its newline. ValueError for an
+        ID not of a job's form."""
         import asyncio
 
         if not patterns.full("job_id", job):
@@ -366,7 +373,7 @@ class Jobs:
                 notice = _notice(line)
                 if notice is not None and notice.seq > last:
                     last = notice.seq
-                    yield notice
+                    yield notice if whole else withheld(notice)
             if len(chunk) < READ_MOST:
                 if ended:
                     return
@@ -515,7 +522,8 @@ class Jobs:
             refused = FOLLOWS
         if refused is not None:
             raise api.Refused(refused)
-        notices.run(job, self._relay(job, after, notices))
+        whole = await self.store.read(functools.partial(_whole, job, caller))
+        notices.run(job, self._relay(job, after, notices, whole))
         return {"id": job, "after": after}
 
     async def _cancel(
@@ -530,9 +538,9 @@ class Jobs:
         by = caller.device or str(caller.role or names.Role.SERVICE)
         return {"id": job, "state": CANCELLING, "sent": await cancel(job, by)}
 
-    async def _relay(self, job: str, after: int, notices: api.Notices) -> None:
+    async def _relay(self, job: str, after: int, notices: api.Notices, whole: bool = False) -> None:
         try:
-            async with contextlib.aclosing(self.follow(job, after)) as following:
+            async with contextlib.aclosing(self.follow(job, after, whole)) as following:
                 await _sent(job, following, notices)
         except Exception as error:
             self._said(job, error)
@@ -743,6 +751,31 @@ def _asker(caller: api.Caller, connection: sqlite3.Connection) -> tuple[int | No
         return None, True
     row = connection.execute("SELECT id, revoked_at FROM devices WHERE name = ?", (caller.device,)).fetchone()
     return (None, False) if row is None else (row[0], row[1] is None)
+
+
+def withheld(notice: Notice) -> Notice:
+    """notice as anyone reads it but the computer whose own start its job is (_whole): the fields OWN_ONLY names of its
+    event's kind struck, a sign-in's full page and its callback's port (card L21k, review 674's H1)."""
+    data = notice.event.get("data")
+    within, struck = OWN_ONLY.get(str(notice.event.get("kind")), ("", ()))
+    inner = data.get(within) if isinstance(data, Mapping) else None
+    if not struck or not isinstance(data, Mapping) or not isinstance(inner, Mapping):
+        return notice
+    kept = {name: value for name, value in inner.items() if name not in struck}
+    return Notice(notice.seq, {**notice.event, "data": {**data, within: kept}})
+
+
+def _whole(job: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:
+    """Whether caller reads job's events whole: a person's bridge as the computer, not revoked, whose own job it is,
+    of OWN_KINDS; never an agent, another device or the page."""
+    if caller.role is not names.Role.BRIDGE or caller.agent or caller.device is None:
+        return False
+    row = connection.execute(
+        "SELECT jobs.kind FROM jobs JOIN devices ON devices.id = jobs.device WHERE jobs.id = ? AND devices.name = ?"
+        " AND devices.kind = 'computer' AND devices.revoked_at IS NULL",
+        (job, caller.device),
+    ).fetchone()
+    return row is not None and row[0] in OWN_KINDS
 
 
 def _followable(job: str, caller: api.Caller, connection: sqlite3.Connection) -> str | None:
