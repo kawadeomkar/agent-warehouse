@@ -1033,6 +1033,11 @@ class Reach(Protocol):
 
     async def hosts(self, ctx: Context, host: str | None) -> Sequence[images.Opened]: ...
 
+    def home(self, ctx: Context) -> Any:
+        """The fleet's home of the job's own, whose machines.yml a deploy's names are held to before its host is opened
+        (opening.home)."""
+        ...
+
     async def opened(self, ctx: Context, host: str, words: Sequence[str]) -> images.Opened:
         """host opened for one run of a verb (control/job/verbs.py), as a computer opens it for a run with the run's
         --set words (words), its secrets the job's grant's, and the engine's run it works under, whose events the kind
@@ -1087,7 +1092,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.BUILD_IMAGES: images.Build(hosts=reach.hosts),
             names.COLLECT_IMAGES: images.Collect(hosts=reach.hosts),
             names.EXPORT_BACKUP: backup.work,
-            names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted),
+            names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted, homed=reach.home),
             names.DESTROY: verbs.Destroy(opened=reach.opened),
             names.TAKE_MACHINE: taking.Take(machine=reach.machine),
             names.SCAN_MACHINE: prove.scan,

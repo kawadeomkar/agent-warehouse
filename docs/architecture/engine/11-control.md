@@ -526,11 +526,16 @@ agent's job only those of them an agent may change (`mcp/confirm.py`'s `ALLOWED`
 with its reason (`REFUSED`, by verb too: a program, a file or ssh's options on the controller, where the vault sends a secret
 (`ROUTED`), the repositories, the host and its template, who reaches the VMs, what runs on them, and the guards).
 `deploy --only ssh-config` is refused: its whole effect is this computer's aliases, which a job would write into its
-own home on the controller. A machine machines.yml lists is refused as a computer refuses it, before the host is
-opened (`fleet.listed_refusal` of the names typed, `fleet.chosen_refusal` of the default VM's where none is, a
-nameless deploy's and `--only provision`'s alike), and any one left after that, which a job reaches none of: the job
-reads the text of the controller's machines.yml the service hands in place of the file its home lacks, and one handed
-none is refused (card L58, below; review 670).
+own home on the controller. A machine machines.yml lists is refused before the host is opened, no secret asked:
+what a computer refuses of the names typed first (`fleet.listed_refusal`), then any listed name the deploy chose, which a
+job reaches none of, by one sentence (`verbs.LISTED`): typed, the default VM's (a `--set vm_default_name` over the
+layer's) or, for a configure naming none, with `--check` or not, every machine the file lists. The walk's `listing`
+refuses any left the same way, so the walk is handed none (`verbs._listing`; a template's stage reaches none). The
+job reads the text of the controller's machines.yml the service hands in place of the file its home lacks
+(`paths.Home`'s `handed`), which the service has held to the file's shape, so a malformed one is refused naming the
+controller's file; one handed none, or one or an alias file past `layer.EACH_MOST`, is refused, a deploy alone
+(card L58, below; reviews 670 and 676). A VM to create whose name no alias places, while the fleet has another host,
+is refused then too (`fleet.unasked`, the sentence `_elsewhere` says once the host is opened).
 A job writes and removes no machine's marker, which at a fleet with a controller the person's
 computer alone writes: `--adopt` is refused before the host is opened, and the walk, asked with `marking` false
 (`deploy.py`'s `Asked`), refuses at its start a machine it would adopt (the write at `adopting`) or whose unfinished
@@ -2070,8 +2075,9 @@ they are past the layer's bound refused as it is. The job writes them, each by i
 `hosts.write`), into a fleet's home of its own in its home (`fleet`), which goes with the job; a run's files go there
 (its jobs, its locks, the known-hosts files under the job's `HOME`, a template's `made` in `host.yml`), never to the
 controller's fleet folder, but for what a service verb keeps: the identities the hand-over keeps (`taken`), and a VM's
-host key the key holder files (`host.file`), which no deploy job files yet (card L59): a new VM's is in the job's
-discarded known-hosts file alone. The run's settings are the layer's (`Context.values`, the run's own
+host key the key holder files (`host.file`), which no deploy job files yet (card L59): the key of a VM the run made is
+taken at its step 8 into the job's discarded known-hosts file alone, and the run never refuses that VM for a key it
+does not file (`fleet.requested`'s `made`; review 676). The run's settings are the layer's (`Context.values`, the run's own
 values over them): its `--set` words are each held to the secrets of the job's map first, as at a computer
 (`overrides.run_values`), so none reaches the run's record. The vault's map holds the rows of the vault's list
 (`fleet/secrets.py`) the kind's grant allows alone, a host's own of the host opened, each the key holder's
@@ -2083,7 +2089,7 @@ its own (`fleet.Host`'s `unvaulted`): `engine/fleet_keys.py`'s `keep` (a VM's ke
 `host`), any of the fleet's for a grant of every host's (a collection, which opens each); another is refused before
 anything is asked. The engine's run it works under is a base run of the job's own in its home (`runs/attached.py`'s
 `held`: a run's `Context` whose end is the job's ladder's), registered by the kind; it has no run directory, and the
-route to the VMs (`images.Opened.route`) is none yet: both come with the deploy's reach (L59)
+route to the VMs (`images.Opened.route`) is none yet: both come with the deploy's reach (L59b)
 (`tests/unit/test_control_opening.py`). An unopened host of a collection is that host's line (`images.Unopened`), the
 hosts opened before an opening that raises closed. Production opens the images' kinds' and a deploy's hosts so; destroy
 keeps its refusing default (`verbs.unopened`), since these reads find nothing in the job's home, each with the card that
@@ -2093,8 +2099,8 @@ hold (L58); deploy's `_elsewhere` and `_hold` on every other host, whose token t
 refuses a deploy whose other hosts are unread); destroy's `_elsewhere` and the Tailscale siblings it feeds
 (`release.tailscale_sibling_labels`; L46r); the host keys (`taken` finds none, and nothing files a new VM's key with the
 key holder; L58 refuses, L59 files); the settings files the engine reads at `host.home` (`overrides.resolve`: `routes.own_options`,
-configure's adopted machines, `fleet.listed_names`; L58); and the GitHub App's opt-in, `unknown` to a deploy job
-(L58). Card L46q's first part hands the VMs a
+configure's adopted machines, `fleet.listed_names`; L58); and the GitHub App's opt-in, which production's deploy asks
+as it runs (`github.opted_now`, L58). Card L46q's first part hands the VMs a
 take job left with the fleet key alone (`layer.TAKEN`, `fleet/taken.py`), which the opened host carries (`Host.taken`,
 none at a computer): configure lifts the automation account's refusal while sudo asks a password
 (`wiring.automation`'s `taken`) for a machine whose identity is among them alone, decided per machine, never for the
@@ -2106,8 +2112,9 @@ file; the managed SSH config's text (`layer.ALIASES`), which `Layout.origins` re
 and the controller's rows (`Context.layers`), which `overrides.read` gives in place of the settings files; and the hosts
 whose files the service could not read. A computer's home is handed nothing, and each reads its file as ever. What a job
 still cannot read refuses the deploy, naming it: a name no alias places, where the fleet has another host, which the job
-cannot ask or whose files were not handed (`fleet.UNASKED`); and a VM of the pool whose host key the job's known-hosts
-file lacks (`fleet.UNFILED`), since the key holder hands no filed key yet (card L59)
+cannot ask or whose files were not handed (`fleet.UNASKED`, decided before the host is opened too); and a VM of the
+pool whose host key the job's known-hosts file lacks, but one the run made (`fleet.UNFILED`), since the key holder hands
+no filed key yet (card L59)
 (`tests/unit/test_control_opening.py`, `tests/unit/test_control_layer.py`). The App's making
 (`credentials.app` and `credentials.app.complete`) is wired as
 two jobs, each its grant, work and plan, their settings the fleet's layer the job was handed; a computer is admitted to
