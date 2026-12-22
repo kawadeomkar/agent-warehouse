@@ -43,6 +43,11 @@ SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED = "signed in", "skipped", "faile
 ENDS = (SIGNED_IN, SKIPPED, FAILED, NOT_WANTED, STOPPED)
 UNREACHED = "{name} could not be reached, so it was not signed in: {why} {line} signs it in later."
 NOT_LET_IN = "{name} was not signed in: {why} {line} signs it in later."
+AUTO_NOT_LET_IN = (
+    "{name} was not signed in: {user}, the account machines.yml opts it into, answered and let in no key this"
+    " computer's ssh offered it, though {person} did: {deploy} makes {user} with the keys vm_ssh_public_keys lists,"
+    " then {line} signs it in."
+)
 STOPPED_VM = "{name} is stopped, so it was not signed in: {line} starts it and configures it, then {login} signs it in."
 RUNS_UNREAD = "{name} was not signed in: {why}; {login} tries it again."
 UNNAMED = "{name} was not reached, since a machine is reached by its name."
@@ -403,13 +408,24 @@ async def reach(
             return ""
         return getattr(result, "said", "") or "it did not answer"
 
-    async def both(target: fleet.Target, reached: runner.Target, root: runner.Target | None) -> str:
-        return await one(target, reached) or (await one(target, root) if root is not None else "")
+    async def both(target: fleet.Target, reached: runner.Target, root: runner.Target | None) -> tuple[str, bool]:
+        why = await one(target, reached)
+        return (why, False) if why or root is None else (await one(target, root), True)
+
+    def unauto(target: fleet.Target) -> None:
+        flag = flag_of(host, target)
+        line, deploy = _again(target.name, only, flag), Line("deploy", {"names": [target.name]}, host_flag=flag)
+        values = {"name": target.name, "user": target.automation, "person": target.user, "deploy": deploy, "line": line}
+        sentence = said(AUTO_NOT_LET_IN, values)
+        report.say(run, target.identity, matter, sentence, _line(deploy))
+        failed[target.identity] = sentence
 
     whys = await asyncio.gather(*(both(*each) for each in made))
     kept: list[tuple[fleet.Target, runner.Target, runner.Target | None]] = []
-    for each, why in zip(made, whys, strict=True):
-        if why:
+    for each, (why, auto) in zip(made, whys, strict=True):
+        if auto and runner.key_refused(why):
+            unauto(each[0])
+        elif why:
             unreached(each[0], why)
         else:
             kept.append(each)
