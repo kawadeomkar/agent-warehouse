@@ -13,13 +13,14 @@ import pytest
 from test_control_backup import DOCUMENT, HOSTS, Ctx, _acted, _exports
 from test_control_keys import AUDIT, BRIDGE, ROOT, SERVICE, _call, _code, _kept, _log, _ok, _redeemed, _unsealed
 
-from claude_vm.control import names
+from claude_vm.control import names, retire
+from claude_vm.control.client import state
 from claude_vm.control.job import backup as exporting
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import approvals, saves
 from claude_vm.control.service import backup as backups
 from claude_vm.control.service import store as kept_store
-from claude_vm.fleet import export, sealed
+from claude_vm.fleet import export, paths, sealed
 from claude_vm.secret import Secret
 
 ENTRY = "audit_token@lab"
@@ -156,3 +157,26 @@ def test_a_hand_back_waits_for_a_person_s_approval_as_a_release_of_every_secret(
     bridge's key alone never starts it."""
     verb = approvals.OWN[names.RETIRE_HANDED]
     assert approvals.listed(verb, {}, approvals.UNREAD) is approvals.Reason.SECRET
+
+
+class Handing:
+    async def handed_back(self) -> retire.Export:
+        return retire.Export(Path("/nonexistent/export.age"), "a" * 64)
+
+
+class Unimported:
+    async def imported(self, path: Path) -> str:
+        raise retire.Refused(f"error: {path} was not imported")
+
+
+@pytest.mark.anyio
+async def test_a_hand_back_keeps_the_re_key_it_owes_before_its_import(tmp_path: Path) -> None:
+    """Rule 5: from the hand-back on a re-key of the store is owed, so retire.json keeps it before the import, a retire
+    stopped there included, and the export's digest only once imported."""
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    plan = retire.Plan("f" * 32, "control", "ssh-ed25519 AAAA", ("a",), retire.FRESH)
+    state.folder(home).mkdir(parents=True, mode=0o700)
+    with pytest.raises(retire.Refused):
+        await retire._imported(home, plan, Handing(), Unimported(), lambda _: None)  # type: ignore[arg-type]
+    kept = json.loads((state.folder(home) / retire.FILE).read_text())
+    assert kept == {"controller": "control", retire.REKEY: True}
