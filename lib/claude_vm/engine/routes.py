@@ -379,7 +379,8 @@ async def _at_controller(
         return {**found, "route": "host", "hop": dict(await made())}, None
     fields = host.fields
     user = fields.jump or fields.ssh_user
-    at = route.hop_settings("ssh", user, fields.address, fields.ssh_port, "", control, host.name, sized=False)
+    port, ssh = fields.ssh_port, runner.SSH_PROGRAM
+    at = route.hop_settings(ssh, user, fields.address, port, "", control, host.name, sized=False)
     return {**found, "route": "host", "hop": {"label": at["label"]}}, made
 
 
