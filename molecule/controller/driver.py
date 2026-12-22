@@ -1498,12 +1498,13 @@ def passkeys(container: str, address: str, failed: list[str]) -> dict[str, Any]:
 
 
 def saves(container: str, address: str, failed: list[str]) -> dict[str, Any]:
-    """Step 10 over the tailnet: a computer's key out of its form refused; the computer's alone not kept, the recovery
-    key asked; then kept with the recovery key's; run again, kept and nothing changed."""
+    """Step 10 over the tailnet, the computer's device given as control gives it: a computer's key out of its form
+    refused; the computer's alone not kept, the recovery key asked; then kept with the recovery key's (and the key
+    holder's computer.keep of the computer's recipient and device); run again, kept and nothing changed."""
     from claude_vm.control import handover
     from claude_vm.control.client import saves as client_saves
 
-    request = {"computer": client_saves.minted()[1], "recovery": None}
+    request = {"computer": client_saves.minted()[1], "recovery": None, "device": COMPUTER}
     said = {"refused": _step(container, address, handover.SAVES, {**request, "computer": "age1"}, at=TAILNET_IP)}
     if said["refused"] != {"ok": False, "said": "The saves' request is not of its form: nothing was done."}:
         failed.append(f"the saves' step given no key: {said['refused']}")
