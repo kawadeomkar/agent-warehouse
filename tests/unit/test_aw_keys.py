@@ -1010,6 +1010,8 @@ SSHKEYS = {
     " a template (card E18): never a VM of the fleet's",
     "lib/claude_vm/pve/outside.py": "machine_keys: control's write of a fleet VM's keys to the fleet key's line alone,"
     " in the product's form, as the administrator, after reading them (cards L19 and L46n)",
+    "lib/claude_vm/control/job/keyed.py": "edit: the retire's key job's write of a fleet VM's keys to the person's, the"
+    " fleet key's line out by its key, held to its read (card L68b)",
 }
 NEW_ENGINE = ("schema", "cli", "engine", "pve", "ssh", "vendors", "runs", "fleet", "guest", "control")
 
@@ -1054,6 +1056,8 @@ def test_no_workflow_sends_sshkeys_but_the_create_s_settings_call() -> None:
     assert {function for _, function in rekey} == {"planned", "_one"}, rekey
     handing = found["lib/claude_vm/pve/outside.py"]
     assert {function for _, function in handing} == {"edit"}, handing
+    retiring = found["lib/claude_vm/control/job/keyed.py"]
+    assert {function for _, function in retiring} == {"edit"}, retiring
     calls = [
         str(path.relative_to(REPO))
         for package in NEW_ENGINE
