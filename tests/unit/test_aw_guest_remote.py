@@ -557,7 +557,8 @@ def test_a_verb_it_does_not_take_is_the_dispatcher_s_one_line(tmp_path, engine_g
     answer = _helper(job, alpha, "nosuch", stdin=b"\nnever said = (\n")
     verbs = (
         "account-drop, account-end, account-keys, account-make, "
-        "base-read, claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, "
+        "base-read, bootstrap-make, claude_config_carry, claude_config_info, claude_sessions_copy, "
+        "claude_sessions_info, clones, "
         "export, git_checkouts_info, git_sync_apply, git_sync_info, keylines-add, keylines-connection, "
         "keylines-files, keylines-list, keylines-only, keylines-remove, marker-drop, marker-look, marker-read, "
         "marker-remove, marker-swap, marker-write, present, probe, run-hold, "
@@ -639,7 +640,8 @@ def test_no_word_nothing_asked_nothing_of_its_input_and_no_password_is_on_ssh_s_
     )
     verbs = (
         "account-drop, account-end, account-keys, account-make, "
-        "base-read, claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, "
+        "base-read, bootstrap-make, claude_config_carry, claude_config_info, claude_sessions_copy, "
+        "claude_sessions_info, clones, "
         "export, git_checkouts_info, git_sync_apply, git_sync_info, keylines-add, keylines-connection, "
         "keylines-files, keylines-list, keylines-only, keylines-remove, marker-drop, marker-look, marker-read, "
         "marker-remove, marker-swap, marker-write, present, probe, run-hold, "
