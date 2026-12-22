@@ -58,6 +58,7 @@ def ok(container: str, command: str) -> bool:
 
 
 FROM = "/usr/local/sbin/aw-from-port"
+PENALTIES = "/etc/ssh/sshd_config.d/10-aw-account-scenario.conf"
 RELAY = """import os, select, socket, sys
 port, host, to = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 link = socket.socket()
@@ -183,9 +184,15 @@ def logs_in(container: str, key: str, user: str = ACCOUNT) -> bool:
 
 
 def prepare(container: str) -> None:
-    """sshd and logind running, the three keys, and the owner's two accounts, each taking the person's key."""
+    """sshd and logind running, the three keys, and the owner's two accounts, each taking the person's key; sshd's
+    per-source penalties off where it has them (OpenSSH 9.8 and later), every login here coming from one address."""
     sh(container, f"apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q {PACKAGES}")
     sh(container, "systemctl disable --now ssh.socket >/dev/null 2>&1 || true; mkdir -p /run/sshd")
+    # The cases' refused logins would shut 127.0.0.1 out of the logins after them (OpenSSH 10 on 26.04, card L65).
+    if any(line.startswith("persourcepenalties ") for line in sh(container, "/usr/sbin/sshd -T").splitlines()):
+        sh(container, f"echo 'PerSourcePenalties no' > {PENALTIES}")
+        if "persourcepenalties no" not in sh(container, "/usr/sbin/sshd -T").splitlines():
+            raise SystemExit(f"sshd does not read {PENALTIES}")
     sh(container, "systemctl enable --now ssh.service systemd-logind.service")
     sh(container, f"mkdir -p -m 0700 {KEYS}")
     for name in NAMES:
