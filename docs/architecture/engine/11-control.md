@@ -1260,20 +1260,27 @@ controller's two acts on a machine (`Controller`: a scan of its host key at the 
 the computer's (`Reach`, `Over` the real one) are handed in. `control`'s last step (card L20f) runs them for every
 machine `machines.yml` lists, after the VMs and the bootstrap key's closing, with the pools' marks named as the `pool`
 hook (a rebuild's last step names them alone): each machine reached by the person's key as `aw init --check` reaches
-it (`client/handing.py`'s `reaches`, the fleet opened with no Proxmox host, sudo's password the vault's), and the
-controller's two acts as jobs this computer starts as its client (`Relayed`), the record naming the controller with
-the machines left on its list (`bootstrap._marked`), a stop leaving each machine not yet begun as it was (`handed`'s
-`lock`, `ADOPTED_STOPPED`), its exit status J6's, and a run again going on from them: the
-bootstrap key forgotten all the same, the bootstrap record marked `closed` so that the run again sends no last step
-(the VMs' list keeps no adopted name, `vms_handed`). The
+it (`client/handing.py`'s `reaches`, the fleet opened with no Proxmox host, sudo's password the vault's; one that
+opts in as its automation account, card L20d), and the controller's two acts as jobs this computer starts as its
+client (`Relayed`, a machine not scanned yet scanned before its proof), the record naming the controller with the
+machines left on its list (`bootstrap._marked`), a stop leaving each machine not yet begun as it was (`handed`'s
+`lock`, `ADOPTED_STOPPED`), its exit status J6's (`bootstrap.adopted_over`), and a run again going on from them (the
+VMs' list keeps no adopted name, `vms_handed`). The run again is the client's: the record names the controller, so
+`control` with no later word, at the computer whose record hands machines over to it (`client/remote.py`'s
+`handing_adopted`), runs `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs'
+take; while the list is not empty the computer's vault and its key stay, said (`client/taken.py`'s `LEFT_TO_HAND`),
+since its reaches open the vault. The
 scan is a job of `machine.scan` (`job/prove.py`: `ssh-keyscan` of the address and port the controller's own
 `machines.yml` gives, the service's `Opened.listed`, its keys said in one event); the proof a job of `machine.prove`:
 the host key this computer holds under the machine's name that the scan showed, filed for the fleet key under the
-machine's listed identity (`host.file`, its grant's `Allowed.file`), then a login as the account listed through the
-relay, J5's read of its marker and `sudo -n true`, nothing else; each locks the machine exclusively. Neither is a
+machine's listed identity (`host.file`, its grant's `Allowed.file`, that grant's target alone, and a listed identity
+by no other grant than one that names it), then a login through the relay as the account listed, `aw-auto` where
+`machines.yml` opts the machine in, J5's read of its marker and `sudo -n true`, nothing else; each locks the machine
+exclusively. A machine whose sudo asks that account a password is never handed over: its proof fails at every run,
+whatever the vault holds (review 663's M6). Neither is a
 hand-over step: the bootstrap account is closed at the last step, and a run again, or a client's typed name, has no
 other way in than the API. `tests/unit/test_control_prove.py` holds the two works, their arguments and the computer's
-side; `test_control_bootstrap.py`'s adopted case the last step through `control` and a run again. `planned`, before
+side; `test_control_bootstrap.py`'s adopted case the last step through `control` and a run again through `dispatch`. `planned`, before
 the yes, refuses
 a record that names, or hands the fleet over to, another controller (`ELSEWHERE`, exit 1, nothing asked of any
 machine) and judges each machine by its marker, read by J5's `marker.read` as the account: this fleet's with controller

@@ -76,6 +76,8 @@ PLACE = {
     "vm_ssh_route": "auto", "vm_ssh_options": {}, "network_proxy": "environment", "tls_ca_file": "",
     "hop_keys": [], "automation": "",
 }  # fmt: skip
+LISTED_PLACE = {"name": "pi", "address": "192.0.2.30", "user": "dev", "port": 22}
+HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDiN4f9MRQK2rmbAW1oyWLUf6tfX5oTqwuPykg0QlybF"
 APP = {github_manifest.DIGEST: "d" * 64, github_manifest.PORT: 43210}
 OTHER = "f" * 39 + "e"
 ANOTHER = "e" * 40
@@ -162,7 +164,7 @@ class Fleet:
     read's settings as asked, and a change said by its event, each wait for one counted."""
 
     def __init__(self) -> None:
-        self.listed: list[str] | None = ["lab"]
+        self.hosted: list[str] | None = ["lab"]
         self.minting: list[str] | None = [IDENTITY]
         self.placed: dict[str, Mapping[str, object]] = {IDENTITY: PLACE}
         self.app = False
@@ -171,7 +173,7 @@ class Fleet:
         self.waited = 0
 
     async def hosts(self) -> Sequence[str] | None:
-        return self.listed
+        return self.hosted
 
     async def fresh(self) -> Mapping[str, Mapping[str, object]]:
         self.asked += 1
@@ -215,6 +217,9 @@ class Fleet:
 
     def place(self, identity: str) -> Mapping[str, object] | None:
         return self.placed.get(identity)
+
+    def listed(self, identity: str) -> Mapping[str, object] | None:
+        return LISTED_PLACE if identity == LISTED else None
 
     def holds(self, identity: str) -> bool | None:
         return None
@@ -513,11 +518,12 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     resolved at admission and the name asked, a code taken from the key holder first, a renewal none before gh has run
     (review 632's M2), so with no login kept it fails with its machine unreached and gh never run, a mint its machine by
     identity once opted in, a build its own host and a collection every host; a sign-in's and a mint's job each given
-    its machine's place, a mint placed nowhere refused; a machine reached that is another fails the job; the App's
-    making, of the controller, reads the fleet's layer it was handed and fails where the stand-ins hand it nothing, and
-    its replace waits for an approval, which the service's own caller, of no device, is refused. A status read is given
-    the settings the fleet works out at the ask; the attention list's mark of an item gone is forgotten only after a
-    read that succeeded with every host landed. Each ends with what its work says over the stand-ins."""
+    its machine's place, a scan's and a proof's machines.yml's, a mint placed nowhere refused; a machine reached that is
+    another fails the job; the App's making, of the controller, reads the fleet's layer it was handed and fails where
+    the stand-ins hand it nothing, and its replace waits for an approval, which the service's own caller, of no device,
+    is refused. A status read is given the settings the fleet works out at the ask; the attention list's mark of an item
+    gone is forgotten only after a read that succeeded with every host landed. Each ends with what its work says over
+    the stand-ins."""
     held, reach, fleet = Keyholder(), Reach(), Fleet()
     outcomes = iter([("succeeded", True), ("failed", False), ("succeeded", False)])
 
@@ -527,8 +533,12 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             ctx.emit(status_read.NOT_LANDED, None, "not read", host="lab", document=status_read.document("lab"))
         return outcome if status_read.SETTINGS in ctx.arguments else "failed"
 
+    async def listed(ctx: job.Context) -> str:
+        raise job.Refused(f"the stand-in reaches no listed machine at {ctx.arguments[signins.PLACE]}")
+
     taking = github_manifest.Complete(take=0.05, step=0.01)
-    units = Units(short, held, {**job.works(reach), names.READ_STATUS: read, names.COMPLETE_GITHUB_APP: taking})
+    stood = {names.READ_STATUS: read, names.COMPLETE_GITHUB_APP: taking}
+    units = Units(short, held, {**job.works(reach), **stood, names.SCAN_MACHINE: listed, names.PROVE_MACHINE: listed})
     ended: dict[str, str] = {}
     async with (
         _serving(short / "keys.sock", held.connected),
@@ -549,6 +559,8 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             (names.BUILD_IMAGES, {images.HOST: "lab", jobs.REQUEST_ID: "r-build"}),
             (names.COLLECT_IMAGES, {jobs.REQUEST_ID: "r-collect"}),
             (names.DEPLOY, {"names": ["alpha"], jobs.REQUEST_ID: "r-deploy"}),
+            (names.SCAN_MACHINE, {"machine": LISTED, jobs.REQUEST_ID: "r-scan"}),
+            (names.PROVE_MACHINE, {"machine": LISTED, "key": HOST_KEY, jobs.REQUEST_ID: "r-prove"}),
         )
         attempt, marked, app_locks = "", list[int](), -1
         replacing = {**APP, github_manifest.REPLACE: True, jobs.REQUEST_ID: "r-replace"}
@@ -574,8 +586,8 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         )
         placed = await made.store.read(
             lambda connection: connection.execute(
-                "SELECT kind, arguments FROM jobs WHERE kind IN (?, ?, ?) ORDER BY rowid",
-                (signins.START, signins.COMPLETE, names.MINT_GITHUB),
+                "SELECT kind, arguments FROM jobs WHERE kind IN (?, ?, ?, ?, ?) ORDER BY rowid",
+                (signins.START, signins.COMPLETE, names.MINT_GITHUB, names.SCAN_MACHINE, names.PROVE_MACHINE),
             ).fetchall()
         )
         fleet.placed.clear()
@@ -588,8 +600,10 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         opted.append((await made.api.dispatch(api.Request(api.FLEET_OPTED, {}), job_caller))["result"])
     await units.aclose()
     assert fleet.asked == 3 and marked == [1, 1, 0]
+    # a scan and a proof placed by machines.yml (Fleet.listed), never as a VM (review 663's L4)
     assert [(kind, json.loads(arguments)[signins.PLACE]) for kind, arguments in placed] == [
-        (kind, PLACE) for kind in (signins.START, signins.COMPLETE, names.MINT_GITHUB)
+        *((kind, PLACE) for kind in (signins.START, signins.COMPLETE, names.MINT_GITHUB)),
+        *((kind, LISTED_PLACE) for kind in (names.SCAN_MACHINE, names.PROVE_MACHINE)),
     ]
     assert unplaced["error"]["data"] == {"code": signins.UNPLACED}, unplaced
     assert opted == [{"opted": False}, {"opted": True}]
@@ -606,6 +620,8 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         (names.BUILD_IMAGES, (names.BUILD_IMAGES, "lab")),
         (names.COLLECT_IMAGES, (names.COLLECT_IMAGES, images.CONTROLLER)),
         (names.DEPLOY, (names.DEPLOY, "lab")),
+        (names.SCAN_MACHINE, (names.SCAN_MACHINE, LISTED)),
+        (names.PROVE_MACHINE, (names.PROVE_MACHINE, LISTED)),
     ]
     # the renewal's grant opened with the machines of its facts alone, by identity, and no other's (review 640's H1)
     # (an identity of no VM's form, which no key is filed under, left out, and one read twice named once)
@@ -726,7 +742,7 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
     row; an empty fleet again drops the hosts' rows. The repair the newest build of a host said is on the attention
     list. Keeping the saves' keys makes the export's row due now."""
     fleet, sent = Fleet(), list[keyfiles.Files]()
-    fleet.listed, fleet.minting = [], [IDENTITY, OTHER]
+    fleet.hosted, fleet.minting = [], [IDENTITY, OTHER]
     units = Units(short, Keyholder(), job.WORK)
     async with _service(tmp_path, short, units, fleet, monkeypatch, sent) as made:
         pasted = test_control_keyfiles.PASTED
@@ -751,7 +767,7 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
         )
         marks = await _marks(made)
         empty = await _schedules(made)
-        fleet.listed = ["lab"]
+        fleet.hosted = ["lab"]
         await _changed(fleet)
         first = await _schedules(made)
         again = await main.rows(made)
@@ -775,7 +791,7 @@ async def test_the_start_sends_the_key_files_forgets_gone_marks_and_puts_the_row
         fleet.minting = []
         await _changed(fleet)
         kept = await _schedules(made)
-        fleet.listed = []
+        fleet.hosted = []
         await _changed(fleet)
         emptied = await _schedules(made)
         later = made.scheduler.clock() + backup.PERIOD

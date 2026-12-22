@@ -8,7 +8,7 @@ import secrets
 import sys
 from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Final
 
@@ -74,7 +74,8 @@ def ran(
 @dataclass
 class Relayed:
     """The controller id's two acts on a machine, each a job this computer starts as client (adopted.Controller): the
-    scan (names.SCAN_MACHINE) and the proof (names.PROVE_MACHINE) of a host key held, by name, one the scan showed."""
+    scan (names.SCAN_MACHINE) and the proof (names.PROVE_MACHINE) of a host key held, by name, one the scan showed, a
+    machine not scanned yet scanned first (review 663's M1)."""
 
     id: str
     client: state.Controller
@@ -105,8 +106,11 @@ class Relayed:
         from claude_vm.control.job import prove
         from claude_vm.ssh import runner
 
-        seen = self.seen.get(name)
-        keys = [each for each in self.held.get(name, ()) if seen is None or each in seen]
+        if name not in self.seen:
+            scanned = await self.scanned(name)
+            if isinstance(scanned, adopted.Unseen):
+                return adopted.Proof(False, scanned.why)
+        keys = [each for each in self.held.get(name, ()) if each in self.seen[name]]
         if not keys:
             return adopted.Proof(False, UNHELD)
         params = {prove.MACHINE: runner.listed_identity(name), prove.KEY: keys[0]}
@@ -133,8 +137,8 @@ async def reaches(
     environ: Mapping[str, str],
 ) -> AsyncGenerator[list[adopted.Over]]:
     """Each machine listed as this computer reaches it by the person's key (init_machines' way: the fleet opened with
-    no Proxmox host), an adopted.Over handing key over for fleet to controller, sudo's password the vault's; Unreached
-    where they cannot be reached at all."""
+    no Proxmox host), an adopted.Over handing key over for fleet to controller, sudo's password the vault's; one that
+    opts in reached as its automation account, whose sudo asks none (card L20d). Unreached where none can be reached."""
     import asyncio
 
     from claude_vm.engine import fleet as fleets
@@ -151,12 +155,13 @@ async def reaches(
         try:
             found = await asyncio.to_thread(fleets.requested, host, list(listed), change=False, addresses=False)
             route = await roads.settle(run, host, vms=False)
-            reached = await route.targets(found.targets)
+            accounts = [replace(each, user=each.automation or each.user) for each in found.targets]
+            reached = await route.targets(accounts)
         except (fleets.Refused, roads.Refused) as error:
             raise Unreached(one_line(str(error), None)) from None
         made: list[adopted.Over] = []
         for target, at in zip(found.targets, reached, strict=True):
-            held = init_machines.password_of(host, target.name)
+            held = None if target.automation else init_machines.password_of(host, target.name)
             password = None if held is None else remote.Password(lambda held=held: held)
             env = dict(host.environ)
             made.append(adopted.Over(target.name, run.job, at, key, fleet, controller, env, password))
