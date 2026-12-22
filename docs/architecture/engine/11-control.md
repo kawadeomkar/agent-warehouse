@@ -1017,7 +1017,11 @@ a key typed before the question, as after a menu, is flushed by the question's c
 line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
 `Running` is refused saying the key was given; a node joined with no tag is logged out again and refused; then Serve to the page's socket where `serve status` names none. Each step reads what is there before it acts, so a
 stop at either is finished by running again (`tests/unit/test_control_handover.py`,
-`tests/unit/test_control_bootstrap.py`).
+`tests/unit/test_control_bootstrap.py`). The `controller` scenario sends every step but the restore over the
+bootstrap account's SSH as `control` sends it, on a container whose `tailscale` is the stand-in
+(`tests/molecule/fake_tailscale.sh`), from the tailnet's step on from the computer's own node behind the control VM's
+`tailscale0`, with a stop or a refusal at each and a run again, and the two passkeys a browser's stood in through the
+page's guard and WebAuthn (card L18l; [§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
 
 Step 7, `computer` (card L18f), enrols this computer as the controller's client, and from it on the bootstrap's `ssh`
 goes over the tailnet, directly whatever route the host's VMs take (through the host, whois would name the host's
