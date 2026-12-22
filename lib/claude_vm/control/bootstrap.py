@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from .restore import Restored
 
 NAME: Final = names.CONTROL_VM
+VM_NOUN: Final = "the control VM"
 RECORD: Final = "bootstrap.json"
 KEYED: Final = "keyed_export"
 KEY: Final = state.BOOTSTRAP_KEY
@@ -582,7 +583,7 @@ class Unanswered(Refused):
 class Plan:
     """What control makes: on host's node, from the base template, the VM name outside pool, its boot disk disk, at
     address (an interface's, with its prefix) behind gateway, asking nameserver, with a TPM's state volume on storage
-    where tpm."""
+    where tpm; its sshd at port (control --on's machine's, as the person's ssh resolves it: card L20g)."""
 
     host: str
     node: str
@@ -595,6 +596,7 @@ class Plan:
     gateway: str
     nameserver: str
     tpm: bool
+    port: int = PORT
 
     @property
     def ip(self) -> str:
@@ -603,7 +605,7 @@ class Plan:
     @property
     def kept(self) -> dict[str, object]:
         """What the record keeps of the plan, beside its VMID."""
-        fields = ("host", "node", "name", "address", "gateway", "nameserver", "tpm")
+        fields = ("host", "node", "name", "address", "gateway", "nameserver", "tpm", *(("port",) * (self.port != PORT)))
         return {field: getattr(self, field) for field in fields}
 
 
@@ -755,6 +757,7 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and said.get("format") == FORMAT
         and isinstance(said.get("vmid"), int)
         and isinstance(said.get("tpm"), bool)
+        and type(said.get("port", PORT)) is int
         and isinstance(said.get("mark"), str)
         and said["mark"].isalnum()
         and isinstance(said.get("export", ""), str)
@@ -1214,8 +1217,8 @@ def prepared(folder: Path, plan: Plan) -> dict[str, Any] | None:
     said = recorded(folder)
     if said is None:
         return None
-    kept = {field: said[field] for field in plan.kept}
-    if kept != plan.kept:
+    kept = {field: said.get(field) for field in plan.kept}
+    if kept != plan.kept or said.get("port", PORT) != plan.port:
         filled = {"record": folder / RECORD, "vmid": said["vmid"], "kept": _described(kept), "line": _line(kept)}
         raise Differs(printer.said(DIFFERS, filled), said)
     return said
@@ -1835,7 +1838,9 @@ def released(root: Path) -> tuple[str, str, str]:
 def payload(plan: Plan, root: Path, tailnet: str | None = None) -> bytes:
     """What STUB reads on the control VM: SENT's files from root's tree, and the updater's FIRST request for root's
     release, the controller's name (tailnet, once step 7 kept it, else a placeholder), the placeholder bridge and the
-    address."""
+    address, and the updater's OWN where the plan names no host (a machine of the person's own, control --on)."""
+    from .updater.updater import OWN
+
     version, repository, signers = released(root)
     files = {name: (root / "lib" / "claude_vm" / name).read_text(encoding="utf-8") for name in SENT}
     request = {
@@ -1845,6 +1850,7 @@ def payload(plan: Plan, root: Path, tailnet: str | None = None) -> bytes:
         "name": tailnet or UNJOINED.format(name=plan.name),
         "agents": BRIDGE,
         "address": plan.ip,
+        **({OWN: "yes"} if not plan.host else {}),
     }
     return json.dumps({"files": files, "request": request}).encode()
 
@@ -1856,8 +1862,9 @@ def argv(
     ssh: str = SSH,
     remote: Sequence[str] | str | None = None,
     at: str | None = None,
+    port: int = PORT,
 ) -> list[str]:
-    """ssh to the bootstrap account at ip and PORT, or at the address at, that runs remote as root (its words, or a line
+    """ssh to the bootstrap account at ip and port, or at the address at, that runs remote as root (its words, or a line
     as it is), STUB by default: the bootstrap key alone, the host key pinned in folder's known_hosts by ip, nothing
     forwarded and no master, then way's words (routes.way); no configuration read but where way is a jump of the
     person's own, which theirs resolves."""
@@ -1891,7 +1898,7 @@ def argv(
     options = [word for name, value in pairs.items() for word in ("-o", f"{name}={value}")]
     taken = way or routes.Way(())
     unread = [] if taken.own else ["-F", "none"]
-    place = ["-p", str(PORT), f"{names.BOOTSTRAP}@{at or ip}"]
+    place = ["-p", str(port), f"{names.BOOTSTRAP}@{at or ip}"]
     words = remote if isinstance(remote, str) else shlex.join(remote or [*SUDO, STUB])
     return [ssh, *unread, "-T", *options, *taken.words, *place, words]
 
@@ -1950,7 +1957,7 @@ async def installed(
     over the bootstrap account's SSH by way, the ssh program ssh: what it said; Refused, saying what was made stays,
     where it refused or did not answer in most."""
     given = payload(plan, root or PROGRAM_ROOT, kept_name(folder))
-    found = await _sent(job, argv(folder, plan.ip, way, ssh), given, most, INSTALL_LOST)
+    found = await _sent(job, argv(folder, plan.ip, way, ssh, port=plan.port), given, most, INSTALL_LOST)
     if not found["ok"]:
         refused = INSTALL_BUSY if found.get("busy") is True else INSTALL_REFUSED
         raise Refused(refused.format(said=one_line(found["said"], 600)))
@@ -1980,7 +1987,7 @@ async def handed(
 
     remote = shlex.join([*HANDOVER, step]) + (f" {handover.PEER}" if step == handover.COMPUTER else "")
     given = rebuilt.line(request, tail)
-    found = await _sent(job, argv(folder, plan.ip, way, ssh, remote, at), given, most, lost)
+    found = await _sent(job, argv(folder, plan.ip, way, ssh, remote, at, plan.port), given, most, lost)
     if not found["ok"]:
         raise Refused(HANDOVER_REFUSED.format(said=one_line(found["said"], 600)))
     return found
@@ -2419,7 +2426,8 @@ class Where:
 class Half:
     """What control's half after the controller answers takes from its run (card L60): the run's context, where it
     runs, the plan, the state folder, ssh's program, the run's values and what it says, the fleet's record, a rebuild's
-    parts (restoring, rebuild_of, freed), and the passphrases typed, the body's own list, which its export adds to."""
+    parts (restoring, rebuild_of, freed), the passphrases typed, the body's own list, which its export adds to, and how
+    its words name the machine and the run again (worded: control --on's, card L20g)."""
 
     ctx: Context
     where: Where
@@ -2433,6 +2441,8 @@ class Half:
     rebuild_of: Rebuilding | None
     freed: str | None
     sealed_with: list[Secret]
+    noun: str = VM_NOUN
+    again: Line | None = None
 
 
 @dataclass(frozen=True)
@@ -2444,6 +2454,20 @@ class Halves:
     kept_apart: Callable[[object, Sequence[str]], None]
     answered: Callable[[routes.Way, Secret, dict[str, str], Mapping[str, object]], Awaitable[int]]
     rehanded: Callable[[str], Awaitable[int]]
+
+
+def worded(text: str, noun: str = VM_NOUN, again: Line | None = None) -> str:
+    """text, one of control's sentences, as control --on says it (review 687's L2): the control VM named as noun, a
+    run of control again as again's line, and no VMID; text itself where noun is VM_NOUN."""
+    if noun == VM_NOUN or again is None:
+        return text
+    pairs = [("The control VM", noun[:1].upper() + noun[1:]), ("the control VM", noun), (" (VMID 0)", "")]
+    pairs += [(" (VMID None)", ""), ("control run again", "{line} run again")]
+    pairs += [("run control again", "run {line} again"), ("control's run again", "{line} run again")]
+    sentence = text.replace("{", "{{").replace("}", "}}")
+    for old, new in pairs:
+        sentence = sentence.replace(old, new)
+    return printer.said(sentence, {"line": again})
 
 
 def _half(half: Half) -> Halves:
@@ -2477,7 +2501,7 @@ def _half(half: Half) -> Halves:
     loop = asyncio.get_running_loop()
 
     def say(text: str) -> None:
-        loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
+        loop.call_soon_threadsafe(report.say, ctx, None, MATTER, worded(text, half.noun, half.again), "")
 
     def kept_apart(target: object, unkeyed: Sequence[str]) -> None:
         ctx.emit("next", None, EXPORTED.format(target=target), matter="fleet")

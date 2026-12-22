@@ -419,6 +419,12 @@ def fresh(directory: Path | str, identity: str) -> Path:
     return scratch
 
 
+def seeded(path: Path | str, identity: str, key: Key) -> None:
+    """key under identity added to the scratch file at path, which fresh made: a first use then checks the machine
+    against a key filed elsewhere strictly, taking none."""
+    _append(_scratch(path), f"{line(_identity(identity), _key(key))}\n".encode())
+
+
 def taken(path: Path | str, identity: str) -> Key:
     """The key a first connection's ssh wrote into the scratch file at path: exactly one line, under identity - by its
     name or as ssh hashes it - and the key's type and body alone, as ssh writes one. A file with no line, more than one,

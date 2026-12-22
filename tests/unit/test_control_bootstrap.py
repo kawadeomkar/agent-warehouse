@@ -67,6 +67,7 @@ from claude_vm.control.client import saves as client_saves
 from claude_vm.control.client import state as client_state
 from claude_vm.control.client import taken
 from claude_vm.control.job import backup as exporting
+from claude_vm.control.updater import updater
 from claude_vm.engine import fleet, init_api, report, routes, template
 from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.fleet import machines as fleet_machines
@@ -4142,8 +4143,32 @@ def test_step_4_runs_the_stub_as_root_over_the_bootstrap_key_and_the_pinned_host
             installed(None, 255, "ssh: connect to host 192.0.2.70 port 22: Connection refused\n")
         why = "ssh: connect to host 192.0.2.70 port 22: Connection refused"
         assert str(caught.value) == control.INSTALL_LOST.format(why=why)
+        # Review 687's H5 and H6: control --on's plan, of no host, at its machine's port, the updater asked for OWN;
+        # the hand-over's steps at that port too.
+        plan = dataclasses.replace(plan, host="", port=2222)
+        assert installed(INSTALLED) == INSTALLED["said"]
+        assert json.loads((tmp_path / "ssh" / "argv.json").read_text())[-4:-2] == ["-p", "2222"]
+        assert json.loads((tmp_path / "ssh" / "stdin").read_text())["request"][updater.OWN] == "yes"
+        _ssh(tmp_path / "ssh", engine_guard, {"ok": True, "said": "Handed."}, 0, "")
+        asyncio.run(control.handed(job, folder, plan, handover.HAND, {"name": "n"}, most=60.0))
+        assert json.loads((tmp_path / "ssh" / "argv.json").read_text())[-4:-2] == ["-p", "2222"]
     finally:
         jobs.drop(job)
+
+
+def test_a_plan_s_port_is_kept_in_its_record_where_it_is_not_ssh_s_own_and_another_port_is_another_plan(
+    tmp_path: Path,
+) -> None:
+    """Review 687's H5: control --on's machine's port, as the person's ssh resolves it, kept in the record (Plan.kept)
+    where it is not PORT, read back, and a run at another port refused as another plan (Differs)."""
+    folder = tmp_path / "state"
+    plan = control.Plan("", "", 0, "", "", "", "ctl", "192.0.2.9/32", "", "", False, 2222)
+    assert plan.kept["port"] == 2222 and "port" not in dataclasses.replace(plan, port=control.PORT).kept
+    assert control.prepared(folder, plan) is None
+    control._record(folder, plan, 0)
+    assert control.recorded(folder)["port"] == 2222 and control.prepared(folder, plan)["port"] == 2222
+    with pytest.raises(control.Differs):
+        control.prepared(folder, dataclasses.replace(plan, port=control.PORT))
 
 
 @pytest.mark.parametrize("own", [False, True])

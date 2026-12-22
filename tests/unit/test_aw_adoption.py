@@ -1113,6 +1113,7 @@ READS = {
 # handed to one fails until the pin is changed.
 HANDING_OVER = {
     "claude_vm.control.bootstrap.control": ["_half(half)", "on.control(run, values, os.environ, PROGRAM_ROOT)"],
+    "claude_vm.control.on._body": ["b._half(half)", "b._half(half)"],
     "claude_vm.control.bootstrap._half": [
         "adopted_over(ctx, home, controller, environ, opened, say=say, pool=pool)",
         "asyncio.to_thread(_marked, home, controller, False, left, f'{key.type} {key.data}')",
