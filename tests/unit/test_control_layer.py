@@ -113,7 +113,8 @@ async def test_a_kept_row_outranks_the_fleet_s_file_and_one_the_list_s_rule_or_i
     assert inputs == {layer.INPUT: given, layer.OWN: own, layer.FILES: files}
     assert record.handed(files[layer.RECORD]) == record.read(where) and TOKEN not in layer.text(files)
     fields = {"address": "192.0.2.20", "token_user": "aw@pve", "token_id": "aw"}
-    assert files[layer.HOSTS]["lab"] == {layer.FIELDS: fields, layer.ANCHOR: None} and files[layer.HOSTS]["bad"] is None
+    lab_files = {layer.FIELDS: fields, layer.ANCHOR: None, layer.HOP_KEYS: []}
+    assert files[layer.HOSTS]["lab"] == lab_files and files[layer.HOSTS]["bad"] is None
     assert (files[layer.LISTED], files[layer.UNLISTED], files[layer.ALIASES], files[layer.TAKEN]) == ("", "", "", [])
     nothing = {layer.RECORD: None, layer.HOSTS: {}, layer.LISTED: "", layer.UNLISTED: "", layer.ALIASES: ""}
     assert layer.files(None, ENV) == {**nothing, layer.TAKEN: [], layer.SELF: ""} and files[layer.SELF] == ""
@@ -283,6 +284,30 @@ async def test_every_job_is_handed_the_layer_and_a_kept_row_a_kind_last_read_oth
         job_main.Context(cast("Any", SimpleNamespace(layer=None, controller={}))).settings()
     with pytest.raises(job_main.Refused, match="host bad"):
         ctx.settings("bad")
+
+
+def test_the_controller_s_own_route_for_a_host_and_its_hop_s_host_keys_are_handed_and_read_as_a_run_s(
+    tmp_path: Path,
+) -> None:
+    """Card L59b: client.yml's vm_ssh_route for a host (its hosts map), the controller's own, is handed beside ROWS
+    (own's HOSTS) and is that host's run's (layers); a host without one, and a run of no host, take auto. Each host's
+    hop's host keys (fleet/hopkeys.py) are handed with its host.yml (HOP_KEYS), another host's never."""
+    from claude_vm.control.keys import service
+    from claude_vm.control.keys import store as kept
+    from claude_vm.fleet import hopkeys
+
+    where = _home(tmp_path / "fleet")
+    client = paths.client_file(where)
+    hosted = "hosts:\n  lab:\n    vm_ssh_route: host\n"
+    client.write_text(client.read_text() + hosted)
+    line = kept.public(Secret(service._ed25519()))
+    hopkeys.path(where).write_text(f"lab {line}\nlabs {line}\n")
+    own = layer.own(where, ENV)
+    assert own[layer.HOSTS] == {"lab": {"vm_ssh_route": "host"}}, own
+    given = json.loads(layer.text(layer.of(where, {}, ENV)))
+    routes = [layer.resolved(given, host, environ=ENV, controller=own)["vm_ssh_route"].value for host in ("lab", None)]
+    assert routes == ["host", "auto"]
+    assert layer.files(where, ENV)[layer.HOSTS]["lab"][layer.HOP_KEYS] == [line]
 
 
 def test_a_job_takes_the_layer_from_its_inputs(tmp_path: Path) -> None:

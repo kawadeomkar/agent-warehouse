@@ -413,6 +413,7 @@ GRANTS = {
         "get": [
             "anthropic_api_key",
             "github_token",
+            "hop_key",
             "tailscale_auth_key",
             "token",
             "vm_password",

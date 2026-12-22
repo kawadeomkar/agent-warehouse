@@ -2098,7 +2098,10 @@ that succeeded or failed of each host a row still names, that host's base templa
 computer, with the repair's command. A build's failure and repair are listed only while its host's row is, so a host
 gone from the fleet takes them with it. `deploy` at a computer offers the repair first (`images.offered`) while `judged`
 still finds the template one a build is for, or cannot read it; where it refuses the template, as the repair's command
-would, `offered` gives why and offers nothing; at an agent or an editor it offers it never. An item of a document is
+would, `offered` gives why and offers nothing; at an agent or an editor it offers it never. A deploy job never offers
+it (Q8, card L59b): the service hands the job its host's repairs the list holds (`verbs.REPAIRS`, `verbs.named`), and
+the job says the one `waiting` finds as the template's line with its command, or why (`images.said`). An item of a
+document is
 status's own item, each string made one line at status's limits, so its line is what `status` prints for the same state;
 an item not of that shape is passed over. An item is known by its kind and its machine, a document's kind a digest of
 its host, its source, its level and its sentence with its numbers taken out, so that a dismissal, a row of
@@ -2398,8 +2401,8 @@ they are past the layer's bound refused as it is. The job writes them, each by i
 `hosts.write`), into a fleet's home of its own in its home (`fleet`), which goes with the job; a run's files go there
 (its jobs, its locks, the known-hosts files under the job's `HOME`, a template's `made` in `host.yml`), never to the
 controller's fleet folder, but for what a service verb keeps: the identities the hand-over keeps (`taken`), and a VM's
-host key the key holder files (`host.file`), a deploy job's at its first use (card L59, once the deploy's route comes
-with L59b): the key of a VM the run made is taken at its step 8 and filed so, and the run never refuses that VM for a key
+host key the key holder files (`host.file`), a deploy job's at its first use (card L59, on the route L59b settles):
+the key of a VM the run made is taken at its step 8 and filed so, and the run never refuses that VM for a key
 it does not file (`fleet.requested`'s `made`; review 676). The run's settings are the layer's (`Context.values`, the run's own
 values over them): its `--set` words are each held to the secrets of the job's map first, as at a computer
 (`overrides.run_values`), so none reaches the run's record. The vault's map holds the rows of the vault's list
@@ -2412,10 +2415,21 @@ its key holder in the vault's place (`Host.held`, card L59, built by `opening._h
 worker threads): `fleet_keys.taken` files the keys it hands of the VMs the run reaches, and `keep` files a new VM's
 key with it. The host is the one the job's grant names (the verbs' `hosted`, a build's
 `host`), any of the fleet's for a grant of every host's (a collection, which opens each); another is refused before
-anything is asked. The engine's run it works under is a base run of the job's own in its home (`runs/attached.py`'s
-`held`: a run's `Context` whose end is the job's ladder's), registered by the kind; it has no run directory, and the
-route to the VMs (`images.Opened.route`) is none yet: both come with the deploy's reach (L59b)
-(`tests/unit/test_control_opening.py`). An unopened host of a collection is that host's line (`images.Unopened`), the
+anything is asked. The engine's run it works under is a base run of the job's own in its fleet home's `jobs/`, beside
+the locks it takes there (`runs/attached.py`'s `held`: a run's `Context` whose end is the job's ladder's), registered
+by the kind, with its run directory (`rundir.make`, in the unit's runtime folder, removed at the job's end, card L59b).
+Its route to the VMs is the one `routes.settle` settles for the host (`Host.held`, card L59b): `vm_ssh_route` the
+controller's own for that host (client.yml's `hosts` map, `layer.own`'s `hosts`; refused as a job's `--set`), by
+route.py's rule on `host.yml`'s address as written, no ssh configuration read (`routes._at_controller`); direct takes
+no hop and asks no hop's key; through the host, the hop the key holder makes (`Held.hop`, `opening._hop`): the deploy's
+grant gets the hop's key (`store.HOP_KEY`, Q7), asked only then and once a control directory, put in an `ssh-agent -D`
+of the job's own held to the hop's host key (`reach.hopped`, as a sign-in's), its host keys the lines the service hands
+with `host.yml` (`layer.HOP_KEYS`, `fleet/hopkeys.py`), at `host.yml`'s address, port and jump (else `ssh_user`); every
+line of the hop's reads no ssh configuration (`-F none`), offers its key alone and signs by that agent
+(`route.hop_settings`' `agent`, `IdentityAgent`), while a VM's own line signs through the relay. The image build's route
+stays none (`images.Opened.route`). A deploy job at a controller makes a VM through to its provision's end
+(`tests/unit/test_control_opening.py`, `tests/unit/test_aw_routes.py`). An unopened host of a collection is that
+host's line (`images.Unopened`), the
 hosts opened before an opening that raises closed. Production opens the images' kinds' and a deploy's hosts so; destroy
 keeps its refusing default (`verbs.unopened`), since these reads find nothing in the job's home, each with the card that
 builds it (review 661): the listed-machine check (`fleet.listed_refusal`, `fleet.listed_names`, destroy's
@@ -2458,9 +2472,7 @@ the filing's answer), and where the run is stopped meanwhile, the take-back shie
 key holder had filed before is never taken back. Where the take-back cannot run, the key stays filed for that VM
 though no login with it succeeded, and a later job that names the VM is handed it: a key holder that refuses or does
 not answer it (after a login that failed, the run fails saying so), the job's connection to it lost, or the job's
-process killed. No
-deploy at a controller reaches a VM until L59b gives it its route. A key the key holder files otherwise under that
-identity is never put in its place
+process killed. A key the key holder files otherwise under that identity is never put in its place
 mid-run (Q6): the VM fails, naming it (`create.DIFFERS`), nothing filed. `vm_password`, one secret for every VM, is
 asked of the key holder only by a deploy that reaches the VMs it names, at configure's sudo and in create's cloud-init,
 `--check`'s reads of them among them: a template's or aliases' stage never asks it, and is handed no VM's key
