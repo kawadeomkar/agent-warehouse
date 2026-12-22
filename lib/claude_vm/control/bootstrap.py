@@ -116,8 +116,14 @@ HALF_REMOVED: Final = (
     " removes only the control VM it made, so it went no further, and what was done stays. Run control as it was"
     " planned: {line}"
 )
-REMOVES: Final = "Before the clone, the control VM {name} (VMID {vmid}) the kept plan made is removed, its disks too."
-REMOVING: Final = "Removing the control VM {name} (VMID {vmid}) the kept plan made: protection off, stopped, deleted."
+REMOVES: Final = (
+    "Before the clone, the control VM {name} (VMID {vmid}) the kept plan made on the host {host} is removed, its disks"
+    " too."
+)
+REMOVING: Final = (
+    "Removing the control VM {name} (VMID {vmid}) the kept plan made on the host {host}: protection off, stopped,"
+    " deleted."
+)
 UNDROPPED: Final = (
     "error: {record} keeps control's plan for VMID {vmid}, and the hand-over it began is under way: --replan removes"
     " a control VM only before the hand-over began, so nothing was changed. Run control as it was planned: {line}"
@@ -2821,10 +2827,12 @@ def control(run: Any, **values: object) -> int:
                 missing = await asyncio.to_thread(_lacking_there, signed.admin, old_there)
             except (Unreachable, TimedOut) as error:
                 signed.admin.close()
+                logins.pop(other.host, None)
                 sentence = f"error: {one_line(str(error), 300)}: nothing was made on {other.address}"
                 return sentence, "" if isinstance(error, Untrusted) else sentence
             except BaseException:
                 signed.admin.close()
+                logins.pop(other.host, None)
                 raise
             admins.append(signed.admin)
             if missing:
@@ -2981,7 +2989,7 @@ def control(run: Any, **values: object) -> int:
                 since_said = " ".join(part for part in (_left_behind(since), added_said, behind_said) if part)
             behind = " ".join(part for part in (_left_behind(moved), since_said) if part)
             planned = lines(based_on, vmid, built, vms, hosts, adopted, behind, rebuild_of is not None)
-            gone = None if removing is None else {"name": removing[0]["name"], "vmid": removing[0]["vmid"]}
+            gone = None if removing is None else {key: removing[0][key] for key in ("name", "vmid", "host")}
             removes = [] if gone is None else [REMOVES.format(**gone)]
             question = "\n".join([*planned, export_said, *removes, "Make it? (yes/no)"])
             if await ask.ask(ctx, question, "no", ("yes", "no")) != "yes":

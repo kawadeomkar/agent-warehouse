@@ -2238,7 +2238,7 @@ def test_replan_after_the_clone_removes_the_control_vm_once_confirmed_and_makes_
     later = {REMOVE: "yes", "Make it? (yes/no)": "no", **YES}
     left, asked = _control(host, pki, tmp_path / "later", monkeypatch, later, engine_guard, **given, replan=True)
     capsys.readouterr()
-    removes = control.REMOVES.format(name="control-removed", vmid=vmid)
+    removes = control.REMOVES.format(name="control-removed", vmid=vmid, host="pve")
     assert left == control.EXITS["refused"] and removes in asked[-1] and asked[-1].endswith("Make it? (yes/no)")
     assert (folder / control.RECORD).read_text() == record and _config(host[0], vmid)["digest"] == before["digest"]
     folder = _copied(tmp_path / "later", tmp_path / "yes").parent
@@ -2253,7 +2253,7 @@ def test_replan_after_the_clone_removes_the_control_vm_once_confirmed_and_makes_
     ]
     assert named == [kept["vmid"]] and "tpmstate0" not in _config(host[0], kept["vmid"])
     files = [path.read_text(errors="replace") for path in (tmp_path / "yes").rglob("*") if path.is_file()]
-    removing = control.REMOVING.format(name="control-removed", vmid=vmid)
+    removing = control.REMOVING.format(name="control-removed", vmid=vmid, host="pve")
     log = next(text for text in files if removing in text)
     assert log.index("Writing the fleet's export to ") < log.index(removing), "the export first (review 675's L3)"
 
@@ -2352,8 +2352,9 @@ def test_a_replan_of_a_plan_made_on_another_host_removes_its_control_vm_there_th
     host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
     """Review 675's H1: a plan made on pve, run again with --replan and TWO current: its control VM is read through
-    pve's administrator, signed in before kept_plan; that one lacking VM.Allocate, which the deletion asks there
-    (CALLS_REMOVE), refused before anything is asked of the removal, the VM and the record kept; a yes to the removal
+    pve's administrator, signed in before kept_plan; that one lacking VM.Allocate, VM.PowerMgmt or VM.Config.Options,
+    which the deletion, the stop and the protection's write ask there (CALLS_REMOVE, review 678's M1), refused before
+    anything is asked of the removal, the VM and the record kept; a yes to the removal
     and a no to the plan, which says the removal, the same; a yes to both removes it on pve and makes the control VM on
     TWO."""
     given = {"address": "192.0.2.93/24", "gateway": "192.0.2.1", "name": "control-crossed", "two": two}
@@ -2363,19 +2364,25 @@ def test_a_replan_of_a_plan_made_on_another_host_removes_its_control_vm_there_th
         _made(admin, plan, folder, vmid, fresh=True)
     record, before = (folder / control.RECORD).read_text(), _config(host[0], vmid)
     permissions, urls = access.Administrator.permissions, _signing(monkeypatch)
-    _held_back(monkeypatch, urls, host[0], "VM.Allocate")
     again = {**given, "current_two": True, "replan": True}
-    status, asked = _control(host, pki, tmp_path / "lacking", monkeypatch, YES, engine_guard, **again)
-    lacked = {"who": ADMIN, "privileges": "VM.Allocate", "host": "pve", "calls": control.CALLS_REMOVE}
-    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["refused"], control.LACKING.format(**lacked))
-    assert not any(text.endswith(REMOVE) for text in asked)
-    assert (folder / control.RECORD).read_text() == record and _config(host[0], vmid)["digest"] == before["digest"]
-    monkeypatch.setattr(access.Administrator, "permissions", permissions)
+    for privilege in ("VM.Allocate", "VM.PowerMgmt", "VM.Config.Options"):
+        home = tmp_path / "lacking"
+        if privilege != "VM.Allocate":
+            home = _copied(home, tmp_path / privilege).parents[2]
+        _held_back(monkeypatch, urls, host[0], privilege)
+        status, asked = _control(host, pki, home, monkeypatch, YES, engine_guard, **again)
+        lacked = {"who": ADMIN, "privileges": privilege, "host": "pve", "calls": control.CALLS_REMOVE}
+        said = (status, capsys.readouterr().err.strip())
+        assert said == (control.EXITS["refused"], control.LACKING.format(**lacked))
+        assert not any(text.endswith(REMOVE) for text in asked)
+        assert (home / "state" / "controller" / control.RECORD).read_text() == record
+        assert _config(host[0], vmid)["digest"] == before["digest"]
+        monkeypatch.setattr(access.Administrator, "permissions", permissions)
     folder = _copied(tmp_path / "lacking", tmp_path / "later").parent
     later = {REMOVE: "yes", "Make it? (yes/no)": "no", **YES}
     left, asked = _control(host, pki, tmp_path / "later", monkeypatch, later, engine_guard, **again)
     capsys.readouterr()
-    removes = control.REMOVES.format(name="control-crossed", vmid=vmid)
+    removes = control.REMOVES.format(name="control-crossed", vmid=vmid, host="pve")
     assert left == control.EXITS["refused"] and removes in asked[-1] and asked[-1].endswith("Make it? (yes/no)")
     assert any("is on the host pve, made from the kept plan" in text for text in asked)
     assert (folder / control.RECORD).read_text() == record and _config(host[0], vmid)["digest"] == before["digest"]
