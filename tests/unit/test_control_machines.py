@@ -98,9 +98,9 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
     """alpha's record names the automation account aw, beta's none; gamma is stopped, so the listing refuses it;
     delta is a member of the pool with no record. A stop after alpha leaves beta as it was; then beta takes the line as
     vm_user, ghost (no VM of the pool) is GONE and gamma, with no address, is refused. Each keeps the person's line,
-    takes the product's line before Proxmox's keys, the person's (alpha's the fleet's key bare, as before L46n), become
-    that line alone, beta's from the person's line and the product's (review 656's L2); a new cloud-init instance
-    then leaves it the fleet's. A run again is held."""
+    takes the product's line before Proxmox's keys, the person's (alpha's the product's line then the fleet's key bare,
+    review 668's L4), become that line alone, beta's from the person's line and the product's (review 656's L2); a new
+    cloud-init instance then leaves it the fleet's. A run again is held."""
     monkeypatch.setattr(machines, "PYTHON", "python3")
     monkeypatch.setattr(machines, "SUDO", "sudo")
     root = tmp_path / "machines"
@@ -112,7 +112,7 @@ def test_each_vm_takes_the_fleet_s_key_beside_the_person_s_and_proxmox_s_keys_ar
             made[name] = machine(root, name)
             planted(fake.base, vmid, made[name])
             _record(fake, vmid, name=name, automation=automation)
-            given = urllib.parse.quote(f"{FLEET_KEY}\n" if automation else f"{PERSON}\n{PRODUCT}\n", safe="")
+            given = urllib.parse.quote(f"{PRODUCT}\n{FLEET_KEY}\n" if automation else f"{PERSON}\n{PRODUCT}\n", safe="")
             _pve(fake.base, "PUT", f"nodes/pve/qemu/{vmid}/config", sshkeys=given)
             filed(made[name], Path(os.environ["HOME"]) / ".ssh" / "agent-warehouse.known_hosts")
             (made[name].home / ".ssh").mkdir(mode=0o700, exist_ok=True)
