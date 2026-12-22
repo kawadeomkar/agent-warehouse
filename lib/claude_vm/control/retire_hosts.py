@@ -74,7 +74,7 @@ UNRECORDED_VM: Final = (
 )
 HOSTLESS_VM: Final = (
     "The control VM {name} (VMID {vmid}) is on the host {host}, which is no host of the fleet's now: delete it yourself"
-    " there, and its device from your tailnet."
+    " there."
 )
 UNPROVEN: Final = (
     "error: {record} keeps the control VM {name} at VMID {vmid}, and the guest there {why}: the retire removes only the"
@@ -87,6 +87,10 @@ HALF_REMOVED: Final = (
 )
 DEVICE: Final = "The control VM's tailnet device {name}: {said}."
 STOPPED: Final = "error: {why}: what was done stays, and {retire} run again goes on"
+UNAUDITED: Final = (
+    "error: the host {host}'s token {token} was not deleted ({why}): what was done stays, and {retire} run again"
+    " deletes it"
+)
 DEVICE_UNKEPT: Final = (
     "The control VM's tailnet device {name} was not deleted: {record} keeps no ID of its node, which a device is"
     " deleted by alone: delete it yourself in your tailnet's admin console."
@@ -205,11 +209,18 @@ class Admin:
 
         from claude_vm.control import bootstrap
         from claude_vm.engine import init as engine_init
+        from claude_vm.pve.answers import ProxmoxError
+        from claude_vm.vendors.transport import TransportError
 
         filled = {"host": place.host, "step": step, "retire": retire.RETIRE}
         login = self.logins.pop(place.host, None)
         if login is not None:
-            why = await asyncio.to_thread(bootstrap.renewed, login)
+            try:
+                why = await asyncio.to_thread(bootstrap.renewed, login)
+            except (ProxmoxError, TransportError) as error:
+                login.admin.close()
+                lost = {**filled, "why": one_line(str(error), 300).removeprefix("error: ").rstrip(".")}
+                raise retire.Refused(printer.said(LOGIN_LOST, lost)) from None
             if why:
                 login.admin.close()
                 login = None
@@ -224,7 +235,11 @@ class Admin:
             if login is None:
                 raise retire.Refused(printer.said(UNSIGNED, filled))
         self.logins[place.host] = login
-        missing = await asyncio.to_thread(bootstrap.lacking, login.admin, *calls)
+        try:
+            missing = await asyncio.to_thread(bootstrap.lacking, login.admin, *calls)
+        except (ProxmoxError, TransportError) as error:
+            why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
+            raise retire.Refused(printer.said(STOPPED, {"why": why, "retire": retire.RETIRE})) from None
         if missing:
             named = ", ".join(sorted(calls[0]))
             lacked = {**filled, "who": login.who, "privileges": ", ".join(missing), "calls": named}
@@ -280,7 +295,7 @@ class Admin:
             except (ProxmoxError, TransportError) as error:
                 why = one_line(str(error), 300).rstrip(".")
                 audit = {**filled, "token": f"{user}!{outside.AUDIT}", "why": why}
-                raise retire.Refused(printer.said(UNTOKENED, audit)) from None
+                raise retire.Refused(printer.said(UNAUDITED, audit)) from None
             audit = f"{user}!{outside.AUDIT}"
             said.append(TOKEN_SAID.format(**filled, audit=audit, gone="deleted" if gone else "gone already"))
         return TOKENS.format(hosts="; ".join(said))

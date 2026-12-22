@@ -404,11 +404,14 @@ When it runs, it goes in this order, each step kept as done, so that a retire st
 you run it again:
 
 1. The control VM hands the fleet back: an export sealed to this computer's key to its saves, holding the fleet's
-   secrets and the host key of every VM it made. This computer imports it into the fleet's vault, making the vault and
-   its key where there are none, and files each VM's host key in `~/.ssh/agent-warehouse.known_hosts` where none is
-   filed. A key filed there that differs from the control VM's stops the retire with nothing written: a changed key is
-   yours to look into. Once you know which is the VM's, take its line out of that file or keep it, and run the retire
-   again.
+   secrets and the host key of every VM it made. Its secrets become the fleet's vault's: one the control VM took out
+   (such as the Anthropic API key, which its setup removes) is taken out here too, and named. The vault, and its key,
+   are made where there are none; a vault whose key is not found stops the retire, which names where it looks. Each
+   VM's host key is filed in `~/.ssh/agent-warehouse.known_hosts` where none is filed. A key that differs from the one
+   this computer pins for that VM, in that file or in the vault, of any type, stops the retire with nothing written:
+   a changed key is yours to look into, and this computer keeps the key it pins: a VM's host key is never replaced.
+   Run the retire again, and it goes on with the control VM's key for that VM left aside, and says so. A VM whose key
+   did change is made again, under a new identity.
 2. Each VM is given your keys back, and this computer proves it logs in to each with them, so that a VM the control
    VM made after the hand-over is proved too; one it cannot log in to stops the retire before anything changes.
 3. The control VM is held and its jobs drained; then the fleet's record, and every host's pool mark, say the fleet
