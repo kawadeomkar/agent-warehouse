@@ -849,18 +849,21 @@ the container's address, the engine's pool, role, user and token made in it as `
 and the host's read-only token as `control` makes it. The store is made with its passphrase and the host's two tokens,
 then opened by it run again. The import asks the export's passphrase where none is given, refuses one not the export's
 with nothing imported, then writes the fleet into the service's state folder, the service's, holding the pool's fleet,
-and run again holds it already. No scenario stands a fleet in by a `.pth` hook: the one `.pth` a scenario names is the
-job scenario's line of its `lib/` (`tests/unit/test_control_install.py`). The service, restarted under its unit as the
-role installs it (no drop-in, `RestrictSUIDSGID=yes`), runs its own status read (`status.read`, made due) on that fleet:
-the job's folder the jobs' group's at 1770 with its inputs, its record `succeeded`, and `status`, asked by a computer's
-device through the bridge, answered from that job's document with the host read (X30's B0, which lost every job to the
-service's setgid chmod; the container has a cgroup namespace of its own, without which the key holder refuses the job's
-grant). Last, the hand step marks the controller handed over, removes the bootstrap account's key file and expires the
-account; run again, its ssh is refused by the key, `KEY_GONE`'s road. Review 605's M1, the PAM order: the key a new
-cloud-init instance writes back to the expired account is taken by `sshd` and the session ended by PAM's account step,
-`ssh` exiting 255 with no "Permission denied" and the step not run, and the updater's next start removes the key
-(`updater.closed`). The tailnet, the computer, name, passkey, approvers and saves steps, a stop and a refusal at each
-step, and a run of `aw control` itself are not held here (card L18k's Notes).
+and run again holds it already. No scenario stands a fleet in by a hook: the release's site-packages hold no `.pth` but
+`install.LIB_PATH`, and its interpreter finds no `sitecustomize` or `usercustomize`; and in every file git holds under a
+scenario's folder the one `.pth` named is the job scenario's line of its `lib/`, with no `runpy` or `__import__`
+(`tests/unit/test_control_install.py`). The service, restarted under its unit as the role installs it (no drop-in,
+`RestrictSUIDSGID=yes`), runs its own status read (`status.read`, made due) on that fleet: the job's folder the jobs'
+group's at 1770 with its inputs, its record `succeeded`, and `status`, asked by a computer's device through the bridge,
+answered from that job's document with the host read through the fake: its report's Proxmox read with no reason unread
+and its version the one the driver set, since a read that never reached Proxmox succeeds too, saying why (X30's B0,
+which lost every job to the service's setgid chmod; the container has a cgroup namespace of its own, without which the
+key holder refuses the job's grant). Last, the hand step marks the controller handed over, removes the bootstrap
+account's key file and expires the account; run again, its ssh is refused by the key, `KEY_GONE`'s road. Review 605's
+M1, the PAM order: the key a new cloud-init instance writes back to the expired account is taken by `sshd` and the
+session ended by PAM's account step, `ssh` exiting 255 with no "Permission denied" and the step not run, and the
+updater's next start removes the key (`updater.closed`). The tailnet, the computer, name, passkey, approvers and saves
+steps, a stop and a refusal at each step, and a run of `aw control` itself are not held here (card L18k's Notes).
 
 ## 11.4 The fakes — `tests/molecule/`
 
