@@ -844,7 +844,7 @@ SESSION = (
 
 # L18l: the tailnet's stand-ins (TAILSCALE runs tests/molecule/fake_tailscale.sh on TAILNET_STATE, or on a copy in a
 # private /tmp for an account that cannot write there, as the service's guard is) and the computer's node, in a network
-# namespace of its own behind a veth that is the control VM's tailscale0; a phone's node beside it
+# namespace of its own behind a veth that is the control VM's tailscale0; a phone's node in whois beside it
 TAILSCALE = "/usr/local/bin/tailscale"
 FAKE_TAILSCALE = "/usr/local/lib/scenario-tailscale.sh"
 TAILNET_STATE = "/var/lib/scenario-tailscale"
@@ -1175,14 +1175,17 @@ def _stored(fleet: dict[str, Any]) -> dict[str, object]:
 
 def _opening(container: str, address: str, request: dict[str, object], at: str | None = None) -> dict[str, Any]:
     """The store's step sent until the key holder takes a passphrase again: it takes none for a second after one that
-    failed (handover.WAITS), so a step asked within it is sent again, five times at most."""
+    failed (handover.WAITS), and none it is too busy to try (handover.BUSY, a loaded lane), so a step so answered is
+    sent again after a short pause, five times at most."""
     from claude_vm.control import handover
 
     said: dict[str, Any] = {}
-    for _ in range(5):
+    for tried in range(5):
         said = _step(container, address, handover.STORE, request, at=at)
-        if handover.WAITS.partition("{")[0] not in str(said.get("said")):
+        answered = str(said.get("said"))
+        if handover.WAITS.partition("{")[0] not in answered and answered != handover.BUSY:
             break
+        time.sleep(1 + tried)
     return said
 
 
@@ -1212,9 +1215,10 @@ def stores(container: str, address: str, fleet: dict[str, Any], failed: list[str
 def imports(container: str, address: str, at: str, fleet: dict[str, Any], failed: list[str]) -> dict[str, object]:
     """L19c: the export imported over the tailnet as control sends it, its passphrase asked of a first request with
     none; a passphrase that does not open it refused, nothing imported; stopped part way by the key holder not
-    reached, its socket closed (its secrets not put, nothing in the service's state folder); after control's run again
-    of the store, the export's own imported, the fleet's files in the service's state folder, the service's; run
-    again, held already."""
+    reached, its socket closed (its secrets not put, no fleet folder in the service's state folder, the import's
+    staging left there, which the run again sweeps); after control's run again of the store, the export's own
+    imported, the fleet's files in the service's state folder, the service's, the staging gone; run again, held
+    already."""
     from claude_vm.control import handover
     from claude_vm.fleet import paths, record
 
@@ -1239,8 +1243,9 @@ def imports(container: str, address: str, at: str, fleet: dict[str, Any], failed
         sh(container, f"systemctl start {names.KEYS_SOCKET_UNIT}")
     if said["stopped"].get("ok") is not False or "key holder was not reached" not in str(said["stopped"].get("said")):
         failed.append(f"the import stopped by the key holder not reached: {said['stopped']}")
-    if sh(container, there) == "there":
-        failed.append(f"the import stopped part way left {paths.fleet_dir(held)}")
+    staging = f"test -e {names.SERVICE_STATE}/{handover.STAGING} && echo there"
+    if sh(container, there) == "there" or sh(container, staging) != "there":
+        failed.append(f"the import stopped part way left {paths.fleet_dir(held)}, or no staging of its own")
     said["store again"] = _opening(container, address, _stored(fleet), at)
     if said["store again"].get("ok") is not True or said["store again"].get("made") is not False:
         failed.append(f"the store's step run again after the import's stop: {said['store again']}")
@@ -1249,6 +1254,8 @@ def imports(container: str, address: str, at: str, fleet: dict[str, Any], failed
         failed.append(f"the import: {said['imported']}")
     if said["again"].get("ok") is not True or said["again"].get("imported") is not False:
         failed.append(f"the import run again: {said['again']}")
+    if sh(container, staging) == "there":
+        failed.append(f"the import's staging is still in {names.SERVICE_STATE} after the run again")
     found = _json(docker(container, "cat", str(record.path(held)), check=False))
     if found.get("fleet") != fleet["fleet"]:
         failed.append(f"the service's fleet record after the import: {found}")
@@ -1362,7 +1369,8 @@ def tailnet(container: str, address: str, failed: list[str]) -> dict[str, Any]:
     if said["unkeyed"].get("ok") is not True or said["unkeyed"].get("joined") is not False:
         failed.append(f"the tailnet's step with no key: {said['unkeyed']}")
     said["refused"] = _step(container, address, handover.TAILNET, {**request, "key": EXPIRED_KEY})
-    if said["refused"].get("ok") is not False or "tailscale up ended with exit" not in str(said["refused"].get("said")):
+    invalid = "tailscale up ended with exit 1: backend error: invalid key"
+    if said["refused"].get("ok") is not False or invalid not in str(said["refused"].get("said")):
         failed.append(f"the tailnet's step given a key Tailscale refuses: {said['refused']}")
     docker(container, "touch", f"{TAILNET_STATE}/serve-refused")
     said["stopped"] = _step(container, address, handover.TAILNET, {**request, "key": TAGGED_KEY})
@@ -1384,15 +1392,28 @@ def tailnet(container: str, address: str, failed: list[str]) -> dict[str, Any]:
 
 def computer(container: str, address: str, failed: list[str]) -> dict[str, Any]:
     """Step 7's computer: over the LAN the connection's address is no tailnet node, refused with no device written;
-    over the tailnet from the computer's node, root's device.first writes the computer's row; run again, the same."""
+    over the tailnet from the computer's node, stopped by the service not reached (its API socket and unit stopped),
+    nothing written; then root's device.first writes the computer's row; run again, the same."""
     from claude_vm.control import handover
 
     key = " ".join(docker(container, "cat", f"{COMPUTER_KEY}.pub").split()[:2])
     request = {"device": COMPUTER, "key": key}
     said = {"refused": _step(container, address, handover.COMPUTER, request)}
     rows = f"{_current_python()} -I -c {shlex.quote(DEVICES)} {service_store.PATH}"
-    if said["refused"].get("ok") is not False or COMPUTER in sh(container, rows):
-        failed.append(f"the computer's step over the LAN: {said['refused']}, the devices {sh(container, rows)}")
+    unnoded = handover.UNNODED.partition("{peer}")[2][:40]
+    if said["refused"].get("ok") is not False or unnoded not in str(said["refused"].get("said")):
+        failed.append(f"the computer's step over the LAN: {said['refused']}")
+    if COMPUTER in sh(container, rows):
+        failed.append(f"the computer's step over the LAN wrote its device: {sh(container, rows)}")
+    sh(container, f"systemctl stop {names.SERVICE_UNIT} {names.API_SOCKET_UNIT}")
+    try:
+        said["stopped"] = _step(container, address, handover.COMPUTER, request, at=TAILNET_IP)
+        written = sh(container, rows)
+    finally:
+        sh(container, f"systemctl start {names.API_SOCKET_UNIT} {names.SERVICE_UNIT}")
+    stop = "The controller's service was not reached"
+    if said["stopped"].get("ok") is not False or stop not in str(said["stopped"].get("said")) or COMPUTER in written:
+        failed.append(f"the computer's step with the service stopped: {said['stopped']}, the devices {written}")
     said |= {run: _step(container, address, handover.COMPUTER, request, at=TAILNET_IP) for run in ("made", "again")}
     for run in ("made", "again"):
         if {key: said[run].get(key) for key in ("ok", "device", "node")} != {"ok": True, "device": COMPUTER,
@@ -1402,17 +1423,28 @@ def computer(container: str, address: str, failed: list[str]) -> dict[str, Any]:
 
 
 def named(container: str, address: str, failed: list[str]) -> dict[str, Any]:
-    """Step 7's name over the tailnet: a name not of a full name's form refused, nothing done; the release installed
-    again under the tailnet's full name; run again, nothing changed."""
+    """Step 7's name over the tailnet: a name not of a full name's form refused, nothing done; stopped part way by a
+    task of the release's role failing once (polkit's rule's file a folder, which the role cannot write over); the
+    release installed again under the tailnet's full name, polkit's rule written; run again, nothing changed."""
     from claude_vm.control import handover
 
     request = {"name": FULL, "agents": BRIDGE, "address": address}
     said = {"refused": _step(container, address, handover.NAME, {**request, "name": "Not A Name"}, at=TAILNET_IP)}
     if said["refused"] != {"ok": False, "said": "The name's request is not of its form: nothing was done."}:
         failed.append(f"the name's step given no full name: {said['refused']}")
+    sh(container, f"rm -f {names.POLKIT} && mkdir {names.POLKIT}")
+    try:
+        said["stopped"] = _step(container, address, handover.NAME, request, at=TAILNET_IP)
+    finally:
+        sh(container, f"rmdir {names.POLKIT}")
+    stop = f"The updater did not install the release under the name {FULL}:"
+    if said["stopped"].get("ok") is not False or stop not in str(said["stopped"].get("said")):
+        failed.append(f"the name's step stopped by a task of the role: {said['stopped']}")
     said |= {run: _step(container, address, handover.NAME, request, at=TAILNET_IP) for run in ("named", "again")}
     if said["named"].get("ok") is not True or "nothing changed" not in str(said["again"].get("said")):
         failed.append(f"the name's step and its run again: {said['named']} {said['again']}")
+    if _stat(container, names.POLKIT).split()[-1:] != ["644"]:
+        failed.append(f"polkit's rule after the name's run again: {_stat(container, names.POLKIT)}")
     return said
 
 
@@ -1434,6 +1466,9 @@ def passkeys(container: str, address: str, failed: list[str]) -> dict[str, Any]:
     said["refused"] = _step(container, address, handover.PASSKEY, other, at=TAILNET_IP)
     if said["refused"].get("ok") is not False or handover.LINK not in str(said["refused"].get("said")):
         failed.append(f"the passkey's step for another node: {said['refused']}")
+    said["unformed"] = _step(container, address, handover.APPROVERS, {**wait, "approvers": 3}, at=TAILNET_IP)
+    if said["unformed"] != {"ok": False, "said": "The wait's request is not of its form: nothing was done."}:
+        failed.append(f"the wait asked for more approvers than it takes: {said['unformed']}")
     said["none"] = _step(container, address, handover.APPROVERS, {**wait, "approvers": 1}, at=TAILNET_IP)
     if (said["none"].get("done"), said["none"].get("signers")) != (False, 0):
         failed.append(f"the wait for the first passkey before it is enrolled: {said['none']}")
@@ -1506,7 +1541,8 @@ def hands(container: str, address: str, failed: list[str]) -> dict[str, object]:
     refused = {**request, "address": UNHELD_ADDRESS}
     said["refused"] = _step(container, address, handover.HAND, refused, at=TAILNET_IP)
     said["refused seen"] = seen()
-    if said["refused"].get("ok") is not False or "did not hand the controller over" not in str(said["refused"]):
+    unheld = f"The updater did not hand the controller over: No one interface of this machine holds {UNHELD_ADDRESS},"
+    if said["refused"].get("ok") is not False or unheld not in str(said["refused"].get("said")):
         failed.append(f"the last step for an address on no interface: {said['refused']}")
     if said["refused seen"] != {"handed": "", "key": "there", "expiry": ""}:
         failed.append(f"the last step refused changed the mark, the key or the expiry: {said['refused seen']}")

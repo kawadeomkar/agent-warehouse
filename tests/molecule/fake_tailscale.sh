@@ -56,10 +56,10 @@
 #   serve-refused   `serve --bg` refused, its line said (the line Tailscale
 #                   says where the tailnet's HTTPS is off, if empty)
 #
-# `serve --bg --https=<port> <target>` on a Running node keeps its port and
-# target in serve, which `serve status --json` gives as Tailscale's own shape:
-# the node's full name and port under Web (`{}` with none); `serve reset` ends
-# it.
+# `serve --bg --https=<port> <target>` on a Running node keeps its port, its
+# target and the node's full name as it is then in serve, which `serve status
+# --json` gives as Tailscale's own shape: that name and port under Web (`{}`
+# with none); `serve reset` and `logout` end it.
 set -eu
 
 dir="${TS_FAKE_DIR:-${HOME:?}/.tailscale-fake}"
@@ -166,8 +166,8 @@ status_json() {
 serve_json() {
   if [ -s serve ]; then
     port=$(sed -n 1p serve)
-    printf '{\n  "TCP": {"%s": {"HTTPS": true}},\n  "Web": {\n    "%s.%s:%s": {"Handlers": {"/": {"Proxy": "%s"}}}\n  }\n}\n' \
-      "$port" "$(node_name)" "$(get suffix tail1234.ts.net)" "$port" "$(sed -n 2p serve)"
+    printf '{\n  "TCP": {"%s": {"HTTPS": true}},\n  "Web": {\n    "%s:%s": {"Handlers": {"/": {"Proxy": "%s"}}}\n  }\n}\n' \
+      "$port" "$(sed -n 3p serve)" "$port" "$(sed -n 2p serve)"
   else
     printf '{}\n'
   fi
@@ -394,7 +394,7 @@ case "${1:-}" in
     ;;
   logout)
     if [ -n "$(get nodekey)" ]; then
-      rm -f nodekey authurl pending-since loginerror tags prefs-touched
+      rm -f nodekey authurl pending-since loginerror tags prefs-touched serve
       put state NeedsLogin
       put prefs-hostname "" ; put prefs-ssh false ; put prefs-routes false ; put prefs-dns true
       put prefs-loggedout true ; put prefs-wantrunning false
@@ -422,7 +422,7 @@ case "${1:-}" in
           echo "${said:-error: Serve is not enabled on your tailnet: turn on HTTPS certificates in its DNS settings}" >&2
           exit 1
         fi
-        printf '%s\n%s\n' "$port" "$4" > serve
+        printf '%s\n%s\n%s.%s\n' "$port" "$4" "$(node_name)" "$(get suffix tail1234.ts.net)" > serve
         printf 'Available within your tailnet:\n\nhttps://%s.%s/\n|-- proxy %s\n\n' \
           "$(node_name)" "$(get suffix tail1234.ts.net)" "$4"
         printf 'Serve started and running in the background.\n'
