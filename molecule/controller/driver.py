@@ -1042,9 +1042,9 @@ import codecs, fcntl, json, os, pty, re, select, signal, struct, subprocess, sys
 given = json.loads(sys.argv[1])
 pid, fd = pty.fork()
 if pid == 0:
+    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 60, 400, 0, 0))
     os.chdir(given['cwd'])
     os.execve(given['argv'][0], given['argv'], given['env'])
-fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack('HHHH', 60, 400, 0, 0))
 escapes = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]')
 answers = [(' '.join(marker.split()), name, answer, most) for marker, name, answer, most in given['answers']]
 decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
@@ -1087,8 +1087,12 @@ while True:
         continue
     _, name, answer = found
     if name == 'link':
-        token = re.search(r'/enrol#([A-Za-z0-9_-]+)', tail)
-        paged('computer', token.group(1) if token else '')
+        link = re.search(r'https://([A-Za-z0-9.-]+)/enrol#([A-Za-z0-9_-]+)', tail)
+        given['page_given']['name'] = link.group(1) if link else given['page_given']['name']
+        paged('computer', link.group(2) if link else '')
+        if not pages['computer'].get('computer enrolled'):
+            os.kill(pid, signal.SIGTERM)
+            break
     os.write(fd, (answer + '\n').encode())
     counted[name] = counted.get(name, 0) + 1
     asked.append(name)
@@ -1096,9 +1100,9 @@ while True:
 _, status = os.waitpid(pid, 0)
 if phone is not None:
     phone.join(timeout=600)
-code = re.search(r'shows the code (\S+?),', flat)
+code = re.search(r'shows the code (.+?), and enrol', flat)
 said = {'exit': os.waitstatus_to_exitcode(status), 'timed out': timed, 'asked': asked, 'pages': pages}
-print(json.dumps({**said, 'code': code.group(1) if code else None, 'said': flat[-5000:]}))
+print(json.dumps({**said, 'code': code.group(1) if code else None, 'said': flat[-3000:]}))
 """
 
 
@@ -1756,14 +1760,15 @@ def hands(container: str, address: str, failed: list[str]) -> dict[str, object]:
 
 def _fresh(container: str) -> str:
     """The control VM as control finds one it has just made and installed, after the cases before: the service's and
-    the key holder's state never made, nothing handed over, the bootstrap account open with no key (cloud-init's to
-    write), and its tailnet's node one that never joined (_seeded); the service's state then."""
+    the key holder's state never made, nothing handed over, the bootstrap account open with its sudo rule and no key
+    (cloud-init's to write), and its tailnet's node one that never joined (_seeded); the service's state then."""
     account = names.BOOTSTRAP
     sockets = (names.KEYS_SOCKET_UNIT, names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT)
     stopped = (names.SERVICE_UNIT, names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT)
     sh(container, f"systemctl stop {' '.join(stopped)}; systemctl stop {names.KEYS_SOCKET_UNIT} {names.KEYS_UNIT}")
     gone = (names.SERVICE_STATE, names.KEYS_STATE, names.HANDED, f"/home/{account}/.ssh/authorized_keys")
     sh(container, f"rm -rf {' '.join(gone)}; usermod --expiredate '' {account}")
+    sh(container, f"echo '{account} ALL=(ALL) NOPASSWD:ALL' > {SUDOERS}; chmod 0440 {SUDOERS}")
     _seeded(container)
     sh(container, f"systemctl start {' '.join(sockets)} {names.SERVICE_UNIT}")
     return _wait(container, f"systemctl is-active {names.SERVICE_UNIT}", "active")
@@ -1807,6 +1812,7 @@ def whole(container: str, address: str, scratch: Path, fleet: dict[str, Any], fa
     home = paths.home(REPO, environ)
     folder = client_state.folder(home)
     said: dict[str, Any] = {"fresh": _fresh(container)}
+    _pve(base, "PUT", "pools", poolid=POOL, comment=mark.Mark(fleet["fleet"], mark.NONE).line)
     if said["fresh"] != "active":
         failed.append(f"the service on the control VM made fresh: {said['fresh']}")
     copied(container, scratch, str(scratch), ["."])
