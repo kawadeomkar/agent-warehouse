@@ -258,10 +258,10 @@ def imported(
     account: str | None = names.SERVICE,
 ) -> dict[str, object]:
     """The controller's import (card L19c): the export, data, opened by its passphrase through the base's reader
-    (fleet/importing.py); its vault's secrets and the settings the key holder keeps (_managed) put into its store and
-    its VMs' host keys filed for the fleet key, never written here; its hops' keys kept (hopkeys.keep); its record
-    naming the controller the request names (card L66); then its other files renamed into root's fleet folder, the
-    service's, and its digest kept (FLEET_IMPORTED). Answered asked where a passphrase is needed."""
+    (fleet/importing.py); its vault's secrets and the key holder's settings (_managed) put into its store, its VMs' host
+    keys filed for the fleet key, never written here; its hops' keys kept (hopkeys.keep); its record naming the
+    request's controller (card L66); its other files renamed into root's fleet folder, that controller's ID beside it
+    (record.SELF_FILE), its digest kept (FLEET_IMPORTED). Answered asked where a passphrase is needed."""
     import hashlib
     import shutil
 
@@ -312,6 +312,7 @@ def imported(
         shutil.rmtree(where.root, ignore_errors=True)
     except (OSError, KeyError) as error:
         raise Unhanded(f"The export's files were not put in {root}: {type(error).__name__}.") from None
+    _written(root / record.SELF_FILE, f"{controller}\n".encode(), account)
     _written(marker, f"{digest}\n".encode())
     said = (
         f"The controller imported the fleet {found.fleet}: its files in the service's state folder, {len(carried)}"

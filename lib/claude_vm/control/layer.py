@@ -26,6 +26,7 @@ LISTED: Final = "listed"
 UNLISTED: Final = "unlisted"
 ALIASES: Final = "aliases"
 TAKEN: Final = "taken"
+SELF: Final = "self"
 ROWS: Final = ("network_proxy", "tls_ca_file")
 MOST: Final = 1 << 18
 EACH_MOST: Final = 1 << 16
@@ -101,15 +102,16 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
     """The fleet's files a job opens a host from (card L46k), none a secret: its record (fleet.json, None where none
     or unread), each host's host.yml as its reader takes it with its anchor's certificates, by folder, a host unread
     None; machines.yml's text (LISTED, "" for none; UNLISTED why it or the managed SSH config is unread, each held to
-    EACH_MOST), the managed SSH config's (ALIASES) and the VMs taken (TAKEN), cards L46q and L58; nothing at no home.
-    Unread past MOST as JSON, or the VMs taken no text."""
+    EACH_MOST), the managed SSH config's (ALIASES), the VMs taken (TAKEN), cards L46q and L58, and the control VM's own
+    ID (SELF, record.own_id); nothing at no home. Unread past MOST as JSON, or the VMs taken no text."""
     from claude_vm.fleet import hosts as layout
     from claude_vm.fleet import record, taken
     from claude_vm.hosts import model
 
-    found: dict[str, Any] = {RECORD: None, HOSTS: {}, LISTED: "", UNLISTED: "", ALIASES: "", TAKEN: []}
+    found: dict[str, Any] = {RECORD: None, HOSTS: {}, LISTED: "", UNLISTED: "", ALIASES: "", TAKEN: [], SELF: ""}
     if home is None:
         return found
+    found[SELF] = record.own_id(home)
     try:
         kept = record.read(home)
         found[RECORD] = None if kept is None else record.text(kept)

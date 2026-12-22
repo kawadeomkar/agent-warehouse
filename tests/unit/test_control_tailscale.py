@@ -25,7 +25,7 @@ from aw_machine import SSH_FOLDER, Machine, filed, target
 from test_aw_configure import _provisioned
 from test_aw_signin_tailscale import LATE, _joined, _settings, _ups
 from test_aw_tailscale import NODE
-from test_control_opening import Keys, _ctx, _handed, _host, _vault
+from test_control_opening import Keys, _ctx, _handed, _host, _vault, handed_over_at
 
 from claude_vm.control import names
 from claude_vm.control.job import main, opening
@@ -186,6 +186,7 @@ def test_a_client_s_login_signs_the_vm_in_on_the_layer_s_settings_and_records_it
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     filed(each)
     host, handed, vault = _host(), _handed(), _vault()
+    handed_over_at(made.base)
     place = _place("delta", host, vmid)
     given = {"vpn": "tailscale", "tailscale_marker_dir": str(each.home / "markers"), "login_desktop": False}
     layered: list[set[str]] = []

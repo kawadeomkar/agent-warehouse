@@ -31,7 +31,8 @@ no name of a host of the fleet's, nor `localhost` (a VM's SSH alias would take t
 host); with the aliases on, no name ssh would take for another host (`checks.ssh_alias_refusal`, a dot allowed in a name
 given); and for a deploy that would create, no name whose alias records another host of the fleet. A deploy that would
 create is a changing run: create without change is refused. Then, with the token, it reads the pool once: for a
-changing run, the pool's mark is held to D2's rule (fleet/mark.py's `may_change`) before anything else is read, and a
+changing run, the pool's mark is held to D2's rule (fleet/mark.py's `may_change`, `at_control` in a controller's job,
+by the own ID its service hands) before anything else is read, and a
 VM the record's retire has still to finish is refused to it (`retire_refusal`, card L25). With
 names, each is the one member of its name: a name two members carry is refused, a name no member carries is `Missing`
 (or, creating, a name to create), and one that is no target the run may change is `NotOwned`. With none, a deploy that
@@ -1344,7 +1345,8 @@ def requested(
     try:
         pool = _pool(host)
         if change:
-            rule = mark.refusal(pool.comment, host.fleet)
+            handed = host.home.handed
+            rule = mark.refusal(pool.comment, host.fleet, None if handed is None else handed.controller)
             if rule is not None:
                 raise Refused(sentence(rule))
         everyone = _members(host, pool)
