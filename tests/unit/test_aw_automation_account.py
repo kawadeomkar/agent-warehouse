@@ -97,6 +97,9 @@ def test_the_account_is_one_name_one_rule_and_one_comment_and_its_script_carries
         assert "account" in packed and "ansible.module_utils.keylines_read" in packed, sorted(packed)
         assert not {"marker", "keylines", "runlock"} & set(packed), sorted(packed)
     assert verb.product_s(pwd.struct_passwd(("aw-auto", "x", 1, 1, verb.COMMENT, "/home/aw-auto", "/bin/bash")))
+    assert account.BOOTSTRAP == verb.BOOTSTRAP.account == "aw-bootstrap"
+    assert verb.rule_line(verb.AUTOMATION) == verb.RULE_LINE and verb.BOOTSTRAP.rule == "90-aw-bootstrap"
+    assert "account" in bundle.sources(account.BOOTSTRAP_MAKE)
     assert not verb.product_s(pwd.struct_passwd(("aw-auto", "x", 1, 1, "Someone", "/home/aw-auto", "/bin/bash")))
 
 
@@ -580,6 +583,44 @@ def test_a_rule_visudo_refuses_is_never_put_in_place(monkeypatch, tmp_path) -> N
     assert asked == [["visudo", "-cf"]] and list(folder.iterdir()) == []
     monkeypatch.setattr(verb, "_run", lambda argv, seconds=verb.SECONDS: (0, b""))
     assert verb._rule() is True and (folder / verb.RULE).read_bytes() == verb.RULE_LINE
+    assert verb._rule(verb.BOOTSTRAP) is True
+    assert (folder / verb.BOOTSTRAP.rule).read_bytes() == b"aw-bootstrap ALL=(ALL:ALL) NOPASSWD: ALL\n"
+
+
+def test_bootstrap_make_makes_control_on_s_bootstrap_account_as_make_makes_the_automation_one(
+    monkeypatch, capsys
+) -> None:
+    """Card L20g: the helper's bootstrap verb, as root, makes aw-bootstrap by its own name, comment and rule."""
+    ran: list[list[str]] = []
+    made: list[pwd.struct_passwd] = []
+    comment = "agent-warehouse bootstrap"
+    entry = pwd.struct_passwd(("aw-bootstrap", "x", 7, 7, comment, "/home/aw-bootstrap", "/bin/bash"))
+
+    def run(argv, seconds=verb.SECONDS):
+        ran.append(list(argv))
+        if argv[0] == "useradd":
+            made.append(entry)
+        return 0, b"(ALL : ALL) NOPASSWD: ALL"
+
+    def named(account_name):
+        if made and account_name == "aw-bootstrap":
+            return made[0]
+        raise KeyError(account_name)
+
+    rules: list[object] = []
+    monkeypatch.setattr(verb.signal, "signal", lambda *given: None)
+    monkeypatch.setattr(verb.signal, "setitimer", lambda *given: None)
+    monkeypatch.setattr(verb.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(verb, "_run", run)
+    monkeypatch.setattr(verb.pwd, "getpwnam", named)
+    monkeypatch.setattr(verb, "_shadow_field", lambda at=1, named=verb.AUTOMATION: "*" if at == 1 else "")
+    monkeypatch.setattr(verb, "_rule", lambda named=verb.AUTOMATION: rules.append(named) or True)
+    monkeypatch.setattr(verb, "exact", lambda found, keys, sshd=verb.SSHD: {"changed": True, "removed": 0, "left": 0})
+    assert verb.main("bootstrap", {"keys": [PERSON]}) == verb.DONE
+    line = json.loads(capsys.readouterr().out)
+    useradd = ["useradd", "--create-home", "--user-group", "--shell", "/bin/bash", "--comment", comment, "aw-bootstrap"]
+    assert ran == [useradd, ["sudo", "-n", "-l", "-U", "aw-bootstrap"]] and rules == [verb.BOOTSTRAP]
+    assert line["made"] is True and line["changed"] == ["account", "rule", "keys"]
 
 
 def test_the_helper_s_verbs_refuse_what_they_do_not_take_and_never_run_unless_root(monkeypatch, capsys) -> None:
@@ -591,7 +632,7 @@ def test_the_helper_s_verbs_refuse_what_they_do_not_take_and_never_run_unless_ro
     monkeypatch.setattr(verb.os, "geteuid", lambda: 0)
     for name, asked in (("make", {}), ("keys", {"keys": [PERSON, PERSON]}), ("end", {"keep": ["odd"]}), ("end", {})):
         assert verb.main(name, asked) == verb.BAD
-    for name, asked in (("end", {"keep": [], "end": []}), ("drop", {"odd": 1}), ("odd", {})):
+    for name, asked in (("end", {"keep": [], "end": []}), ("drop", {"odd": 1}), ("odd", {}), ("bootstrap", {})):
         assert verb.main(name, asked) == verb.BAD
     assert set(capsys.readouterr().out.splitlines()) == {'{"error": "bad-request"}'}
 
@@ -604,6 +645,8 @@ ANSWERS = [
     (account.MAKE, _answer(0, {"made": True, "changed": ["account", "rule"], "removed": 1, "left": 0}),
      account.Made(True, ("account", "rule"), 1, 0)),
     (account.KEYS, _answer(0, {"changed": False, "removed": 0, "left": 1}), account.Keyed(False, 0, 1)),
+    (account.BOOTSTRAP_MAKE, _answer(0, {"made": True, "changed": ["account"], "removed": 0, "left": 0}),
+     account.Made(True, ("account",), 0, 0)),
     (account.END, _answer(0, {"ended": 2}), account.Ended(2)),
     (account.DROP, _answer(0, {"dropped": True, "swept": 3}), account.Dropped(True, 3)),
     (account.DROP, _answer(0, {"dropped": False}), account.Dropped(False)),

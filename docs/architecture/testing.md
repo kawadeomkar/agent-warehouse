@@ -768,8 +768,10 @@ stopped by a unit that starts the account's processes again leaving it expired w
 the owner's that each hold a process of the account's (`sudo -u`, `sudo -iu`, `su -`) stay whole, the account, group,
 home and rule removed and its files swept from `/tmp`, `/var/tmp` and `/dev/shm`, nothing of its uid left anywhere, and
 the next account made taking the freed uid with nothing of it; last, an account of the name the product did not make
-refused by name by `account-make` and `account-drop` alike, nothing of it changed. CI runs it on the one image and again
-on Ubuntu 26.04's (systemd 259, whose logind names every session `c<N>`, and OpenSSH 10), pinned by digest;
+refused by name by `account-make` and `account-drop` alike, nothing of it changed; and `control --on`'s `aw-bootstrap`
+made by `bootstrap-make` through the owner's `sudo`, the computer's key in and root with no password, made again
+changing nothing, and kept out once the hand-over's expiry is set (card L20g). CI runs it on the one image and again on
+Ubuntu 26.04's (systemd 259, whose logind names every session `c<N>`, and OpenSSH 10), pinned by digest;
 `MOLECULE_IMAGE` runs it on another systemd.
 
 The `job` scenario runs no play on its container either. `molecule/job/driver.py`'s setup makes the service's and the

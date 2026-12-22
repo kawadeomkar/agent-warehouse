@@ -21,8 +21,9 @@ import pytest
 import yaml
 from harness import REPO
 
-from claude_vm.control import bootstrap, on
+from claude_vm.control import bootstrap, names, on
 from claude_vm.fleet import machines, paths
+from claude_vm.guest import account
 from claude_vm.schema import check as checks
 
 HOST_ADDRESS = "pve-lab.example.net"
@@ -94,3 +95,8 @@ def test_every_plan_says_the_second_copy_and_the_person_and_what_is_weaker_on_ad
     assert told[-5:] == [bootstrap.HANDING_VMS.format(names="alpha"), *on.said_plainly(["pi"])]
     assert bootstrap.lines(plan, 120)[-2:] == on.said_plainly()
     assert on.SECOND not in bootstrap.lines(plan, 120, rebuilding=True)
+
+
+def test_the_bootstrap_account_the_helper_makes_is_the_one_the_hand_over_expires() -> None:
+    """Card L20g: bootstrap-make's account (guest/account.py's) is names.BOOTSTRAP, which handover.py expires."""
+    assert account.BOOTSTRAP == names.BOOTSTRAP
