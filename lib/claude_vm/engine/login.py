@@ -332,20 +332,17 @@ def _line(line: Line) -> str:
     return printer.line(line.verb, dict(line.values), refused=False, host_flag=line.host_flag)
 
 
-type Reached = tuple[fleet.Target, runner.Target, runner.Target | None]
-
-
 def _again(name: str, only: str | None, host_flag: str) -> Line:
     return Line("login", {"names": [name], **({"only": only} if only else {})}, host_flag=host_flag)
 
 
 async def reach(
     run: Context, host: fleet.Host, route: routes.Route, found: Sequence[fleet.Target], only: str | None, matter: str
-) -> tuple[list[Reached], dict[str, str]]:
+) -> tuple[list[tuple[fleet.Target, runner.Target, runner.Target | None]], dict[str, str]]:
     """Each of found reached at once, `true` answered, one that opts in to aw-auto as it too (its acts as root then
-    go as it, card L55): those reached, their runner Targets (Reached), and the sentence of each that was not (stopped,
-    its state unread, no address, refused by the route, or no answer), by key, said under matter with NEXT STEPS's
-    line; one with no name said by its target.said and passed. routes.Unusable stops the run."""
+    go as it, card L55): those reached, their runner Targets (aw-auto's last, else None), and the sentence of each that
+    was not (stopped, its state unread, no address, refused by the route, or no answer), by key, said under matter
+    with NEXT STEPS's line; one with no name said by its target.said and passed. routes.Unusable stops the run."""
     import asyncio
 
     failed: dict[str, str] = {}
@@ -383,7 +380,7 @@ async def reach(
             failed[target.identity] = sentence
         else:
             running.append(target)
-    made: list[Reached] = []
+    made: list[tuple[fleet.Target, runner.Target, runner.Target | None]] = []
     for target in running:
         try:
             [reached] = await route.targets([target])
@@ -410,7 +407,7 @@ async def reach(
         return await one(target, reached) or (await one(target, root) if root is not None else "")
 
     whys = await asyncio.gather(*(both(*each) for each in made))
-    kept: list[Reached] = []
+    kept: list[tuple[fleet.Target, runner.Target, runner.Target | None]] = []
     for each, why in zip(made, whys, strict=True):
         if why:
             unreached(each[0], why)
@@ -419,7 +416,12 @@ async def reach(
     return kept, failed
 
 
-def targets(run: Context, host: fleet.Host, reached: Sequence[Reached], attended: bool) -> list[Target]:
+def targets(
+    run: Context,
+    host: fleet.Host,
+    reached: Sequence[tuple[fleet.Target, runner.Target, runner.Target | None]],
+    attended: bool,
+) -> list[Target]:
     """Each reached machine as the queue's Target: its step Context, under its own settings (configure.settings_of: the
     host's for a VM, configure.listed_settings for a listed machine), no sign-in following, as its account, its sudo
     the machine's own, asking the run's password where it must; its acts as root as aw-auto where it opts in."""
