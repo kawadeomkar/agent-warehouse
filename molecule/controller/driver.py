@@ -339,7 +339,7 @@ def _given(container: str) -> dict[str, object]:
     """The inputs of install.plan the last run of the role gave, as names.INPUTS keeps them for the updater (L17b)."""
     codename = sh(container, ". /etc/os-release && echo $VERSION_CODENAME")
     given = {"name": NAME, "agents": BRIDGE, "owner": OWNER, "listen": []}
-    return {**given, "distribution": "Ubuntu", "codename": codename, "machine": sh(container, "uname -m")}
+    return {**given, "distribution": "Ubuntu", "codename": codename, "machine": sh(container, "uname -m"), "own": False}
 
 
 def owned(container: str, failed: list[str]) -> None:
