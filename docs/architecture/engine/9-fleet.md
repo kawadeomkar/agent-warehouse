@@ -934,8 +934,10 @@ never with `tarfile`: an entry is a plain file at a name of the list (`TOP`, `HO
 blocks, two at least, and the four every export holds there, or the whole is refused in one sentence and nothing is
 returned; a link, a folder, a pax or GNU header, a name outside the list, bytes past the archive's end and a manifest in
 a newer format among them. A file sealed with a passphrase whose scrypt work factor is past what this computer opens
-(age refuses it at once, as excessive) is refused in a sentence of its own (`NOT_OPENED_HERE`): the factor in the file's
-header, and a computer about as fast as the one that sealed it. A control VM's scheduled export
+(age refuses it at once, as excessive, from a measure of this computer that load stretches) is tried again, `TRIES` in
+all `PAUSE` apart (`sealed.py`'s `by_passphrase`, which the key holder's store shares, [§16.11](11-control.md)), and
+refused, where every try was, in a sentence of its own (`NOT_OPENED_HERE`): the factor in the file's header, and that
+the computer is busy, so run again, or slower, so a computer about as fast as the one that sealed it. A control VM's scheduled export
 ([§16.11](11-control.md)) is the same file with the mode `controller`, no fleet's ID, and `CONTROLLER_TOP`'s four
 members alone (`manifest.json`, `service.sqlite.gz`, the store gzip packed, within `MOST_PACKED` and outside the total,
 which `store_of` unpacks within `MOST_STORE`, `keys.json` and `audit.json`), and beside them `vm_host_keys` (card L62):

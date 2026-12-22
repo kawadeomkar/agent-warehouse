@@ -985,8 +985,8 @@ as the administrator (`outside.audit_token`: `outside.AUDIT` of the host's token
 with every grant naming it and made again, so that a stopped run leaves no secret good that nothing keeps and no
 setting or grant of another's is taken). The read settings name that token (`status_given.settings`' `token_id`), and
 the key holder keeps its secret as `audit_token@<host>`. Step 5, `store`: the store made with the passphrase
-(`slot.add passphrase`) or, where it is made, opened by it (`unlock`, a passphrase that does not open it refused, and
-the key holder's backoff said with its seconds); the machine slot made where the plan has a TPM and none is;
+(`slot.add passphrase`) or, where it is made, opened by it (`unlock`, a passphrase that does not open it refused, the
+key holder's backoff said with its seconds, and an unlock too busy to try said as busy); the machine slot made where the plan has a TPM and none is;
 `keys.make`; then both tokens put (`secret.put`, `token@<host>` and `audit_token@<host>`). Step 6, `tailnet`: HTTPS
 asked first, with what Serve's certificate puts in public logs (a no stops the run: the page, and every passkey with it,
 needs it); then `tailscale status` read until it is neither `NoState` nor `Starting` (30 s at most), and the key,
@@ -2873,7 +2873,13 @@ holder's state directory, a regular file at 0600 opened without following a link
 released), with the time, a digest of the grant (never its ID, which is a capability until redeemed), the job, the kind,
 the name, the version and the verb, never a value. Wrong unlocks are counted per slot in a file, each doubling the wait
 from one second to fifteen minutes, so a restart keeps the wait; unlocks run one at a time, an unlock asked during the
-wait is refused without being tried, and a count of no form is the longest wait. The store is
+wait is refused without being tried, and a count of no form is the longest wait. age refuses at once, before it tries
+the passphrase, a slot whose scrypt work factor is more than four past what it measures the computer opens at that
+moment, from a scrypt of about a millisecond that load stretches, so a loaded controller once refused the right
+passphrase as wrong and counted it (review 686's L-2): such a refusal is tried again (`fleet/sealed.py`'s
+`by_passphrase`, shared with the export's), and where every try was refused so it is `unlock.busy`, said as busy and
+counted as no attempt; at the key holder's start a machine slot refused so leaves the store sealed, as one that does not
+open. The store is
 `lib/claude_vm/control/keys/store.py`: one JSON document, each secret its own age ciphertext of its name, version and
 value, sealed to the store's own recipient (the public half of a key of its own, never the vault's), kept in clear so a
 put works while sealed: the one module that keeps a public half, on the owner's answer of 2026-12-07

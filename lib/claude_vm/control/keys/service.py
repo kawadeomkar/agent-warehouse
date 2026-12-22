@@ -181,6 +181,9 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "store.kept": Error(LIVE, "the store is sealed, but systemd still keeps its identity for the next start"),
         "unlock.refused": Error(LIVE, "that slot does not open with what was given"),
         "unlock.wait": Error(LIVE, "that slot opens again after a wait", ("seconds",)),
+        "unlock.busy": Error(
+            LIVE, "the slot's work factor is more than this computer opens now, busy or slower: nothing was tried"
+        ),
         "secret.unknown": Error(LIVE, "no secret the store keeps has that name"),
         "secret.value": Error(ARGUMENTS, "a value that is not of its secret's kind"),
         "secret.unset": Error(LIVE, "that secret is not set"),

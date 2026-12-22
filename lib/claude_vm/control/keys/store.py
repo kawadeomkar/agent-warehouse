@@ -186,7 +186,8 @@ class Store:
         return True
 
     def opened(self, slot: str, secret: Secret) -> Identity | None:
-        """The identity secret opens slot to, not held, or None; Refused slot.unknown where no such slot is,
+        """The identity secret opens slot to, not held, or None; Refused slot.unknown where no such slot is, and
+        unlock.busy where age refused the slot's work factor on every try (sealed.by_passphrase), secret never tried;
         Unreadable where the identity's public half is not the recipient the file keeps, the file changed."""
         wrapped = self.slots.get(slot)
         if wrapped is None:
@@ -387,8 +388,10 @@ def _wrapped(identity: Identity, secret: Secret) -> str:
 def _unwrapped(wrapped: str, secret: Secret) -> Identity | None:
     pyrage = sealed.age()
     try:
-        text = pyrage.passphrase.decrypt(base64.b64decode(wrapped), secret.reveal())
+        text = sealed.by_passphrase(base64.b64decode(wrapped), secret.reveal())
         return pyrage.x25519.Identity.from_str(text.decode())
+    except sealed.Excessive:
+        raise Refused("unlock.busy") from None
     except (pyrage.DecryptError, pyrage.IdentityError, UnicodeDecodeError, binascii.Error):
         return None
 

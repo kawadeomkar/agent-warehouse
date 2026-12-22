@@ -129,6 +129,15 @@ async def test_a_passphrase_that_does_not_open_the_store_is_refused_and_nothing_
     assert holder.store is not None and holder.store.names()["token@lab"] == 1
 
 
+def test_an_unlock_the_key_holder_was_too_busy_to_try_is_said_so() -> None:
+    def ask(method: str, params: Mapping[str, str]) -> object:
+        raise Refused("unlock.busy")
+
+    with pytest.raises(handover.Unhanded) as refused:
+        handover._opened(ask, PASSPHRASE)
+    assert str(refused.value) == handover.BUSY
+
+
 @pytest.mark.anyio
 async def test_the_machine_slot_is_made_only_where_it_is_asked_and_none_is(tmp_path: Path) -> None:
     holder, made = Holder({}, tmp_path / "keys"), []

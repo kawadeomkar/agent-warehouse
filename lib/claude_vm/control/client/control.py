@@ -79,6 +79,10 @@ NOT_TEXT: Final = "error: what was typed is not UTF-8 text: nothing was sent"
 UNLOCKED: Final = "The controller {controller} is unlocked."
 WRONG: Final = "error: the controller {controller} refused the passphrase: nothing is unlocked"
 WAIT: Final = "error: the controller {controller} takes a passphrase again in {seconds} seconds: nothing is unlocked"
+BUSY: Final = (
+    "error: the controller {controller} was too busy to try the passphrase, which counts as no wrong one: try again in"
+    " a minute: nothing is unlocked"
+)
 UNLOADED_SAID: Final = (
     "error: the controller {controller} is unlocked, but its key holder did not load the fleet's key: {message}"
 )
@@ -480,6 +484,8 @@ def _unlock(
             print(WRONG.format(**named), file=err)
         elif answered.code == "unlock.wait":
             print(WAIT.format(seconds=answered.facts.get("seconds", "?"), **named), file=err)
+        elif answered.code == "unlock.busy":
+            print(BUSY.format(**named), file=err)
         elif answered.code == UNLOADED:
             print(UNLOADED_SAID.format(message=answered.message, **named), file=err)
             return EXITS["failed"]

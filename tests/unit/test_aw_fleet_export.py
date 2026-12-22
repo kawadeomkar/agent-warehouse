@@ -17,7 +17,8 @@ docs/architecture/engine/9-fleet.md §16.9; card D14, built on base-next).
   so is a fleet with no host's folder, which an import could not read (card L24's X49).
 - A control VM's scheduled export (mode controller, card L24) holds its four members alone, its store gzip packed and
   outside the total, and neither mode's file holds the other's, a crossed member named; its store unpacks within
-  MOST_STORE or is refused. A passphrase past this computer's work factor is a sentence of its own.
+  MOST_STORE or is refused. A passphrase past this computer's work factor is tried again, then is a sentence of its
+  own.
 - At a pseudo-terminal the passphrase is asked twice, never echoed, and only once the target is one an export may go to.
 - The add-on's record with a hand-over under way (card J15) is carried as it lies and read back equal.
 
@@ -164,14 +165,29 @@ def test_a_record_with_a_hand_over_under_way_is_exported_and_read_back_equal(mon
     assert record.read(where) == written
 
 
-def test_a_passphrase_opens_the_export_and_a_wrong_one_is_one_sentence(tmp_path) -> None:
+def test_a_passphrase_opens_the_export_and_a_wrong_one_is_one_sentence(tmp_path, monkeypatch) -> None:
+    """age refuses at once a work factor past what it measures this computer opens at that moment, which load brings
+    about: a first try refused so is tried again and opens, and one past every try's, forced by a factor no computer
+    opens (2^40), never by load, is said as busy or slower (review 686's L-2)."""
+    monkeypatch.setattr(sealed, "PAUSE", 0)
     where, key = _made()
     target = tmp_path / "fleet.age"
     export.write(where, key, target, passphrase=Secret(PASSPHRASE))
-    data, asked = target.read_bytes(), []
+    data, asked, tried = target.read_bytes(), [], []
+    real = sealed.age()
+
+    def decrypt(source: bytes, passphrase: str) -> bytes:
+        tried.append(1)
+        if len(tried) == 1:
+            raise pyrage.DecryptError("Excessive work parameter for passphrase.")
+        return real.passphrase.decrypt(source, passphrase)
+
+    stand_in = SimpleNamespace(passphrase=SimpleNamespace(decrypt=decrypt), DecryptError=pyrage.DecryptError)
+    monkeypatch.setattr(sealed, "age", lambda: stand_in)
     other = Secret(str(x25519.Identity.generate()))
     members = export.read(data, [other], lambda: asked.append(1) or Secret(PASSPHRASE))
-    assert asked == [1] and _opened_vault(members)["secrets"]["anthropic_api_key"] == API_KEY
+    monkeypatch.setattr(sealed, "age", lambda: real)
+    assert asked == [1] and tried == [1, 1] and _opened_vault(members)["secrets"]["anthropic_api_key"] == API_KEY
     wrong = (lambda: Secret("not the passphrase"), export.NOT_OPENED)
     head, stanza, rest = data.split(b"\n", 2)
     slower = b"\n".join((head, stanza.rpartition(b" ")[0] + b" 40", rest))
