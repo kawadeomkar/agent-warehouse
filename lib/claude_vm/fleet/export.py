@@ -7,6 +7,7 @@ reader, bytes in and the members by name out, writing nothing; `export` is the h
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -167,6 +168,13 @@ def _carried(where: paths.Home) -> dict[str, bytes]:
         for name in HOST_FILES:
             found[f"{overrides.HOSTS}/{host}/{name}"] = _file(folder / overrides.HOSTS / host / name)
     return {name: data for name, data in found.items() if data is not None}
+
+
+def listed_digest(where: paths.Home) -> str:
+    """The SHA-256 of the fleet's machines.yml as an export carries it (_file), in hex; "" where there is none, Refused
+    where an export would refuse it (review 663's M7)."""
+    found = _file(paths.fleet_dir(where) / machines.FILE)
+    return "" if found is None else hashlib.sha256(found).hexdigest()
 
 
 def hop_keys(where: paths.Home, environ: Mapping[str, str] | None = None) -> tuple[bytes, tuple[str, ...]]:
