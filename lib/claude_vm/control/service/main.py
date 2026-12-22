@@ -550,7 +550,7 @@ def parts(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
         ),
-        held.then(verbs.operation(made, read.hosts, machines=read.machines, repairs=listed.items)),
+        held.then(verbs.operation(made, read.hosts, machines=read.machines, repairs=listed.items, listed=read.listed)),
         verbs.operation(
             made,
             read.hosts,

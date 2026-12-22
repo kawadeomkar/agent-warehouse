@@ -153,6 +153,7 @@ GRANTS = {
         "facts": True,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "apikey.check": {
         "get": [],
@@ -168,6 +169,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "signin.start": {
         "get": ["hop_key"],
@@ -183,6 +185,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "signin.complete": {
         "get": ["hop_key"],
@@ -198,6 +201,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "machine.take": {
         "get": ["hop_key"],
@@ -213,6 +217,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "signin.cancel": {
         "get": ["hop_key"],
@@ -228,6 +233,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "machine.scan": {
         "get": [],
@@ -243,6 +249,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "machine.prove": {
         "get": [],
@@ -258,6 +265,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "retire.keyed": {
         "get": ["hop_key", "token"],
@@ -288,6 +296,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "tailscale.check": {
         "get": ["hop_key", "token"],
@@ -303,6 +312,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
@@ -318,6 +328,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "image.build": {
         "get": ["token"],
@@ -333,6 +344,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "image.collect": {
         "get": ["token"],
@@ -348,6 +360,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "backup.export": {
         "get": [],
@@ -363,6 +376,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "retire.handed": {
         "get": [],
@@ -378,6 +392,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": True,
+        "listed": False,
     },
     "credentials.mint": {
         "get": ["github_app_id", "hop_key"],
@@ -393,6 +408,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "credentials.app": {
         "get": ["github_app_id"],
@@ -408,6 +424,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "credentials.app.complete": {
         "get": ["github_app_id", "github_app_started"],
@@ -423,6 +440,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "deploy": {
         "get": [
@@ -445,6 +463,7 @@ GRANTS = {
         "facts": False,
         "settings": ["claude_code_settings"],
         "wrap": False,
+        "listed": True,
     },
     "destroy": {
         "get": [
@@ -467,6 +486,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}

@@ -295,20 +295,21 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Card L58: production's deploy job opens its host as a computer's run does, and every guard reads what the
-    service handed in place of the files its home lacks (paths.Handed): machines.yml's text, a listed machine
-    refused; the managed SSH config's, a name another host's alias records refused; another host, which a job cannot
-    ask, refused by name, as is one whose files the service could not read; and a VM whose host key the job does not
-    file refused by name. machines.yml is never written into the job's home. A name none of them refuses goes on to the
-    route, whose ssh -G a test's stand-in refuses (the next test settles it direct). Nothing of the job is patched but
-    the template's read in the repair's case, stood in unread (review 696's L-B)."""
+    service handed in place of the files its home lacks (paths.Handed): machines.yml's text, a listed machine not
+    typed refused (one typed goes on to the walk, card L44c); the managed SSH config's, a name another host's alias
+    records refused; another host, which a job cannot ask, refused by name, as is one whose files the service could not
+    read; and a VM whose host key the job does not file refused by name. machines.yml is never written into the job's
+    home. A name none of them refuses goes on to the route, whose ssh -G a test's stand-in refuses (the next test
+    settles it direct). Nothing of the job is patched but the template's read in the repair's case, stood in unread
+    (review 696's L-B)."""
     host, vault, where, person = _host(), _vault(), _where(), tmp_path / "person"
     _unvaulted(monkeypatch)
     (paths.fleet_dir(where) / machines.FILE).write_text(LISTED)
     asked: list[str] = []
     end, said = _deployed(tmp_path / "listed", host, vault, _handed_at(person), "pi", said=asked)
-    assert end == "failed" and verbs.LISTED.format(names="pi", be="is") in said, said
+    assert not any("listed in machines.yml" in line for line in said) and asked, said
+    asked.clear()
     # Review 670's L3: refused before the host is opened, no secret asked; and L1: handed no machines.yml, refused.
-    assert asked == []
     files = {key: value for key, value in cast("dict[str, Any]", _handed()[layer.FILES]).items() if key != layer.LISTED}
     end, said = _deployed(tmp_path / "unlisted", host, vault, {**_handed(), layer.FILES: files}, "delta", said=asked)
     assert end == "failed" and f"error: {opening.UNLISTED}" in said and asked == [], said
@@ -316,17 +317,17 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     default = str(overrides.resolve(where, host)["vm_default_name"].value)
     (paths.fleet_dir(where) / machines.FILE).write_text(f"{default}:\n  address: 192.0.2.43\n  user: me\n")
     end, said = _deployed(tmp_path / "default", host, vault, _handed_at(person), said=asked)
-    listed = verbs.LISTED.format(names=default, be="is")
+    listed = verbs._listed_said([default], None)
     assert end == "failed" and listed in said and asked == [], said
     # Review 676's H1, L1 and L2: a configure naming none, with --check or not, takes no listed machine, and a --set
     # vm_default_name of a listed machine is refused before the host is opened too, by the sentence of a typed name.
     for more in ({"only": "configure"}, {"only": "configure", "check": True}):
         end, said = _deployed(tmp_path / "configure", host, vault, _handed_at(person), said=asked, **more)
-        assert end == "failed" and listed in said and asked == [], (more, said)
+        assert end == "failed" and verbs._listed_said([default], "configure") in said and asked == [], (more, said)
     (paths.fleet_dir(where) / machines.FILE).write_text(LISTED)
     words = {"set": ["vm_default_name=pi"]}
     end, said = _deployed(tmp_path / "set", host, vault, _handed_at(person), said=asked, **words)
-    assert end == "failed" and verbs.LISTED.format(names="pi", be="is") in said and asked == [], said
+    assert end == "failed" and verbs._listed_said(["pi"], None) in said and asked == [], said
     (paths.fleet_dir(where) / machines.FILE).unlink()
     # Review 695's L2: the host's repair the service handed is said as the template's line with its command, the
     # template's read standing in unread (images.waiting then finds the item), before the VM is refused.
@@ -466,6 +467,98 @@ def test_a_deploy_job_at_a_controller_makes_two_vms_through_the_real_key_holder_
         assert [call["outcome"] for call in each.calls()][:1] == ["refused: no line of the key offered"], each.calls()
     [run_of] = job.runs
     assert Path(run_of.folder).parent.name == "jobs" and any(temporary.iterdir())
+
+
+class Granted(Keys):
+    """Keys whose host.key answers as the key holder does for a grant opened with hosts (Allowed.handed): the key filed
+    under one of them, grant.refused for any other identity, host.unfiled for one it files none of; each asked kept."""
+
+    def __init__(
+        self, kind: str, target: str, kept: Mapping[str, Secret], hosts: Sequence[str], filed: Mapping[str, str]
+    ) -> None:
+        super().__init__(kind, target, kept)
+        self.hosts, self.filed, self.keyed = tuple(hosts), dict(filed), []
+
+    async def ask(self, verb: str, given: Mapping[str, str]) -> dict[str, object]:
+        if verb != "host.key":
+            return await super().ask(verb, given)
+        self.keyed.append(given["host"])
+        if given["host"] not in self.hosts:
+            raise api.Refused("grant.refused")
+        if given["host"] not in self.filed:
+            raise api.Refused("host.unfiled")
+        return {"key": self.filed[given["host"]]}
+
+
+def test_a_deploy_job_at_a_controller_configures_a_listed_machine_handed_over_by_its_name_typed_and_its_grant(
+    made: Any,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    engine_guard: Any,
+) -> None:
+    """Card L44c (review 663's M5): production's deploy job configures pi, a machine the controller's machines.yml
+    lists and a client handed over (its marker names this fleet and the control VM), by its name typed: the service's
+    inputs name its listed identity (verbs.named, NAMED_MACHINES), the grant is opened with it (verbs.reached) and its
+    lock is the machine's own (jobs.machine), as a sign-in's and a proof's; the job takes its host key from the key
+    holder alone, straight to its address, its marker read and written by nobody, every part of layer 1 run on it (the
+    play swapped, test_aw_configure's). A grant that does not name it (the fault the inputs' identity catches) leaves it
+    unkeyed and the job fails."""
+    import datetime
+
+    from test_aw_adopt import _listed, _marker, _planted, _stood, _writes
+    from test_aw_configure import TOUCHED, Swapped
+
+    from claude_vm.engine import configure
+    from claude_vm.guest import system
+    from claude_vm.ssh import runner
+
+    host, vault = _host(), _vault()
+    _unvaulted(monkeypatch)
+    machines = _listed(made, "pi", unkeyed=("pi",))
+    pi, identity = machines["pi"], runner.listed_identity("pi")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines)
+    fleet_id = record.read(_where())
+    assert fleet_id is not None
+    today = datetime.date.today().isoformat()
+    handed = f"adopted as pi on {today}\nfleet={fleet_id.fleet}\ncontroller={CONTROLLER}\nconfigured={today}\n"
+    _planted(machines, pi=handed.encode())
+    swapped = Swapped(monkeypatch, tmp_path / "play", True)
+    swapped.machines[identity] = pi
+    arguments = {verbs.HOSTED: host, "names": ["pi"], "only": "configure"}
+
+    def listed(asked: str) -> Mapping[str, object] | None:
+        return {"name": "pi"} if asked == identity else None
+
+    async def vms(verb: str, given: Mapping[str, object]) -> list[Any]:
+        return []
+
+    inputs = asyncio.run(verbs.named(vms, None, arguments, listed=listed))
+    assert inputs[verbs.NAMED_MACHINES] == [identity] and verbs.reached(inputs) == (identity,), inputs
+    locks = verbs.plan(listed).locks(arguments)
+    assert locks[f"machine:{identity}"] is verbs.jobs.Mode.EXCLUSIVE
+    assert verbs.VM.format(host=host, name="pi") not in locks
+    for hosts_given, end_wanted in (((), "failed"), (verbs.reached(inputs), "succeeded")):
+        keys = Granted(names.DEPLOY, host, vault, hosts_given, {identity: pi.key})
+        ctx, job = _ctx(tmp_path / f"listed-{end_wanted}", names.DEPLOY, arguments, keys, _handed_at(tmp_path / "me"))
+        job.approved, job.agent, job.machines, job.shielded, job.outlasting = (), False, (), 0, []
+        job.inputs = dict(inputs)
+        short = Path(tempfile.mkdtemp(prefix="held", dir="/tmp"))
+        job.control = str(short / "cp")
+
+        async def run(ctx: job_main.Context = ctx, job: Any = job) -> str:
+            job.stopping = asyncio.Event()
+            return await job_main.works()[names.DEPLOY](ctx)
+
+        try:
+            end = asyncio.run(run())
+        finally:
+            shutil.rmtree(short)
+        said = [str(event["text"]) for event in job.events.said]
+        assert end == end_wanted and keys.keyed == [identity], (end_wanted, keys.keyed, "\n".join(said))
+    ran = [part for part in system.PARTS if (pi.home / TOUCHED.format(part=part)).exists()]
+    assert ran == list(configure.SYSTEM_PARTS) and _writes(pi) == 0, ran
+    assert _marker(pi).read_text() == handed
 
 
 def test_a_deploy_s_hop_is_made_from_the_hop_key_the_key_holder_keeps_asked_then_alone_and_once(

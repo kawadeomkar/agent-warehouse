@@ -148,8 +148,7 @@ UNFINISHED = (
 )
 MARKED_AT_THE_COMPUTER = (
     "{name}: this run would write its marker, which at a fleet with a controller the person's computer alone writes,"
-    " so nothing was changed on it. A deploy at your computer that adopts a machine and hands it over in one command"
-    " is not built yet."
+    " so nothing was changed on it. A deploy of it at your computer adopts it and hands it over in one command."
 )
 CHECK_UNFINISHED = (
     "{name}: the run checked would be refused (3), changing nothing on it: --tags configures only the parts it names,"
