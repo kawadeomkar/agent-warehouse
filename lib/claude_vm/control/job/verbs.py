@@ -484,7 +484,10 @@ class Deploy:
             )
         except deploy.Unread as unread:
             return _refused(unread.sentence)
+        unapproved = not asked.check and ctx.input(approvals.APPROVAL) is None
         asked = dataclasses.replace(asked, marking=False)
+        if unapproved:
+            asked = _unstarting(asked)
         title = deploy.title_of(values, name, many)
         began = _began(opened.run)
         drawing = drawn.Drawing(deploy.drawn(asked, settings), title, name if many else "", asked.check, began)
@@ -493,15 +496,13 @@ class Deploy:
             held = await _held(opened.host, asked.chosen, ctx.approved)
             if held is not None:
                 return _refused(printer.said(HELD, {"name": held}))
-        if values.get("start") is True and not asked.check and ctx.input(approvals.APPROVAL) is None:
+        if values.get("start") is True and unapproved:
             try:
                 stopped = await _halted(opened.host, asked.chosen)
             except _opening() as error:
                 return _refused(_error(error))
             if stopped is not None:
                 return _refused(printer.said(STOPPED, {"name": stopped}))
-        if not asked.check and ctx.input(approvals.APPROVAL) is None:
-            asked = _unstarting(asked)
         return await _guarded(ctx, opened.run, deploy.walk(opened.run, opened.host, asked))
 
 

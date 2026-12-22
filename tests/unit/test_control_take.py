@@ -209,7 +209,7 @@ async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fle
 async def test_an_import_stopped_part_way_is_run_again_whole_and_another_fleet_s_folder_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    data, _ = _exported(tmp_path)
+    data, _ = _exported(tmp_path, managed=MANAGED)
     holder = Holder({}, tmp_path / "keys", agent=_Agent(tmp_path / "keys" / "known_hosts"))  # type: ignore[arg-type]
     ask, calls = _asking(holder, asyncio.get_running_loop())
     stored = {"passphrase": STORE_PASSPHRASE, "machine": False, "secrets": {}}
@@ -217,6 +217,17 @@ async def test_an_import_stopped_part_way_is_run_again_whole_and_another_fleet_s
     root, marks = tmp_path / "service", tmp_path / "marks"
     root.mkdir()
     marks.mkdir()
+
+    def refusing(method: str, params: Mapping[str, str]) -> object:
+        if method == "secret.put" and params["name"] == store.MANAGED:
+            raise Refused("store.refused")
+        return ask(method, params)
+
+    # test: review 688's L4, an import its put of claude_code_settings ends leaves none in the staged fleet folder
+    with pytest.raises(handover.Unhanded):
+        await asyncio.to_thread(handover.imported, _request(data, PASSPHRASE), data, refusing, root, marks, None)
+    staged = paths.fleet_dir(paths.held(root / handover.STAGING))
+    assert (staged / record.FILE).is_file() and not (staged / overrides.SETTINGS).exists()
     real = handover._owned
 
     def stopped(folder: Path, account: str | None) -> None:
