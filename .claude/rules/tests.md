@@ -3,8 +3,6 @@ paths:
   - "tests/**"
   - "molecule/**"
   - "roles/*/molecule/**"
-  - "lib/claude_vm/{desktop,runs/ask}.py"
-  - "lib/claude_vm/fleet/{paths,vaultkey}.py"
   - "tools/aw"
 ---
 
@@ -21,12 +19,11 @@ change.
 ## Invariants — do not break these
 
 - **Tests never open the developer's browser, touch their clipboard, or read their terminal.** The sign-ins open a page
-  and give GitHub's code to a clipboard from the engine's own process, which in an engine test is the test's: only
-  under `login_desktop`, only the vendor's own page, by `lib/claude_vm/desktop.py`'s `page_opener`, where
-  `engine_guard`'s stand-ins (below) stand first; a test that sees a page opened puts recorders of its own first
-  (`test_aw_signin_github.py`'s `desktop`). A question is asked only at a terminal the run holds (`runs/ask.py`'s
-  `terminal()`), and a test types at a pseudo-terminal of its own (`harness._at_a_pseudo_terminal`, as
-  `tests/unit/test_aw_ask.py` does). Read [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit) first.
+  and give GitHub's code to a clipboard from the engine's own process, which in an engine test is the test's (the
+  opener is `CLAUDE.md`'s), where `engine_guard`'s stand-ins (below) stand first; a test that sees a page opened puts
+  recorders of its own first (`test_aw_signin_github.py`'s `desktop`). A test types at a pseudo-terminal of its own
+  (`harness._at_a_pseudo_terminal`, as `tests/unit/test_aw_ask.py` does). Read
+  [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit) first.
 - **Tests never touch a real Proxmox, GitHub, Tailscale or hypervisor.** `tests/molecule/` holds the fakes
   ([§11.4](../../docs/architecture/testing.md#114-the-fakes--testsmolecule)): a stateful PVE API with pools, ACLs, tokens
   and a guest agent, `qm`, `pveum`, `virt-customize`, `virt-cat`, GitHub's API over local bare repositories,
@@ -47,19 +44,16 @@ change.
   `tests/unit/test_aw_guards.py` holds both.
 - **Tests never read or write the developer's fleet folder.** Read
   [§16.9](../../docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
-  first. Only `lib/claude_vm/fleet/paths.py` names a fleet's folders and `AGENT_WAREHOUSE_HOME`, and only it and
-  `fleet/vaultkey.py` the key file, which a module reads only where `READ_THE_KEY` says why; a home is the installed
-  program's by the file system's identity (`paths.inside`), never its text; outside `fleet/` nothing removes what
-  reaches the key, and each change that removes files holds it byte for byte. Every test's home is its own
-  (`aw_home`, above), and the session fails on a change to a fleet folder of the developer's.
-  `tests/unit/test_aw_fleet_paths.py` holds it.
+  first. Every test's home is its own (`aw_home`, above), and the session fails on a change to a fleet folder of the
+  developer's; which module names the folders and reads the key is `CLAUDE.md`'s. `tests/unit/test_aw_fleet_paths.py`
+  holds it.
 - **Tests never touch the login keychain, an engine test's own process is guarded as a run is, and a test reaches
   `tools/aw` only through its kit.** Read [§11.1](../../docs/architecture/testing.md#111-unit--just-test-unit) first.
   `tests/unit/aw_kit.py`'s `engine_guard` holds every `engine` test: failing stand-ins first on `PATH`, `BROWSER` one of
   them (the desktop's openers and keychains, `gh`, `ssh` and more), one reached failing the test, no network past
   loopback, and `GIT_CONFIG_NOSYSTEM=1`, which an `env=` built from nothing names or is listed. A test never sets
   `PATH`, `HOME`, `BROWSER`, `AGENT_WAREHOUSE_HOME` or an `XDG_` variable (`first_on_path`), reaches `tools/aw` by
-  `run_aw` alone, names a wider fixture in `WIDER_THAN_A_TEST`; only `REVEALS`'s modules call `Secret.reveal()`.
+  `run_aw` alone, names a wider fixture in `WIDER_THAN_A_TEST`; which modules call `Secret.reveal()` is `CLAUDE.md`'s.
   `test_aw_fleet_vaultkey.py` and `test_aw_guards.py` hold it (`test_an_env_from_nothing_names_git_config_nosystem`).
 
 ## Things that have bitten this repo

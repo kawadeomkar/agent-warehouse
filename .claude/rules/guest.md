@@ -27,11 +27,12 @@ paths:
   - "tests/unit/interrupts.py"
   - "lib/claude_vm/engine/{code,golden}.py"
   - "lib/claude_vm/cli/status_inputs.py"
+  - "lib/claude_vm/engine/{signin_tailscale,configure}.py"
   - "tests/unit/test_aw_{signin,tailscale}*.py"
 ---
 
-What layer 1 gives a machine: its play, its child and the roles, and Ansible's traps. `CLAUDE.md`'s groups hold here
-too.
+What layer 1 gives a machine: its play, its child and the roles, and Ansible's traps; the sign-ins, and what a vendor
+signs. `CLAUDE.md`'s groups hold here too.
 
 ## Invariants — do not break these
 
@@ -85,7 +86,7 @@ too.
 
 The rules that bind the system layer: the layer-1 play (`playbooks/system.yml`, `generalize.yml`), its child
 (`lib/claude_vm/guest/layer1.py`) and the roles it runs. Ansible runs nowhere else in the product; the become by path is
-`CLAUDE.md`'s.
+the group below that opens "Every become".
 
 - **Layer 1 is held to state modules, and reaches nothing of this computer.** Read
   [§16.10](../../docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first. The play

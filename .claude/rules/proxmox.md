@@ -18,10 +18,14 @@ paths:
   - "lib/claude_vm/runs/lock_sets.py"
   - "lib/claude_vm/runs/ask.py"
   - "tests/unit/test_golden.py"
+  - "lib/claude_vm/golden.py"
+  - "playbooks/generalize.yml"
+  - "playbooks/tasks/golden_*.yml"
+  - "lib/claude_vm/control/client/saves.py"
 ---
 
-The fleet on Proxmox: the templates, a VM's creation, its name, size and record, and the typed client's reads.
-`CLAUDE.md`'s groups hold here too.
+The fleet on Proxmox: the templates, a golden one among them, a VM's creation, its name, size and record, a destroy's
+save, `aw init` and `aw status`, and the typed client's reads. `CLAUDE.md`'s groups hold here too.
 
 ## Invariants — do not break these
 

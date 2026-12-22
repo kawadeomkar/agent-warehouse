@@ -20,14 +20,19 @@ paths:
   - "tests/unit/test_control_take.py"
   - "tests/unit/test_anchors.py"
   - "tests/unit/test_aw_controller_writes.py"
-  - "lib/claude_vm/vendors/transport.py"
+  - "lib/claude_vm/vendors/**"
+  - "lib/claude_vm/{repo_sync,sessions}.py"
+  - "lib/claude_vm/editors/**"
+  - "lib/claude_vm/guest/helper/{git_sync_apply,claude_config_carry,claude_sessions_copy}.py"
+  - "lib/claude_vm/control/{bootstrap,client/transport}.py"
   - "lib/claude_vm/pve/{client,pin}.py"
   - "tests/unit/test_aw_{transport,vendor_trust,pve_reads,aliases,code,carry,handoff}.py"
   - "tests/unit/test_{aw_repo_sync,repo_sync,aw_fleet_overrides}.py"
 ---
 
 The new engine's own rules that bind every workflow: the `deploy` chain, a run, its locks, its record and its
-processes, the command line's checks and its printer, and the live view. `CLAUDE.md`'s groups hold here too.
+processes, the command line's checks and its printer, and the live view; the transport and `ssh`, the route and the
+managed SSH config, `aw code` and the repository sync. `CLAUDE.md`'s groups hold here too.
 
 ## Invariants — do not break these
 
