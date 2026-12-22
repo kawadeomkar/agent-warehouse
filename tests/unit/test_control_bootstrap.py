@@ -1702,7 +1702,7 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
     from claude_vm.control import layer
     from claude_vm.control.client import transport
     from claude_vm.control.job import status_read
-    from claude_vm.control.service import admission, api, controls
+    from claude_vm.control.service import admission, api, approvals, controls
     from claude_vm.control.service import opened as service_opened
     from claude_vm.control.service.admission import Kind
 
@@ -1762,6 +1762,13 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
         def call(self, method: str, params: dict[str, object]) -> object:
             return {"digest": "0" * 64, "listed": True}
 
+    class Held(Session):
+        def call(self, method: str, params: dict[str, object]) -> object:
+            sent.append(params)
+            raise transport.Answered(approvals.REQUIRED, "waits", {"approval": "a" * 32})
+
+    sent: list[dict[str, object]] = []
+
     environ = {"HOME": str(tmp_path)}
     monkeypatch.setattr(control, "_relisted", lambda *given: relisted(*given, connect=lambda *_: Session()))
 
@@ -1784,11 +1791,12 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
     with pytest.raises(control.Refused, match="hands a job"):
         relisted(home, named, environ, connect=unsent)
     listing.write_text(third)
-    for session, why in ((Lost, "was lost"), (Other, control.LISTED_UNREAD)):
+    for session, why in ((Lost, "was lost"), (Other, control.LISTED_UNREAD), (Held, r"approval \(a{32}\)")):
         with pytest.raises(control.Refused, match=why):
             relisted(home, named, environ, connect=lambda *_, made=session: made())
         assert control.recorded(folder)["imported_machines"] == taken_now
     assert copy.read_text() == third
+    assert sent == [{"text": third, "request_id": hashlib.sha256(third.encode()).hexdigest()[:32]}]
     listed_digest = control._listed_digest
     monkeypatch.setattr(control, "_listed_digest", lambda where: "e" * 64)
     assert relisted(home, named, environ, connect=lambda *_: Session()) == control.LISTED_SENT

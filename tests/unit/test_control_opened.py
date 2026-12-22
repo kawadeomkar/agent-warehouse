@@ -645,3 +645,93 @@ async def test_a_computer_s_machines_yml_is_the_controller_s_copy_once_its_reade
         (controls.LISTED, controls.UNCOPIED, None),
         (controls.LISTED, controls.UNOPENED, None),
     ]
+
+
+def test_a_relist_widens_a_machine_by_one_added_or_a_user_automation_or_repos_it_did_not_have_and_no_other() -> None:
+    """Card L44c (review 693's M2): controls.widened, the rule a relist waits for an approval by, row by row in this
+    process: a machine added, another user, automation turned on, repos past the old (or to or from the fleet's own,
+    None); never one taken out, narrowed, readdressed or spelt in another case."""
+    from claude_vm.control.service import controls
+    from claude_vm.fleet.machines import Machine
+
+    pi = Machine("pi", "192.0.2.40", "me", repos=("a", "b"))
+    rows = [
+        ((pi,), (pi, Machine("nas", "192.0.2.41", "me")), ("nas",)),
+        ((pi,), (dataclasses.replace(pi, user="root"),), ("pi",)),
+        ((pi,), (dataclasses.replace(pi, automation=True),), ("pi",)),
+        ((dataclasses.replace(pi, automation=True),), (pi,), ()),
+        ((pi,), (dataclasses.replace(pi, repos=("a", "c")),), ("pi",)),
+        ((pi,), (dataclasses.replace(pi, repos=("a",)),), ()),
+        ((pi,), (dataclasses.replace(pi, repos=None),), ("pi",)),
+        ((dataclasses.replace(pi, repos=None),), (pi,), ("pi",)),
+        ((pi, Machine("nas", "192.0.2.41", "me")), (pi,), ()),
+        ((pi,), (dataclasses.replace(pi, name="PI", address="192.0.2.42", port=2222),), ()),
+        ((), (), ()),
+    ]
+    for old, new, wanted in rows:
+        assert controls.widened(old, new) == wanted, (old, new)
+
+
+@pytest.mark.anyio
+async def test_a_relist_that_widens_waits_for_a_person_s_approval_by_its_request_and_one_that_narrows_goes_through(
+    tmp_path: Path,
+) -> None:
+    """Card L44c (review 693's M2): machines.listed as the service serves it with its approvals (main.py's wiring):
+    a text that only narrows the copy (Opened.widens, the fleet's reader against its copy) is the copy at once, its
+    approvals' act never asked; one that widens is asked of the list as settings.set's vm_user is (Reason.SETTING,
+    approval.required where it waits), its copy unchanged, and made the copy once its asker's repeat finds it approved;
+    a widening ask with no request_id is refused before the list."""
+    from claude_vm.control.service import controls
+    from claude_vm.control.service.admission import Kind
+    from claude_vm.fleet import machines
+
+    where = opened.home(tmp_path / "fleet")
+    (paths.fleet_dir(where) / paths.HOSTS / "lab").mkdir(parents=True)
+    (paths.fleet_dir(where) / paths.HOSTS / "lab" / hosts.HOST_FILE).write_text(LAB)
+    record.write(where, record.first(record.new_id()))
+    copy = paths.fleet_dir(where) / machines.FILE
+    both = "pi:\n  address: 192.0.2.40\n  user: me\nnas:\n  address: 192.0.2.41\n  user: me\n"
+    narrower, wider = "pi:\n  address: 192.0.2.40\n  user: me\n", "pi:\n  address: 192.0.2.40\n  user: root\n"
+    copy.write_text(both)
+    acts: list[tuple[str, str, str | None]] = []
+    held: list[tuple[str, approvals.Reason]] = []
+
+    async def act(caller: api.Caller, method: str, outcome: str, subject: str | None) -> None:
+        acts.append((method, outcome, subject))
+
+    class Approving:
+        """The list's act as Runs.ASKER runs it: the first ask of a request waits, its repeat runs the act."""
+
+        def act(self, method: str, kept: approvals.Act, own: Any, refusals: Any) -> api.Operation:
+            async def asked(given: dict[str, object], caller: api.Caller) -> object:
+                held.append((method, kept.reason))
+                if len(held) == 1:
+                    facts = {"link": "", "operation": method, "digest": ""}
+                    raise api.Audited(approvals.REQUIRED, approval="a" * 32, **facts)
+                return {approvals.APPROVAL: "a" * 32, **await kept.run({"text": given["text"]}, caller)}
+
+            return api.Operation(method, None, asked, dict(refusals), dict(own))
+
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        fleet = opened.Opened(where, kept, status_read.Documents(tmp_path / "jobs"))
+        listing = controls.listed(act, fleet.relist, Approving(), fleet.widens)  # type: ignore[arg-type]
+        served = api.Api("3.1.0", (listing,))
+        seat = (names.Role.BRIDGE, Kind.COMPUTER)
+        caller = api.Caller(admission.table(served.operations)[seat], 0, names.Role.BRIDGE, "laptop1")
+
+        async def ask(text: str, **more: object) -> dict[str, object]:
+            return await served.dispatch(api.Request(controls.LISTED, {"text": text, **more}), caller)
+
+        assert await fleet.widens(narrower) == () and await fleet.widens(wider) == ("pi",)
+        digest = hashlib.sha256(narrower.encode()).hexdigest()
+        assert await ask(narrower, request_id="b" * 32) == {"result": {"digest": digest, "listed": True}}
+        assert copy.read_text() == narrower and held == []
+        assert await fleet.widens(wider) == ("pi",) and await fleet.widens(both) == ("nas",)
+        unasked = (await ask(wider))["error"]["data"]  # type: ignore[index]
+        assert unasked["code"] == f"{controls.LISTED}.request_id:type" and held == [], unasked
+        waits = (await ask(wider, request_id="c" * 32))["error"]["data"]  # type: ignore[index]
+        assert waits["code"] == approvals.REQUIRED and copy.read_text() == narrower, waits
+        digest = hashlib.sha256(wider.encode()).hexdigest()
+        assert await ask(wider, request_id="c" * 32) == {"result": {"digest": digest, "listed": True}}
+        assert copy.read_text() == wider and held == [(controls.LISTED, approvals.Reason.SETTING)] * 2
+    assert [outcome for _, outcome, _ in acts] == [audit.ADMITTED] * 2

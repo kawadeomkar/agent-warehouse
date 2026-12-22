@@ -1661,10 +1661,14 @@ of the next run again, while the hand-over's list holds a machine: once it is em
 change made after is sent by a client's `deploy` naming a listed machine (L44b; before the other verbs, L44c;
 review 693's M1). Admission gives
 `machines.listed` to a device of kind `computer` alone (`ROLES`, `KINDS`), as `machine.released`, and asks no passkey:
-the file is the person's own, and no verb reads the copy's entries for a deploy while `verbs.LISTED` refuses a listed
-machine. A relist that adds a machine or widens one's `user`, `automation` or `repos` gives a party what it did not
-have, as `vm_user` and `--repos` under the App do, so L44c, which lifts `verbs.LISTED`, holds it to an approval as
-`settings.set` is (review 693's M2). The run again is the client's: the record names the controller, so
+the file is the person's own. But a relist that adds a machine or widens one's `user`, `automation` or `repos` gives a
+party what it did not have, as `vm_user` and `--repos` under the App do, so it waits for a person's approval as
+`settings.set` of `vm_user` does (review 693's M2, card L44c): `Opened.widens` reads the text and the copy with the
+same reader and names each machine `controls.widened` finds wider (one the copy lists not by casefold, another user,
+`automation` turned on, `repos` past the copy's or to or from the fleet's own); a text with none is the copy at once,
+and one with any is asked of the approvals' list (`Reason.SETTING`, run at its asker's repeat), its `request_id` the
+first half of the text's digest, so the same text sent again spends the approval and another text asks again
+(`LISTED_HELD` says the approval's ID; `tests/unit/test_control_opened.py`). The run again is the client's: the record names the controller, so
 `control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
 on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
 `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take; while the list is not

@@ -255,6 +255,10 @@ LISTED_SENT: Final = (
 LISTED_UNSENT: Final = "machines.yml changed since the controller last took it, and was not sent: {why}"
 LISTED_UNREAD: Final = "it answered in a form this aw does not read"
 LISTED_LARGE: Final = "it holds more than the controller hands a job ({most} bytes at most)"
+LISTED_HELD: Final = (
+    "it adds a machine, or widens one's user, automation or repos, which waits for a person's approval ({approval}):"
+    " approve it at the controller's page, then run this again, which sends it again"
+)
 UNREAD_DIGEST: Final = "unread"
 UNLISTED_NOW: Final = (
     "{name}: machines.yml lists it no longer, so it is taken off the hand-over's list, nothing changed on it; its"
@@ -1028,12 +1032,13 @@ def _imported(folder: Path, digest: object) -> None:
 def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], connect: Any = None) -> str:
     """The fleet's machines.yml sent to controller (machines.listed, over this computer's session) where it is not the
     copy the controller took last (imported_machines, the digest kept; review 682's M1), its digest then kept:
-    LISTED_SENT, or "" where nothing was sent. Refused (LISTED_UNSENT) where it was not."""
+    LISTED_SENT, or "" where nothing was sent. Refused (LISTED_UNSENT) where it was not, one that widens a machine said
+    as waiting for its approval (LISTED_HELD), its request_id the text's digest's, so a run again spends it (L44c)."""
     import hashlib
 
     from ..fleet import export, paths
     from . import layer
-    from .client import transport
+    from .client import control, transport
     from .service import controls
 
     folder = state.folder(home)
@@ -1057,9 +1062,13 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
         why = str(unreached)
     else:
         try:
-            answer = session.call(controls.LISTED, {"text": text})
+            sent = hashlib.sha256(text.encode()).hexdigest()
+            answer = session.call(controls.LISTED, {"text": text, "request_id": sent[:32]})
         except transport.Answered as answered:
-            why = ": ".join([answered.code, answered.message, *answered.facts.values()])
+            approval = answered.facts.get(control.APPROVAL)
+            held = answered.code == control.REQUIRED and isinstance(approval, str)
+            why = LISTED_HELD.format(approval=approval) if held else ""
+            why = why or ": ".join([answered.code, answered.message, *map(str, answered.facts.values())])
         except transport.Lost as lost:
             session.end()
             why = str(lost)
