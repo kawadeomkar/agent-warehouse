@@ -412,8 +412,8 @@ async def test_the_key_holder_is_given_the_devices_on_every_connection_and_again
                     "INSERT INTO devices (name, kind, node, added_at) VALUES ('phone1', 'computer', 'nPHONE1', 0)"
                 )
                 connection.execute(
-                    "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, revoked_at) "
-                    "VALUES ('gone1', 'agent', 'ssh-ed25519 g', 'SHA256:g', 0, 5)"
+                    "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, revoked_at, enrolled_by) "
+                    "VALUES ('gone1', 'agent', 'ssh-ed25519 g', 'SHA256:g', 0, 5, 1)"
                 )
 
             await opened.write(put)

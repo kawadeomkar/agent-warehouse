@@ -16,10 +16,16 @@ paths:
   - "lib/claude_vm/trust.py"
   - "lib/claude_vm/vendors/tailscale.py"
   - "lib/claude_vm/runs/lock_sets.py"
+  - "lib/claude_vm/runs/ask.py"
+  - "tests/unit/test_golden.py"
+  - "lib/claude_vm/golden.py"
+  - "playbooks/generalize.yml"
+  - "playbooks/tasks/golden_*.yml"
+  - "lib/claude_vm/control/client/saves.py"
 ---
 
-The fleet on Proxmox: the templates, a VM's creation, its name, size and record, and the typed client's reads.
-`CLAUDE.md`'s groups hold here too.
+The fleet on Proxmox: the templates, a golden one among them, a VM's creation, its name, size and record, a destroy's
+save, `aw init` and `aw status`, and the typed client's reads. `CLAUDE.md`'s groups hold here too.
 
 ## Invariants — do not break these
 
@@ -30,6 +36,52 @@ The fleet on Proxmox: the templates, a VM's creation, its name, size and record,
       is `Unknown`, settled by reading the VM again; nothing is deleted at a VMID asked for, and a deletion never sends
       `purge` unasked. Every route the client sends has its rows in `privileges.CALLS`, which the fake enforces, and no
       route writes a pool. `tests/unit/test_aw_pve_writes.py` and `test_aw_pve_privileges.py` hold it, on the fake.
+- **A golden template holds nothing of one VM's, and is never trusted.** Read
+  [§16.4](../../docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first. A VM cloned from one
+  runs layer 1 whole. An image is `common`'s and `dev_tools`' image entries and Claude Code's install, reading only
+  their options (defaults included) and the OS facts (`test_aw_image.py`, `test_golden.py`); it is this engine's by its
+  own record alone, kind `golden` or `build` naming its UUID, else never selected, collected or deleted. The build VM
+  carries `<label>-build`, never the label; its bake holds the machine's SMBIOS UUID to the build VM's first and rides
+  that one connection, and what a clone would inherit (`ciuser`, `sshkeys`, `tags` and the rest) goes before it is made
+  a template. A build ends a whole `aw deploy` and never fails it (`test_aw_engine_golden.py`, `test_aw_person_key.py`).
+- **A template the project did not build is only read and cloned.** Read
+  [Your own base image](../../docs/guides/base-image.md) and
+  [§16.5](../../docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
+  `proxmox_template_custom` names one: nothing changes, rebuilds or deletes it, it is never moved into the pool or given
+  a record, the token holds `VM.Audit` and `VM.Clone` on its own path alone, and `custom_template_problems` holds it to
+  what a clone needs. A template at `proxmox_template_vmid` with no record of this engine's build is refused, never
+  rebuilt; a base outside the Debian family is refused by name (`tests/unit/test_aw_engine_template.py`).
+- **`aw destroy` saves what of a VM's Claude Code sessions exists only there before releasing it.** Read
+  [§4.5](../../docs/architecture/lifecycle.md#45-aw-destroy-confirm-save-release-delete) first. The save runs as the VM's
+  account, never through `sudo`, with Remote Control paused, and `lib/claude_vm/guest/export.py` unpacks the VM's own
+  `tar` straight into `destroy_sessions_dir` here: plain files and folders at the names asked for, never through a link
+  or outside the folder, bounded before it is read (`tests/unit/test_aw_export.py`). A failed save keeps the VM, neither
+  released nor deleted; a running VM goes unsaved only where this run tried its `sshd` and nothing answered, or its
+  guest agent was silent (`tests/unit/test_aw_destroy_save.py`).
+- **`aw init` writes only what is still unset, only at a terminal or as given, and the vault only sealed.** Read
+  [§4.12](../../docs/architecture/lifecycle.md#412-aw-init-the-fleet-and-what-it-makes-on-the-host) first.
+  `lib/claude_vm/engine/init.py` asks, through `runs/ask.py` alone, only where a value is unset; a value given that
+  differs from the one set fails naming both, and writes nothing. It writes through the fleet's writers alone, every
+  secret into the vault, one file sealed whole; the token's secret (`--token-secret-file` or
+  `AGENT_WAREHOUSE_TOKEN_SECRET`) and Tailscale's auth key never come from the command line, and a word after the options
+  is refused unsaid; no request carries the token before the certificate is settled
+  (`tests/unit/test_aw_engine_init.py`).
+- **`aw init`'s offer is the one change the product makes on Proxmox outside its templates and VMs, and only on a
+  `y`.** Read [§4.12](../../docs/architecture/lifecycle.md#412-aw-init-the-fleet-and-what-it-makes-on-the-host) and
+  [Proxmox access](../../docs/getting-started/proxmox-access.md#letting-aw-init-set-it-up) first. What it makes, the pool, the
+  roles, the user, one token and their grants, is one list (`lib/claude_vm/engine/access.py`) rendered each time as one
+  script, run over root SSH from standard input on a `y` at a terminal (`_offer`) or printed by `--print-commands`, and
+  with nobody there nothing is made. Its secret is sealed in the vault first; where it cannot be, `_rescue` deletes only
+  the token the script said it made. `tests/unit/test_aw_engine_init.py`'s
+  `test_proxmox_is_changed_only_by_the_script_after_a_y_and_by_deleting_the_token_the_run_made` holds it.
+- **`aw status` is read-only information, and must never change anything.** Read
+  [§4.6](../../docs/architecture/lifecycle.md#46-aw-status-read-only-drawn-live) first. It sends Proxmox GETs alone and writes
+  nothing of the fleet's folder, and dials no VM whose key is not filed here (`tests/unit/test_aw_status_pool.py`); it is
+  no run, so it takes no lock and makes no job (`tests/unit/test_aw_lock_sets.py`); it loads no workflow and no Ansible
+  (`tests/unit/test_aw_cli_imports.py`). On a VM one probe, of a fixed `ALLOWED` list of programs, reads, and changes
+  nothing but the one pam_faillock failure a wrong sudo password costs (§4.6); it runs no `claude` and never says a token
+  (`tests/unit/test_status_vms.py`, `test_the_probe_runs_no_claude_and_never_says_a_token`). It keeps only apt's answers,
+  in the state folder, and adds no host key and no alias.
 
 ## Architecture, and why it looks like this
 

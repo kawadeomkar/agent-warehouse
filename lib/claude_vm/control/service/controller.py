@@ -66,6 +66,7 @@ UNKNOWN: Final = "enrolment.unknown"
 BY_PAGE: Final = "enrolment.passkey"
 BAD_KEY: Final = "enrolment.key"
 OTHER: Final = "enrolment.device"
+KEYLESS: Final = "enrolment.keyless"
 NODELESS: Final = "enrolment.node"
 UNWRITTEN: Final = "enrolment.unwritten"
 UNAGENT: Final = "enrolment.approve"
@@ -97,6 +98,11 @@ ENROLMENT: Final = MappingProxyType(
         ),
         BAD_KEY: api.Error(api.LIVE, "the key is not one SSH public key of the bridge's form, or another device's"),
         OTHER: api.Error(api.LIVE, "a device's link is spent by the device that asked for it alone"),
+        KEYLESS: api.Error(
+            api.LIVE,
+            "an editor device is enrolled at the computer that holds its key, whose SSH key the road answers it to:"
+            " add it as an editor device there",
+        ),
         NODELESS: api.Error(
             api.LIVE, "a passkey's link is opened from its asking device's tailnet node, and this device has none"
         ),
@@ -420,7 +426,7 @@ class Controller:
         connection: sqlite3.Connection,
     ) -> tuple[str, str] | api.Refused:
         role = None if caller.role is None else str(caller.role)
-        asker = connection.execute("SELECT id FROM devices WHERE name = ?", (caller.device,)).fetchone()
+        asker = connection.execute("SELECT id, public_key FROM devices WHERE name = ?", (caller.device,)).fetchone()
         device = None if asker is None else asker[0]
 
         def refused(code: str, subject: str | None = None) -> api.Refused:
@@ -447,6 +453,8 @@ class Controller:
             return refused(BY_PAGE, f"device:{bound}")
         if bound != caller.device:
             return refused(OTHER, f"device:{name}")
+        if kind == keyfiles.EDITOR and (asker is None or asker[1] is None):
+            return refused(KEYLESS, f"device:{name}")
         taken = (
             held is not None
             and connection.execute("SELECT 1 FROM devices WHERE fingerprint = ? OR name = ?", (held, name)).fetchone()

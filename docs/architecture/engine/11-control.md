@@ -134,8 +134,7 @@ at `EXTRA`. The file carries the service's `application_id` and its schema's ver
 another program's, or one newer than the code, is refused from its first 100 bytes, read before SQLite opens it, so
 that neither the file nor a journal or WAL beside it is written, by SQLite's own recovery either; a damaged file is
 refused too. Migrations run in order, each in a
-transaction of its own, after a backup of the file as the last release left it: `SCHEMA_1`, then `SCHEMA_2`, which
-adds `devices.enrolled_by` (card L21n, the road's hold, below). Every table is `STRICT`, which needs
+transaction of its own, after a backup of the file as the last release left it. Every table is `STRICT`, which needs
 SQLite 3.37.0, so the interpreter's own SQLite is read at open and an older one refused; a JSON document is `TEXT`,
 never queried into. Every write is a function run in one `BEGIN IMMEDIATE`, all of it or none, and a read refuses
 writes. A backup is the connection's own copy into a scratch file, synced, checked by `quick_check` and only then
@@ -460,11 +459,10 @@ refusing a session, another port of the machine and another host, and forwarding
 line. The service first checks that the editor device of that key, not revoked, holds the machine (`keyfiles.held`),
 and reads nothing before; a key that is no key is not held. A machine not held, or unknown in the newest status read
 (`Fleet.road`), is answered `road.unknown`, so the key learns of no machine it was not given. The hold is by the key
-given and by the device asking (card L21n): the store's second schema keeps, for each agent's and editor's device, the
-computer device that enrolled it (`devices.enrolled_by`, written by `device.enrol` as the asker), and the road answers
-an editor's key only to that computer, another computer's editor key `road.unknown` alike. An editor enrolled before
-that schema is held to no computer and answered `road.unbound`, which says its remedy: enrol it again as an editor at
-the computer (`tests/unit/test_control_code.py`, `test_control_store.py`). A held machine with no address, or not running, is answered `road.stopped` with its state, which
+given and by the device asking (card L21n): each agent's and editor's device keeps the computer device that enrolled it
+(`devices.enrolled_by`, written by `device.enrol` as the asker; the store's CHECK holds that these two kinds have one
+and no other kind does), and the road answers an editor's key only to that computer, another computer's editor key
+`road.unknown` alike (`tests/unit/test_control_code.py`, `test_control_store.py`). A held machine with no address, or not running, is answered `road.stopped` with its state, which
 the client says as the base's `code` says a stopped VM, or one with no address (L3).
 For a held machine it answers the identity,
 the address, the account (`vm_user`) and state, the machines the device holds, and the host key, which the service
@@ -729,7 +727,9 @@ enrolled and the answer says so (`enrolment.unwritten`), and a push that fails g
 saying the key holder is not yet told (`pushed`). A passkey's link is said, with its code, to open in this computer's
 browser, from its own tailnet node (the passkey it makes may be a phone's, through the browser): a passkey's enrolment
 is the controller's page's (L35), and `device.enrol` refuses its token, counting no try; it refuses a phone's or a
-computer's too (`enrolment.passkey`), which it never spends, counting one of that link's five tries.
+computer's too (`enrolment.passkey`), which it never spends, counting one of that link's five tries. An editor's link
+is spent by a computer with an SSH key alone (`enrolment.keyless`, a try counted): the road answers an editor's key to
+the computer that enrolled it, and a phone, keyless, never asks the road (card L21n).
 
 **A second device: the one-time link** (card L35c, the owner's choice of 2026-12-17). A phone's or a computer's link is
 asked from a device already enrolled and approved with its passkey, the approval naming the kind and a computer's name;
@@ -1110,10 +1110,12 @@ put a key on, nor takes `sshkeys` for what a VM holds (X42's H-2: cloud-init's k
 first. A new instance does write its own line over the account's line of a key it lists (cloud-init's
 `update_authorized_keys`; X19's case 5 saw the comment go where `sshkeys` held the key bare), so `sshkeys` holds the
 very line the account was given, and the line stays the fleet's. A machine's line of the fleet's key is recognised by
-its comment (`keylines_read.COMMENT`) only where a line's IDs are read, and only to act on a line that has them (a
-take's strangers, `adoption.strangers`; the adopted machines' undo, which keeps any other as the owner's edit); `status`
-and a take's offer go by the key itself, its fingerprint against the record's controllers' keys. So a line whose comment
-went is never taken for a key of no fleet. A VM refused (no address, its line not added, its keys not written:
+its comment (`keylines_read.COMMENT`) only where a line's IDs are read, and only to act on a line that has them: a
+take's one reader, `adoption.strangers`, chooses by a line's comment the keys the take offers to remove (every line of
+a key one of whose lines names a controller of no record's, `deploy._strangers` going by fingerprint), and spares a key
+whose fingerprint is a kept key's; the adopted machines' undo keeps any other as the owner's edit.
+`status` goes by the key itself, its fingerprint against the record's controllers' keys. So a line whose comment went
+is never taken for a key of no fleet. A VM refused (no address, its line not added, its keys not written:
 `UNADDRESSED`, `UNKEYED`), or a run that stops between VMs (`STOPPED`), keeps the VMs left
 listed, the mark and the record naming no controller. The mark of none lets a changing run through meanwhile (`aw
 deploy` may make a VM; review 611's H1, ruled so), so every run, the first and a run again alike, lists the pool again
@@ -2068,7 +2070,9 @@ computer holding a passkey (`device.last`, so the fleet keeps a device that can 
 so two approved at once never leave none; then admission's revoke above ends the device's connections and streams,
 its sessions no longer admit it and the key files are written again, which ends an editor's forwards through the jump
 (the updater's `keyfiles`, below). A revoke whose key files or key holder were not
-told is audited and answered `device.unwritten`, the device revoked all the same. The weaker point of item 13, the revoke in the design's review: a login by the device's SSH key stops at the
+told is audited and answered `device.unwritten`, the device revoked all the same. A computer's revoke takes that
+device alone: the editor devices it enrolled stay live, their forwards through the jump too, and the page's note on
+revoking says to revoke each of them as well where its key went with the computer (card L21n). The weaker point of item 13, the revoke in the design's review: a login by the device's SSH key stops at the
 key files' rewrite, not at a look-up of the store at each login, so a revoke whose rewrite fails leaves that key's
 line until the next write succeeds (`tests/unit/test_control_passkeys.py`).
 

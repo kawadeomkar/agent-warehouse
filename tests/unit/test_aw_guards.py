@@ -168,8 +168,9 @@ REVEALS: dict[str, str] = {
     " _input_take alone into the answer on that job's own connection, and an App's key, read in _jwt alone to sign"
     " (card L9): never in the release log or said",
     "lib/claude_vm/control/job/status_read.py": "the read job's probe key, read in read alone and written to its own"
-    " ssh-agent's ssh-add, and each host's audit token, read there alone into that host's read's standard input (card"
-    " L14): never in an argument, an event or a file",
+    " ssh-agent's ssh-add, each host's audit token, read in _one alone into that host's read's standard input (card"
+    " L14), and the hop's key, read in _hop_added alone onto ssh-add's (card L46b): never in an argument, an event or a"
+    " file",
     "lib/claude_vm/control/job/reach.py": "the hop's key, read in _hopped alone onto the standard input of the ssh-add"
     " that gives it to the job's own ssh-agent for the hop (card L46c): never in an argument, an event or a file",
     "lib/claude_vm/control/keys/relay.py": "the store's fleet_ssh_key, read in Agent._add alone onto ssh-add's"

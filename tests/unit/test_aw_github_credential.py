@@ -766,7 +766,7 @@ def test_no_step_report_or_test_of_gh_s_sign_in_runs_or_quotes_gh_s_status_but_a
     needle = re.compile(r"(?<![\w-])gh\s+auth\s+status\b")
     tests = ("tests/unit/test_*github*.py", "tests/unit/test_aw_clones.py", "tests/unit/test_aw_session_notes.py")
     files = repo_texts("lib/claude_vm", "playbooks", "roles", "docs", "CLAUDE.md", *tests, untracked=True)
-    files += repo_texts("tests/unit/test_aw_code.py", "tests/unit/test_aw_status_inputs.py")
+    files += repo_texts(".claude/rules", "tests/unit/test_aw_code.py", "tests/unit/test_aw_status_inputs.py")
     plain = []
     for path, said in files:
         strings = [said] if path.suffix != ".py" else []

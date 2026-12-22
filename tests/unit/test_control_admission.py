@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from test_control_approvals import BY_COMPUTER
 
 from claude_vm.control import names
 from claude_vm.control.names import Role
@@ -115,8 +116,8 @@ def _put(connection: sqlite3.Connection) -> None:
         key = None if fingerprint is None else f"ssh-ed25519 {name}"
         node = f"n{name}" if kind == "computer" else None
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at) "
-            "VALUES (?, ?, ?, ?, ?, 0, ?)",
+            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at, enrolled_by) "
+            f"VALUES (?, ?, ?, ?, ?, 0, ?, {BY_COMPUTER})",
             (name, kind, key, fingerprint, node, revoked),
         )
     sessions = {b"current": ("laptop1", NOW + 60), b"expired": ("laptop1", NOW), b"of-gone": ("gone1", NOW + 60)}

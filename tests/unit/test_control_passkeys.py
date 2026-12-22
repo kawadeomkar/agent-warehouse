@@ -21,7 +21,7 @@ import httpx2
 import pytest
 from fido2.webauthn import AuthenticatorData
 from test_control_admission import _attach, _listening, _request
-from test_control_approvals import COPY, CREDENTIAL, OTHER_SCALAR, RP, Soft, Unit, _b64
+from test_control_approvals import BY_COMPUTER, COPY, CREDENTIAL, OTHER_SCALAR, RP, Soft, Unit, _b64
 from test_control_keyfiles import _key
 
 from claude_vm.control.names import Role
@@ -46,7 +46,9 @@ def _put(connection: sqlite3.Connection) -> None:
     )
     for row in rows:
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at) VALUES (?, ?, ?, ?, ?, 0)", row
+            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, enrolled_by)"
+            f" VALUES (?, ?, ?, ?, ?, 0, {BY_COMPUTER})",
+            row,
         )
 
 
@@ -272,8 +274,8 @@ def _devices(connection: sqlite3.Connection) -> None:
     for name, kind, revoked in SIGNERS_ROWS:
         node, key = (f"n{name.upper()}", None) if kind == "computer" else (None, f"ssh-ed25519 {name}")
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at)"
-            " VALUES (?, ?, ?, ?, ?, 0, ?)",
+            "INSERT INTO devices (name, kind, public_key, fingerprint, node, added_at, revoked_at, enrolled_by)"
+            f" VALUES (?, ?, ?, ?, ?, 0, ?, {BY_COMPUTER})",
             (name, kind, key, key and f"SHA256:{name}", node, revoked),
         )
 

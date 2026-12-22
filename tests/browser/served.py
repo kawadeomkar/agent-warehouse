@@ -283,7 +283,9 @@ def _put(connection: Any) -> None:
     for a phone, phone3; two status reads of the fleet's two hosts; three runs of deploy."""
     for name, kind, node in (("phone1", "computer", "nPHONE1"), ("editor1", "editor", None)):
         connection.execute(
-            "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, ?, 0)",
+            "INSERT INTO devices (name, kind, node, public_key, fingerprint, added_at, enrolled_by)"
+            " VALUES (?, ?, ?, ?, ?, 0,"
+            " (SELECT min(id) FROM devices WHERE kind = 'computer' AND ?2 IN ('agent', 'editor')))",
             (name, kind, node, f"ssh-ed25519 AAAA{name}", f"SHA256:{name}"),
         )
     link = (hashlib.sha256(b"phone3").digest(), int(time.time()), int(time.time()) + 3600, HANDLE)

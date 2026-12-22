@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from test_control_approvals import BY_COMPUTER
 
 from claude_vm.control.client import control, remote, state, transport
 from claude_vm.control.names import Role
@@ -34,7 +35,8 @@ RUN = types.SimpleNamespace(detach=False, detached_run=False, set=(), verbosity=
 def _put(connection: sqlite3.Connection) -> None:
     for name, kind in (("laptop1", "computer"), ("agent1", "agent")):
         connection.execute(
-            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by)"
+            f" VALUES (?, ?, ?, ?, 0, {BY_COMPUTER})",
             (name, kind, f"ssh-ed25519 {name}", f"SHA256:{name}"),
         )
 

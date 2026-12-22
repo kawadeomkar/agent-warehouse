@@ -859,7 +859,8 @@ def test_an_agent_reads_only_an_attempt_its_own_start_began_and_a_person_s_devic
     began, never the one a person's start began nor one another agent's start only names in another argument."""
     connection = _kept("waiting")
     connection.execute(
-        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, 'agent', ?, ?, 0)",
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at, enrolled_by) VALUES (?, 'agent', ?, ?, 0,"
+        " (SELECT min(id) FROM devices WHERE kind = 'computer'))",
         ("agent2", "ssh-ed25519 agent2", "SHA256:agent2"),
     )
     ids = dict(connection.execute("SELECT name, id FROM devices").fetchall())

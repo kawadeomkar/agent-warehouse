@@ -25,10 +25,14 @@ paths:
   - "lib/claude_vm/proc.py"
   - "tests/unit/test_{aw_attached,processes}.py"
   - "tests/unit/interrupts.py"
+  - "lib/claude_vm/engine/{code,golden}.py"
+  - "lib/claude_vm/cli/status_inputs.py"
+  - "lib/claude_vm/engine/{signin_tailscale,configure}.py"
+  - "tests/unit/test_aw_{signin,tailscale}*.py"
 ---
 
-What layer 1 gives a machine: its play, its child and the roles, and Ansible's traps. `CLAUDE.md`'s groups hold here
-too.
+What layer 1 gives a machine: its play, its child and the roles, and Ansible's traps; the sign-ins, and what a vendor
+signs. `CLAUDE.md`'s groups hold here too.
 
 ## Invariants — do not break these
 
@@ -38,12 +42,51 @@ too.
   layer 2 decides from what it reads on the machine, so a second run applies nothing
   (`tests/unit/test_aw_claude_install.py`, `test_aw_claude_settings.py`, `test_aw_github_credential.py`,
   `test_aw_clones.py`).
+- **What a machine installs that its vendor signs is held to the signature, checked on this computer.** Read
+  [§16.7](../../docs/architecture/engine/7-vendors.md#167-vendors--one-https-transport-tailscales-calls-verified-downloads)
+  first. `lib/claude_vm/vendors/downloads.py`, the one module that reaches `openpgp`, gives Claude Code's release only
+  once Anthropic's signature of its manifest verifies, and the default cloud image's digest only from Ubuntu's signed
+  `SHA256SUMS`; a custom `proxmox_template_image_url` with no `proxmox_template_image_checksum` of its own is refused
+  (`tests/unit/test_aw_engine_template.py`); only `vendors/keys.py` names a key file. Layer 2 runs that exact release's
+  own `install`, never a channel's or the installer script, and holds the binary and `~/.local/bin/claude`'s target to
+  the digest (`tests/unit/test_pins.py` the keys; `test_aw_downloads.py`, `test_aw_claude_install.py` the checks).
+- **An API key and Remote Control are mutually exclusive.** `ANTHROPIC_API_KEY` outranks the claude.ai login in Claude
+  Code's credential precedence, and only that login can establish a Remote Control session, so no flag is added for it:
+  `lib/claude_vm/guest/layer2/remote_control.py`'s `remote_control_wanted` decides once, the definition `aw status`
+  reads too; not wanted, each unit installed goes, the path unit first. Both directions converge: `claude_settings.py`
+  removes a key no setting manages now, and eligibility rejects any `apiKeySource` in `claude auth status`. The path
+  unit is `PathChanged=`, never `PathExists=` (`tests/unit/test_aw_claude_settings.py`). Read
+  [§16.10](../../docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
+- **The GitHub sign-in converges both ways, the listing uses whatever token the machine holds, and an eleventh device
+  flow is asked about.** Read
+  [§16.10](../../docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
+  `lib/claude_vm/guest/layer2/github.py`'s `decide` goes by digests, never a token's prefix: a login made by hand stays,
+  the token only listing there, and a cleared token signs out only the login `~/.config/agent-warehouse/gh-login` names;
+  nothing is revoked, and no event carries it (`tests/unit/test_aw_github_credential.py`). Past GitHub's ten
+  device-flow logins a flow starts only on a yes (`guest/signin/github.py`'s `count`; `test_aw_signin_github_count.py`),
+  and the Claude terminal `aw code` opens is held to the same count (`engine/code.py`'s `github_decided`).
+- **Claude's sign-in comes back over a forward, or takes a pasted code, and is an `ssh` child the run holds.** Read
+  [§16.10](../../docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
+  `lib/claude_vm/guest/signin/claude.py` holds `claude auth login` under the sign-ins' `WRAPPER`, which ends claude's
+  whole group however the channel ends; nothing is written on the machine for it, and no pid is kept (X26). The forward
+  (`forward.hold`) is one `-L` per loopback family with `ExitOnForwardFailure`, made only under `login_desktop`, for a
+  full page of Claude's (`PAGE_PATTERN`), with a browser here and the run not over SSH; else the paste. The code is a
+  `Secret` on the run's redaction list, sent on the child's standard input alone and struck from all it says
+  (`tests/unit/test_aw_signin_claude.py`, `test_aw_signin_forward.py`).
+- **Tailscale's auth key joins a VM once, only the Tailscale the product installed is changed, and choosing no VPN
+  never removes it.** Read
+  [§16.10](../../docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first.
+  `lib/claude_vm/guest/layer2/tailscale.py`'s `decide` sends the key, on standard input alone, only from a settled
+  `NeedsLogin` with no `HaveNodeKey`, on a VM whose record says it never had a login (its `joined`, never the VM's
+  word), never to a node with a login (tailscale#19501), and never again in a run after an `up` that ended
+  `Unreachable`. A Tailscale or a login its markers do not name is reported and left; `vpn` off logs nothing out and
+  removes nothing (`tests/unit/test_aw_tailscale.py`, `test_aw_signin_tailscale.py`).
 
 ## Inside layer 1
 
 The rules that bind the system layer: the layer-1 play (`playbooks/system.yml`, `generalize.yml`), its child
 (`lib/claude_vm/guest/layer1.py`) and the roles it runs. Ansible runs nowhere else in the product; the become by path is
-`CLAUDE.md`'s.
+the group below that opens "Every become".
 
 - **Layer 1 is held to state modules, and reaches nothing of this computer.** Read
   [§16.10](../../docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2) first. The play
@@ -110,3 +153,16 @@ The rules that bind the system layer: the layer-1 play (`playbooks/system.yml`, 
   `prepare.yml` imports `tests/molecule/boot_wait.yml` first: no facts, and a `raw` `systemctl is-system-running
   --wait`, asked again while systemd cannot answer
   ([§11.2](../../docs/architecture/testing.md#112-role-scenarios--just-test-role)). `test_ci.py` holds every scenario to it.
+- **Every become, layer 1's, layer 2's and status's probe's, is root through `/usr/bin/sudo`, and the python it starts
+  is the VM's `/usr/bin/python3`, each by its path.** Read [§5.3](../../docs/architecture/roles.md#53-common--os-baseline)
+  first. The VM user's PATH starts with `~/.local/bin`, where a `sudo` or a `python3.13` of the user's own would run as
+  root, handed every module's arguments and the password: `lib/claude_vm/guest/layer1.py`'s `PYTHON` and `SUDO`,
+  `lib/claude_vm/guest/remote.py`'s `SUDO` (layer 2's, configure's, destroy's) with `guest/bundle.py`'s `PYTHON`,
+  `engine/golden.py`'s copy, and `lib/claude_vm/cli/status_inputs.py`'s `BECOME_EXE` and `PYTHON`.
+  `tests/unit/test_aw_layer1.py::test_both_layers_become_root_through_sudo_and_run_python_by_their_paths` holds them.
+- **ansible-core 2.22 masks every secret it registered, as a substring, in all it prints**: a value a lookup gave
+  `register_secret` (the become password, over `aw_secret`) and each value a module's `no_log` argument received print
+  as `$REDACTED$`, inside other words too. Layer 1's callback masks every string so before the run strikes its own
+  secrets, so a search for a secret a play printed looks for the mask as well
+  ([§16.10](../../docs/architecture/engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)).
+  `test_aw_layer1_become.py::test_a_task_that_prints_the_password_has_it_struck_from_every_event_and_the_text_log`.
