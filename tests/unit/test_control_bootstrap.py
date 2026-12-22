@@ -12,7 +12,8 @@ stub the control VM runs as root, its folder gone however it ends. And review 56
 by the route's words (routes.way), and a release of a repository the control VM cannot clone refused first. And review
 563's: the route settled before the yes, its words on step 4's line, which takes ssh_executable and names its port.
 And card L19's: the fleet's VMs said in the plan, listed in the record before the first changes, each taken off once
-handed, a VM refused or the last ssh lost keeping the list and the mark unnamed, and a run again finishing it."""
+handed, a VM refused or the last ssh lost keeping the list and the mark unnamed, and a run again finishing it. And card
+L20h's: control --on at a fleet with a Proxmox host, driving its host as control does but for the VM's making."""
 
 from __future__ import annotations
 
@@ -4772,3 +4773,90 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
     record.write(home, dataclasses.replace(held, handing_over=record.HandingOver(record.new_id(), ("vm-gone",))))
     assert asyncio.run(run()) == control.EXITS["failed"]
     assert said[-1] == control.UNHOSTED_LEFT.format(record=record.path(home), names="vm-gone")
+
+
+ON_AT = "192.0.2.31"
+
+
+def _on(host, pki, tmp_path: Path, monkeypatch, answers: dict, guard, **more) -> tuple[int, list[str]]:
+    """control --on ctl.example.net run by _control at its fleet of the fake host (card L20h): that host's host.yml
+    written and the fleet's home named by its variable, so that --on's own reads find the host _control's places give;
+    the machine resolved at ON_AT, its probe and its enrolment stood in, the enrolment pinning a key for it
+    (tests/unit/test_control_on.py holds the two)."""
+    folder = tmp_path / "fleet" / overrides.HOSTS / "pve"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "host.yml").write_text(f"address: {FIELDS.address}\ntoken_user: {FIELDS.token_user}\ntoken_id: aw\n")
+    monkeypatch.setenv(paths.VARIABLE, str(tmp_path))
+
+    async def resolving(_job, machine, _environ, _ssh):
+        return on.Reached(machine, ON_AT, "me", 22)
+
+    async def probing(*_):
+        return on.Probed(types.SimpleNamespace(), None)
+
+    async def enrolling(_ctx, _host, plan, _reached, _public, folder, _reaching):
+        control.pinned(folder, plan.ip, _ed25519(7))
+        return True, ""
+
+    monkeypatch.setattr(on, "resolved", resolving)
+    monkeypatch.setattr(on, "aliased", lambda *_: "")
+    monkeypatch.setattr(on, "probed", probing)
+    monkeypatch.setattr(on, "enrolled", enrolling)
+    export = str(tmp_path / "fleet.age")
+    return _control(host, pki, tmp_path, monkeypatch, answers, guard, on="ctl.example.net", export=export, **more)
+
+
+def test_control_on_at_a_fleet_with_a_host_drives_it_as_control_does_but_for_the_vm_s_making(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L20h, end to end against the fake: the host's administrator signed in before the plan and held to
+    ELSEWHERE_CALLS alone, there and at the last step (VM.Clone not held, passed); the plan naming the host (on.HOSTS);
+    its read-only token made and the store given its two tokens; the record keeping it; the pool's mark then the
+    fleet's record naming the controller; the controller said to run on the machine; the one login closed."""
+    urls = _signing(monkeypatch)
+    _held_back(monkeypatch, urls, host[0], "VM.Clone")
+    logins, closed = _logins(monkeypatch)
+    status, asked = _on(host, pki, tmp_path, monkeypatch, YES, engine_guard)
+    said = capsys.readouterr()
+    assert status == 0, said.err
+    out = said.out.strip().splitlines()
+    named = json.loads((tmp_path / "state" / "controller" / client_state.FILE).read_text())["controller"]
+    found = record.read(_home(tmp_path))
+    assert found is not None and (found.controller, found.handing_over) == (named, None), out
+    assert mark.parse(_comment(host[0])) == mark.Mark(found.fleet, named)
+    yes = next(at for at, text in enumerate(asked) if text.endswith("Install it? (yes/no)"))
+    assert [text.split()[-1] for text in asked[:yes]] == ["Administrator:", "Password:"]
+    assert on.HOSTS.format(hosts="pve") in asked[yes].splitlines()
+    [request] = _store_requests(tmp_path / "ssh")
+    assert sorted(request["secrets"]) == ["audit_token@pve", "token@pve"]
+    assert request["secrets"]["token@pve"] == HOST_UUID
+    kept = control.recorded(tmp_path / "state" / "controller")
+    assert kept is not None and [each["name"] for each in kept["hosts"]] == ["pve"]
+    assert out[-1].startswith(f"The controller runs on ctl at {ON_AT}")
+    assert len(logins) == 1 and _all_closed(logins, closed)
+
+
+@pytest.mark.parametrize("case", ["no", "left", "audit"])
+def test_control_on_at_a_fleet_with_a_host_refused_before_the_yes_makes_nothing_and_closes_its_login(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys, case
+) -> None:
+    """Card L20h: the plan naming the host's VMs (HANDING_VMS) answered no, the host's login left (LEFT, its login
+    named), or its token's ID the read-only token's (AUDIT_TAKEN, nothing asked): nothing recorded or marked, and every
+    login closed."""
+    if case == "left":
+        monkeypatch.setattr(init_api, "signed_in", lambda *_a, **_k: asyncio.sleep(0))
+    logins, closed = _logins(monkeypatch)
+    answers = {**YES, "(yes/no)": "no"}
+    fields = dataclasses.replace(FIELDS, token_id=outside.AUDIT) if case == "audit" else FIELDS
+    status, asked = _on(host, pki, tmp_path, monkeypatch, answers, engine_guard, vms=("alpha",), fields=fields)
+    err = capsys.readouterr().err.strip()
+    said = {"no": control.LEFT, "left": control.LEFT, "audit": control.AUDIT_TAKEN}[case]
+    token = f"{FIELDS.token_user}!{outside.AUDIT}"
+    assert (status, err) == (control.EXITS["refused"], said.format(host="pve", token=token))
+    assert not (tmp_path / "state" / "controller" / control.RECORD).exists()
+    assert mark.parse(_comment(host[0])).controller == mark.NONE
+    if case == "no":
+        assert control.HANDING_VMS.format(names="alpha") in asked[-1].splitlines()
+        assert len(logins) == 1 and _all_closed(logins, closed)
+    else:
+        assert logins == [] and asked == []

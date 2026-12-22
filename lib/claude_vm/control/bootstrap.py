@@ -26,6 +26,7 @@ from . import names
 from .client import state
 
 if TYPE_CHECKING:
+    import contextlib
     import threading
 
     from ..engine import routes
@@ -680,9 +681,7 @@ def lines(
         tpm,
         f"  the account {names.BOOTSTRAP} with a key made here, which the hand-over removes",
         "  started, and once its first boot has finished, its host key read through its guest agent and pinned here",
-        *([OTHER_HOSTS.format(hosts=", ".join(hosts))] if hosts else []),
-        *([HANDING_VMS.format(names=", ".join(vms))] if vms else []),
-        *([f"  {behind}"] if behind else []),
+        *handing_lines(OTHER_HOSTS.format(hosts=", ".join(hosts)) if hosts else "", vms, behind),
         *on.said_plainly(adopted, rebuilding),
     ]
 
@@ -2252,6 +2251,195 @@ def _place(environ: Mapping[str, str], host: str = "") -> _Place:
     return _Place(home, reached.host.name, fields.address, url, pinned_to, through, values, fields, settings, reached)
 
 
+def places(environ: Mapping[str, str]) -> tuple[_Place, ...]:
+    """The fleet's Proxmox hosts' places, the current one first, then each other host it reaches (_place): what
+    control's two roads drive (card L20h, §16.11); _place's refusals."""
+    place = _place(dict(environ))
+    return (place, *(_place(dict(environ), other.name) for other in (place.reached.others if place.reached else ())))
+
+
+def audit_taken(every: Sequence[_Place]) -> str:
+    """AUDIT_TAKEN where a host's fleet token has the name of the status reads' token; "" otherwise."""
+    from ..pve import outside
+
+    for each in every:
+        if each.fields.token_id == outside.AUDIT:
+            return AUDIT_TAKEN.format(host=each.host, token=f"{each.fields.token_user}!{each.fields.token_id}")
+    return ""
+
+
+async def hosts_opened(
+    stack: contextlib.ExitStack[Any],
+    every: Sequence[_Place],
+    environ: Mapping[str, str],
+    held: FleetRecord,
+    folder: Path,
+) -> list[Host] | str:
+    """machines.yml read, then each of every's hosts opened as a run opens it (engine_host) into stack: the hosts, or
+    the refusal where one is not, or where a pool's mark names another controller (_unlearnt). The caller closes
+    stack."""
+    import asyncio
+
+    from ..engine import fleet
+    from ..fleet import machines as listed_machines
+    from ..fleet import overrides, paths, sealed
+
+    try:
+        await asyncio.to_thread(listed_machines.load, every[0].home, vms=())
+        engines = [stack.enter_context(await asyncio.to_thread(engine_host, each, environ)) for each in every]
+    except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused, listed_machines.Refused) as error:
+        return f"error: {one_line(str(error), None).removeprefix('error: ')}"
+    return await asyncio.to_thread(_unlearnt, engines, every, held, folder) or engines
+
+
+async def signed_there(
+    ctx: Context, other: _Place, admins: list[Administrator], logins: dict[str, Any], old_there: bool = False
+) -> tuple[str, str]:
+    """other's administrator signed in, kept in logins and admins, holding the last step's calls (_lacking_there; the
+    old control VM's there too where old_there): "" or the refusal, with the refusal again where the host did not
+    answer, which a rebuild may leave behind."""
+    import asyncio
+
+    from ..engine import init as engine_init
+    from ..engine import init_api
+    from ..vendors.transport import TimedOut, Unreachable, Untrusted
+
+    try:
+        signed = await init_api.signed_in(
+            engine_init._Asking(ctx), other.url, other.pinned, other.through, other.address
+        )
+    except engine_init.Refused as refusal:
+        sentence = f"error: {refusal.sentence.removeprefix('error: ')}"
+        return sentence, sentence if isinstance(refusal, engine_init.Unanswered) else ""
+    if signed is None:
+        ctx.decline(LEFT)
+        return LEFT, ""
+    logins[other.host] = signed
+    try:
+        missing = await asyncio.to_thread(_lacking_there, signed.admin, old_there)
+    except (Unreachable, TimedOut) as error:
+        signed.admin.close()
+        logins.pop(other.host, None)
+        sentence = f"error: {one_line(str(error), 300)}: nothing was made on {other.address}"
+        return sentence, "" if isinstance(error, Untrusted) else sentence
+    except BaseException:
+        signed.admin.close()
+        logins.pop(other.host, None)
+        raise
+    admins.append(signed.admin)
+    if missing:
+        lacked = {"who": signed.who, "privileges": ", ".join(missing), "host": other.host}
+        return LACKING.format(**lacked, calls=CALLS_OLD if old_there else CALLS_ELSEWHERE), ""
+    return "", ""
+
+
+async def left_there(ctx: Context, host: str, unanswered: str) -> str:
+    """KEPT_BACK, or "" where the person types host's name to leave the host that did not answer behind (a
+    rebuild's)."""
+    from ..runs import ask
+
+    why = unanswered.removeprefix("error: ").partition(": nothing was made on ")[0]
+    typed = await ask.ask(ctx, f"{UNANSWERED.format(host=host, why=why)}\n{LEAVE}", "")
+    if str(typed).strip() == host:
+        return ""
+    ctx.decline(KEPT_BACK.format(host=host, why=why))
+    return KEPT_BACK.format(host=host, why=why)
+
+
+async def signed_elsewhere(
+    ctx: Context,
+    others: Sequence[_Place],
+    admins: list[Administrator],
+    behind: list[str],
+    logins: dict[str, Any],
+    say: Callable[[str], None],
+    rebuild_of: Rebuilding | None = None,
+) -> str:
+    """Each of others' administrators signed in in turn (signed_there), said as SIGNING_IN, a host a rebuild leaves
+    behind added to behind (left_there): "" or the first refusal."""
+    for other in others:
+        say(SIGNING_IN.format(host=other.host))
+        old_there = rebuild_of is not None and other.host == rebuild_of.old.host
+        refused, unanswered = await signed_there(ctx, other, admins, logins, old_there)
+        if unanswered and rebuild_of is not None:
+            refused = await left_there(ctx, other.host, unanswered)
+            if not refused:
+                behind.append(other.host)
+        if refused:
+            return refused
+    return ""
+
+
+def fleet_tokens(every: Sequence[_Place], vault: Secret | None, tokened: Collection[str]) -> list[Secret | None]:
+    """Each host's fleet token (fleet_token) where the vault's key is given and tokened names the host; else None."""
+    return [fleet_token(each, vault) if vault is not None and each.host in tokened else None for each in every]
+
+
+async def audit_tokens(
+    every: Sequence[_Place], admins: Sequence[Administrator], say: Callable[[str], None]
+) -> list[Secret]:
+    """Each host's read-only token for the status reads made again as its administrator (outside.audit_token), said;
+    outside's Taken where the fleet's token holds its name."""
+    import asyncio
+
+    from ..pve import outside
+
+    audited = []
+    for each, admin in zip(every, admins, strict=True):
+        said_token = f"{each.fields.token_user}!{outside.AUDIT}"
+        say(f"Making {each.host}'s read-only token for the status reads, {said_token}, as its administrator.")
+        user, fleet_id = each.fields.token_user, each.fields.token_id
+        audited.append(await asyncio.to_thread(outside.audit_token, admin, user, fleet_id))
+    return audited
+
+
+def host_secrets(every: Sequence[_Place], tokens: Sequence[Secret | None], audited: Sequence[Secret]) -> dict[str, str]:
+    """The secrets the store step gives the key holder of each host: its fleet token where given, its audit token."""
+    from ..fleet.secrets import entry
+    from .keys import store as store_names
+
+    secrets = {}
+    for each, token, audit in zip(every, tokens, audited, strict=True):
+        if token is not None:
+            secrets[entry("token", host=each.host)] = token.reveal()
+        secrets[f"{store_names.AUDIT_TOKEN}@{each.host}"] = audit.reveal()
+    return secrets
+
+
+def handing_over(
+    engines: Sequence[Host], home: paths.Home, done: Sequence[str], listing: bool = True
+) -> tuple[list[str], list[str]]:
+    """The fleet's VMs on every host the last step hands over, but those done names (machines.every), none where not
+    listing, and the machines machines.yml lists beside them: the two lists of names; their modules' Refused."""
+    from ..fleet import machines as listed_machines
+    from . import machines
+
+    listed = machines.every(engines, "nothing was made", done) if listing else ()
+    vms = [each.name for one in listed for each in one]
+    return vms, [each.name for each in listed_machines.load(home, vms=vms)]
+
+
+def handing_lines(hosts: str, vms: Sequence[str], behind: str) -> list[str]:
+    """The plan's lines of the hosts handed over (hosts: OTHER_HOSTS or on.HOSTS filled, "" for none), of the fleet's
+    VMs on every host (HANDING_VMS) and of the hosts left behind (behind)."""
+    vms_line = [HANDING_VMS.format(names=", ".join(vms))] if vms else []
+    return [*([hosts] if hosts else []), *vms_line, *([f"  {behind}"] if behind else [])]
+
+
+def sayer(ctx: Context, noun: str = VM_NOUN, again: Line | None = None) -> Callable[[str], None]:
+    """How control's run says a step, from its loop or a thread: as MATTER's report, worded of noun and again."""
+    import asyncio
+
+    from ..engine import report
+
+    loop = asyncio.get_running_loop()
+
+    def say(text: str) -> None:
+        loop.call_soon_threadsafe(report.say, ctx, None, MATTER, worded(text, noun, again), "")
+
+    return say
+
+
 async def adopted_over(
     ctx: Context,
     home: paths.Home,
@@ -2443,14 +2631,16 @@ def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mappin
 @dataclass
 class Where:
     """Where control's half after the controller answers runs (card L60, §16.11): the fleet's home, its Proxmox hosts
-    the current one first (none for control --on, card L20g), the environment, the vault's key as it is opened, and
-    the hosts' logins the Proxmox part made, by host, which the last step takes before it signs in again."""
+    the current one first (none for a fleet with none, card L20g), the environment, the vault's key as it is opened,
+    the hosts' logins the Proxmox part made, by host, which the last step takes before it signs in again, and whether
+    the current host holds the controller, whose calls it checks there whole (not for control --on, card L20h)."""
 
     home: paths.Home
     every: tuple[_Place, ...]
     environ: Mapping[str, str]
     key: Callable[[], Secret]
     logins: dict[str, Any]
+    holds: bool = True
 
     @property
     def place(self) -> _Place | None:
@@ -2492,15 +2682,16 @@ class Halves:
     rehanded: Callable[[str], Awaitable[int]]
 
 
-def worded(text: str, noun: str = VM_NOUN, again: Line | None = None) -> str:
+def worded(text: str, noun: str = VM_NOUN, again: Line | None = None, signed: bool = False) -> str:
     """text, one of control's sentences, as control --on says it (review 687's L2): the control VM named as noun, a
-    run of control again as again's line, and no VMID; text itself where noun is VM_NOUN."""
+    run of control again as again's line, no VMID, and no administrator's login but where the run signs in to a host
+    (signed, card L20h); text itself where noun is VM_NOUN."""
     if noun == VM_NOUN or again is None:
         return text
     pairs = [("The control VM", noun[:1].upper() + noun[1:]), ("the control VM", noun), (" (VMID 0)", "")]
     pairs += [(" (VMID None)", ""), ("control run again", "{line} run again")]
     pairs += [("run control again", "run {line} again"), ("control's run again", "{line} run again")]
-    pairs += [("the administrator's login or the yes", "the yes")]
+    pairs += [] if signed else [("the administrator's login or the yes", "the yes")]
     sentence = text.replace("{", "{{").replace("}", "}}")
     for old, new in pairs:
         sentence = sentence.replace(old, new)
@@ -2514,7 +2705,7 @@ def _half(half: Half) -> Halves:
     import contextlib
     import sys
 
-    from ..engine import fleet, init_api, report, template
+    from ..engine import fleet, init_api, template
     from ..engine import init as engine_init
     from ..fleet import export as exports
     from ..fleet import machines as listed_machines
@@ -2536,9 +2727,7 @@ def _half(half: Half) -> Halves:
     sealed_with, home, logins = half.sealed_with, at_fleet.home, at_fleet.logins
     adopted_ends: list[int] = []
     loop = asyncio.get_running_loop()
-
-    def say(text: str) -> None:
-        loop.call_soon_threadsafe(report.say, ctx, None, MATTER, worded(text, half.noun, half.again), "")
+    say = sayer(ctx, half.noun, half.again)
 
     def kept_apart(target: object, unkeyed: Sequence[str]) -> None:
         ctx.emit("next", None, EXPORTED.format(target=target), matter="fleet")
@@ -2700,6 +2889,7 @@ def _half(half: Half) -> Halves:
 
     async def administered(where: _Place) -> Administrator:
         login = logins.pop(where.host, None)
+        here = where is at_fleet.place and at_fleet.holds
         try:
             why = "" if login is None else await asyncio.to_thread(renewed, login)
         except BaseException:
@@ -2710,7 +2900,7 @@ def _half(half: Half) -> Halves:
             login.admin.close()
             login = None
             say(EXPIRED.format(host=where.host, why=why))
-        elif login is None and where is not at_fleet.place:
+        elif login is None and not here:
             say(SIGNING_IN.format(host=where.host))
         try:
             login = login or await init_api.signed_in(
@@ -2721,7 +2911,6 @@ def _half(half: Half) -> Halves:
             raise Refused(LOGIN_LOST.format(host=where.host, why=why, name=plan.name)) from None
         if login is None:
             raise Refused(UNMARKED.format(host=where.host))
-        here = where is at_fleet.place
         try:
             missing = await asyncio.to_thread(lacking, login.admin, None if here else ELSEWHERE_CALLS)
         except BaseException:
@@ -3015,12 +3204,9 @@ def control(run: Any, **values: object) -> int:
     from ..fleet import export as exports
     from ..fleet import hosts, opened, overrides, paths, sealed
     from ..fleet import record as records
-    from ..fleet.secrets import entry
-    from ..pve import outside
     from ..runs import ask, textlog
     from . import rebuilt
     from .client import control as later
-    from .keys import store as store_names
 
     rebuilding = values.get(rebuilt.REBUILD) not in (None, "")
     if rebuilding and any(values.get(field) not in (None, False, "") for field in rebuilt.OTHERS):
@@ -3047,17 +3233,12 @@ def control(run: Any, **values: object) -> int:
     except Refused as refusal:
         return _refused(str(refusal))
     try:
-        place = _place(dict(os.environ))
-        others = tuple(
-            _place(dict(os.environ), other.name) for other in (place.reached.others if place.reached else ())
-        )
+        every = places(os.environ)
     except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
         return _refused(str(error))
-    every = (place, *others)
-    for each in every:
-        if each.fields.token_id == outside.AUDIT:
-            token = f"{each.fields.token_user}!{each.fields.token_id}"
-            return _refused(AUDIT_TAKEN.format(host=each.host, token=token))
+    place, others = every[0], every[1:]
+    if taken := audit_taken(every):
+        return _refused(taken)
     plan = Plan(
         host=place.host,
         node=str(place.settings["proxmox_node"]),
@@ -3118,15 +3299,15 @@ def control(run: Any, **values: object) -> int:
         import asyncio
         import contextlib
 
-        from ..engine import fleet, init_api, routes, template
         from ..engine import init as engine_init
+        from ..engine import init_api, routes, template
         from ..fleet import machines as listed_machines
         from ..pve import outside
         from ..pve.answers import ProxmoxError
         from ..runs import live
         from ..runs.stages import Declared
         from ..secret import Secret as Hidden
-        from ..vendors.transport import TimedOut, TransportError, Unreachable, Untrusted
+        from ..vendors.transport import TransportError
         from . import machines
 
         sealed_with: list[Hidden] = []
@@ -3180,56 +3361,6 @@ def control(run: Any, **values: object) -> int:
             ours = printer.said("{line}", {"line": again})
             return f"error: {why}" if ours in why else printer.said(STAGE_AGAIN, {"why": why, "line": again})
 
-        async def signed_there(other: _Place, admins: list[Administrator]) -> tuple[str, str]:
-            old_there = rebuild_of is not None and other.host == rebuild_of.old.host
-            try:
-                signed = await init_api.signed_in(
-                    engine_init._Asking(ctx), other.url, other.pinned, other.through, other.address
-                )
-            except engine_init.Refused as refusal:
-                sentence = f"error: {refusal.sentence.removeprefix('error: ')}"
-                return sentence, sentence if isinstance(refusal, engine_init.Unanswered) else ""
-            if signed is None:
-                ctx.decline(LEFT)
-                return LEFT, ""
-            logins[other.host] = signed
-            try:
-                missing = await asyncio.to_thread(_lacking_there, signed.admin, old_there)
-            except (Unreachable, TimedOut) as error:
-                signed.admin.close()
-                logins.pop(other.host, None)
-                sentence = f"error: {one_line(str(error), 300)}: nothing was made on {other.address}"
-                return sentence, "" if isinstance(error, Untrusted) else sentence
-            except BaseException:
-                signed.admin.close()
-                logins.pop(other.host, None)
-                raise
-            admins.append(signed.admin)
-            if missing:
-                lacked = {"who": signed.who, "privileges": ", ".join(missing), "host": other.host}
-                return LACKING.format(**lacked, calls=CALLS_OLD if old_there else CALLS_ELSEWHERE), ""
-            return "", ""
-
-        async def left_there(host: str, unanswered: str) -> str:
-            why = unanswered.removeprefix("error: ").partition(": nothing was made on ")[0]
-            typed = await ask.ask(ctx, f"{UNANSWERED.format(host=host, why=why)}\n{LEAVE}", "")
-            if str(typed).strip() == host:
-                return ""
-            ctx.decline(KEPT_BACK.format(host=host, why=why))
-            return KEPT_BACK.format(host=host, why=why)
-
-        async def signed_elsewhere(admins: list[Administrator], behind: list[str]) -> str:
-            for other in others:
-                say(SIGNING_IN.format(host=other.host))
-                refused, unanswered = await signed_there(other, admins)
-                if unanswered and rebuild_of is not None:
-                    refused = await left_there(other.host, unanswered)
-                    if not refused:
-                        behind.append(other.host)
-                if refused:
-                    return refused
-            return ""
-
         left_out = list((await asyncio.to_thread(recorded, folder) or {}).get("behind", [])) if again_run else []
         others = tuple(each for each in others if each.host not in left_out)
         every = (place, *others)
@@ -3242,16 +3373,10 @@ def control(run: Any, **values: object) -> int:
                 await asyncio.to_thread(_rebuilt, folder)
             return finished
         stack = contextlib.ExitStack()
-        try:
-            await asyncio.to_thread(listed_machines.load, place.home, vms=())
-            engines = [stack.enter_context(await asyncio.to_thread(engine_host, each, environ)) for each in every]
-        except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused, listed_machines.Refused) as error:
+        engines = await hosts_opened(stack, every, environ, fleet_record, folder)
+        if isinstance(engines, str):
             stack.close()
-            said.append(f"error: {one_line(str(error), None).removeprefix('error: ')}")
-            return EXITS["refused"]
-        if unlearnt := await asyncio.to_thread(_unlearnt, engines, every, fleet_record, folder):
-            stack.close()
-            said.append(unlearnt)
+            said.append(engines)
             return EXITS["refused"]
         try:
             login = await init_api.signed_in(
@@ -3274,7 +3399,7 @@ def control(run: Any, **values: object) -> int:
                 lacked = ", ".join(missing)
                 said.append(LACKING.format(who=login.who, privileges=lacked, host=place.host, calls=CALLS_HERE))
                 return EXITS["refused"]
-            unsigned = await signed_elsewhere(elsewhere, left_out)
+            unsigned = await signed_elsewhere(ctx, others, elsewhere, left_out, logins, say, rebuild_of)
             if unsigned:
                 said.append(unsigned)
                 return EXITS["refused"]
@@ -3292,12 +3417,7 @@ def control(run: Any, **values: object) -> int:
                 vault: Hidden | None = None
                 if restoring is None or added:
                     vault = await asyncio.to_thread(vault_key, place, environ)
-                tokens = [None] * len(every)
-                if vault is not None:
-                    tokens = [
-                        await asyncio.to_thread(fleet_token, each, vault) if each.host in tokened else None
-                        for each in every
-                    ]
+                tokens = await asyncio.to_thread(fleet_tokens, every, vault, tokened)
             except Refused as refusal:
                 said.append(f"error: {one_line(str(refusal), None).removeprefix('error: ')}")
                 return EXITS["refused"]
@@ -3341,11 +3461,7 @@ def control(run: Any, **values: object) -> int:
                 export_said = " ".join(part for part in (stale, EXPORTING.format(target=target)) if part)
             try:
                 done_ids = (kept or {}).get("handed", [])
-                listed: tuple[tuple[Any, ...], ...] = ()
-                if restoring is None:
-                    listed = await asyncio.to_thread(machines.every, engines, "nothing was made", done_ids)
-                vms = [each.name for one in listed for each in one]
-                adopted = [each.name for each in await asyncio.to_thread(listed_machines.load, place.home, vms=vms)]
+                vms, adopted = await asyncio.to_thread(handing_over, engines, place.home, done_ids, restoring is None)
             except (machines.Refused, listed_machines.Refused) as refusal:
                 said.append(f"error: {one_line(str(refusal), None).removeprefix('error: ')}")
                 return EXITS["refused"]
@@ -3434,12 +3550,7 @@ def control(run: Any, **values: object) -> int:
             if isinstance(typed, str):
                 said.append(typed)
                 return EXITS["refused"]
-            audited = []
-            for each, admin in zip(every, [login.admin, *elsewhere], strict=True):
-                said_token = f"{each.fields.token_user}!{outside.AUDIT}"
-                say(f"Making {each.host}'s read-only token for the status reads, {said_token}, as its administrator.")
-                user, fleet_id = each.fields.token_user, each.fields.token_id
-                audited.append(await asyncio.to_thread(outside.audit_token, admin, user, fleet_id))
+            audited = await audit_tokens(every, [login.admin, *elsewhere], say)
         except outside.Taken as taken:
             said.append(f"error: {taken}, so control deleted nothing: what was made stays")
             return EXITS["refused"]
@@ -3456,11 +3567,7 @@ def control(run: Any, **values: object) -> int:
         finally:
             stack.close()
             del login
-        secrets = {}
-        for each, token, audit in zip(every, tokens, audited, strict=True):
-            if token is not None:
-                secrets[entry("token", host=each.host)] = token.reveal()
-            secrets[f"{store_names.AUDIT_TOKEN}@{each.host}"] = audit.reveal()
+        secrets = host_secrets(every, tokens, audited)
         head = {"name": plan.name, "vmid": done.vmid, "address": plan.ip, "folder": folder, "exported": export_said}
         return await answered(way, typed, secrets, head)
 

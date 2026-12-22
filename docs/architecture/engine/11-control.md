@@ -964,9 +964,14 @@ memory for the run alone: nothing written to the control VM's configuration, whi
 folder holds it (`tests/unit/test_control_bootstrap.py`); each host's login is kept for the run, in memory alone,
 and closed at its end, so the last step asks no administrator while Proxmox still takes the ticket (card L46v, from
 X19: `renewed`, below). From step 4 on, control's half after the control VM answers is module-level (card L60):
-`_half` binds its steps to a `Half`, whose `Where` gives the fleet's home, its Proxmox hosts (none for `control --on`,
-card L20g, where no host is signed in to or marked), the vault's key and the hosts' logins kept for the run, and
-returns the steps the Proxmox part calls (`Halves`). Then step 4 installs
+`_half` binds its steps to a `Half`, whose `Where` gives the fleet's home, its Proxmox hosts (none at a fleet with
+none, card L20g, where no host is signed in to or marked), the vault's key, the hosts' logins kept for the run and
+whether the current host holds the controller (`holds`, false for `control --on`, which asks there only the last
+step's calls), and returns the steps the Proxmox part calls (`Halves`). The Proxmox part both roads drive is
+module-level too (card L20h): the hosts' places (`places`, `audit_taken`), each host opened and its pool's mark read
+(`hosts_opened`), each administrator signed in (`signed_there`, `signed_elsewhere`, `left_there`), the fleet tokens
+and the audit tokens (`fleet_tokens`, `audit_tokens`, `host_secrets`), the fleet's VMs listed (`handing_over`) and the
+plan's lines of the hosts and VMs (`handing_lines`). Then step 4 installs
 the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
 a repository that is no `https://` address, which the control VM could not clone, are refused before anything is asked)
 by the updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, by the route a run settles for the host
@@ -1403,11 +1408,11 @@ control VM's options, `--rebuild` too (`ALONE`), `--name` alone taken with it; t
 which is `localhost`, `localhost.localdomain`, a loopback or unspecified IPv4 address in any form the resolver takes, or
 its own host name, whole or its first label (`here`); a machine `machines.yml` lists by its name or address; a Proxmox
 host of the fleet's by its folder's name or address; a controller never goes on a member of the fleet it drives);
-then a fleet with a Proxmox host, whose `--on` is not built yet (`HOSTED`, card L20h). On a fleet with no Proxmox host
-it installs the controller (card L20g, `on.installed`), refused first with no terminal, with no screen for the passkey's
-link but where the fleet's record hands over (`NO_SCREEN`, as `control`), and with no controller's name (`named`:
-`--name`'s, else the machine's first label; an address names none, `NAMELESS`; a name is a host name's one label,
-`UNNAMED`). Its run resolves the machine as the person's `ssh -G` does, by the fleet's `ssh_executable` (`resolved`,
+then it installs the controller (cards L20g and L20h, `on.installed`), refused first with no terminal, with no screen
+for the passkey's link but where the fleet's record hands over (`NO_SCREEN`, as `control`), with no controller's name
+(`named`: `--name`'s, else the machine's first label; an address names none, `NAMELESS`; a name is a host name's one
+label, `UNNAMED`), and at a fleet with Proxmox hosts where they cannot be read or a host's token has the audit token's
+name (`AUDIT_TAKEN`, as `control`). Its run resolves the machine as the person's `ssh -G` does, by the fleet's `ssh_executable` (`resolved`,
 `ssh/resolved.py`'s `-G` of their own `~/.ssh/config`: its IPv4 address, account and port) and refuses an alias, an
 address of this computer's (one a socket binds to here, `local`) or one a listed machine's name resolves to
 (`aliased`), and a record of another plan
@@ -1420,8 +1425,12 @@ port, strict against the key pinned for its address where one is (`KEY_DIFFERS`)
 use, running `PROBE`, which says Tailscale's state and each interface that holds the address; refused where it is not
 reached (`UNPROBED`), its key is no ed25519 key (`NOT_ED25519`), its Tailscale has a login (`LOGGED_IN`: the step
 after would take the person's node for the controller's; one the folder's record accounts for, a run again's, goes on)
-or cannot be read (`TAILNET_UNREAD`), or no one interface holds the address (`UNHELD`, the updater's own refusal). Else
-the plan (`PLANNED`: the controller and the machine, the bootstrap account and its expiry, its host key taken at this
+or cannot be read (`TAILNET_UNREAD`), or no one interface holds the address (`UNHELD`, the updater's own refusal). At
+a fleet with Proxmox hosts, then the Proxmox part `control`'s road drives but for the VM's making (card L20h,
+`on._hosted`): each host opened and its pool's mark read for another controller (`UNLEARNT`), each administrator
+signed in (`SIGNING_IN`), held at every host to the last step's calls alone (`ELSEWHERE_CALLS`), the fleet tokens read
+and the fleet's VMs listed, each refusal said before the yes with nothing made, and every login closed at the run's end.
+Else the plan (`PLANNED`, then at a fleet with hosts `on.HOSTS` and the VMs' `HANDING_VMS`: the controller and the machine, the bootstrap account and its expiry, its host key taken at this
 first connection and pinned for its address in the state folder's `known_hosts` or checked against the one pinned
 there, the steps after, what it changes there and what stays as it was, below) and the yes. Then the export, written by `export.checked` and
 `export.write` as the control VM's run writes it (a fleet of machines alone exports, card L71); the bootstrap key and
@@ -1431,10 +1440,13 @@ guest helper's `bootstrap-make` making `names.BOOTSTRAP` with the bootstrap key 
 none, refusing one whose expiry has passed, closed where a hand-over closed it and expired where it ran out
 ([§16.10](10-guest.md)), over the Target past the probe, which checks the key it took, and that key pinned
 (`bootstrap.pinned`); one not made is said (`UNENROLLED`), exit 2, and a run again goes on; one the machine stopped
-answering in once the helper ran may be made (`UNSURE`), as a pin that cannot be written leaves it made. Then the store's passphrase, and control's half (`_half`, card L60) at a `Where` with no
-Proxmox host and no host's secrets, over a direct way: the release, the store, the tailnet, this computer enrolled, the
+answering in once the helper ran may be made (`UNSURE`), as a pin that cannot be written leaves it made. Then the store's passphrase, each host's audit token made
+as `control` makes it (`on._audited`), and control's half (`_half`, card L60) at a `Where` of the fleet's hosts, none
+at a fleet with none, the bootstrap's record keeping them (`_hosts_given`) and the store given each one's two tokens,
+over a direct way: the release, the store, the tailnet, this computer enrolled, the
 passkey, the saves and the last step as a control VM's, said as `HANDED_ON`, each of its words said of the machine and
-of `control --on`'s line (`bootstrap.worded`, through `Half`'s `noun` and `again`). Each refusal once the account may
+of `control --on`'s line (`bootstrap.worded`, through `Half`'s `noun` and `again`; a login left named as one
+where the run signs in to a host, `signed`). Each refusal once the account may
 be made, and a cancel or an interrupt there, says it stays until its expiry and the command that removes it now
 (`OPEN`, `removal`). What `--on` changes on the machine is the controller's accounts, folders, packages and units; the
 apt sources of Tailscale and GitHub's CLI, each added only where the machine has no source of its own for its URI,
