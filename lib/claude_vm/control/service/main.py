@@ -547,7 +547,13 @@ def parts(
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
         ),
         held.then(verbs.operation(made, read.hosts, machines=read.machines)),
-        verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
+        verbs.operation(
+            made,
+            read.hosts,
+            names.DESTROY,
+            waiting.recipients,
+            opens=work is not None or names.DESTROY not in job.UNBUILT_KINDS,
+        ),
         backed.operation(made),
         backed.handback(made),
     )

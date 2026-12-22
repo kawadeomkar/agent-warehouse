@@ -43,6 +43,7 @@ NAME: Final = names.CONTROL_VM
 VM_NOUN: Final = "the control VM"
 RECORD: Final = "bootstrap.json"
 KEYED: Final = "keyed_export"
+HANDED_NAMES: Final = "handed_names"
 KEY: Final = state.BOOTSTRAP_KEY
 FORMAT: Final = 1
 DENIED: Final = "Permission denied (publickey"
@@ -352,10 +353,11 @@ FORWARD: Final = 8443
 COMPUTER: Final = "<this-computer>"
 HEADLESS: Final = (
     "This computer has no browser, and the page admits its device {device} only from its own tailnet node. From your"
-    " own computer, forward the page's port to its loopback through this computer, {computer} being the name you"
-    " reach it by over SSH, and keep it open:\n\n    ssh -N -o ExitOnForwardFailure=yes -L"
-    " 127.0.0.1:{port}:{page}:443 {computer}\n\nthen open the link below in a Chrome of its own that takes {page} to"
-    " that forward (elsewhere than a Mac, google-chrome or chromium with the same two options):\n\n    open -na"
+    " own computer, forward the page's port to its loopback through this computer, {computer} by its own name (the"
+    " name you reach it by over SSH in its place where that differs), and keep it open:\n\n    ssh -N -o"
+    " ExitOnForwardFailure=yes -L 127.0.0.1:{port}:{page}:443 {computer}\n\nthen open the link below in a Chrome of"
+    " its own that takes {page} to that forward (elsewhere than a Mac, google-chrome or chromium with the same two"
+    " options):\n\n    open -na"
     " 'Google Chrome' --args --user-data-dir=\"$HOME/.chrome-{device}-page\" {rules}\n\nThe passkey made there is your"
     " own computer's, enrolled as {device}: its keychain, a security key or that Chrome's own folder holds it, so keep"
     " the folder. The page as {device} later, the phone's adding among it, takes this road again.\n"
@@ -769,6 +771,8 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("fleet_key", ""), str)
         and isinstance(said.get("handed", []), list)
         and all(isinstance(each, str) for each in said.get("handed", []))
+        and isinstance(said.get(HANDED_NAMES, {}), dict)
+        and all(isinstance(each, str) for each in said.get(HANDED_NAMES, {}).values())
         and all(isinstance(said.get(field, ""), str) for field in (*IMPORTED_FIELDS, "export_vault", "export_machines"))
         and isinstance(said.get(KEYED, False), bool)
         and _tailnet_of(said.get(TAILNET, {}))
@@ -997,14 +1001,16 @@ def _marked(where: Any, controller: str, handed: bool, machines: Sequence[str] |
 
 
 def _handed(folder: Path, where: Any, controller: str, name: str, identity: str) -> None:
-    """name's VM handed over: its identity, where it has one, kept in folder's record (handed), then name taken off
-    the list of the fleet's record's hand-over to controller (_off)."""
+    """name's VM handed over: its identity, where it has one, kept in folder's record (handed) with its name beside it
+    (HANDED_NAMES, card L67), then name taken off the list of the fleet's record's hand-over to controller (_off)."""
     from .. import store as atomic
 
     said = recorded(folder)
     if identity and said is not None and identity not in said.get("handed", []):
         handed = [*said.get("handed", []), identity]
-        atomic.replace(folder / RECORD, json.dumps({**said, "handed": handed}, indent=2) + "\n", 0o600)
+        named = {**said.get(HANDED_NAMES, {}), identity: name}
+        written = {**said, "handed": handed, HANDED_NAMES: named}
+        atomic.replace(folder / RECORD, json.dumps(written, indent=2) + "\n", 0o600)
     _off(where, controller, name)
 
 
@@ -1473,14 +1479,19 @@ def device_name(hostname: str | None = None) -> str:
     return "".join(ch for ch in label if ch in string.ascii_lowercase + string.digits)[:40] or "computer"
 
 
-def headless(link: str, device: str) -> str:
-    """HEADLESS for link's page and device (computer_device's), the SSH forward's end COMPUTER for the person to name:
-    a port forward to the person's loopback alone, never a SOCKS proxy of everything (card L46x)."""
+def headless(link: str, device: str, computer: str | None = None) -> str:
+    """HEADLESS for link's page and device (computer_device's), the SSH forward's end this computer by computer, its
+    own host name unless given, COMPUTER where that is no host name (card L67): a port forward to the person's
+    loopback alone, never a SOCKS proxy of everything (card L46x)."""
+    import re
     import shlex
+    import socket
 
     name = urllib.parse.urlsplit(link).hostname or ""
     rules = shlex.quote(f"--host-resolver-rules=MAP {name} 127.0.0.1:{FORWARD}")
-    return HEADLESS.format(device=device, page=shlex.quote(name), port=FORWARD, computer=COMPUTER, rules=rules)
+    own = socket.gethostname() if computer is None else computer
+    end = own if re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", own) else COMPUTER
+    return HEADLESS.format(device=device, page=shlex.quote(name), port=FORWARD, computer=end, rules=rules)
 
 
 def computer_device(answer: Mapping[str, Any]) -> tuple[str, str]:

@@ -171,7 +171,8 @@ def listed_digest(where: paths.Home) -> str:
 def hop_keys(where: paths.Home, environ: Mapping[str, str] | None = None) -> tuple[bytes, tuple[str, ...]]:
     """The public SSH host keys of each host's hop, as the person's own known-hosts files hold them under the name ssh
     dials (`[address]:port` off port 22), none an @revoked line names, one line each, `<host> <type> <base64>`; and
-    a sentence for each host with none (UNKEYED, AUTHORITY_ALONE where a CA alone vouches for it). Writes nothing."""
+    a sentence for each host with none (UNKEYED, AUTHORITY_ALONE where a CA alone vouches for it), but one whose VMs
+    this computer reaches with vm_ssh_route: direct, which has no hop (_direct, card L67). Writes nothing."""
     from claude_vm.ssh import hostkeys, runner
 
     layout = hosts.Layout(where, environ)
@@ -191,10 +192,18 @@ def hop_keys(where: paths.Home, environ: Mapping[str, str] | None = None) -> tup
         revoked = {key for data in datas for key in hostkeys.marked_in(data, name, hostkeys.REVOKED)}
         found = list(dict.fromkeys(key for data in datas for key in hostkeys.keys_in(data, name) if key not in revoked))
         lines += [f"{host} {key.text}\n" for key in found]
-        if not found:
+        if not found and not _direct(where, host, environ):
             vouched = any(hostkeys.marked_in(data, name, hostkeys.AUTHORITY) for data in datas)
             said.append((AUTHORITY_ALONE if vouched else UNKEYED).format(host=host))
     return "".join(lines).encode("ascii"), tuple(said)
+
+
+def _direct(where: paths.Home, host: str, environ: Mapping[str, str] | None) -> bool:
+    """Whether vm_ssh_route resolves to direct for host's VMs at where: False where it cannot be read."""
+    try:
+        return overrides.resolve(where, host, environ=environ)["vm_ssh_route"].value == "direct"
+    except (overrides.Refused, paths.Refused, KeyError, OSError):
+        return False
 
 
 def manifest(fleet: str | None, made: float, mode: str = MODE) -> bytes:

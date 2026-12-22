@@ -52,7 +52,7 @@ from test_aw_status_pool import _given as _status_given
 from claude_vm.cli import status_pool
 from claude_vm.engine import init as engine_init
 from claude_vm.engine import init_import
-from claude_vm.fleet import importing, mark, mode, paths, record, vaultkey
+from claude_vm.fleet import importing, mark, mode, paths, record, sealed, vaultkey
 from claude_vm.guest import marker
 from claude_vm.schema.patterns import full
 from claude_vm.schema.words import EXITS
@@ -366,8 +366,9 @@ def test_init_at_a_computer_whose_record_names_the_controller_never_copies_a_mar
     secret_file,  # noqa: F811
 ) -> None:
     """Review 605's H1, its probe: the record as a hand-over leaves it, the controller named, under a mark of none:
-    init --check says behind's line, which tells nobody to retire, and init refuses the copy (NAMED), the record kept
-    byte for byte; under the mark naming that controller, as control's last step leaves it, the record kept alike."""
+    init --check says behind's line, which tells nobody to retire, and init is refused (card L67's HANDED, X25a's F6),
+    the record kept byte for byte; under the mark naming that controller, as control's last step leaves it, with the
+    vault and its key gone as the take leaves them, refused alike, no vault or key written."""
     assert _init(fake, "--no-prompt", "--machines").returncode == EXITS["done"]
     held = record.read(_home())
     assert held is not None
@@ -384,13 +385,17 @@ def test_init_at_a_computer_whose_record_names_the_controller_never_copies_a_mar
     said = " ".join(checked.stdout.split())
     assert checked.returncode == EXITS["refused"] and "retire it again" not in said, said
     assert f"names the control VM {CONTROLLER}, where the pool's mark names none" in said, said
+    handed = engine_init.HANDED.format(file=record.path(_home()), controller=CONTROLLER, elsewhere=mode.ELSEWHERE)
     again = _init(fake, *given)
-    said = " ".join(again.stderr.split())
-    assert again.returncode == EXITS["refused"] and "since a hand-over names the mark before the record" in said, said
+    assert (again.returncode, again.stderr.strip().splitlines()[-1]) == (EXITS["refused"], handed), again
     assert record.path(_home()).read_bytes() == kept
     mark_pool(fake.base, held.fleet, controller=CONTROLLER)
+    vault, key = sealed.path(_home()), paths.key_file(_home())
+    vault.unlink()
+    key.unlink()
     named = _init(fake, *given)
-    assert record.path(_home()).read_bytes() == kept, named
+    assert (named.returncode, named.stderr.strip().splitlines()[-1]) == (EXITS["refused"], handed), named
+    assert record.path(_home()).read_bytes() == kept and not vault.exists() and not key.exists()
     assert mark.parse(_comment(fake.base)) == mark.Mark(held.fleet, CONTROLLER)
 
 

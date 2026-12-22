@@ -606,7 +606,11 @@ name guards seeing what a computer's run would (card L58, below; `tests/unit/tes
 `destroy` is a kind of job on the same frame (`names.DESTROY`, `verbs.py`'s `Destroy`): `engine/destroy.py`'s own
 reading (`listed_of`, `confirm_refusal`, `how_of`, `title_of`, split out of `destroy()`, which calls the same) and
 `delete` on the host its reach opens, the host named at the ask as a deploy's is (refused `destroy.unopened`,
-`destroy.unhosted`, `destroy.host_unknown`). Every destroy waits for a person's approval, so the job runs only on what
+`destroy.unhosted`, `destroy.host_unknown`). While the service's work for it opens no host (`verbs.built`, production's
+`verbs.unopened` until card L46r; `job/main.py`'s `UNBUILT_KINDS`, names alone, which the service reads, so that it
+never reaches a work), the ask is refused `destroy.unbuilt` (`verbs.UNBUILT`, the guide's "refused for
+now") before the fleet's hosts are read or an approval asks for typed names (card L67, X25a's F9,
+`test_control_destroy.py`, `test_control_service.py`). Every destroy waits for a person's approval, so the job runs only on what
 one approved: it refuses, before it opens anything, a job that names no VM, whose inputs give no approved machine whole
 (name, identity and VMID: `Context.machines`), that carries no typed names, whose typed names (`confirm`, the approved
 names) differ from the VMs given - in the base's own words - or that names a VM no approval named. In the fleet's
@@ -1066,7 +1070,8 @@ phone added by L35c's road (`device.add`, its QR code, approved by the first pas
 is missing. Where `guest/signin`'s opener finds no browser at this computer, step 8 says beside the link the road a
 person's own computer takes, `bootstrap.headless` (card L46x, `test_control_bootstrap.py`), in the question's `shown`
 text, which the terminal alone shows: an SSH forward of the page's port to that computer's loopback through this one
-(`ExitOnForwardFailure`, its SSH end the person's to name), never a SOCKS proxy of everything, and a Chrome of its own
+(`ExitOnForwardFailure`, its SSH end this computer by its own host name, card L67, the placeholder `COMPUTER` where
+that is no host name), never a SOCKS proxy of everything, and a Chrome of its own
 that takes the page's name to it, so the page still sees this computer's node and its own name. The device the
 `computer` step answers is refused unless it is of a device's form (`computer_device`, `keyfiles.DEVICE`), as it goes
 into those lines. A no (said as no wait)
@@ -1171,7 +1176,12 @@ each host whose mark names the controller, by `may_change`, whose sentence there
 again; a host whose mark is still none (a stop between two hosts' marks) takes them until the run again, which lists
 every host's VMs again and hands over what they made before it names that host's mark (review 614's M1)
 ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)); `init` never copies a
-mark of none over a record that names a controller. A run again with the hand-over under way asks nothing and first
+mark of none over a record that names a controller. Once the record names the control VM, `aw init` at the computer is
+refused before it writes anything (`engine/init.py`'s `HANDED`, card L67, X25a's F6): no vault, vault key or token
+comes back to a computer the take emptied, and the sentence names the record and the control VM and, where that
+control VM was retired at another computer, the import (`mode.ELSEWHERE`); its `--check`, `--print-commands`,
+`--export`, `--import` and `--rekey` are as at any computer (`test_aw_mixed_mark.py`). A run again with the hand-over
+under way asks nothing and first
 checks that it goes to the controller `controller.json` names (`ELSEWHERE` otherwise), that `bootstrap_key` is there, is
 an ed25519 key and is the key its `.pub` names, refused `UNHELD` with the hand-over kept where it is not (review 601's
 M1: ssh refuses a missing or another key in the same words as a key the controller no longer takes), then goes to the
@@ -1520,7 +1530,9 @@ computer records a VM taken only once that file holds it, read back (`taken.read
 as it restarted, is asked again at the next `aw control take` (review 649's L3). A VM the fleet reaches as vm_user's own
 account (no `vm_automation_user`) ends settled as kept (`keys.unaccounted`): the person's key and the computer's vault
 stay, the line naming that setting, and it is never asked again (M1). A VM every landed status read lists no more is
-refused `machine.gone` and drops out of the count (M5). Each VM is kept in the bootstrap's record as it settled
+refused `machine.gone` and drops out of the count (M5). The take says each VM by its name beside its identity, the
+name the bootstrap's record keeps as it was handed (`handed_names`, `taken.named`, card L67), the identity alone where
+none of one line was kept. Each VM is kept in the bootstrap's record as it settled
 (`taken`, `gone`, `unaccounted`); one whose job fails otherwise (the reach refused, `UNSETTLED` until card L46d wires
 the hosts, no line of the fleet key on the account, a file left as it was, a release skew or a refusal said as a line)
 keeps the person's key, and the hand-over says so with the line that goes on, `aw control take`, which runs the takes

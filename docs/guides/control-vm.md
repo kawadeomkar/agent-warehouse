@@ -2,7 +2,7 @@
 
 A control VM is an always-on VM of the fleet's own that runs the fleet's work in your place: `aw control` makes one
 on your Proxmox host and hands the fleet over to it. From then on every `aw` command at this computer, but `aw init`
-and `aw install`, is asked of the control VM, which runs it. Without one, `aw` runs everything from this computer, as
+and `aw install`, is asked of the control VM, which runs it, and `aw init` itself is refused there. Without one, `aw` runs everything from this computer, as
 the rest of this wiki describes; nothing below is needed for that.
 
 ## What a control VM gives
@@ -86,8 +86,8 @@ host key the control VM does not hold, such as one made from a computer since. R
 The control VM hands a deploy the SSH host keys of the VMs it names alone, and is to keep the key of each VM a deploy
 there makes once a deploy there can reach a VM, which it cannot yet; a VM whose key is not the one kept is never given a
 new one by a deploy: it fails, naming the VM. The VMs' password is asked only by a deploy that reaches the VMs it names,
-`--check` among them, never by `--only template` or `--only ssh-config`. A destroy at the control VM is refused for now.
-A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in the
+`--check` among them, never by `--only template` or `--only ssh-config`. A destroy at the control VM is refused for now,
+before it asks for the machines' names. A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in the
 service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's setup is two
 short jobs in the same way (above), and so is a VM's Tailscale sign-in at a client: one job leaves its page for your
 browser and ends, and another, asked each time you press Enter, reads once whether the VM is signed in. One job still
@@ -144,10 +144,11 @@ The page admits this computer's passkey only from this computer's own tailnet no
 computer with no browser (a server, say), the run shows, above the passkey's link and its question, two commands for
 your own computer, filled in with this run's names: an SSH forward of the page's port (443) to your own computer's
 loopback, through this computer, and a Chrome of its own (its own profile folder) that takes the page's name to that
-forward. Put the name you reach this computer by over SSH in place of `<this-computer>`:
+forward. The forward names this computer by its own host name; where you reach it over SSH by another name, put
+that one in its place:
 
 ```
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8443:<the control VM's name>:443 <this-computer>
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8443:<the control VM's name>:443 <this computer's name>
 open -na 'Google Chrome' --args --user-data-dir="$HOME/.chrome-<device>-page" --host-resolver-rules='MAP <the control VM's name> 127.0.0.1:8443'
 ```
 
@@ -176,6 +177,8 @@ control VM removes, saying so (not `aw init`, `aw install` or `aw control --join
 The last line says the record names the controller. From then on:
 
 - every `aw` command but `aw init` and `aw install` is asked of the control VM;
+- `aw init` is refused before it writes anything, so no vault, vault key or token comes back to this computer; its
+  `--check`, `--export` and `--import` still run here;
 - `aw control` with the bootstrap's options (`--address` and the rest) is refused: the control VM is made;
 - `aw control sync` collects every session a destroy saved on the control VM into this computer's
   `destroy_sessions_dir`, and each scheduled export into its `control_export_dir`, and needs this computer's key to
@@ -216,7 +219,8 @@ logs in as `vm_user` itself (no `vm_automation_user` set, the default), no key i
 vault stay, and the run says so. A VM whose sshd does not say which files it reads, or takes keys from a command, is
 not changed either.
 
-A VM whose proof fails keeps your key, and the run says which and why; `aw control take` runs the proofs again from
+The run names each VM by its name beside its identity. A VM whose proof fails keeps your key, and the run says which
+and why; `aw control take` runs the proofs again from
 the first VM left, once the control VM can reach it. A VM no longer in the fleet is left out. Only once every VM is
 proved is this computer's copy of the fleet's vault removed, and only where it is the one the control VM imported;
 its vault key goes too where nothing kept here is opened by it (the export the hand-over wrote is sealed with your

@@ -93,20 +93,21 @@ def take(
     lines: list[str] = []
     left, settled = 0, {field: set(kept.get(field, [])) for field in (TAKEN, GONE_FIELD, UNACCOUNTED_FIELD)}
     for machine in handed:
+        shown = named(kept, machine)
         if machine in settled[TAKEN] | settled[GONE_FIELD]:
             continue
         if machine in settled[UNACCOUNTED_FIELD]:
-            lines.append(UNACCOUNTED_SAID.format(machine=machine))
+            lines.append(UNACCOUNTED_SAID.format(machine=shown))
             continue
-        print(TAKING.format(machine=machine), file=err, flush=True)
+        print(TAKING.format(machine=shown), file=err, flush=True)
         end = _one(controller, control_dir, machine, connect, err)
         if isinstance(end, Settled):
             _kept_as(controller.folder, end.field, machine)
             settled[end.field].add(machine)
-            lines.append(end.said.format(machine=machine))
+            lines.append(end.said.format(machine=shown))
         else:
             left += 1
-            lines.append(UNTAKEN.format(machine=machine, why=end.rstrip(".")))
+            lines.append(UNTAKEN.format(machine=shown, why=end.rstrip(".")))
     if left:
         again = Line("control", {"word": "take"}, host_flag="")
         return False, [*lines, printer.said(GOES_ON, {"count": left, "take": again})]
@@ -118,6 +119,16 @@ def take(
         filled = {"names": ", ".join(left_to_hand), "vault": sealed.path(home), "control": Line("control", {})}
         return True, [*lines, printer.said(LEFT_TO_HAND, filled)]
     return True, [*lines, unvaulted(home, kept, environ)]
+
+
+def named(kept: Mapping[str, Any], identity: str) -> str:
+    """identity as the take says it: "<name> (<identity>)", its name the one bootstrap.json kept as it was handed
+    (bootstrap.HANDED_NAMES, card L67), or the identity alone where none of one line was kept."""
+    from claude_vm.control import bootstrap
+
+    name = kept.get(bootstrap.HANDED_NAMES, {}).get(identity)
+    plain = isinstance(name, str) and name.isprintable() and name.strip() == name and 0 < len(name) <= 63
+    return f"{name} ({identity})" if plain else identity
 
 
 def _handing(home: Any) -> tuple[str, ...]:

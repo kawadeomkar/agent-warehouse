@@ -48,6 +48,18 @@ HOSTING: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 
+# §16.11
+UNBUILT: Final = (
+    "a destroy at the control VM is refused for now, since no host is opened for a run from a job yet: no name was"
+    " asked for and nothing was deleted"
+)
+
+
+def built(work: Mapping[str, object], method: str) -> bool:
+    """Whether work's kind of method opens a host for its run: False for one built with unopened (§16.11)."""
+    return getattr(work.get(method), "opened", unopened) is not unopened
+
+
 def refusals(method: str) -> dict[str, api.Error]:
     """The codes a verb's ask is refused with where the service cannot name its host, each <method>.<HOSTING's>."""
     return {f"{method}.{code}": api.Error(api.LIVE, sentence) for code, sentence in HOSTING.items()}
@@ -371,11 +383,14 @@ def operation(
     method: str = names.DEPLOY,
     sealed: Callable[[], Awaitable[str | None]] | None = None,
     machines: Machines | None = None,
+    *,
+    opens: bool = True,
 ) -> api.Operation:
     """method (names.DEPLOY or names.DESTROY) as the service serves it: made's job-starting operation of its verb, its
     host named (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds
     several; a destroy given the recipients sealed reads (SEALED), never the client's; a deploy the machines it names
-    as machines reads them (NAMED_VMS, its grant's, card L59); refused with refusals(method)'s codes."""
+    as machines reads them (NAMED_VMS, its grant's, card L59); refused with refusals(method)'s codes, and a destroy
+    whose work opens no host (built) with UNBUILT before anything is asked (card L67)."""
     planned = plan() if method == names.DEPLOY else destroying()
     if method == names.DEPLOY and machines is not None:
         planned = dataclasses.replace(planned, inputs=functools.partial(named, machines), reached=reached)
@@ -384,7 +399,11 @@ def operation(
         own[SEALED] = api.Own("value", recipients_of)
     served = made.operation(method, method, planned, own)
 
+    unbuilt = {} if opens else {f"{method}.unbuilt": api.Error(api.LIVE, UNBUILT)}
+
     async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        if unbuilt:
+            raise api.Refused(f"{method}.unbuilt")
         found = await hosts()
         if found is None:
             raise api.Refused(f"{method}.unopened")
@@ -402,7 +421,7 @@ def operation(
         given = {**own, HOSTED: host, **({MANY: True} if len(found) > 1 else {}), **({SEALED: keys} if keys else {})}
         return await served.handler(given, caller)
 
-    return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **refusals(method)})
+    return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **refusals(method), **unbuilt})
 
 
 def _host(value: str) -> bool:

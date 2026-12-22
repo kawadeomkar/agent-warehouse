@@ -555,6 +555,9 @@ def test_the_export_carries_each_hop_s_host_keys_from_the_person_s_known_hosts_a
     again = str(tmp_path / "again.age")
     assert export.export(None, export=again, recipient=str(mine.to_public()), no_prompt=True) == EXITS["done"]
     assert capsys.readouterr().err == f"warning: {export.UNKEYED.format(host='pve')}\n"
+    # test: card L67 (X25a's F3), a host whose VMs this computer reaches direct has no hop: nothing is said of one
+    overrides.set(where, "vm_ssh_route", "direct", "pve", overrides.read(where, None).client.digest)
+    assert export.hop_keys(where, environ) == (f"lab ssh-ed25519 {body}\n".encode(), ())
 
 
 def _typing(answers: list[str]):
