@@ -871,11 +871,15 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
     bootstrap account's key file removed and the account expired; marked, the updater not asked and the key file's
     absence no refusal; the updater's refusal said, the key kept and the account not expired; an expiry that fails
     said, the key already removed (review 605's M1); marked with the key file there again, the key removed and the
-    account expired, the updater not asked; a request out of form refused before anything."""
+    account expired, the updater not asked; a request out of form refused before anything. The account closed whole:
+    its second key file and its sudo rule removed too (review 687's L4)."""
     place = types.SimpleNamespace(handed=tmp_path / "handed.json")
     keys = tmp_path / "home" / ".ssh" / "authorized_keys"
     keys.parent.mkdir(parents=True)
     keys.write_text("ssh-ed25519 AAAA aw-bootstrap\n")
+    second, rule = keys.with_name("authorized_keys2"), tmp_path / "90-aw-bootstrap"
+    for each in (second, rule):
+        each.write_text("kept\n")
     asked: list[tuple[str, ...]] = []
     expired: list[tuple[list[str], bool]] = []
 
@@ -889,7 +893,7 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
         return subprocess.CompletedProcess(words, 1 if failed else 0, b"", b"usermod: cannot lock /etc/passwd" * failed)
 
     request = {"name": "control.tail0123.ts.net", "address": "192.0.2.30"}
-    hands = {"place": place, "home": tmp_path / "home", "run": run}
+    hands = {"place": place, "home": tmp_path / "home", "run": run, "rule": rule}
     with pytest.raises(handover.Unhanded) as refused:
         handover.hand(request, bridge=bridge, **hands)
     kept = keys.exists()
@@ -904,11 +908,12 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
     with pytest.raises(handover.Unhanded) as out_of_form:
         handover.hand({**request, "agents": "eth0"}, bridge=bridge, **hands)
     said = "The controller control.tail0123.ts.net is handed over: the agents' bridge named, the bootstrap account's"
-    said += " key removed and the account expired."
+    said += " keys and sudo rule removed and the account expired."
     assert made == dropped == again == {"ok": True, "said": said, "handed": True}
     assert str(refused.value) == "The updater did not hand the controller over: A job runs (x): nothing is installed."
     assert str(unexpired.value) == "usermod ended with exit 1: usermod: cannot lock /etc/passwd."
     assert kept and removed and not keys.exists() and asked == [tuple(request.values())] * 3
+    assert not second.exists() and not rule.exists()
     words = ["usermod", "--expiredate", "1", names.BOOTSTRAP]
     assert expired == [(words, False)] * 4
     assert str(out_of_form.value) == "The hand-over's request is not of its form: nothing was done."

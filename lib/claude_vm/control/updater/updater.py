@@ -128,6 +128,7 @@ GIT = "git"
 APT = "apt-get"
 APT_LOCK = 600.0
 FIRST_TAKES = ("version", "repository", "signers", "name", "agents", "address")
+OWN = "own"
 ROLE = "controller"
 SYSTEM_PYTHON = "/usr/bin/python3"
 PLAY = (
@@ -1152,6 +1153,8 @@ def _again(place: Place, given: Mapping[str, str], handing: bool) -> dict[str, A
     if running is None or not signers.strip():
         return {"ok": False, "said": "No release of control's is installed here: control installs one first."}
     request = {"version": running["version"], "repository": running["repository"], "signers": signers, **given}
+    if (agents := _own(place)) is not None:
+        request |= {OWN: "yes", "agents": given["agents"] or agents}
     try:
         return first(place, request, handing)
     except Busy as busy:
@@ -1160,6 +1163,16 @@ def _again(place: Place, given: Mapping[str, str], handing: bool) -> dict[str, A
         return {"ok": False, "said": str(refused)}
     except OSError as error:
         return {"ok": False, "said": f"The updater failed: {_plain(str(error))}."}
+
+
+def _own(place: Place) -> str | None:
+    """The agents' bridge the inputs name where the role last ran for a machine of the person's own (control --on);
+    None where it did not, or no inputs are kept."""
+    try:
+        given = _inputs(place)
+    except Refused:
+        return None
+    return str(given["agents"]) if given.get(OWN) is True and isinstance(given.get("agents"), str) else None
 
 
 def _first_request(line: bytes) -> dict[str, str]:
@@ -1173,10 +1186,12 @@ def _first_request(line: bytes) -> dict[str, str]:
         request = json.loads(line, object_pairs_hook=_once)
     except ValueError:
         raise Refused("A request is one JSON object on one line, with no member twice.") from None
-    if not (isinstance(request, dict) and set(request) == set(FIRST_TAKES)) or not all(
+    if not (isinstance(request, dict) and set(request) - {OWN} == set(FIRST_TAKES)) or not all(
         isinstance(request[key], str) for key in FIRST_TAKES
     ):
-        raise Refused(f"{FIRST} takes {', '.join(FIRST_TAKES)}, each a string, and nothing more.")
+        raise Refused(f"{FIRST} takes {', '.join(FIRST_TAKES)}, each a string, {OWN} or not, and nothing more.")
+    if request.get(OWN, "yes") != "yes":
+        raise Refused(f"{FIRST}'s {OWN}, where it is given, is yes: the machine is the person's own (control --on).")
     if not RELEASE.match(request["version"]):
         raise Refused(f"{FIRST} names a release by its tag: three numbers joined by dots, with or without a v first.")
     try:
@@ -1189,7 +1204,8 @@ def _first_request(line: bytes) -> dict[str, str]:
 def first(place: Place, request: Mapping[str, str], handing: bool = False) -> dict[str, Any]:
     """control's install before the hand-over (§16.11): request's version, or current's where newer, kept and checked
     again or fetched, checked against request's signers; its role run by its own ansible-playbook, which makes current
-    where none is; else current switched to it by one rename; where handing, bridged's. Refused once handed over
+    where none is; else current switched to it by one rename; where handing, bridged's, but on a machine of the
+    person's own (OWN, control --on), whose interfaces stay as they were. Refused once handed over
     (place.handed), while an update cut short is pending, or while a job runs."""
     import tempfile
 
@@ -1229,8 +1245,9 @@ def first(place: Place, request: Mapping[str, str], handing: bool = False) -> di
             "controller_bridge": request["agents"],
             "controller_owner_interface": _interface(place, request["address"]),
             "controller_listen": [],
+            "controller_own": request.get(OWN) == "yes",
         }
-        if handing:
+        if handing and not variables["controller_own"]:
             variables |= {"controller_bridge": variables["controller_owner_interface"]}
             variables |= {"controller_owner_interface": ""}
         before = os.path.realpath(place.current) == os.path.realpath(folder)

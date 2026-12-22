@@ -16,6 +16,7 @@ Makes the add-on's five accounts and their groups, its folders, the tree the upd
 | `controller_bridge` | str |  | **Required.** The agents' bridge, the interface on which nothing of the control VM answers. |
 | `controller_owner_interface` | str | `""` | The one interface beside the tailnet on which the owner may reach sshd; none where empty. |
 | `controller_listen` | list of `str` | `[]` | The addresses sshd listens on, a ListenAddress line each; every address where empty. A change applies at the control VM's next boot, when ssh.socket is made from them. |
+| `controller_own` | bool | `false` | Whether the machine is the person's own (control --on), whose sshd keeps its password settings but for the add-on's accounts, and whose firewall holds the controller's own port alone. |
 
 ## Internal values
 

@@ -39,6 +39,7 @@ PEER: Final = '"${SSH_CONNECTION%% *}"'
 REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
 EXPIRED: Final = ("usermod", "--expiredate", "1", names.BOOTSTRAP)
+KEY_FILES: Final = ("authorized_keys", "authorized_keys2")
 RUNNING: Final = "Running"
 UNSETTLED: Final = ("NoState", "Starting")
 KEYLESS: Final = "NeedsLogin"
@@ -705,11 +706,13 @@ def hand(
     place: Any = None,
     home: Path | None = None,
     run: Run | None = None,
+    rule: Path | None = None,
 ) -> dict[str, object]:
     """The last step (card L18i): unless the controller is marked handed over (place.handed), the release installed
-    again with the LAN interface as the agents' bridge and no owner's interface, then marked; then the bootstrap
-    account's key file removed and the account expired, so that this ssh is its last and a run again is refused by
-    the key (§16.11; the updater's closed finishes both)."""
+    again with the LAN interface as the agents' bridge and no owner's interface (a machine of the person's own keeps
+    both: control --on), then marked; then the bootstrap account closed whole, its key files (KEY_FILES under home),
+    its sudo rule (rule) removed and the account expired, so that this ssh is its last and a run again is refused by
+    the key (§16.11; the updater's closed finishes the key and the expiry)."""
     import os
     import pwd
     import subprocess
@@ -725,13 +728,14 @@ def hand(
         if found.get("ok") is not True:
             raise Unhanded(f"The updater did not hand the controller over: {one_line(str(found.get('said')), 600)}")
     try:
-        keys = (home or Path(pwd.getpwnam(names.BOOTSTRAP).pw_dir)) / ".ssh" / "authorized_keys"
-        keys.unlink(missing_ok=True)
+        held = home or Path(pwd.getpwnam(names.BOOTSTRAP).pw_dir)
+        for each in (*(held / ".ssh" / key for key in KEY_FILES), rule or Path(names.BOOTSTRAP_RULE)):
+            each.unlink(missing_ok=True)
     except (KeyError, OSError) as error:
         raise Unhanded(f"The bootstrap account's key was not removed ({type(error).__name__}).") from None
     _ran(run or subprocess.run, EXPIRED, b"", CALL_MOST, "usermod")
-    said = f"The controller {name} is handed over: the agents' bridge named, the bootstrap account's key removed"
-    said += " and the account expired."
+    said = f"The controller {name} is handed over: the agents' bridge named, the bootstrap account's keys and sudo rule"
+    said += " removed and the account expired."
     return {"ok": True, "said": said, "handed": True}
 
 
