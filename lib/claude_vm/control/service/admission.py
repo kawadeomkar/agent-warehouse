@@ -43,7 +43,7 @@ from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.lists import HOST, VAULT
 from claude_vm.control.service.notices import SUBSCRIBE
 from claude_vm.control.service.passkeys import LINK, REVOKE, SIGNERS
-from claude_vm.control.service.retiring import DRAINED, HOLD, LIFT
+from claude_vm.control.service.retiring import DRAINED, HOLD, LIFT, TOLD
 from claude_vm.control.service.road import ROAD
 from claude_vm.control.service.saves import COLLECTED, KEEP, KEPT, LIST, NAME, UNKEEP
 from claude_vm.control.service.schedule import KICK
@@ -117,7 +117,7 @@ ROLES: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, LISTED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, LISTED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT, TOLD}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED, names.RETIRE_KEYED}
             | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
@@ -131,7 +131,7 @@ KINDS: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, LISTED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, LISTED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT, TOLD}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED, names.RETIRE_KEYED}
             | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},

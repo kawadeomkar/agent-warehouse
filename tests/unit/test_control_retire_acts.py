@@ -2,11 +2,14 @@
 docs/architecture/engine/11-control.md §16.11), in this process:
 - retire.keyed's work (job/keyed.py): the VM read by a changing read, its cloud-init keys the person's with the fleet
   key's line out by its key; where it runs each of the person's keys put on its fleet key's account, where it is stopped
-  none, said so; a VM of no listed key, read elsewhere, a write or a put that fails each refused."""
+  none, said so; a VM of no listed key, read elsewhere, a write or a put that fails each refused;
+- at the computer (client/bridged.py): the saves collected before the record, or the retire stopped; the controller
+  told it is retired, or why not."""
 
 from __future__ import annotations
 
 import base64
+import io
 import struct
 import urllib.parse
 from collections.abc import Mapping
@@ -15,13 +18,17 @@ from typing import Any
 
 import pytest
 
+from claude_vm.control import retire
+from claude_vm.control.client import bridged, hold, saves, state, transport
 from claude_vm.control.job import keyed, take
 from claude_vm.control.job import main as job_main
+from claude_vm.control.service import retiring
 from claude_vm.control.service.signins import PLACE
 from claude_vm.engine import fleet
 from claude_vm.guest import keylines
 from claude_vm.guest import keys as ssh_keys
 from claude_vm.pve.answers import ProxmoxError
+from claude_vm.schema.words import EXITS
 
 VM = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
 OTHER_VM = "agent-warehouse-4567abcd-0123-4567-89ab-0123456789ab"
@@ -110,10 +117,10 @@ def _work(opened: Any, step: SimpleNamespace, reached: list[str]) -> keyed.Keyed
 async def test_the_key_job_makes_the_cloud_init_keys_the_person_s_and_puts_each_on_a_running_vm_s_fleet_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Step 6 at the held controller (§16.11, review 656: the fleet's line out by its key, never its text): sshkeys keep
-    another's key, lose the fleet's whatever its comment, gain each listed key once; a running VM takes each line on
-    the account its fleet key is on, said; a stopped one takes none and is said as such, its sshkeys written all the
-    same; a VM the read finds as already keyed is written nothing."""
+    """Step 6 at the held controller (§16.11, review 656: the fleet's line out by its key, never its text): sshkeys
+    keep another's key, lose the fleet's whatever its comment, gain each listed key once; a running VM takes each line
+    on the account its fleet key is on, said; a stopped one takes none and is said as such, its sshkeys written all
+    the same; a VM the read finds as already keyed is written nothing."""
     targets = [_target(True)]
     monkeypatch.setattr(fleet, "requested", lambda host, names, **_: SimpleNamespace(targets=targets))
     put: list[tuple[str, str]] = []
@@ -186,3 +193,65 @@ def test_the_key_job_is_granted_for_the_machine_it_names_and_locks_its_place() -
     assert keyed.grant(keyed.names.RETIRE_KEYED, asked) == (keyed.names.RETIRE_KEYED, VM)
     assert keyed.grant(keyed.names.TAKE_MACHINE, asked) is None
     assert keyed.PLAN.reached is not None and keyed.PLAN.reached({"arguments": asked}) == ("lab",)
+
+
+class _Session:
+    def __init__(self, answer: object) -> None:
+        self.answer, self.asked = answer, []
+
+    def call(self, method: str, params: Mapping[str, object]) -> object:
+        self.asked.append((method, dict(params)))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+def test_told_says_the_controller_retired_where_it_answers_so_and_else_why_alone() -> None:
+    """retire.told asked once over the session: TOLD where the controller answers it keeps itself retired; a
+    refusal, a lost session or an answer of another form is retire.Refused with why alone, which the retire words
+    (retire.UNTOLD)."""
+    session = _Session({"retired": True})
+    assert bridged.told(session, "ctl") == bridged.TOLD.format(controller="ctl")
+    assert session.asked == [(retiring.TOLD, {})]
+    for answer, why in (
+        (transport.Answered(retiring.ELSEWHERE, "another computer's retire holds it", {}), "retire.elsewhere"),
+        (transport.Lost("ssh: connection closed"), "ssh: connection closed"),
+        ({"retired": False}, hold.UNREAD),
+        ([], hold.UNREAD),
+    ):
+        with pytest.raises(retire.Refused) as refused:
+            bridged.told(_Session(answer), "ctl")
+        assert refused.value.sentence.startswith(why) and refused.value.status == EXITS["failed"], refused.value
+
+
+def test_synced_collects_every_save_as_sync_does_or_stops_the_retire_with_its_status(tmp_path, monkeypatch) -> None:
+    """The saves collected into this computer's folder for them (saves.root) by saves.sync, its lines on err: SYNCED
+    where it ends done; a status of another end stops the retire with it, and a folder that cannot be named stops it
+    refused, nothing collected."""
+    controller = state.Controller("ctl", "127.0.0.1", "laptop1", tmp_path)
+    statuses, asked = [EXITS["done"], EXITS["failed"], EXITS["refused"]], []
+
+    def sync(found: state.Controller, control_dir: object, root: object, *, err: io.StringIO, **_: object) -> int:
+        asked.append((found, control_dir, root))
+        print("a line of sync's", file=err)
+        return statuses.pop(0)
+
+    monkeypatch.setattr(saves, "root", lambda environ=None: tmp_path / "saves")
+    monkeypatch.setattr(saves, "sync", sync)
+    err = io.StringIO()
+    said = bridged.synced(controller, tmp_path / "control", err=err)
+    assert said == bridged.SYNCED.format(controller="ctl", root=tmp_path / "saves") and asked[0][0] is controller
+    for status in (EXITS["failed"], EXITS["refused"]):
+        with pytest.raises(retire.Refused) as refused:
+            bridged.synced(controller, tmp_path / "control", err=err)
+        assert refused.value.status == status and "were not all collected" in refused.value.sentence
+    assert err.getvalue() == "a line of sync's\n" * 3
+
+    def unnamed(environ: object = None) -> object:
+        raise ValueError("destroy_sessions_dir is relative")
+
+    monkeypatch.setattr(saves, "root", unnamed)
+    with pytest.raises(retire.Refused) as refused:
+        bridged.synced(controller, tmp_path / "control", err=err)
+    assert refused.value.status == EXITS["refused"] and "destroy_sessions_dir is relative" in refused.value.sentence
+    assert len(asked) == 3

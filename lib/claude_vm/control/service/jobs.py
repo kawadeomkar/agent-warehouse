@@ -55,6 +55,7 @@ INPUTS: Final = "inputs.json"
 HANDED_IN: Final = "handed.sqlite"
 AGENT: Final = "agent"
 HOLD: Final = restore.HELD
+RETIRED: Final = "retire.retired"  # §16.11
 KEYED: Final = names.RETIRE_KEYED
 ASKER: Final = "device"
 DEPLOYS_MOST: Final = 20  # §16.11
@@ -972,7 +973,10 @@ def _admit(
 def _held_admits(method: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:
     """Whether method, asked by caller, is admitted as the controller's hold stands: any job where none does; while
     one does, an export, and the retire's own hand-back again inside the window where the store changed and its key job
-    (KEYED) where the holding computer asks them over its bridge, and no other job (review 673's L1)."""
+    (KEYED) where the holding computer asks them over its bridge, and no other job (review 673's L1); none once told
+    it is retired (RETIRED, card L68b)."""
+    if retired(connection):
+        return False
     held = holder(connection)
     if held is None or method == names.EXPORT_BACKUP:
         return True
@@ -982,6 +986,11 @@ def _held_admits(method: str, caller: api.Caller, connection: sqlite3.Connection
         return False
     kind = connection.execute("SELECT kind FROM devices WHERE name = ?", (held,)).fetchone()
     return kind is not None and kind[0] == Kind.COMPUTER
+
+
+def retired(connection: sqlite3.Connection) -> bool:
+    """Whether the controller was told it is retired (RETIRED, retiring.TOLD), as the store connection reads it."""
+    return connection.execute("SELECT 1 FROM settings WHERE name = ?", (RETIRED,)).fetchone() is not None
 
 
 def holder(connection: sqlite3.Connection) -> str | None:
