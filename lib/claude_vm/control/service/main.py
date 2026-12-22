@@ -339,6 +339,7 @@ def granting() -> Mapping[str, Granting]:
         names.BUILD_IMAGES: images.grant,
         names.COLLECT_IMAGES: images.grant,
         names.EXPORT_BACKUP: backup.grant,
+        names.RETIRE_HANDED: backup.grant,
         names.DEPLOY: verbs.grant,
         names.DESTROY: verbs.grant,
         names.TAKE_MACHINE: take.grant,
@@ -540,6 +541,7 @@ def parts(
         held.then(verbs.operation(made, read.hosts, machines=read.machines)),
         verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
         backed.operation(made),
+        backed.handback(made),
     )
     missing = sorted(set(made.plans) - set(job.WORK if work is None else work))
     if missing:

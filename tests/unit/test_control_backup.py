@@ -139,7 +139,7 @@ async def test_the_job_seals_the_checked_store_the_document_and_the_trail_s_head
     record = json.loads((folders[0] / exporting.RECORD).read_text())
     opened_by = [export.read_digested(data, [Secret(str(key))], lambda: None) for key in (laptop, recovery)]
     (members, digest), again = opened_by
-    assert again == opened_by[0] and list(members) == list(export.CONTROLLER_KEPT)
+    assert again == opened_by[0] and list(members) == list(export.CONTROLLER_KEPT[:-1])
     assert export.vm_host_keys(members) == HOSTS
     assert {key: record[key] for key in ("save", "kind", "opened", "size")} == {
         "save": SAVE, "kind": waiting.EXPORT, "opened": digest, "size": len(data)
