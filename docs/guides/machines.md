@@ -69,7 +69,8 @@ its line and why.
 **A fleet with no Proxmox host** is set up by `aw init --machines`, or by answering init's first question at a terminal
 with "machines you list". It writes the fleet's ID, the vault's key, the vault and the fleet's settings, sends
 nothing to any Proxmox host, and prints the form above. In a fleet that has a Proxmox host, list the machines in the
-same file.
+same file. Such a fleet exports as one with a host does (`aw init --export`), and a controller imports it; `aw init
+--import` at a computer reads a fleet with a Proxmox host alone yet, so keep the export and the fleet's folder both.
 
 In a fleet with no Proxmox host, `aw init --check` reads each machine listed, changing nothing: whether its host key
 is filed here, whether it answers, how its sudo answers (asking nothing, or taking the vault's password), and what its

@@ -127,7 +127,8 @@ says (outside the fleet's folder and any git work tree: give it where your home 
 it right after the yes, before anything of the fleet or Proxmox changes, sealed with a passphrase it asks twice: the
 fleet's files and its secrets, as `aw init --export` writes them. Keep it apart from this computer: it holds the fleet
 as it was before the hand-over, which `aw init --import` brings back on any computer should the hand-over stop and
-this computer be lost. A run again names the export an earlier run wrote while it is where it was written; one you
+this computer be lost (a fleet with a Proxmox host's; one of machines alone exports too, and a controller imports it,
+but `aw init --import` does not read it yet). A run again names the export an earlier run wrote while it is where it was written; one you
 moved is written again, with its passphrase asked again. Once the hand-over is under way a run again writes none
 and says where the export is. An export that cannot be written stops the run before anything changes.
 
