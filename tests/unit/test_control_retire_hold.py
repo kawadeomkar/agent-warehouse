@@ -24,7 +24,9 @@ from claude_vm.schema.words import EXITS
 
 DIGEST = "ab" * 32
 CHANGED = "cd" * 32
-METHODS = frozenset({"deploy", names.EXPORT_BACKUP, jobs.KEYED, names.RETIRE_HANDED, retiring.HOLD, retiring.DRAINED})
+METHODS = frozenset(
+    {"deploy", names.EXPORT_BACKUP, jobs.KEYED, names.RETIRE_HANDED, retiring.HOLD, retiring.DRAINED, retiring.TOLD}
+)
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
 OTHER = dataclasses.replace(LAPTOP, device="laptop2")
 EXPORT = jobs.Plan(lambda given: {}, lambda given: ["export"])
@@ -169,6 +171,37 @@ async def test_the_hold_admits_the_retire_s_own_key_job_from_the_holding_compute
     assert [_code(elsewhere), _code(paged), _code(rooted), _code(editor), _code(deploy)] == [api.HELD] * 5
     assert [each for each, _ in made] == [kind, kind] and len({device for _, device in made}) == 2
     assert audited == [(kind,)] * 4 + [("deploy",)]
+
+
+@pytest.mark.anyio
+async def test_the_holder_tells_the_controller_it_is_retired_and_from_then_no_job_is_admitted_nor_its_hold_lifted(
+    tmp_path,
+) -> None:
+    """Card L68b: retire.told, the holding computer's alone (retire.unheld with no hold, retire.elsewhere naming the
+    holder for another), keeps the controller retired, once however often asked, audited each time; from then even the
+    holder's key job and an export are refused controller.held, a lift or the holder's revoke lifts nothing, and
+    retire.drained still answers the holder (Held.still)."""
+    acts: list[tuple[str, str, str | None]] = []
+    async with _service(tmp_path) as service:
+        await service.store.write(_second)
+        served = _served(service, Holder(), acts)
+        unheld = await _ask(served, retiring.TOLD)
+        await _ask(served, retiring.HOLD)
+        elsewhere = await _ask(served, retiring.TOLD, OTHER)
+        before = await service.store.read(jobs.retired)
+        told = [await _ask(served, retiring.TOLD) for _ in range(2)]
+        keyed = await _ask(served, jobs.KEYED, request_id="k1")
+        exported = await _ask(served, names.EXPORT_BACKUP, request_id="e1")
+        lifted = await service.store.write(functools.partial(retiring.lifted_hold, device="laptop1"))
+        await service.store.write(functools.partial(admission._revoke, "laptop1", 600, False, None))
+        drained = await _ask(served, retiring.DRAINED)
+        kept = await service.store.read(lambda connection: (jobs.holder(connection), jobs.retired(connection)))
+        rows = await service.rows(f"SELECT value FROM settings WHERE name = '{jobs.RETIRED}'")
+    assert [_code(unheld), _code(elsewhere)] == [retiring.UNHELD, retiring.ELSEWHERE] and before is False
+    assert elsewhere["error"]["data"]["holder"] == "laptop1"  # type: ignore[index]
+    assert told == [{"result": {"retired": True}}] * 2 and [_code(keyed), _code(exported)] == [api.HELD] * 2
+    assert lifted is None and kept == ("laptop1", True) and rows == [("laptop1",)] and "result" in drained
+    assert acts == [(retiring.HOLD, ADMITTED, "controller")] + [(retiring.TOLD, ADMITTED, "controller")] * 2
 
 
 async def _machines(verb: str, given: Mapping[str, object]) -> list[approvals.Machine]:

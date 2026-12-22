@@ -1,8 +1,8 @@
 """The retire's hold at the controller (card L25a, §16.11): retire.hold keeps the asking computer's device as the
-holder (jobs.HOLD) in the transaction that reads the jobs still open and cancels the sign-ins waiting, from which only
-an export and the holder's own key job (jobs.KEYED) are admitted (jobs._admit); retire.drained reads the same and writes
-nothing. Each answers at once: the jobs open, each with what it locks, and the digest of the hand-back (keys/store.py's
-handed). retire.lift, an approved act at the page or any computer, lifts the named holder's hold (card L62)."""
+holder (jobs.HOLD) in the transaction that reads the open jobs and cancels the sign-ins waiting, then only an export and
+the holder's hand-back and key job are admitted; retire.drained reads the same, writing nothing; each answers at once
+with the jobs open and the hand-back's digest. retire.lift, an approved act, lifts the named holder's hold (card L62);
+retire.told, the holder's, keeps the controller retired: no job admitted, no hold lifted (card L68b)."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 HOLD: Final = "retire.hold"
 DRAINED: Final = "retire.drained"
+TOLD: Final = "retire.told"
 LIFT: Final = "retire.lift"
 HOLDER: Final = "holder"
 DEVICE: Final = re.compile(r"[a-z0-9_]{1,40}")
@@ -78,7 +79,20 @@ def operations(
             raise api.Refused(ELSEWHERE, holder=str(held["holder"]))
         return await answered(held, UNREAD)
 
-    return (api.Operation(HOLD, None, hold, HOLDING), api.Operation(DRAINED, None, drained, DRAINING))
+    async def told(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        held = await store.write(functools.partial(_told, str(caller.device), int(clock())))
+        if held is None:
+            raise api.Refused(UNHELD)
+        if held != caller.device:
+            raise api.Refused(ELSEWHERE, holder=held)
+        await act(caller, TOLD, ADMITTED, "controller")
+        return {"retired": True}
+
+    return (
+        api.Operation(HOLD, None, hold, HOLDING),
+        api.Operation(DRAINED, None, drained, DRAINING),
+        api.Operation(TOLD, None, told),
+    )
 
 
 def lift(approving: approvals.Approvals, store: Store) -> api.Operation:
@@ -98,12 +112,22 @@ def lifted_hold(
 ) -> str | None:
     """The hold lifted where device holds it, in connection's transaction, with audit's row of LIFT naming it and why
     where audit is given (a revoke's, review 681's L6): the holder it lifted, None where it holds none."""
-    if jobs.holder(connection) != device:
+    if jobs.holder(connection) != device or jobs.retired(connection):
         return None
     connection.execute("DELETE FROM settings WHERE name = ?", (jobs.HOLD,))
     if audit is not None:
         audit(connection, jobs.Act(None, None, LIFT, None, ADMITTED, subject=device, detail=why))
     return device
+
+
+def _told(device: str, now: int, connection: sqlite3.Connection) -> str | None:
+    """The controller kept as retired (jobs.RETIRED) where device holds it, in connection's transaction, once: the
+    holder, None where none holds it."""
+    holder = jobs.holder(connection)
+    if holder == device:
+        insert = "INSERT OR IGNORE INTO settings (name, value, changed_at) VALUES (?, ?, ?)"
+        connection.execute(insert, (jobs.RETIRED, device, now))
+    return holder
 
 
 def _free(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:

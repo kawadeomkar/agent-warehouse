@@ -1219,8 +1219,11 @@ steps left (`CLOSING`); no record, a hand-over under way, an earlier retire's li
 refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
 kept as done in the client folder's `retire.json` (the export's digest, each VM keyed, the hold): the hand-back (an
 export of the controller's store sealed to this computer's key) and its import; for each VM a job of the controller's
-puts the person's keys back on the account its fleet key is on and into `sshkeys`, and this computer proves its login to
-it, one not reached named and left with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
+(`retire.keyed`, `control/job/keyed.py`, card L68b) makes its `sshkeys` the person's (`vm_ssh_public_keys`), the fleet
+key's line taken out by its key (review 656), and where the VM runs puts each of them on the account its fleet key is on
+(the helper's `keylines-add` given a person's own line, never one of the product's comment); a stopped VM is not
+started, and takes them at its next start. This computer then proves its login to it, one not reached named and left
+with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
 the hold, which answers at once and is polled until the jobs drain (both acts passed in); from the hold on, none of
 those steps is asked again, a run again included. Where the store's digest the hold answers differs from the export's,
 it is exported and imported again; the saves are collected; a VM of the plan that no step has keyed (one a drained job
@@ -1239,7 +1242,8 @@ like `named`, a mark naming none already left), and the mark it wrote copied int
 above and has the retired controller's key taken out of every file `sshd` reads for that account by J17's writer over
 that listing (`machines.unkeyed`), read back, and leaves the list (`Retiring.finished`); one not proved or reached, or a
 file left as it was (another's, a hard link), stays on it and is said. Then the controller is told it is retired
-(`told`), once: a tell that fails is said, and the run goes on: where a VM is left, the run again tells it, and where
+(`told`; `retire.told`, the holding computer's alone, keeps it as retired, after which it admits no job and nothing
+lifts its hold), once: a tell that fails is said, and the run goes on: where a VM is left, the run again tells it, and where
 none is, the control VM is removed next, so nothing needs to (`UNTOLD_REMOVED`, review 665's L1). A VM left ends the run
 there with exit 2 (`LEFT`). Only once the list is empty are the tokens made again (step 9, H-8: after the mark) and the
 control VM removed (step 10), each kept as done once it is, so that a run again after it does neither again (one stopped
@@ -1264,7 +1268,8 @@ and audits the hold; a hold by another computer is refused `retire.elsewhere`, n
 on, the one admission (`jobs._admit`) refuses every job `controller.held` but an export (`backup.export`), the
 retire's own hand-back (`retire.handed`, which the retire asks again inside the window where the store changed) and its
 key job for a VM a drained job made (`retire.keyed`, the card's step 6), each of the two where the holding computer asks
-it over its bridge (review 665's H1, review 673's L1), its refusal audited alone. Nothing in flight is cancelled and nothing waits inside the answer (B2: a hold that
+it over its bridge (review 665's H1, review 673's L1), its refusal audited alone; once told it is retired
+(`retire.told`, card L68b) none, and neither a lift nor the holder's revoke lifts the hold. Nothing in flight is cancelled and nothing waits inside the answer (B2: a hold that
 answered only once its jobs had ended looked like a dead controller at the client's limit): `retire.hold` and
 `retire.drained`, which reads the same and writes nothing, answer at once (`retire.drained` to the holding computer
 alone, another refused `retire.elsewhere`) with each open job, its kind, its state and what it locks, and the digest of
