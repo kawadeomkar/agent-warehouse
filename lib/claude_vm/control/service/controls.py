@@ -1,8 +1,8 @@
 """The controller's page's own calls: the devices, their passkeys, the machines each editor device holds and the names
 the agents' cap counts; the audit trail's sign-ins and changes; the jobs open now; and three acts on the approvals'
 list, each run at its approval: a passkey removed, the machines an editor device holds set, which L8's writer puts in
-the jump's key file, and a name the agents' cap counts freed; and a listed machine's release a computer made, recorded
-(docs/architecture/engine/11-control.md §16.11)."""
+the jump's key file, and a name the agents' cap counts freed; and a listed machine's release a computer made and the
+machines.yml it sent, each recorded (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -32,6 +32,7 @@ RUNNING: Final = "job.list"
 FREE: Final = jobs.FREE
 REVIEWED: Final = "devices.reviewed"
 RELEASED: Final = "machine.released"
+LISTED: Final = "machines.listed"
 TRAIL_MOST: Final = 50
 DAY: Final = 86400
 RUNNING_MOST: Final = 20
@@ -67,6 +68,7 @@ SHOWN: Final = (
     saves.UNKEEP,
     REVIEWED,
     RELEASED,
+    LISTED,
 )
 HOLDING: Final = MappingProxyType(
     {
@@ -102,6 +104,14 @@ RELEASING: Final = MappingProxyType(
         ),
     }
 )
+UNOPENED: Final = "machines.unopened"
+UNLISTED: Final = "machines.refused"
+LISTING: Final = MappingProxyType(
+    {
+        UNOPENED: api.Error(api.LIVE, "the controller holds no fleet, so it keeps no machines.yml"),
+        UNLISTED: api.Error(api.LIVE, "its reader refuses that machines.yml at the controller: its copy stays"),
+    }
+)
 REMOVING: Final = MappingProxyType(
     {
         "passkey.unknown": api.Error(api.LIVE, "no passkey of that ID, of a device not revoked, that is not removed"),
@@ -113,6 +123,7 @@ Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
 Counted = Callable[[], Awaitable[Mapping[str, object]]]
 Freeing = Callable[[Mapping[str, object], "sqlite3.Connection"], str | None]
 Unfile = Callable[[str], Awaitable[bool]]
+Relist = Callable[[str], Awaitable[str]]
 
 
 def _now() -> int:
@@ -149,6 +160,23 @@ def released(act: Act, unfile: Unfile | None) -> api.Operation:
         "identity": api.Own("value", runner.LISTED_IDENTITY.fullmatch, True),
     }
     return api.Operation(RELEASED, None, recorded, RELEASING, own)
+
+
+def listed(act: Act, relist: Relist) -> api.Operation:
+    """machines.listed (card L69): the text of a computer's machines.yml, sent at control's run again, made the
+    controller's copy by relist where its reader takes it (UNLISTED, UNOPENED otherwise), its digest answered; recorded
+    either way. Admitted to a computer's bridge alone (admission.py), no passkey asked: the file is the person's own."""
+
+    async def recorded(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
+        try:
+            digest = await relist(str(given["text"]))
+        except api.Refused as refused:
+            await act(caller, LISTED, refused.code, None)
+            raise
+        await act(caller, LISTED, ADMITTED, f"machines:{digest}")
+        return {"digest": digest, "listed": True}
+
+    return api.Operation(LISTED, None, recorded, LISTING, {"text": api.Own("value", None, True)})
 
 
 def names(value: str) -> tuple[str, ...] | None:

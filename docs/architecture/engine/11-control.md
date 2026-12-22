@@ -1451,7 +1451,17 @@ locked once it came (`planned`'s `stop` and `handed`'s `lock`, `ADOPTED_STOPPED`
 J6's (`bootstrap.adopted_over`, which says a `machines.yml` out of its shape as `ADOPTED_UNHANDED`, review 671's L1), and
 a run again going on from them (the VMs' list keeps no adopted name, compared by casefold, `_vms_left`). A name the
 list still holds that `machines.yml` lists no longer is taken off it and said with the way to give the machine up
-(`UNLISTED_NOW`, review 671's L2); a list so left empty finishes the hand-over (`HANDED_WHOLE`). The run again is the client's: the record names the controller, so
+(`UNLISTED_NOW`, review 671's L2); a list so left empty finishes the hand-over (`HANDED_WHOLE`). Before any of it,
+where `machines.yml` is not the one the controller took last (`imported_machines` in the bootstrap's record, the digest
+the import or the last send kept), the computer sends it by one call over its session, `machines.listed`, with the
+file's text (`bootstrap._relisted`, review 682's M1, card L69): the controller makes it its copy only where its own
+reader takes it against its fleet, its hosts' names and the VMs its reads hold kept apart (`Opened.relist`;
+`machines.refused` otherwise, `machines.unopened` where it holds no fleet), answers its digest and records the call in
+the audit trail either way; the computer keeps the digest and says so (`LISTED_SENT`). One refused or not answered is
+said as `ADOPTED_UNHANDED`, nothing handed over, the list and the digest as they were; an unchanged file sends nothing.
+So a wrong address, port, user or `automation` fixed in `machines.yml`, or a machine added, reaches the scans and
+proofs of the next run again. Admission gives `machines.listed` to a device of kind `computer` alone (`ROLES`,
+`KINDS`), as `machine.released`, and asks no passkey: the file is the person's own. The run again is the client's: the record names the controller, so
 `control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
 on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
 `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take; while the list is not

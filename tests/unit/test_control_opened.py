@@ -11,6 +11,7 @@ import asyncio
 import base64
 import dataclasses
 import functools
+import hashlib
 import json
 import tempfile
 from pathlib import Path
@@ -566,3 +567,56 @@ def test_the_hops_keys_are_kept_by_host_in_the_fleet_s_folder_and_read_back_for_
     assert (hopkeys.read(where, "lab"), hopkeys.read(where, "far")) == ((HOP_KEY,), (OTHER_HOP_KEY,))
     hopkeys.keep(where, "far", [hostkeys.parse(HOP_KEY)])
     assert hopkeys.path(where).read_text() == f"lab {HOP_KEY}\nfar {HOP_KEY}\n"
+
+
+@pytest.mark.anyio
+async def test_a_computer_s_machines_yml_is_the_controller_s_copy_once_its_reader_takes_it_and_each_call_recorded(
+    tmp_path: Path,
+) -> None:
+    """Card L69: machines.listed, a computer's alone (never an agent's, an editor's, a job's, root's or the page's),
+    makes the text the fleet's machines.yml where the reader takes it against the controller's fleet, its digest
+    answered, and records each call; a text naming one of its hosts, or a controller that holds no fleet, is refused
+    and its copy left as it was."""
+    from claude_vm.control.service import controls
+    from claude_vm.control.service.admission import Kind
+    from claude_vm.fleet import machines
+
+    where = opened.home(tmp_path / "fleet")
+    (paths.fleet_dir(where) / paths.HOSTS / "lab").mkdir(parents=True)
+    (paths.fleet_dir(where) / paths.HOSTS / "lab" / hosts.HOST_FILE).write_text(LAB)
+    record.write(where, record.first(record.new_id()))
+    copy = paths.fleet_dir(where) / machines.FILE
+    old = "pi:\n  address: 192.0.2.40\n  user: me\n"
+    new = "pi:\n  address: 192.0.2.41\n  user: me\n  automation: true\n"
+    copy.write_text(old)
+    acts: list[tuple[str, str, str | None]] = []
+
+    async def act(caller: api.Caller, method: str, outcome: str, subject: str | None) -> None:
+        acts.append((method, outcome, subject))
+
+    async def ask(fleet: main.Fleet, seat: tuple[names.Role, Kind | None], text: str) -> dict[str, object]:
+        served = api.Api("3.1.0", (controls.listed(act, fleet.relist),))
+        role, kind = seat
+        caller = api.Caller(admission.table(served.operations)[seat], 0, role, "laptop1", agent=kind is Kind.AGENT)
+        return await served.dispatch(api.Request(controls.LISTED, {"text": text}), caller)
+
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        fleet = opened.Opened(where, kept, status_read.Documents(tmp_path / "jobs"))
+        seats = [(names.Role.BRIDGE, kind) for kind in (Kind.AGENT, Kind.EDITOR)]
+        for seat in [*seats, (names.Role.SERVICE, None), (names.Role.ROOT, None), (names.Role.JOB, None)]:
+            said = await ask(fleet, seat, new)
+            assert said["error"]["data"]["code"] == api.NOT_ADMITTED, seat  # type: ignore[index]
+        assert copy.read_text() == old and acts == []
+        computer = (names.Role.BRIDGE, Kind.COMPUTER)
+        digest = hashlib.sha256(new.encode()).hexdigest()
+        assert await ask(fleet, computer, new) == {"result": {"digest": digest, "listed": True}}
+        assert copy.read_text() == new
+        refused = await ask(fleet, computer, "lab:\n  address: 192.0.2.50\n  user: me\n")
+        assert refused["error"]["data"]["code"] == controls.UNLISTED and copy.read_text() == new  # type: ignore[index]
+        unopened = await ask(main.Unopened(), computer, old)
+        assert unopened["error"]["data"]["code"] == controls.UNOPENED and copy.read_text() == new  # type: ignore[index]
+    assert acts == [
+        (controls.LISTED, audit.ADMITTED, f"machines:{digest}"),
+        (controls.LISTED, controls.UNLISTED, None),
+        (controls.LISTED, controls.UNOPENED, None),
+    ]

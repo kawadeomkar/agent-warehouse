@@ -405,6 +405,35 @@ class Opened:
         user = machines.AUTOMATION if one.automation else one.user
         return {"name": one.name, "address": one.address, "user": user, "port": one.port or SSH_PORT}
 
+    async def relist(self, text: str) -> str:
+        """text, a computer's machines.yml (card L69), made the fleet's copy here: _relist's."""
+        import asyncio
+
+        return await asyncio.to_thread(self._relist, text)
+
+    def _relist(self, text: str) -> str:
+        """text written as the fleet's machines.yml where the reader takes it, held apart from the VMs the reads hold as
+        listed() holds it: its SHA-256 in hex. Refused where no fleet is opened (controls.UNOPENED) or the reader
+        refuses it (controls.UNLISTED), the copy then as it was."""
+        import functools
+        import hashlib
+
+        from claude_vm import store as atomic
+        from claude_vm.control.service import controls
+        from claude_vm.fleet import machines, overrides, paths
+
+        if not self._opened():
+            raise api.Refused(controls.UNOPENED)
+        vms = [one.name for host in sorted(self.held) for one in self.held[host]]
+        layers = functools.partial(overrides.read, self.home, environ=self.environ)
+        given = dataclasses.replace(self.home, handed=paths.Handed(text, "", "", layers))
+        try:
+            machines.load(given, vms=vms)
+        except (ValueError, OSError):
+            raise api.Refused(controls.UNLISTED) from None
+        atomic.replace(paths.fleet_dir(self.home) / machines.FILE, text, paths.FILE_MODE, encoding="utf-8")
+        return hashlib.sha256(text.encode()).hexdigest()
+
     def holds(self, identity: str) -> bool | None:
         """Whether identity's machine is the fleet's: True where a read that landed its host lists it, False where a
         read landed every host the home holds and none lists it, None where that is not known."""
