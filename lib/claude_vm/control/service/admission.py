@@ -110,7 +110,7 @@ ROLES: Final = MappingProxyType(
             | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE}
-            | {names.START_TAILSCALE, names.CHECK_TAILSCALE},
+            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
             persons=True,
         ),
     }
@@ -124,7 +124,7 @@ KINDS: Final = MappingProxyType(
             | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE}
-            | {names.START_TAILSCALE, names.CHECK_TAILSCALE},
+            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
             persons=True,
         ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST, ATTEMPT}), persons=True),

@@ -37,7 +37,8 @@ CONTROLLER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 PAGE = "https://claude.ai/oauth/authorize?code=true&client_id=x&state=s"
 CODE = "the-code#the-state"
 START, COMPLETE, CANCEL = names.START_SIGNIN, names.COMPLETE_SIGNIN, names.CANCEL_SIGNIN
-JOIN, CHECK = names.START_TAILSCALE, names.CHECK_TAILSCALE
+JOIN, CHECK, RENEW = names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB
+TOOK = "gh there holds the controller's GitHub token"
 OFF = "{name}: Tailscale is off (vpn is not tailscale), so there is nothing to sign in."
 
 
@@ -139,6 +140,14 @@ def _joining(
     return answers, events, {str(job["job_id"]): ended}
 
 
+def _given(
+    n: int, *said: tuple[str, str, Mapping[str, object]]
+) -> tuple[dict[str, object], dict[str, list[dict[str, object]]]]:
+    """The n-th renewal's job stood in, with its events, each (kind, text, data)."""
+    job = _job(RENEW, "github", n)
+    return job, {str(job["job_id"]): [{"kind": kind, "text": text, "data": dict(data)} for kind, text, data in said]}
+
+
 def _job(method: str, machine: str, n: int = 1) -> dict[str, object]:
     ident = hashlib.sha256(f"{method} {machine} {n}".encode()).hexdigest()[:16]
     return {"attempt": machine[0] * 32, "job_id": ident, "state": "x"}
@@ -179,29 +188,31 @@ def test_each_vm_is_signed_in_in_turn_its_code_sent_only_to_the_complete_and_a_r
     again = _attempt("alpha", "waiting", again=True, said="paste the whole code")
     alpha, alpha_said, _ = _joining("alpha", ("none", OFF.format(name="alpha"), {}))
     beta, beta_said, _ = _joining("beta", ("none", OFF.format(name="beta"), {}))
+    renewal, renewal_said = _given(1, *(("github.delivered", TOOK, {"outcome": "took", "name": n}) for n in "ab"))
     reads = [_attempt("alpha", "waiting"), again, _attempt("alpha", "signed_in")]
     refused = _job(COMPLETE, "alpha")
     controller = Controller(
         {START: [_job(START, "alpha"), taken], COMPLETE: [refused, _job(COMPLETE, "alpha", 2)]}
-        | {"signin.read": reads, JOIN: [alpha[JOIN][0], beta[JOIN][0]]},
+        | {"signin.read": reads, JOIN: [alpha[JOIN][0], beta[JOIN][0]], RENEW: [renewal]},
         jobs={str(refused["job_id"]): "failed"},
-        events={**alpha_said, **beta_said},
+        events={**alpha_said, **beta_said, **renewal_said},
     )
     got, out, err, prompts = _login(tmp_path, {"names": ["alpha", "beta"]}, controller, ["  part  ", CODE])
     assert got == EXITS["failed"] and prompts == [login.CODE_PROMPT] * 2
-    after = [START, "signin.read", COMPLETE, "signin.read", COMPLETE, "signin.read", JOIN, START, JOIN]
+    after = [START, "signin.read", COMPLETE, "signin.read", COMPLETE, "signin.read", JOIN, START, JOIN, RENEW]
     assert controller.methods() == after and controller.opened_pages == []
+    assert [params for method, params in controller.calls if method == RENEW][0]["names"] == "alpha,beta"
+    assert f"a: {TOOK}" in out and f"b: {TOOK}" in out
     assert OFF.format(name="alpha") in out and OFF.format(name="beta") in out
     sent = [params for method, params in controller.calls if method == COMPLETE]
     assert [params["code"] for params in sent] == ["part", CODE]
     assert all(CODE not in str(params) for method, params in controller.calls if method != COMPLETE)
     assert CODE not in out + err
     lines = out.splitlines()
-    assert lines[0].startswith("GitHub's sign-in is not built yet") and "(card L21l)" in lines[0]
-    assert "Tailscale's sign-in is not built" not in out
-    assert lines[1] == claude.PASTE.format(name="alpha", page=PAGE, opens="")
+    assert "not built" not in out
+    assert lines[0] == claude.PASTE.format(name="alpha", page=PAGE, opens="")
     assert claude.AGAIN.format(name="alpha", said="paste the whole code") in lines
-    assert claude.SIGNED.format(name="alpha") in lines and lines.count(lines[1]) == 1
+    assert claude.SIGNED.format(name="alpha") in lines and lines.count(lines[0]) == 1
     assert err == "error: the controller refused aw login beta: an attempt to sign this machine in is under way\n"
     assert out.rstrip().endswith("aw login beta --only claude")
 
@@ -243,7 +254,6 @@ def test_a_ctrl_c_at_the_code_cancels_the_attempt_and_stops_the_run_and_an_agent
 @pytest.mark.parametrize(
     ("values", "said"),
     [
-        ({"names": ["alpha"], "sign_in": "github"}, "GitHub's sign-in is not built yet"),
         ({}, "aw login names no VM"),
         ({"names": ["alpha"], "take_over_past": "1h"}, "--take-over-past is not built yet"),
         ({"names": ["alpha"]}, "--detach is not built yet"),
@@ -526,8 +536,9 @@ def test_an_agent_s_start_held_for_approval_says_the_approval_and_the_parser_s_v
     assert got == EXITS["failed"] and approval in err and link in err and "approval_read" in err
     reads = [_attempt("alpha", "waiting"), _attempt("alpha", "signed_in")]
     joined, said, _ = _joining("alpha", ("none", OFF.format(name="alpha"), {}))
+    renewal, renewal_said = _given(1, ("github.delivered", TOOK, {"outcome": "took", "name": "alpha"}))
     answers = {START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads, **joined}
-    whole = Controller(answers, events=said)
+    whole = Controller({**answers, RENEW: [renewal]}, events={**said, **renewal_said})
     monkeypatch.setattr(ask, "terminal", lambda: object())
     monkeypatch.setattr(control, "_hidden", lambda prompt: CODE)
     monkeypatch.setattr(control, "browse", whole.opened_pages.append)
@@ -537,7 +548,8 @@ def test_an_agent_s_start_held_for_approval_says_the_approval_and_the_parser_s_v
     out, err_ = io.StringIO(), io.StringIO()
     got = remote.asked(where, tmp_path, VERBS["login"], run, reading.values, connect=whole.connect, out=out, err=err_)
     assert (got, err_.getvalue()) == (EXITS["done"], "") and claude.SIGNED.format(name="alpha") in out.getvalue()
-    assert whole.methods()[-1] == JOIN and whole.opened_pages == [] and OFF.format(name="alpha") in out.getvalue()
+    assert whole.methods()[-2:] == [JOIN, RENEW] and whole.opened_pages == []
+    assert OFF.format(name="alpha") in out.getvalue() and f"alpha: {TOOK}" in out.getvalue()
 
 
 def _free() -> int:
@@ -800,6 +812,67 @@ def test_tailscale_s_start_that_finds_nothing_to_sign_in_ends_it_and_one_that_fa
     why = untrusted if case == "a page not tailscale's" else "no machine of that name"
     assert got == EXITS["failed"] and err.startswith(f"alpha: Tailscale's sign-in failed: {why}")
     assert out.rstrip().endswith("aw login alpha --only tailscale")
+
+
+GH_PAGE = "https://github.com/login/device"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "kept",
+        "first sign-in",
+        "nothing kept, nobody",
+        "a ctrl-c at the first sign-in",
+        "a ctrl-c as it is asked",
+        "one not delivered",
+    ],
+)
+def test_only_github_at_a_client_gives_the_controller_s_token_to_the_vms_named_by_one_renewal(
+    tmp_path: Path, case: str
+) -> None:
+    """Card L21l: --only github is one renewal with deliver narrowed to the VMs named, each VM's delivery said by its
+    name; where no login is kept on the controller, at a terminal, the renewal's first sign-in, which waits, its code
+    and GitHub's page said and the page opened here; with nobody to ask it is left under NEXT STEPS; a Ctrl-C cancels
+    the renewal and stops the run; a VM not given the token fails the run."""
+    took = ("github.delivered", TOOK, {"outcome": "took", "name": "alpha"})
+    wanted = ("signin", "no GitHub login is kept on the controller", {"provider": "github", "state": "wanted"})
+    code = ("signin", f"enter ABCD-1234 at {GH_PAGE}", {"provider": "github", "state": "waiting", "page": GH_PAGE})
+    missed = ("github.delivered", "no running VM of that name", {"outcome": "failed", "name": "beta"})
+    first, first_said = _given(1, *{"kept": [took], "one not delivered": [took, missed]}.get(case, [wanted]))
+    stray = {"provider": "github", "state": "waiting", "page": "https://x.example/login/device"}
+    elsewhere = ("signin", "enter ABCD-1234 there", stray)
+    second, second_said = _given(2, elsewhere, code, took)
+    ends = {} if case in ("kept",) else {str(first["job_id"]): "failed"}
+    interrupts = {str(second["job_id"]): 1} if case == "a ctrl-c at the first sign-in" else {}
+    if interrupts:
+        ends[str(second["job_id"])] = "cancelled"
+    asked_second: object = KeyboardInterrupt() if case == "a ctrl-c as it is asked" else second
+    controller = Controller(
+        {RENEW: [first, asked_second]}, jobs=ends, events={**first_said, **second_said}, interrupts=interrupts
+    )
+    values = {"names": ["alpha", "beta"], "sign_in": "github"}
+    got, out, err, _ = _login(tmp_path, values, controller, [], answers=case != "nothing kept, nobody")
+    asked = [params for method, params in controller.calls if method == RENEW]
+    assert all(params["deliver"] is True and params["names"] == "alpha,beta" for params in asked)
+    assert login.GIVES.format(names="alpha, beta") in out
+    line = "aw login alpha beta --only github"
+    if case == "kept":
+        assert (got, len(asked), err) == (EXITS["done"], 1, "") and f"alpha: {TOOK}" in out and line not in out
+    elif case == "first sign-in":
+        assert (got, [params.get("signin") for params in asked]) == (EXITS["done"], [None, True])
+        assert login.GIVE_FIRST in out and f"GitHub: enter ABCD-1234 at {GH_PAGE}" in out
+        assert controller.opened_pages == [GH_PAGE] and f"alpha: {TOOK}" in out
+    elif case == "nothing kept, nobody":
+        assert (got, len(asked), controller.opened_pages) == (EXITS["done"], 1, [])
+        assert out.rstrip().endswith(line) and "GitHub: no GitHub login is kept on the controller." in out
+    elif case.startswith("a ctrl-c"):
+        cancelled = follow.CANCEL in [method for method, _ in controller.calls]
+        assert (got, cancelled) == (EXITS["cancelled"], case == "a ctrl-c at the first sign-in")
+        assert printer.said(login.GIVE_STOPPED, {"line": line}) in err
+    else:
+        assert (got, len(asked)) == (EXITS["failed"], 1) and "beta: no running VM of that name" in out
+        assert err.startswith("GitHub's token was not given to every VM named") and out.rstrip().endswith(line)
 
 
 def _unused(*_: object) -> Callable[[], None]:
