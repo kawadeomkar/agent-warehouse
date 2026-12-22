@@ -692,3 +692,22 @@ def test_the_key_holder_takes_its_two_sockets_by_name_beside_the_kept_identity()
     finally:
         for each in made:
             each.close()
+
+
+# what a scenario may name of a .pth: the job scenario's, which puts its lib/ on the path and runs no code
+PTH = re.compile(r"[\w-][\w.-]*\.pth\b")
+PATH_ALONE = {("molecule/job/driver.py", "agent-warehouse-job.pth")}
+
+
+def test_no_scenario_installs_a_pth_that_stands_a_module_in() -> None:
+    """L46l, folded into L18k: the controller scenario's service runs on the fleet's record the hand-over's import
+    writes, never on a .pth hook that swaps a module in (L17c's FLEET_HOOK, gone); the one .pth a scenario names is
+    the job scenario's line of its lib/, and no scenario wraps runpy."""
+    named, wrapped = set(), []
+    for path in sorted((REPO / "molecule").rglob("*")):
+        if path.suffix not in (".py", ".yml"):
+            continue
+        text, where = path.read_text(encoding="utf-8"), str(path.relative_to(REPO))
+        named |= {(where, each) for each in PTH.findall(text)}
+        wrapped += [where] if "runpy" in text else []
+    assert named == PATH_ALONE and wrapped == []
