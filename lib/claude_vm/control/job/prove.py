@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, Final
 from claude_vm.control import names
 from claude_vm.control.service import jobs
 from claude_vm.control.service.signins import PLACE
+from claude_vm.schema import printer
+from claude_vm.schema.printer import Line
 
 if TYPE_CHECKING:
     from claude_vm.control.job.main import Context
@@ -227,8 +229,6 @@ class Prove:
 
 def filed_said(name: str, code: str) -> str:
     """Why the proof of name did not file its host key, the key holder's refusal code said (FILED, else UNFILED)."""
-    from claude_vm.schema import printer
-    from claude_vm.schema.printer import Line
 
     sentence = FILED.get(code, UNFILED)
     release, deploy = Line("release", {"name": name}, host_flag=""), Line("deploy", {"names": [name]}, host_flag="")
