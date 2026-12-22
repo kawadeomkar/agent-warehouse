@@ -218,6 +218,8 @@ class Fleet(Protocol):
 
     def road(self, machine: str) -> Mapping[str, object] | None: ...
 
+    def listed(self, identity: str) -> Mapping[str, object] | None: ...
+
     async def changed(self) -> None: ...
 
 
@@ -295,6 +297,9 @@ class Unopened:
     def road(self, machine: str) -> Mapping[str, object] | None:
         return None
 
+    def listed(self, identity: str) -> Mapping[str, object] | None:
+        return None
+
     async def changed(self) -> None:
         import asyncio
 
@@ -307,7 +312,17 @@ Granting = Callable[[str, Mapping[str, object]], "tuple[str, str] | None"]
 def granting() -> Mapping[str, Granting]:
     """Each kind's grant by its method (starter.Grants for that method alone): the kind's own, a sign-in's for its
     machine by its name."""
-    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, take, verbs
+    from claude_vm.control.job import (
+        apikey,
+        github,
+        github_app,
+        github_manifest,
+        images,
+        prove,
+        status_read,
+        take,
+        verbs,
+    )
     from claude_vm.control.service import backup
 
     return {
@@ -326,6 +341,8 @@ def granting() -> Mapping[str, Granting]:
         names.DEPLOY: verbs.grant,
         names.DESTROY: verbs.grant,
         names.TAKE_MACHINE: take.grant,
+        names.SCAN_MACHINE: prove.grant,
+        names.PROVE_MACHINE: prove.grant,
     }
 
 
@@ -398,7 +415,17 @@ def parts(
     started by units(grants) and done by the job's table (work), the key files sent by send (the updater's where None),
     a push signed by key and sent by pushes (none where either is None); nothing is started. Refused where an operation
     starts a kind the job's table has no work for or no grant is given for."""
-    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, take, verbs
+    from claude_vm.control.job import (
+        apikey,
+        github,
+        github_app,
+        github_manifest,
+        images,
+        prove,
+        status_read,
+        take,
+        verbs,
+    )
     from claude_vm.control.job import main as job
     from claude_vm.control.service import (
         admission,
@@ -428,6 +455,7 @@ def parts(
     )
     from claude_vm.control.service.page import app as page_app
     from claude_vm.control.service.page import guard, stream
+    from claude_vm.ssh import runner
 
     try:
         roles = admission.accounts()
@@ -483,12 +511,16 @@ def parts(
     record = health.Health(opened, scheduler, keys.sealed, release, backed.record, swept=swept.record)
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag")}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
+    adopted = {MACHINE: api.Own("value", runner.LISTED_IDENTITY.fullmatch, needed=True)}
+    proving = {**adopted, prove.KEY: api.Own("value", _host_key, needed=True)}
     kinds = (
         *held.operations(),
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
         made.operation(names.RENEW_GITHUB, None, renewal(read), renew),
         _placing(made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint), read.place),
         _taking(_placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place), made, read, watching),
+        _placing(made.operation(names.SCAN_MACHINE, None, prove.SCAN_PLAN, adopted), read.listed),
+        _placing(made.operation(names.PROVE_MACHINE, None, prove.PROVE_PLAN, proving), read.listed),
         made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, github_manifest.TAKES),
         made.operation(names.COMPLETE_GITHUB_APP, None, github_manifest.COMPLETE_PLAN),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
@@ -617,6 +649,17 @@ async def _ended(trail: Trail, part: Ending) -> None:
 
 async def _said(made: Jobs, job: str) -> list[Mapping[str, object]]:
     return [notice.event async for notice in made.follow(job)]
+
+
+def _host_key(text: str) -> bool:
+    """Whether text is one public host key, "<type> <base64>", as hostkeys.parse takes it."""
+    from claude_vm.ssh import hostkeys
+
+    try:
+        hostkeys.parse(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _placing(operation: api.Operation, place: Callable[[str], Mapping[str, object] | None]) -> api.Operation:

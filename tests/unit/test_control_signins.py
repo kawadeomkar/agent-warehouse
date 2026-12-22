@@ -36,14 +36,14 @@ from test_aw_signin_claude import REFUSED, SHORT, _calls, _credentials, _setting
 from test_aw_signin_keeper import _claude, _file, _pid
 from test_control_approvals import RP, Soft
 from test_control_job import _handed, _serving
-from test_control_jobs import DEPLOY, REBUILD, _audit, _put
+from test_control_jobs import DEPLOY, REBUILD, _audit, _line, _notices, _put
 from test_processes import _until
 
 from claude_vm.control import names
 from claude_vm.control.job import main
 from claude_vm.control.job import signin as work
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, approvals, jobs, signins, store
+from claude_vm.control.service import admission, api, approvals, jobs, listing, signins, store
 from claude_vm.fleet import paths
 from claude_vm.guest.layer2 import step
 from claude_vm.guest.signin import claude, keeper
@@ -281,6 +281,32 @@ async def _service(
             base.drop(run)
 
 
+LAPTOP2 = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop2")
+
+
+def _another(connection: sqlite3.Connection) -> None:
+    """A second person's computer, laptop2."""
+    connection.execute(
+        "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES ('laptop2', 'computer',"
+        " 'ssh-ed25519 laptop2', 'SHA256:laptop2', 0)"
+    )
+
+
+async def _followed(service: Service, job: str, caller: api.Caller) -> Mapping[str, object]:
+    """The held attempt of the first signin event of a waiting attempt job.follow relays to caller."""
+    async with _notices() as (notices, reader):
+        following = dataclasses.replace(caller, notices=notices)
+        reply = await service.api.dispatch(api.Request(jobs.FOLLOW, {"id": job}), following)
+        assert "result" in reply, reply
+        while True:
+            line = await _line(reader)
+            params = line["params"]
+            assert isinstance(params, dict) and line["method"] == jobs.EVENT, line
+            event = params["event"]
+            if event["kind"] == signins.EVENT and event["data"][signins.HELD]["state"] == "waiting":
+                return event["data"][signins.HELD]
+
+
 def _code(reply: Mapping[str, object]) -> object:
     error = reply.get("error")
     return error["data"] if isinstance(error, dict) else reply
@@ -439,14 +465,30 @@ async def test_an_attempt_is_read_by_its_id_and_a_waiting_one_cancelled_ends_its
     tmp_path: Path, short: Path, alpha: Machine
 ) -> None:
     """Card L21e: signin.read answers the attempt as every device shows it, an ID no attempt has refused; signin.cancel
-    ends a waiting attempt's claude by a job of its own, and is refused once the attempt waits no more."""
+    ends a waiting attempt's claude by a job of its own, and is refused once the attempt waits no more. Review 674's
+    H1: its full page and port reach the computer whose start began it alone, by signin.read and its start's events;
+    M2: an attempt on the pipe, as the stand-in's is, shows no full page even to that computer."""
     async with _service(tmp_path, short, alpha) as service:
-        attempt, _ = await service.started()
+        attempt, start = await service.started()
         waiting = await service.until(attempt, "waiting")
-        read = await service.ask(signins.READ, attempt=attempt)
-        whole = {name: read["result"].pop(name, None) for name in ("full_page", "port")}
-        assert read["result"] == waiting and type(whole["port"]) is int, read
-        assert f"localhost%3A{whole['port']}%2Fcallback" in str(whole["full_page"])
+        await service.store.write(_another)
+        wholes: list[bool] = []
+        reading = service.signins.read
+
+        async def read(attempt: str, whole: bool = False) -> dict[str, object] | None:
+            wholes.append(whole)
+            return await reading(attempt, whole)
+
+        service.signins.read = read  # type: ignore[method-assign]
+        for caller in (LAPTOP, LAPTOP2, api.Caller(METHODS, None, Role.SERVICE, "laptop1")):
+            shown = await service.api.dispatch(api.Request(signins.READ, {"attempt": attempt}), caller)
+            assert shown["result"] == waiting, (caller, shown)
+        agent = await service.api.dispatch(api.Request(signins.READ, {"attempt": attempt}), AGENT)
+        service.signins.read = reading  # type: ignore[method-assign]
+        assert _code(agent) == {"code": signins.UNKNOWN} and wholes == [True, False, False]
+        held = [await _followed(service, start, caller) for caller in (LAPTOP, LAPTOP2)]
+        assert f"localhost%3A{held[0]['port']}%2Fcallback" in str(held[0]["full_page"]) and type(held[0]["port"]) is int
+        assert "full_page" not in held[1] and "port" not in held[1] and held[1]["page"] == waiting["page"]
         unknown = await service.ask(signins.READ, attempt="c" * 32)
         assert _code(unknown) == {"code": signins.UNKNOWN}
         pid = _pid(alpha)
@@ -922,6 +964,21 @@ def test_only_the_computer_whose_start_began_a_waiting_attempt_reads_its_full_pa
     assert (found.shown(NOW, True)["full_page"], found.shown(NOW, True)["port"]) == (FULL, PORT)
     assert "full_page" not in found.shown(NOW) and "port" not in found.shown(NOW)
     assert "full_page" not in dataclasses.replace(found, state="signed_in").shown(NOW, True)
+    assert "full_page" not in dataclasses.replace(found, held={**held, "unit": ""}).shown(NOW, True)
+    connection.execute(
+        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES ('c1', ?, 'succeeded', ?,"
+        " 'c1', '{}', 0)",
+        (signins.COMPLETE, ids["laptop1"]),
+    )
+    asked = [(caller, job) for caller in (LAPTOP, AGENT, page, PAGE) for job in ("s1", "s2", "c1")]
+    assert [(str(caller.device), job) for caller, job in asked if jobs._whole(job, caller, connection)] == [
+        ("laptop1", "s1")
+    ]
+    event = {"kind": signins.EVENT, "text": "t", "data": {signins.ATTEMPT: mine, signins.HELD: held}}
+    line = json.dumps({"seq": 1, **event}).encode() + b"\n"
+    kept = {name: value for name, value in held.items() if name not in ("full_page", "port")}
+    assert listing._page(line, 0, False)[0][0]["event"]["data"][signins.HELD] == kept
+    assert listing._page(line, 0, True)[0][0]["event"]["data"][signins.HELD] == held
     assert signins.coded(RETURN.reveal()) and signins.coded("the-code#the-state")
     for value in ("http://evil.example:1/callback?code=c", f"http://localhost:{PORT}/callback?code=c d", "x"):
         assert not signins.coded(value), value
@@ -937,6 +994,7 @@ def test_a_complete_given_the_browser_s_return_sends_it_on_and_one_not_the_attem
     called: list[str] = []
 
     async def reached(reach: object, ctx: object) -> object:
+        called.append("reached")
         return SimpleNamespace()
 
     async def returned(on: object, held: object, address: Secret, told: object = None) -> object:
@@ -964,24 +1022,30 @@ def test_a_complete_given_the_browser_s_return_sends_it_on_and_one_not_the_attem
         assert called == []
         return
     assert asyncio.run(work._complete(None, ctx)) == "succeeded"
-    assert called == ([f"returned {value}"] if given == "an address" else ["complete"])
+    assert called == ["reached", f"returned {value}" if given == "an address" else "complete"]
 
 
 def test_the_keeper_sends_a_return_from_the_machine_to_claude_s_callback_then_watches_the_attempt_end(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Card L21k: keeper.returned sends the attempt's own callback address, a Secret on standard input alone, by
-    RETURNER, then watches claude's end; one not its own, or an attempt not in its unit, sends nothing; a return that
-    reaches no listener ends the attempt failed, the address struck from its words."""
+    RETURNER, its watch of claude's end started first (review 674's L3); one not its own, or an attempt not in its
+    unit, sends nothing; a return that reaches no listener ends the attempt failed, the address struck from its
+    words."""
     runs: list[tuple[list[str], object]] = []
     status = {"now": 0}
     ended: list[str] = []
 
+    order: list[str] = []
+
     async def run(argv: list[str], limits: object = None, stdin: object = None, **_: object) -> object:
         runs.append((argv, stdin))
+        order.append("returned")
         return base_runner.Done(status["now"], () if status["now"] == 0 else ("ConnectionRefusedError",), "")
 
     async def watched(ctx: object, signin: claude.Signin, told: object = None, python: str = "") -> claude.Signin:
+        order.append("watch")
+        await asyncio.sleep(0)
         return dataclasses.replace(signin, state="signed_in")
 
     async def end(ctx: object, ident: str, python: str, invocation: object) -> None:
@@ -991,7 +1055,7 @@ def test_the_keeper_sends_a_return_from_the_machine_to_claude_s_callback_then_wa
     monkeypatch.setattr(keeper, "_end", end)
     ctx = SimpleNamespace(job=SimpleNamespace(redact=lambda secret: None), run=run, machine="alpha")
     held = work.held_of({**HELD, "full_page": FULL, "port": PORT})
-    assert asyncio.run(keeper.returned(ctx, held, RETURN)).state == "signed_in"
+    assert asyncio.run(keeper.returned(ctx, held, RETURN)).state == "signed_in" and order == ["watch", "returned"]
     assert runs[0][0][4:] == [str(PORT), str(keeper.RETURN_SECONDS)] and runs[0][1] is RETURN
     assert RETURN.reveal() not in " ".join(runs[0][0])
     other = Secret(RETURN.reveal().replace("s1", "s2"))
@@ -1004,13 +1068,14 @@ def test_the_keeper_sends_a_return_from_the_machine_to_claude_s_callback_then_wa
     assert ended == [held.id]
 
 
-@pytest.mark.parametrize("address", ["its own", "another's"])
+@pytest.mark.parametrize("address", ["its own", "another's", "its own, a proxy set"])
 def test_returner_sends_the_return_to_claude_s_callback_on_the_machine_s_loopback_and_follows_no_redirect(
     address: str,
 ) -> None:
     """Card L21k: RETURNER, run on the machine, sends the address read from its standard input to localhost at the
-    port it is given, taking claude's redirect as the return's answer without following it; an address of another
-    port is refused (3) unsent. Its redirect points back here, so one followed would be seen."""
+    port it is given, taking claude's redirect as the return's answer without following it, never by a proxy the
+    environment names (review 674's M3); an address of another port is refused (3) unsent. Its redirect points back
+    here, so one followed would be seen, and the proxy stood in sees what reaches it."""
     import http.server
     import subprocess
     import sys
@@ -1030,15 +1095,20 @@ def test_returner_sends_the_return_to_claude_s_callback_on_the_machine_s_loopbac
         def log_message(self, format: str, *args: object) -> None:
             return None
 
-    with Server(("127.0.0.1", 0), Claude) as server:
-        port = server.server_address[1]
-        serving = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
-        serving.start()
-        given = f"http://localhost:{port if address == 'its own' else port + 1}/callback?code=c1&state=s1"
+    with Server(("127.0.0.1", 0), Claude) as server, Server(("127.0.0.1", 0), Claude) as proxy:
+        port, through = server.server_address[1], proxy.server_address[1]
+        for each in (server, proxy):
+            threading.Thread(target=each.serve_forever, args=(0.05,), daemon=True).start()
+        to = port + 1 if address == "another's" else port
+        given = f"http://localhost:{to}/callback?code=c1&state=s1"
         argv = [sys.executable, "-I", "-c", keeper.RETURNER, str(port), "5"]
-        ran = subprocess.run(argv, input=given + "\n", capture_output=True, text=True, timeout=30, check=False)
+        set_ = f"http://127.0.0.1:{through}" if address == "its own, a proxy set" else ""
+        env = {**os.environ, "no_proxy": "", "NO_PROXY": "", "http_proxy": set_, "HTTP_PROXY": set_}
+        ran = subprocess.run(argv, input=given + "\n", capture_output=True, text=True, timeout=30, check=False, env=env)
         server.shutdown()
-    assert (ran.returncode, seen) == ((0, ["/callback?code=c1&state=s1"]) if address == "its own" else (3, []))
+        proxy.shutdown()
+    own = (0, ["/callback?code=c1&state=s1"])
+    assert (ran.returncode, seen) == (own if address != "another's" else (3, [])), ran.stdout
 
 
 def test_a_cancel_s_job_shows_the_attempt_it_cancels() -> None:

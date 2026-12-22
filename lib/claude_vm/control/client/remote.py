@@ -119,7 +119,8 @@ def client(
     environ: Mapping[str, str],
 ) -> int:
     """The verb run at the client of the controller record names, as its state folder in where says to reach it, a
-    bootstrap key a hand-over left there removed first; control's --join and --rebuild run here, on this computer."""
+    bootstrap key a hand-over left there removed first; control's --join and --rebuild run here, on this computer, and
+    control with no later word where the record still hands adopted machines over (handing_adopted)."""
     from claude_vm.fleet import paths
 
     if verb.name == CONTROL and values.get(control.JOIN) is True:
@@ -129,6 +130,10 @@ def client(
 
         return bootstrap.control(run, **values)
     control.unbootstrapped(state.folder(where), record.controller, sys.stderr)
+    if verb.name == CONTROL and handing_adopted(record) and not any(_given(values, name) for name in control.FIELDS):
+        from claude_vm.control import bootstrap
+
+        return bootstrap.adopted_again(run, where, record, environ)
     try:
         controller = state.switch(where, record, environ.get(state.AGENT_DEVICE))
     except state.Unenrolled as unenrolled:
@@ -148,6 +153,17 @@ def client(
         return code.word(where, controller, paths.control_dir(environ), run, values, environ)
     browse = None if agents_device(controller) else control.browse
     return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
+
+
+def handing_adopted(record: FleetRecord) -> bool:
+    """Whether record names its controller and still hands machines over to it: adopted machines a first run left
+    (card L20f), which control run again hands over at this computer (review 663's H1)."""
+    over = record.handing_over
+    return over is not None and over.controller == record.controller and bool(over.machines)
+
+
+def _given(values: Mapping[str, object], name: str) -> bool:
+    return values.get(name) not in (None, False, "")
 
 
 def asked(

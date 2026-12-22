@@ -37,7 +37,6 @@ from typing import Any, cast
 
 import pytest
 
-from claude_vm import checks
 from claude_vm.control import names
 from claude_vm.control.keys import relay, service, store
 from claude_vm.control.keys.relay import Agent, Relay
@@ -45,6 +44,7 @@ from claude_vm.control.keys.service import Allowed, Holder, Peer
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 
 SYSTEM = os.pathsep.join(("/usr/bin", "/bin", "/usr/sbin", "/sbin"))
 SSH, KEYGEN, SSHD, AGENT, ADD = (
@@ -692,7 +692,8 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
     ssh = tmp_path / "ssh"
     ssh.mkdir()
     host, other = _key(ssh, "host"), _key(ssh, "other")
-    assert [kind for kind, allowed in service.GRANTS.items() if allowed.file] == [names.BUILD_IMAGES, names.DEPLOY]
+    filing = [kind for kind, allowed in service.GRANTS.items() if allowed.file]
+    assert filing == [names.PROVE_MACHINE, names.BUILD_IMAGES, names.DEPLOY]
     assert all(allowed.agent for allowed in service.GRANTS.values() if allowed.file)
     unfiling = [kind for kind, allowed in service.GRANTS.items() if allowed.unfile]
     assert unfiling == [names.BUILD_IMAGES, names.DEPLOY, names.DESTROY]
@@ -748,7 +749,7 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
     ]
 
     def _named(name: str) -> str | None:
-        return name if checks.HOST_KEY_ALIAS_RE.fullmatch(name) else None
+        return name if runner.is_identity(name) else None
 
     put_by, out_by = ("host.file", names.BUILD_IMAGES), ("host.unfile", names.BUILD_IMAGES)
     assert said == [
@@ -762,10 +763,39 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
         (*out_by, later, None, True),
         (*out_by, later, None, False),
         (*out_by, None, "arguments", None),
-        (*out_by, None, "arguments", None),
+        (*out_by, "agent-warehouse-machine-pi", "arguments", None),
         (*put_by, sealed, "store.sealed", None),
         (*out_by, alias, "store.sealed", None),
     ]
+
+
+@pytest.mark.anyio
+async def test_a_listed_machine_s_host_key_is_filed_by_a_proof_s_grant_and_its_key_read_back(tmp_path: Path) -> None:
+    """Card L20f: a proof's grant files an adopted machine's host key under its listed identity, once, the agent given
+    the key for it beside a VM's, and reads it back by host.key; a line of the release log names it. Another machine's
+    identity or a VM's it files never."""
+    folder, listed, alias = tmp_path / "keys", "agent-warehouse-machine-pi", _alias()
+    loading = Loading(folder / "known_hosts")
+    holder = Holder({ME: Role.JOB}, folder, group=lambda pid: _group("job-1"), agent=loading)  # type: ignore[arg-type]
+    holder.store = store.Store.create(folder, {})
+    holder.store.put(store.FLEET_KEY, Secret(service._ed25519()))
+    ssh = tmp_path / "ssh"
+    ssh.mkdir()
+    host, other = _key(ssh, "host"), _key(ssh, "other")
+    (folder / "known_hosts").write_text(_filed(alias, other))
+    proof = await _redeemed(holder, "job-1", names.PROVE_MACHINE, listed)
+    assert proof.peer is not None
+    assert await _ok(holder, proof.peer, "host.file", host=listed, key=host) == {"filed": True}
+    assert await _ok(holder, proof.peer, "host.file", host=listed, key=host) == {"filed": False}
+    assert relay.filed(folder / "known_hosts") == (alias, listed) and loading.loads == [(alias, listed)] * 2
+    assert await _ok(holder, proof.peer, service.HOST_KEY, host=listed) == {"key": " ".join(host.split()[:2])}
+    named = [line["name"] for line in _log(holder) if line["verb"] in ("host.file", service.HOST_KEY)]
+    assert named == [listed] * 3
+    # Review 663's M2: a proof's grant files its own machine's key alone, never another's nor a VM's.
+    other_listed = "agent-warehouse-machine-box"
+    assert _code(await _call(holder, proof.peer, "host.file", host=other_listed, key=other)) == "arguments"
+    assert _code(await _call(holder, proof.peer, "host.file", host=_alias(), key=other)) == "grant.refused"
+    assert relay.filed(folder / "known_hosts") == (alias, listed)
 
 
 @pytest.mark.anyio

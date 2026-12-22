@@ -20,6 +20,7 @@ import asyncio
 import base64
 import contextlib
 import dataclasses
+import datetime
 import fcntl
 import hashlib
 import inspect
@@ -58,11 +59,13 @@ from harness import (
 )
 from pki import proxmox_pki
 
+from claude_vm.cli import before, dispatch
 from claude_vm.control import bootstrap as control
 from claude_vm.control import handover, machines, names, on, rebuilt, restore
 from claude_vm.control.client import control as later
 from claude_vm.control.client import saves as client_saves
 from claude_vm.control.client import state as client_state
+from claude_vm.control.client import taken
 from claude_vm.control.job import backup as exporting
 from claude_vm.engine import fleet, init_api, report, routes, template
 from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
@@ -1132,6 +1135,7 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
         return cloned(admin, node, source, newid, name, mark)
 
     monkeypatch.setattr(outside, "clone", clone)
+    monkeypatch.setattr(fleet_machines, "load", lambda home, *, vms: [])
     order.clear()
     status, asked = _control(
         host, pki, tmp_path / "yes", monkeypatch, {**login, "(yes/no)": "yes"}, engine_guard, **given, no_tpm=True
@@ -1281,7 +1285,7 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
     assert {key: (said.get(key), again.get(key)) for key in {*said, *again} if said.get(key) != again.get(key)} == {}
     assert isinstance(imported, str) and len(imported) == 64 and said.get("export") != kept["export"]
     assert control.EXPORT_VAULT_CHANGED in out and Path(str(said.get("export"))).is_file()
-    left = " ".join(out[out.index("NEXT STEPS") : out.index("The control VM ", out.index("NEXT STEPS"))].split())
+    left = _next_steps(out)
     assert str(said.get("export")) in left and str(kept["export"]) not in left, out
     # test: review 646, the host's hop has no key in the person's known-hosts files, so the export says it carries none
     assert export.UNKEYED.format(host="pve") in " ".join((out + err).split())
@@ -1448,6 +1452,162 @@ def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_control
     assert mark.parse(_comment(base)) == mark.Mark(fleet_id, named)
 
 
+# card L20f: the adopted machines' hand-over at control's last step.
+MACHINE_HOST = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDiN4f9MRQK2rmbAW1oyWLUf6tfX5oTqwuPykg0QlybF"
+
+
+@dataclasses.dataclass
+class _Adopted:
+    """An adopted machine of the test's own (adopted.Reach) and the controller's two acts on it: its marker, its
+    account's key lines, the controller's key handed in (key), and whether the controller's login is shut out."""
+
+    name: str
+    data: bytes
+    lines: list[str]
+    shut: bool = False
+    stops: bool = False
+    key: object = None
+    held: tuple[str, ...] = (MACHINE_HOST,)
+
+    def keyed(self) -> list[str]:
+        return [each for each in self.lines if getattr(self.key, "data", "") in each]
+
+    async def read(self) -> object:
+        return _read_mark(self.data)
+
+    async def add(self) -> object:
+        from claude_vm.guest import keylines
+
+        state = "held" if self.keyed() else "added"
+        if not self.keyed():
+            self.lines.append(f"{self.key.type} {self.key.data} agent-warehouse")  # type: ignore[attr-defined]
+        return keylines.Added(".ssh/authorized_keys", state, keylines.SSHD)
+
+    async def undo(self) -> str:
+        from claude_vm.control import adopted
+
+        self.lines = [each for each in self.lines if each not in self.keyed()]
+        return adopted.UNDONE
+
+    async def swap(self, data: bytes, expect: str, shown: object, said: object = None) -> object:
+        from claude_vm.guest import marker
+
+        now = marker.token(_read_mark(self.data))
+        if now != expect:
+            return marker.Differs(now)
+        self.data = data
+        return marker.Done(True)
+
+    async def take(self, lost: object) -> object:
+        from test_aw_run_lock import FreeLease
+
+        from claude_vm.guest import runlock
+
+        return FreeLease(runlock.Holder("fleet", "hand-over", 0))
+
+
+def _read_mark(data: bytes) -> object:
+    from claude_vm.guest import marker
+
+    return marker.parse(data)
+
+
+def _adopting(monkeypatch, made: dict[str, _Adopted]) -> list[tuple[str, str]]:
+    """This computer's reach of made (handing.reaches) and the controller's jobs on them (handing.ran) stood in: the
+    scan shows MACHINE_HOST, the proof logs in where its key's line stands and the login is not shut, the run stopped
+    once the proof of one that stops ends; each job asked."""
+    from claude_vm.control.client import handing
+    from claude_vm.control.job import prove
+    from claude_vm.ssh import runner
+
+    asked: list[tuple[str, str]] = []
+    by_identity = {runner.listed_identity(name): each for name, each in made.items()}
+    runs: list[object] = []
+
+    @contextlib.asynccontextmanager
+    async def reaches(run, home, listed, *, key, fleet, controller, vault_key, environ):
+        runs.append(run)
+        for each in made.values():
+            each.key = key
+        yield [made[name] for name in listed]
+
+    def ran(kind, params, *_):
+        machine = by_identity[str(params[prove.MACHINE])]
+        asked.append((kind, machine.name))
+        if kind == names.SCAN_MACHINE:
+            return ({"kind": prove.SCANNED, prove.KEYS: [MACHINE_HOST]},)
+        if machine.stops:
+            runs[-1].stopping.set()  # type: ignore[attr-defined]
+        return "Permission denied (publickey)." if machine.shut or not machine.keyed() else ()
+
+    monkeypatch.setattr(handing, "reaches", reaches)
+    monkeypatch.setattr(handing, "ran", ran)
+    monkeypatch.setattr(client_state, "read", lambda at, controller: types.SimpleNamespace(folder=at))
+    return asked
+
+
+def test_the_adopted_machines_are_handed_over_at_the_last_step_and_one_whose_proof_fails_or_a_stop_by_a_run_again(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L20f: a fleet with adopted machines is handed over whole by control: at the last step, after the VMs and
+    the bootstrap key, each machine scanned and proved by the controller's jobs and its marker written here, the pools'
+    marks then the record naming the controller. A machine whose proof fails keeps its line as it was and stays on the
+    record's list, the run failing (J6's 2), as does one a stop left untouched; a run again sends no last step and hands
+    both over, the list then empty."""
+    base, _ = host
+    first = tmp_path / "first"
+    home = _home(first)
+    fleet_id = record.new_id()
+    record.write(home, record.first(fleet_id))
+    (paths.fleet_dir(home) / fleet_machines.FILE).write_text(
+        "".join(f"{name}:\n  address: 192.0.2.4{at}\n  user: me\n" for at, name in enumerate(("pi", "box", "cat")))
+    )
+    day = datetime.date(2026, 12, 1)
+    made = {
+        name: _Adopted(name, _rendered(name, day, fleet_id), ["ssh-ed25519 AAAAperson me@laptop"])
+        for name in ("pi", "box", "cat")
+    }
+    made["box"].shut = made["box"].stops = True
+    asked = _adopting(monkeypatch, made)
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.60/24", "gateway": "192.0.2.1"}
+    status, questions = _control(host, pki, first, monkeypatch, login, engine_guard, **given)
+    err = capsys.readouterr().err
+    assert any(on.UNREACHED in each for each in questions)
+    named = json.loads((first / "state" / "controller" / client_state.FILE).read_text())["controller"]
+    assert status == control.EXITS["failed"] and "Still to hand over" in err, err
+    every = ("pi", "box", "cat")
+    proved = [(names.PROVE_MACHINE, "pi"), (names.PROVE_MACHINE, "box")]
+    assert asked == [(names.SCAN_MACHINE, name) for name in every] + proved
+    assert [_read_mark(made[name].data).controller for name in every] == [named, mark.NONE, mark.NONE]
+    assert [len(made[name].lines) for name in every] == [2, 1, 1] and control.ADOPTED_STOPPED.format(name="cat") in err
+    found = record.read(home)
+    left = record.HandingOver(named, ("box", "cat"))
+    assert found is not None and (found.controller, found.handing_over) == (named, left)
+    assert mark.parse(_comment(base)) == mark.Mark(fleet_id, named)
+    # Review 663's H2: the vault and its key stay while machines are left, said.
+    assert sealed.path(home).exists() and "box, cat are still to hand over" in err
+    made["box"].shut = made["box"].stops = False
+    again = tmp_path / "again"
+    _copied(first, again)
+    # Review 663's H1: the run again is the person's bare control, at this computer, now the controller's client.
+    monkeypatch.setattr(dispatch, "_home", lambda *_: _home(again))
+    status = dispatch.dispatch(REPO, VERBS["control"], before.RunWords(), {}, environ=dict(os.environ))
+    out, err = capsys.readouterr()
+    assert status == 0 and not _calls(again / "ssh", "hand"), err
+    assert [_read_mark(made[name].data).controller for name in every] == [named] * 3
+    assert asked[5:] == [(kind, name) for kind in (names.SCAN_MACHINE, names.PROVE_MACHINE) for name in every]
+    found = record.read(_home(again))
+    assert found is not None and (found.controller, found.handing_over) == (named, None)
+    assert not sealed.path(_home(again)).exists() and taken.UNVAULTED.split(":")[0] in out, out
+
+
+def _rendered(name: str, day: datetime.date, fleet_id: str) -> bytes:
+    from claude_vm.guest import marker
+
+    return marker.render(name, day, fleet_id)
+
+
 BUSY = {"ok": False, "busy": True, "said": "A request is under way: nothing is installed."}
 # The last step's own login, which a run again asks alone.
 SIGNED_IN = ("Administrator:", "Password:")
@@ -1531,6 +1691,7 @@ def test_a_refused_last_step_keeps_the_hand_over_under_way_and_a_run_again_refus
     assert (_fleet(tmp_path / "busy"), _halves(record_busy)) == first
     assert [each["step"] for each in map(json.loads, (tmp_path / "busy" / "ssh" / "calls.jsonl").open())] == ["hand"]
     assert done[0] == 0 and _signed(done[1]) and _own(out_done).startswith("The control VM control-busy (VMID ")
+    assert [(" – template " in each, "not run" in each) for each in (out_busy, out_done)] == [(True, False)] * 2
     assert mark.parse(_comment(host[0])) == mark.Mark(unnamed.fleet, named)
     assert "by this run of control" in out_done and f"{HANDED_OVER['said']} {control.FORGOTTEN}" in out_done
     assert _fleet(tmp_path / "done") == (named, None) and _halves(record_done) == []
@@ -1593,6 +1754,7 @@ def test_every_hand_over_is_exported_before_anything_changes_and_a_run_again_nev
     # says where it is (review 607's L6).
     kept_said = control.EXPORT_KEPT.format(target=written)
     assert again[0] == 0 and _signed(again[1]) and _person(first) == [name] and kept_said in out_again
+    assert " ".join(kept_said.split()) in _next_steps(out_again), out_again
     assert unhanded[0] == 0 and _person(first) == [name] and kept_said in out_unhanded
     assert not any(each.endswith((control.EXPORT_ASK, control.EXPORT_AGAIN)) for each in unhanded[1])
 
@@ -1623,7 +1785,7 @@ def test_a_moved_export_is_written_again_and_export_names_the_place_where_the_ho
     assert rerun[0] == 0 and control.EXPORTED.format(target=again) in out
     # test: review 646, the line the export ends with names the host whose hop has no key carried
     assert export.UNKEYED.format(host="pve") in " ".join(out.split())
-    left = " ".join(out[out.index("NEXT STEPS") : out.index("The control VM ", out.index("NEXT STEPS"))].split())
+    left = _next_steps(out)
     assert " ".join(control.EXPORTED.format(target=again).split()) in left, out
     assert export.UNKEYED.format(host="pve") in left, out
     assert [each for each in rerun[1] if each.endswith((control.EXPORT_ASK, control.EXPORT_AGAIN))] == [
@@ -2581,10 +2743,17 @@ def _ended(tmp_path: Path) -> tuple[str, int]:
     return record["outcome"], record["exit"]
 
 
+def _next_steps(out: str) -> str:
+    """NEXT STEPS' block of what control printed on standard output, up to its own words after it, made one line."""
+    return " ".join(out[out.index("NEXT STEPS") : out.index("The control", out.index("NEXT STEPS"))].split())
+
+
 def _own(out: str) -> str:
     """What control says on standard output once its run's view has ended: after the summary, whose last line is its
-    log's (runs/view.py)."""
-    return out[out.rindex("\nlog ") + 1 :].partition("\n")[2]
+    log's (runs/view.py), and after NEXT STEPS' block where there is one."""
+    rest = out[out.rindex("\nlog ") + 1 :].partition("\n")[2]
+    block, _, after = rest.partition("\n\n")
+    return after if "NEXT STEPS" in block else rest
 
 
 def _reports(monkeypatch) -> list[str]:
@@ -2690,13 +2859,14 @@ def test_a_no_is_said_as_the_person_s_answer_and_a_run_that_ends_short_says_why_
             ran = _drawn(host, pki, tmp_path / run, monkeypatch, answers, engine_guard, steps=steps, **given)
         text, said = " ".join(ran[1].split()), " ".join(sentence.split())
         before = said in text and text.index(said) < text.index("agent-warehouse control · ")
-        drawn = ("declined ·" in text, " failed" in text, "not run" in text)
+        [log] = (tmp_path / run / "state" / "logs").glob("*-control.log")
+        drawn = ("declined ·" in text, " failed" in text, "not run" in text, said in " ".join(log.read_text().split()))
         seen.append((ran[0], before, *drawn, _ended(tmp_path / run)))
     declined, failed = ("declined", 1), ("failed", 2)
     assert seen == [
-        (1, True, True, False, False, declined),
-        (1, True, True, False, False, declined),
-        (2, True, False, True, False, failed),
+        (1, True, True, False, False, True, declined),
+        (1, True, True, False, False, True, declined),
+        (2, True, False, True, False, True, failed),
     ], seen
 
 
@@ -2746,7 +2916,7 @@ def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_
         assert [each["argv"][-1] for each in _calls(ssh, "passkey")] == [shlex.join([*control.HANDOVER, "passkey"])]
     failed, most = control.EXITS["failed"], control.WAIT_STEP
     assert seen == [
-        (failed, control.UNLINKED, True, False, [], 0, True),
+        (control.EXITS["refused"], control.UNLINKED, True, False, [], 0, True),
         (failed, unpasskeyed, True, False, [(1, most)] * control.PASSKEY_WAITS, 0, False),
         (failed, runs[2][2], True, True, [(1, most), (2, 0), (2, most)], 0, False),
         (0, "", True, True, [(1, most), (2, 0), (2, most)], 1, True),
@@ -2791,8 +2961,8 @@ def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(
     status, asked = _control(
         host, pki, tmp_path / "first", monkeypatch, {written: "no", **login}, engine_guard, steps=steps, **given
     )
-    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["failed"], control.UNRECOVERED)
-    assert _ended(tmp_path / "first") == ("declined", control.EXITS["failed"])
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["refused"], control.UNRECOVERED)
+    assert _ended(tmp_path / "first") == ("declined", control.EXITS["refused"])
     key = tmp_path / "first" / "state" / "controller" / client_saves.KEY
     computer = str(client_saves.key_of(key.read_bytes()).to_public())  # type: ignore[attr-defined]
     assert key.stat().st_mode & 0o777 == 0o600
@@ -3660,6 +3830,8 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     assert mark.parse(_comment(base)).controller == controller
     assert _own(out).startswith(f"The controller {controller} is rebuilt") and "GitHub" in out, out
     assert "aw control reviewed" in out
+    left = _next_steps(out)
+    assert "end the review here with aw control reviewed." in left and rebuilt.SIGNED_OUT in left, out
     asked_old.clear()
     monkeypatch.setattr(rebuilt, "answering", lambda client, _dir: not asked_old.append(client.controller))
     again = {"rebuild": str(made), **REBUILT_AT}

@@ -284,47 +284,51 @@ is not current, and `--json`'s top keys are the first host's); `--only` and name
 of every host, where a computer reads only those sections and names on the current host; and the attention list is
 kept whole under `--only`.
 
-**`login` at a client (cards L21e, L21o).** `login` is no job of its own, since a job for the whole queue would wait
-on a person: the client (`lib/claude_vm/control/client/login.py`) signs each VM it names in to Claude, one after
-another, through the sign-in's operations below. With nobody to ask (no terminal the run holds) it starts nothing and
-says each VM skipped in the base's words, as a computer does; an agent's device needs no terminal. For each VM it asks
+**`login` at a client (cards L21e, L21o).** `login` is no job of its own, since a job for the whole queue would wait on
+a person: the client (`lib/claude_vm/control/client/login.py`) signs each VM it names in to Claude, one after another,
+through the sign-in's operations below. With nobody to ask (no terminal the run holds) it starts nothing and says each
+VM skipped in the base's words, as a computer does; an agent's device needs no terminal. For each VM it asks
 `signin.start`, follows its job to its end, and reads the attempt (`signin.read`), again for a while where the job's end
-has not reached it yet; an attempt that still reads `starting` or `completing` then is cancelled and the VM fails. A
-job that ended other than succeeded is said with its last failed step's words (else its end's) and the `aw logs <job>`
-line, where the attempt gives no words of its own. A waiting attempt's page is said in the base's words, never opened
-here, and the code is read hidden at the terminal and sent only as `signin.complete`'s argument; that job is followed
-and the attempt read again, claude asking the whole code again where it does. A code the controller refuses for its
-form (`signin.complete.code:value`) is said and asked again, the attempt still waiting. Enter alone or a blank code
-cancels the attempt (`signin.cancel`) and skips the VM. Once a start has answered an attempt, a Ctrl-C anywhere (at the
-code, at a read, at the complete's call, during a followed job) cancels it and stops the run (130). During the start's
-or the complete's job a first Ctrl-C asks no `job.cancel`: the client waits for that job's end, so that the attempt it
-leaves is ended by the keeper's own end; a second stops following. The cancel's own job is followed with no
-`job.cancel` either: a Ctrl-C there, or at the cancel's call, stops following, says the cancel goes on there, and stops
-the run. A cancel's job that ended it is the cancel made; else the attempt is read: one signed in meanwhile is said
-signed in, with no NEXT STEPS line; one `cancelled`, `failed` or `expired` was ended; one still waiting after a refusal
-is cancelled once more. Any other end is a miss, said in `UNCANCELLED`'s words at Enter, at a failure and at a Ctrl-C
-alike: claude then waits on the VM until its deadline. A refusal, a lost connection, a refused code or an attempt that
-ended unsigned fails that VM alone, in claude's words where it gave some, the attempt cancelled where it still could
-wait, and the next VM goes on; a start an agent's device must have approved is said with the approval's ID, its link
-and the tool that reads it (`remote.awaits`). A controller that cannot be reached at the run's first call is said once,
-in every verb's words at a client, and the run stops (1); a connection that fails to open after that is that VM's lost
-connection. An agent's device starts the attempt and says its link and that a person completes it on the page, asking
-no code. Each VM left signed out, a VM stopped at among them, keeps its `aw login <name> --only claude` line, said
-under NEXT STEPS at the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0.
-With no `--only`, GitHub's and Tailscale's sign-ins are said, on lines of their own, not built yet at a client (cards
-L21l and L21m), which is no failure; `--only github` or `--only tailscale`, no name (`aw status --only sign-ins` reads
-every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
-computer in these: its page opens in no browser here, as `login_desktop` is the controller's setting; the browser comes
-back to the client itself, not over a forward: where the read gives the full page (card L21k), the client listens on
-this computer's loopback at its port, `127.0.0.1` and `::1` where there is one, says the full page in `COMES_BACK`'s
+has not reached it yet; an attempt that still reads `starting` or `completing` then is cancelled and the VM fails. A job
+that ended other than succeeded is said with its last failed step's words (else its end's) and the `aw logs <job>` line,
+where the attempt gives no words of its own. A waiting attempt's page is said in the base's words, never opened here,
+and the code is read hidden at the terminal and sent only as `signin.complete`'s argument; that job is followed and the
+attempt read again, claude asking the whole code again where it does. A code the controller refuses for its form
+(`signin.complete.code:value`) is said and asked again, the attempt still waiting. Enter alone or a blank code cancels
+the attempt (`signin.cancel`) and skips the VM. Once a start has answered an attempt, a Ctrl-C anywhere (at the code, at
+a read, at the complete's call, during a followed job) cancels it and stops the run (130). During the start's or the
+complete's job a first Ctrl-C asks no `job.cancel`: the client waits for that job's end, so that the attempt it leaves
+is ended by the keeper's own end; a second stops following. The cancel's own job is followed with no `job.cancel`
+either: a Ctrl-C there, or at the cancel's call, stops following, says the cancel goes on there, and stops the run. A
+cancel's job that ended it is the cancel made; else the attempt is read: one signed in meanwhile is said signed in, with
+no NEXT STEPS line; one `cancelled`, `failed` or `expired` was ended; one still waiting after a refusal is cancelled
+once more. Any other end is a miss, said in `UNCANCELLED`'s words at Enter, at a failure and at a Ctrl-C alike: claude
+then waits on the VM until its deadline. A refusal, a lost connection, a refused code or an attempt that ended unsigned
+fails that VM alone, in claude's words where it gave some, the attempt cancelled where it still could wait, and the next
+VM goes on; a start an agent's device must have approved is said with the approval's ID, its link and the tool that
+reads it (`remote.awaits`). A controller that cannot be reached at the run's first call is said once, in every verb's
+words at a client, and the run stops (1); a connection that fails to open after that is that VM's lost connection. An
+agent's device starts the attempt and says its link and that a person completes it on the page, asking no code. Each VM
+left signed out, a VM stopped at among them, keeps its `aw login <name> --only claude` line, said under NEXT STEPS at
+the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0. With no `--only`,
+GitHub's and Tailscale's sign-ins are said, on lines of their own, not built yet at a client (cards L21l and L21m),
+which is no failure; `--only github` or `--only tailscale`, no name (`aw status --only sign-ins` reads every VM's), and
+`--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a computer in these:
+its page opens in no browser here, as `login_desktop` is the controller's setting; the browser comes back to the client
+itself, not over a forward: where the read gives the full page (card L21k) and the run is not itself over SSH
+(`SSH_CONNECTION`, where the browser would be another computer's, as `_at_the_desk` has it), the client listens on this
+computer's loopback alone at its port, `127.0.0.1` and `::1` where there is one, says the full page in `COMES_BACK`'s
 words, answers any request but the attempt's own return 404, and posts that return, a `Secret`, as the complete's value,
-the code asked of nobody; a port held here, or no return within `RETURN_SECONDS` (5 minutes), falls back to the paste,
-and a Ctrl-C there cancels the attempt as anywhere else; the run is no declared run with a live view; the marker of a
-login made and Remote Control's start after it are not the client's; and no VM's Claude state is read before its start.
-A computer reads it first and asks only a VM that wants a sign-in; a client starts one on each VM named: a VM signed in
-already shows its page again (Enter keeps its login), one the vault's API key signs is asked too, and one with no claude
-fails in the keeper's words. The controller's status read is no stand-in for that read, since it may be older than the
-VM's state and a client has no way past a skip it would make (`tests/unit/test_control_login.py`).
+the code asked of nobody; meanwhile it reads the terminal, its echo off (`INSTEAD`): a code pasted there is sent as the
+paste's would be, and Enter alone goes on to the paste's prompt; Claude's refusal brought back, an OAuth `error` with
+the attempt's own `state`, ends the wait at once, sends nothing and goes on to the paste (`ERRED`); a port held here, or
+no return within `RETURN_SECONDS` (5 minutes), falls back to the paste, and a Ctrl-C there cancels the attempt as
+anywhere else; the run is no declared run with a live view; the marker of a login made and Remote Control's start after
+it are not the client's; and no VM's Claude state is read before its start. A computer reads it first and asks only a VM
+that wants a sign-in; a client starts one on each VM named: a VM signed in already shows its page again (Enter keeps its
+login), one the vault's API key signs is asked too, and one with no claude fails in the keeper's words. The controller's
+status read is no stand-in for that read, since it may be older than the VM's state and a client has no way past a skip
+it would make (`tests/unit/test_control_login.py`).
 
 **`release` at a client (card L44).** The controller holds no command that writes or removes a marker, so the person's
 computer releases a listed machine itself: `release` is one of `cli/dispatch.py`'s `AT_THE_COMPUTER`, and its handler,
@@ -825,9 +829,9 @@ against `CONTROL_CALLS`, the plan is said with the VMID it takes (where the temp
 asked once it is built), and only a `yes` goes on. The run is drawn by a live view of its own, as `init`'s is
 (`runs/live.py`, [§16.8](8-runs.md)): the template's stage, passed over where the template is usable; each report
 said above its region as it comes, the second approver's way among them; a run's sentence, where it ends short, said
-above it too, before the summary, a `no` as the person's answer (`Context.decline`) and never as a failure; what a
-hand-over leaves to do NEXT STEPS' lines as well, and its last words after the summary (card L53,
-`test_control_bootstrap.py`). Each step reads what is
+above it too, before the summary, and in its text log; a `no` as the person's answer (`Context.decline`), exit 1, and
+never as a failure; what a hand-over or a rebuild leaves to do NEXT STEPS' lines as well, and its last words after
+the summary (cards L53 and L61, `test_control_bootstrap.py`). Each step reads what is
 there first, so a run that stopped anywhere is run again, and each is said as it is done: after the `yes` and before the
 clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
 state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its
@@ -1154,16 +1158,14 @@ before anything: first with any of the control VM's options, `--rebuild` too (`A
 computer, which is `localhost`, `localhost.localdomain`, a loopback or unspecified IPv4 address in any form the resolver
 takes, or its own host name, whole or its first label (`here`); a machine `machines.yml` lists by its name or address; a
 Proxmox host of the fleet's by its folder's name or address; a controller never goes on a member of the fleet it
-drives); and otherwise as `UNBUILT`, since its installer (an enrolment in place of the clone) is card L20g's, and the
-controller's real scan and proof of each adopted machine behind `adopted.Controller`, a job over the key holder's relay
-after card L19c's proof with the fleet key, card L20f's, which also wires `planned` and `handed` into `control`. Every
-plan of `control`'s says plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never a second copy
-of a controller beside one that runs, a control VM on Proxmox included, a lost one rebuilt from its export once it is
+drives); and otherwise as `UNBUILT`, since its installer (an enrolment in place of the clone) is card L20g's. Every plan
+of `control`'s says plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never a second copy of a
+controller beside one that runs, a control VM on Proxmox included, a lost one rebuilt from its export once it is
 stopped, which a rebuild's own plan leaves to its own words; "only a person" is a person at a terminal, where an agent
-can type what is asked but give no passkey) and, where `machines.yml` lists machines, which `control` does not hand over
-yet, what point 10 leaves on them: their root writes their marker, and a computer that never learnt of the controller
-still changes them until card L20f hands each over, nothing it holds telling it so (the plan names the ways its record
-is brought up, never `control`).
+can type what is asked but give no passkey) and, where `machines.yml` lists machines, what point 10 leaves on them:
+their root writes their marker; the last step hands each over (below), one not reached staying on the list for a run
+again; and a computer that never learnt of the controller still changes one until it is handed over, nothing it holds
+telling it so (the plan names the ways its record is brought up, never `control`).
 
 The fleet's VMs on every host are handed over at the last step, before its ssh, at the computer and by the person's
 key (card L19). The fleet key's public line the store step answers (`handover.stored`'s `public`) is kept in the
@@ -1255,8 +1257,31 @@ turn, a stop after each VM and a run again among them.
 The fleet's adopted machines are handed over at the computer too, each by the person's key, in an order safe to stop
 anywhere (card L20b, `control/adopted.py`, from experiment M-4 and `N-23` section 13's points 8, 11 to 14 and 16): the
 controller's two acts on a machine (`Controller`: a scan of its host key at the address it will use, and a proof) and
-the computer's (`Reach`, `Over` the real one) are handed in, so `planned` and `handed` are driven by a test before
-card L20f gives the controller's real acts, as card L19c's job proves the fleet key. `planned`, before the yes, refuses
+the computer's (`Reach`, `Over` the real one) are handed in. `control`'s last step (card L20f) runs them for every
+machine `machines.yml` lists, after the VMs and the bootstrap key's closing, with the pools' marks named as the `pool`
+hook (a rebuild's last step names them alone): each machine reached by the person's key as `aw init --check` reaches
+it (`client/handing.py`'s `reaches`, the fleet opened with no Proxmox host, sudo's password the vault's; one that
+opts in as its automation account, card L20d), and the controller's two acts as jobs this computer starts as its
+client (`Relayed`, a machine not scanned yet scanned before its proof), the record naming the controller with the
+machines left on its list (`bootstrap._marked`), a stop leaving each machine not yet begun as it was (`handed`'s
+`lock`, `ADOPTED_STOPPED`), its exit status J6's (`bootstrap.adopted_over`), and a run again going on from them (the
+VMs' list keeps no adopted name, `vms_handed`). The run again is the client's: the record names the controller, so
+`control` with no later word, at the computer whose record hands machines over to it (`client/remote.py`'s
+`handing_adopted`), runs `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs'
+take; while the list is not empty the computer's vault and its key stay, said (`client/taken.py`'s `LEFT_TO_HAND`),
+since its reaches open the vault. The
+scan is a job of `machine.scan` (`job/prove.py`: `ssh-keyscan` of the address and port the controller's own
+`machines.yml` gives, the service's `Opened.listed`, its keys said in one event); the proof a job of `machine.prove`:
+the host key this computer holds under the machine's name that the scan showed, filed for the fleet key under the
+machine's listed identity (`host.file`, its grant's `Allowed.file`, that grant's target alone, and a listed identity
+by no other grant than one that names it), then a login through the relay as the account listed, `aw-auto` where
+`machines.yml` opts the machine in, J5's read of its marker and `sudo -n true`, nothing else; each locks the machine
+exclusively. A machine whose sudo asks that account a password is never handed over: its proof fails at every run,
+whatever the vault holds (review 663's M6). Neither is a
+hand-over step: the bootstrap account is closed at the last step, and a run again, or a client's typed name, has no
+other way in than the API. `tests/unit/test_control_prove.py` holds the two works, their arguments and the computer's
+side; `test_control_bootstrap.py`'s adopted case the last step through `control` and a run again through `dispatch`. `planned`, before
+the yes, refuses
 a record that names, or hands the fleet over to, another controller (`ELSEWHERE`, exit 1, nothing asked of any
 machine) and judges each machine by its marker, read by J5's `marker.read` as the account: this fleet's with controller
 none is handed over, one naming this controller is checked, and anything else is left and said in `decide_party`'s
@@ -1290,7 +1315,8 @@ client, a machine's typed name, which `decide_party` answers with an adopt carri
 machine's hand-over in the same order (`one`): its marker written once, with the decision's token (`any` after a read
 root alone may make, root's token said first), a marker of another fleet's written with the day of the write and no
 `configured` as deploy's adopt does, and the machine taken off the list where it stands there. No module of
-`control/` but `adopted.py` swaps a marker, none imports `adopted.py` but those its scan names (none until card L20f),
+`control/` but `adopted.py` swaps a marker, none imports `adopted.py` but those its scan names (`bootstrap.py` and
+`client/handing.py`),
 and none writes or removes one by the base's verbs (`tests/unit/test_aw_marker_swap.py`'s scan); J6's scan
 (`tests/unit/test_aw_adoption.py`) pins each call of `_machine`, `handed` and `one` that reaches a write of
 `fleet.json` with what it hands; `tests/unit/test_control_adopted.py` holds the order, M-4's table of who may change
@@ -1896,29 +1922,32 @@ code posted to an attempt that is not waiting is refused `signin.not_waiting` wi
 on a person. A computer and the page start and complete an attempt; an agent starts one and never completes it.
 `signin.read` answers an attempt by its ID as every device shows it (`signin.unknown` for none), to whoever may start
 one, an agent only an attempt its own start began, as it follows only its own jobs; to the computer whose own start
-began a waiting attempt it adds the full page and its callback's port, which no other device and no agent reads (card
-L21k). `signin.complete` takes, beside a code, the address a client's browser came back to,
+began a waiting attempt held in its unit it adds the full page and its callback's port, which no other device, no agent
+and not the page reads: a `signin` event's held attempt is relayed with them struck (`jobs.withheld`), by `job.follow`,
+`aw logs <job>` and the page's stream alike, to anyone but the person's computer whose own start the job is
+(`jobs._whole`) (card L21k). `signin.complete` takes, beside a code, the address a client's browser came back to,
 `http://localhost:<port>/callback?` and a query, one word: its job holds it to the attempt's own callback
-(`keeper.callback`, the port and the full page's `state`), refusing any other before the machine is touched, and the
+(`keeper.callback`, the port and the full page's `state`), refusing any other before the machine is reached, and the
 keeper sends it from the machine to claude's callback on its loopback (`keeper.returned`: `RETURNER`, the address on
-standard input alone, claude's redirect not followed), then watches claude end as a computer's forward does; an attempt
-waiting on the pipe, not in a unit, is sent nothing. `signin.cancel` ends a waiting
-attempt's claude by a job of its own, `signin.cancel` the kind, granted the hop key
-alone as the start's and the complete's are, which the keeper's end runs ([§16.10](10-guest.md)): the attempt stays
-`waiting` under that job, whose `signin` event alone moves it on from `waiting` (`cancelled`, or `failed` with why), and
-an attempt not waiting is refused `signin.not_waiting` (card L21e). A computer and the page cancel one, an agent never.
-`Signins.then` wraps only a job-starting operation whose verb names machines (else `ValueError`): the operation takes
-`then: signin`, refused at once (`<method>.then:value`, an argument's error) where the request names no machine or an
-empty list, and once its job has succeeded starts an attempt for each machine it names, with nothing held between the
-two, a repeated request's chain watched once. `then` is what follows a job and never its argument (`jobs.owned`): the
-job's row, its inputs and a repeat's comparison with a job hold the arguments without it, while a request that waits for
-an approval keeps it in the operation the person approves, under its digest, and the job `approval.approve` starts is
-followed as the request's own would have been, an attempt started for its machines as the device that asked, never the
-one that approved. Once the job is approved, a repeat that adds `then` is answered with the job and starts the sign-in,
-as a direct create's repeat does: that grants nothing, since `signin.start` is on no approval list and every device that
-may ask a create may start a sign-in itself. Which machine a job reaches and how (its address, the fleet key, the sudo
-password) is the work's `reach`, which the cards that give the controller its fleet fill
-(`tests/unit/test_control_signins.py`).
+standard input alone, claude's redirect not followed, and no proxy the environment names taken, so that the code never
+leaves the machine), its watch of claude's end as a computer's forward has it started first, so that it holds claude's
+output before the return where its ssh is in place first, and the attempt is judged by the login file where claude had
+ended by then; an attempt waiting on the pipe, not in a unit, is sent nothing. `signin.cancel` ends a waiting attempt's
+claude by a job of its own, `signin.cancel` the kind, granted the hop key alone as the start's and the complete's are,
+which the keeper's end runs ([§16.10](10-guest.md)): the attempt stays `waiting` under that job, whose `signin` event
+alone moves it on from `waiting` (`cancelled`, or `failed` with why), and an attempt not waiting is refused
+`signin.not_waiting` (card L21e). A computer and the page cancel one, an agent never. `Signins.then` wraps only a
+job-starting operation whose verb names machines (else `ValueError`): the operation takes `then: signin`, refused at
+once (`<method>.then:value`, an argument's error) where the request names no machine or an empty list, and once its job
+has succeeded starts an attempt for each machine it names, with nothing held between the two, a repeated request's chain
+watched once. `then` is what follows a job and never its argument (`jobs.owned`): the job's row, its inputs and a
+repeat's comparison with a job hold the arguments without it, while a request that waits for an approval keeps it in the
+operation the person approves, under its digest, and the job `approval.approve` starts is followed as the request's own
+would have been, an attempt started for its machines as the device that asked, never the one that approved. Once the job
+is approved, a repeat that adds `then` is answered with the job and starts the sign-in, as a direct create's repeat
+does: that grants nothing, since `signin.start` is on no approval list and every device that may ask a create may start
+a sign-in itself. Which machine a job reaches and how (its address, the fleet key, the sudo password) is the work's
+`reach`, which the cards that give the controller its fleet fill (`tests/unit/test_control_signins.py`).
 
 The service's entry is `lib/claude_vm/control/service/main.py`, one process started as `--name <the control VM's full
 name> --release <its release>`. It makes no socket of its own: it takes the API's and the page's from systemd by their
@@ -2729,8 +2758,9 @@ one `-h` for each host filed in the key holder's own known-hosts file, `known_ho
 job's account can write, read without blocking or following a link and only as a regular file of the key holder's or
 root's (a wildcard loads nothing, and a second add replaces the first's hosts), and is not loaded while no host is
 filed. A host is filed there by the key holder's `host.file`, never a job's write: on
-the grant of a kind that files (`Allowed.file`: a build and a deploy), a VM's host key under its identity
-(`checks.HOST_KEY_ALIAS_RE`) at the file's end (`relay.file`), once, the same key again no change, another key for
+the grant of a kind that files (`Allowed.file`: a build, a deploy and an adopted machine's proof), a machine's host key
+under its identity (a VM's, `checks.HOST_KEY_ALIAS_RE`, or a listed machine's, `runner.LISTED_IDENTITY`: card L20f) at
+the file's end (`relay.file`), once, the same key again no change, another key for
 that identity refused `host.differs` and that key under another identity `host.elsewhere`, nothing written, so one
 key is one VM's and no key is ever replaced; a name of any other form, a Proxmox host's above all, is refused, which
 keeps a host's name out of the file. That name is not what keeps the fleet key off a Proxmox host: OpenSSH's agent
