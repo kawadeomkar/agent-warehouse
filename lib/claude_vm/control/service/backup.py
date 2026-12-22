@@ -113,6 +113,11 @@ class Backups:
 
         return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **REFUSALS})
 
+    def handback(self, made: jobs.Jobs) -> api.Operation:
+        """names.RETIRE_HANDED, the retire's hand-back (§16.11): made's job-starting operation under plan, given no
+        recipient, since the job seals it to the computer the key holder keeps alone; approvals.py lists it."""
+        return made.operation(names.RETIRE_HANDED, None, self.plan)
+
     async def pruned(self) -> list[str]:
         """The exports waiting past the newest KEPT - 1 removed, oldest first, each audited, so that KEPT wait once the
         one about to be made is: their names."""
@@ -157,4 +162,4 @@ async def due(scheduler: Scheduler, now: int, period: int = PERIOD) -> None:
 
 def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
     """The grant the job is opened with (starter.Grants): its kind, for the controller."""
-    return (names.EXPORT_BACKUP, TARGET) if method == names.EXPORT_BACKUP else None
+    return (method, TARGET) if method in (names.EXPORT_BACKUP, names.RETIRE_HANDED) else None

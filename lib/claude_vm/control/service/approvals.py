@@ -361,6 +361,10 @@ def _app(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
     return Reason.SECRET if arguments.get(REPLACING) is True else None
 
 
+def _handback(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
+    return Reason.SECRET
+
+
 def _spending(act: Act, given: Mapping[str, object], approval: str) -> Mapping[str, object]:
     return {**given, APPROVAL: approval} if act.named else given
 
@@ -379,9 +383,12 @@ def _passed() -> frozenset[str]:
 
 
 APP: Final = "github-app"
+HANDBACK: Final = "hand-back"
 REPLACING: Final = "replace"
-LIST: Final = MappingProxyType({"destroy": _destroy, "deploy": _deploy, "settings": _settings, APP: _app})
-OWN: Final = MappingProxyType({names.MAKE_GITHUB_APP: APP})
+LIST: Final = MappingProxyType(
+    {"destroy": _destroy, "deploy": _deploy, "settings": _settings, APP: _app, HANDBACK: _handback}
+)
+OWN: Final = MappingProxyType({names.MAKE_GITHUB_APP: APP, names.RETIRE_HANDED: HANDBACK})
 
 
 @dataclass(frozen=True)
@@ -724,7 +731,7 @@ class Approvals:
         reason: Reason,
         made: jobs.Jobs | None = None,
     ) -> Mapping[str, object] | _Spent:
-        machines = () if verb in (ACTS, APP) else tuple(await self.machines(verb, given))
+        machines = () if verb in (ACTS, APP, HANDBACK) else tuple(await self.machines(verb, given))
         asked = _Asked(method, verb, dict(given), request, caller, machines, reason)
         approval, nonce = secrets.token_hex(16), secrets.token_bytes(NONCE)
         job = secrets.token_hex(runs.ID_HEX // 2)

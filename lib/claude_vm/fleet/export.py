@@ -40,7 +40,8 @@ KEYS_STORE = "keys.json"
 AUDIT_HEAD = "audit.json"
 CONTROLLER_TOP = (MANIFEST, SERVICE_STORE, KEYS_STORE, AUDIT_HEAD)
 VM_HOST_KEYS = "vm_host_keys"  # §16.11
-CONTROLLER_KEPT = (*CONTROLLER_TOP, VM_HOST_KEYS)
+KEYS_IDENTITY = "keys_identity"  # §16.11
+CONTROLLER_KEPT = (*CONTROLLER_TOP, VM_HOST_KEYS, KEYS_IDENTITY)
 HOST_FILES = (hosts.HOST_FILE, overrides.SETTINGS, hosts.ANCHOR, hosts.STAGED)
 HOST_MEMBER = re.compile(
     rf"{overrides.HOSTS}/(?:{patterns.PATTERNS['current_host'].text})/(?:{'|'.join(map(re.escape, HOST_FILES))})"

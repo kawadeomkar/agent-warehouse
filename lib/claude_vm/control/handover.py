@@ -80,7 +80,7 @@ KEEP: Final = "saves.keep"
 UNRECOVERED: Final = f"{KEEP}.recovery"
 PASSKEY_FIELDS: Final = frozenset({"device", "node"})
 APPROVERS_FIELDS: Final = frozenset({"device", "approvers", "seconds"})
-SAVES_FIELDS: Final = frozenset({"computer", "recovery"})
+SAVES_FIELDS: Final = frozenset({"computer", "recovery", "device"})
 NAME_FIELDS: Final = frozenset({"name", "agents", "address"})
 HAND_FIELDS: Final = frozenset({"name", "address"})
 APPROVERS_MOST: Final = 2
@@ -751,12 +751,13 @@ def _name_request(request: Mapping[str, Any]) -> tuple[str, str, str]:
     return str(name), str(agents), str(address)
 
 
-def kept(request: Mapping[str, Any], ask: Ask | None = None) -> dict[str, object]:
+def kept(request: Mapping[str, Any], ask: Ask | None = None, keys: Ask = slots.asked) -> dict[str, object]:
     """Step 10's saves (card L18h): root's saves.keep of the computer's recipient, with the recovery key's where one is
-    given; the answer: kept, saying how many recovery keys are kept, or not where this computer's is not kept and no
-    recovery key was given (a set too full for a new pair refused before then)."""
+    given, then, once kept, the key holder's computer.keep of that recipient and the computer's device, all the
+    hand-back's wrap is sealed to (§16.11); the answer: kept, saying how many recovery keys are kept, or not where this
+    computer's is not kept and no recovery key was given (a set too full for a new pair refused before then)."""
     asking = ask or api_asked
-    computer, recovery = _saves_request(request)
+    computer, recovery, device = _saves_request(request)
     params = {"computer": computer, **({"recovery": recovery} if recovery is not None else {})}
     try:
         found = asking(KEEP, params)
@@ -772,6 +773,7 @@ def kept(request: Mapping[str, Any], ask: Ask | None = None) -> dict[str, object
     recoveries = found.get("recoveries") if isinstance(found, Mapping) else None
     if type(recoveries) is not int or recoveries < 1:
         raise Unhanded(f"The service answered {KEEP} out of its form.")
+    _asked(keys, "computer.keep", {"device": device, "recipient": computer})
     said = "The saves are sealed to this computer's key and the recovery key."
     if recoveries > 1 and changed:
         said = (
@@ -815,15 +817,18 @@ def _approvers_request(request: Mapping[str, Any]) -> tuple[str, int, int]:
     return str(device), int(approvers), int(seconds)
 
 
-def _saves_request(request: Mapping[str, Any]) -> tuple[str, str | None]:
+def _saves_request(request: Mapping[str, Any]) -> tuple[str, str | None, str]:
     from claude_vm.control.job.verbs import RECIPIENT
+    from claude_vm.control.service.keyfiles import DEVICE
 
-    computer, recovery = request.get("computer"), request.get("recovery")
+    computer, recovery, device = request.get("computer"), request.get("recovery"), request.get("device")
     if set(request) != SAVES_FIELDS or not (isinstance(computer, str) and RECIPIENT.fullmatch(computer)):
         raise Unhanded("The saves' request is not of its form: nothing was done.")
     if recovery is not None and not (isinstance(recovery, str) and RECIPIENT.fullmatch(recovery)):
         raise Unhanded("The saves' request is not of its form: nothing was done.")
-    return computer, recovery
+    if not (isinstance(device, str) and DEVICE.fullmatch(device)):
+        raise Unhanded("The saves' request is not of its form: nothing was done.")
+    return computer, recovery, device
 
 
 def _computer_request(request: Mapping[str, Any]) -> tuple[str, str]:

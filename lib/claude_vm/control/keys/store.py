@@ -306,6 +306,11 @@ class Store:
         slots = {slot: wrapped for slot, wrapped in self.slots.items() if slot != MACHINE}
         return _document(None, slots, {entry: kept for entry, kept in self.kept.items() if entry not in UNEXPORTED})
 
+    def wrapped(self, recipient: str) -> str:
+        """The identity held sealed in memory to recipient, an age recipient, armored: the retire's hand-back's wrap
+        (§16.11), written nowhere here; Refused store.sealed."""
+        return _armored(recipient, str(self._held()).encode())
+
     def _checked(self, identity: Identity) -> Identity:
         if self.recipient is None:
             for entry, kept in self.kept.items():
@@ -419,8 +424,11 @@ def _unwrapped(wrapped: str, secret: Secret) -> Identity | None:
 
 
 def _sealed(recipient: str, entry: str, version: int, plain: str) -> str:
+    return _armored(recipient, json.dumps({"name": entry, "version": version, "value": plain}).encode())
+
+
+def _armored(recipient: str, data: bytes) -> str:
     pyrage = sealed.age()
-    data = json.dumps({"name": entry, "version": version, "value": plain}).encode()
     return pyrage.encrypt(data, [pyrage.x25519.Recipient.from_str(recipient)], armored=True).decode()
 
 

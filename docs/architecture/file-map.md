@@ -350,7 +350,7 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   store, sealed to the saves' keys and collected by control sync (L24);
                                   service/retention.py, the daily sweep that keeps the service's store to a size,
                                   its audit trail folded behind a checkpoint (L24c);
-                                  service/retiring.py, the retire's hold: an export and the holder's key job admitted, nothing else (L25a);
+                                  service/retiring.py, the retire's hold: an export, the holder's hand-back and key job admitted, nothing else (L25a);
                                   its lift, and the sign-ins waiting cancelled (L62);
                                   service/page/, the page: its guard, session, stream, templates and screens, a new VM's and the runs';
                                   service/setup.py, the first run's task list the page draws at /setup (L40);

@@ -131,7 +131,8 @@ class Saves:
             await self.kept()
 
     async def waiting(self) -> list[dict[str, object]]:
-        """listed's saves, an export's only of a job whose row in the store is names.EXPORT_BACKUP's."""
+        """listed's saves, an export's only of a job whose row in the store is names.EXPORT_BACKUP's or the
+        hand-back's (names.RETIRE_HANDED)."""
         import asyncio
 
         exporting = await self.store.read(_exporting)
@@ -328,8 +329,8 @@ def _read(path: Path, most: int) -> bytes:
 
 
 def _exporting(connection: sqlite3.Connection) -> frozenset[str]:
-    query = "SELECT id FROM jobs WHERE kind = ?"
-    return frozenset(str(job) for (job,) in connection.execute(query, (names.EXPORT_BACKUP,)))
+    query = "SELECT id FROM jobs WHERE kind IN (?, ?)"
+    return frozenset(str(job) for (job,) in connection.execute(query, (names.EXPORT_BACKUP, names.RETIRE_HANDED)))
 
 
 def _setting(name: str, connection: sqlite3.Connection) -> str | None:

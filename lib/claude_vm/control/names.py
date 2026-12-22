@@ -258,6 +258,7 @@ BUILD_IMAGES: Final = "image.build"
 COLLECT_IMAGES: Final = "image.collect"
 EXPORT_BACKUP: Final = "backup.export"
 RETIRE_KEYED: Final = "retire.keyed"  # §16.11
+RETIRE_HANDED: Final = "retire.handed"  # §16.11
 TAKE_MACHINE: Final = "machine.take"
 SCAN_MACHINE: Final = "machine.scan"
 PROVE_MACHINE: Final = "machine.prove"
@@ -276,6 +277,7 @@ JOB_KINDS: Final = (
     BUILD_IMAGES,
     COLLECT_IMAGES,
     EXPORT_BACKUP,
+    RETIRE_HANDED,
     DEPLOY,
     DESTROY,
     TAKE_MACHINE,
