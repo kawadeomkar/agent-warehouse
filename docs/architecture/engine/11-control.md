@@ -1425,7 +1425,7 @@ by no other grant than one that names it), then a login through the relay as the
 exclusively. A proof that fails takes out the key it filed (`host.unfile`, which a proof's grant may ask for its own
 machine alone, shielded from the job's stop, and an unfile that fails passed by so that the proof's own why is said:
 review 682's L1 and L2), so a machine re-keyed under its name is proved afresh; a key filed already for another
-(`host.differs`, a machine handed over then re-keyed) is said with the way out that works today, `aw release` giving the
+(`host.differs`, a machine handed over then re-keyed) is said with the way out that is built, `aw release` giving the
 machine up with the key filed, and that adopting it again at a fleet with a controller is not built yet (`OTHER_FILED`;
 L44b builds it), and one filed for another machine (`host.elsewhere`, two machines of one image) in its own sentence
 (`ELSEWHERE_FILED`; review 663's M3). A machine whose sudo asks that account a password is never handed over: its proof
