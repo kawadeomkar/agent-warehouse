@@ -10,6 +10,8 @@ the bound, the list's. In this process, against stores of the service's own.
 
 from __future__ import annotations
 
+import base64
+import gzip
 import hashlib
 import io
 import json
@@ -44,6 +46,17 @@ from claude_vm.secret import Secret
 JOB = "5e1d0c2b3a4f6e7d"
 SAVE = f"{JOB}-1"
 DOCUMENT = '{"format": 1, "slots": {}, "secrets": {}}\n'
+VM_A = "agent-warehouse-3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b"
+VM_B = "agent-warehouse-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+
+
+def host_key(seed: int) -> str:
+    """An Ed25519 public host key's "<type> <base64>", its 32 bytes seed's alone: of the form ssh files, never one."""
+    blob = b"".join(len(part).to_bytes(4, "big") + part for part in (b"ssh-ed25519", bytes([seed]) * 32))
+    return f"ssh-ed25519 {base64.b64encode(blob).decode()}"
+
+
+HOSTS = {VM_A: host_key(1), VM_B: host_key(2)}
 SERVICE = api.Caller(frozenset(), None, Role.SERVICE)
 
 
@@ -67,8 +80,8 @@ class Ctx:
     write = job_main.Context.write
     handed = job_main.Context.handed
 
-    async def exported(self) -> str:
-        return DOCUMENT
+    async def exported(self) -> tuple[str, dict[str, str]]:
+        return DOCUMENT, dict(HOSTS)
 
     def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
         self.events.append((kind, text))
@@ -97,7 +110,8 @@ async def test_the_job_seals_the_checked_store_the_document_and_the_trail_s_head
     tmp_path: Path, keys
 ) -> None:
     """The service's backup is handed into the folder (0640) and its check kept for health; the job's one save opens
-    by the base's reader with either key to the four members of a control VM's export, the trail's head the store's
+    by the base's reader with either key to the members of a control VM's export, the VMs' public host keys the key
+    holder files among them (card L62), the trail's head the store's
     last row, its record kind export with the digest of what it seals; the job wrote nothing but that save and its
     record; health's record says no export ended yet, the copy's check and the store's size against the bound. A
     trail changed by hand is exported as it is, the row it breaks at said in an event."""
@@ -125,7 +139,8 @@ async def test_the_job_seals_the_checked_store_the_document_and_the_trail_s_head
     record = json.loads((folders[0] / exporting.RECORD).read_text())
     opened_by = [export.read_digested(data, [Secret(str(key))], lambda: None) for key in (laptop, recovery)]
     (members, digest), again = opened_by
-    assert again == opened_by[0] and list(members) == list(export.CONTROLLER_TOP)
+    assert again == opened_by[0] and list(members) == list(export.CONTROLLER_KEPT)
+    assert export.vm_host_keys(members) == HOSTS
     assert {key: record[key] for key in ("save", "kind", "opened", "size")} == {
         "save": SAVE, "kind": waiting.EXPORT, "opened": digest, "size": len(data)
     }  # fmt: skip
@@ -559,3 +574,27 @@ def test_an_export_that_opens_to_no_control_vm_s_is_refused_and_nothing_is_kept(
         with pytest.raises(collecting.Failed, match=why):
             collecting.exported(SAVE, tmp_path / "exports", laptop, _channel(_header(data, save=SAVE), tmp_path))
         assert list((tmp_path / "exports").iterdir()) == []
+
+
+def test_a_controller_s_export_carries_the_vms_host_keys_alone_and_reads_none_where_it_holds_none() -> None:
+    """Card L62: the export's VM_HOST_KEYS holds one known-hosts line per VM, read back by identity, so that a computer
+    taking the fleet back checks a VM the controller made after the hand-over; an export written before it held none
+    reads as none; a line that is no VM's host key, an identity twice, or the member in a standalone export, refuses
+    the export whole."""
+    made = 1_700_000_000.0
+    plain = exporting.archive(gzip.compress(b"s" * 64), DOCUMENT, {"seq": 0}, made, HOSTS)
+    members = export._members(plain)
+    export._held(members)
+    assert members[export.VM_HOST_KEYS] == f"{VM_B} {HOSTS[VM_B]}\n{VM_A} {HOSTS[VM_A]}\n".encode()
+    assert export.vm_host_keys(members) == HOSTS
+    older = export._members(exporting.archive(gzip.compress(b"s" * 64), DOCUMENT, {"seq": 0}, made))
+    assert export.VM_HOST_KEYS not in older and export.vm_host_keys(older) == {}
+    for held in (f"{VM_A} ssh-ed25519 AAAA\n", f"lab {HOSTS[VM_A]}\n", f"{VM_A} {HOSTS[VM_A]}\n" * 2):
+        with pytest.raises(export.Refused, match=export.VM_HOST_KEYS):
+            export.vm_host_keys({export.VM_HOST_KEYS: held.encode()})
+    with pytest.raises(ValueError, match="identity alone"):
+        export.vm_host_keys_member({"lab": HOSTS[VM_A]})
+    standalone = {name: b"" for name in export.NEEDED} | {export.VM_HOST_KEYS: b""}
+    standalone[export.MANIFEST] = json.dumps({"format": 1, "mode": export.MODE}).encode()
+    with pytest.raises(export.Refused, match="never carries"):
+        export._held(standalone)

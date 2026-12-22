@@ -1769,3 +1769,23 @@ async def test_an_unlock_whose_device_is_revoked_while_its_passphrase_opens_leav
         "grants": 0,
         "exported": store.digest(holder.store.exported()),
     }
+
+
+@pytest.mark.anyio
+async def test_an_export_s_grant_is_told_each_vm_s_public_host_key_filed_beside_the_store(tmp_path: Path) -> None:
+    """Card L62: store.export answers, beside the store's document, the public host key filed under each VM's identity
+    (relay.filed_keys), so that the export carries the keys of the VMs the controller made; a line under no VM's
+    identity, a comment and an identity with two keys are left out; a holder with no agent loaded answers none."""
+    from test_control_backup import host_key
+
+    from claude_vm.control.keys.relay import Agent
+
+    known = tmp_path / "known_hosts"
+    one, two = host_key(1), host_key(2)
+    known.write_text(f"{FILED_A} {one}\n# {FILED_B} {one}\nlab {two}\n{FILED_B} {one}\n{FILED_B} {two}\n")
+    holder = _unsealed(tmp_path / "keys", agent=Agent(known, tmp_path / "agent"))
+    peer = await _redeemed(holder, kind=names.EXPORT_BACKUP)
+    said = await _ok(holder, peer, "store.export")
+    assert said == {"store": holder.store.exported(), "hosts": {FILED_A: one}}  # type: ignore[union-attr]
+    alone = _unsealed(tmp_path / "alone")
+    assert (await _ok(alone, await _redeemed(alone, kind=names.EXPORT_BACKUP), "store.export"))["hosts"] == {}
