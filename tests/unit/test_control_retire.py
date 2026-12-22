@@ -638,7 +638,9 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
     authorized_keys2. alpha is proved by your key on a login of its own; beta, which holds no line of it, is not, and
     step 8 takes nothing from it; nor where its line stands but the login is refused (no master rides it); ghost is
     gone. Once beta holds your line, the fleet key comes out of every file, your line kept, each off the list; a file
-    left as it was (a hard link) keeps beta on the list, said. A changing run is refused beta while it is listed."""
+    left as it was (a hard link) keeps beta on the list, said. A changing run is refused beta while it is listed.
+    L25b's check: a VM whose host key this computer never filed (one the controller made after the hand-over, its key
+    filed at the key holder alone, which no export carries) is not proved, its key not taken at first use."""
     from test_aw_keylines import _sshd
 
     monkeypatch.setattr(machines, "PYTHON", "python3")
@@ -705,6 +707,12 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
             (beta / "linked").write_text(f"{FLEET_KEY} linked\n")
             os.link(beta / "linked", beta / "authorized_keys2")
             [left] = asyncio.run(machines.unkeyed(ctx, host, ("beta",), (key,), done.append))
+            product = Path(os.environ["HOME"]) / ".ssh" / "agent-warehouse.known_hosts"
+            unfiled = [each for each in product.read_text().splitlines() if each != made["alpha"].line]
+            product.write_text("".join(f"{each}\n" for each in unfiled))
+            [unpinned] = asyncio.run(machines.proved(ctx, host, ("alpha",)))
+            assert "Host key verification failed" in unpinned.why, unpinned
+            assert product.read_text().splitlines() == unfiled
         assert left.startswith("beta: the retired controller's key was not taken out (") and "hard-links" in left, left
         assert done == ["alpha", "beta"] and FLEET_KEY in (beta / "linked").read_text()
         assert alone and all(alone), alone

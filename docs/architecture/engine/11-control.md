@@ -1212,12 +1212,20 @@ export's. (5) A retire given up after the hand-back leaves the computer able to 
 is its own fleet's, but nothing sealed later is safe from a copy of the wrap: the store is then re-keyed (`rekey`)
 before the controller drives the fleet again. (6) The machine slot and GitHub's login stay out of it, as of every
 export (`UNEXPORTED`). The reading is this card's; the wrap itself, its verb and its export, are still to build.
-**The retire's mark on every host** (card L25b, `control/retire_hosts.py`'s `unnamed`): as each host's
-administrator, every pool's mark is read and compared with `fleet/mark.py`'s `unnamed` before any is written, so that a
-mark naming another fleet or another control VM, or none that can be read, refuses the step with nothing written,
-naming that pool and host; then each is written in order, the current host's first, read again as it is written
-(`pve/outside.py`'s `pool_marked`). A mark naming none already is left and said, so that a retire stopped between two
-hosts finishes run again (`tests/unit/test_control_retire_hosts.py`).
+**The retire's mark on every host** (card L25b, `control/retire_hosts.py`'s `unnamed`): as each host's administrator,
+every pool's mark is read and compared with `fleet/mark.py`'s `unnamed` before any is written, so that a mark naming
+another fleet or another control VM, or none that can be read, refuses the step with nothing written, naming that pool
+and host; then each is written in order, the current host's first (`pve/outside.py`'s `pool_marked`), and each read
+again: one that does not read as this fleet's mark naming none (a write lost, another's after it) refuses the step,
+naming what it holds, so that the record never copies a mark no host holds; the current host's, read again, is the mark
+handed back for `mark_copied`. A mark naming none already is left and said, so that a retire stopped between two hosts
+finishes run again (`tests/unit/test_control_retire_hosts.py`). The import brings no host key of a VM the controller
+made after the hand-over: the controller files each in its key holder's known-hosts file (`keys/relay.py`'s `kept`),
+which neither the store's document (`Store.exported`) nor a controller's export (`fleet/export.py`'s `CONTROLLER_TOP`)
+carries, and this computer's proof checks a VM's key strictly against its own file, never taking one at first use, so
+such a VM is not proved and the retire stops before the record (`UNPROVED`, `tests/unit/test_control_retire.py`). The
+hand-back is to carry the keys the key holder files, public keys alone, and the import to file each where none is,
+refusing one filed that differs (cards L25a's and L25b's left work).
 `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
 is out of help and the command reference until card L20g (`until`) and refused before anything: first with any of the
 control VM's options, `--rebuild` too (`ALONE`); then by name (`refusal`: this computer, which is `localhost`,
