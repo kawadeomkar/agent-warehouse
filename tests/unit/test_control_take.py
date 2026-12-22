@@ -441,6 +441,7 @@ def _computer(tmp_path: Path, export_head: bytes | None = b"age-encryption.org/v
     folder.mkdir(parents=True)
     kept: dict[str, object] = {"format": 1, "vmid": 100, "tpm": False, "mark": "m1", "handed": [VM, OTHER_VM, "pi"]}
     kept["imported"], kept["imported_vault"] = "0" * 64, sealed.digest(where)
+    kept["handed_names"] = {VM: "alpha", OTHER_VM: "two\nlines"}
     kept |= dict.fromkeys(("host", "node", "name", "address", "gateway", "nameserver"), "x")
     if export_head is not None:
         (tmp_path / "fleet.age").write_bytes(export_head + b"rest")
@@ -464,7 +465,12 @@ def test_each_vm_is_taken_in_turn_a_failed_one_keeps_the_person_s_key_and_the_va
     err = io.StringIO()
     every, lines = taken.take(controller, tmp_path, where, {}, err=err)
     assert not every and started == [VM, OTHER_VM]
-    assert lines[:2] == [taken.TOOK.format(machine=VM), taken.UNTAKEN.format(machine=OTHER_VM, why="UNSETTLED")]
+    # test: card L67 (X25a's F5), each VM named beside its identity where its name was kept of one line
+    assert lines[:2] == [
+        taken.TOOK.format(machine=f"alpha ({VM})"),
+        taken.UNTAKEN.format(machine=OTHER_VM, why="UNSETTLED"),
+    ]
+    assert err.getvalue().splitlines()[0] == taken.TAKING.format(machine=f"alpha ({VM})")
     assert "control take" in lines[-1] and sealed.path(where).exists() and paths.key_file(where).exists()
     assert json.loads((controller.folder / "bootstrap.json").read_text())["taken"] == [VM]
     every, lines = taken.take(controller, tmp_path, where, {}, err=err)
