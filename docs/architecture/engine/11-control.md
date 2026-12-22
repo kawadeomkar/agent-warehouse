@@ -1433,7 +1433,9 @@ and the fleet's VMs listed, each refusal said before the yes with nothing made, 
 Else the plan (`PLANNED`, then at a fleet with hosts `on.HOSTS` and the VMs' `HANDING_VMS`: the controller and the machine, the bootstrap account and its expiry, its host key taken at this
 first connection and pinned for its address in the state folder's `known_hosts` or checked against the one pinned
 there, the steps after, what it changes there and what stays as it was, below) and the yes. Then the export, written by `export.checked` and
-`export.write` as the control VM's run writes it (a fleet of machines alone exports, card L71); the bootstrap key and
+`export.write` as the control VM's run writes it (a fleet of machines alone exports, card L71), the vault's and
+`machines.yml`'s digests it was written of kept in the bootstrap's record (`_export_kept`), so that the last step
+writes it no second time (review 699's M1); the bootstrap key and
 the bootstrap's record (VMID 0, the machine's port kept where it is not 22, every ssh of the bootstrap's at that port,
 `Plan.port`); then `enrolled`: the person's sudo password asked hidden (sent only where sudo asks one, never kept), the
 guest helper's `bootstrap-make` making `names.BOOTSTRAP` with the bootstrap key alone and an expiry two days on, never
@@ -1446,7 +1448,8 @@ at a fleet with none, the bootstrap's record keeping them (`_hosts_given`) and t
 over a direct way: the release, the store, the tailnet, this computer enrolled, the
 passkey, the saves and the last step as a control VM's, said as `HANDED_ON`, each of its words said of the machine and
 of `control --on`'s line (`bootstrap.worded`, through `Half`'s `noun` and `again`; a login left named as one
-where the run signs in to a host, `signed`). Each refusal once the account may
+where the run signs in to a host, `signed`; the control VM and its name said as the controller of that name on the
+machine, `name`), the refusals of the fleet's hosts before the plan (`places`, `AUDIT_TAKEN`) worded the same. Each refusal once the account may
 be made, and a cancel or an interrupt there, says it stays until its expiry and the command that removes it now
 (`OPEN`, `removal`). What `--on` changes on the machine is the controller's accounts, folders, packages and units; the
 apt sources of Tailscale and GitHub's CLI, each added only where the machine has no source of its own for its URI,

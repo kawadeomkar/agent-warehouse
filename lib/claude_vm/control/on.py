@@ -323,12 +323,13 @@ def installed(run: Any, home: Home, machine: str, values: Mapping[str, object], 
     if unnamed:
         print(unnamed, file=sys.stderr)
         return EXITS["refused"]
+    noun, again = spoken(machine, values)
     try:
         every = bootstrap.places(environ) if hosts.Layout(home, environ).every() else ()
     except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
-        return bootstrap._refused(str(error))
+        return bootstrap._refused(bootstrap.worded(str(error), noun, again, True, name))
     if taken := bootstrap.audit_taken(every):
-        return bootstrap._refused(taken)
+        return bootstrap._refused(bootstrap.worded(taken, noun, again, True, name))
     told: list[str] = []
 
     async def body(ctx: Any) -> int:
@@ -350,9 +351,8 @@ def installed(run: Any, home: Home, machine: str, values: Mapping[str, object], 
     except bootstrap.Refused as refusal:
         print(refusal, file=sys.stderr)
         return EXITS["refused"]
-    noun, again = spoken(machine, values)
     for each in told:
-        print(bootstrap.worded(each, noun, again, bool(every)), file=sys.stderr if status else sys.stdout)
+        print(bootstrap.worded(each, noun, again, bool(every), name), file=sys.stderr if status else sys.stdout)
     return status
 
 
@@ -508,9 +508,11 @@ async def _made(
         if await asyncio.to_thread(b.prepared, folder, plan) is None:
             await asyncio.to_thread(b._record, folder, plan, 0)
         kept = await asyncio.to_thread(b._hosts_given, folder, b._hosts_of(half.where.every), ())
+        listed = await asyncio.to_thread(b._listed_digest, home)
         exported = await asyncio.to_thread(
             b.exported, home, key, target, sealing, folder, kept, b.EXPORT_REFUSED, environ
         )
+        await asyncio.to_thread(b._export_kept, folder, exported[1], listed)
         public = await asyncio.to_thread(b.bootstrap_key, folder)
         enrolling[0] = True
         made, refused = await enrolled(ctx, host, plan, reached, public, folder, reaching)
