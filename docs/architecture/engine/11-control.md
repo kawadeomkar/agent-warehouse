@@ -829,9 +829,9 @@ against `CONTROL_CALLS`, the plan is said with the VMID it takes (where the temp
 asked once it is built), and only a `yes` goes on. The run is drawn by a live view of its own, as `init`'s is
 (`runs/live.py`, [§16.8](8-runs.md)): the template's stage, passed over where the template is usable; each report
 said above its region as it comes, the second approver's way among them; a run's sentence, where it ends short, said
-above it too, before the summary, a `no` as the person's answer (`Context.decline`) and never as a failure; what a
-hand-over leaves to do NEXT STEPS' lines as well, and its last words after the summary (card L53,
-`test_control_bootstrap.py`). Each step reads what is
+above it too, before the summary, and in its text log; a `no` as the person's answer (`Context.decline`), exit 1, and
+never as a failure; what a hand-over or a rebuild leaves to do NEXT STEPS' lines as well, and its last words after
+the summary (cards L53 and L61, `test_control_bootstrap.py`). Each step reads what is
 there first, so a run that stopped anywhere is run again, and each is said as it is done: after the `yes` and before the
 clone, the VMID and the plan (its host, name, node, address, gateway, name server and TPM) are filed in the client's
 state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark the clone's `POST` writes into its

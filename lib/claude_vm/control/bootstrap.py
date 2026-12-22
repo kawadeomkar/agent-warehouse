@@ -2081,6 +2081,7 @@ def control(run: Any, **values: object) -> int:
                 login.admin.close()
         for each in said if status else ():
             print(each, file=sys.stderr, flush=True)
+            textlog.note(ctx.job, each)
         if status:
             said.clear()
         return status
@@ -2407,8 +2408,13 @@ def control(run: Any, **values: object) -> int:
             return printer.said(RECORDED, {"file": records.path(place.home), "controller": controller, "sync": sync})
 
         async def rehanded(handing: str) -> int:
+            ctx.emit("stage", None, template.STAGE, outcome="skipped")
             try:
                 kept = await asyncio.to_thread(prepared, folder, plan)
+                earlier = (kept or {}).get("export")
+                there = isinstance(earlier, str) and os.path.lexists(earlier)
+                if there:
+                    ctx.emit("next", None, EXPORT_KEPT.format(target=earlier), matter="fleet")
                 client = await asyncio.to_thread(client_kept, folder)
                 if client is None or client[0] != handing:
                     named = {"file": records.path(place.home), "handing": handing, "folder": folder / state.FILE}
@@ -2422,8 +2428,7 @@ def control(run: Any, **values: object) -> int:
                 why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
                 said.append(UNREACHED.format(why=why))
                 return EXITS["failed"]
-            vmid, earlier = (kept or {}).get("vmid"), (kept or {}).get("export")
-            there = isinstance(earlier, str) and os.path.lexists(earlier)
+            vmid = (kept or {}).get("vmid")
             filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "recorded": recorded_said(handing)}
             filled["exported"] = f"{EXPORT_KEPT.format(target=earlier)} " if there else ""
             said.append(printer.said(REHANDED if KEY_GONE in handed_said else NOW_HANDED, filled))
@@ -2798,6 +2803,9 @@ def control(run: Any, **values: object) -> int:
                 filled |= {"repinned": rebuilt.repinned_said(repinned, folder)}
                 filled |= {"reviewed": Line("control", {"word": "reviewed"}, host_flag="")}
                 said.append(printer.said(rebuilt.REBUILT, {**filled, "recorded": recorded_said(controller)}))
+                todos = {"vm": printer.said(rebuilt.REVIEWED, filled), "github": rebuilt.SIGNED_OUT}
+                for matter, todo in todos.items():
+                    loop.call_soon_threadsafe(partial(ctx.emit, "next", None, todo, matter=matter))
                 return EXITS["done"]
             computer, dialled, controller = await enrolled(tailnet)
             device, node = computer_device(computer)
@@ -2810,7 +2818,7 @@ def control(run: Any, **values: object) -> int:
             return EXITS["failed"]
         except Refused as refusal:
             said.append(str(refusal))
-            return EXITS["failed"]
+            return EXITS["refused" if str(refusal) in (UNLINKED, UNRECOVERED) else "failed"]
         except OSError as error:
             said.append(UNREACHED.format(why=one_line(f"{error.filename or folder}: {error.strerror or error}", 300)))
             return EXITS["failed"]
