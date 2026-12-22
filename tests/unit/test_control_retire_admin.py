@@ -30,6 +30,7 @@ from test_control_retire import Over as Stood
 
 from claude_vm.control import bootstrap, retire, retire_hosts
 from claude_vm.control.client import handback, saves, state
+from claude_vm.control.job import backup as exporting
 from claude_vm.control.keys import store
 from claude_vm.engine import init as engine_init
 from claude_vm.engine import init_api, release
@@ -66,27 +67,19 @@ def _saves_key(home: paths.Home) -> x25519.Identity:
     return key
 
 
-def handed_back(
-    target: Path, to: x25519.Identity, hosts: dict[str, str], wrapped: bool = True, mode: str = export.CONTROLLER
-) -> Path:
-    """A hand-back at target as the controller's export job seals it: its store holding the fleet's token and the
-    store's own audit token, the store's identity wrapped for to, each VM's host key, sealed to to."""
+def handed_back(target: Path, to: x25519.Identity, hosts: dict[str, str], wrapped: bool = True) -> Path:
+    """A hand-back at target as the retire's export job writes it (job/backup.py's archive and sealed, L68's): its
+    store holding the fleet's token and the store's own audit token, the store's identity wrapped for to (Store.wrapped,
+    armored), each VM's host key, sealed to to."""
     folder = target.parent / f"{target.name}.store"
     folder.mkdir()
     kept = store.Store.create(folder, {})
     kept.put("token@pve", Secret(TOKEN))
     kept.put(f"{store.AUDIT_TOKEN}@pve", Secret(AUDIT))
     assert kept.identity is not None
-    members = {
-        export.MANIFEST: export.manifest(None, 0.0, mode),
-        export.SERVICE_STORE: export.packed(b"s"),
-        export.KEYS_STORE: kept.exported().encode(),
-        export.AUDIT_HEAD: b"{}",
-        export.VM_HOST_KEYS: export.vm_host_keys_member(hosts),
-    }
-    if wrapped:
-        members[export.KEYS_IDENTITY] = pyrage.encrypt(str(kept.identity).encode(), [to.to_public()])
-    target.write_bytes(pyrage.encrypt(export.archive(members, 0.0), [to.to_public()]))
+    wrap = kept.wrapped(str(to.to_public())) if wrapped else None
+    plain = exporting.archive(export.packed(b"s"), kept.exported(), {}, 0.0, hosts, wrap)
+    target.write_bytes(exporting.sealed(plain, (str(to.to_public()),)))
     return target
 
 
