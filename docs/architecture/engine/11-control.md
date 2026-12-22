@@ -1568,7 +1568,8 @@ keys to it and to its saves, `bootstrap.json`, `retire.json`), so a control VM's
 the recovery key; an agents' server registered with an agent device is named, since every run now leaves the device
 aside, with `aw mcp`, which registers it again, its options the person's (`tests/unit/test_control_retire_admin.py`).
 `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
-is out of help and the command reference until card L20i (`until`) and refused before anything: first with any of the
+is in help and the command reference since card L20i ran it whole in containers (`molecule/on/`, [testing.md
+§11.3](../testing.md#113-the-playbook-scenario--just-test-system)), and refused before anything: first with any of the
 control VM's options, `--rebuild` too (`ALONE`), `--name` alone taken with it; then by name (`refusal`: this computer,
 which is `localhost`, `localhost.localdomain`, a loopback or unspecified IPv4 address in any form the resolver takes, or
 its own host name, whole or its first label (`here`); a machine `machines.yml` lists by its name or address; a Proxmox
@@ -1622,7 +1623,8 @@ which apt then installs from, and removed again by a role that fails after addin
 accounts alone (`install.drop_in`'s `own`: the password and keepalive lines in the bridge's and the jump's `Match User`
 blocks, none outside them), whose key lines answer only from the tailnet's ranges and the networks of the interface it
 is reached on (the updater's `from=`, `_held_from`, read back without it); and Tailscale joined, a node this run did not
-join never logged out (`handover.UNJOINED`). Its interfaces, its firewall (no table, `nftables` not installed, and the
+join never logged out (`handover.UNJOINED`). Its interfaces, its firewall (no table, `nftables` not installed, nor any
+package's recommends, since iptables', which Tailscale's depends on, is `nftables`: card L20i's run found it, and the
 role's `ssh.socket` and `nftables.service` checks skipped), apt's upgrade settings (no `names.UNATTENDED`,
 `unattended-upgrades` not installed: the person's own), its other services and `sshd`'s password settings for every
 other account stay as they were, the hand-over naming no agents' bridge and, where the address is `tailscale0`'s, no

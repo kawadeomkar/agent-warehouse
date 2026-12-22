@@ -1,0 +1,79 @@
+---
+# control --on run whole against the built command (card L20i): the computer, the controller's machine and two adopted
+# machines, each a container that boots systemd, on a LAN of the scenario's own, the computer and the controller's
+# machine on a tailnet of their own too, the computer at its node's address. driver.py lays the machines and the computer
+# (prepare.yml), runs control --on once with the second machine off (converge.yml), and runs M-4's and X72's cases
+# against what it left, the run again among them (verify.yml) (docs/architecture/testing.md §11.3). No idempotence
+# stage: a second converge is verify's run again, which asks nothing and must finish the machine that was off.
+platforms:
+  - name: agent-warehouse-on-controller
+    image: "${MOLECULE_IMAGE:-geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14}"
+    pre_build_image: true
+    # a cgroup namespace of its own, as the controller scenario's: the key holder grants a job's group alone
+    command: "/bin/sh -c 'mount -t cgroup2 cgroup2 /sys/fs/cgroup && exec /lib/systemd/systemd'"
+    privileged: true
+    cgroupns_mode: private
+    tmpfs:
+      - /run
+      - /run/lock
+    docker_networks:
+      - name: aw-on-lan
+        ipam_config:
+          - subnet: 198.51.100.0/24
+            gateway: 198.51.100.1
+      - name: aw-on-tailnet
+        ipam_config:
+          - subnet: 100.101.102.0/24
+            gateway: 100.101.102.1
+    networks:
+      - name: aw-on-lan
+        ipv4_address: 198.51.100.10
+      - name: aw-on-tailnet
+        ipv4_address: 100.101.102.103
+  - name: agent-warehouse-on-computer
+    image: "${MOLECULE_IMAGE:-geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14}"
+    pre_build_image: true
+    command: "/bin/sh -c 'mount -t cgroup2 cgroup2 /sys/fs/cgroup && exec /lib/systemd/systemd'"
+    privileged: true
+    cgroupns_mode: private
+    tmpfs:
+      - /run
+      - /run/lock
+    networks:
+      - name: aw-on-lan
+        ipv4_address: 198.51.100.20
+      - name: aw-on-tailnet
+        ipv4_address: 100.101.102.104
+  - name: agent-warehouse-on-a
+    image: "${MOLECULE_IMAGE:-geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14}"
+    pre_build_image: true
+    command: "/bin/sh -c 'mount -t cgroup2 cgroup2 /sys/fs/cgroup && exec /lib/systemd/systemd'"
+    privileged: true
+    cgroupns_mode: private
+    tmpfs:
+      - /run
+      - /run/lock
+    networks:
+      - name: aw-on-lan
+        ipv4_address: 198.51.100.11
+  - name: agent-warehouse-on-b
+    image: "${MOLECULE_IMAGE:-geerlingguy/docker-ubuntu2404-ansible@sha256:29e6f9d736c3401815d98f626a41c55a54a4ef1edb9d1d1223018746d3acba14}"
+    pre_build_image: true
+    command: "/bin/sh -c 'mount -t cgroup2 cgroup2 /sys/fs/cgroup && exec /lib/systemd/systemd'"
+    privileged: true
+    cgroupns_mode: private
+    tmpfs:
+      - /run
+      - /run/lock
+    networks:
+      - name: aw-on-lan
+        ipv4_address: 198.51.100.12
+scenario:
+  test_sequence:
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - verify
+    - destroy

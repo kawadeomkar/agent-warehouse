@@ -1,0 +1,20 @@
+---
+- name: Wait for the containers to boot
+  ansible.builtin.import_playbook: ../../tests/molecule/boot_wait.yml
+
+# The machines and the computer, made by driver.py: each machine's sshd, the person's account and the tailnet's and the
+# release's stand-ins on the controller's machine, the owner's account and marker on each adopted machine, and the
+# computer's fleet, its home and this checkout laid as an installed release.
+- name: Lay the machines and the computer
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run driver.py prepare
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/driver.py"
+          - prepare
+          - "{{ lookup('env', 'MOLECULE_EPHEMERAL_DIRECTORY') }}/on"
+      changed_when: true

@@ -321,8 +321,26 @@ async def test_the_computer_reaches_each_machine_listed_with_the_vault_s_sudo_pa
             pass
 
 
+def _scanned(tmp_path: Path, keys: list[str]) -> tuple[Mapping[str, object], ...]:
+    """The scan's event as the job's own writer (job_main.Events) puts it in its file and the computer follows it: its
+    keys in its data (card L20i's run in containers)."""
+    import json
+    import os
+
+    folder = os.open(tmp_path, os.O_RDONLY)
+    try:
+        events = job_main.Events.opened(folder)
+        events.add(prove.SCANNED, PI, "scanned", **{prove.KEYS: keys})
+        os.close(events.handle)
+    finally:
+        os.close(folder)
+    lines = (tmp_path / job_main.EVENTS).read_text().splitlines()
+    (tmp_path / job_main.EVENTS).unlink()
+    return tuple(json.loads(line) for line in lines)
+
+
 def test_the_computer_proves_a_key_it_holds_that_the_scan_showed_and_a_refusal_is_a_failed_proof(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     answers: list[object] = []
     asked: list[tuple[str, dict[str, object]]] = []
@@ -335,7 +353,7 @@ def test_the_computer_proves_a_key_it_holds_that_the_scan_showed_and_a_refusal_i
     client = state.Controller("c", "aw-control", "computer1", Path("/nonexistent"))
     held = {"pi": (OTHER, HOST), "box": (OTHER,)}
     relayed = handing.Relayed("c", client, Path("/nonexistent"), held, err=io.StringIO())
-    answers.extend([({"kind": prove.SCANNED, prove.KEYS: [HOST]},), (), "the controller refused machine.scan: no"])
+    answers.extend([_scanned(tmp_path, [HOST]), (), "the controller refused machine.scan: no"])
     assert asyncio.run(relayed.scanned("pi")) == (HOST,)
     assert asyncio.run(relayed.proved("pi")) == adopted.Proof(True)
     assert asked[-1] == (names.PROVE_MACHINE, {prove.MACHINE: PI, prove.KEY: HOST})
@@ -347,7 +365,7 @@ def test_the_computer_proves_a_key_it_holds_that_the_scan_showed_and_a_refusal_i
     assert len(asked) == 4
     # Review 663's M1: a machine never scanned (adopted.one's) is scanned first, and its proof refused where that fails.
     fresh = handing.Relayed("c", client, Path("/nonexistent"), held, err=io.StringIO())
-    answers.extend([({"kind": prove.SCANNED, prove.KEYS: [OTHER]},), (), "ssh-keyscan answered no host key"])
+    answers.extend([_scanned(tmp_path, [OTHER]), (), "ssh-keyscan answered no host key"])
     assert asyncio.run(fresh.proved("pi")) == adopted.Proof(True)
     assert asked[-2:] == [
         (names.SCAN_MACHINE, {prove.MACHINE: PI}),

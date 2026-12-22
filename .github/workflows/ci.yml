@@ -370,12 +370,12 @@ jobs:
       - name: Molecule test (the system play)
         run: just test system
 
-  # The new engine's six scenarios of molecule/, one job each: the system play, converged in a container by its
+  # The new engine's seven scenarios of molecule/, one job each: the system play, converged in a container by its
   # layer-1 child, the adoption marker, its helper's verbs run as root in a container, the add-on's keeper of Claude's
   # sign-in, its helper's verbs run as root in a container that boots systemd, the add-on's automation account, its
   # helper's verbs run as root against a real sshd in a container that boots systemd, the add-on's job unit, two jobs
-  # started by the service's starter in a container that boots systemd, and the add-on's controller role, converged in
-  # a container that boots systemd.
+  # started by the service's starter in a container that boots systemd, the add-on's controller role, converged in a
+  # container that boots systemd, and aw control --on run whole, the controller on a container of its own.
   system:
     name: Molecule (${{ matrix.name }})
     if: >-
@@ -409,6 +409,9 @@ jobs:
           # The add-on's controller role, converged in a container that boots systemd, its units and sshd checked live.
           - name: controller role
             type: controller
+          # aw control --on run whole, the controller installed on a container and two adopted machines handed over.
+          - name: controller on a machine of your own
+            type: 'on'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
