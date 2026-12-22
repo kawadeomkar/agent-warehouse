@@ -105,12 +105,11 @@ LOADED = (
     "exec(compile(b.read(n), 'installed', 'exec'), {'__name__': '__main__'})"
 )
 VERBS_SAID = (
-    "the verbs are account-drop, account-end, account-keys, account-make, base-read, claude_config_carry, "
-    "claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export, git_checkouts_info, "
-    "git_sync_apply, git_sync_info, keylines-add, keylines-connection, keylines-files, keylines-list, keylines-only, "
-    "keylines-remove, marker-drop, marker-look, marker-read, marker-remove, marker-swap, marker-write, present, probe, "
-    "run-hold, "
-    "signin-complete, signin-end, signin-start, signin-watch"
+    "the verbs are account-drop, account-end, account-keys, account-make, base-read, bootstrap-make, "
+    "claude_config_carry, claude_config_info, claude_sessions_copy, claude_sessions_info, clones, export, "
+    "git_checkouts_info, git_sync_apply, git_sync_info, keylines-add, keylines-connection, keylines-files, "
+    "keylines-list, keylines-only, keylines-remove, marker-drop, marker-look, marker-read, marker-remove, "
+    "marker-swap, marker-write, present, probe, run-hold, signin-complete, signin-end, signin-start, signin-watch"
 )
 # ruff's rules that would write the helper's folder past FLOOR, which lib/**'s py313 would otherwise apply there.
 PAST_THE_FLOOR = {"UP017", "B905"}

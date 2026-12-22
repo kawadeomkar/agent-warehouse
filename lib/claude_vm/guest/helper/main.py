@@ -23,6 +23,8 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
 - account-make, account-keys, account-end, account-drop: the automation account aw-auto of an adopted machine, as root:
   made with its rule and its keys, its keys made exact, its sessions of other keys ended, and removed whole
   (account.py, the add-on's): one JSON line, and the verb's own exit status.
+- bootstrap-make: control --on's bootstrap account aw-bootstrap made as account-make makes aw-auto (account.py, card
+  L20g): one JSON line, and the verb's own exit status.
 - base-read: what layer 1's raw base check reads of the machine, its os-release's family, uname's machine and its
   userland's bits, as the account (marker.py): one JSON line.
 - keylines-connection, keylines-files, keylines-list, keylines-remove, keylines-add, keylines-only: the account's
@@ -83,6 +85,7 @@ STEPS = {
     "account-keys": ("account", "keys"),
     "account-end": ("account", "end"),
     "account-drop": ("account", "drop"),
+    "bootstrap-make": ("account", "bootstrap"),
 }
 VERBS.update({verb: module for verb, (module, _) in STEPS.items()})
 BASIC = "ansible.module_utils.basic"
