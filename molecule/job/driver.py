@@ -30,7 +30,7 @@ import service
 import work
 
 from claude_vm.control import names
-from claude_vm.control.job import units
+from claude_vm.control.job import opening, units
 from claude_vm.control.service import jobs, starter
 from claude_vm.runs import job as runs
 
@@ -228,8 +228,9 @@ def verify(container: str) -> dict[str, object]:
         if not isinstance(unit, dict) or not isinstance(unit.get("result"), str):
             failed.append(f"the {name}'s record has no result of its unit's: {found}")
     deployed = _json(container, f"{state}/{service.DEPLOYER}/{runs.RECORD}")
-    if deployed.get("outcome") != "failed" or "no host is opened" not in str(deployed.get("why")):
-        failed.append(f"the deploy's record: {deployed}")
+    told = [str(event.get("text")) for event in _events(container, f"{state}/{service.DEPLOYER}")]
+    if deployed.get("outcome") != "failed" or not any(opening.UNHANDED in line for line in told):
+        failed.append(f"the deploy's record: {deployed}, and what it said: {told}")
     probes = [event.get("data") for event in _events(container, trier) if event.get("kind") == "probe"]
     probe = probes[0] if len(probes) == 1 and isinstance(probes[0], dict) else {}
     if probe.get("own_write") != work.DONE:

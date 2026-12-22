@@ -797,7 +797,7 @@ with SIGKILL, and its runtime directory is gone with its unit; last, a job whose
 `inputs.json` is the jobs' account's must refuse its start, and one `deploy`, the add-on's own kind of work, runs to its
 end. Root then reads each folder: each job started and wrote its own record and the result its unit left, the holder's
 ended as cancelled by the scenario and the trier's as succeeded and the killed job's as failed, the deploy's as failed
-saying no host is opened for it (until the controller's fleet opens one, L46a), the holder's and the killed job's
+saying the service handed it no fleet's record, so no host is opened (`opening.UNHANDED`, card L58), the holder's and the killed job's
 folders hold their inputs, the starter's `unit.json`, the record and the events alone, the jobs' folder what it held,
 and no runtime directory is left. A job that refuses its start in its unit (review 481's first finding), a jobs' folder
 its group can search (its second), a job left dumpable, `PrivateUsers=` dropped, `/run` or `/dev/shm` left shared,
@@ -833,7 +833,8 @@ past its start limit until both sockets are failed, is brought back by the kick 
 asks the service for a deploy through the bridge, the service under its unit as the role installs it, no drop-in, its
 fleet alone stood in by a hook in the release's packages until the controller's fleet is opened (L18c, L19): the job is
 admitted, its folder the jobs' group's at 1770 with its inputs, its grant redeemed, and it ends failed with its exit
-record, no host being opened for it (X30's B0, which lost every job to the service's setgid chmod; the container has a
+record, refused before any host is opened, as the stand-in hands it no fleet's record (`opening.UNHANDED`; X30's B0,
+which lost every job to the service's setgid chmod; the container has a
 cgroup namespace of its own, without which the key holder refuses the job's grant). Last, the updater updates
 twice in a row, each time to a release the driver signs in a repository in the container, its tree and signers file
 its own, which the updater fetches and builds itself, its uv from PyPI as the lock holds it and the packages through
