@@ -465,16 +465,20 @@ class Clock:
 
 @pytest.fixture
 def quick(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each slot wrapped by a stand-in for age's passphrase (its scrypt takes seconds): the identity and a digest of the
-    secret, so the count of wrong unlocks is tested at no scrypt's cost; the real wrap is the first test's."""
+    """Each slot wrapped by a stand-in for age's passphrase (its scrypt takes seconds): the identity sealed to a key of
+    the fixture's own, never in clear, and a digest of the secret, so the count of wrong unlocks is tested at no
+    scrypt's cost; a real wrap opened is the work-factor test's (test_an_unlock_age_refuses_...)."""
+    sealer = sealed.age().x25519.Identity.generate()
 
     def wrapped(identity: object, secret: Secret) -> str:
-        return json.dumps([str(identity), hashlib.sha256(secret.reveal().encode()).hexdigest()])
+        boxed = base64.b64encode(sealed.age().encrypt(str(identity).encode(), [sealer.to_public()])).decode()
+        return json.dumps([boxed, hashlib.sha256(secret.reveal().encode()).hexdigest()])
 
     def unwrapped(wrapped: str, secret: Secret) -> object:
-        identity, digest = json.loads(wrapped)
+        boxed, digest = json.loads(wrapped)
         if digest != hashlib.sha256(secret.reveal().encode()).hexdigest():
             return None
+        identity = sealed.age().decrypt(base64.b64decode(boxed), [sealer]).decode()
         return sealed.age().x25519.Identity.from_str(identity)
 
     monkeypatch.setattr(store, "_wrapped", wrapped)
@@ -618,7 +622,9 @@ async def test_a_computer_s_put_is_taken_once_and_only_after_the_service_says_a_
 
 
 @pytest.mark.anyio
-async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path) -> None:
+async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path, quick: None) -> None:
+    """Card L76: the slot wrapped by quick's stand-in, as age times its scrypt work factor at each decrypt and refuses,
+    under load, the passphrase a quiet moment wrapped (unlock.busy since L70)."""
     folder = tmp_path / "keys"
     assert await _ok(Holder({}, folder), ROOT, "slot.add", slot="passphrase", secret=PASSPHRASE) == {}
     holder = _holder(folder)
