@@ -213,7 +213,8 @@ def test_a_controller_s_job_takes_and_files_the_vms_keys_through_its_key_holder_
     def keys(identities):
         return {identity: (ONE.text,) for identity in identities if identity == IDENTITY}
 
-    job = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why", held=Held(keys, file))
+    held = Held(keys, file, lambda _identity: True)
+    job = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why", held=held)
     assert fleet_keys.taken(job, [IDENTITY, OTHER]) == ""
     assert hostkeys.kept(runner.KNOWN_HOSTS, IDENTITY) == (ONE,) and hostkeys.kept(runner.KNOWN_HOSTS, OTHER) == ()
     assert fleet_keys.keep(job, IDENTITY) == "" and filed == {IDENTITY: ONE.text}
@@ -226,7 +227,8 @@ def test_a_controller_s_job_takes_and_files_the_vms_keys_through_its_key_holder_
     def unanswered(_identities):
         raise Refused("the key holder did not answer host.key")
 
-    shut = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why", held=Held(unanswered, file))
+    unheld = Held(unanswered, file, lambda _identity: True)
+    shut = SimpleNamespace(home=opened.home, vault_key=None, unvaulted="why", held=unheld)
     said = fleet_keys.taken(shut, [OTHER])
     assert (
         said == "The fleet's SSH host keys were not taken from the controller's key holder: the key holder did not"
@@ -239,7 +241,11 @@ def test_a_controller_s_job_reaches_a_vm_whose_key_its_key_holder_hands_and_refu
     the key holder hands it (fleet.UNFILED's refusal lifted), and one it hands none of is refused by name."""
     runner.KNOWN_HOSTS.expanduser().unlink(missing_ok=True)
     handed = SimpleNamespace(handed=object())
-    held = Held(lambda identities: {each: (ONE.text,) for each in identities if each == IDENTITY}, lambda *_: True)
+    held = Held(
+        lambda identities: {each: (ONE.text,) for each in identities if each == IDENTITY},
+        lambda *_: True,
+        lambda _identity: True,
+    )
     job = SimpleNamespace(home=opened.home, vault_key=None, held=held, layout=SimpleNamespace(home=handed))
     alpha = fleet.Target(kind=fleet.KIND, name="alpha", identity=IDENTITY, host="pve", node="pve", vmid=101, user="dev")
     beta = dataclasses.replace(alpha, name="beta", identity=OTHER, vmid=102)
@@ -248,6 +254,17 @@ def test_a_controller_s_job_reaches_a_vm_whose_key_its_key_holder_hands_and_refu
     with pytest.raises(fleet.Refused) as refused:
         fleet._unfiled(job, [alpha, beta])
     assert str(refused.value) == fleet.UNFILED.format(names="beta", be="is", why="", them="it")
+
+    def unanswered(_identities):
+        raise Refused("the key holder did not answer host.key for x (store.sealed)")
+
+    shut = SimpleNamespace(**{**vars(job), "held": Held(unanswered, lambda *_: True, lambda _identity: True)})
+    with pytest.raises(fleet.Refused) as sealed_refused:
+        fleet._unfiled(shut, [beta])
+    assert str(sealed_refused.value).endswith(
+        "deploy it from a computer of the fleet's. The fleet's SSH host keys were not taken from the controller's key"
+        " holder: the key holder did not answer host.key for x (store.sealed)"
+    ), str(sealed_refused.value)
 
 
 def test_a_controller_s_route_files_a_first_use_s_key_with_its_key_holder(monkeypatch) -> None:
@@ -261,7 +278,7 @@ def test_a_controller_s_route_files_a_first_use_s_key_with_its_key_holder(monkey
         return settled
 
     monkeypatch.setattr(routes, "_settled", _settled)
-    held = Held(lambda _identities: {}, lambda *_: True)
+    held = Held(lambda _identities: {}, lambda *_: True, lambda _identity: True)
     fields = dict(name="pve", host_flag="", fields=None, values={}, environ={}, home=None, proxmox=True)
     route = asyncio.run(routes.settle(None, SimpleNamespace(**fields, held=held)))  # type: ignore[arg-type]
     assert isinstance(route, routes.Filing) and route.route is settled

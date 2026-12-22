@@ -453,6 +453,10 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     assert sorted(whole.api.operations) == OPERATIONS
     assert asyncio.run(whole.approvals.fleet()) == approvals.Fleet(False, frozenset({"alpha"}))
     assert sorted(whole.jobs.plans) == sorted(job.WORK) == sorted(main.granting()) == sorted(names.JOB_KINDS)
+    deploying = whole.jobs.plans[names.DEPLOY].inputs
+    assert deploying is not None, "a deploy's grant is opened with the VMs the fleet's read names (review 683's M1)"
+    vms = asyncio.run(deploying({verbs.HOSTED: "lab", "names": ["alpha"]}))
+    assert vms == {verbs.NAMED_VMS: [{"name": "alpha", "identity": IDENTITY, "vmid": 100}]}
     assert set(keys.GRANTS) == set(names.JOB_KINDS)
     given = {
         signins.START: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY},

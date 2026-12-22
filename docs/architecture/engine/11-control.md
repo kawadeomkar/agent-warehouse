@@ -2206,9 +2206,9 @@ they are past the layer's bound refused as it is. The job writes them, each by i
 `hosts.write`), into a fleet's home of its own in its home (`fleet`), which goes with the job; a run's files go there
 (its jobs, its locks, the known-hosts files under the job's `HOME`, a template's `made` in `host.yml`), never to the
 controller's fleet folder, but for what a service verb keeps: the identities the hand-over keeps (`taken`), and a VM's
-host key the key holder files (`host.file`), a deploy job's at its first use (card L59): the key of a VM the run made is
-taken at its step 8 and filed so, and the run never refuses that VM for a key it does not file (`fleet.requested`'s
-`made`; review 676). The run's settings are the layer's (`Context.values`, the run's own
+host key the key holder files (`host.file`), a deploy job's at its first use (card L59, once the deploy's route comes
+with L59b): the key of a VM the run made is taken at its step 8 and filed so, and the run never refuses that VM for a key
+it does not file (`fleet.requested`'s `made`; review 676). The run's settings are the layer's (`Context.values`, the run's own
 values over them): its `--set` words are each held to the secrets of the job's map first, as at a computer
 (`overrides.run_values`), so none reaches the run's record. The vault's map holds the rows of the vault's list
 (`fleet/secrets.py`) the kind's grant allows alone, a host's own of the host opened, each the key holder's
@@ -2250,17 +2250,22 @@ pool whose host key the job's known-hosts file lacks once the key holder handed 
 (`fleet.UNFILED`)
 (`tests/unit/test_control_opening.py`, `tests/unit/test_control_layer.py`). Card L59 hands the job the host keys: the
 service opens a deploy's grant with the identities of the VMs it names, as its newest read found them on the deploy's
-host (`verbs.named`, `Fleet.machines`, in the job's inputs as `named_vms`; `verbs.reached`; `Allowed.handed`), so
-`host.key` answers for those alone and one the run did not name is refused (`grant.refused`), and no job learns which
-keys are filed. `fleet._unfiled` asks the key holder for the keys the job's known-hosts file lacks (`fleet_keys.taken`)
+host (`verbs.named`, `Fleet.machines`, a nameless deploy's default VM by its run's `--set vm_default_name` over the
+host's, as the job reads it; in the job's inputs as `named_vms`; `verbs.reached`; `Allowed.handed`), so `host.key`
+answers for those alone and one the run did not name is refused (`grant.refused`), and no job learns which keys are
+filed. The run's worker threads ask the key holder over the job's one connection, one ask at a time (`Keys.ask`'s
+lock, review 683). `fleet._unfiled` asks the key holder for the keys the job's known-hosts file lacks (`fleet_keys.taken`)
 before it refuses a VM whose key is still lacking: one the service's read did not find, or whose key the controller
-never filed. A VM the deploy makes has the key its first use took filed with the key holder (`host.file`) by the route
-a job settles (`routes.Filing`, the build's too), so the fleet key signs for it through the relay, and kept so; a key
-the key holder files otherwise under that identity is never put in its place mid-run (Q6): the VM fails, naming it
-(`create.DIFFERS`), nothing filed. `vm_password`, one secret for every VM, is asked of the key holder only by a deploy
-that reaches the VMs it names, at configure's sudo and in create's cloud-init: a template's or aliases' stage and
-`--check` never ask it (`verbs.reaches_none`, `opening._left`); narrowing the grant by the VMs' identities would add
-nothing (`tests/unit/test_aw_fleet_keys.py`, `tests/unit/test_control_relay.py`, `tests/unit/test_control_verbs.py`). The App's making
+never filed, or a VM a stopped run made before its step 8 filed its key, until a computer deploys it. A VM the deploy
+makes is to have the key its first use took filed with the key holder (`host.file`) by the route a job settles
+(`routes.Filing`, wrapped once, the build's too), so the fleet key signs for it through the relay; a key filed so whose
+login then fails again is taken back out (`host.unfile`, which a deploy's grant may ask only of a key it filed itself,
+`Grant.filed`), so nothing is kept before a login with it succeeds, as at a computer. No deploy at a controller reaches
+a VM until L59b gives it its route. A key the key holder files otherwise under that identity is never put in its place
+mid-run (Q6): the VM fails, naming it (`create.DIFFERS`), nothing filed. `vm_password`, one secret for every VM, is
+asked of the key holder only by a deploy that reaches the VMs it names, at configure's sudo and in create's cloud-init,
+`--check`'s reads of them among them: a template's or aliases' stage never asks it, and is handed no VM's key
+(`verbs.reaches_none`, `opening._left`); narrowing the grant by the VMs' identities would add nothing (`tests/unit/test_aw_fleet_keys.py`, `tests/unit/test_control_relay.py`, `tests/unit/test_control_verbs.py`). The App's making
 (`credentials.app` and `credentials.app.complete`) is wired as
 two jobs, each its grant, work and plan, their settings the fleet's layer the job was handed; a computer is admitted to
 both and a replace waits for a secret's approval (card L46f). The word that asks them from a computer is `aw control app

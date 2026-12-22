@@ -68,10 +68,12 @@ class Differs(Exception):
 class Held:
     """The controller's key holder as a job's run asks it, from a worker thread (card L59, §16.11): keys, the public
     keys it files under those of identities the job's grant was opened with, by identity (one it files none of, or was
-    not opened with, left out); file, a VM's key filed under its identity, whether filed now (Differs; Refused)."""
+    not opened with, left out); file, a VM's key filed under its identity, whether filed now (Differs; Refused);
+    unfile, one the job filed now taken back out."""
 
     keys: Callable[[Sequence[str]], Mapping[str, tuple[str, ...]]]
     file: Callable[[str, str], bool]
+    unfile: Callable[[str], bool]
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
