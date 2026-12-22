@@ -279,12 +279,12 @@ def test_release_s_rows_say_one_adopted_machine_never_a_vm() -> None:
 
 
 def test_an_option_of_a_later_card_is_left_out_of_help_and_the_reference_until_that_card(monkeypatch) -> None:
-    # Two options are later cards' now, control's --retire (L25's) and --on (L20g's, review 628's M2). One marked so
+    # Two options are later cards' now, control's --retire (L25's) and --on (L20i's, review 628's M2). One marked so
     # is left out of help and the reference, and the parser and the check take it all the same.
     later = {
         (name, option.long): option.until for name, verb in VERBS.items() for option in verb.options if option.until
     }
-    assert later == {("control", "retire"): "L25", ("control", "on"): "L20g"}
+    assert later == {("control", "retire"): "L25", ("control", "on"): "L20i"}
     assert not re.search(r"--on\b", helps.of("control")) and not re.search(r"`--on\b", reference.commands())
     for long in ("version", "newer", "rollback", "without", "from", "lock"):
         assert f"--{long}" in helps.of("install") and f"`--{long}" in reference.commands(), long

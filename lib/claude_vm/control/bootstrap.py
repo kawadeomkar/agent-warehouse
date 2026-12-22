@@ -152,6 +152,14 @@ HANDED: Final = (
     "The control VM {name} (VMID {vmid}) runs at {address}, its host key pinned in {folder}. {exported} {installed}"
     " {stored} {joined} {enrolled} {named} {passkey} {approvers} {saves} {handed} {recorded}"
 )
+HANDED_ON: Final = (
+    "The controller runs on {name} at {address}, its host key pinned in {folder}. {exported} {installed} {stored}"
+    " {joined} {enrolled} {named} {passkey} {approvers} {saves} {handed} {recorded}"
+)
+UNHOSTED_LEFT: Final = (
+    "error: {record} hands over {names}, which machines.yml does not list, and the fleet has no Proxmox host to find"
+    " them on: nothing of them was changed"
+)
 REHANDED: Final = (
     "The control VM {name} (VMID {vmid}) was handed over by an earlier run of control: {handed} {exported}{recorded}"
 )
@@ -2672,6 +2680,8 @@ def _half(half: Half) -> Halves:
         left = held.handing_over.machines if before and held and held.handing_over else ()
         adopted_now = await asyncio.to_thread(listed_machines.load, home, vms=())
         left = _vms_left(left, [each.name for each in adopted_now])
+        if left and not at_fleet.every:
+            raise Refused(UNHOSTED_LEFT.format(record=records.path(home), names=", ".join(left)))
         told: list[str] = []
         here: set[str] = set()
         try:
@@ -2912,7 +2922,7 @@ def _half(half: Half) -> Halves:
             "handed": handed_said,
             "recorded": recorded_said(controller),
         }
-        said.append(printer.said(HANDED, filled))
+        said.append(printer.said(HANDED if head.get("vmid") is not None else HANDED_ON, filled))
         return ended_as()
 
     return Halves(say, kept_apart, answered, rehanded)
@@ -2950,7 +2960,7 @@ def control(run: Any, **values: object) -> int:
     if values.get("on") not in (None, ""):
         from . import on
 
-        return on.control(values, os.environ, PROGRAM_ROOT)
+        return on.control(run, values, os.environ, PROGRAM_ROOT)
     try:
         address, gateway, nameserver, name, tpm = given(values)
     except Refused as refusal:

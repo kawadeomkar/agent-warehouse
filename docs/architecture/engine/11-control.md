@@ -1334,12 +1334,25 @@ holder files, public keys alone (`fleet/export.py`'s `vm_host_keys`, card L62: t
 them beside the store, `relay.filed_keys`); the import is to file each where none is, refusing one filed that differs
 (card L63).
 `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
-is out of help and the command reference until card L20g (`until`) and refused before anything: first with any of the
+is out of help and the command reference until card L20i (`until`) and refused before anything: first with any of the
 control VM's options, `--rebuild` too (`ALONE`); then by name (`refusal`: this computer, which is `localhost`,
 `localhost.localdomain`, a loopback or unspecified IPv4 address in any form the resolver takes, or its own host name,
 whole or its first label (`here`); a machine `machines.yml` lists by its name or address; a Proxmox host of the fleet's
-by its folder's name or address; a controller never goes on a member of the fleet it drives); and otherwise as
-`UNBUILT`, since its installer (an enrolment in place of the clone) is card L20g's. Every plan of `control`'s says
+by its folder's name or address; a controller never goes on a member of the fleet it drives);
+then a fleet with a Proxmox host, whose `--on` is not built yet (`HOSTED`, card L20h). On a fleet with no
+Proxmox host it installs the controller (card L20g, `on.installed`): the machine as the person's `ssh -G` resolves it
+(`resolved`, `ssh/resolved.py`'s `-G` of their own `~/.ssh/config`: its IPv4 address, account and port), the plan
+(`PLANNED`: the machine, the bootstrap account, its host key taken at this first connection and pinned for its address
+in the state folder's `known_hosts`, the steps after) and the yes; the export, sealed as the control VM's run seals it;
+the bootstrap key and the bootstrap's record (VMID 0); then `enrolled`: the machine reached by the run's route as a
+listed machine at its first use, the person's sudo password asked hidden (sent only where sudo asks one, never kept),
+the guest helper's `bootstrap-make` making `names.BOOTSTRAP` with the bootstrap key alone ([§16.10](10-guest.md)), and
+the host key that first use took pinned (`bootstrap.pinned`); one not made is said (`UNENROLLED`), exit 2, and a run
+again goes on. Then the store's passphrase, and control's half (`_half`, card L60) at a `Where` with no Proxmox host and
+no host's secrets, over a direct way: the release, the store, the tailnet, this computer enrolled, the passkey, the
+saves and the last step as a control VM's, said as `HANDED_ON`. At its last step a name the fleet's record hands over
+that `machines.yml` does not list, which only a Proxmox host could hold, is refused (`UNHOSTED_LEFT`), never dropped by
+`machines.split`, which has no first host to give it to. Every plan of `control`'s says
 plainly what N-23 section 13's points 21 and 23 leave (`on.said_plainly`: never a second copy of a controller beside one
 that runs, a control VM on Proxmox included, a lost one rebuilt from its export once it is stopped, which a rebuild's
 own plan leaves to its own words; "only a person" is a person at a terminal, where an agent can type what is asked but
