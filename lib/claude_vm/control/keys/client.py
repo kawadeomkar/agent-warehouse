@@ -19,13 +19,14 @@ WAIT: Final = 10
 
 class Keys:
     """A connection to the key holder: ask sends a request and gives its result, Refused with the code it answers;
-    each call answered within wait seconds."""
+    each call answered within wait seconds, one at a time, however many tasks ask at once (review 683's H1)."""
 
     def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, wait: float = WAIT) -> None:
         self.reader = reader
         self.writer = writer
         self.wait = wait
         self.asked = 0
+        self._one: asyncio.Lock | None = None
 
     @classmethod
     async def connect(cls, path: str | Path = names.KEYS_SOCKET, wait: float = WAIT) -> Keys:
@@ -38,9 +39,17 @@ class Keys:
         return cls(reader, writer, wait)
 
     async def ask(self, method: str, params: Mapping[str, object]) -> Mapping[str, object]:
-        """The result of method with params; Refused with the code of the error answered, or "internal" where the
-        connection ends first, the answer is not one, or none comes within wait seconds: the connection then closed,
-        so that a late answer is never taken for a later call's, and each later call refused at once."""
+        """The result of method with params, asked once the ask before it is answered; Refused with the code answered,
+        or "internal" where the connection ends first, the answer is not one, or none comes within wait seconds: the
+        connection then closed, so that a late answer is never taken for a later call's, and each later call refused."""
+        import asyncio
+
+        if self._one is None:
+            self._one = asyncio.Lock()
+        async with self._one:
+            return await self._asked(method, params)
+
+    async def _asked(self, method: str, params: Mapping[str, object]) -> Mapping[str, object]:
         import asyncio
 
         if self.writer.is_closing():

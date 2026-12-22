@@ -1877,7 +1877,7 @@ hour for every host, each a job of its own, granted the change token and nothing
 a collection every host's, so the controller never holds root on the hypervisor; a put that is given no hosts changes
 no row, so a fleet that could not be read is never taken for every host gone. A build alone may sign through the relay
 (`Allowed.agent`), its bake's SSH to its build VM, which takes the fleet key beside the person's keys; its route
-(`images.Filing`) files the build VM's host key, taken at its first login into the run's scratch file, through the key
+(`routes.Filing`) files the build VM's host key, taken at its first login into the run's scratch file, through the key
 holder's `host.file` and logs in again, so the fleet key, held to the hosts filed, signs for it; once the build
 has ended, its build VM deleted or made the template, which no login reaches, each VM it filed is taken out again
 (`host.unfile`), so the file never grows with the builds. A build works
@@ -2206,17 +2206,19 @@ they are past the layer's bound refused as it is. The job writes them, each by i
 `hosts.write`), into a fleet's home of its own in its home (`fleet`), which goes with the job; a run's files go there
 (its jobs, its locks, the known-hosts files under the job's `HOME`, a template's `made` in `host.yml`), never to the
 controller's fleet folder, but for what a service verb keeps: the identities the hand-over keeps (`taken`), and a VM's
-host key the key holder files (`host.file`), which no deploy job files yet (card L59): the key of a VM the run made is
-taken at its step 8 into the job's discarded known-hosts file alone, and the run never refuses that VM for a key it
-does not file (`fleet.requested`'s `made`; review 676). The run's settings are the layer's (`Context.values`, the run's own
+host key the key holder files (`host.file`), a deploy job's at its first use (card L59, once the deploy's route comes
+with L59b): the key of a VM the run made is taken at its step 8 and filed so, and the run never refuses that VM for a key
+it does not file (`fleet.requested`'s `made`; review 676). The run's settings are the layer's (`Context.values`, the run's own
 values over them): its `--set` words are each held to the secrets of the job's map first, as at a computer
 (`overrides.run_values`), so none reaches the run's record. The vault's map holds the rows of the vault's list
 (`fleet/secrets.py`) the kind's grant allows alone, a host's own of the host opened, each the key holder's
 (`secret.get`); one it keeps no value of is left out, and one it refuses fails the opening, naming the entry. No
 vault's key is opened at a controller, so a write of the engine's that needs one keeps nothing and says why in a line of
-its own (`fleet.Host`'s `unvaulted`): `engine/fleet_keys.py`'s `keep` (a VM's key kept in the vault, `create.py` and
-`deploy.py`) and `replace` (a listed machine's, `deploy.py`); its reads (`fleet_keys.taken`, `deploy.py`'s and
-`init_machines.py`'s `_vaulted`) find none. The host is the one the job's grant names (the verbs' `hosted`, a build's
+its own (`fleet.Host`'s `unvaulted`): `engine/fleet_keys.py`'s `replace` (a listed machine's, `deploy.py`), and `keep`
+where no key holder is given; `deploy.py`'s and `init_machines.py`'s `_vaulted` find none. A deploy's host carries
+its key holder in the vault's place (`Host.held`, card L59, built by `opening._held`, which asks it from the run's
+worker threads): `fleet_keys.taken` files the keys it hands of the VMs the run reaches, and `keep` files a new VM's
+key with it. The host is the one the job's grant names (the verbs' `hosted`, a build's
 `host`), any of the fleet's for a grant of every host's (a collection, which opens each); another is refused before
 anything is asked. The engine's run it works under is a base run of the job's own in its home (`runs/attached.py`'s
 `held`: a run's `Context` whose end is the job's ladder's), registered by the kind; it has no run directory, and the
@@ -2228,8 +2230,8 @@ builds it (review 661): the listed-machine check (`fleet.listed_refusal`, `fleet
 `listed_of`: its text handed; L58, L46r); the alias file `_hold` reads for the names another host's VMs
 hold (L58); deploy's `_elsewhere` and `_hold` on every other host, whose token the grant does not give (L58, which
 refuses a deploy whose other hosts are unread); destroy's `_elsewhere` and the Tailscale siblings it feeds
-(`release.tailscale_sibling_labels`; L46r); the host keys (`taken` finds none, and nothing files a new VM's key with the
-key holder; L58 refuses, L59 files); the settings files the engine reads at `host.home` (`overrides.resolve`: `routes.own_options`,
+(`release.tailscale_sibling_labels`; L46r); the host keys (L58 refuses a VM whose key the job lacks,
+L59 hands and files them); the settings files the engine reads at `host.home` (`overrides.resolve`: `routes.own_options`,
 configure's adopted machines, `fleet.listed_names`; L58); and the GitHub App's opt-in, which production's deploy asks
 as it runs (`github.opted_now`, L58). Card L46q's first part hands the VMs a
 take job left with the fleet key alone (`layer.TAKEN`, `fleet/taken.py`), which the opened host carries (`Host.taken`,
@@ -2244,9 +2246,33 @@ and the controller's rows (`Context.layers`), which `overrides.read` gives in pl
 whose files the service could not read. A computer's home is handed nothing, and each reads its file as ever. What a job
 still cannot read refuses the deploy, naming it: a name no alias places, where the fleet has another host, which the job
 cannot ask or whose files were not handed (`fleet.UNASKED`, decided before the host is opened too); and a VM of the
-pool whose host key the job's known-hosts file lacks, but one the run made (`fleet.UNFILED`), since the key holder hands
-no filed key yet (card L59)
-(`tests/unit/test_control_opening.py`, `tests/unit/test_control_layer.py`). The App's making
+pool whose host key the job's known-hosts file lacks once the key holder handed what it holds, but one the run made
+(`fleet.UNFILED`)
+(`tests/unit/test_control_opening.py`, `tests/unit/test_control_layer.py`). Card L59 hands the job the host keys: the
+service opens a deploy's grant with the identities of the VMs it names, as its newest read found them on the deploy's
+host (`verbs.named`, `Fleet.machines`, a nameless deploy's default VM by its run's `--set vm_default_name` over the
+host's, as the job reads it; in the job's inputs as `named_vms`; `verbs.reached`; `Allowed.handed`), so `host.key`
+answers for those alone and one the run did not name is refused (`grant.refused`), and no job learns which keys are
+filed. The run's worker threads ask the key holder over the job's one connection, one ask at a time (`Keys.ask`'s
+lock, review 683). `fleet._unfiled` asks the key holder for the keys the job's known-hosts file lacks (`fleet_keys.taken`)
+before it refuses a VM whose key is still lacking: one the service's read did not find, or whose key the controller
+never filed, or a VM a stopped run made before its step 8 filed its key, until a computer deploys it. A VM the deploy
+makes is to have the key its first use took filed with the key holder (`host.file`) by the route a job settles
+(`routes.Filing`, wrapped once, the build's too), so the fleet key signs for it through the relay. Unless the login
+made again succeeds, a key filed so is taken back out (`host.unfile`, which a deploy's grant may ask only of a key it
+filed itself, `Grant.filed`, recorded once the line is written, before the agent's load): where that login fails again,
+where the filing was refused or went unanswered (an ask past `HELD_SECONDS` is cancelled, and the take-back waits for
+the filing's answer), and where the run is stopped meanwhile, the take-back shielded from the stop's cancel; a key the
+key holder had filed before is never taken back. Where the take-back cannot run, the key stays filed for that VM
+though no login with it succeeded, and a later job that names the VM is handed it: a key holder that refuses or does
+not answer it (after a login that failed, the run fails saying so), the job's connection to it lost, or the job's
+process killed. No
+deploy at a controller reaches a VM until L59b gives it its route. A key the key holder files otherwise under that
+identity is never put in its place
+mid-run (Q6): the VM fails, naming it (`create.DIFFERS`), nothing filed. `vm_password`, one secret for every VM, is
+asked of the key holder only by a deploy that reaches the VMs it names, at configure's sudo and in create's cloud-init,
+`--check`'s reads of them among them: a template's or aliases' stage never asks it, and is handed no VM's key
+(`verbs.reaches_none`, `opening._left`); narrowing the grant by the VMs' identities would add nothing (`tests/unit/test_aw_fleet_keys.py`, `tests/unit/test_control_relay.py`, `tests/unit/test_control_verbs.py`). The App's making
 (`credentials.app` and `credentials.app.complete`) is wired as
 two jobs, each its grant, work and plan, their settings the fleet's layer the job was handed; a computer is admitted to
 both and a replace waits for a secret's approval (card L46f). The word that asks them from a computer is `aw control app
@@ -2940,8 +2966,10 @@ host because no host's account takes it: the host's forward-only line names the 
 key, a rule for every card that writes it (L18, L46c, L46d). Every filing that is not refused, the key filed now or
 before, gives the agent the fleet key again before the answer, so a filing whose load failed loads on its next try,
 and is a line of the release log naming the host and the key's fingerprint. `host.unfile`, on the grant of a kind
-that may (`Allowed.unfile`: a build, a deploy and a destroy), takes an identity out (`relay.unfile`, the file
-written whole in its place at 0600) and gives the agent the key again for the hosts left, a line of the release log
+that may (`Allowed.unfile`: a build and a destroy), or of one that filed that identity itself in this job
+(`Grant.filed`, recorded by `host.file` once the line is written: a deploy's first use, above), takes an identity
+out (`relay.unfile`, the file written whole in its place at 0600) and gives the agent the key again for the hosts
+left, a line of the release log
 too; OpenSSH's agent takes at most 1,024 hosts for a key, so a VM gone is taken out. `host.released`, the service's
 alone and on no grant, takes a listed machine's identity out the same way once a client released it (card L44, above),
 sealed or not, a line of the release log naming the service's role; with no agent, nothing is filed and it says so. A VM whose host key changes

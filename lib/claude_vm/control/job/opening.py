@@ -7,15 +7,18 @@ from __future__ import annotations
 
 import dataclasses
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Coroutine, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final
 
 from claude_vm.control import layer
 
 if TYPE_CHECKING:
+    import asyncio
+
     from claude_vm.control.job.images import Opened, Unopened
     from claude_vm.control.job.main import Context
     from claude_vm.fleet import hosts, paths
+    from claude_vm.fleet.opened import Held
     from claude_vm.runs import attached
     from claude_vm.secret import Secret
 
@@ -29,6 +32,12 @@ UNNAMED: Final = "{host} is not the host the job's grant names ({target}), so it
 UNLISTED: Final = "the service handed the job no machines.yml, so no machine it lists is known to the job"
 UNREAD: Final = "{host}'s host.yml was not handed to the job: the service could not read it"
 UNGIVEN: Final = "the key holder gave the job no {entry} ({code}), so {host} is not opened"
+# §16.11
+PASSWORD: Final = "vm_password"
+HELD_SECONDS: Final = 60.0
+ON_LOOP: Final = "the key holder was asked on the job's own loop, which would wait on itself, or once it had ended"
+UNKEYED: Final = "the key holder did not answer {verb} for {identity} ({code})"
+SKIPPED: Final = frozenset({"host.unfiled", "grant.refused"})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -49,14 +58,15 @@ class Fleet:
             raise Refused(UNNAMED.format(host=host, target=target))
         where = await asyncio.to_thread(home, ctx)
         reached = await asyncio.to_thread(_reached, where, host)
-        vault = await vaulted(ctx, host)
+        vault = await vaulted(ctx, host, leave=_left(ctx))
         try:
             run = overrides.run_values(words, secrets=tuple(vault.values()), environ=os.environ)
             values = _values(ctx, host, run)
         except overrides.Refused as refused:
             raise Refused(sentence(refused)) from None
         opened = await asyncio.to_thread(connect, where, reached, values, environ=os.environ, vault=vault)
-        held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx))
+        keys = _held(ctx, asyncio.get_running_loop())
+        held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx), held=keys)
         return images.Opened(held, _run(ctx, host), None)
 
     async def hosts(self, ctx: Context, host: str | None) -> Sequence[Opened | Unopened]:
@@ -195,10 +205,10 @@ def _reached(where: paths.Home, name: str) -> hosts.Reached:
     return hosts.Reached(choice=choice, host=host, fields=fields, anchor=anchor, others=others, notes=())
 
 
-async def vaulted(ctx: Context, host: str) -> dict[str, Secret]:
-    """The vault's map for a run against host: each row of the vault's (fleet/secrets.py's) the job's grant allows, the
-    host's own for a row of a host's, from the key holder; one it keeps no value of left out; fleet.Refused, naming the
-    entry, where it refuses another."""
+async def vaulted(ctx: Context, host: str, leave: frozenset[str] = frozenset()) -> dict[str, Secret]:
+    """The vault's map for a run against host: each row of the vault's (fleet/secrets.py's) the job's grant allows but
+    those of leave, the host's own for a row of a host's, from the key holder; one it keeps no value of left out;
+    fleet.Refused, naming the entry, where it refuses another."""
     from claude_vm.control.keys.service import GRANTS
     from claude_vm.control.service.api import Refused as Answered
     from claude_vm.fleet import secrets
@@ -208,7 +218,7 @@ async def vaulted(ctx: Context, host: str) -> dict[str, Secret]:
     rows = frozenset() if allowed is None else allowed.get
     vault: dict[str, Secret] = {}
     for row in secrets.ROWS:
-        if row.name not in rows:
+        if row.name not in rows or row.name in leave:
             continue
         entry = secrets.entry(row.name, host=host if row.scope == "host" else None)
         try:
@@ -229,6 +239,69 @@ def _values(ctx: Context, host: str, run: Mapping[str, object]) -> Mapping[str, 
         return ctx.values(host, run=run)
     except Unhanded as refused:
         raise Refused(str(refused)) from None
+
+
+def _left(ctx: Context) -> frozenset[str]:
+    """The rows a deploy that reaches no VM it names (verbs.reaches_none) never asks: vm_password, which only the VMs a
+    run names take, at configure's sudo and in create's cloud-init (card L59)."""
+    from claude_vm.control import names
+    from claude_vm.control.job import verbs
+
+    return frozenset({PASSWORD}) if ctx.method == names.DEPLOY and verbs.reaches_none(ctx.arguments) else frozenset()
+
+
+def _held(ctx: Context, loop: asyncio.AbstractEventLoop) -> Held:
+    """The key holder as the job's run asks it from a worker thread (fleet.opened.Held, card L59): each VM's key its
+    grant names (Context.known), one it files none of or names not left out; a key filed (Context.file), Differs where
+    it holds another (Q6), and taken back (Context.unfile). fleet.Refused where it answers otherwise, waits past
+    HELD_SECONDS (the ask then cancelled), or is asked on loop."""
+    import asyncio
+    import concurrent.futures
+
+    from claude_vm.control.service.api import Refused as Answered
+    from claude_vm.fleet.opened import Differs, Held, Refused
+
+    def asked(made: Callable[[], Coroutine[Any, Any, Any]]) -> Any:
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            raise Refused(ON_LOOP)
+        if loop.is_closed():
+            raise Refused(ON_LOOP)
+        asking = asyncio.run_coroutine_threadsafe(made(), loop)
+        try:
+            return asking.result(HELD_SECONDS)
+        except concurrent.futures.TimeoutError:
+            asking.cancel()
+            raise Refused(f"the key holder did not answer within {HELD_SECONDS:g} seconds") from None
+
+    def keys(identities: Sequence[str]) -> Mapping[str, tuple[str, ...]]:
+        found: dict[str, tuple[str, ...]] = {}
+        for identity in dict.fromkeys(identities):
+            try:
+                found[identity] = (str(asked(lambda one=identity: ctx.known(one))),)
+            except Answered as refused:
+                if refused.code not in SKIPPED:
+                    raise Refused(UNKEYED.format(verb="host.key", identity=identity, code=refused.code)) from None
+        return found
+
+    def file(identity: str, key: str) -> bool:
+        try:
+            return bool(asked(lambda: ctx.file(identity, key)))
+        except Answered as refused:
+            if refused.code == "host.differs":
+                raise Differs(identity) from None
+            raise Refused(UNKEYED.format(verb="host.file", identity=identity, code=refused.code)) from None
+
+    def unfile(identity: str) -> bool:
+        try:
+            return bool(asked(lambda: ctx.unfile(identity)))
+        except Answered as refused:
+            raise Refused(UNKEYED.format(verb="host.unfile", identity=identity, code=refused.code)) from None
+
+    return Held(keys, file, unfile)
 
 
 def _taken(ctx: Context) -> frozenset[str]:

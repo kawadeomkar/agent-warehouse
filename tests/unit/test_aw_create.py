@@ -157,8 +157,10 @@ def test_need_configuration_reads_no_ownership() -> None:
 def test_no_runner_call_of_the_engine_but_step_8_s_takes_the_first_use_mode() -> None:
     """The first-use mode (a Target taken through first_use, or one whose first_use is read) is named in engine/ only
     by create.py's step 8, the Route's method that hands it out, golden.py's bake, whose build VM's key is taken into
-    the run's scratch file and never filed (card E18), and deploy.py's _first, a listed machine's key shown (J8)."""
+    the run's scratch file and never filed (card E18), deploy.py's _first, a listed machine's key shown (J8), and
+    routes.Filing's take, a controller's job's, whose first use's key its key holder files (card L59)."""
     allowed = {("create.py", "_key"), ("routes.py", "first_use"), ("golden.py", "bake"), ("deploy.py", "_first")}
+    allowed.add(("routes.py", "take"))
     found = set()
     for path in sorted((REPO / "lib" / "claude_vm" / "engine").glob("*.py")):
         tree = ast.parse(path.read_text())
@@ -766,7 +768,7 @@ class _FirstUse:
 def _first_use(route: _FirstUse) -> create.Making:
     ctx = SimpleNamespace(job=SimpleNamespace(id=JOB), emit=lambda *_, **__: None)
     state = SimpleNamespace(state=Path("/nonexistent"))
-    host = SimpleNamespace(environ={}, home=state, host_flag="", vault_key=None, unvaulted="", values={})
+    host = SimpleNamespace(environ={}, home=state, host_flag="", vault_key=None, unvaulted="", values={}, held=None)
     making = create.Making(ctx, host, route, create.Plan(), None, "delta", "stand-in")  # type: ignore[arg-type]
     making.target = SimpleNamespace(record=None, identity="agent-warehouse-b38")  # type: ignore[assignment]
     return making

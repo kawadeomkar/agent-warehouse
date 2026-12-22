@@ -109,13 +109,13 @@ def machine(identity: str) -> str:
 class Plan:
     """What a job-starting operation's arguments ask for: its lock set, named whole, each resource with its mode, and
     the stages its job runs; handed, where given, puts what the job is handed (HANDED_IN) in its folder before it
-    starts, which the job's settling removes; inputs, where given, what its inputs hold beside, read as it starts; and
-    reached, where given, the machines of those inputs its grant is opened with, by identity (Allowed.handed)."""
+    starts, which the job's settling removes; inputs, where given, what its inputs hold beside, read for its arguments
+    as it starts; and reached, where given, the machines of those inputs its grant is opened with (Allowed.handed)."""
 
     locks: Callable[[Mapping[str, object]], Locks]
     stages: Callable[[Mapping[str, object]], Sequence[str]]
     handed: Callable[[Path], Awaitable[None]] | None = None
-    inputs: Callable[[], Awaitable[Mapping[str, object]]] | None = None
+    inputs: Callable[[Mapping[str, object]], Awaitable[Mapping[str, object]]] | None = None
     reached: Callable[[Mapping[str, object]], tuple[str, ...]] | None = None
 
 
@@ -449,7 +449,7 @@ class Jobs:
             plan = self.plans.get(method)
             handed = None if self.handed is None else await self.handed()
             asked = {"method": method, "arguments": given, **(approved or {}), **({AGENT: True} if agent else {})}
-            asked |= {} if plan is None or plan.inputs is None else dict(await plan.inputs())
+            asked |= {} if plan is None or plan.inputs is None else dict(await plan.inputs(given))
             asked |= {} if handed is None else dict(handed)
             inputs = json.dumps(asked, sort_keys=True, separators=(",", ":"))
             await asyncio.to_thread(_made, folder, f"{inputs}\n".encode())
