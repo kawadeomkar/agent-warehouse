@@ -18,6 +18,7 @@ import asyncio
 import base64
 import contextlib
 import dataclasses
+import gc
 import json
 import os
 import pwd
@@ -414,31 +415,42 @@ async def test_a_signature_whose_line_cannot_be_written_is_never_sent_on_and_is_
 ) -> None:
     """Review 473, L1 and L2: the sign's line is written before the agent's answer is sent on, so a release log that
     cannot be written (a folder where its file is) sends the caller nothing; and that failure is the key holder's fault,
-    where only the caller's leaving is passed over. The agent here answers every message with failure."""
+    where only the caller's leaving is passed over. The agent answers every message with failure after a collection:
+    once its caller has sent its end, a handler waiting on the agent is reached from nothing but itself, so the relay
+    holds it (L76: destroyed while pending under load, the fault list empty)."""
     faults: list[tuple[str, str]] = []
     holder = _holder(tmp_path / "keys")
     holder.fault = lambda method, error: faults.append((method, type(error).__name__))
     await _redeemed(holder)
     (holder.folder / service.LOG).unlink(missing_ok=True)
     (holder.folder / service.LOG).mkdir()
+    asked, collected = asyncio.Event(), asyncio.Event()
 
     async def answered(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         with contextlib.suppress(asyncio.IncompleteReadError, ConnectionError):
             while True:
                 await reader.readexactly(int.from_bytes(await reader.readexactly(4), "big"))
+                asked.set()
+                await collected.wait()
                 writer.write(relay.FAILURE)
                 await writer.drain()
         writer.close()
 
     fake = await asyncio.start_unix_server(answered, path=str(short / "fake"))
     try:
-        async with _serving(Relay(holder, short / "fake"), short) as path:
-            said = await _said(path, _message(relay.SIGN, b"key", b"data", tail=b"\x00\x00\x00\x00"))
+        served = Relay(holder, short / "fake")
+        async with _serving(served, short) as path:
+            message = _message(relay.SIGN, b"key", b"data", tail=b"\x00\x00\x00\x00")
+            saying = asyncio.ensure_future(_said(path, message))
+            await asyncio.wait_for(asked.wait(), 10)
+            gc.collect()
+            collected.set()
+            said = await saying
     finally:
         fake.close()
         fake.abort_clients()
         await fake.wait_closed()
-    assert (said, faults) == (b"", [(relay.REFUSED, "IsADirectoryError")])
+    assert (said, faults, served.handling) == (b"", [(relay.REFUSED, "IsADirectoryError")], set())
 
 
 @pytest.mark.skipif(service.PEERPIDFD is None, reason="SO_PEERPIDFD, Linux's")

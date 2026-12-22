@@ -3021,7 +3021,10 @@ status read job's may not, its probe key being its own agent's). Where the kerne
 between names none. Each signature and extension is a line of the release log with the unit, the grant, the key's
 fingerprint and, for a signature, the fingerprint of the host key its hostbound request names, written before the
 agent's answer is sent on: a log that cannot be written sends nothing on and is a fault. A refused connection is one
-line, its refused messages counted in it. The key, the store's `fleet_ssh_key`, goes to the agent on `ssh-add -q -`'s
+line, its refused messages counted in it. Each connection's handler is held by the relay until it ends
+(`Relay.handling`): asyncio keeps a task only weakly, and once a caller has sent its end, a handler waiting on the
+agent's answer is reached from nothing but itself, so a garbage collection would end it mid-request, sending nothing
+and saying no fault (`tests/unit/test_control_relay.py`). The key, the store's `fleet_ssh_key`, goes to the agent on `ssh-add -q -`'s
 standard input, in a session of its own with no terminal: at an unlock, at a start that opens the store, at a put of the
 key while unsealed, and at the service's `agent.load`; an agent that holds another key is emptied first. It is held to
 one `-h` for each host filed in the key holder's own known-hosts file, `known_hosts` in its state directory, which no
