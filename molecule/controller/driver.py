@@ -765,7 +765,7 @@ def services(container: str, failed: list[str]) -> dict[str, object]:
 
 # L18k: control's hand-over steps, sent over the bootstrap account's SSH as bootstrap.handed sends them, for a fleet the
 # computer's aw init made and exported against a fake Proxmox in the container (tests/molecule/fake_pve_api.py), which
-# the controller's own status read job then reads
+# the controller's own status read job then reads, its version read back
 LAPTOP = "scenario_laptop"
 HOST = "scenario-host"
 PVE = "/root/scenario-pve"
@@ -801,6 +801,15 @@ DEVICE_ROW = (
     "    else:\n"
     "        connection.execute('UPDATE devices SET revoked_at = ? WHERE name = ?', (int(time.time()), name))\n"
     "        connection.execute('DELETE FROM schedules WHERE job IS NULL')\n"
+)
+# what of the release's site-packages could stand a module in at its start: each path file, and a sitecustomize or
+# usercustomize the interpreter would find
+HOOKS = (
+    "import importlib.util, json, pathlib, sysconfig\n"
+    "site = pathlib.Path(sysconfig.get_path('purelib'))\n"
+    "paths = sorted(each.name for each in site.glob('*.pth'))\n"
+    "found = [name for name in ('sitecustomize', 'usercustomize') if importlib.util.find_spec(name)]\n"
+    "print(json.dumps({'paths': paths, 'customize': found}))\n"
 )
 SESSION = (
     "import json, subprocess, sys, time\n"
@@ -1044,13 +1053,19 @@ def imports(container: str, address: str, fleet: dict[str, Any], failed: list[st
 
 def job(container: str, failed: list[str]) -> dict[str, object]:
     """X30's B0 and L18j's one job: the controller's own status read, due now, run on the fleet the import wrote, no
-    hook standing a fleet in; the service under its unit as the role installs it (no drop-in, RestrictSUIDSGID=
-    whole); the read job's folder made, its unit started, its grant of the host's read-only token redeemed, its record
-    succeeded, and status asked by a computer's device through the bridge answered from its document, the host read."""
+    hook standing a fleet in (the release's site-packages hold no path file but install.LIB_PATH, and no sitecustomize
+    or usercustomize is found); the service under its unit as the role installs it (no drop-in,
+    RestrictSUIDSGID= whole); the read job's folder made, its unit started, its grant of the host's read-only token
+    redeemed, its record succeeded, and status asked by a computer's device through the bridge answered from its
+    document: the host read through the fake, Proxmox read with no reason unread and its version the fake's. A read
+    that never reached the fake also succeeds, its report saying why it is unread, so that is what tells them apart."""
     python = _current_python()
+    hooks = _json(docker(container, python, "-I", "-c", HOOKS, check=False))
+    if hooks != {"paths": [install.LIB_PATH], "customize": []}:
+        failed.append(f"the release's environment holds a hook beside its own path file: {hooks}")
     public = " ".join(docker(container, "cat", f"{KEY}.pub").split()[:2])
     docker(container, python, "-I", "-c", DEVICE_ROW, LAPTOP, public, "put", names.READ_STATUS, user=names.SERVICE)
-    said: dict[str, object] = {}
+    said: dict[str, object] = {"hooks": hooks}
     try:
         if (active := _restarted(container)) != "active":
             failed.append(f"the service on the imported fleet: {active}")
@@ -1064,6 +1079,9 @@ def job(container: str, failed: list[str]) -> dict[str, object]:
         host = (answer.get("hosts") or {}).get(HOST) or {}
         if not read or host.get("read_job") != read or host.get("read_at") is None:
             failed.append(f"status asked of the controller was not answered from its read job's document: {said}")
+        proxmox = (host.get("report") or {}).get("proxmox") or {}
+        if proxmox.get("unread") != "" or proxmox.get("version") != PVE_VERSION:
+            failed.append(f"the read job did not read the fake Proxmox: {proxmox}")
         folder = f"{names.JOBS_STATE}/{read}"
         held = {"folder": _stat(container, folder), "inputs": _stat(container, f"{folder}/{jobs.INPUTS}")}
         if held != {"folder": f"{names.SERVICE} {names.JOB} 1770", "inputs": f"{names.SERVICE} {names.JOB} 640"}:
@@ -1184,8 +1202,8 @@ def _same(container: str, one: str, other: str) -> bool:
 
 
 def _runs_from(container: str, tag: str, failed: list[str]) -> None:
-    """Every unit tag's plan writes, its tree's files, its environment's .pth and its signers file installed, and the
-    service and the key holder each running from tag's folder."""
+    """Every unit tag's plan writes, its tree's files, its environment's path file (install.LIB_PATH) and its signers
+    file installed, and the service and the key holder each running from tag's folder."""
     folder = install.release_folder(tag)
     if sh(container, f"readlink {names.CURRENT}") != folder:
         failed.append(f"after the update to {tag}, {names.CURRENT} is not {folder}")
