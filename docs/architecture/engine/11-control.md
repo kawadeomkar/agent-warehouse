@@ -1266,10 +1266,11 @@ client (`Relayed`, a machine not scanned yet scanned before its proof), the reco
 machines left on its list (`bootstrap._marked`), a stop leaving each machine not yet begun as it was (`handed`'s
 `lock`, `ADOPTED_STOPPED`), its exit status J6's (`bootstrap.adopted_over`), and a run again going on from them (the
 VMs' list keeps no adopted name, `vms_handed`). The run again is the client's: the record names the controller, so
-`control` with no later word, at the computer whose record hands machines over to it (`client/remote.py`'s
-`handing_adopted`), runs `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs'
-take; while the list is not empty the computer's vault and its key stay, said (`client/taken.py`'s `LEFT_TO_HAND`),
-since its reaches open the vault. The
+`control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
+on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
+`bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take; while the list is not
+empty the computer's vault and its key stay, said (`client/taken.py`'s `LEFT_TO_HAND`), since its reaches open the
+vault. The
 scan is a job of `machine.scan` (`job/prove.py`: `ssh-keyscan` of the address and port the controller's own
 `machines.yml` gives, the service's `Opened.listed`, its keys said in one event); the proof a job of `machine.prove`:
 the host key this computer holds under the machine's name that the scan showed, filed for the fleet key under the

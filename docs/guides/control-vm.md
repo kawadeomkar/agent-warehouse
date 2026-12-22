@@ -224,8 +224,9 @@ only then this computer writes the marker naming the controller. A machine whose
 is never handed over, whatever the vault holds: its proof fails at every run, so give the account sudo with no
 password, or opt the machine in to `automation`, first. A machine whose proof fails has the line taken out again, its
 file as it was, and stays on the fleet's record's list with the reason said; so does each machine not begun when you
-stop the run (Ctrl-C); the run ends with status 2, and `aw control` run again at this computer, with no other
-option, goes on from them. Until the list is empty this computer keeps its vault and its key, which reach them, and
+stop the run (Ctrl-C); the run ends with status 2, and `aw control` run again at this computer, bare or with the first
+run's own options (`--address` and the rest) and no other, goes on from them; a later word, `--retire`, `--replace` or
+`--approve` is not this run. Until the list is empty this computer keeps its vault and its key, which reach them, and
 says so.
 
 Where the fleet lists any, the plan says plainly what that leaves: they are held by their markers, which their own
