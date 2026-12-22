@@ -113,11 +113,11 @@ class Plan:
 
 
 @dataclasses.dataclass(frozen=True)
-class Export:
-    """The fleet's export the hand-back wrote, sealed to this computer's key, and the hand-back's digest (its store's
-    document and the VMs' host keys, keys/store.py's handed)."""
+class Imported:
+    """What the import of the hand-back said, and the digest of what it opened (its store's document and the VMs' host
+    keys, keys/store.py's handed; ruling 694): the one the hold's is compared with."""
 
-    path: Path
+    said: str
     digest: str
 
 
@@ -166,7 +166,9 @@ class Held(Protocol):
 
     async def synced(self) -> str: ...
 
-    async def handed_back(self) -> Export: ...
+    async def handed_back(self) -> Path:
+        """The hand-back asked, approved and collected, never opened: its file, sealed to this computer's key."""
+        ...
 
     async def keyed(self, vm: str) -> Keyed: ...
 
@@ -186,7 +188,7 @@ class Admin(Protocol):
 class Over(Protocol):
     """This computer's acts on its own folders and on the fleet's VMs (machines.proved and machines.unkeyed)."""
 
-    async def imported(self, export: Path) -> str: ...
+    async def imported(self, export: Path) -> Imported: ...
 
     async def proved(self, vms: Sequence[str]) -> tuple[Proof, ...]: ...
 
@@ -316,14 +318,14 @@ async def _proved(over: Over, vms: Sequence[str], say: Callable[[str], None]) ->
 
 
 async def _imported(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> None:
-    """The hand-back asked and imported, the re-key its release owes kept before it is asked (§16.11's rule 5), its
-    digest once imported."""
+    """The hand-back asked and imported, the re-key its release owes kept before it is asked (§16.11's rule 5), the
+    digest of what the import opened kept once imported (ruling 694)."""
     import asyncio
 
     await asyncio.to_thread(_keep, home, plan.controller, **{REKEY: True})
-    export = await held.handed_back()
-    say(await over.imported(export.path))
-    await asyncio.to_thread(_keep, home, plan.controller, **{EXPORTED: export.digest})
+    imported = await over.imported(await held.handed_back())
+    say(imported.said)
+    await asyncio.to_thread(_keep, home, plan.controller, **{EXPORTED: imported.digest})
 
 
 async def _keyed(

@@ -54,6 +54,7 @@ UNLISTED: Final = "error: the controller's saves could not be listed ({why}): no
 EXPORT: Final = "export"
 HANDBACK: Final = "handback"
 EXPORT_FILE: Final = "export-{stamp}-{save}.age"
+HANDBACK_FILE: Final = "handback-{stamp}-{save}.age"
 EXPORT_COLLECTED: Final = (
     "The control VM's export {save} is collected into {path}: copy it apart from this computer, as the recovery key"
     " opens it without it."
@@ -290,6 +291,33 @@ def exported(save: str, root: Path, key: object, bulk: Opening) -> tuple[Path, s
         except OSError as error:
             raise Failed(f"{kept} could not be made: {error.strerror or error}") from None
         return kept, opened
+    finally:
+        if made:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(part)
+
+
+def handed_back(controller: state.Controller, control_dir: Path, save: str, bulk: Opening | None = None) -> Path:
+    """The retire's hand-back save (HANDBACK) fetched on the bulk channel into the controller's client folder, held to
+    its header's size and digest, kept whole under a name of its own and never opened here: the import opens it once
+    (§16.11). Its path; Failed with why, the file it fetched into removed either way."""
+    from claude_vm.control.service.saves import NAME
+    from claude_vm.fleet import export
+
+    if not NAME.fullmatch(save):
+        raise Failed("the controller named no save of a save's form")
+    root = controller.folder
+    _above(root)
+    part = root / PART.format(save=save)
+    made: list[Path] = []
+    try:
+        _fetched(save, part, bulk or _bulk(controller, control_dir), made, export.MOST_SOURCE)
+        kept = root / HANDBACK_FILE.format(stamp=time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), save=save)
+        try:
+            os.link(part, kept, follow_symlinks=False)
+        except OSError as error:
+            raise Failed(f"{kept} could not be made: {error.strerror or error}") from None
+        return kept
     finally:
         if made:
             with contextlib.suppress(FileNotFoundError):
