@@ -243,6 +243,37 @@ def test_only_ssh_config_of_listed_machines_at_a_client_runs_here(monkeypatch) -
     assert refreshed == [("pi",)]
 
 
+def test_each_verb_at_a_client_naming_a_listed_machine_sends_machines_yml_first_and_one_naming_none_sends_none(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """Card L44c: remote.relisted, before every verb asked of the controller (login, code, logs, the rest), sends the
+    file where a name it is given (names, or name) is a listed machine, its sentence said, and stops the verb where
+    the send fails; a verb naming none, or a file the reader refuses, sends nothing (remote.client's own order)."""
+    home = _home(tmp_path, CLIENT)
+    sent: list[object] = []
+    monkeypatch.setattr(fleets, "listed_names", lambda where, names: tuple(each for each in names if each == "pi"))
+    monkeypatch.setattr(bootstrap, "_relisted", lambda *given: sent.append(given[1]) or bootstrap.LISTED_SENT)
+    for values in ({"name": "box"}, {"names": ["box"]}, {}, {"name": None}):
+        assert remote.relisted(home, CLIENT, values, {}) is None
+    assert sent == []
+    for values in ({"name": "pi"}, {"names": ["box", "pi"]}):
+        assert remote.relisted(home, CLIENT, values, {}) is None
+    assert sent == [CONTROLLER] * 2 and capsys.readouterr().err == f"{bootstrap.LISTED_SENT}\n" * 2
+
+    def unsent(*_):
+        raise bootstrap.Refused(bootstrap.LISTED_UNSENT.format(why="it did not answer"))
+
+    monkeypatch.setattr(bootstrap, "_relisted", unsent)
+    assert remote.relisted(home, CLIENT, {"name": "pi"}, {}) == EXITS["failed"]
+    assert "was not sent: it did not answer" in capsys.readouterr().err
+
+    def unread(*_):
+        raise fleets.Refused("machines.yml is unread")
+
+    monkeypatch.setattr(fleets, "listed_names", unread)
+    assert remote.relisted(home, CLIENT, {"name": "pi"}, {}) is None
+
+
 def test_a_deploy_at_a_client_adopts_here_then_asks_the_controller_and_exits_the_worse() -> None:
     assert remote._worse(EXITS["done"], EXITS["refused"]) == EXITS["refused"]
     assert remote._worse(EXITS["failed"], EXITS["done"]) == EXITS["failed"]
