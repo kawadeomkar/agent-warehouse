@@ -749,16 +749,16 @@ async def _automated(
     ctx: Context, host: fleet.Host, route: routes.Route, target: fleet.Target, at: runner.Target
 ) -> tuple[runner.Target | None, str]:
     """A machine that opts in (machines.yml's automation): its account made whole (account.make, the keys
-    vm_ssh_public_keys lists) as itself where it answers, else through the person's account at and its sudo, the plan
-    and the take-over said where it was made; the account's Target, which the run's acts then go through, or None and
-    why not (NO_ACCOUNT). Card L20d."""
+    vm_ssh_public_keys lists and the fleet's controllers', review 636's L6) as itself where it answers, else through
+    the person's account at and its sudo, the plan and the take-over said where it was made; the account's Target,
+    which the run's acts then go through, or None and why not (NO_ACCOUNT). Card L20d."""
     from ..guest import account, remote
 
     name, env = target.name, dict(host.environ)
     try:
         listed = configure.listed_settings(host, target)["vm_ssh_public_keys"].value or ()
         assert isinstance(listed, (list, tuple))
-        lines = account.held_keys(listed)
+        lines = account.held_keys(_with_controllers(listed, [each.key for each in host.fleet.controllers]))
     except (overrides.Refused, paths.Refused, runner.Refused) as error:
         return None, said(NO_ACCOUNT, {"name": name, "why": one_line(str(error), None).rstrip(".")})
     [own] = await route.targets([dataclasses.replace(target, user=account.ACCOUNT)])
@@ -777,6 +777,14 @@ async def _automated(
     elif outside:
         report.say(ctx, target.identity, "vm", KEYS_OUTSIDE.format(name=name, outside=outside), "")
     return own, ""
+
+
+def _with_controllers(listed: Sequence[object], controllers: Sequence[str]) -> list[object]:
+    """listed, then each of controllers' keys listed holds not (by fingerprint): the keys an opted machine's aw-auto
+    holds exactly, so a deploy never takes a controller's line off it (review 636's L6)."""
+    held = {each.fingerprint for each in map(keys.parsed, (one for one in listed if isinstance(one, str))) if each}
+    added = [each for each in controllers if (found := keys.parsed(each)) is not None and found.fingerprint not in held]
+    return [*listed, *dict.fromkeys(added)]
 
 
 def _overruled(decision: adoption.PartyDecision, sentence: str) -> adoption.PartyDecision:

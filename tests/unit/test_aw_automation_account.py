@@ -125,6 +125,35 @@ def _accepted(seed: int, port: int, account_: str = "aw-auto", address: str = "1
     return f"Accepted publickey for {account_} from {address} port {port} ssh2: ED25519 {_print(seed)}"
 
 
+def test_a_deploy_makes_the_account_s_keys_those_listed_and_the_fleet_s_controllers_never_taking_one_off(
+    monkeypatch,
+) -> None:
+    """Review 636's L6 (card L55): deploy's make of an opted machine's account holds the keys vm_ssh_public_keys lists
+    and each key of the fleet's record's controllers, once each, so the person's next deploy never takes a controller's
+    line off aw-auto."""
+    from claude_vm.engine import deploy
+
+    made: list[list[str]] = []
+
+    async def make(job, target, lines, **_):
+        made.append(list(lines))
+        return account.Made(False, (), 0, 0)
+
+    async def targets(found):
+        return [SimpleNamespace(account=each.user) for each in found]
+
+    listed = SimpleNamespace(value=[PERSON, CONTROLLER])
+    monkeypatch.setattr(configure, "listed_settings", lambda host, target: {"vm_ssh_public_keys": listed})
+    monkeypatch.setattr(account, "make", make)
+    named = (SimpleNamespace(controller="c1", key=CONTROLLER), SimpleNamespace(controller="c2", key=OTHER))
+    host = SimpleNamespace(environ={}, fleet=SimpleNamespace(controllers=named))
+    target = fleet.Target("vm", "pi", "id-pi", "pve", "pve", 9001, "me", "203.0.113.20", None, True)
+    ctx = SimpleNamespace(job=None)
+    ran = deploy._automated(ctx, host, SimpleNamespace(targets=targets), target, None)  # type: ignore[arg-type]
+    own, why = asyncio.run(ran)
+    assert (getattr(own, "account", None), why) == (account.ACCOUNT, "") and made == [[PERSON, CONTROLLER, OTHER]]
+
+
 def test_the_helper_takes_a_connection_by_its_sshd_s_uid_and_its_key_by_the_line_that_sshd_logged_as_root() -> None:
     ss = "\n".join(
         (
