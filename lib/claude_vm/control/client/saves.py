@@ -113,9 +113,14 @@ def minted() -> tuple[str, str]:
 
 
 def _public_of(key: Identity) -> str:
-    """key's recipient, age1...: what a save is sealed to, which the controller keeps (Saves.keep); minted's and
-    ensured's alone (the public-half scan, MINTS)."""
+    """key's recipient, age1...: what a save is sealed to, which the controller keeps (Saves.keep); minted's,
+    ensured's and recipient_of's alone (the public-half scan, MINTS)."""
     return str(key.to_public())
+
+
+def recipient_of(key: object) -> str:
+    """The recipient of key, an identity as identity reads it: the one rebuilt.read opened an export with (card L73)."""
+    return _public_of(cast("Identity", key))
 
 
 def ensured(folder: Path) -> str:

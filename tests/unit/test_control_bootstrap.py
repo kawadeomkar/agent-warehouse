@@ -4300,6 +4300,11 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     full = json.loads((folder / client_state.FILE).read_text())["address"]
     asked_old: list[str] = []
     monkeypatch.setattr(rebuilt, "answering", lambda client, _dir: bool(asked_old.append(client.controller)))
+
+    def ensured(_folder: Path) -> str:
+        raise AssertionError("review 698's L3: a rebuild sends the key that opened its export, never one ensured makes")
+
+    monkeypatch.setattr(client_saves, "ensured", ensured)
     steps = {"restore": [RESTORED]}
     status, asked = _control(
         host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, steps=steps, rebuild=str(made), **REBUILT_AT

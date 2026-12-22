@@ -1127,12 +1127,13 @@ def _holding(tree: ast.AST) -> set[int]:
 
 MINTS = "lib/claude_vm/control/client/saves.py"
 MAKER = "_public_of"
-MAKERS = ("minted", "ensured")
+MAKERS = ("minted", "ensured", "recipient_of")
 
 
 def _minting(tree: ast.AST) -> set[int]:
     """The ids of the to_public attributes in the client's saves' MAKER, card L18h, and of the calls of it in MAKERS
-    alone: the recipient of this computer's own key to the saves, or of a recovery key it mints, never the vault's."""
+    alone: the recipient of this computer's own key to the saves (the one a rebuild opened its export with too, card
+    L73), or of a recovery key it mints, never the vault's."""
     allowed = set()
     for function in ast.walk(tree):
         if isinstance(function, ast.FunctionDef) and function.name in (MAKER, *MAKERS):
@@ -1192,7 +1193,7 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
     holding = len(_holding(ast.parse(programs[HOLDS])))
     assert holding == 6, "keys/store.py's recipient: made at a create, a rekey and an import, checked, parsed twice"
     minting = len(_minting(ast.parse(programs[MINTS])))
-    assert minting == 3, "client/saves.py's _public_of makes a save's key's recipient, called by minted and ensured"
+    assert minting == 4, "client/saves.py's _public_of makes a save's key's recipient: minted, ensured, recipient_of"
 
 
 @pytest.mark.parametrize(

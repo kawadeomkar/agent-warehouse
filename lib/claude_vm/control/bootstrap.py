@@ -1584,13 +1584,15 @@ def _ipv4(text: str) -> bool:
 @dataclass(frozen=True)
 class Rebuilding:
     """A rebuild's export read and checked, whether this run is one again, the tailnet name the controller takes back,
-    this computer's device, which ends the review it owes, and the old control VM (card L24b)."""
+    this computer's device, which ends the review it owes, and the old control VM (card L24b); and the recipient of the
+    key that opened the export, which the key holder keeps for the retire's hand-back (card L73)."""
 
     found: Restored
     again: bool
     freed: str | None
     device: str
     old: Old
+    computer: str
 
 
 @dataclass(frozen=True)
@@ -2174,7 +2176,7 @@ def _rebuilding(home: Any, record: Any, folder: Path, given: object) -> Rebuildi
     from . import rebuilt, restore
 
     client = rebuilt.controller_of(home, record)
-    found = rebuilt.read(rebuilt.shown(given), client)
+    found, computer = rebuilt.read(rebuilt.shown(given), client)
     try:
         restore.reviewer(found.store, client.device)
     except restore.Refused as refused:
@@ -2193,7 +2195,7 @@ def _rebuilding(home: Any, record: Any, folder: Path, given: object) -> Rebuildi
     if not again and rebuilt.answering(client, paths.control_dir(os.environ)):
         raise rebuilt.Refused(rebuilt.ANSWERS.format(controller=client.controller, address=client.address))
     replaced = rebuilt.Old(old["vmid"], old["mark"], old["host"], old.get("hosts", {}))
-    return Rebuilding(found, again, kept_name(folder), client.device, replaced)
+    return Rebuilding(found, again, kept_name(folder), client.device, replaced, computer)
 
 
 def renewed(login: Any) -> str:
@@ -2745,8 +2747,7 @@ def _half(half: Half) -> Halves:
         return one_line(str(answer["said"]), 300)
 
     async def restored(way: routes.Way, typed: Hidden, secrets: dict[str, str], found: Restored) -> str:
-        device = "" if rebuild_of is None else rebuild_of.device
-        computer = await asyncio.to_thread(client_saves.ensured, folder)
+        device, computer = ("", "") if rebuild_of is None else (rebuild_of.device, rebuild_of.computer)
         request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets, "device": device}
         request["controller"] = fleet_record.controller
         request["computer"] = computer

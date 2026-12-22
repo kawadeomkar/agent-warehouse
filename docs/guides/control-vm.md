@@ -405,8 +405,10 @@ never locked out of the fleet.
 ## Leaving a control VM
 
 `aw control --retire` gives the fleet back to this computer and removes the control VM. Its steps are built, but the
-command is still refused until its command line is, and so is making a control VM again from its scheduled export.
-Until they are, keep apart from this computer, with the recovery key, the export `aw control` wrote before its
+command is still refused until its command line is. Making a control VM again from its scheduled export is not
+refused: `aw control --rebuild`, in "Locked out, and the ways back" above, makes one, which keeps the computer that
+rebuilt it for the retire's hand-back.
+Until the retire's is, keep apart from this computer, with the recovery key, the export `aw control` wrote before its
 hand-over, which holds the fleet as it was then, and the scheduled exports `aw control sync` collects, which hold the
 control VM's own stores.
 
