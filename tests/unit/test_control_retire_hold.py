@@ -1,12 +1,13 @@
 """The retire's hold (card L25a, X76's B1 to B3 and C3; docs/architecture/engine/11-control.md §16.11): at the
 controller, lib/claude_vm/control/service/retiring.py's retire.hold and retire.drained, and jobs.py's admission refusing
-every job but an export's while held; at the computer, lib/claude_vm/control/client/hold.py asking until the jobs open
-have ended, or naming them at its deadline."""
+every job but an export's and the holder's own key job while held; at the computer, lib/claude_vm/control/client/hold.py
+asking until the jobs open have ended, or naming them at its deadline."""
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses
+import sqlite3
 from collections.abc import Mapping
 
 import pytest
@@ -22,10 +23,11 @@ from claude_vm.schema.words import EXITS
 
 DIGEST = "ab" * 32
 CHANGED = "cd" * 32
-METHODS = frozenset({"deploy", names.EXPORT_BACKUP, retiring.HOLD, retiring.DRAINED})
+METHODS = frozenset({"deploy", names.EXPORT_BACKUP, jobs.KEYED, retiring.HOLD, retiring.DRAINED})
 LAPTOP = api.Caller(METHODS, 1000, Role.BRIDGE, "laptop1")
 OTHER = dataclasses.replace(LAPTOP, device="laptop2")
 EXPORT = jobs.Plan(lambda given: {}, lambda given: ["export"])
+KEYED = jobs.Plan(lambda given: {}, lambda given: ["keyed"])
 
 
 @dataclasses.dataclass
@@ -48,6 +50,7 @@ def _served(service, holder: Holder, acts: list[tuple[str, str, str | None]]) ->
     started = (
         service.jobs.operation("deploy", "deploy", DEPLOY),
         service.jobs.operation(names.EXPORT_BACKUP, None, EXPORT),
+        service.jobs.operation(jobs.KEYED, None, KEYED),
     )
     return api.Api("3.1.0", (*started, *retiring.operations(service.store, act, holder.digest, clock=lambda: 500)))
 
@@ -119,6 +122,35 @@ async def test_one_computer_holds_and_a_hold_whose_digest_is_not_read_stands_and
     assert isinstance(error, dict) and (_code(elsewhere), error["data"]["holder"]) == (retiring.ELSEWHERE, "laptop1")
     assert answered == {"result": {"holder": "laptop1", "held_at": 500, "jobs": [], "digest": DIGEST}}
     assert kept == "laptop1" and acts == [(retiring.HOLD, ADMITTED, "controller")] * 2
+
+
+def _second(connection: sqlite3.Connection) -> None:
+    """A second computer, laptop2, among the devices: one whose jobs are admitted but for the hold."""
+    query = "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, 'computer', ?, ?, 0)"
+    connection.execute(query, ("laptop2", "ssh-ed25519 laptop2", "SHA256:laptop2"))
+
+
+@pytest.mark.anyio
+async def test_the_hold_admits_the_retire_s_own_key_job_from_the_holding_computer_alone(tmp_path) -> None:
+    """Review 665's H1: a VM a drained job made is keyed by the held controller as the retire's own job, so the hold
+    admits that job (jobs.KEYED) where the computer holding it asks; the same job asked by another computer, and every
+    other job, stay refused controller.held, each refusal audited and no row made; with no hold, any device's is
+    admitted as before."""
+    acts: list[tuple[str, str, str | None]] = []
+    async with _service(tmp_path) as service:
+        served = _served(service, Holder(), acts)
+        await service.store.write(_second)
+        before = await _ask(served, jobs.KEYED, OTHER, request_id="k0")
+        await _ask(served, retiring.HOLD)
+        keyed = await _ask(served, jobs.KEYED, request_id="k1")
+        elsewhere = await _ask(served, jobs.KEYED, OTHER, request_id="k2")
+        deploy = await _ask(served, "deploy", request_id="r1", names=["delta"])
+        made = await service.rows("SELECT kind, device FROM jobs ORDER BY created_at, id")
+        audited = await service.rows("SELECT operation FROM audit WHERE outcome = 'controller.held' ORDER BY seq")
+    assert "result" in before and "result" in keyed
+    assert [_code(elsewhere), _code(deploy)] == [api.HELD, api.HELD]
+    assert [kind for kind, _ in made] == [jobs.KEYED, jobs.KEYED] and len({device for _, device in made}) == 2
+    assert audited == [(jobs.KEYED,), ("deploy",)]
 
 
 def test_the_hold_is_a_computer_s_alone() -> None:
