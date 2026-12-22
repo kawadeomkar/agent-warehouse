@@ -150,6 +150,7 @@ OPERATIONS = sorted(
         notices.SUBSCRIBE,
         retiring.HOLD,
         retiring.DRAINED,
+        retiring.LIFT,
         *names.JOB_KINDS,
     }
 )

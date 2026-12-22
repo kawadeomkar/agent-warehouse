@@ -7,16 +7,17 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import functools
 import sqlite3
 from collections.abc import Mapping
 
 import pytest
-from test_control_jobs import DEPLOY, _code, _service
+from test_control_jobs import DEPLOY, _audit, _code, _service
 
-from claude_vm.control import names, retire
+from claude_vm.control import names, restore, retire
 from claude_vm.control.client import hold, transport
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, jobs, retiring
+from claude_vm.control.service import admission, api, approvals, jobs, retiring
 from claude_vm.control.service.admission import Kind
 from claude_vm.control.service.audit import ADMITTED
 from claude_vm.schema.words import EXITS
@@ -43,7 +44,7 @@ class Holder:
         return self.said
 
 
-def _served(service, holder: Holder, acts: list[tuple[str, str, str | None]]) -> api.Api:
+def _served(service, holder: Holder, acts: list[tuple[str, str, str | None]], *more: api.Operation) -> api.Api:
     async def act(caller: api.Caller, operation: str, outcome: str, subject: str | None) -> None:
         acts.append((operation, outcome, subject))
 
@@ -52,7 +53,8 @@ def _served(service, holder: Holder, acts: list[tuple[str, str, str | None]]) ->
         service.jobs.operation(names.EXPORT_BACKUP, None, EXPORT),
         service.jobs.operation(jobs.KEYED, None, KEYED),
     )
-    return api.Api("3.1.0", (*started, *retiring.operations(service.store, act, holder.digest, clock=lambda: 500)))
+    held = retiring.operations(service.store, act, holder.digest, clock=lambda: 500)
+    return api.Api("3.1.0", (*started, *held, *more))
 
 
 async def _ask(served: api.Api, method: str, caller: api.Caller = LAPTOP, **params: object) -> dict[str, object]:
@@ -86,7 +88,8 @@ async def test_the_hold_answers_at_once_with_the_jobs_open_and_admits_no_job_but
         made = await service.rows("SELECT kind FROM jobs ORDER BY created_at, id")
         audited = await service.rows("SELECT operation, job, outcome FROM audit WHERE outcome = 'controller.held'")
     opened = {"id": job, "kind": "deploy", "state": "running", "holds": ["machine:alpha", "template:pve"]}
-    assert held == {"result": {"holder": "laptop1", "held_at": 500, "jobs": [opened], "digest": DIGEST}}
+    answered = {"holder": "laptop1", "held_at": 500, "jobs": [opened], "digest": DIGEST, "cancelled": []}
+    assert held == {"result": answered}
     error = refused["error"]
     assert isinstance(error, dict) and (_code(refused), error["message"]) == (api.HELD, api.ERRORS[api.HELD].message)
     assert audited == [("deploy", None, api.HELD)] and sorted(kind for (kind,) in made) == ["backup.export", "deploy"]
@@ -96,7 +99,8 @@ async def test_the_hold_answers_at_once_with_the_jobs_open_and_admits_no_job_but
     assert sorted(str(one["id"]) for one in result["jobs"]) == sorted([job, export])
     assert exporting in result["jobs"]
     assert ended == {"result": {"holder": "laptop1", "held_at": 500, "jobs": [], "digest": CHANGED}}
-    assert again == ended and acts == [(retiring.HOLD, ADMITTED, "controller")] * 2
+    assert again == {"result": {**ended["result"], "cancelled": []}}  # type: ignore[dict-item]
+    assert acts == [(retiring.HOLD, ADMITTED, "controller")] * 2
 
 
 @pytest.mark.anyio
@@ -120,7 +124,8 @@ async def test_one_computer_holds_and_a_hold_whose_digest_is_not_read_stands_and
     assert [_code(unheld), _code(undigested), _code(refused)] == [retiring.UNHELD, retiring.UNDIGESTED, api.HELD]
     error = elsewhere["error"]
     assert isinstance(error, dict) and (_code(elsewhere), error["data"]["holder"]) == (retiring.ELSEWHERE, "laptop1")
-    assert answered == {"result": {"holder": "laptop1", "held_at": 500, "jobs": [], "digest": DIGEST}}
+    unheld_jobs = {"holder": "laptop1", "held_at": 500, "jobs": [], "digest": DIGEST, "cancelled": []}
+    assert answered == {"result": unheld_jobs}
     assert kept == "laptop1" and acts == [(retiring.HOLD, ADMITTED, "controller")] * 2
 
 
@@ -160,6 +165,83 @@ async def test_the_hold_admits_the_retire_s_own_key_job_from_the_holding_compute
     assert [_code(elsewhere), _code(paged), _code(rooted), _code(editor), _code(deploy)] == [api.HELD] * 5
     assert [kind for kind, _ in made] == [jobs.KEYED, jobs.KEYED] and len({device for _, device in made}) == 2
     assert audited == [(jobs.KEYED,)] * 4 + [("deploy",)]
+
+
+async def _machines(verb: str, given: Mapping[str, object]) -> list[approvals.Machine]:
+    return []
+
+
+@pytest.mark.anyio
+async def test_a_hold_is_lifted_without_its_holder_by_a_passkey_s_act_by_its_revoke_and_by_a_rebuild(tmp_path) -> None:
+    """Review 673's M4: retire.lift, asked at the page or by another computer, waits for a passkey's approval and then
+    lifts the hold, naming its holder, so jobs are admitted again; revoking the holding computer lifts it too (another
+    device's revoke leaves it), and a controller rebuilt from an export taken while held comes back unheld."""
+    acts: list[tuple[str, str, str | None]] = []
+    page = api.Caller(frozenset({retiring.LIFT}), None, Role.SERVICE, "laptop2")
+    async with _service(tmp_path) as service:
+        await service.store.write(_second)
+        listing = approvals.Approvals(service.store, _audit, _machines, "https://ctl.example", lambda: 500)
+        served = _served(service, Holder(), acts, retiring.lift(listing, service.store))
+        await _ask(served, retiring.HOLD)
+        asked = await _ask(served, retiring.LIFT, page, request_id="l1")
+        held = await _ask(served, "deploy", request_id="r1", names=["alpha"])
+        approval = asked["error"]["data"]["approval"]  # type: ignore[index]
+        approving = "UPDATE approvals SET state = 'approved' WHERE id = ?"
+        await service.store.write(lambda connection: connection.execute(approving, (approval,)))
+        lifted = await _ask(served, retiring.LIFT, page, request_id="l1")
+        admitted = await _ask(served, "deploy", request_id="r2", names=["alpha"])
+        await _ask(served, retiring.HOLD)
+        await service.store.write(functools.partial(admission._revoke, "agent1", 600, False))
+        kept = await service.store.read(jobs.holder)
+        await service.store.write(functools.partial(admission._revoke, "laptop1", 600, False))
+        revoked = await service.store.read(jobs.holder)
+        holding = "INSERT INTO settings (name, value, changed_at) VALUES (?, 'laptop2', 0)"
+        await service.store.write(lambda connection: connection.execute(holding, (jobs.HOLD,)))
+        whole = await service.store.read(lambda connection: connection.serialize())
+    rebuilt = sqlite3.connect(":memory:")
+    rebuilt.deserialize(restore.cleared(whole, "ab" * 32, 700, "laptop2"))
+    assert [_code(asked), _code(held)] == [approvals.REQUIRED, api.HELD]
+    assert lifted["result"] == {"approval": approval, "holder": "laptop1"} and "result" in admitted
+    assert (kept, revoked, jobs.holder(rebuilt)) == ("laptop1", None, None)
+
+
+@pytest.mark.anyio
+async def test_the_hold_cancels_each_sign_in_waiting_for_a_code_and_names_its_machine(tmp_path) -> None:
+    """L25's step 2 (review 673's L6): the hold cancels each sign-in waiting for a code, which the hold would refuse to
+    complete, naming its machine in its answer; one expired, one under an open job (a cancel's) and one ended are left
+    as they are, and asked again the hold cancels nothing more."""
+    acts: list[tuple[str, str, str | None]] = []
+    async with _service(tmp_path) as service:
+        served = _served(service, Holder(), acts)
+        running = (await _ask(served, "deploy", request_id="r1", names=["alpha"]))["result"]
+        ended = (await _ask(served, "deploy", request_id="r2", names=["beta"]))["result"]
+        assert isinstance(running, dict) and isinstance(ended, dict)
+        service.unit.end(str(ended["id"]), "succeeded")
+        await service.until(str(ended["id"]), "succeeded")
+        rows = [
+            ("s1", "gamma", "waiting", ended["id"], 900),
+            ("s2", "delta", "waiting", ended["id"], 400),
+            ("s3", "alpha", "waiting", running["id"], 900),
+            ("s4", "epsilon", "signed_in", ended["id"], None),
+            ("s5", "zeta", "waiting", ended["id"], None),
+        ]
+        query = (
+            "INSERT INTO signins (id, machine, identity, state, job, held, said, created_at, expires_at)"
+            " VALUES (?, ?, 'agent-warehouse-' || ?, ?, ?, '{}', '', 0, ?)"
+        )
+        given = [(attempt, machine, machine, state, job, ends) for attempt, machine, state, job, ends in rows]
+        await service.store.write(lambda connection: connection.executemany(query, given))
+        first = (await _ask(served, retiring.HOLD))["result"]
+        again = (await _ask(served, retiring.HOLD))["result"]
+        states = await service.rows("SELECT id, state, ended_at FROM signins ORDER BY id")
+    assert first["cancelled"] == ["gamma", "zeta"] and again["cancelled"] == []  # type: ignore[index]
+    assert states == [
+        ("s1", "cancelled", 500),
+        ("s2", "waiting", None),
+        ("s3", "waiting", None),
+        ("s4", "signed_in", None),
+        ("s5", "cancelled", 500),
+    ]
 
 
 def test_the_hold_is_a_computer_s_alone() -> None:
@@ -223,16 +305,19 @@ BETA = ("j2", ["machine:agent-warehouse-beta"])
 
 def test_the_computer_asks_until_the_jobs_end_and_takes_the_last_answer_s_digest() -> None:
     """B3 at the computer: held with two jobs open, each named once with the machines it locks while the computer waits,
-    then again when one ends; drained, the last answer's digest is the hold's (C3), never the first's."""
-    session = Session(_answer(ALPHA, BETA), _answer(ALPHA, BETA), _answer(ALPHA), _answer(digest=CHANGED))
+    then again when one ends; drained, the hold is asked once more, cancelling the sign-ins left waiting (said), and
+    its digest, the last answer's, is the hold's (C3), never the first's."""
+    cancelled = {**_answer(digest=CHANGED), "cancelled": ["alpha", "beta"]}
+    session = Session(_answer(ALPHA, BETA), _answer(ALPHA, BETA), _answer(ALPHA), _answer(digest=DIGEST), cancelled)
     found, said, slept = _held(session)
     assert found == retire.Hold(hold.HELD.format(controller="ctl"), CHANGED)
-    assert session.asked == [retiring.HOLD] + [retiring.DRAINED] * 3 and slept == [10.0] * 3
+    assert session.asked == [retiring.HOLD] + [retiring.DRAINED] * 3 + [retiring.HOLD] and slept == [10.0] * 3
     assert said == [
         hold.WAITING.format(
             controller="ctl", count=2, jobs="deploy j1 on alpha, every VM of pve, deploy j2 on agent-warehouse-beta"
         ),
         hold.WAITING.format(controller="ctl", count=1, jobs="deploy j1 on alpha, every VM of pve"),
+        hold.CANCELLED.format(controller="ctl", count=2, machines="alpha, beta"),
     ]
 
 
@@ -246,7 +331,7 @@ def test_at_its_deadline_the_computer_reads_again_and_names_the_jobs_still_open(
     assert "1 job(s) it had started still run after 30 s: deploy j1 on alpha, every VM of pve" in found.sentence
     assert "aw control --retire run again goes on from the hold" in found.sentence and slept == [10.0] * 3
     assert stopping.asked == [retiring.HOLD] + [retiring.DRAINED] * 4 and len(stopping.answers) == 3
-    going = Session(*([_answer(ALPHA)] * 4), _answer())
+    going = Session(*([_answer(ALPHA)] * 4), _answer(), _answer())
     found, _, slept = _held(going, most=30.0)
     assert found == retire.Hold(hold.HELD.format(controller="ctl"), DIGEST) and going.answers == []
 

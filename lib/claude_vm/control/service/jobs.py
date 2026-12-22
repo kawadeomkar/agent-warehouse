@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
-from claude_vm.control import names
+from claude_vm.control import names, restore
 from claude_vm.control.service import api
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
@@ -50,7 +50,7 @@ EVENTS: Final = "events.jsonl"
 INPUTS: Final = "inputs.json"
 HANDED_IN: Final = "handed.sqlite"
 AGENT: Final = "agent"
-HOLD: Final = "retire.held"
+HOLD: Final = restore.HELD
 KEYED: Final = names.RETIRE_KEYED
 DEPLOYS_MOST: Final = 20  # §16.11
 FOLDER_MODE: Final = 0o770

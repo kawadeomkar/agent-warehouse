@@ -39,6 +39,10 @@ MAYBE: Final = (
     " nothing of the record or the pool's mark was changed; {retire} run again asks it again and goes on from the hold"
 )
 UNREAD: Final = "it answered in a form this aw does not read"
+CANCELLED: Final = (
+    "The controller {controller}, held for the retire, cancelled {count} Claude sign-in(s) waiting for a code, which a"
+    " code given now would not complete: {machines}."
+)
 UNDIGESTED: Final = (retiring.UNDIGESTED, retiring.UNREAD)
 
 
@@ -57,29 +61,33 @@ def held(
     sleep: Callable[[float], None] = time.sleep,
     again: Callable[[], Session] | None = None,
 ) -> retire.Hold:
-    """The controller held over session and drained (retire.hold, then retire.drained each step seconds, most seconds
-    at most): its Hold, the store's digest the last answer's. retire.Refused, exit 2, naming the jobs still open at the
-    deadline, or whether it holds (an answer lost is read again once over again's new session); say is given each
-    change of the jobs waited for."""
+    """The controller held over session and drained (retire.hold, retire.drained each step seconds, most seconds at
+    most, then retire.hold again): its Hold, the digest the last answer's. retire.Refused, exit 2, naming the jobs open
+    at the deadline, or whether it holds (an answer lost read again once over again's new session); say is given each
+    change of the jobs waited for, and the sign-ins each hold cancelled."""
     started = clock()
-    answer = _asked(session, retiring.HOLD, controller, again)
+    answer, method = _asked(session, retiring.HOLD, controller, again), retiring.HOLD
     waited: tuple[str, ...] = ()
     while True:
+        _cancelled(answer, controller, say)
         jobs = _jobs(answer)
+        if not jobs and method == retiring.DRAINED:
+            answer, method = _asked(session, retiring.HOLD, controller, again), retiring.HOLD
+            continue
         if not jobs:
             return retire.Hold(HELD.format(controller=controller), str(answer["digest"]))
         if jobs != waited:
             waited = jobs
             say(WAITING.format(controller=controller, count=len(jobs), jobs=", ".join(jobs[:SHOWN_MOST])))
         if clock() - started >= most:
-            answer = _asked(session, retiring.DRAINED, controller, again)
+            answer, method = _asked(session, retiring.DRAINED, controller, again), retiring.DRAINED
             jobs = _jobs(answer)
             if jobs:
                 named = {"controller": controller, "count": len(jobs), "seconds": int(most), "retire": retire.RETIRE}
                 raise retire.Refused(printer.said(LEFT, {**named, "jobs": ", ".join(jobs[:SHOWN_MOST])}))
             continue
         sleep(step)
-        answer = _asked(session, retiring.DRAINED, controller, again)
+        answer, method = _asked(session, retiring.DRAINED, controller, again), retiring.DRAINED
 
 
 def _asked(session: Session, method: str, controller: str, again: Callable[[], Session] | None) -> Mapping[str, object]:
@@ -143,6 +151,13 @@ def _job(each: object) -> str | None:
         return None
     machines = _machines(holds)
     return f"{one_line(kind, 40)} {one_line(ident, 40)}" + (f" on {', '.join(machines)}" if machines else "")
+
+
+def _cancelled(answer: Mapping[str, object], controller: str, say: Callable[[str], None]) -> None:
+    listed = answer.get("cancelled")
+    machines = [one_line(each, 80) for each in listed if isinstance(each, str)] if isinstance(listed, list) else []
+    if machines:
+        say(CANCELLED.format(controller=controller, count=len(machines), machines=", ".join(machines[:SHOWN_MOST])))
 
 
 def _jobs(answer: Mapping[str, object]) -> tuple[str, ...]:

@@ -1189,23 +1189,30 @@ and audits the hold; a hold by another computer is refused `retire.elsewhere`, n
 on, the one admission (`jobs._admit`) refuses every job `controller.held` but an export (`backup.export`, which the
 retire asks again inside the window where the store changed) and the retire's own key job for a VM a drained job made
 (`retire.keyed`, the card's step 6, where the holding computer asks it over its bridge; review 665's H1, review 673's
-L1), its refusal audited alone, and the scheduler leaves a row so refused due, as one refused `controller.busy`. Nothing
-in flight is cancelled and nothing waits inside the answer (B2: a hold that answered only once its jobs had ended looked
-like a dead controller at the client's limit): `retire.hold` and `retire.drained`, which reads the same and writes
-nothing, answer at once with each open job, its kind, its state and what it locks, and the digest of the document the
-key holder's store would export, read from the key holder's `status` (`exported`, `keys/store.py`'s `digest`: a hash,
-never a value); a digest not read refuses `retire.undigested` with the hold standing. The computer's side
-(`client/hold.py`'s `held`) asks `retire.hold` once, then `retire.drained` each step until no job is open, saying each
-change of the jobs it waits for, and at its deadline asks once more before deciding: drained, the last answer's digest
-is the hold's (C3: a secret changed between the export and the hold is exported again); else the run stops, exit 2,
-naming each job left with the machines it locks, the hold standing for the retire run again
-(`tests/unit/test_control_retire_hold.py`). Nothing lifts a hold yet but the retire's end: a retire given up leaves the
-controller held, which card L62's lift is for. While held, the scheduler starts no row (`schedule.tick`), so nothing is
-refused or audited each minute, and a secret is not replaced (`secret.replace` refused `controller.held`, review 673's
-M5), since the retire has taken the store's digest. An answer the computer does not get (a lost session, one it cannot
-read) is read again once over a new session (`retire.drained`, which writes nothing), and the run stops saying what it
-found: the hold standing (`STANDS`, as `retire.undigested` says), none (`UNHELD`), or that the controller may be held
-(`MAYBE`), never that it did not hold where the hold stands (review 673's M3).
+L1), its refusal audited alone. Nothing in flight is cancelled and nothing waits inside the answer (B2: a hold that
+answered only once its jobs had ended looked like a dead controller at the client's limit): `retire.hold` and
+`retire.drained`, which reads the same and writes nothing, answer at once with each open job, its kind, its state and
+what it locks, and the digest of the hand-back, read from the key holder's `status` (`exported`, `keys/store.py`'s
+`handed`: a hash, never a value): of the document its store would export and of the public host key it files beside it
+for each VM, which the export carries (review 673's M2: a VM a drained job made, its key filed after the hand-back's
+export, changes it, so the retire exports again); a digest not read refuses `retire.undigested` with the hold standing.
+The computer's side (`client/hold.py`'s `held`) asks `retire.hold` once, then `retire.drained` each step until no job is
+open, saying each change of the jobs it waits for, and at its deadline asks once more before deciding: drained, it asks
+`retire.hold` once more, whose digest is the hold's (C3: a secret changed between the export and the hold is exported
+again); else the run stops, exit 2, naming each job left with the machines it locks, the hold standing for the retire
+run again (`tests/unit/test_control_retire_hold.py`). A retire given up leaves the controller held until the hold is
+lifted (card L62, review 673's M4): `retire.lift`, a passkey's act at the page or at any computer, which needs no word
+of the holding computer's, lifts it and names its holder; revoking the holding computer lifts it in the revoke's own
+transaction; and a controller rebuilt from an export taken while held comes back unheld (`restore.cleared`). Each hold
+cancels, in its transaction, each Claude sign-in waiting for a code that has not expired and is under no open job (L25's
+step 2, review 673's L6), and names its machine in its answer, which the computer says: a code given then would be
+refused `controller.held`, and the claude left waiting on the VM ends at its own deadline. While held, the scheduler
+starts no row (`schedule.tick`), so nothing is refused or audited each minute, and a secret is not replaced
+(`secret.replace` refused `controller.held`, review 673's M5), since the retire has taken the store's digest. An answer
+the computer does not get (a lost session, one it cannot read) is read again once over a new session (`retire.drained`,
+which writes nothing), and the run stops saying what it found: the hold standing (`STANDS`, as `retire.undigested`
+says), none (`UNHELD`), or that the controller may be held (`MAYBE`), never that it did not hold where the hold stands
+(review 673's M3).
 **The hand-back's wrap, read as an attacker would** (card L25a; `N-20` section 6, item 5, which leaves it to this
 reading). The hand-back gives this computer the store's identity wrapped for its age key, so that the export it is
 sealed opens every secret with no passphrase. Whoever holds that wrap and any copy of the store's ciphertexts reads
