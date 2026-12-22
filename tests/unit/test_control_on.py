@@ -253,6 +253,7 @@ def test_control_on_s_yes_probes_then_runs_the_real_export_the_enrolment_and_con
     assert head["exported"].startswith(bootstrap.EXPORTED.format(target=target)) and target.is_file()
     kept = bootstrap.recorded(folder)
     assert (kept["vmid"], kept["port"], kept["export"]) == (0, 2222, str(target))
+    assert bootstrap._export_stale(where, kept) == ""
 
 
 def test_a_refusal_the_probe_meets_is_said_before_anything_is_asked_or_made_there(
@@ -268,22 +269,32 @@ def test_a_refusal_the_probe_meets_is_said_before_anything_is_asked_or_made_ther
     assert not (state.folder(where) / bootstrap.KEY).exists()
 
 
+@pytest.mark.parametrize("lost", ["install", "login"])
 def test_a_refusal_after_the_enrolment_names_the_machine_and_says_the_account_stays_and_how_to_remove_it(
-    monkeypatch, tmp_path, capsys
+    monkeypatch, tmp_path, capsys, lost
 ) -> None:
-    """Review 687's L2 and H2: control's half's words said of the machine, with --on's own line to run again, and the
-    bootstrap account's expiry and the command that removes it now."""
+    """Review 687's L2 and H2: control's half's words said of the machine, with --on's own line to run again, the
+    control VM and its name said as the controller on the machine (review 699's L1), and the bootstrap account's
+    expiry and the command that removes it now."""
     _, _, _, target = _hostless(monkeypatch, tmp_path, "yes")
-    lost = bootstrap.INSTALL_LOST.format(why="timed out")
-    monkeypatch.half_said = [lost]
+    sentence = {
+        "install": bootstrap.INSTALL_LOST.format(why="timed out"),
+        "login": bootstrap.LOGIN_LOST.format(host="pve", why="timed out", name="ctl"),
+    }[lost]
+    monkeypatch.half_said = [sentence]
     values = {"on": "ctl.example.net", "export": str(target)}
     assert bootstrap.control(None, **values) == bootstrap.EXITS["failed"]
     noun, line = on.spoken("ctl.example.net", values)
     again = on.printer.said("{line}", {"line": line})
     remove = on.REMOVE.format(machine="ctl.example.net", account=names.BOOTSTRAP, rule=names.BOOTSTRAP_RULE)
+    said = {
+        "install": f"error: {noun}'s install of the release did not answer (timed out): what was made stays, and"
+        f" {again} run again goes on",
+        "login": f"error: the host pve's administrator could not sign in (timed out): the controller ctl on {noun} is"
+        f" made and stays, and {again} run again signs in again and finishes the hand-over",
+    }[lost]
     assert capsys.readouterr().err.splitlines() == [
-        f"error: {noun}'s install of the release did not answer (timed out): what was made stays, and {again} run"
-        " again goes on",
+        said,
         on.OPEN.format(account=names.BOOTSTRAP, machine="ctl.example.net", remove=remove),
     ]
     assert again.startswith("aw control") and "--on ctl.example.net" in again
