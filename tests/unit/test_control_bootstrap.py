@@ -4284,11 +4284,11 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
 ) -> None:
     """The old controller is asked once whether it answers; the plan says the export and the old control VM, stopped,
     which is set not to start at boot and nothing else; a new control VM is made, the old one's pin dropped; the
-    restore step sends the export's document and packed store after its line, with this computer's device and the
-    status reads' token alone, the host's token being the export's; the tailnet must give the old name back; no
-    computer, passkey, approver or saves step is sent; this computer's agents are pinned again; the fleet's record and
-    the pool's mark name the same controller, and the finished record keeps no rebuild, so the same export again asks
-    the controller first; the sentence asks the review's end here and GitHub's sign-in again."""
+    restore step sends the export's document and packed store after its line, with this computer's device, its key to
+    the saves (card L73) and the status reads' token alone, the host's token being the export's; the tailnet must give
+    the old name back; no computer, passkey, approver or saves step is sent; this computer's agents are pinned again;
+    the fleet's record and the pool's mark name the same controller, and the finished record keeps no rebuild, so the
+    same export again asks the controller first; the sentence asks the review's end here and GitHub's sign-in again."""
     base, _ = host
     folder, made, key = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
     capsys.readouterr()
@@ -4324,6 +4324,8 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     assert (request["seq"], request["hash"], request["passphrase"]) == (found.seq, found.hashed, STORE_PASSPHRASE)
     assert list(request["secrets"]) == ["audit_token@pve"] and request["device"] == client_state_device(folder)
     assert request["controller"] == controller, "card L72: the ID the restore keeps, which the pool's mark names"
+    recipient = str(key.to_public())  # type: ignore[attr-defined]
+    assert request["computer"] == recipient, "card L73: the computer that rebuilt it is kept for the hand-back"
     assert (agent / client_state.KNOWN_HOSTS).read_bytes() == (folder / client_state.KNOWN_HOSTS).read_bytes()
     assert {"rebuild", "handing", "old"} & kept.keys() == set()
     assert (tailnet[handover.FREED], tailnet["hostname"]) == (full, full.partition(".")[0])
