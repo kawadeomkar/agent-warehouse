@@ -232,7 +232,9 @@ ADOPTED_UNHANDED: Final = (
     "The adopted machines {names} were not handed over ({why}): each stays on the hand-over's list, and {control} run"
     " again goes on from them."
 )
-ADOPTED_STOPPED: Final = "{name}: the run stopped before it, so it stays on the hand-over's list as it was."
+ADOPTED_STOPPED: Final = (
+    "{name}: the run stopped before it, unread, so it is kept on the hand-over's list until a run again reads it."
+)
 UNREAD_NAMES: Final = "machines.yml lists"
 UNREAD_DIGEST: Final = "unread"
 UNLISTED_NOW: Final = (

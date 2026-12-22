@@ -1404,8 +1404,9 @@ hook (a rebuild's last step names them alone): each machine reached by the perso
 it (`client/handing.py`'s `reaches`, the fleet opened with no Proxmox host, sudo's password the vault's; one that
 opts in as its automation account, card L20d), and the controller's two acts as jobs this computer starts as its
 client (`Relayed`, a machine not scanned yet scanned before its proof), the record naming the controller with the
-machines left on its list (`bootstrap._marked`), a stop leaving each machine not yet begun as it was, neither scanned
-nor locked once it came (`planned`'s `stop` and `handed`'s `lock`, `ADOPTED_STOPPED`; review 663's L3), its exit status
+machines left on its list (`bootstrap._marked`), a stop leaving each machine not yet begun unread and on the list until
+a run again reads it (a first run's list holds every machine `machines.yml` lists, review 682's L5), neither scanned nor
+locked once it came (`planned`'s `stop` and `handed`'s `lock`, `ADOPTED_STOPPED`; review 663's L3), its exit status
 J6's (`bootstrap.adopted_over`, which says a `machines.yml` out of its shape as `ADOPTED_UNHANDED`, review 671's L1), and
 a run again going on from them (the VMs' list keeps no adopted name, compared by casefold, `_vms_left`). A name the
 list still holds that `machines.yml` lists no longer is taken off it and said with the way to give the machine up
@@ -1422,10 +1423,13 @@ machine's listed identity (`host.file`, its grant's `Allowed.file`, that grant's
 by no other grant than one that names it), then a login through the relay as the account listed, `aw-auto` where
 `machines.yml` opts the machine in, J5's read of its marker and `sudo -n true`, nothing else; each locks the machine
 exclusively. A proof that fails takes out the key it filed (`host.unfile`, which a proof's grant may ask for its own
-machine alone), so a machine re-keyed under its name is proved afresh; a key filed already for another (`host.differs`,
-a machine handed over then re-keyed) is said with its way out, `aw release` then `aw deploy` adopting it again
-(`OTHER_FILED`), and one filed for another machine (`host.elsewhere`, two machines of one image) in its own sentence
-(`ELSEWHERE_FILED`; review 663's M3). A machine whose sudo asks that account a password is never handed over: its proof fails at every run,
+machine alone, shielded from the job's stop, and an unfile that fails passed by so that the proof's own why is said:
+review 682's L1 and L2), so a machine re-keyed under its name is proved afresh; a key filed already for another
+(`host.differs`, a machine handed over then re-keyed) is said with the way out that works today, `aw release` giving the
+machine up with the key filed, and that adopting it again at a fleet with a controller is not built yet (`OTHER_FILED`;
+L44b builds it), and one filed for another machine (`host.elsewhere`, two machines of one image) in its own sentence
+(`ELSEWHERE_FILED`; review 663's M3). A machine whose sudo asks that account a password is never handed over: its proof
+fails at every run,
 whatever the vault holds (review 663's M6). Neither is a
 hand-over step: the bootstrap account is closed at the last step, and a run again, or a client's typed name, has no
 other way in than the API. `tests/unit/test_control_prove.py` holds the two works, their arguments and the computer's
