@@ -2758,16 +2758,16 @@ def _half(half: Half) -> Halves:
         say(SECOND)
         return first, await approved(dialled, device, 2, SECOND_WAITS, UNAPPROVED)
 
-    async def recovered(dialled: str) -> str:
+    async def recovered(dialled: str, device: str) -> str:
         computer = await asyncio.to_thread(client_saves.ensured, folder)
-        answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": None})
+        answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": None, "device": device})
         if answer.get("kept") is not True:
             key, recovery = client_saves.minted()
             shown = Hidden(RECOVERY_SHOWN.format(key=key))
             if await asked(RECOVERY_ASKED, "the recovery key", shown) != "yes":
                 ctx.decline(UNRECOVERED)
                 raise Refused(UNRECOVERED)
-            answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": recovery})
+            answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": recovery, "device": device})
             if answer.get("kept") is not True:
                 raise Refused(UNKEPT.format(said=one_line(str(answer.get("said")), 300)))
         return one_line(str(answer["said"]), 300)
@@ -2818,7 +2818,7 @@ def _half(half: Half) -> Halves:
             device, node = computer_device(computer)
             full, named_said = await renamed(dialled, tailnet)
             passkey_said, approvers_said = await passkeyed(dialled, device, node)
-            saves_said = await recovered(dialled)
+            saves_said = await recovered(dialled, device)
             handed_said = await last(dialled, full, controller, before=False)
         except client_saves.Failed as failed:
             said.append(f"error: {failed}: what was made stays, and control run again goes on")

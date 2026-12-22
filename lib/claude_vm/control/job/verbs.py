@@ -60,7 +60,8 @@ HELD: Final = (
 )
 STOPPED: Final = (
     "error: deploy --start: {name} runs no longer, and the job was let in with no person's approval because each VM it"
-    " names ran then: nothing was started. Ask again, and the request waits for a person's approval of the start."
+    " names ran then: nothing was started. Ask again once the controller's status read, every 15 minutes, finds it"
+    " stopped, and the request waits for a person's approval of the start."
 )
 ROUTED: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -483,7 +484,10 @@ class Deploy:
             )
         except deploy.Unread as unread:
             return _refused(unread.sentence)
+        unapproved = not asked.check and ctx.input(approvals.APPROVAL) is None
         asked = dataclasses.replace(asked, marking=False)
+        if unapproved:
+            asked = _unstarting(asked)
         title = deploy.title_of(values, name, many)
         began = _began(opened.run)
         drawing = drawn.Drawing(deploy.drawn(asked, settings), title, name if many else "", asked.check, began)
@@ -492,7 +496,7 @@ class Deploy:
             held = await _held(opened.host, asked.chosen, ctx.approved)
             if held is not None:
                 return _refused(printer.said(HELD, {"name": held}))
-        if values.get("start") is True and not asked.check and ctx.input(approvals.APPROVAL) is None:
+        if values.get("start") is True and unapproved:
             try:
                 stopped = await _halted(opened.host, asked.chosen)
             except _opening() as error:
@@ -823,6 +827,13 @@ async def _halted(host: Any, chosen: Sequence[str]) -> str | None:
     found = await asyncio.to_thread(fleet.requested, host, change=False, addresses=False)
     running = {target.name for target in found.targets if target.running}
     return next((name for name in chosen if name not in running), None)
+
+
+def _unstarting(asked: Any) -> Any:
+    """asked walked with no start, and no stopped VM it did not create started (create.Plan's kept_stopped): a run no
+    person approved (§16.11)."""
+    plan = dataclasses.replace(asked.plan, start=False, kept_stopped=True)
+    return dataclasses.replace(asked, plan=plan, configuring=dataclasses.replace(asked.configuring, start=False))
 
 
 def _taken(name: str) -> str:

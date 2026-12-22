@@ -3273,7 +3273,7 @@ def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(
     key = tmp_path / "first" / "state" / "controller" / client_saves.KEY
     computer = str(client_saves.key_of(key.read_bytes()).to_public())  # type: ignore[attr-defined]
     assert key.stat().st_mode & 0o777 == 0o600
-    assert _sent(tmp_path / "first" / "ssh", "saves") == [{"computer": computer, "recovery": None}]
+    assert _sent(tmp_path / "first" / "ssh", "saves") == [{"computer": computer, "recovery": None, "device": "laptop"}]
     shutil.copytree(tmp_path / "first" / "state", tmp_path / "refused" / "state")
     refused = {"saves": [UNKEPT, UNKEPT]}
     status, kept = _control(host, pki, tmp_path / "refused", monkeypatch, login, engine_guard, steps=refused, **given)
@@ -3287,7 +3287,10 @@ def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(
     [first], [second], [last] = [each for each in shown if each]
     recovery = str(client_saves.key_of(last.encode()).to_public())  # type: ignore[attr-defined]
     assert status == 0 and KEPT["said"] in out and len({first, second, last}) == 3 and recovery != computer
-    assert sent == [{"computer": computer, "recovery": None}, {"computer": computer, "recovery": recovery}]
+    assert sent == [
+        {"computer": computer, "recovery": None, "device": "laptop"},
+        {"computer": computer, "recovery": recovery, "device": "laptop"},
+    ]
     assert [_fleet(tmp_path / each) for each in ("first", "again")][0] == (record.NONE, None)
     assert _fleet(tmp_path / "again")[0] == json.loads((key.parent / client_state.FILE).read_text())["controller"]
     files = [path for path in tmp_path.rglob("*") if path.is_file() and path.name != client_saves.KEY]

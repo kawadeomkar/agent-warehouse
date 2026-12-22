@@ -111,7 +111,17 @@ TABLE = {
     ],
     "bridge": ["input.put", "secret.put", "unlock"],
     "job": ["grant.redeem"],
-    "root": ["host.file", "keys.make", "rekey", "secret.put", "slot.add", "slot.remove", "status", "unlock"],
+    "root": [
+        "computer.keep",
+        "host.file",
+        "keys.make",
+        "rekey",
+        "secret.put",
+        "slot.add",
+        "slot.remove",
+        "status",
+        "unlock",
+    ],
     "on a grant": [
         "host.file",
         "host.key",
@@ -141,6 +151,7 @@ GRANTS = {
         "hosted": True,
         "facts": True,
         "settings": [],
+        "wrap": False,
     },
     "apikey.check": {
         "get": [],
@@ -155,6 +166,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "signin.start": {
         "get": ["hop_key"],
@@ -169,6 +181,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "signin.complete": {
         "get": ["hop_key"],
@@ -183,6 +196,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "machine.take": {
         "get": ["hop_key"],
@@ -197,6 +211,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "signin.cancel": {
         "get": ["hop_key"],
@@ -211,6 +226,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "machine.scan": {
         "get": [],
@@ -225,6 +241,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "machine.prove": {
         "get": [],
@@ -239,6 +256,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "tailscale.start": {
         "get": ["hop_key", "token"],
@@ -253,6 +271,7 @@ GRANTS = {
         "hosted": True,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "tailscale.check": {
         "get": ["hop_key", "token"],
@@ -267,6 +286,7 @@ GRANTS = {
         "hosted": True,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
@@ -281,6 +301,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "image.build": {
         "get": ["token"],
@@ -295,6 +316,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "image.collect": {
         "get": ["token"],
@@ -309,6 +331,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "backup.export": {
         "get": [],
@@ -323,6 +346,22 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
+    },
+    "retire.handed": {
+        "get": [],
+        "put": [],
+        "sign": [],
+        "export": True,
+        "every_host": False,
+        "agent": False,
+        "file": False,
+        "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
+        "settings": [],
+        "wrap": True,
     },
     "credentials.mint": {
         "get": ["github_app_id", "hop_key"],
@@ -337,6 +376,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "credentials.app": {
         "get": ["github_app_id"],
@@ -351,6 +391,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "credentials.app.complete": {
         "get": ["github_app_id", "github_app_started"],
@@ -365,6 +406,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
     "deploy": {
         "get": [
@@ -385,6 +427,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": ["claude_code_settings"],
+        "wrap": False,
     },
     "destroy": {
         "get": [
@@ -406,6 +449,7 @@ GRANTS = {
         "hosted": False,
         "facts": False,
         "settings": [],
+        "wrap": False,
     },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}

@@ -967,14 +967,14 @@ def _admit(
 
 def _held_admits(method: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:
     """Whether method, asked by caller, is admitted as the controller's hold stands: any job where none does; while
-    one does, an export (the retire's export again inside the window where the store changed) and the retire's own key
-    job (KEYED) where the holding computer asks it over its bridge, and no other job (review 673's L1)."""
+    one does, an export, and the retire's own hand-back again inside the window where the store changed and its key job
+    (KEYED) where the holding computer asks them over its bridge, and no other job (review 673's L1)."""
     held = holder(connection)
     if held is None or method == names.EXPORT_BACKUP:
         return True
     from claude_vm.control.service.admission import Kind
 
-    if method != KEYED or caller.role is not names.Role.BRIDGE or caller.device != held:
+    if method not in (KEYED, names.RETIRE_HANDED) or caller.role is not names.Role.BRIDGE or caller.device != held:
         return False
     kind = connection.execute("SELECT kind FROM devices WHERE name = ?", (held,)).fetchone()
     return kind is not None and kind[0] == Kind.COMPUTER

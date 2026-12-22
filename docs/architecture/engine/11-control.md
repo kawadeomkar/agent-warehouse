@@ -437,7 +437,10 @@ file's own, a character outside the Basic Multilingual Plane and a float written
 import puts it into the key holder's store (`keys/store.py`'s `MANAGED`, JSON's compact text of an object, 64 KiB at
 most), and a job whose kind's grant reads it (`Allowed.settings`: a deploy's) asks it with `setting.get` as it opens its
 host (`opening.managed`), each of its strings with a secret's shape struck from the job's events, one the store holds
-none of left at its default (card L59c, `tests/unit/test_control_opening.py`). The layer holds
+none of left at its default (card L59c, `tests/unit/test_control_opening.py`). Nothing changes it at a controller
+after the hand-over: no verb, page or device puts `MANAGED` (`settings.set` refuses a row that may hold a secret, a
+device's puts are the vault's rows, and the computer's mode is refused once the mark names a controller), so the value
+the import put stays until a card gives a way (review 685's L4). The layer holds
 no reach key either: a host's address and jump account (`host.yml`) ride in the place argument of card L46c, the route
 and ssh options at a controller with them as the controller's own rows. The service's own settings (the agents' cap,
 the sign-in code's time, the App's opt-in) are read through it, the one host a setting is asked for read alone, and
@@ -591,7 +594,12 @@ it runs, unless the approval that admitted it named that VM (the job's `approved
 first list was admitted on a fleet read at the ask (the opt-in asked of the service as the job runs,
 `github.opted_now`). Likewise a `deploy --start` admitted with no approval, since each VM it names was found running
 at the ask, reads its VMs again as it runs and refuses one no longer running (`verbs.STOPPED`, by its name exactly as a
-run takes it), nothing started; one an approval admitted, or a `--check`, goes on (card L59c). Production runs it on the host a job opens (`opening.Fleet`, card L46k, below), each of the fleet's
+run takes it), nothing started, and its way on waits for the status read that finds it stopped; one an approval
+admitted, or a `--check`, goes on (card L59c). A deploy no approval admitted is handed no start at all (`verbs.py`'s
+`_unstarting`: `--start` taken off both plans, and `create.Plan`'s `kept_stopped`), so a VM stopped after that read
+is left stopped, and no stopped VM the run did not create is started, a repair (`proxmox_vm_force_update`) or a VM not
+yet provisioned either: its provision fails with `create.KEPT_STOPPED`, which names the `deploy --start` that waits
+for a person's approval (review 685's H1 and M1, `tests/unit/test_control_verbs.py`, `tests/unit/test_aw_create.py`). Production runs it on the host a job opens (`opening.Fleet`, card L46k, below), each of the fleet's
 name guards seeing what a computer's run would (card L58, below; `tests/unit/test_control_verbs.py`,
 `tests/unit/test_control_opening.py`).
 
@@ -1225,10 +1233,10 @@ stays refused unasked (`tests/unit/test_control_retire.py`).
 computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
 keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,
 and audits the hold; a hold by another computer is refused `retire.elsewhere`, naming the holder. From that transaction
-on, the one admission (`jobs._admit`) refuses every job `controller.held` but an export (`backup.export`, which the
-retire asks again inside the window where the store changed) and the retire's own key job for a VM a drained job made
-(`retire.keyed`, the card's step 6, where the holding computer asks it over its bridge; review 665's H1, review 673's
-L1), its refusal audited alone. Nothing in flight is cancelled and nothing waits inside the answer (B2: a hold that
+on, the one admission (`jobs._admit`) refuses every job `controller.held` but an export (`backup.export`), the
+retire's own hand-back (`retire.handed`, which the retire asks again inside the window where the store changed) and its
+key job for a VM a drained job made (`retire.keyed`, the card's step 6), each of the two where the holding computer asks
+it over its bridge (review 665's H1, review 673's L1), its refusal audited alone. Nothing in flight is cancelled and nothing waits inside the answer (B2: a hold that
 answered only once its jobs had ended looked like a dead controller at the client's limit): `retire.hold` and
 `retire.drained`, which reads the same and writes nothing, answer at once (`retire.drained` to the holding computer
 alone, another refused `retire.elsewhere`) with each open job, its kind, its state and what it locks, and the digest of
@@ -1278,7 +1286,24 @@ with the hand-back's (review 673's M1). (5) From the hand-back on, a re-key is o
 or after the hold, leaves the computer able to open everything sealed so far, which is its own fleet's, but nothing
 sealed later is safe from a copy of the wrap, so the re-key owed is kept in `retire.json` and the store re-keyed
 (`rekey`) before the controller drives the fleet again. (6) The machine slot and GitHub's login stay out of it, as of
-every export (`UNEXPORTED`). The reading is this card's; the wrap itself, its verb and its export, are card L68's.
+every export (`UNEXPORTED`). The reading is L25a's; the wrap is card L68's, built to it. At the hand-over's saves step
+root keeps, beside the service's `saves.keep`, the computer's device and the recipient its saves are sealed to in the
+key holder's own folder (`computer.keep`, root's alone, `keys/service.py`'s `COMPUTER`), the one recipient a wrap is
+ever sealed to (rule 1). The hand-back is a job of its own kind, `retire.handed` (`names.RETIRE_HANDED`), started at a
+computer's bridge alone and on the approvals' list whatever it asks (`approvals.py`'s `HANDBACK`, a secret's release:
+rule 3); while held it is admitted only from the holding computer, as the key job is. Its grant (`Allowed.wrap`) is
+answered by `store.export`, under the store's lock, the store's document, the host keys filed, and the identity sealed in
+memory to the kept recipient (`keys/store.py`'s `Store.wrapped`), only while the service's device table holds that
+device as a computer not revoked (`wrap.device`; none kept, `wrap.unkept`), and only once the release log holds its
+line naming the device and the recipient's fingerprint. The job (`job/backup.py`'s `handed_back`) writes it as an
+export whose `keys_identity` member is the wrap, sealed to that recipient alone, never to the saves' recipients the
+service gives, and leaves it as a save the computer collects (rule 2: no file but that ciphertext holds it). What is
+kept, read as an attacker would: the key holder's folder holds the recipient, a public key, and the release log its
+fingerprint; the service and a job see the wrap only as ciphertext to that computer; the controller's root, which can
+read the key holder's memory, gains nothing it could not take before; the person at that computer, or anyone with its
+saves key, opens with the hand-back every secret the store has sealed to that identity, which is why the re-key is owed
+(rule 5) (`tests/unit/test_control_retire_wrap.py`). A controller rebuilt from an export keeps no computer until a
+hand-over's saves step runs again, so its hand-back is refused `wrap.unkept`.
 **The retire's mark on every host** (card L25b, `control/retire_hosts.py`'s `unnamed`): as each host's administrator,
 every pool's mark is read and compared with `fleet/mark.py`'s `unnamed` before any is written, so that a mark naming
 another fleet or another control VM, or none that can be read, refuses the step with nothing written, naming that pool
@@ -1366,7 +1391,8 @@ review 649's L4). The import step (`handover.py`'s `import`, its bytes framed af
 request's line as the restore's are) opens it through the base's one reader (`fleet/importing.py`'s `opened`,
 by the export's passphrase: typed again on a run again where the controller has not imported it yet), puts the vault's
 secrets, and the export's `claude_code_settings` (`handover._managed`), into the key holder's store (`secret.put`, as
-root) and files each VM's host key from it for the fleet key
+root), that setting taken out of the staged `settings.yml` through the fleet's settings writer (`handover._unmanaged`,
+the file removed where it holds nothing else), so the service's fleet folder keeps none of it (review 685's H2), and files each VM's host key from it for the fleet key
 (`host.file`, which root may ask too), never writing the vault there. It keeps each host's hop keys of the export's
 `hop_keys` member ([§16.9](9-fleet.md)) by `hopkeys.keep(home, host, keys)`, in the staged fleet folder, so that they
 come in with it, owned by the service (`handover._hops_kept`, review 649's M1): a hop the export carries no key for
@@ -1374,7 +1400,8 @@ stays refused at the controller. It then renames the export's other files into t
 folder's `fleet` folder, which L46a's `Fleet` reads, and keeps the export's digest
 (`fleet-imported`), which a run again reads first. A folder of another fleet there is refused before anything is put.
 Once the record names the controller, the computer starts one job of `machine.take` (`job/take.py`) for each VM it
-handed, in turn, through the controller's API: the job reaches the VM through `Reach.machine` as its automation account,
+handed, in turn, through the controller's API, holding the VM from its place as a deploy naming it holds it
+(`verbs.placed`, review 685's L3): the job reaches the VM through `Reach.machine` as its automation account,
 signing with the fleet key through the relay, and in that same reach the helper's `keylines-only` takes every other
 key's line off the account ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), so the
 fleet key is its only entry; vm_user's account is never so changed. Nothing is taken where sshd did not say which
@@ -1968,8 +1995,9 @@ jobs**). Each machine's state, which a start alone reads, is the one the newest 
 waits for nothing and goes on to the list's other rows, each name taken exactly as a run takes it (review 632's M4), and
 one naming a machine in another state, one not found or none waits as a start, as does every start while the states are
 unread; a name found on
-two hosts in two states is no running one. A machine stopped since that read is started with no approval: the
-deploy's own check at its run comes with its reach (L46q).
+two hosts in two states is no running one. A machine stopped since that read is never started with no approval: the
+job reads its VMs again as it runs and refuses one no longer running (`verbs.STOPPED`), and is handed no start, so one
+stopped after that read is left stopped (card L59c).
 Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
 holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first

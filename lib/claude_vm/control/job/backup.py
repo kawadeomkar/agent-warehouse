@@ -1,8 +1,7 @@
-"""The kind names.EXPORT_BACKUP (card L24): the service's checked backup the job was handed, the key holder's store as
-ciphertext on the grant (store.export) with the VMs' public host keys it files, and the audit trail's head, one archive
-of the base's export (fleet/export.py's CONTROLLER_TOP) sealed in memory to the recipients the saves are sealed to and
-written as a save the computer collects (control/service/saves.py), so nothing but ciphertext reaches the job's folder
-(§16.11)."""
+"""The kinds names.EXPORT_BACKUP (card L24) and names.RETIRE_HANDED (card L68): the service's checked backup, the key
+holder's store as ciphertext on the grant (store.export) with the VMs' host keys, and the audit trail's head, one
+archive of the base's export (fleet/export.py) sealed in memory to the saves' recipients, or for the hand-back the
+identity's wrap too, sealed to the kept computer alone, written as a save the computer collects (§16.11)."""
 
 from __future__ import annotations
 
@@ -30,6 +29,10 @@ LARGE: Final = (
     " its size against that bound since it passed half of it."
 )
 WRITTEN: Final = "The export {save} is written, {size} bytes sealed to the {count} keys the saves are sealed to."
+HANDED: Final = (
+    "The hand-back {save} is written, {size} bytes sealed to the key of the computer the key holder keeps alone, the"
+    " store's identity wrapped for it."
+)
 BREAKS: Final = (
     "The audit trail breaks at {count} rows, the last at row {seq}, so rows were changed or removed outside the"
     " service: the export holds them as they are, and the attention list says the last once."
@@ -64,10 +67,16 @@ def head(data: bytes | bytearray) -> dict[str, object]:
 
 
 def archive(
-    store: bytes, document: str, trail: dict[str, object], made: float, hosts: Mapping[str, str] | None = None
+    store: bytes,
+    document: str,
+    trail: dict[str, object],
+    made: float,
+    hosts: Mapping[str, str] | None = None,
+    wrap: str | None = None,
 ) -> bytes:
     """The export's plaintext: the base's archive of its manifest (mode CONTROLLER, no fleet's ID), store as
-    export.packed packs it, document, trail's head and, where given, hosts, each VM's public host key by identity."""
+    export.packed packs it, document, trail's head and, where given, hosts, each VM's public host key by identity, and
+    wrap, the hand-back's identity sealed to its computer."""
     from claude_vm.fleet import export
 
     members = {
@@ -78,6 +87,8 @@ def archive(
     }
     if hosts is not None:
         members[export.VM_HOST_KEYS] = export.vm_host_keys_member(hosts)
+    if wrap is not None:
+        members[export.KEYS_IDENTITY] = wrap.encode()
     return export.archive(members, made)
 
 
@@ -89,16 +100,27 @@ def sealed(plain: bytes, recipients: tuple[str, ...]) -> bytes:
 
 
 async def work(ctx: Context) -> str:
-    """The export written as the job's one save, or the job failed with why; a trail that breaks is said as an event
-    (BROKEN) by the row it breaks at, which the attention list keeps one item of, the export written all the same."""
+    """The export written as the job's one save, sealed to the recipients the service gave, or the job failed with why;
+    a trail that breaks is said as an event (BROKEN) by the row it breaks at, which the attention list keeps one item
+    of, the export written all the same."""
+    recipients = verbs.recipients_of(ctx.arguments.get(verbs.SEALED))
+    if not recipients:
+        raise Failed(UNSEALED)
+    return await _written(ctx, recipients)
+
+
+async def handed_back(ctx: Context) -> str:
+    """The retire's hand-back written as work writes an export, with the key holder's wrap of the store's identity
+    (KEYS_IDENTITY), sealed to the one computer the key holder wrapped it for, never a recipient the service gave."""
+    return await _written(ctx, None)
+
+
+async def _written(ctx: Context, recipients: tuple[str, ...] | None) -> str:
     import asyncio
 
     from claude_vm.control.job import main as job_main
     from claude_vm.fleet import export
 
-    recipients = verbs.recipients_of(ctx.arguments.get(verbs.SEALED))
-    if not recipients:
-        raise Failed(UNSEALED)
     try:
         data = ctx.handed(export.MOST_STORE)
     except job_main.Longer:
@@ -106,10 +128,15 @@ async def work(ctx: Context) -> str:
     trail = await asyncio.to_thread(head, data)
     store = await asyncio.to_thread(export.packed, data)
     del data
-    document, hosts = await ctx.exported()
+    handing, wrap = recipients is None, None
+    if recipients is None:
+        document, hosts, wrap, recipient = await ctx.wrapped()
+        recipients = (recipient,)
+    else:
+        document, hosts = await ctx.exported()
     made = time.time()
-    plain = archive(store, document, trail, made, hosts)
-    del store
+    plain = archive(store, document, trail, made, hosts, wrap)
+    del wrap, store
     cipher = await asyncio.to_thread(sealed, plain, recipients)
     save = f"{ctx.id}-1"
     with ctx.created(SEALED) as out:
@@ -121,6 +148,8 @@ async def work(ctx: Context) -> str:
     }  # fmt: skip
     ctx.write(RECORD, json.dumps(record))
     said = WRITTEN.format(save=save, size=len(cipher), count=len(recipients))
+    if handing:
+        said = HANDED.format(save=save, size=len(cipher))
     ctx.emit(EXPORTED, None, said, save=save, size=len(cipher), digest=digest)
     if trail["broken"] is not None:
         said = BREAKS.format(count=trail["breaks"], seq=trail["broken"])

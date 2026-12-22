@@ -675,11 +675,23 @@ def _kept_before(method: str, params: Mapping[str, object]) -> object:
 
 
 def test_the_saves_step_keeps_a_recovery_key_only_beside_this_computer_s_and_answers_where_none_is_kept() -> None:
-    """Step 10 (card L18h): root's saves.keep; its refusal for want of a recovery key answered as not kept."""
+    """Step 10 (card L18h): root's saves.keep; its refusal for want of a recovery key answered as not kept. Once kept,
+    the key holder keeps the computer's recipient with its device (computer.keep), the one the hand-back's wrap is
+    sealed to (card L68); where the service keeps none, nor does the key holder."""
     ask, asked = _service([], kept=RECIPIENT)
-    unkept = handover.kept({"computer": RECOVERY, "recovery": None}, ask=ask)
-    made = handover.kept({"computer": RECOVERY, "recovery": RECIPIENT}, ask=ask)
-    held = handover.kept({"computer": RECIPIENT, "recovery": None}, ask=ask)
+    holder: list[tuple[str, Mapping[str, object]]] = []
+
+    def keys(method: str, params: Mapping[str, object]) -> object:
+        holder.append((method, params))
+        return {"kept": True}
+
+    unkept = handover.kept({"computer": RECOVERY, "recovery": None, "device": "laptop"}, ask=ask, keys=keys)
+    made = handover.kept({"computer": RECOVERY, "recovery": RECIPIENT, "device": "laptop"}, ask=ask, keys=keys)
+    held = handover.kept({"computer": RECIPIENT, "recovery": None, "device": "laptop"}, ask=ask, keys=keys)
+    assert holder == [
+        ("computer.keep", {"device": "laptop", "recipient": RECOVERY}),
+        ("computer.keep", {"device": "laptop", "recipient": RECIPIENT}),
+    ]
     assert unkept == {"ok": True, "kept": False, "said": "This computer's key to the saves is not kept yet."}
     assert (made["kept"], made["changed"], held["kept"], held["changed"]) == (True, True, True, False)
     assert [params for _, params in asked] == [
@@ -687,8 +699,8 @@ def test_the_saves_step_keeps_a_recovery_key_only_beside_this_computer_s_and_ans
         {"computer": RECOVERY, "recovery": RECIPIENT},
         {"computer": RECIPIENT},
     ]
-    before = handover.kept({"computer": RECIPIENT, "recovery": RECOVERY}, ask=_kept_before)
-    unchanged = handover.kept({"computer": RECIPIENT, "recovery": None}, ask=_kept_before)
+    before = handover.kept({"computer": RECIPIENT, "recovery": RECOVERY, "device": "laptop"}, _kept_before, keys)
+    unchanged = handover.kept({"computer": RECIPIENT, "recovery": None, "device": "laptop"}, _kept_before, keys)
     assert before["said"] == (
         "The saves are sealed to this computer's key and the new recovery key, and still to the 1 recovery key written"
         " down before, which still open them."
@@ -716,30 +728,33 @@ def _full(method: str, params: Mapping[str, object]) -> object:
         (handover.waited, {"device": "laptop", "approvers": 3, "seconds": 0}, None, "not of its form"),
         (handover.waited, {"device": "laptop", "approvers": 1, "seconds": 241}, None, "not of its form"),
         (handover.waited, {"device": "laptop", "approvers": True, "seconds": 0}, None, "not of its form"),
-        (handover.kept, {"computer": "age1short", "recovery": None}, None, "not of its form"),
-        (handover.kept, {"computer": RECIPIENT}, None, "not of its form"),
+        (handover.kept, {"computer": "age1short", "recovery": None, "device": "laptop"}, None, "not of its form"),
+        (handover.kept, {"computer": RECIPIENT, "device": "laptop"}, None, "not of its form"),
+        (handover.kept, {"computer": RECIPIENT, "recovery": None, "device": "Laptop!"}, None, "not of its form"),
+        (handover.kept, {"computer": RECIPIENT, "recovery": None}, None, "not of its form"),
         (
             handover.kept,
-            {"computer": RECIPIENT, "recovery": RECOVERY},
+            {"computer": RECIPIENT, "recovery": RECOVERY, "device": "laptop"},
             _refusing,
             "The controller's service refused saves.keep: the recipients are out of their form (saves.recipients).",
         ),
         (handover.linked, {"device": "laptop", "node": "nLAPTOP"}, lambda method, params: {}, "out of its form"),
         (
             handover.kept,
-            {"computer": RECIPIENT, "recovery": RECOVERY},
+            {"computer": RECIPIENT, "recovery": RECOVERY, "device": "laptop"},
             _unrecovered,
             "The controller's service refused saves.keep: this computer's key is not kept yet (saves.keep.recovery).",
         ),
         (
             handover.kept,
-            {"computer": RECIPIENT, "recovery": None},
+            {"computer": RECIPIENT, "recovery": None, "device": "laptop"},
             _full,
             "The controller's service refused saves.keep: the keys kept before leave no room (saves.keep.full).",
         ),
     ],
     ids=[
-        *("device", "node", "approvers", "seconds", "flag", "recipient", "field", "refused", "unshaped"),
+        *("device", "node", "approvers", "seconds", "flag", "recipient", "field", "saves-device", "no-device"),
+        *("refused", "unshaped"),
         *("unrecovered", "full"),
     ],
 )
