@@ -286,7 +286,7 @@ def test_configure_lays_a_listed_machine_s_profile_over_its_own_settings_never_t
 def test_configure_lifts_the_automation_account_s_sudo_refusal_for_a_vm_the_controller_took_alone(where) -> None:
     """Card L46q (Q9, review 649's L5): with sudo asking a password, an automation account is refused (H3) unless the
     machine is one a controller's take job left with the fleet key alone, decided per machine by its identity among
-    the opened host's taken (Host.taken), never for the whole fleet."""
+    the opened host's taken (Host.taken), never for the whole fleet: its variables and the digest it wants alike."""
     from claude_vm.engine import configure, fleet
 
     identity = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
@@ -296,13 +296,23 @@ def test_configure_lifts_the_automation_account_s_sudo_refusal_for_a_vm_the_cont
     made = object.__new__(configure.Configuring)
     object.__setattr__(made, "target", vm)
     for taken, refused in ((frozenset({identity}), False), (frozenset({other}), True), (frozenset(), True)):
-        host = SimpleNamespace(home=where, environ=os.environ, values=values, name="pve", tokens={}, taken=taken)
+        host = SimpleNamespace(
+            home=where, environ=os.environ, values=values, name="pve", tokens={}, password=None, taken=taken
+        )
         object.__setattr__(made, "host", host)
         if refused:
             with pytest.raises(wiring.Refused):
                 made._variables(system.PARTS)
+            with pytest.raises(wiring.Refused):
+                made._wanted()
         else:
             assert made._variables(system.PARTS)["common_automation_user"] == "aw-auto"
+            assert made._wanted()
+    # Review 670's H2: the digest configure wants (_wanted, before layer 1 and after a converge) lifts it too, and
+    # taken changes no variable, so a digest is the same at a computer and at a controller.
+    plain = _settings(where)
+    chosen = desired.choices("alpha", plain, password=None, key=None)
+    assert desired.digest(plain, chosen, "1", {}, True) == desired.digest(plain, chosen, "1", {})
 
 
 def _read_against(path: str, row: desired.Read) -> str:

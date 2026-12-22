@@ -131,6 +131,10 @@ async def test_a_kept_row_outranks_the_fleet_s_file_and_one_the_list_s_rule_or_i
     (paths.fleet_dir(where) / machines.FILE).write_bytes(b"pi: \xff\n")
     files = layer.files(where, ENV)
     assert files[layer.LISTED] == "" and machines.FILE in files[layer.UNLISTED]
+    # Review 670's L4: a taken file that is not UTF-8 is a layer that cannot be read (the service hands no layer).
+    taken.path(where).write_bytes(b"\xff\n")
+    with pytest.raises(layer.Unread, match="the VMs taken cannot be read"):
+        layer.files(where, ENV)
     assert layer.own(None, ENV) == {} and layer.of(where, held, ENV, ("lab",))[layer.HOSTS] == {"lab": lab}
     reached = layer.resolved(json.loads(text), "lab", environ=ENV, controller={**own, "ssh_executable": "/x"})
     assert (reached["network_proxy"].value, reached["network_proxy"].layer) == (PROXY, overrides.CLIENT)

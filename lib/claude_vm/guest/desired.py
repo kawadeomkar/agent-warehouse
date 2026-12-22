@@ -335,13 +335,14 @@ def digest(
     choices: Choices,
     version: str,
     profile: Mapping[str, object] = MappingProxyType({}),
+    taken: bool = False,
 ) -> str:
     """What the machine should be: the play's variables for every part but the play's own, under its kind's profile
-    (wiring.profile, as its converge lays it), its choices and version. wiring.Refused where the settings are not what
-    the variables are made from."""
+    (wiring.profile, as its converge lays it), its choices and version; taken as wiring.role_variables takes it, which
+    changes no variable. wiring.Refused where the settings are not what the variables are made from."""
     if not isinstance(choices, Choices) or not isinstance(version, str) or not version:
         raise Refused("a digest is made from the settings, a Choices and the code's version")
-    document = wiring.role_variables(settings, choices.name, system.PARTS, profile)
+    document = wiring.role_variables(settings, choices.name, system.PARTS, profile, taken)
     held = {name: value for name, value in document.items() if name not in wiring.PLAY}
     text = json.dumps(
         {"choices": dataclasses.asdict(choices), "variables": held, "version": version},

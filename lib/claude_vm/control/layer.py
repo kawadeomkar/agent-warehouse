@@ -97,11 +97,10 @@ def _host(home: paths.Home, host: str, environ: Mapping[str, str]) -> dict[str, 
 
 
 def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, Any]:
-    """The fleet's files a job opens a host from beside the layer (card L46k), none a secret: its record (fleet.json,
-    None where there is none or it cannot be read) and each host's host.yml as its reader takes it, with its anchor's
-    certificates (None for none), by the host's folder's name, a host whose files cannot be read None; machines.yml's
-    text (LISTED, "" for none; UNLISTED why it cannot be read), the managed SSH config's (ALIASES) and the VMs taken
-    (TAKEN), cards L46q and L58; nothing at no home. Unread where they are past MOST as JSON."""
+    """The fleet's files a job opens a host from (card L46k), none a secret: its record (fleet.json, None where none
+    or unread), each host's host.yml as its reader takes it with its anchor's certificates, by folder, a host unread
+    None; machines.yml's text (LISTED, "" for none; UNLISTED why unread), the managed SSH config's (ALIASES) and the
+    VMs taken (TAKEN), cards L46q and L58; nothing at no home. Unread past MOST as JSON, or the VMs taken no text."""
     from claude_vm.fleet import hosts as layout
     from claude_vm.fleet import record, taken
     from claude_vm.hosts import model
@@ -126,6 +125,8 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
         found[TAKEN] = sorted(taken.read(home))
     except OSError:
         found[TAKEN] = list[str]()
+    except ValueError as error:
+        raise Unread(f"the VMs taken cannot be read ({error})") from None
     try:
         size = len(text(found))
     except (TypeError, ValueError) as error:
