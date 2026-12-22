@@ -1217,12 +1217,13 @@ goes on from the mark (`LISTED`); one with no list and the retired controller's 
 steps left (`CLOSING`); no record, a hand-over under way, an earlier retire's list still standing beside a control VM
 (`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a) and nothing to retire are
 refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
-kept as done in the client folder's `retire.json` (the export's digest, each VM keyed, the hold): the hand-back (an
-export of the controller's store sealed to this computer's key) and its import; for each VM a job of the controller's
-(`retire.keyed`, `control/job/keyed.py`, card L68b) makes its `sshkeys` the person's (`vm_ssh_public_keys`), the fleet
-key's line taken out by its key (review 656), and where the VM runs puts each of them on the account its fleet key is on
-(the helper's `keylines-add` given a person's own line, never one of the product's comment); a stopped VM is not
-started, and takes them at its next start. This computer then proves its login to it, one not reached named and left
+kept as done in the client folder's `retire.json` (the digest of what the import opened, ruling 694; each VM keyed; the
+hold): the hand-back (an export of the controller's store sealed to this computer's key) and its import; for each VM a
+job of the controller's (`retire.keyed`, `control/job/keyed.py`, card L68b) makes its `sshkeys` the person's
+(`vm_ssh_public_keys`), the fleet key's line taken out by its key (review 656), and where the VM runs puts each of them
+on the account its fleet key is on (the helper's `keylines-add` given a person's own line, never one of the product's
+comment); a stopped VM is not started, and takes them at its next start. This computer then proves its login to it, one
+not reached named and left
 with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
 the hold, which answers at once and is polled until the jobs drain (both acts passed in); from the hold on, none of
 those steps is asked again, a run again included. Where the store's digest the hold answers differs from the export's,
@@ -1256,11 +1257,13 @@ and the sentences say both plainly: `RETIRED_MARK`, `mode.RETIRED_COPY`, review 
 that control VM into the record is refused (`mode.RETIRING`, review 537's M1) while `behind` reads it as the mark
 behind; a changing run is refused a VM still on the list (`engine/fleet.py`'s `retire_refusal`), and `status` says the
 retire still to finish for each host's own VMs on it (`mode.left`), so no VM is said twice. The controller's acts
-(`Held`: the hand-back, the VMs' keys, the hold, the saves, the telling), the administrator's (`Admin`: the mark, the
-tokens, the control VM's removal) and this computer's (`Over`: the import, the proofs, the listing, step 8, standalone)
-are handed in: the administrator's are `control/retire_hosts.py`'s `Admin` and this computer's import and standalone
-`control/client/handback.py`'s (card L63); until the controller's (card L68) and the command line (card L25c) land,
-`aw control --retire` stays refused unasked (`tests/unit/test_control_retire.py`).
+(`Held`: the hand-back, the VMs' keys, the hold, the saves, the telling; at the computer `client/bridged.py`'s
+`Bridged`, card L68b, each over sessions of its own, the hand-back asked through its approval, its job followed and its
+save of the kind `handback` fetched to its header's size and digest but never opened, the import opening it once), the
+administrator's (`Admin`: the mark, the tokens, the control VM's removal) and this computer's (`Over`: the import, the
+proofs, the listing, step 8, standalone) are handed in: the administrator's are `control/retire_hosts.py`'s `Admin` and
+this computer's import and standalone `control/client/handback.py`'s (card L63); until the command line (card L25c)
+lands, `aw control --retire` stays refused unasked (`tests/unit/test_control_retire.py`).
 **The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
 computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
 keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,
