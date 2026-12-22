@@ -528,8 +528,8 @@ with its reason (`REFUSED`, by verb too: a program, a file or ssh's options on t
 `deploy --only ssh-config` is refused: its whole effect is this computer's aliases, which a job would write into its
 own home on the controller. A machine machines.yml lists is refused as a computer refuses it
 (`fleet.listed_refusal`, read in the fleet's home before anything is declared), and any one left after that, which a
-job reaches none of; a controller's job's home holds no machines.yml yet, which is one reason the kind refuses at a
-controller until card L46q (below).
+job reaches none of; a controller's job reads the text of the controller's machines.yml the service hands in place of
+the file its home lacks (card L58, below).
 A job writes and removes no machine's marker, which at a fleet with a controller the person's
 computer alone writes: `--adopt` is refused before the host is opened, and the walk, asked with `marking` false
 (`deploy.py`'s `Asked`), refuses at its start a machine it would adopt (the write at `adopting`) or whose unfinished
@@ -545,9 +545,10 @@ nothing is drawn as `-v` draws a run, a line an event. A `lock.held` on a host's
 image's build on that host holding it, which ends by itself, where the holder is one, and else as a run of the holder's
 kind. Under the GitHub App's opt-in, a job asked with `--repos` refuses a VM the fleet holds by the time
 it runs, unless the approval that admitted it named that VM (the job's `approved` machines, from its inputs), since a
-first list was admitted on a fleet read at the ask. At a controller the kind refuses, before anything is declared
-(`verbs.unopened`), until card L46q switches it on the host a job opens (`opening.Fleet`, card L46k, below) with the
-fleet's name guards seeing (`tests/unit/test_control_verbs.py`).
+first list was admitted on a fleet read at the ask (the opt-in asked of the service as the job runs,
+`github.opted_now`). Production runs it on the host a job opens (`opening.Fleet`, card L46k, below), each of the fleet's
+name guards seeing what a computer's run would (card L58, below; `tests/unit/test_control_verbs.py`,
+`tests/unit/test_control_opening.py`).
 
 `destroy` is a kind of job on the same frame (`names.DESTROY`, `verbs.py`'s `Destroy`): `engine/destroy.py`'s own
 reading (`listed_of`, `confirm_refusal`, `how_of`, `title_of`, split out of `destroy()`, which calls the same) and
@@ -2068,7 +2069,7 @@ they are past the layer's bound refused as it is. The job writes them, each by i
 `hosts.write`), into a fleet's home of its own in its home (`fleet`), which goes with the job; a run's files go there
 (its jobs, its locks, the known-hosts files under the job's `HOME`, a template's `made` in `host.yml`), never to the
 controller's fleet folder, but for what a service verb keeps: the identities the hand-over keeps (`taken`), and a VM's
-host key the key holder files (`host.file`), which no deploy job files yet (card L46q): a new VM's is in the job's
+host key the key holder files (`host.file`), which no deploy job files yet (card L59): a new VM's is in the job's
 discarded known-hosts file alone. The run's settings are the layer's (`Context.values`, the run's own
 values over them): its `--set` words are each held to the secrets of the job's map first, as at a computer
 (`overrides.run_values`), so none reaches the run's record. The vault's map holds the rows of the vault's list
@@ -2081,24 +2082,32 @@ its own (`fleet.Host`'s `unvaulted`): `engine/fleet_keys.py`'s `keep` (a VM's ke
 `host`), any of the fleet's for a grant of every host's (a collection, which opens each); another is refused before
 anything is asked. The engine's run it works under is a base run of the job's own in its home (`runs/attached.py`'s
 `held`: a run's `Context` whose end is the job's ladder's), registered by the kind; it has no run directory, and the
-route to the VMs (`images.Opened.route`) is none yet: both come with the deploy's reach (L46q)
+route to the VMs (`images.Opened.route`) is none yet: both come with the deploy's reach (L59)
 (`tests/unit/test_control_opening.py`). An unopened host of a collection is that host's line (`images.Unopened`), the
-hosts opened before an opening that raises closed. Production opens the images' kinds' hosts so; deploy and destroy keep
-their refusing default (`verbs.unopened`), since these reads find nothing in the job's home, each with the card that
+hosts opened before an opening that raises closed. Production opens the images' kinds' and a deploy's hosts so; destroy
+keeps its refusing default (`verbs.unopened`), since these reads find nothing in the job's home, each with the card that
 builds it (review 661): the listed-machine check (`fleet.listed_refusal`, `fleet.listed_names`, destroy's
-`listed_of`: no `machines.yml` is handed; L46q, L46r); the alias file `_hold` reads for the names another host's VMs
-hold (L46q); deploy's `_elsewhere` and `_hold` on every other host, whose token the grant does not give (L46q, which
+`listed_of`: its text handed; L58, L46r); the alias file `_hold` reads for the names another host's VMs
+hold (L58); deploy's `_elsewhere` and `_hold` on every other host, whose token the grant does not give (L58, which
 refuses a deploy whose other hosts are unread); destroy's `_elsewhere` and the Tailscale siblings it feeds
 (`release.tailscale_sibling_labels`; L46r); the host keys (`taken` finds none, and nothing files a new VM's key with the
-key holder; L46q); the settings files the engine reads at `host.home` (`overrides.resolve`: `routes.own_options`,
-configure's adopted machines, `fleet.listed_names`; L46q); and the GitHub App's opt-in, `unknown` to a deploy job
-(L46q). Card L46q's first part: the service also hands the names
-`machines.yml` lists (`layer.LISTED`, its reader's sentence where it cannot be read), and a deploy job built on a reach
-refuses a chosen name among them by that name (`verbs.LISTED`), as a job reaches no listed machine (Q4); and the VMs a
+key holder; L58 refuses, L59 files); the settings files the engine reads at `host.home` (`overrides.resolve`: `routes.own_options`,
+configure's adopted machines, `fleet.listed_names`; L58); and the GitHub App's opt-in, `unknown` to a deploy job
+(L58). Card L46q's first part hands the VMs a
 take job left with the fleet key alone (`layer.TAKEN`, `fleet/taken.py`), which the opened host carries (`Host.taken`,
 none at a computer): configure lifts the automation account's refusal while sudo asks a password
 (`wiring.automation`'s `taken`) for a machine whose identity is among them alone, decided per machine, never for the
-fleet (Q9; review 649's L5; `tests/unit/test_control_verbs.py`, `tests/unit/test_aw_desired.py`). The App's making
+fleet (Q9; review 649's L5; `tests/unit/test_control_verbs.py`, `tests/unit/test_aw_desired.py`). Card L58 switches deploy
+on: the job's fleet home carries what the service hands in place of the files it lacks (`paths.Handed`, made by
+`opening.home`): `machines.yml`'s text (`layer.LISTED`, or why the service could not read the file, `layer.UNLISTED`),
+which `machines.load` reads in its place, so `fleet.listed`, `listed_names` and `listed_of` see it and nothing writes the
+file; the managed SSH config's text (`layer.ALIASES`), which `Layout.origins` reads; the layers from the fleet's layer
+and the controller's rows (`Context.layers`), which `overrides.read` gives in place of the settings files; and the hosts
+whose files the service could not read. A computer's home is handed nothing, and each reads its file as ever. What a job
+still cannot read refuses the deploy, naming it: a name no alias places, where the fleet has another host, which the job
+cannot ask or whose files were not handed (`fleet.UNASKED`); and a VM of the pool whose host key the job's known-hosts
+file lacks (`fleet.UNFILED`), since the key holder hands no filed key yet (card L59)
+(`tests/unit/test_control_opening.py`, `tests/unit/test_control_layer.py`). The App's making
 (`credentials.app` and `credentials.app.complete`) is wired as
 two jobs, each its grant, work and plan, their settings the fleet's layer the job was handed; a computer is admitted to
 both and a replace waits for a secret's approval (card L46f). The word that asks them from a computer is `aw control app

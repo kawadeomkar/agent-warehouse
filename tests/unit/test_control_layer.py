@@ -114,15 +114,23 @@ async def test_a_kept_row_outranks_the_fleet_s_file_and_one_the_list_s_rule_or_i
     assert record.handed(files[layer.RECORD]) == record.read(where) and TOKEN not in layer.text(files)
     fields = {"address": "192.0.2.20", "token_user": "aw@pve", "token_id": "aw"}
     assert files[layer.HOSTS]["lab"] == {layer.FIELDS: fields, layer.ANCHOR: None} and files[layer.HOSTS]["bad"] is None
-    assert files[layer.LISTED] == [] and files[layer.TAKEN] == []
-    assert layer.files(None, ENV) == {layer.RECORD: None, layer.HOSTS: {}, layer.LISTED: [], layer.TAKEN: []}
-    # Card L46q: the names machines.yml lists (its reader's sentence where it cannot be read) and the VMs taken.
-    (paths.fleet_dir(where) / machines.FILE).write_text("pi:\n  address: 192.0.2.40\n  user: me\n")
+    assert (files[layer.LISTED], files[layer.UNLISTED], files[layer.ALIASES], files[layer.TAKEN]) == ("", "", "", [])
+    nothing = {layer.RECORD: None, layer.HOSTS: {}, layer.LISTED: "", layer.UNLISTED: "", layer.ALIASES: ""}
+    assert layer.files(None, ENV) == {**nothing, layer.TAKEN: []}
+    # Cards L46q and L58: machines.yml's text (its reader's sentence where it cannot be read), the managed SSH config's
+    # text, which the job reads in place of the files (paths.Handed), and the VMs taken.
+    listed = "pi:\n  address: 192.0.2.40\n  user: me\n"
+    (paths.fleet_dir(where) / machines.FILE).write_text(listed)
+    aliases = tmp_path / "person" / ".ssh" / "agent-warehouse.conf"
+    aliases.parent.mkdir(parents=True)
+    aliases.write_text("Host delta\n  HostName 192.0.2.50\n")
     taken.keep(where, TAKEN)
+    files = layer.files(where, {**ENV, "HOME": str(tmp_path / "person")})
+    assert (files[layer.LISTED], files[layer.UNLISTED], files[layer.TAKEN]) == (listed, "", [TAKEN])
+    assert files[layer.ALIASES] == aliases.read_text()
+    (paths.fleet_dir(where) / machines.FILE).write_bytes(b"pi: \xff\n")
     files = layer.files(where, ENV)
-    assert (files[layer.LISTED], files[layer.TAKEN]) == (["pi"], [TAKEN])
-    (paths.fleet_dir(where) / machines.FILE).write_text("pi: [\n")
-    assert isinstance(layer.files(where, ENV)[layer.LISTED], str)
+    assert files[layer.LISTED] == "" and machines.FILE in files[layer.UNLISTED]
     assert layer.own(None, ENV) == {} and layer.of(where, held, ENV, ("lab",))[layer.HOSTS] == {"lab": lab}
     reached = layer.resolved(json.loads(text), "lab", environ=ENV, controller={**own, "ssh_executable": "/x"})
     assert (reached["network_proxy"].value, reached["network_proxy"].layer) == (PROXY, overrides.CLIENT)

@@ -23,6 +23,8 @@ RECORD: Final = "record"
 FIELDS: Final = "fields"
 ANCHOR: Final = "anchor"
 LISTED: Final = "listed"
+UNLISTED: Final = "unlisted"
+ALIASES: Final = "aliases"
 TAKEN: Final = "taken"
 ROWS: Final = ("network_proxy", "tls_ca_file")
 MOST: Final = 1 << 18
@@ -97,14 +99,14 @@ def _host(home: paths.Home, host: str, environ: Mapping[str, str]) -> dict[str, 
 def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, Any]:
     """The fleet's files a job opens a host from beside the layer (card L46k), none a secret: its record (fleet.json,
     None where there is none or it cannot be read) and each host's host.yml as its reader takes it, with its anchor's
-    certificates (None for none), by the host's folder's name, a host whose files cannot be read None; the names
-    machines.yml lists (LISTED, its refusal where it cannot be read) and the VMs taken (TAKEN, card L46q); nothing at no
-    home. Unread where they are past MOST as JSON."""
+    certificates (None for none), by the host's folder's name, a host whose files cannot be read None; machines.yml's
+    text (LISTED, "" for none; UNLISTED why it cannot be read), the managed SSH config's (ALIASES) and the VMs taken
+    (TAKEN), cards L46q and L58; nothing at no home. Unread where they are past MOST as JSON."""
     from claude_vm.fleet import hosts as layout
     from claude_vm.fleet import record, taken
     from claude_vm.hosts import model
 
-    found: dict[str, Any] = {RECORD: None, HOSTS: {}, LISTED: [], TAKEN: []}
+    found: dict[str, Any] = {RECORD: None, HOSTS: {}, LISTED: "", UNLISTED: "", ALIASES: "", TAKEN: []}
     if home is None:
         return found
     try:
@@ -118,7 +120,8 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
     except (layout.Refused, OSError):
         folders = list[str]()
     found[HOSTS] = {name: _fields(held, name) for name in folders if not model.name_refusal(name)}
-    found[LISTED] = _listed(home)
+    found[LISTED], found[UNLISTED] = _listed(home)
+    found[ALIASES] = _aliases(held)
     try:
         found[TAKEN] = sorted(taken.read(home))
     except OSError:
@@ -132,15 +135,27 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
     return found
 
 
-def _listed(home: paths.Home) -> list[str] | str:
-    """The names of the machines home's machines.yml lists, in its order (none where it is not there), or why it cannot
-    be read, its reader's sentence."""
-    from claude_vm.fleet import machines
+def _listed(home: paths.Home) -> tuple[str, str]:
+    """home's machines.yml's text as its reader reads it ("" where it is not there) and "", or "" and why it cannot be
+    read, the reader's sentence; the job holds the text to the file's shape (machines.load, paths.Handed)."""
+    from claude_vm.fleet import machines, overrides, paths
 
     try:
-        return [each.name for each in machines.load(home, vms=())]
-    except (machines.Refused, OSError) as error:
-        return str(error)
+        return overrides.text_of(paths.fleet_dir(home) / machines.FILE, machines.WHAT), ""
+    except overrides.Refused as error:
+        return "", str(error)
+
+
+def _aliases(held: hosts.Layout) -> str:
+    """The managed SSH config's text as Layout.origins reads it: "" where the aliases are off, it is not there or it
+    cannot be read."""
+    from claude_vm.fleet import hosts as layout
+
+    try:
+        path = held.alias_file()
+        return path.read_text(encoding="utf-8") if path else ""
+    except (layout.Refused, OSError, UnicodeDecodeError):
+        return ""
 
 
 def _fields(held: hosts.Layout, name: str) -> dict[str, object] | None:

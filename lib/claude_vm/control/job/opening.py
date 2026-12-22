@@ -26,6 +26,7 @@ UNSET: Final = "secret.unset"
 UNVAULTED: Final = "no vault is opened at a controller, so a job keeps no machine's key in it"
 UNHANDED: Final = "The service handed the job no fleet's record (fleet.json), so no host is opened from it."
 UNNAMED: Final = "{host} is not the host the job's grant names ({target}), so it is not opened"
+UNLISTED: Final = "the service handed the job no machines.yml, so no machine it lists is known to the job"
 UNREAD: Final = "{host}'s host.yml was not handed to the job: the service could not read it"
 UNGIVEN: Final = "the key holder gave the job no {entry} ({code}), so {host} is not opened"
 
@@ -107,11 +108,12 @@ def _target(ctx: Context) -> str | None:
 def home(ctx: Context) -> paths.Home:
     """The fleet's home of the job's own (HOME, in its home), made once from the files the service handed: fleet.json
     by its one writer (record.write), each host's host.yml and anchor by theirs (hosts.write), a host whose files the
-    service could not read left out; fleet.Refused where it handed no record or one is refused."""
+    service could not read left out; machines.yml, the alias file and the settings files read from what it handed
+    (paths.Handed, card L58), never written. fleet.Refused where it handed no record or one is refused."""
     from claude_vm.fleet import hosts, paths, record
     from claude_vm.fleet.opened import Refused, sentence
 
-    where = paths.held(os.path.join(ctx.home, HOME))
+    where = dataclasses.replace(paths.held(os.path.join(ctx.home, HOME)), handed=_handed(ctx))
     if record.path(where).exists():
         return where
     given = ctx.files
@@ -128,6 +130,21 @@ def home(ctx: Context) -> paths.Home:
         if isinstance(each, Mapping):
             _written(layout, str(name), each)
     return where
+
+
+def _handed(ctx: Context) -> paths.Handed:
+    """What the job reads in place of the fleet's files its home does not hold, from what the service handed
+    (layer.LISTED, UNLISTED and ALIASES; Context.layers), with each host whose files it could not read (layer.HOSTS'
+    None): machines.yml unread where it handed none of it."""
+    from claude_vm.fleet import paths
+
+    given = ctx.files or {}
+    text, unlisted, aliases = (given.get(key) for key in (layer.LISTED, layer.UNLISTED, layer.ALIASES))
+    if not isinstance(text, str) or not isinstance(unlisted, str):
+        text, unlisted = "", UNLISTED
+    held = given.get(layer.HOSTS)
+    unread = tuple(sorted(name for name, files in held.items() if files is None)) if isinstance(held, Mapping) else ()
+    return paths.Handed(text, unlisted, aliases if isinstance(aliases, str) else "", ctx.layers, unread)
 
 
 def _written(layout: hosts.Layout, name: str, given: Mapping[str, Any]) -> None:

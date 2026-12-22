@@ -18,7 +18,7 @@ from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Any, Final, override
 
-from claude_vm.control import layer, names
+from claude_vm.control import names
 from claude_vm.control.job import drawn, images
 from claude_vm.control.service import api, jobs
 from claude_vm.schema import patterns, printer
@@ -243,8 +243,8 @@ class Failed(Exception):
 
 
 async def unopened(ctx: Context, host: str, words: Sequence[str]) -> images.Opened:
-    """No host opened: the refusing default of a kind built with no reach, production's deploy and destroy until cards
-    L46q and L46r (§16.11)."""
+    """No host opened: the refusing default of a kind built with no reach, production's destroy until card L46r
+    (§16.11)."""
     raise Failed(f"no host is opened for a run from a job yet, so {ctx.method} runs on none")
 
 
@@ -402,13 +402,20 @@ class Deploy:
 
         settings, name = opened.host.values, opened.host.name
         starter = "mcp" if ctx.agent else "terminal"
-        handed = (ctx.files or {}).get(layer.LISTED)
-        machines = await asyncio.to_thread(_listed, values, opened.host, read.names, handed)
+        machines = await asyncio.to_thread(_listed, values, opened.host, read.names)
         if machines is not None:
             return _refused(machines)
+        home = opened.host.home
         try:
             asked = deploy.asked_of(
-                values, read, settings, os.environ, listing=_unlisted, many=many, host_name=name, starter=starter
+                values,
+                read,
+                settings,
+                os.environ,
+                listing=lambda chosen: deploy.listed_among(values, home, chosen),
+                many=many,
+                host_name=name,
+                starter=starter,
             )
         except deploy.Unread as unread:
             return _refused(unread.sentence)
@@ -589,23 +596,12 @@ async def _guarded(ctx: Context, run: Any, work: Awaitable[int]) -> int:
             stop.cancel()
 
 
-def _unlisted(chosen: tuple[str, ...]) -> tuple[str, ...]:
-    return ()
-
-
-def _listed(values: Mapping[str, object], host: Any, chosen: Sequence[str], handed: object = None) -> str | None:
-    """Any of chosen that machines.yml lists, which a job reaches none of (LISTED), by the names the service handed
-    (handed, layer.LISTED; its reader's sentence where it could not read the file); where it handed none, what a
-    computer refuses of them (fleet.listed_refusal, in host's home), then any left: the sentence, or None."""
+def _listed(values: Mapping[str, object], host: Any, chosen: Sequence[str]) -> str | None:
+    """Any of chosen that machines.yml lists, which a job reaches none of (LISTED): what a computer refuses of them
+    (fleet.listed_refusal, in host's home, which reads the text the service handed in place of the file, paths.Handed),
+    then any left: the sentence, or None."""
     from claude_vm.engine import fleet
 
-    if isinstance(handed, str):
-        return f"error: {handed}"
-    if isinstance(handed, list):
-        asked = {name.lower() for name in chosen}
-        every = [name for name in handed if isinstance(name, str) and name.lower() in asked]
-        listed = {"names": ", ".join(every), "be": "is" if len(every) == 1 else "are"}
-        return printer.said(LISTED, listed) if every else None
     try:
         every = fleet.listed(host.home, chosen)
     except fleet.Refused as error:
