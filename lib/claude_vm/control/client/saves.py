@@ -52,6 +52,7 @@ UNNAMED: Final = "error: the controller named a save of {vm} that is no save's n
 STOPPED: Final = "error: the collection was stopped: the saves not collected here wait on the controller"
 UNLISTED: Final = "error: the controller's saves could not be listed ({why}): nothing was collected"
 EXPORT: Final = "export"
+HANDBACK: Final = "handback"
 EXPORT_FILE: Final = "export-{stamp}-{save}.age"
 EXPORT_COLLECTED: Final = (
     "The control VM's export {save} is collected into {path}: copy it apart from this computer, as the recovery key"
@@ -420,7 +421,8 @@ def sync(
     waiting = [each for each in listed or () if isinstance(each, dict)]
     opening = bulk or _bulk(controller, control_dir)
     exports = [each.get("save") for each in waiting if each.get(KIND) == EXPORT]
-    named = [_named(each.get("vm"), each.get("save"), err) for each in waiting if each.get(KIND) != EXPORT]
+    sessions = [each for each in waiting if each.get(KIND) not in (EXPORT, HANDBACK)]
+    named = [_named(each.get("vm"), each.get("save"), err) for each in sessions]
     collected = [each is not None and _one(*each, root, key, opening, connected, err) for each in named]
     collected += [_export(each, key, opening, connected, err) for each in exports]
     return EXITS["done"] if all(collected) else EXITS["failed"]
