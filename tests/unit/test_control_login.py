@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -406,6 +408,8 @@ def test_a_ctrl_c_during_a_cancel_stops_following_it_and_the_run_the_cancel_goin
         ("enter", ["waiting"], ["failed"], login.UNCANCELLED, EXITS["failed"]),
         # An attempt whose job's end never reaches it is cancelled, not said ended.
         ("moving", ["starting"] * login.READS, ["succeeded"], login.MOVED, EXITS["failed"]),
+        # Review 674's L2: one whose cancel finds it signed in is signed in, no failure.
+        ("moving", ["signed_in"], ["failed"], login.MOVED, EXITS["done"]),
     ],
 )
 def test_after_a_cancel_the_attempt_is_read_and_what_it_came_to_said(
@@ -445,7 +449,7 @@ def test_after_a_cancel_the_attempt_is_read_and_what_it_came_to_said(
     named |= {"state": "starting", "why": login._job_said(str(_job(CANCEL, "alpha")["job_id"]), "failed", "")}
     assert got == exit_ and printer.said(said, named) in out + err, out + err
     assert controller.methods().count(CANCEL) == len(cancels) and follow.CANCEL not in controller.methods()
-    signed = said in (login.STOPPED_SIGNED, claude.SIGNED)
+    signed = said in (login.STOPPED_SIGNED, claude.SIGNED) or (case, exit_) == ("moving", EXITS["done"])
     assert ("aw login alpha --only claude" in out) != signed and (claude.SIGNED.format(name="alpha") in out) == signed
 
 
@@ -523,7 +527,6 @@ def _whole(port: int, state_: str = "waiting") -> dict[str, object]:
 def _browser(port: int, seen: list[tuple[str, int, str]]) -> None:
     """A browser stood in: a stray request first, then the return to the attempt's own callback, each tried until the
     client listens."""
-    import time
     import urllib.error
     import urllib.request
 
@@ -546,8 +549,9 @@ def test_a_computer_s_own_attempt_completes_by_the_browser_s_return_here_else_by
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     """Card L21k: where the controller shows the attempt's full page, the client listens on this computer's loopback
-    at its port, answers a stray request 404, and posts the browser's return to the attempt's own callback as the
-    complete's value, asking no code; a port held here, or no return within RETURN_SECONDS, falls back to the paste."""
+    alone (review 674's H2) at its port, answers a stray request 404, and posts the browser's return to the attempt's
+    own callback as the complete's value, asking no code; a port held here, or no return within RETURN_SECONDS, falls
+    back to the paste."""
     import socket
     import threading
 
@@ -564,12 +568,22 @@ def test_a_computer_s_own_attempt_completes_by_the_browser_s_return_here_else_by
     browser = threading.Thread(target=_browser, args=(port, seen), daemon=True)
     if case == "the browser comes back":
         browser.start()
+    made: list[Any] = []
+    listened = login._listened
+
+    def kept(port: int, ours: Callable[[str], object]) -> list[Any]:
+        made.extend(listened(port, ours))
+        return made
+
+    monkeypatch.setattr(login, "_listened", kept)
     try:
         got, out, err, prompts = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, [CODE])
     finally:
         held.close()
         if browser.is_alive():
             browser.join(10)
+    assert all(server.server_address[0] in ("127.0.0.1", "::1") for server in made)
+    assert bool(made) == (case != "the port is held here")
     sent = [params["code"] for method, params in controller.calls if method == COMPLETE]
     assert (got, err, controller.methods()) == (EXITS["done"], "", [START, "signin.read", COMPLETE, "signin.read"])
     assert claude.SIGNED.format(name="alpha") in out
@@ -584,6 +598,88 @@ def test_a_computer_s_own_attempt_completes_by_the_browser_s_return_here_else_by
     assert claude.PASTE.format(name="alpha", page=PAGE, opens="") in out
 
 
+@pytest.mark.parametrize("case", ["over ssh", "enter while it waits", "a code pasted while it waits"])
+def test_over_ssh_the_client_listens_for_no_browser_and_while_it_listens_a_line_typed_ends_the_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """Review 674's M1: a run over SSH, whose browser is another computer's, goes straight to the paste, listening for
+    nothing; while the client listens, the terminal is read too: Enter alone goes on to the paste's prompt, and a code
+    pasted is sent as the paste's would be."""
+    from claude_vm.runs import ask
+
+    def unlistened(port: int, ours: object) -> list[Any]:
+        raise AssertionError("nothing is listened for over SSH")
+
+    port = _free()
+    reads = [_whole(port), _attempt("alpha", "signed_in")]
+    controller = Controller({START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads})
+    typing, typed = os.pipe()
+    os.write(typed, b"\n")
+    monkeypatch.setattr(ask, "terminal", lambda: typing)
+    monkeypatch.setattr(login, "RETURN_SECONDS", 5)
+    if case == "over ssh":
+        monkeypatch.setenv("SSH_CONNECTION", "10.0.0.1 50000 10.0.0.2 22")
+        monkeypatch.setattr(login, "_listened", unlistened)
+    else:
+        monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    answers: list[str | None | BaseException] = ["", CODE] if case == "enter while it waits" else [CODE]
+    try:
+        got, out, _, prompts = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, answers)
+    finally:
+        os.close(typing)
+        os.close(typed)
+    sent = [params["code"] for method, params in controller.calls if method == COMPLETE]
+    assert (got, sent) == (EXITS["done"], [CODE])
+    pasting = claude.PASTE.format(name="alpha", page=PAGE, opens="")
+    if case == "over ssh":
+        assert prompts == [login.CODE_PROMPT] and "comes back" not in out and pasting in out
+    elif case == "enter while it waits":
+        assert prompts == ["", login.CODE_PROMPT] and login.INSTEAD.format(name="alpha") in out and pasting in out
+    else:
+        assert prompts == [""] and pasting not in out
+
+
+def test_claude_s_refusal_brought_back_ends_the_wait_and_goes_on_to_the_paste(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 674's L5: the browser come back with an OAuth error and the attempt's own state ends the wait at once,
+    sends nothing, says the refusal and goes on to the paste."""
+    import threading
+    import urllib.error
+    import urllib.request
+
+    port = _free()
+    reads = [_whole(port), _attempt("alpha", "signed_in")]
+    controller = Controller({START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads})
+    monkeypatch.setattr(login, "RETURN_SECONDS", 30)
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    path = "/callback?error=access_denied&error_description=the+person+said+no&state=s"
+    answered: list[int] = []
+
+    def refusal() -> None:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        for _ in range(250):
+            try:
+                with opener.open(f"http://127.0.0.1:{port}{path}", timeout=5) as back:
+                    answered.append(back.status)
+                return
+            except urllib.error.URLError:
+                time.sleep(0.02)
+
+    browser = threading.Thread(target=refusal, daemon=True)
+    browser.start()
+    started = time.monotonic()
+    try:
+        got, out, _, prompts = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, controller, [CODE])
+    finally:
+        browser.join(10)
+    sent = [params["code"] for method, params in controller.calls if method == COMPLETE]
+    assert (got, sent, prompts, answered) == (EXITS["done"], [CODE], [login.CODE_PROMPT], [200])
+    assert time.monotonic() - started < 20
+    said = printer.said(login.ERRED, {"name": "alpha", "said": "access_denied: the person said no"})
+    assert said in out and claude.PASTE.format(name="alpha", page=PAGE, opens="") in out
+
+
 def test_a_ctrl_c_while_the_browser_is_awaited_cancels_the_attempt_and_frees_the_port(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -591,7 +687,7 @@ def test_a_ctrl_c_while_the_browser_is_awaited_cancels_the_attempt_and_frees_the
     stops the run (130), and the port listened on is free again."""
     import socket
 
-    def interrupted(servers: object, seconds: float) -> str:
+    def interrupted(servers: object, seconds: float, typing: object = None) -> str:
         raise KeyboardInterrupt
 
     made: list[list[Any]] = []

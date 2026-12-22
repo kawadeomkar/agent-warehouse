@@ -228,7 +228,7 @@ def application(page: Page) -> guard.App:
             return await caller_of(request) is not None
 
         state = functools.partial(page.jobs.state, job)
-        frames = stream.frames(page.jobs.follow(job, after), state, admitted, holding.closed, page.heartbeat)
+        frames = stream.frames(page.jobs.follow(job, after, False), state, admitted, holding.closed, page.heartbeat)
         try:
             async for chunk in frames:
                 yield chunk

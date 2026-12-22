@@ -177,9 +177,10 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/control/keys/relay.py": "the store's fleet_ssh_key, read in Agent._add alone onto ssh-add's"
     " standard input, which hands it to OpenSSH's agent, and in _public for the public half it carries in the clear"
     " (card L11): never in a command's words, a file, the release log or said",
-    "lib/claude_vm/control/service/signins.py": "a Claude sign-in's pasted code (card L27), read in put alone into the"
-    " key holder's input.put for the job that completes the attempt, on the service's own connection: never in the"
-    " store, an audit row, a job's arguments, an event or said",
+    "lib/claude_vm/control/service/signins.py": "a Claude sign-in's pasted code (card L27), or the address a client's"
+    " browser came back to, which carries Claude's authorization code (card L21k), read in coded for its form and in"
+    " put alone into the key holder's input.put for the job that completes the attempt, on the service's own"
+    " connection: never in the store, an audit row, a job's arguments, an event or said",
     "lib/claude_vm/control/job/main.py": "a secret a job's work puts, read in Context.put alone into the request on the"
     " job's own connection to the key holder (card L28), and the GitHub App's ID a JWT is signed for, in Context.signed"
     " alone (card L29): never in an event, the record or said",
@@ -198,7 +199,8 @@ REVEALS: dict[str, str] = {
     " input (card L46h): never in a call's arguments, an event or said",
     "lib/claude_vm/status/held.py": "the key holder's secrets a status read asks of, read in of alone for whether"
     " each is blank and the Tailscale key an OAuth client's, never sent on (card L46j)",
-    "lib/claude_vm/control/client/login.py": "Claude's code as pasted at the client, read in _attended alone into"
+    "lib/claude_vm/control/client/login.py": "Claude's code as pasted at the client, or the address the browser came"
+    " back to here, which carries Claude's authorization code (card L21k), read in _attended alone into"
     " signin.complete's argument, the one way the service takes a code (card L27), which puts it at the key holder as"
     " that job's input and writes it nowhere (card L21e): never in another call, an event or said",
     "lib/claude_vm/vendors/github.py": "a GitHub App manifest's one-time code, read in GitHub.converted to hold it to"
