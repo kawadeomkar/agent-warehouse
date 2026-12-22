@@ -92,6 +92,11 @@ ASKED: Final = (
     " push subscriptions do not, GitHub's sign-in is asked again, and every device is answered for its review alone"
     " until this computer ends it.{broken}"
 )
+REVIEWED: Final = (
+    "Review every device at the page's Devices, revoking each that is not yours and removing each passkey that is"
+    " not, then end the review here with {reviewed}."
+)
+SIGNED_OUT: Final = "Sign in to GitHub again at the page: an export never carries that sign-in."
 REBUILT: Final = (
     "The controller {controller} is rebuilt on the control VM {name} (VMID {vmid}) at {address}, its host key pinned"
     " in {folder}, from the export {file}. {installed} {restored} {joined} {named} {handed} {repinned} Review every"

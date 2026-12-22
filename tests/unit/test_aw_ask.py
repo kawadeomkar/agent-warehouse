@@ -1129,6 +1129,24 @@ def test_with_nobody_to_ask_a_question_takes_its_default_and_reads_nothing(stdin
     ]
 
 
+def test_with_nobody_to_ask_a_report_queued_just_before_a_question_comes_before_its_step(home, monkeypatch) -> None:
+    """Card L61 (review 672's L4): with nobody to ask, the loop's turn comes first too, so a report already put on it
+    is heard before the question's step."""
+    monkeypatch.setattr(sys, "stderr", io.StringIO())
+    heard: list[jobs.Event] = []
+    with _job() as made, open(os.devnull) as given:
+        monkeypatch.setattr(sys, "stdin", given)
+        made.listen(heard.append)
+        context = _Nobody(made)
+
+        async def asked() -> object:
+            asyncio.get_running_loop().call_soon_threadsafe(made.emit, "report", None, "alpha is up")
+            return await asking.ask(context, "Use Tailscale on the VMs?", "n", YES_NO)
+
+        assert asyncio.run(asked()) == "n"
+    assert [event.kind for event in heard] == ["report", "step"]
+
+
 def test_no_question_is_begun_once_the_run_is_stopping(home, monkeypatch) -> None:
     with _job() as made, open(os.devnull) as given:
         monkeypatch.setattr(sys, "stdin", given)
