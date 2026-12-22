@@ -114,13 +114,13 @@ checked only, never from a VM name.
 ## Each area's rules, in `.claude/rules/`
 
 The groups of one area are in its file of `.claude/rules/`, which Claude Code loads when a file its `paths:` globs name
-is read or edited, the globs read from the folder that holds `.claude/`. A sub-agent working in a worktree under
-`.claude/worktrees/` loads neither that worktree's `CLAUDE.md` nor its rules, and a session started in another checkout
-loads that checkout's. Before changing a file, read every rules file whose globs name it. A security line whose rule
-binds code in more than one area is in this file: no address or secret in git; what is the fleet's and what a deletion
-takes; what an agent may reach or be handed; a clause of an area's group that binds every module, as its own group. A
-group whose code is one area's, a security line among them, is in that area's file, behind globs that name every file
-it names and every module it rests on, and its test holds it wherever it loads.
+is read or edited, globs read from the folder holding `.claude/`. A sub-agent in a worktree under `.claude/worktrees/`
+loads neither that worktree's `CLAUDE.md` nor its rules, and a session started in another checkout loads that
+checkout's. Before changing a file, read every rules file whose globs name it. A security line whose rule binds code in
+more than one area is in this file: no address or secret in git; what is the fleet's and what a deletion takes; what an
+agent may reach or be handed; a clause of an area's group that binds every module, as its own group. A group whose code
+is one area's, or sits in a few named modules beyond it (`RESTS_ON`), a security line among them, is in that area's
+file, behind globs that name every file and module it names or rests on, and its test holds it wherever it loads.
 
 - `.claude/rules/engine.md`: the `deploy` chain, a run, its record, the command line, the transport, `ssh`, `aw code`.
 - `.claude/rules/proxmox.md`: the templates, a VM's creation, name, size and record, `aw init`, `aw status`, the client.

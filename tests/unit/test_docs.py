@@ -767,8 +767,9 @@ ROOT_LINES = 240
 
 # The owner's rules (2026-12-09, narrowed 2026-12-21 at card K21j and ruled on review 666): a security group whose
 # rule binds code in more than one area (an address or a secret in git, what is the fleet's and what a deletion takes,
-# what an agent may reach, a clause that binds every module) is CLAUDE.md's; one whose code is one area's is that area's
-# rules file's. Each group by its opening, and the one file that holds it.
+# what an agent may reach, a clause that binds every module) is CLAUDE.md's; one whose code is one area's, or sits in a
+# few named modules beyond it (RESTS_ON), is that area's rules file's. Each group by its opening, and the one file that
+# holds it.
 SECURITY_GROUPS = {
     "No addresses in git.": "CLAUDE.md",
     "No secrets in git.": "CLAUDE.md",
@@ -861,11 +862,15 @@ RESTS_ON = {
     "`aw init`'s offer is the one change the product makes on Proxmox": ("lib/claude_vm/engine/init_api.py",),
     "`aw status` is read-only information": ("lib/claude_vm/control/client/status.py",),
     "`aw settings` reads without changing anything": ("lib/claude_vm/control/client/settings.py",),
-    "One transport sends every HTTPS request of the engine": ("lib/claude_vm/vendors/**",),
+    "One transport sends every HTTPS request of the engine": (
+        "lib/claude_vm/vendors/**",
+        "lib/claude_vm/control/updater/updater.py",
+    ),
     "Every `ssh` the new engine starts carries `BatchMode=yes`": (
         "lib/claude_vm/control/client/transport.py",
         "lib/claude_vm/control/bootstrap.py",
         "lib/claude_vm/guest/layer1.py",
+        "lib/claude_vm/status/reach.py",
     ),
 }
 

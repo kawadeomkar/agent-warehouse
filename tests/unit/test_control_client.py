@@ -846,7 +846,7 @@ def test_through_ssh_a_secret_put_is_on_the_input_channel_s_standard_input_alone
 def test_a_control_directory_others_may_write_in_is_refused_and_nothing_is_run(
     tmp_path: Path, stand_in: tuple[Path, Path]
 ) -> None:
-    """CLAUDE.md's Unsafe rule, kept by the client's master (connections._owned): nothing is started."""
+    """engine.md's Unsafe rule, kept by the client's master (connections._owned): nothing is started."""
     bin_, control_dir = stand_in
     (bin_ / "mode").write_text("ok")
     control_dir.chmod(0o770)
