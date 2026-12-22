@@ -45,10 +45,13 @@ PLANNED: Final = (
     " one pinned there already",
     "  this program's release installed there as on a control VM, then the same steps: the store, the tailnet, this"
     " computer enrolled, your passkey, the saves and the last step",
-    "  what it changes there: the controller's accounts, folders, packages and units, sshd's settings for its own two"
-    " accounts alone (a Match User block each), and one nftables table of its own that holds the controller's HTTPS"
-    " port to the tailnet and the interface it is reached on; your interfaces, your other services, and sshd's"
-    " password settings for every other account stay as they were",
+    "  what it changes there: the controller's accounts, folders, packages and units; Tailscale's and GitHub CLI's apt"
+    " sources, each added only where the machine has none of its own for it, which is used; sshd's settings for its"
+    " own two accounts alone (a Match User block each), whose keys answer from the tailnet and the network of the"
+    " interface it is reached on alone; its Tailscale, which has no login, joined to your tailnet as the controller's"
+    " node",
+    "  what stays as it was: your interfaces, your firewall, your apt's upgrade settings, your other services, and"
+    " sshd's password settings for every other account",
 )
 NAME: Final = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")
 NAMELESS: Final = (
@@ -64,7 +67,16 @@ ON_DIFFERS: Final = (
     " another: nothing was asked. Run it as it was planned ({line}); or, for another machine than {address}, remove"
     " its account {account} first ({remove}), then {record}"
 )
-PROBE: Final = ("systemctl", "is-enabled", "nftables.service")
+PROBE: Final = (
+    "sh",
+    "-c",
+    "if command -v tailscale >/dev/null 2>&1; then state=$(tailscale status --json 2>/dev/null | sed -n"
+    """ 's/^ *"BackendState": *"\\([A-Za-z]*\\)".*/\\1/p'); echo "tailscale ${state:-unread}"; else echo"""
+    ' "tailscale none"; fi; command -v ip >/dev/null 2>&1 || echo "interface unread"; ip -o -4 address show to'
+    ' "$1/32" 2>/dev/null | while read -r _ name _ held _; do echo "interface ${name%@*} ${held%/*}"; done',
+    "probe",
+)
+UNLOGGED: Final = ("none", "NeedsLogin", "NoState")
 UNPROBED: Final = (
     "error: {machine} was not reached by your own SSH as {user}, port {port} ({why}): nothing was asked or made there"
 )
@@ -76,10 +88,19 @@ NOT_ED25519: Final = (
     "error: {machine} offered its {kind} host key, and control pins an ed25519 key alone: give its sshd one (sudo"
     " ssh-keygen -A makes each kind it lacks), then run control --on again; nothing was asked or made there"
 )
-NFTABLES: Final = (
-    "error: nftables.service is enabled on {machine}: its start and stop flush every table, Tailscale's chains too,"
-    " which tailscaled does not put back. Run systemctl disable nftables.service there and move any rules of your own"
-    " into a table that a unit of your own loads, then run control --on again; nothing was asked or made there"
+LOGGED_IN: Final = (
+    "error: {machine}'s Tailscale has a login ({state}): the controller joins your tailnet as a node of its own, and a"
+    " run never logs out a node it did not join. Log it out there (sudo tailscale logout) where the machine may leave"
+    " the tailnet as itself, or give the controller another machine; nothing was asked or made there"
+)
+TAILNET_UNREAD: Final = (
+    "error: {machine} has Tailscale, and its state was not read (tailscale status --json said none): start tailscaled"
+    " there (sudo systemctl start tailscaled), then run control --on again; nothing was asked or made there"
+)
+UNHELD: Final = (
+    "error: no one interface of {machine} holds {address}, the address your SSH reaches it at (as through a NAT or a"
+    " port forward), and the controller holds its two accounts to the network it is reached on: reach it at an address"
+    " of its own (its HostName in ~/.ssh/config), then run control --on again; nothing was asked or made there"
 )
 REMOVE: Final = "sudo userdel -r {account} && sudo rm -f {rule}, run on {machine},"
 OPEN: Final = (
@@ -87,6 +108,7 @@ OPEN: Final = (
 )
 SUDO_ASK: Final = "Your sudo password on {machine}, for the account {account} alone (never kept):"
 UNENROLLED: Final = "error: {account} was not made on {machine}: {why}; control --on run again goes on"
+UNSURE: Final = "error: {account} may have been made on {machine}: {why}; control --on run again goes on"
 SECOND: Final = (
     "  Never start a second copy of the controller beside one that runs, from a backup or another control VM on"
     " Proxmox: no marker tells two copies apart, so each machine would have two drivers. A lost control VM is rebuilt"
@@ -209,8 +231,8 @@ def named(machine: str, values: Mapping[str, object]) -> tuple[str, str]:
 
 def aliased(home: Home, reached: Reached) -> str:
     """Why the machine ssh reached may not take the controller where its name did not say (card L20g, review 687's M2):
-    an address of this computer's, or one a machine machines.yml lists resolves to; "" where none. The fleet's files'
-    Refused where they cannot be read."""
+    an address of this computer's (local), or one a machine machines.yml lists resolves to; "" where none. The fleet's
+    files' Refused where they cannot be read."""
     import ipaddress
 
     from ..fleet import machines
@@ -222,13 +244,23 @@ def aliased(home: Home, reached: Reached) -> str:
             return set()
 
     address = ipaddress.IPv4Address(reached.address)
-    if address.is_loopback or address.is_unspecified or reached.address in addresses(socket.gethostname()):
+    if address.is_loopback or address.is_unspecified or local(reached.address):
         return HERE.format(machine=reached.machine)
     for listed in machines.load(home, vms=()):
         if reached.address in addresses(listed.address):
             how = f"by your ssh at {reached.address}, an alias of"
             return MEMBER.format(machine=reached.machine, how=how, name=listed.name)
     return ""
+
+
+def local(address: str) -> bool:
+    """Whether address is one of this computer's own, by whether a socket binds to it here (review 692's L3)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.bind((address, 0))
+        except OSError:
+            return False
+    return True
 
 
 async def resolved(job: Any, machine: str, environ: Mapping[str, str], program: str = "") -> Reached:
@@ -356,14 +388,12 @@ async def _body(
     said: list[str],
 ) -> int:
     """installed's run, of the machine given and the controller's name: the machine resolved and refused where it may
-    not take the controller; a record handing over sent its last step again (rehanded); else the plan and the yes, the
-    checks no enrolment passes (probed), the export, enrolled, then control's half at a Where with no host, which names
-    the machine as spoken does."""
+    not take the controller; a record handing over sent its last step again (rehanded); else the checks no enrolment
+    passes (probed), the plan and the yes, then _made, OPEN said where a cancel ends it once the enrolment began."""
     import asyncio
 
     from ..engine import fleet as fleets
     from ..engine import init_machines
-    from ..engine import routes as roads
     from ..fleet import export as exports
     from ..fleet import machines as listed_machines
     from ..runs import ask
@@ -408,6 +438,10 @@ async def _body(
         except exports.Refused as refusal:
             said.append(b.UNEXPORTED.format(why=one_line(str(refusal), None).removeprefix("error: ")))
             return EXITS["refused"]
+        reaching = await probed(ctx, host, plan, reached, folder)
+        if isinstance(reaching, str):
+            said.append(reaching)
+            return EXITS["refused"]
         filled = {**reached._asdict(), "name": name, "account": names.BOOTSTRAP, "folder": folder}
         filled["known_hosts"] = folder / state.KNOWN_HOSTS
         planned = [each.format(**filled) for each in PLANNED]
@@ -415,44 +449,64 @@ async def _body(
         if await ask.ask(ctx, "\n".join(question), "no", ("yes", "no")) != "yes":
             said.append(b.LEFT)
             return EXITS["refused"]
-        reaching = await probed(ctx, host, plan, reached, folder)
-        if isinstance(reaching, str):
-            said.append(reaching)
-            return EXITS["refused"]
         sealing = await b._passphrase(ctx, b.EXPORT_ASK, b.EXPORT_AGAIN, (b.EXPORT_UNTYPED, b.EXPORT_UNMATCHED))
         if isinstance(sealing, str):
             said.append(sealing)
             return EXITS["refused"]
         half.sealed_with.append(sealing)
-        made = False
+        enrolling = [False]
         try:
-            await asyncio.to_thread(folder.mkdir, 0o700, True, True)
-            if await asyncio.to_thread(b.prepared, folder, plan) is None:
-                await asyncio.to_thread(b._record, folder, plan, 0)
-            kept = await asyncio.to_thread(b._hosts_given, folder, {}, ())
-            exported = await asyncio.to_thread(
-                b.exported, home, key, target, sealing, folder, kept, b.EXPORT_REFUSED, environ
-            )
-            public = await asyncio.to_thread(b.bootstrap_key, folder)
-            made, refused = await enrolled(ctx, host, plan, reached, public, folder, reaching)
-        except b.Refused as refusal:
-            said.append(str(refusal))
-            return _open(said, machine, made, EXITS["refused"])
-        except OSError as error:
-            why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
-            said.append(b.UNREACHED.format(why=why))
-            return _open(said, machine, made, EXITS["failed"])
-        if refused:
-            said.append(refused)
-            return _open(said, machine, made, EXITS["failed"])
-        typed = await b._passphrase(ctx)
-        if isinstance(typed, str):
-            said.append(typed)
-            return _open(said, machine, True, EXITS["refused"])
-        head = {"name": plan.name, "vmid": None, "address": plan.ip, "folder": folder}
-        head["exported"] = " ".join([b.EXPORTED.format(target=target), *exported[2]])
-        status = await b._half(half).answered(roads.Way(()), typed, {}, head)
-        return _open(said, machine, True, status)
+            return await _made(ctx, half, (machine, target, key), (host, reached, reaching), enrolling)
+        except BaseException:
+            _open(said, machine, enrolling[0], EXITS["failed"])
+            raise
+
+
+async def _made(
+    ctx: Any, half: Any, given: tuple[str, Any, Any], reach: tuple[Any, Reached, Probed], enrolling: list[bool]
+) -> int:
+    """_body's run past the yes, of the machine, the export's target and the vault's key given: the record, the export
+    and the bootstrap account made (enrolled), then control's half; OPEN said after each refusal past the enrolment,
+    and enrolling[0] true from the enrolment on, for _body's OPEN where a cancel ends it (review 692's L2)."""
+    import asyncio
+
+    from ..engine import routes as roads
+    from . import bootstrap as b
+
+    machine, target, key = given
+    host, reached, reaching = reach
+    said, sealing, plan, folder = half.said, half.sealed_with[-1], half.plan, half.folder
+    home, environ = half.where.home, half.where.environ
+    made = False
+    try:
+        await asyncio.to_thread(folder.mkdir, 0o700, True, True)
+        if await asyncio.to_thread(b.prepared, folder, plan) is None:
+            await asyncio.to_thread(b._record, folder, plan, 0)
+        kept = await asyncio.to_thread(b._hosts_given, folder, {}, ())
+        exported = await asyncio.to_thread(
+            b.exported, home, key, target, sealing, folder, kept, b.EXPORT_REFUSED, environ
+        )
+        public = await asyncio.to_thread(b.bootstrap_key, folder)
+        enrolling[0] = True
+        made, refused = await enrolled(ctx, host, plan, reached, public, folder, reaching)
+    except b.Refused as refusal:
+        said.append(str(refusal))
+        return _open(said, machine, made, EXITS["refused"])
+    except OSError as error:
+        why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
+        said.append(b.UNREACHED.format(why=why))
+        return _open(said, machine, made, EXITS["failed"])
+    if refused:
+        said.append(refused)
+        return _open(said, machine, made, EXITS["failed"])
+    typed = await b._passphrase(ctx)
+    if isinstance(typed, str):
+        said.append(typed)
+        return _open(said, machine, True, EXITS["refused"])
+    head = {"name": plan.name, "vmid": None, "address": plan.ip, "folder": folder}
+    head["exported"] = " ".join([b.EXPORTED.format(target=target), *exported[2]])
+    status = await b._half(half).answered(roads.Way(()), typed, {}, head)
+    return _open(said, machine, True, status)
 
 
 def _open(said: list[str], machine: str, made: bool, status: int) -> int:
@@ -472,10 +526,10 @@ class Probed(NamedTuple):
 
 
 async def probed(ctx: Any, host: Any, plan: Any, reached: Reached, folder: Any) -> Probed | str:
-    """The machine reached by the person's own SSH before anything is asked or made there (review 687's H1, H2 and
-    L5): strict against the key folder pins for plan's address where one is, else taking its key at this first use;
-    refused where it is not reached, its key differs or is no ed25519 key, or nftables.service is enabled there (the
-    controller role's refusal). Probed, or the refusal."""
+    """The machine reached by the person's own SSH before the plan's question (review 687's H1, H2 and L5): strict
+    against the key folder pins for plan's address, else taking its key at this first use; refused where it is not
+    reached, its key differs or is no ed25519 key, its Tailscale has a login no earlier run's record accounts for, or
+    no one interface holds the address (review 692's H1, M1). Probed, or the refusal."""
     import shlex
 
     from ..engine import fleet as fleets
@@ -486,6 +540,10 @@ async def probed(ctx: Any, host: Any, plan: Any, reached: Reached, folder: Any) 
     from .client import state
 
     told = {"machine": reached.machine, "user": reached.user, "port": reached.port}
+    try:
+        again = bootstrap.recorded(folder) is not None
+    except bootstrap.Refused:
+        again = False
     try:
         identity = runner.listed_identity(plan.name)
         route = await roads.settle(ctx, host, vms=False)
@@ -503,7 +561,7 @@ async def probed(ctx: Any, host: Any, plan: Any, reached: Reached, folder: Any) 
             first = route.checked(first)
     except (roads.Refused, runner.Refused, hostkeys.Refused, OSError) as error:
         return UNPROBED.format(**told, why=one_line(str(error), 300).removeprefix("error: "))
-    done = await runner.run(ctx.job, first, PROBE, b"", account.LIMITS, dict(host.environ))
+    done = await runner.run(ctx.job, first, (*PROBE, reached.address), b"", account.LIMITS, dict(host.environ))
     if not isinstance(done, runner.Done):
         if kept is not None and runner.key_changed(done.said):
             unpin = bootstrap.UNPIN.format(ip=plan.ip, file=shlex.quote(os.fspath(folder / state.KNOWN_HOSTS)))
@@ -515,8 +573,15 @@ async def probed(ctx: Any, host: Any, plan: Any, reached: Reached, folder: Any) 
         return UNPROBED.format(**told, why=f"its host key was not taken ({one_line(str(error), 200)})")
     if key.type != "ssh-ed25519":
         return NOT_ED25519.format(**told, kind=key.type)
-    if [each.strip() for each in done.lines[:1]] == ["enabled"]:
-        return NFTABLES.format(**told)
+    rows = [line.split() for line in done.lines]
+    tailnet = next((row[1] for row in rows if row[:1] == ["tailscale"] and len(row) == 2), "unread")
+    held = {row[1] for row in rows if row[:1] == ["interface"] and row[2:] == [reached.address]}
+    if tailnet == "unread":
+        return TAILNET_UNREAD.format(**told)
+    if tailnet not in UNLOGGED and not again:
+        return LOGGED_IN.format(**told, state=tailnet)
+    if len(held) != 1:
+        return UNHELD.format(**told, address=reached.address)
     return Probed(route.checked(first), key)
 
 
@@ -534,7 +599,8 @@ async def enrolled(
 ) -> tuple[bool, str]:
     """The bootstrap account made on reached by the person's own SSH and sudo (account.bootstrap, card L20g), on
     reaching's Target, which checks the host key probed took, then that key pinned for plan's address in folder
-    (bootstrap.pinned): whether the account was made, with "" or why not (UNENROLLED, or the pin's refusal)."""
+    (bootstrap.pinned): whether the account was or may have been made, with "" or why not (UNENROLLED, UNSURE where
+    the machine stopped answering, or the pin's refusal or failure: review 692's L1)."""
     from ..guest import account, remote
     from ..runs import ask
     from ..secret import Secret
@@ -547,9 +613,13 @@ async def enrolled(
     found = await account.bootstrap(ctx.job, reaching.target, (public,), env=dict(host.environ), password=password)
     if not isinstance(found, account.Made):
         assert isinstance(found, (account.Refused, account.SudoRefused, account.NotReached))
-        return False, UNENROLLED.format(**told, why=one_line(account.sentence(found), 300).rstrip("."))
+        unsure = isinstance(found, account.NotReached)
+        why = one_line(account.sentence(found), 300).rstrip(".")
+        return unsure, (UNSURE if unsure else UNENROLLED).format(**told, why=why)
     try:
         bootstrap.pinned(folder, plan.ip, f"{reaching.key.type} {reaching.key.body}")
     except bootstrap.Refused as refusal:
         return True, str(refusal)
+    except OSError as error:
+        return True, f"error: {error.filename or folder}: {error.strerror or error}: the host key was not pinned"
     return True, ""

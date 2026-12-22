@@ -149,8 +149,10 @@ def _hostless(monkeypatch, tmp_path: Path, answer: str) -> tuple[paths.Home, lis
         asked.append(text)
         return answer if text.endswith("(yes/no)") else Secret("typed")
 
-    async def passphrase(_ctx, *_given):
+    async def passphrase(_ctx, *given):
         met.append(("passphrase",))
+        if monkeypatch.store_untyped and not given:
+            return monkeypatch.store_untyped
         return Secret("a long passphrase for the export")
 
     async def probed(_ctx, _host, plan, reached, folder):
@@ -159,11 +161,14 @@ def _hostless(monkeypatch, tmp_path: Path, answer: str) -> tuple[paths.Home, lis
 
     async def enrolled(_ctx, _host, plan, reached, public, folder, reaching):
         met.append(("enrolled", plan.ip, reached, public.split()[0], folder, reaching))
-        return True, ""
+        return True, monkeypatch.unpinned
 
     def half(given):
         async def answering(way, typed, secrets, head):
             met.append(("answered", given.where.every, given.where.key().reveal(), way, typed.reveal(), secrets, head))
+            met.append(("sealed", [each.reveal() for each in given.sealed_with]))
+            if isinstance(monkeypatch.half_said, BaseException):
+                raise monkeypatch.half_said
             given.said.extend(monkeypatch.half_said)
             return bootstrap.EXITS["failed"] if monkeypatch.half_said else bootstrap.EXITS["done"]
 
@@ -178,6 +183,7 @@ def _hostless(monkeypatch, tmp_path: Path, answer: str) -> tuple[paths.Home, lis
 
     monkeypatch.probing = on.Probed(types.SimpleNamespace(first_use=False), _key("ssh-ed25519", 1))
     monkeypatch.half_said = []
+    monkeypatch.store_untyped = monkeypatch.unpinned = ""
     monkeypatch.setattr(on, "resolved", resolving)
     monkeypatch.setattr(ask, "terminal", lambda: 0)
     monkeypatch.setattr(ask, "shows", lambda: True)
@@ -209,13 +215,17 @@ def test_control_on_says_its_plan_on_a_hostless_fleet_s_machine_and_a_no_makes_n
     where, asked, met, target = _hostless(monkeypatch, tmp_path, "no")
     folder = state.folder(where)
     assert bootstrap.control(None, on="ctl.example.net", export=str(target)) == bootstrap.EXITS["refused"]
-    assert capsys.readouterr().err.strip() == bootstrap.LEFT and not (folder / bootstrap.KEY).exists()
-    assert met == [("resolved", "/opt/ssh/bin/ssh")] and not target.exists()
+    left = "Stopped before anything was made: the yes was left."
+    assert capsys.readouterr().err.strip() == left and not (folder / bootstrap.KEY).exists()
+    assert [each[0] for each in met] == ["resolved", "probed"] and not target.exists()
     plan = asked[0].splitlines()
     told = {"machine": "ctl.example.net", "address": AT, "user": "me", "port": 2222, "name": "ctl"}
     assert plan[0] == on.PLANNED[0].format(**told)
     assert plan[2] == on.PLANNED[2].format(**told, known_hosts=folder / state.KNOWN_HOSTS)
-    assert names.BOOTSTRAP in plan[1] and "expiry a day after it is made" in plan[1] and plan[4] == on.PLANNED[4]
+    assert names.BOOTSTRAP in plan[1] and "expiry a day after it is made" in plan[1]
+    assert tuple(plan[4:6]) == on.PLANNED[4:6]
+    assert "apt sources, each added only where the machine has none of its own" in plan[4]
+    assert "your firewall, your apt's upgrade settings" in plan[5]
     assert plan[-1] == "Install it? (yes/no)"
 
 
@@ -230,13 +240,15 @@ def test_control_on_s_yes_probes_then_runs_the_real_export_the_enrolment_and_con
     assert bootstrap.control(None, on="ctl.example.net", export=str(target)) == bootstrap.EXITS["done"], (
         capsys.readouterr().err
     )
-    assert [each[0] for each in met] == ["resolved", "probed", "passphrase", "enrolled", "passphrase", "answered"]
+    steps = ["resolved", "probed", "passphrase", "enrolled", "passphrase", "answered", "sealed"]
+    assert [each[0] for each in met] == steps
     public = (folder / f"{bootstrap.KEY}.pub").read_text().split()[0]
     reached = on.Reached("ctl.example.net", AT, "me", 2222)
     assert met[1] == ("probed", AT, 2222, reached, folder)
     assert met[3] == ("enrolled", AT, reached, public, folder, monkeypatch.probing)
     _, every, key, way, typed, secrets, head = met[5]
     assert (every, way, secrets) == ((), routes.Way(()), {}) and typed == "a long passphrase for the export"
+    assert met[6] == ("sealed", ["a long passphrase for the export"])
     assert key.startswith("AGE-SECRET-KEY-")
     assert head["vmid"] is None and head["name"] == "ctl" and head["address"] == AT
     assert head["exported"].startswith(bootstrap.EXPORTED.format(target=target)) and target.is_file()
@@ -248,12 +260,12 @@ def test_a_refusal_the_probe_meets_is_said_before_anything_is_asked_or_made_ther
     monkeypatch, tmp_path, capsys
 ) -> None:
     """Review 687's H1 and H2: a machine whose key differs, or that cannot take the controller, is refused at the probe,
-    before the export's passphrase, the export and the sudo password."""
-    where, _, met, target = _hostless(monkeypatch, tmp_path, "yes")
-    monkeypatch.probing = on.NFTABLES.format(machine="ctl.example.net")
+    before the plan's question (review 692's H1), the export's passphrase, the export and the sudo password."""
+    where, asked, met, target = _hostless(monkeypatch, tmp_path, "yes")
+    monkeypatch.probing = on.LOGGED_IN.format(machine="ctl.example.net", user="me", port=2222, state="Running")
     assert bootstrap.control(None, on="ctl.example.net", export=str(target)) == bootstrap.EXITS["refused"]
     assert capsys.readouterr().err.strip() == monkeypatch.probing
-    assert [each[0] for each in met] == ["resolved", "probed"] and not target.exists()
+    assert [each[0] for each in met] == ["resolved", "probed"] and not target.exists() and asked == []
     assert not (state.folder(where) / bootstrap.KEY).exists()
 
 
@@ -276,6 +288,39 @@ def test_a_refusal_after_the_enrolment_names_the_machine_and_says_the_account_st
         on.OPEN.format(account=names.BOOTSTRAP, machine="ctl.example.net", remove=remove),
     ]
     assert again.startswith("aw control") and "--on ctl.example.net" in again
+
+
+@pytest.mark.parametrize("stop", ["unpinned", "store_untyped", "cancelled"])
+def test_every_stop_after_the_enrolment_says_the_account_stays_and_how_to_remove_it(
+    monkeypatch, tmp_path, capsys, stop
+) -> None:
+    """Review 692's L1 and L2: the pin's refusal, the store's passphrase not typed and a cancel in control's half each
+    end the run with OPEN, the account made (faults FF and FG)."""
+    _, _, _, target = _hostless(monkeypatch, tmp_path, "yes")
+    sentence = "error: the stop's own words"
+    if stop == "cancelled":
+        monkeypatch.half_said = asyncio.CancelledError()
+    else:
+        setattr(monkeypatch, stop, sentence)
+    status = bootstrap.control(None, on="ctl.example.net", export=str(target))
+    remove = on.REMOVE.format(machine="ctl.example.net", account=names.BOOTSTRAP, rule=names.BOOTSTRAP_RULE)
+    err = capsys.readouterr().err.splitlines()
+    assert status != bootstrap.EXITS["done"]
+    assert err[-1] == on.OPEN.format(account=names.BOOTSTRAP, machine="ctl.example.net", remove=remove), err
+    assert stop == "cancelled" or err[-2] == sentence
+
+
+def test_a_record_of_another_port_is_another_plan_and_its_own_port_is_this_one(tmp_path) -> None:
+    """Review 692's L5 (fault FD): a record of control --on's plan at port 2222 refuses the same machine's plan at 22,
+    whose kept fields alone are the same, and takes the plan at 2222."""
+    folder = tmp_path / "state"
+    folder.mkdir()
+    at_2222 = bootstrap.Plan("", "", 0, "", "", "", "ctl", f"{AT}/32", "", "", False, 2222)
+    bootstrap._record(folder, at_2222, 0)
+    at_22 = dataclasses.replace(at_2222, port=22)
+    assert "port" not in at_22.kept and at_2222.kept == {**at_22.kept, "port": 2222}
+    assert on.second(folder, at_2222, "ctl") == ""
+    assert on.second(folder, at_22, "ctl").startswith(f"error: {folder / bootstrap.RECORD} keeps control --on's plan")
 
 
 def test_a_record_handing_over_sends_the_last_step_again_before_anything_is_asked(
@@ -343,8 +388,8 @@ def test_control_on_with_no_screen_or_an_address_and_no_name_or_an_odd_name_is_r
 
 def test_a_machine_ssh_resolves_to_a_listed_machine_s_address_or_this_computer_s_is_refused(home, monkeypatch) -> None:
     """Review 687's M2: the name as ssh resolves it, an alias, refused where its address is a listed machine's, however
-    that one is named, or this computer's."""
-    found = {"build.example.net": "192.0.2.41", socket.gethostname(): "192.0.2.50"}
+    that one is named, or this computer's, told by a bind there (review 692's L3)."""
+    found = {"build.example.net": "192.0.2.41"}
 
     def resolving(name, *_):
         if name.startswith("192.0.2."):
@@ -354,6 +399,7 @@ def test_a_machine_ssh_resolves_to_a_listed_machine_s_address_or_this_computer_s
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (found[name], 0))]
 
     monkeypatch.setattr(on.socket, "getaddrinfo", resolving)
+    monkeypatch.setattr(on, "local", lambda address: address == "192.0.2.50")
     built = on.MEMBER.format(machine="b", how="by your ssh at 192.0.2.41, an alias of", name="build-box")
     assert on.aliased(home, on.Reached("b", "192.0.2.41", "me", 22)) == built
     pi = on.MEMBER.format(machine="p", how="by your ssh at 192.0.2.40, an alias of", name="pi")
@@ -361,6 +407,10 @@ def test_a_machine_ssh_resolves_to_a_listed_machine_s_address_or_this_computer_s
     for address in ("192.0.2.50", "127.0.1.1"):
         assert on.aliased(home, on.Reached("me", address, "me", 22)) == on.HERE.format(machine="me")
     assert on.aliased(home, on.Reached("ctl", AT, "me", 22)) == ""
+
+
+def test_this_computer_s_own_address_binds_and_another_does_not() -> None:
+    assert on.local("127.0.0.1") and not on.local("192.0.2.77")
 
 
 class _Route:
@@ -383,12 +433,13 @@ class _Route:
         return types.SimpleNamespace(**{**vars(first), "first_use": False})
 
 
-def test_the_probe_is_strict_against_a_pinned_key_and_refuses_another_kind_of_key_or_nftables_before_any_question(
+def test_the_probe_is_strict_against_a_pinned_key_and_refuses_what_would_fail_or_change_the_machine_after_the_yes(
     monkeypatch, tmp_path
 ) -> None:
-    """Review 687's H1, H2 and L5: the probe takes the key at a first use, or checks the one pinned for the address
-    strictly; a key that differs, one that is no ed25519 key and nftables.service enabled are refused, each a sentence
-    of its own; the Target past the probe checks the key it took."""
+    """Review 687's H1, H2 and L5, review 692's H1 and M1: the probe takes the key at a first use, or checks the one
+    pinned for the address strictly; a key that differs, one that is no ed25519 key, a Tailscale with a login (but one
+    an earlier run's record accounts for) or unread, and no one interface holding the address are refused, each a
+    sentence of its own; the Target past the probe checks the key it took."""
     plan = bootstrap.Plan("", "", 0, "", "", "", "ctl", f"{AT}/32", "", "", False, 2222)
     reached = on.Reached("ctl", AT, "me", 2222)
     ed, other, ecdsa = _key("ssh-ed25519", 1), _key("ssh-ed25519", 2), _key("ecdsa-sha2-nistp256", 3)
@@ -404,27 +455,74 @@ def test_the_probe_is_strict_against_a_pinned_key_and_refuses_another_kind_of_ke
             target.known_hosts.write_text(f"{target.identity} {monkeypatch.offered.text}\n")
         elif monkeypatch.offered not in hostkeys.kept(target.known_hosts, target.identity):
             return runner.Unreachable("@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@")
-        return runner.Done(0, (monkeypatch.state,), "")
+        return runner.Done(0, monkeypatch.state, "")
 
-    def probe(offered: hostkeys.Key, state_: str, case: str) -> object:
-        monkeypatch.offered, monkeypatch.state = offered, state_
+    def probe(offered: hostkeys.Key, said: tuple[str, ...], case: str) -> object:
+        monkeypatch.offered, monkeypatch.state = offered, said
         monkeypatch.setattr(routes, "settle", lambda *_a, **_k: asyncio.sleep(0, _Route(tmp_path / case)))
         return asyncio.run(on.probed(ctx, host, plan, reached, folder))
 
     monkeypatch.setattr(runner, "run", run)
     told = {"machine": "ctl", "user": "me", "port": 2222}
-    first = probe(ed, "disabled", "first")
+    held = f"interface eth0 {AT}"
+    first = probe(ed, ("tailscale none", held), "first")
     assert isinstance(first, on.Probed) and first.key == ed and first.target.first_use is False
-    assert ran == [(True, on.PROBE)]
-    assert probe(ecdsa, "disabled", "ecdsa") == on.NOT_ED25519.format(**told, kind="ecdsa-sha2-nistp256")
-    assert probe(ed, "enabled", "enabled") == on.NFTABLES.format(**told)
+    assert ran == [(True, (*on.PROBE, AT))]
+    assert probe(ecdsa, ("tailscale none", held), "ecdsa") == on.NOT_ED25519.format(**told, kind="ecdsa-sha2-nistp256")
+    for state_ in ("Running", "Stopped", "NeedsMachineAuth"):
+        logged = on.LOGGED_IN.format(**told, state=state_)
+        assert probe(ed, (f"tailscale {state_}", held), f"in-{state_}") == logged
+    assert isinstance(probe(ed, ("tailscale NeedsLogin", held), "out"), on.Probed)
+    assert probe(ed, ("tailscale unread", held), "unread") == on.TAILNET_UNREAD.format(**told)
+    unheld = on.UNHELD.format(**told, address=AT)
+    assert probe(ed, ("tailscale none",), "nat") == unheld
+    assert probe(ed, ("tailscale none", "interface unread"), "no-ip") == unheld
+    assert probe(ed, ("tailscale none", held, f"interface wlan0 {AT}"), "two") == unheld
     (folder / state.KNOWN_HOSTS).write_text(f"{AT} {ed.text}\n")
     ran.clear()
-    differs = probe(other, "disabled", "differs")
+    differs = probe(other, ("tailscale none", held), "differs")
     assert differs.startswith("error: ctl's host key is not the one") and f"ssh-keygen -R {AT}" in differs
-    assert ran == [(False, on.PROBE)]
-    pinned = probe(ed, "disabled", "pinned")
-    assert isinstance(pinned, on.Probed) and pinned.key == ed and ran[-1] == (False, on.PROBE)
+    assert ran == [(False, (*on.PROBE, AT))]
+    pinned = probe(ed, ("tailscale none", held), "pinned")
+    assert isinstance(pinned, on.Probed) and pinned.key == ed and ran[-1] == (False, (*on.PROBE, AT))
+    bootstrap._record(folder, plan, 0)
+    assert isinstance(probe(ed, ("tailscale Running", held), "again"), on.Probed)
+
+
+STATUS = '{\n  "Version": "1.80.0",\n  "BackendState": "Running",\n  "Self": {}\n}'
+
+
+@pytest.mark.parametrize(
+    ("tailscale", "ip", "said"),
+    [
+        (None, "eth0", ["tailscale none", f"interface eth0 {AT}"]),
+        (STATUS, "eth0@if5", ["tailscale Running", f"interface eth0 {AT}"]),
+        ("", None, ["tailscale unread", "interface unread"]),
+    ],
+)
+def test_the_probe_s_own_script_says_tailscale_s_state_and_each_interface_that_holds_the_address(
+    tmp_path, tailscale, ip, said
+) -> None:
+    """Review 692's H1 and M1: PROBE run by sh, as ssh runs it there, with a tailscale and an ip of the test's own (or
+    none): Tailscale's BackendState, none where it is not there and unread where it says none; each interface holding
+    the address, its peer cut off."""
+    import shutil
+    import subprocess
+
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    (folder / "sed").symlink_to(shutil.which("sed"))
+    if tailscale is not None:
+        (folder / "tailscale").write_text(f"#!/bin/sh\nprintf '%s\\n' '{tailscale}'\n")
+    if ip is not None:
+        line = f"2: {ip}    inet {AT}/24 brd 192.0.2.255 scope global {ip}\\       valid_lft forever"
+        (folder / "ip").write_text(f'#!/bin/sh\n[ "$*" = "-o -4 address show to {AT}/32" ] && echo \'{line}\'\n')
+    for each in folder.iterdir():
+        if not each.is_symlink():
+            each.chmod(0o755)
+    env = {"PATH": str(folder), "GIT_CONFIG_NOSYSTEM": "1"}
+    done = subprocess.run([shutil.which("sh"), *on.PROBE[1:], AT], env=env, capture_output=True)
+    assert done.stdout.decode().splitlines() == said and done.returncode == 0, done
 
 
 def test_the_enrolment_makes_the_bootstrap_account_on_the_probed_target_and_pins_the_key_it_took(
@@ -432,7 +530,8 @@ def test_the_enrolment_makes_the_bootstrap_account_on_the_probed_target_and_pins
 ) -> None:
     """Card L20g: the account made with the bootstrap key alone and the sudo password typed, on the Target past the
     probe; the key it took pinned for the address, and a key filed for it already the same kept as it is, another
-    refused (review 687's M4, fault B). One not made is said, and said as not made."""
+    refused (review 687's M4, fault B). One not made is said as not made, one the machine stopped answering in as
+    made perhaps, and a pin that cannot be written as made (review 692's L1)."""
     given: list[object] = []
 
     async def made(job, target, keys, *, env, password):
@@ -463,7 +562,19 @@ def test_the_enrolment_makes_the_bootstrap_account_on_the_probed_target_and_pins
     assert made_ is True and said.startswith("error: the control VM's host key") and "is not the one" in said
     outcome = account.NotReached("refused")
     said = asyncio.run(on.enrolled(ctx, host, plan, reached, public, folder, reaching))
-    assert said == (False, on.UNENROLLED.format(machine="ctl", account=names.BOOTSTRAP, why="refused"))
+    assert said == (True, on.UNSURE.format(machine="ctl", account=names.BOOTSTRAP, why="refused"))
+    outcome = account.Refused(4, "expired")
+    made_, said = asyncio.run(on.enrolled(ctx, host, plan, reached, public, folder, reaching))
+    assert made_ is False and said.startswith(f"error: {names.BOOTSTRAP} was not made on ctl: ")
+    outcome = account.Made(True, (), 0, 0)
+
+    def unwritten(*_given):
+        raise PermissionError(13, "Permission denied", str(folder / state.KNOWN_HOSTS))
+
+    monkeypatch.setattr(bootstrap, "pinned", unwritten)
+    made_, said = asyncio.run(on.enrolled(ctx, host, plan, reached, public, folder, reaching))
+    unpinned = f"error: {folder / state.KNOWN_HOSTS}: Permission denied: the host key was not pinned"
+    assert made_ is True and said == unpinned
 
 
 def test_the_machine_is_reached_as_the_person_s_ssh_resolves_it(tmp_path, monkeypatch) -> None:

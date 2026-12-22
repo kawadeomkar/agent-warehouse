@@ -63,24 +63,6 @@ def test_the_table_answers_on_the_tailnet_and_the_owner_s_interface_alone_and_re
     ]
 
 
-def test_a_machine_of_the_person_s_own_holds_the_controller_s_port_alone_and_drops_nothing_else() -> None:
-    """Review 687's H6: under control --on the table's one chain accepts by default and holds the controller's own
-    port, HTTPS (Tailscale Serve's), to the tailnet and the owner's interface: no machine-wide drop."""
-    assert upkeep.table("agents0", "eth0", own=True) == (
-        f"table inet {names.TABLE}\n"
-        f"delete table inet {names.TABLE}\n"
-        f"table inet {names.TABLE} {{\n"
-        "  chain input {\n"
-        "    type filter hook input priority filter; policy accept;\n"
-        '    iifname "tailscale0" tcp dport 443 accept\n'
-        '    iifname "eth0" tcp dport 443 accept\n'
-        "    tcp dport 443 drop\n"
-        "  }\n"
-        "}\n"
-    )
-    assert "policy drop" not in upkeep.table("agents0", own=True) and '"eth0"' not in upkeep.table("agents0", own=True)
-
-
 @pytest.mark.parametrize(
     ("bridge", "owner", "said"),
     [

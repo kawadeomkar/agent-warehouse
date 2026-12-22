@@ -45,26 +45,52 @@
   loop_control:
     label: "{{ item.name }}"
 
-- name: Add Tailscale's and GitHub CLI's apt repositories
-  ansible.builtin.deb822_repository:
-    name: "{{ item.name }}"
-    types: deb
-    uris: "{{ item.uris }}"
-    suites: "{{ item.suites }}"
-    components: "{{ item.components }}"
-    architectures: "{{ item.architectures }}"
-    signed_by: "{{ lookup('ansible.builtin.file', item.key) }}"
-    state: present
+- name: Read the apt sources of each repository's URI the machine has but the role's own
+  ansible.builtin.command:
+    argv: [grep, -rlsE, --include=*.list, --include=*.sources, "{{ item.held }}", /etc/apt]
   loop: "{{ controller_plan.repositories }}"
   loop_control:
     label: "{{ item.name }}"
-  register: controller_repositories
+  register: controller_sources
+  changed_when: false
+  failed_when: controller_sources.rc > 1
+  check_mode: false
 
-- name: Install the control VM's packages, Tailscale and gh among them
-  ansible.builtin.apt:
-    name: "{{ controller_plan.packages }}"
-    state: present
-    update_cache: "{{ controller_repositories is changed }}"
+- name: Add Tailscale's and GitHub CLI's apt repositories, each the machine has no source of its own for, and the packages
+  block:
+    - name: Add Tailscale's and GitHub CLI's apt repositories where the machine has no source of its own for one
+      ansible.builtin.deb822_repository:
+        name: "{{ item.0.name }}"
+        types: deb
+        uris: "{{ item.0.uris }}"
+        suites: "{{ item.0.suites }}"
+        components: "{{ item.0.components }}"
+        architectures: "{{ item.0.architectures }}"
+        signed_by: "{{ lookup('ansible.builtin.file', item.0.key) }}"
+        state: present
+      loop: "{{ controller_plan.repositories | zip(controller_sources.results) | list }}"
+      loop_control:
+        label: "{{ item.0.name }}"
+      when: item.1.stdout_lines | reject('equalto', item.0.file) | list | length == 0
+      register: controller_repositories
+
+    - name: Install the control VM's packages, Tailscale and gh among them
+      ansible.builtin.apt:
+        name: "{{ controller_plan.packages }}"
+        state: present
+        update_cache: "{{ controller_repositories is changed }}"
+  rescue:
+    - name: Remove each apt repository this run added
+      ansible.builtin.deb822_repository:
+        name: "{{ item.item.0.name }}"
+        state: absent
+      loop: "{{ controller_repositories.results | default([]) | selectattr('changed', 'defined') | selectattr('changed') }}"
+      loop_control:
+        label: "{{ item.item.0.name }}"
+
+    - name: Fail as the repositories or the packages did
+      ansible.builtin.fail:
+        msg: "{{ ansible_failed_result.msg | default('The apt repositories or the packages were not installed.') }}"
 
 - name: Make the add-on's groups
   ansible.builtin.group:
@@ -249,6 +275,7 @@
 # nftables.service flushes every table at its start and stop, Tailscale's chains too: the firewall's own unit loads its
 # one table alone.
 - name: Assert ssh.socket binds the tailnet's address before it exists
+  when: not controller_own | bool
   ansible.builtin.assert:
     that: controller_free_bind.stdout == 'yes'
     fail_msg: >-
@@ -258,6 +285,7 @@
     quiet: true
 
 - name: Assert nftables.service is not enabled
+  when: not controller_own | bool
   ansible.builtin.assert:
     that: controller_nftables.stdout != 'enabled'
     fail_msg: >-
@@ -335,6 +363,7 @@
   changed_when: true
 
 - name: Read the firewall's table as loaded
+  when: controller_plan.firewall is not none
   ansible.builtin.command:
     argv: [nft, list, table, "{{ controller_plan.firewall.family }}", "{{ controller_plan.firewall.table }}"]
   register: controller_table_before
@@ -345,11 +374,13 @@
 # A start does nothing to an active oneshot: its reload loads the file, in one transaction. Where the firewall has not
 # started yet, the start below loads it.
 - name: Load the firewall's file into its running table
+  when: controller_plan.firewall is not none
   ansible.builtin.command:
     argv: [systemctl, try-reload-or-restart, "{{ controller_plan.firewall.unit }}"]
   changed_when: false
 
 - name: Read the firewall's table as loaded now, changed where the load changed it
+  when: controller_plan.firewall is not none
   ansible.builtin.command:
     argv: [nft, list, table, "{{ controller_plan.firewall.family }}", "{{ controller_plan.firewall.table }}"]
   register: controller_table_after

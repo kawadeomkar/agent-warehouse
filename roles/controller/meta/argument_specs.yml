@@ -36,4 +36,4 @@ argument_specs:
         type: bool
         default: false
         description: Whether the machine is the person's own (control --on), whose sshd keeps its password settings
-          but for the add-on's accounts, and whose firewall holds the controller's own port alone.
+          but for the add-on's accounts, and which takes no firewall, no apt policy and no ssh.socket check.

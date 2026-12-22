@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import socket
 import sys
 import time
@@ -40,6 +41,8 @@ REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
 EXPIRED: Final = ("usermod", "--expiredate", "1", names.BOOTSTRAP)
 KEY_FILES: Final = ("authorized_keys", "authorized_keys2")
+SSHD: Final = "/usr/sbin/sshd"
+SSHD_ASKS: Final = (SSHD, "-T", "-C", f"user={names.BOOTSTRAP},host=localhost,addr=127.0.0.1")
 RUNNING: Final = "Running"
 UNSETTLED: Final = ("NoState", "Starting")
 KEYLESS: Final = "NeedsLogin"
@@ -102,6 +105,12 @@ BUSY: Final = (
 UNTAGGED: Final = (
     "The control VM joined the tailnet as no tagged node, so it was logged out again: make a single-use key that is"
     " tagged and pre-authorised (the guide, A control VM), and run control again with it."
+)
+UNJOINED: Final = (
+    "The control VM is on the tailnet as {joined}, a node this run did not join, which is {how}, so it was left on the"
+    " tailnet as it is: where it is the controller's from a run that stopped, log it out there (sudo tailscale"
+    " logout), then run control again with a single-use key that is tagged and pre-authorised (the guide, A control"
+    " VM)."
 )
 UNSERVED: Final = "Tailscale Serve did not take the page's socket: {why}"
 UNFREED: Final = (
@@ -558,11 +567,11 @@ def _asked(ask: Ask, method: str, params: Mapping[str, str], who: str = "key hol
 def joined(
     request: Mapping[str, Any], tailscale: Sequence[str] = TAILSCALE, run: Run | None = None
 ) -> dict[str, object]:
-    """Step 6's tailnet, its state settled first: joined with the single-use key on tailscale's standard input from a
-    settled NeedsLogin with no node key alone, as a tagged node or logged out again, any other state refused (HELD,
-    GIVEN after up); for a rebuild (FREED), as that full name or logged out and refused, then the service started; Serve
-    to the page's socket where https and it has none. The answer: joined, its name, stable node ID, addresses, whether
-    Serve is on; or, from NeedsLogin with no key given, not joined, which asks for one."""
+    """Step 6's tailnet, settled first: joined with the single-use key on tailscale's standard input from a settled
+    NeedsLogin with no node key alone, as a tagged node (a rebuild's, FREED, as that full name, then the service
+    started) or logged out; any other state refused (HELD, GIVEN), a node it did not join never logged out (UNJOINED);
+    then Serve to the page's socket where https and it has none. The answer: joined, its name, stable node ID,
+    addresses, whether Serve is on; or, from NeedsLogin with no key given, not joined, which asks for one."""
     import subprocess
 
     run = run or subprocess.run
@@ -571,7 +580,8 @@ def joined(
     if FREED in request and not (isinstance(freed, str) and 0 < len(freed) <= 253):
         raise Unhanded("The tailnet's request is not of its form: nothing was done.")
     found = _settled(tailscale, run)
-    if _state(found) != RUNNING:
+    joining = _state(found) != RUNNING
+    if joining:
         if not _keyless(found):
             raise Unhanded(_held(found))
         if key is None:
@@ -583,10 +593,14 @@ def joined(
             way = UNTAKEN_WAY if _keyless(found) else HELD_WAYS.get(_state(found), UNHELD_WAY)
             raise Unhanded(GIVEN.format(state=_state(found), way=way))
     node = _node(found)
+    unfreed = isinstance(freed, str) and node["name"] != freed
+    if not joining and (unfreed or not node["tags"]):
+        how = f"not {freed}" if unfreed else "no tagged node"
+        raise Unhanded(UNJOINED.format(joined=node["name"], how=how))
     if not node["tags"]:
         _ran(run, [*tailscale, "logout"], b"", CALL_MOST, "tailscale logout")
         raise Unhanded(UNTAGGED)
-    if isinstance(freed, str) and node["name"] != freed:
+    if unfreed:
         _ran(run, [*tailscale, "logout"], b"", CALL_MOST, "tailscale logout")
         raise Unhanded(UNFREED.format(joined=node["name"], name=freed))
     if isinstance(freed, str):
@@ -707,11 +721,12 @@ def hand(
     home: Path | None = None,
     run: Run | None = None,
     rule: Path | None = None,
+    sshd: Callable[[], str] | None = None,
 ) -> dict[str, object]:
     """The last step (card L18i): unless the controller is marked handed over (place.handed), the release installed
     again with the LAN interface as the agents' bridge and no owner's interface (a machine of the person's own keeps
-    both: control --on), then marked; then the bootstrap account closed whole, its key files (KEY_FILES under home),
-    its sudo rule (rule) removed and the account expired, so that this ssh is its last and a run again is refused by
+    both: control --on), then marked; then the bootstrap account closed whole, its key files (key_paths of sshd's -T)
+    and its sudo rule (rule) removed and the account expired, so that this ssh is its last and a run again is refused by
     the key (§16.11; the updater's closed finishes the key and the expiry)."""
     import os
     import pwd
@@ -729,7 +744,7 @@ def hand(
             raise Unhanded(f"The updater did not hand the controller over: {one_line(str(found.get('said')), 600)}")
     try:
         held = home or Path(pwd.getpwnam(names.BOOTSTRAP).pw_dir)
-        for each in (*(held / ".ssh" / key for key in KEY_FILES), rule or Path(names.BOOTSTRAP_RULE)):
+        for each in (*key_paths(held, (sshd or _sshd_said)()), rule or Path(names.BOOTSTRAP_RULE)):
             each.unlink(missing_ok=True)
     except (KeyError, OSError) as error:
         raise Unhanded(f"The bootstrap account's key was not removed ({type(error).__name__}).") from None
@@ -737,6 +752,32 @@ def hand(
     said = f"The controller {name} is handed over: the agents' bridge named, the bootstrap account's keys and sudo rule"
     said += " removed and the account expired."
     return {"ok": True, "said": said, "handed": True}
+
+
+def key_paths(home: Path, said: str) -> list[Path]:
+    """Each key file of the bootstrap account in home: KEY_FILES, and each AuthorizedKeysFile said (sshd -T's) names
+    there, its %%, %h and %u as sshd expands them (the one helper/account.py's exact wrote among them; review 692's L7);
+    a word with another token, or out of home, left out."""
+    import os
+
+    rows = [line.split() for line in said.splitlines()]
+    words = [word for row in rows if row[:1] == ["authorizedkeysfile"] for word in row[1:]]
+    filled = {"%": "%", "h": str(home), "u": names.BOOTSTRAP}
+    expanded = [re.sub("%(.)", lambda found: filled.get(found[1], "\0"), word) for word in words if word != "none"]
+    named = [Path(os.path.normpath(home / word)) for word in expanded if "\0" not in word]
+    kept = [home / ".ssh" / key for key in KEY_FILES]
+    return list(dict.fromkeys([*kept, *(path for path in named if path.is_relative_to(home))]))
+
+
+def _sshd_said() -> str:
+    """What sshd -T prints for the bootstrap account's connection from loopback (SSHD_ASKS); "" where it cannot say."""
+    import subprocess
+
+    try:
+        done = subprocess.run(SSHD_ASKS, capture_output=True, timeout=CALL_MOST, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return done.stdout.decode(errors="replace") if done.returncode == 0 else ""
 
 
 def _name_request(request: Mapping[str, Any]) -> tuple[str, str, str]:

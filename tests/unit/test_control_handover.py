@@ -246,6 +246,20 @@ def test_an_untagged_join_is_logged_out_again_and_refused() -> None:
     assert [words[1] for words, _ in tailscale.calls][-1] == "logout" and tailscale.status["BackendState"] != "Running"
 
 
+@pytest.mark.parametrize(("tags", "freed", "how"), [(None, None, "no tagged node"), (["tag:aw"], "old", "not old")])
+def test_a_node_on_the_tailnet_before_the_run_is_refused_and_never_logged_out(tags, freed, how) -> None:
+    """Review 692's H1: a node Running when the step starts, untagged or not the name the hand-over frees, is the
+    machine's own or an earlier run's, so it is refused as it is, with no logout of it."""
+    running = json.loads(json.dumps(JOINED))
+    running["Self"]["Tags"] = tags
+    tailscale = Tailscale(status=running)
+    request = _tailnet(KEY) | ({} if freed is None else {handover.FREED: freed})
+    with pytest.raises(handover.Unhanded) as refused:
+        handover.joined(request, run=tailscale)
+    assert str(refused.value) == handover.UNJOINED.format(joined=NAME, how=how)
+    assert {words[1] for words, _ in tailscale.calls} == {"status"} and tailscale.status["BackendState"] == "Running"
+
+
 def test_a_serve_that_does_not_take_and_a_key_out_of_its_form_are_refused() -> None:
     tailscale = Tailscale(status=JOINED)
 
@@ -872,14 +886,18 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
     absence no refusal; the updater's refusal said, the key kept and the account not expired; an expiry that fails
     said, the key already removed (review 605's M1); marked with the key file there again, the key removed and the
     account expired, the updater not asked; a request out of form refused before anything. The account closed whole:
-    its second key file and its sudo rule removed too (review 687's L4)."""
+    its second key file and its sudo rule removed too (review 687's L4), and the file sshd names in its home, never
+    one outside it (review 692's L7)."""
     place = types.SimpleNamespace(handed=tmp_path / "handed.json")
     keys = tmp_path / "home" / ".ssh" / "authorized_keys"
     keys.parent.mkdir(parents=True)
     keys.write_text("ssh-ed25519 AAAA aw-bootstrap\n")
     second, rule = keys.with_name("authorized_keys2"), tmp_path / "90-aw-bootstrap"
-    for each in (second, rule):
+    written, outside = keys.with_name("keys-aw-bootstrap"), tmp_path / "outside" / "aw-bootstrap"
+    outside.parent.mkdir()
+    for each in (second, rule, written, outside):
         each.write_text("kept\n")
+    sshd_said = f"authorizedkeysfile %h/.ssh/keys-%u {outside.parent}/%u .ssh/%U\nport 22\n"
     asked: list[tuple[str, ...]] = []
     expired: list[tuple[list[str], bool]] = []
 
@@ -893,7 +911,7 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
         return subprocess.CompletedProcess(words, 1 if failed else 0, b"", b"usermod: cannot lock /etc/passwd" * failed)
 
     request = {"name": "control.tail0123.ts.net", "address": "192.0.2.30"}
-    hands = {"place": place, "home": tmp_path / "home", "run": run, "rule": rule}
+    hands = {"place": place, "home": tmp_path / "home", "run": run, "rule": rule, "sshd": lambda: sshd_said}
     with pytest.raises(handover.Unhanded) as refused:
         handover.hand(request, bridge=bridge, **hands)
     kept = keys.exists()
@@ -913,7 +931,7 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
     assert str(refused.value) == "The updater did not hand the controller over: A job runs (x): nothing is installed."
     assert str(unexpired.value) == "usermod ended with exit 1: usermod: cannot lock /etc/passwd."
     assert kept and removed and not keys.exists() and asked == [tuple(request.values())] * 3
-    assert not second.exists() and not rule.exists()
+    assert not second.exists() and not rule.exists() and not written.exists() and outside.exists()
     words = ["usermod", "--expiredate", "1", names.BOOTSTRAP]
     assert expired == [(words, False)] * 4
     assert str(out_of_form.value) == "The hand-over's request is not of its form: nothing was done."
