@@ -885,6 +885,12 @@ NO_ROUTE_RE = re.compile(r"no route to host|network is unreachable|host is down"
 
 
 UNPINNED = "aw-gate: refused: not the pinned script"
+# §16.11
+FILED_CHANGED = (
+    "not read: the SSH host key at {address} is not the one the controller's key holder files for {name} ({alias}):"
+    " {name} was made again or renamed, another machine answers at that address, or another VM has its identity; find"
+    " out which first, since no command the controller runs files another key"
+)
 
 
 def status_refusal(said: object) -> str:
@@ -1054,6 +1060,8 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
     if kind == "hop":
         # Through the Proxmox host: the hop's own words, never the VM's (the engine's recheck).
         return (f"not read: {one_line(said, 240)}", ssh.get("hop_hint") or "")
+    if kind == "changed" and settings.get("key_holder"):
+        return FILED_CHANGED.format(address=address, name=name, alias=alias or address), ""
     if kind == "changed":
         forget = f"ssh-keygen -R {alias} -f {settings.get('known_hosts')}" if alias else f"ssh-keygen -R {address}"
         if settings.get("lines"):

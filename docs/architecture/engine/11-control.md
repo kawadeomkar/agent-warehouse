@@ -1511,11 +1511,13 @@ come in with it, owned by the service (`handover._hops_kept`, review 649's M1): 
 stays refused at the controller. The staged record names the control VM the request names (`controller`, the ID
 `controller.json` keeps), with no hand-over under way (`handover._named`, card L66): the control VM's own record names
 it, as `adoption.party_of` holds a controller's record to. It then renames the export's other files into the service's
-state folder's `fleet` folder, which L46a's `Fleet` reads, and keeps the export's digest
-(`fleet-imported`), which a run again reads first. A folder of another fleet there is refused before anything is put.
-A fleet of machines alone's export (card L71) is imported the same way: its `machines.yml` the service's, no host's
-folder and no hop's key. At this computer, the adopted machines' hand-over run again (`adopted_again`) opens such a
-fleet's vault by the listed machines' settings (`_alone_key`), where a fleet with hosts opens it by the current host's.
+state folder's `fleet` folder, which L46a's `Fleet` reads, keeps that control VM's ID beside it (`record.SELF_FILE`,
+0600, the service's: its own ID, which its jobs are handed, never read from the record alone; review 684's D1) and the
+export's digest (`fleet-imported`), which a run again reads first. A folder of another fleet there is refused before
+anything is put. A fleet of machines alone's export (card L71) is imported the same way: its `machines.yml` the
+service's, no host's folder and no hop's key. At this computer, the adopted machines' hand-over run again
+(`adopted_again`) opens such a fleet's vault by the listed machines' settings (`_alone_key`), where a fleet with hosts
+opens it by the current host's.
 Once the record names the controller, the computer starts one job of `machine.take` (`job/take.py`) for each VM it
 handed, in turn, through the controller's API, holding the VM from its place as a deploy naming it holds it
 (`verbs.placed`, review 685's L3): the job reaches the VM through `Reach.machine` as its automation account,
@@ -1842,10 +1844,16 @@ or another host is refused `grant.refused` (`tests/unit/test_control_keys.py`). 
 known-hosts file of its own for the host (`status_read.KNOWN_FILE` in the job's home), which the child checks each VM's
 host key in (`status_given.JOB_KNOWN`, `readers`), never the service home's file, which nothing at a controller writes;
 a VM filed there is read over SSH, and one it files no key for is `status_pool.UNFILED`, with no command, since no verb
-the controller runs files one (X25a's F7, `test_control_status_read.py`). The child takes the controller's own record
-of the fleet whole (`record.text`, `record.handed`), which names the control VM (below, the import), and judges the
-pool's mark against it by `mode.own`, never by a computer's rule: the mark naming that control VM agrees, and any other
-is `mode.OWN`, naming both, with no "record is behind the pool" (X25a's F8, `test_aw_mixed_mark.py`). The job hands each
+the controller runs files one (X25a's F7, `test_control_status_read.py`); a VM whose key is not the one filed is
+`model.FILED_CHANGED`, the key holder's, with no command alike, never the service home's file to edit, and the read
+judges no alias (`readers`: aliases are each computer's, and `deploy --only ssh-config` is refused here, review 684's
+D3, D4). The child takes the controller's own record of the fleet whole (`record.text`, `record.handed`), which names
+the control VM (below, the import), and the control VM's own ID, which the import keeps beside the fleet's folder,
+never in it (`record.SELF_FILE`, read by `record.own_id` and handed to every job as `layer.SELF`, to a deploy's as
+`paths.Handed.controller`), never the record alone; and judges the pool's mark by `mark.at_control`, the one rule a
+changing job's `requested` reads too, never by a computer's rule: the mark and the record both naming that ID agree;
+the mark naming another control VM is `mark.THERE`, change it there; any other pair is `mark.OWN`, naming both, with no
+"record is behind the pool" (X25a's F8, review 684's D1, D6, `test_aw_mixed_mark.py`). The job hands each
 host's child those facts (`status_given.HELD`), the values it worked
 out for the host from the layer the service handed it (`VALUES`, `Context.values`) and, where they ask sudo for a
 password (`desired.asks`: `system.PASSWORDLESS` off), that keyed digest (`KEYED`, `Context.keyed`); the child fills each VM's block from the facts (`status_given.filled`,

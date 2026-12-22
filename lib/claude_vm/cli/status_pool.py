@@ -34,7 +34,7 @@ that ended without its outcome (lost); a VM this computer has filed no host key 
 since status takes none, and which the first run that reaches it from here files, or, where its record says one was
 filed before, the line that computer's file holds; the pool's mark where it refuses this computer's changes
 (fleet/mark.py's one rule), or where this computer's record is behind it (fleet/mode.py's behind), and at a control
-VM's own read (given's own, card L66) where the mark does not name the control VM its own record names (mode.own), and
+VM's own read (given's own, card L66) where the mark and its own record do not both name it (mark.at_control), and
 a VM its key holder files no key for said with no command, since none it runs files one; the node's other
 VMs not read under proxmox_audit_scope: pool. A storage's figure of its disks says what it counts where it counts less
 than every VM's.
@@ -120,10 +120,7 @@ NOTHING: Final[dict[str, object]] = {"count": 0, "vcpus": 0, "mem": 0, "running"
 KINDS: Final = ("vm", "machine")
 UNKEYED: Final = "no host key of {name} is filed here and status takes none, so its SSH sections are not read"
 # §16.11
-UNFILED: Final = (
-    "the controller's key holder files no host key of {name}, so its SSH sections are not read: the hand-over's import"
-    " files the key of each VM the fleet's vault held"
-)
+UNFILED: Final = "the controller's key holder files no host key of {name}, so its SSH sections are not read"
 
 
 @dataclass
@@ -156,16 +153,6 @@ def _behind(comment: str, ours: FleetRecord) -> str | None:
         return mode.behind(ours, mark.parse(comment))
     except mark.Refused:
         return None
-
-
-def _own(comment: str, ours: FleetRecord) -> str | None:
-    """mode.own's line for the pool's comment at a control VM, its own record ours; the comment's refusal where it
-    cannot be read (card L66)."""
-    try:
-        found = mark.parse(comment)
-    except mark.Refused as refused:
-        return str(refused)
-    return mode.own(ours, found)
 
 
 def _json(value: Any) -> Any:
@@ -362,6 +349,7 @@ class Pool:
         self.host = str(given["host"])
         self.host_flag = str(given["host_flag"])
         self.own = given.get("own") is True
+        self.controller = str(given.get("controller") or "")
         self.desired: Callable[[str], str] | None = given.get("desired")
         self.read: dict[int, _Read] = {}
         self.configs: dict[int, dict[str, Any]] = {}
@@ -413,7 +401,7 @@ class Pool:
             return None
         comment = str(pool.get("comment") or "")
         if self.own:
-            refused, late = (_own(comment, self.ours) if self.ours else None), None
+            refused, late = (mark.refusal(comment, self.ours, self.controller) if self.ours else None), None
         else:
             refused = mark.refusal(comment, self.ours) if self.ours else None
             late = _behind(comment, self.ours) if self.ours else None

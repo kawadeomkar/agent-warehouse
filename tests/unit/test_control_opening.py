@@ -21,7 +21,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from fleet_fixture import Template
+from fleet_fixture import Template, mark_pool
 from harness import REPO
 from test_aw_create import made  # noqa: F401
 from test_aw_destroy import Fake
@@ -33,7 +33,7 @@ from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service
 from claude_vm.control.service import api
 from claude_vm.engine import deploy, fleet, fleet_keys, golden, routes
-from claude_vm.fleet import hosts, machines, overrides, paths, sealed, secrets, vaultkey
+from claude_vm.fleet import hosts, machines, overrides, paths, record, sealed, secrets, vaultkey
 from claude_vm.hosts.model import Request
 from claude_vm.secret import Secret
 from claude_vm.ssh import connections, runner
@@ -41,6 +41,8 @@ from claude_vm.ssh import connections, runner
 # Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
 EACH_WORKER = {"worker_fleet"}
 TAKEN_VM = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
+# The control VM a hand-over names in the pool's mark, the record it imports and the ID it keeps (review 684's D1).
+CONTROLLER = "c0c0c0c0-0000-4000-8000-00000000c0c0"
 
 
 @pytest.fixture(scope="module")
@@ -109,14 +111,38 @@ def _vault() -> dict[str, Secret]:
     return {entry: value for entry, value in (sealed.read(where, key) or {}).items() if isinstance(value, Secret)}
 
 
+def handed_over_at(base: str) -> None:
+    """The pool's mark of the fleet at _where naming CONTROLLER, as a hand-over leaves it (review 684's D1)."""
+    fleet = record.read(_where())
+    assert fleet is not None
+    mark_pool(base, fleet.fleet, controller=CONTROLLER)
+
+
+@pytest.fixture(autouse=True)
+def handed_over(request: pytest.FixtureRequest) -> None:
+    """handed_over_at for a test of this file that has a fake Proxmox."""
+    for name in ("fake", "made"):
+        if name in request.fixturenames:
+            handed_over_at(request.getfixturevalue(name).base)
+
+
+def _files(environ: Mapping[str, str]) -> dict[str, Any]:
+    """layer.files at the fleet's home as a control VM's service reads them after the hand-over: its record naming
+    CONTROLLER, the import's, and its own ID CONTROLLER (layer.SELF)."""
+    files = layer.files(_where(), environ)
+    held = record.handed(files[layer.RECORD])
+    named = dataclasses.replace(held, format=max(held.format, record.CONTROLLED), controller=CONTROLLER)
+    return {**files, layer.RECORD: record.text(named), layer.SELF: CONTROLLER}
+
+
 def _handed() -> dict[str, object]:
     """What the service hands each job beside its own (control/service/main.py's handed): the layer, the controller's
-    own rows and the fleet's files, read at the fleet's home."""
+    own rows and the fleet's files, read at the fleet's home, as after the hand-over (_files)."""
     where = _where()
     return {
         layer.INPUT: layer.of(where, {}, os.environ),
         layer.OWN: layer.own(where, os.environ),
-        layer.FILES: layer.files(where, os.environ),
+        layer.FILES: _files(os.environ),
     }
 
 
@@ -208,7 +234,7 @@ def _alias(name: str, origin: str) -> str:
 
 def _handed_at(person: Path) -> dict[str, object]:
     """_handed, the service's user home person, whose managed SSH config it hands."""
-    return {**_handed(), layer.FILES: layer.files(_where(), {**os.environ, "HOME": str(person)})}
+    return {**_handed(), layer.FILES: _files({**os.environ, "HOME": str(person)})}
 
 
 def _deployed(

@@ -149,7 +149,7 @@ def home(ctx: Context) -> paths.Home:
 def _handed(ctx: Context) -> paths.Handed:
     """What the job reads in place of the fleet's files its home does not hold, from what the service handed
     (layer.LISTED, UNLISTED and ALIASES; Context.layers), with each host whose files it could not read (layer.HOSTS'
-    None): machines.yml unread where it handed none of it."""
+    None) and the control VM's own ID (layer.SELF): machines.yml unread where it handed none of it."""
     from claude_vm.fleet import paths
 
     given = ctx.files or {}
@@ -158,7 +158,9 @@ def _handed(ctx: Context) -> paths.Handed:
         text, unlisted = "", UNLISTED
     held = given.get(layer.HOSTS)
     unread = tuple(sorted(name for name, files in held.items() if files is None)) if isinstance(held, Mapping) else ()
-    return paths.Handed(text, unlisted, aliases if isinstance(aliases, str) else "", ctx.layers, unread)
+    own = given.get(layer.SELF)
+    held_aliases = aliases if isinstance(aliases, str) else ""
+    return paths.Handed(text, unlisted, held_aliases, ctx.layers, unread, own if isinstance(own, str) else "")
 
 
 def _written(layout: hosts.Layout, name: str, given: Mapping[str, Any]) -> None:

@@ -60,12 +60,6 @@ BEHIND = {
 }
 
 # §16.11
-OWN = (
-    "this control VM's record of the fleet ({file}) names {held}, where the pool's mark names {marked}: the hand-over"
-    " to it, or its retire, stopped half way at the computer that ran it, and that run again there finishes it"
-)
-
-# §16.11
 LEFT = (
     "this computer's retire of the control VM {controller} has still to finish {names}: control --retire run again at"
     " this computer finishes it"
@@ -135,20 +129,6 @@ def behind(record: records.FleetRecord, mark: marks.Mark | None) -> str | None:
     else:
         case, held, marked = "changed", f"the control VM {record.controller}", f"the control VM {mark.controller}"
     return BEHIND[case].format_map({"file": records.FILE, "held": held, "marked": marked})
-
-
-def own(record: records.FleetRecord, mark: marks.Mark | None) -> str | None:
-    """At a control VM, its own record judged against the pool's mark (card L66): None where the mark is the record's
-    fleet's and names the control VM the record names, or none as the record does; may_change's sentence where there
-    is no mark or it is another fleet's; else OWN, naming both."""
-    if mark is None or mark.fleet != record.fleet:
-        return marks.may_change(mark, record)
-    _checked(record, mark)
-    if mark.controller == record.controller:
-        return None
-    named = (record.controller, mark.controller)
-    held, marked = ("no control VM" if each == marks.NONE else f"the control VM {each}" for each in named)
-    return OWN.format_map({"file": records.FILE, "held": held, "marked": marked})
 
 
 def left(record: records.FleetRecord, among: Collection[str] | None = None) -> str | None:
