@@ -1877,7 +1877,7 @@ hour for every host, each a job of its own, granted the change token and nothing
 a collection every host's, so the controller never holds root on the hypervisor; a put that is given no hosts changes
 no row, so a fleet that could not be read is never taken for every host gone. A build alone may sign through the relay
 (`Allowed.agent`), its bake's SSH to its build VM, which takes the fleet key beside the person's keys; its route
-(`images.Filing`) files the build VM's host key, taken at its first login into the run's scratch file, through the key
+(`routes.Filing`) files the build VM's host key, taken at its first login into the run's scratch file, through the key
 holder's `host.file` and logs in again, so the fleet key, held to the hosts filed, signs for it; once the build
 has ended, its build VM deleted or made the template, which no login reaches, each VM it filed is taken out again
 (`host.unfile`), so the file never grows with the builds. A build works
@@ -2258,10 +2258,17 @@ lock, review 683). `fleet._unfiled` asks the key holder for the keys the job's k
 before it refuses a VM whose key is still lacking: one the service's read did not find, or whose key the controller
 never filed, or a VM a stopped run made before its step 8 filed its key, until a computer deploys it. A VM the deploy
 makes is to have the key its first use took filed with the key holder (`host.file`) by the route a job settles
-(`routes.Filing`, wrapped once, the build's too), so the fleet key signs for it through the relay; a key filed so whose
-login then fails again is taken back out (`host.unfile`, which a deploy's grant may ask only of a key it filed itself,
-`Grant.filed`), so nothing is kept before a login with it succeeds, as at a computer. No deploy at a controller reaches
-a VM until L59b gives it its route. A key the key holder files otherwise under that identity is never put in its place
+(`routes.Filing`, wrapped once, the build's too), so the fleet key signs for it through the relay. Unless the login
+made again succeeds, a key filed so is taken back out (`host.unfile`, which a deploy's grant may ask only of a key it
+filed itself, `Grant.filed`, recorded once the line is written, before the agent's load): where that login fails again,
+where the filing was refused or went unanswered (an ask past `HELD_SECONDS` is cancelled, and the take-back waits for
+the filing's answer), and where the run is stopped meanwhile, the take-back shielded from the stop's cancel; a key the
+key holder had filed before is never taken back. Where the take-back cannot run, the key stays filed for that VM
+though no login with it succeeded, and a later job that names the VM is handed it: a key holder that refuses or does
+not answer it (after a login that failed, the run fails saying so), the job's connection to it lost, or the job's
+process killed. No
+deploy at a controller reaches a VM until L59b gives it its route. A key the key holder files otherwise under that
+identity is never put in its place
 mid-run (Q6): the VM fails, naming it (`create.DIFFERS`), nothing filed. `vm_password`, one secret for every VM, is
 asked of the key holder only by a deploy that reaches the VMs it names, at configure's sudo and in create's cloud-init,
 `--check`'s reads of them among them: a template's or aliases' stage never asks it, and is handed no VM's key
@@ -2959,8 +2966,10 @@ host because no host's account takes it: the host's forward-only line names the 
 key, a rule for every card that writes it (L18, L46c, L46d). Every filing that is not refused, the key filed now or
 before, gives the agent the fleet key again before the answer, so a filing whose load failed loads on its next try,
 and is a line of the release log naming the host and the key's fingerprint. `host.unfile`, on the grant of a kind
-that may (`Allowed.unfile`: a build, a deploy and a destroy), takes an identity out (`relay.unfile`, the file
-written whole in its place at 0600) and gives the agent the key again for the hosts left, a line of the release log
+that may (`Allowed.unfile`: a build and a destroy), or of one that filed that identity itself in this job
+(`Grant.filed`, recorded by `host.file` once the line is written: a deploy's first use, above), takes an identity
+out (`relay.unfile`, the file written whole in its place at 0600) and gives the agent the key again for the hosts
+left, a line of the release log
 too; OpenSSH's agent takes at most 1,024 hosts for a key, so a VM gone is taken out. `host.released`, the service's
 alone and on no grant, takes a listed machine's identity out the same way once a client released it (card L44, above),
 sealed or not, a line of the release log naming the service's role; with no agent, nothing is filed and it says so. A VM whose host key changes

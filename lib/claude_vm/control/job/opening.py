@@ -254,7 +254,7 @@ def _held(ctx: Context, loop: asyncio.AbstractEventLoop) -> Held:
     """The key holder as the job's run asks it from a worker thread (fleet.opened.Held, card L59): each VM's key its
     grant names (Context.known), one it files none of or names not left out; a key filed (Context.file), Differs where
     it holds another (Q6), and taken back (Context.unfile). fleet.Refused where it answers otherwise, waits past
-    HELD_SECONDS, or is asked on loop."""
+    HELD_SECONDS (the ask then cancelled), or is asked on loop."""
     import asyncio
     import concurrent.futures
 
@@ -270,9 +270,11 @@ def _held(ctx: Context, loop: asyncio.AbstractEventLoop) -> Held:
             raise Refused(ON_LOOP)
         if loop.is_closed():
             raise Refused(ON_LOOP)
+        asking = asyncio.run_coroutine_threadsafe(made(), loop)
         try:
-            return asyncio.run_coroutine_threadsafe(made(), loop).result(HELD_SECONDS)
+            return asking.result(HELD_SECONDS)
         except concurrent.futures.TimeoutError:
+            asking.cancel()
             raise Refused(f"the key holder did not answer within {HELD_SECONDS:g} seconds") from None
 
     def keys(identities: Sequence[str]) -> Mapping[str, tuple[str, ...]]:

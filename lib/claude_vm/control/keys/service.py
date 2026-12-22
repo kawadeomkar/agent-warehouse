@@ -290,7 +290,7 @@ class Device:
 class Grant:
     """A grant open for one job, of a kind for a target, held to the job's unit, the machines the service handed it
     (hosts, by identity: a renewal's), the connection that redeemed it once it is, and the VMs' identities it filed a
-    key under now (filed, host.file's); digest names it in the log."""
+    key under now (filed, host.file's, once its line is written); digest names it in the log."""
 
     ident: str
     job_id: str
@@ -1110,8 +1110,8 @@ class Holder:
     async def _host_file(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """given's key filed under its host for the fleet key (relay.file), where the grant's kind may file or root
         asks (the hand-over's import, card L19c), a listed machine's only by a grant that names it and a proof's grant
-        its own machine alone (card L20f), and the agent given the key again for every host filed, this one now or
-        before: whether it was filed now."""
+        its own machine alone (card L20f), the grant's own once written (Grant.filed), and the agent given the key again
+        for every host filed, this one now or before: whether it was filed now."""
         import asyncio
 
         from claude_vm.control.keys import relay
@@ -1138,10 +1138,10 @@ class Holder:
                     raise Refused("host.elsewhere") from None
                 except ValueError:
                     raise Refused("arguments") from None
-                if not await self._loaded(HOST_FILE):
-                    raise Refused("agent.unloaded")
                 if grant is not None and filed:
                     grant.filed.add(host)
+                if not await self._loaded(HOST_FILE):
+                    raise Refused("agent.unloaded")
             self.log(grant, HOST_FILE, host, into=log, key=hostkeys.parse(key).fingerprint, filed=filed)
         return {"filed": filed}
 

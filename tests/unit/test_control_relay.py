@@ -683,8 +683,8 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
     given the key again at each filing; the same key again is no change, another key for the host or the key for
     another host refused with the file left as it was; a name that is no VM's identity (a Proxmox host's) is never
     filed; a build or a destroy takes a host out (review 623's M3), a deploy only one its own grant filed (review
-    683's L1, L2); a kind that may not, a sealed store or an agent that did not take the key refuse; each is a line of
-    the release log naming the host."""
+    683's L1, L2), its own once written though the agent's load failed (review 686's M-B); a kind that may not, a
+    sealed store or an agent that did not take the key refuse; each is a line of the release log naming the host."""
     folder, alias = tmp_path / "keys", _alias()
     loading = Loading(folder / "known_hosts")
     holder = Holder({ME: Role.JOB}, folder, group=lambda pid: _group("job-1"), agent=loading)  # type: ignore[arg-type]
@@ -779,6 +779,13 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
         assert _code(await _call(holder, deploy.peer, "host.unfile", host=name)) == "grant.refused", name
     assert await _ok(holder, deploy.peer, "host.unfile", host=own) == {"unfiled": True}
     assert _code(await _call(holder, deploy.peer, "host.unfile", host=own)) == "grant.refused"
+    # Review 686's M-B (P2): a deploy's filing whose load failed is its grant's at once, so it may take it back.
+    loading.fails, lost = True, _alias()
+    assert _code(await _call(holder, deploy.peer, "host.file", host=lost, key=other)) == "agent.unloaded"
+    assert lost in (folder / "known_hosts").read_text() and lost in deploy.filed
+    loading.fails = False
+    assert await _ok(holder, deploy.peer, "host.unfile", host=lost) == {"unfiled": True}
+    assert lost not in deploy.filed
     assert (folder / "known_hosts").read_text() == filed
 
 

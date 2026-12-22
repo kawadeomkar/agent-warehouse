@@ -116,6 +116,10 @@ TAIL = (
     " Where a VPN routes the VMs' network, or a jump of your own reaches them, set vm_ssh_route: direct: under auto, a"
     " host reached on a tailnet is a hop."
 )
+KEPT = (
+    "{why}, so the host key {identity}'s first use took stays filed there though no login with it succeeded, and a"
+    " later job that names that VM is handed it"
+)
 
 
 class Refused(Exception):
@@ -192,10 +196,11 @@ class Run(report.Run, Protocol):
 
 @dataclasses.dataclass(frozen=True)
 class Filing:
-    """route, a Route, as a controller's job's (settle's where the host's key holder is given, Host.held, card L59): a
-    first use's login that failed with the machine's key taken into its scratch file has that key filed (file, the key
-    holder's host.file), its identity kept in filed, and is made again, so the fleet key, held to the hosts filed, signs
-    for it through the relay; a key filed now whose login fails again taken back out (unfile); all else route's own."""
+    """route, a Route, as a controller's job's (settle's where Host.held is given, card L59, §16.11): a first use's
+    failed login whose key was taken has it filed (file), its identity kept in filed, and is made again; unless that
+    login succeeds, a key not filed before is taken back out (unfile), shielded from a cancel, also where file was
+    refused or cancelled: fleet.Refused, saying the key stays filed, where the take-back is refused after a login that
+    failed. All else route's own."""
 
     route: Any
     file: Callable[[str, str], Awaitable[bool]]
@@ -206,6 +211,8 @@ class Filing:
         return getattr(self.route, name)
 
     async def take(self, target: Any, alone: bool = False) -> Any:
+        import asyncio
+
         from ..ssh import hostkeys
 
         taken = await self.route.take(target, alone)
@@ -216,13 +223,41 @@ class Filing:
         except hostkeys.Refused:
             return taken
         identity = str(target.identity)
-        now = await self.file(identity, key.text)
-        self.filed.append(identity)
-        again = await self.route.take(target, alone)
-        if now and not again.ok:
-            await self.unfile(identity)
-            self.filed.remove(identity)
+        filing = asyncio.ensure_future(self.file(identity, key.text))
+        again = None
+        try:
+            await asyncio.shield(filing)
+            self.filed.append(identity)
+            again = await self.route.take(target, alone)
+        finally:
+            if again is None or not again.ok:
+                await self._back(identity, filing, again is not None)
         return again
+
+    async def _back(self, identity: str, filing: asyncio.Future[bool], failed: bool) -> None:
+        """identity taken back out once filing has answered, unless it answered filed before or Differs; kept in filed
+        where the take-back is refused, which raises fleet.Refused (KEPT) where failed, the login having failed."""
+        import asyncio
+
+        from ..fleet.opened import Differs, Refused
+
+        try:
+            if await asyncio.shield(filing) is False:
+                return
+        except Differs:
+            return
+        except Refused:
+            pass
+        try:
+            await asyncio.shield(asyncio.ensure_future(self.unfile(identity)))
+        except Refused as refused:
+            if identity not in self.filed:
+                self.filed.append(identity)
+            if failed:
+                raise Refused(KEPT.format(why=refused.sentence, identity=identity)) from None
+            return
+        if identity in self.filed:
+            self.filed.remove(identity)
 
 
 def _direct(setting: str) -> dict[str, object]:
