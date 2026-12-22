@@ -1602,6 +1602,24 @@ def test_the_adopted_machines_are_handed_over_at_the_last_step_and_one_whose_pro
     assert not sealed.path(_home(again)).exists() and taken.UNVAULTED.split(":")[0] in out, out
 
 
+def test_a_run_again_goes_to_the_adopted_hand_over_with_no_option_but_the_bootstrap_s(tmp_path, monkeypatch, capsys):
+    """Review 671's M1: control at a client whose record hands adopted machines over goes to adopted_again bare or with
+    the bootstrap's own options alone; a later word, --retire, --replace or --approve goes on as it would."""
+    from claude_vm.control.client import remote
+
+    home = types.SimpleNamespace(state=tmp_path / "state")
+    named = record.new_id()
+    held = types.SimpleNamespace(controller=named, handing_over=record.HandingOver(named, ("pi",)))
+    again: list[object] = []
+    monkeypatch.setattr(control, "adopted_again", lambda run, where, found, environ: again.append(found) or 0)
+    making = {"address": "192.0.2.9/24", "name": "ctl", "no_tpm": True, "retire": False}
+    for values in ({}, making, {"retire": True}, {"word": "sync"}, {"replace": "phone"}, {"approve": True}):
+        status = remote.client(home, held, VERBS["control"], None, values, environ={})  # type: ignore[arg-type]
+        assert (status == 0) == (values in ({}, making)), values
+    assert again == [held, held]
+    capsys.readouterr()
+
+
 def _rendered(name: str, day: datetime.date, fleet_id: str) -> bytes:
     from claude_vm.guest import marker
 
