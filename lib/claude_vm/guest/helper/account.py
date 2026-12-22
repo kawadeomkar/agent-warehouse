@@ -39,6 +39,7 @@ PASSWORD = "*"
 SHADOW = "/etc/shadow"
 EXPIRES = 7
 DAY = 86400
+CLOSED = "1"
 BOOTSTRAP_DAYS = 2
 SWEPT = ("/tmp", "/var/tmp", "/dev/shm")
 SESSIONS = ("sshd", "sshd-session", "sshd-auth")
@@ -407,7 +408,7 @@ def make(keys: list[str], sshd: str = SSHD, named: Named = AUTOMATION) -> dict[s
     epoch_day = int(time.time() // DAY)
     closes = _shadow_field(EXPIRES, named) if entry is not None and named == BOOTSTRAP else None
     if closes and closes.isdigit() and int(closes) <= epoch_day:
-        raise Stop(IN_THE_WAY, {"error": "closed"})
+        raise Stop(IN_THE_WAY, {"error": "closed" if closes == CLOSED else "expired"})
     if entry is None:
         status, _ = _run(
             ["useradd", "--create-home", "--user-group", "--shell", "/bin/bash", "--comment", named.comment, account]

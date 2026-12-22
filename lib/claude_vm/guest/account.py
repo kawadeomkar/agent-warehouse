@@ -32,7 +32,8 @@ BAD_ANSWER = "it answered as the automation account's verbs never do"
 CHANGES = frozenset({"account", "password", "expiry", "rule", "keys"})
 KINDS = frozenset({"account", "group", "home", "rule", "processes", "files"})
 IN_THE_WAY = frozenset(
-    {"absent", "not-the-product-s", "own-session", "first-outside-home", "no-file", "command", "token", "closed"}
+    {"absent", "not-the-product-s", "own-session", "first-outside-home", "no-file", "command", "token"}
+    | {"closed", "expired"}
 )
 FAILED = frozenset(
     {"sshd", "useradd", "password", "visudo", "rule-unread", "log", "ss", "unlogged", "left", "processes", "expire"}
@@ -43,8 +44,12 @@ WHY = {
     "absent": "it has no account aw-auto",
     "not-the-product-s": "it has an account aw-auto that agent-warehouse did not make",
     "closed": (
-        "its account aw-bootstrap was closed by a hand-over: remove it there (sudo userdel -r aw-bootstrap && sudo rm"
-        " -f /etc/sudoers.d/90-aw-bootstrap), then run control --on again"
+        "its account aw-bootstrap was closed by a hand-over, so a controller was handed over there already, which"
+        " control --on does not make again: nothing was changed there"
+    ),
+    "expired": (
+        "its account aw-bootstrap expired after a run of control --on that stopped: remove it there (sudo userdel -r"
+        " aw-bootstrap && sudo rm -f /etc/sudoers.d/90-aw-bootstrap), then run control --on again"
     ),
     "own-session": "the account cannot be removed from its own session",
     "first-outside-home": "the first file its sshd reads keys from for aw-auto lies outside the account's home",
