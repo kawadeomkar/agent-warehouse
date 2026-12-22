@@ -143,6 +143,72 @@ def test_need_configuration_is_today_s_rule_from_the_record_and_the_configuratio
         create.need_configuration({"provisioned": "yes"}, set_up)
 
 
+class _States:
+    """A client whose VM reads as each of states says, read after read, the last again after them."""
+
+    def __init__(self, *states: str) -> None:
+        self.states, self.reads = states, 0
+
+    def current(self, node: str, vmid: int) -> SimpleNamespace:
+        self.reads += 1
+        return SimpleNamespace(status=self.states[min(self.reads, len(self.states)) - 1])
+
+
+class _Addressed(Exception):
+    """The address's read, which comes once the VM was started."""
+
+
+@pytest.mark.parametrize(
+    ("found", "force", "states", "created", "kept", "reads", "done"),
+    [
+        (None, False, ("stopped",), False, True, 1, []),
+        (_record(provisioned=True), True, ("stopped",), False, True, 1, []),
+        (None, False, ("running", "stopped"), False, True, 2, ["settings"]),
+        (None, False, ("stopped",), True, True, 1, ["settings", "start"]),
+        (None, False, ("stopped",), False, False, 1, ["settings", "start"]),
+    ],
+)
+def test_a_run_that_keeps_stopped_vms_stopped_starts_none_it_did_not_create_a_repair_or_one_not_provisioned_either(
+    monkeypatch, found, force, states, created, kept, reads, done
+) -> None:
+    """Review 685's H1 and M1 (§16.11): a controller's run no person approved (Plan.kept_stopped) fails a stopped VM
+    its provision would start (not provisioned, or a repair), read before the settings call and again before the start
+    (stopped between them), naming deploy --start; a VM the run created, or a run that keeps none, starts it."""
+    from claude_vm.schema.words import Line
+
+    monkeypatch.setattr(create, "configuration", lambda host, target: _config(ciuser="dev"))
+    client = _States(*states)
+    values = {"proxmox_vm_force_update": force, "vm_label": "aw", "vm_automation_user": ""}
+    host = SimpleNamespace(client=client, host_flag="", values={k: SimpleNamespace(value=v) for k, v in values.items()})
+    target = SimpleNamespace(record=found, node="pve", vmid=FIRST, owned=SimpleNamespace(identity="id-delta"))
+    asked = {"names": ["delta"], "set": ["proxmox_vm_force_update=true"]} if force else {}
+    plan = create.Plan(asked=asked, kept_stopped=kept)
+    making = create.Making(SimpleNamespace(), host, UNSTOPPED, plan, None, "delta", "delta")  # type: ignore[arg-type]
+    making.target, making.created, making.label_asked = target, created, True  # type: ignore[assignment]
+    ran: list[str] = []
+
+    async def did(name: str, *_: object) -> None:
+        ran.append(name)
+
+    async def addressed() -> None:
+        raise _Addressed
+
+    making._room = functools.partial(did, "room")  # type: ignore[method-assign]
+    making._fits = lambda *_: None  # type: ignore[method-assign]
+    making._claim = functools.partial(did, "claim")  # type: ignore[method-assign]
+    making._configure = functools.partial(did, "settings")  # type: ignore[method-assign]
+    making._start = functools.partial(did, "start")  # type: ignore[method-assign]
+    making._address = addressed  # type: ignore[method-assign]
+    with pytest.raises(_Addressed if "start" in done else create.Failed) as failed:
+        asyncio.run(making._converge())
+    assert [name for name in ran if name in ("settings", "start")] == done and client.reads == reads
+    if "start" not in done:
+        line = Line("deploy", {"names": ["delta"], "start": True}, host_flag="")
+        sentence = create.said(create.KEPT_STOPPED, {"name": "delta", "vmid": FIRST, "line": line})
+        assert str(failed.value.sentence).startswith(sentence)
+        assert ("proxmox_vm_force_update" in failed.value.sentence) == force
+
+
 def test_need_configuration_reads_no_ownership() -> None:
     [function] = [
         node

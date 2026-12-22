@@ -199,6 +199,11 @@ LEFT_STOPPED = (
     'VM "{name}" (VMID {vmid}) already exists and is stopped. Re-running does not start a VM that was shut down, so it'
     " was left as it is, with no address. Start it in Proxmox, or run {line}, which starts it and finishes its deploy."
 )
+KEPT_STOPPED = (
+    'VM "{name}" (VMID {vmid}) is stopped, and its deploy starts it to finish it, which a run no person approved a'
+    " start of never does: it was not started. Run {line} once the controller's status read finds it stopped, and the"
+    " request waits for a person's approval of the start."
+)
 TOO_LARGE = (
     "{name}: {node} has {cpus} CPU threads and {memory} of memory: a VM of {cores} cores and {size} could never start"
     " there, and {ending}. {line} says what it holds and what is free."
@@ -274,8 +279,9 @@ class Size:
 @dataclasses.dataclass(frozen=True)
 class Plan:
     """What the run asks of each VM: its size, its own repositories, push (None: kept as it is), whether a stopped VM
-    is started, whether an agent's run makes it, --take-over (claims.take), and the run's options as asked, which its
-    take-over line repeats (claims.again)."""
+    is started, whether an agent's run makes it, --take-over (claims.take), the run's options as asked, which its
+    take-over line repeats (claims.again), and kept_stopped: no stopped VM the run did not create is started, a repair
+    or a VM not provisioned either (KEPT_STOPPED)."""
 
     size: Size = Size()
     repos: tuple[str, ...] = ()
@@ -284,6 +290,7 @@ class Plan:
     made_by_agent: bool = False
     take_over: bool = False
     asked: Mapping[str, object] = dataclasses.field(default_factory=dict, compare=False)
+    kept_stopped: bool = False
 
 
 # ---------------------------------------------------------------- the one decision, and the settings call ----
@@ -791,6 +798,13 @@ class Making:
         self.owned, self.created = owned, True
         self.target = await self._read()
 
+    def _kept_stopped(self) -> bool:
+        return self.plan.kept_stopped and not self.created
+
+    def _unstarted(self, target: fleet.Target) -> Failed:
+        start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host.host_flag)
+        return Failed(self.again(KEPT_STOPPED, {"name": self.name, "vmid": target.vmid, "line": start}))
+
     def _automation(self) -> str:
         """The automation account the VM is made with, as vm_automation_user names it: "" for none."""
         return str(self.values.get("vm_automation_user") or "")
@@ -846,6 +860,9 @@ class Making:
             raise Failed(moved)
         force = self.values["proxmox_vm_force_update"] is True
         needs = need_configuration(found, config, force)
+        if needs and self._kept_stopped():
+            if (await self.call(client.current, target.node, target.vmid)).status != "running":
+                raise self._unstarted(target)
         if not needs:
             self.step("settings", "skipped")
             self.step("resize", "skipped")
@@ -891,6 +908,8 @@ class Making:
             report.say(self.ctx, self.key, "vm", said(LEFT_STOPPED, filled), left)
             self.ended_as = "left stopped"
             return
+        if not running and self._kept_stopped():
+            raise self._unstarted(target)
         if not running:
             await self._claim()
             await self._start(owned)

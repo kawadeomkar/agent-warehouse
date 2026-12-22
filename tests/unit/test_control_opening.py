@@ -225,7 +225,7 @@ def _deployed(
     keys = Keys(names.DEPLOY, host, vault)
     arguments = {verbs.HOSTED: host, "names": list(chosen), **more}
     ctx, job = _ctx(folder, names.DEPLOY, arguments, keys, handed)
-    job.approved, job.agent, job.machines, job.shielded, job.outlasting = (), False, (), 0, []
+    job.approved, job.agent, job.machines, job.shielded, job.outlasting, job.inputs = (), False, (), 0, [], {}
     job.stopping = asyncio.Event()
     end = asyncio.run(job_main.works()[names.DEPLOY](ctx))
     held = paths.held(os.path.join(job.home, opening.HOME))

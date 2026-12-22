@@ -1229,7 +1229,10 @@ seconds, so the judge stays after `nextid` (G11's measure). A VMID taken - at
 - **Needs configuration.** `need_configuration(record, config, force)` decides alone whether the settings call, the
   start and the record write after it are made: a VM with no cloud-init user, a record still the first form or not
   `provisioned`, or a repair (`proxmox_vm_force_update`). It reads no ownership. A provisioned VM is otherwise left as
-  it is - a stopped one stays stopped unless `--start` - and a second run sends nothing but reads.
+  it is - a stopped one stays stopped unless `--start` - and a second run sends nothing but reads. A plan's
+  `kept_stopped` (a controller's run no person approved, [§16.11](11-control.md)) starts no stopped VM the run did not
+  create, a repair or one not provisioned either: it fails with `KEPT_STOPPED`, read before the settings call and again
+  before the start.
 - **The settings call** (`settings_call`), through the client's `edit_config`, holding the VM's UUID: the cloud-init
   user, its keys, its network, the nameservers and search domain where set, the start at boot, the guest agent, the
   cores, the memory and its minimum, `ciupgrade=0` only where `vm_first_boot_upgrade` is false, and `cipassword` only

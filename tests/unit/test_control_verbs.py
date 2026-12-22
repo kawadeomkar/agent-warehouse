@@ -775,29 +775,34 @@ def test_under_the_opt_in_a_first_list_for_a_vm_held_by_now_is_refused_unless_th
 STOPPED = verbs.STOPPED.format(name="alpha")
 
 
+FORCED = {"set": ["proxmox_vm_force_update=true"]}
+
+
 @pytest.mark.parametrize(
-    ("running", "approval", "check", "status"),
+    ("running", "approval", "asked", "status", "starts"),
     [
-        (False, None, False, EXITS["refused"]),
-        (True, None, False, 0),
-        (False, "a" * 32, False, 0),
-        (False, None, True, 0),
+        (False, None, {"start": True}, EXITS["refused"], None),
+        (True, None, {"start": True}, 0, (False, False, True)),
+        (False, "a" * 32, {"start": True}, 0, (True, True, False)),
+        (False, None, {"start": True, "check": True}, 0, (True, True, False)),
+        (False, None, FORCED, 0, (False, False, True)),
     ],
 )
 def test_a_start_let_in_unapproved_because_its_vm_ran_is_refused_where_the_vm_runs_no_longer(
-    monkeypatch, running, approval, check, status
+    monkeypatch, running, approval, asked, status, starts
 ) -> None:
     """L46g's run-time check (card L59c): a deploy --start each VM of which ran at the ask waits for no approval, so
     the job, let in with none, reads its VMs again as it runs and refuses one no longer running, by its name exactly as
-    a run takes it (ALPHA running is not alpha), the run never walked; an approval of the start, or a --check, which
-    starts nothing, walks it."""
+    a run takes it (ALPHA running is not alpha); walked, it is handed no start and keeps stopped VMs stopped (review
+    685's H1 and M1: a VM stopped after the read, a repair), as an approval's or a --check's is not."""
+    from claude_vm.control.job import status_read
     from claude_vm.control.service import approvals
     from claude_vm.engine import deploy, fleet
 
-    walks: list[object] = []
+    walks: list[deploy.Asked] = []
     walked = fleet.requested
 
-    async def walk(run: object, host: object, asked: object) -> int:
+    async def walk(run: object, host: object, asked: deploy.Asked) -> int:
         walks.append(asked)
         return 0
 
@@ -811,12 +816,15 @@ def test_a_start_let_in_unapproved_because_its_vm_ran_is_refused_where_the_vm_ru
 
     monkeypatch.setattr(fleet, "requested", requested)
     inputs = {} if approval is None else {approvals.APPROVAL: approval}
-    ctx = Ctx({"names": ["alpha"], "start": True, "check": check}, inputs=inputs)
+    ctx = Ctx({"names": ["alpha"], **asked}, inputs=inputs)
     asyncio.run(_deploy(_host(), Run("/started-job"))(ctx))  # type: ignore[arg-type]
     said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
     assert ctx.events[-1]["data"]["exit"] == status
     assert (STOPPED in said) == (status != 0)
-    assert len(walks) == (status == 0)
+    handed = [(each.plan.start, each.configuring.start, each.plan.kept_stopped) for each in walks]
+    assert handed == ([] if starts is None else [starts])
+    # test: review 685's L1, the way on waits for the status read that finds the VM stopped
+    assert f"status read, every {status_read.PERIOD // 60} minutes, finds it stopped" in STOPPED
 
 
 def test_the_job_s_approved_machines_and_its_agent_are_what_its_inputs_carry(tmp_path: Path) -> None:

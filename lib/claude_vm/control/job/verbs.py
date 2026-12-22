@@ -60,7 +60,8 @@ HELD: Final = (
 )
 STOPPED: Final = (
     "error: deploy --start: {name} runs no longer, and the job was let in with no person's approval because each VM it"
-    " names ran then: nothing was started. Ask again, and the request waits for a person's approval of the start."
+    " names ran then: nothing was started. Ask again once the controller's status read, every 15 minutes, finds it"
+    " stopped, and the request waits for a person's approval of the start."
 )
 ROUTED: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -499,6 +500,8 @@ class Deploy:
                 return _refused(_error(error))
             if stopped is not None:
                 return _refused(printer.said(STOPPED, {"name": stopped}))
+        if not asked.check and ctx.input(approvals.APPROVAL) is None:
+            asked = _unstarting(asked)
         return await _guarded(ctx, opened.run, deploy.walk(opened.run, opened.host, asked))
 
 
@@ -823,6 +826,13 @@ async def _halted(host: Any, chosen: Sequence[str]) -> str | None:
     found = await asyncio.to_thread(fleet.requested, host, change=False, addresses=False)
     running = {target.name for target in found.targets if target.running}
     return next((name for name in chosen if name not in running), None)
+
+
+def _unstarting(asked: Any) -> Any:
+    """asked walked with no start, and no stopped VM it did not create started (create.Plan's kept_stopped): a run no
+    person approved (§16.11)."""
+    plan = dataclasses.replace(asked.plan, start=False, kept_stopped=True)
+    return dataclasses.replace(asked, plan=plan, configuring=dataclasses.replace(asked.configuring, start=False))
 
 
 def _taken(name: str) -> str:
