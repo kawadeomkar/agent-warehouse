@@ -129,9 +129,11 @@ def test_a_deploy_makes_the_account_s_keys_those_listed_and_the_fleet_s_controll
     monkeypatch,
 ) -> None:
     """Review 636's L6 (card L55): deploy's make of an opted machine's account holds the keys vm_ssh_public_keys lists
-    and each key of the fleet's record's controllers, once each, so the person's next deploy never takes a controller's
-    line off aw-auto."""
+    and the keys of the record's own controller and the one it hands over to, once each, so the person's next deploy
+    never takes a controller's line off aw-auto; never a retired controller's, nor one neither names (review 682's
+    H1)."""
     from claude_vm.engine import deploy
+    from claude_vm.fleet import record
 
     made: list[list[str]] = []
 
@@ -145,8 +147,15 @@ def test_a_deploy_makes_the_account_s_keys_those_listed_and_the_fleet_s_controll
     listed = SimpleNamespace(value=[PERSON, CONTROLLER])
     monkeypatch.setattr(configure, "listed_settings", lambda host, target: {"vm_ssh_public_keys": listed})
     monkeypatch.setattr(account, "make", make)
-    named = (SimpleNamespace(controller="c1", key=CONTROLLER), SimpleNamespace(controller="c2", key=OTHER))
-    host = SimpleNamespace(environ={}, fleet=SimpleNamespace(controllers=named))
+    retired, stray = _key(4, "retired"), _key(5, "stray")
+    named = (
+        SimpleNamespace(controller="c1", key=CONTROLLER, state=record.ACTIVE),
+        SimpleNamespace(controller="c2", key=OTHER, state=record.ACTIVE),
+        SimpleNamespace(controller="c1", key=retired, state=record.RETIRED),
+        SimpleNamespace(controller="c3", key=stray, state=record.ACTIVE),
+    )
+    over = SimpleNamespace(controller="c2", machines=("pi",))
+    host = SimpleNamespace(environ={}, fleet=SimpleNamespace(controller="c1", handing_over=over, controllers=named))
     target = fleet.Target("vm", "pi", "id-pi", "pve", "pve", 9001, "me", "203.0.113.20", None, True)
     ctx = SimpleNamespace(job=None)
     ran = deploy._automated(ctx, host, SimpleNamespace(targets=targets), target, None)  # type: ignore[arg-type]

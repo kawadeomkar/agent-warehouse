@@ -398,7 +398,8 @@ def test_a_login_the_machine_answered_and_let_no_key_in_is_said_in_the_product_s
 def test_a_machine_opted_in_to_aw_auto_is_reached_as_it_too_and_its_acts_as_root_go_as_it(job, monkeypatch) -> None:
     """Card L55 (the coordinator's Note from L20d): on a machine machines.yml opts in, login reaches aw-auto beside the
     person's account, and its acts as root (Tailscale's sign-in among them, layer 2's root) go as aw-auto, never
-    through the person's sudo; a machine that does not opt in keeps its own; aw-auto not answering fails the machine."""
+    through the person's sudo; a machine that does not opt in keeps its own; aw-auto letting in no key fails the
+    machine, said as aw-auto's with the deploy that makes it (review 682's M2)."""
     run = SimpleNamespace(job=job, cancelled=threading.Event(), emit=job.emit)
     host = SimpleNamespace(host_flag="", environ={}, password=None)
     a = fleet.Target("vm", "a", "id-a", "pve", "pve", 9001, "dev", "203.0.113.20", None, True)
@@ -434,6 +435,9 @@ def test_a_machine_opted_in_to_aw_auto_is_reached_as_it_too_and_its_acts_as_root
     shut = dataclasses.replace(opted, name="c", identity="id-c")
     reached, failed = asyncio.run(login.reach(run, host, reaching, [shut], "tailscale", "tailscale"))
     assert reached == [] and list(failed) == ["id-c"] and asked[-2:] == ["dev", "aw-auto"]
+    told = failed["id-c"]
+    assert told.startswith("c was not signed in: aw-auto, the account machines.yml opts it into, answered and let")
+    assert "though dev did: aw deploy c makes aw-auto with the keys" in told and "add your key" not in told
 
 
 def _reaching(monkeypatch, provider) -> None:
