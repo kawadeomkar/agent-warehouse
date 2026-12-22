@@ -804,7 +804,7 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
             assert product.read_text().splitlines() == unfiled
             identity, _, carried = made["alpha"].line.partition(" ")
             handed = handed_back(tmp_path / "handed.age", _saves_key(where), {identity: carried})
-            assert "1 VM(s)' host keys filed" in handback.imported(where, CONTROLLER, handed, os.environ)
+            assert "1 VM(s)' host keys filed" in handback.imported(where, CONTROLLER, handed, os.environ).said
             assert asyncio.run(machines.proved(ctx, host, ("alpha",))) == (retire.Proof("alpha"),)
             unshown = machines.UNPROVED.format(why=machines.UNSHOWN)
             for said in ("authorizedkeysfile .ssh/authorized_keys\\nauthorizedkeyscommand /usr/bin/keys %%u", None):

@@ -68,6 +68,9 @@ def _saves_key(home: paths.Home) -> x25519.Identity:
     return key
 
 
+HANDED: dict[Path, str] = {}
+
+
 def handed_back(target: Path, to: x25519.Identity, hosts: dict[str, str], wrapped: bool = True) -> Path:
     """A hand-back at target as the retire's export job writes it (job/backup.py's archive and sealed, L68's): its
     store holding the fleet's token and the store's own audit token, the store's identity wrapped for to (Store.wrapped,
@@ -79,7 +82,9 @@ def handed_back(target: Path, to: x25519.Identity, hosts: dict[str, str], wrappe
     kept.put(f"{store.AUDIT_TOKEN}@pve", Secret(AUDIT))
     assert kept.identity is not None
     wrap = kept.wrapped(str(to.to_public())) if wrapped else None
-    plain = exporting.archive(export.packed(b"s"), kept.exported(), {}, 0.0, hosts, wrap)
+    document = kept.exported()
+    HANDED[target] = store.handed(document, hosts)
+    plain = exporting.archive(export.packed(b"s"), document, {}, 0.0, hosts, wrap)
     target.write_bytes(exporting.sealed(plain, (str(to.to_public()),)))
     return target
 
@@ -107,19 +112,22 @@ def test_the_hand_back_is_imported_its_host_keys_filed_and_one_that_differs_refu
     tmp_path: Path, aw_home: Path, engine_guard
 ) -> None:
     """The hand-back's fleet token goes into a vault made here with its key, the store's own audit token left out, and
-    ALPHA's host key filed and kept; run again, nothing changes. Refused, nothing written: a fleet's export, one with
+    ALPHA's host key filed and kept, the digest it gives the hand-back's (keys/store.py's handed over what it opened,
+    ruling 694); run again, nothing changes. Refused, nothing written: a fleet's export, one with
     no wrap, one sealed to another key, and one whose host key for ALPHA differs from the one filed here, FIRST's,
     new and first in order, not filed either."""
     aw_home.mkdir()
     home = _home(tmp_path, _controlled())
     key = _saves_key(home)
     handed = handed_back(tmp_path / "handed.age", key, {ALPHA: ALPHA_KEY})
-    said = handback.imported(home, CONTROLLER, handed, os.environ)
+    imported = handback.imported(home, CONTROLLER, handed, os.environ)
+    said = imported.said
+    assert imported.digest == HANDED[handed]
     assert said.startswith(f"Imported the hand-back {handed}: 1 of the fleet's secrets") and "made at" in said, said
     assert _vault(home) == ({"token@pve": TOKEN}, {ALPHA: (ALPHA_KEY,)})
     assert hostkeys.kept(runner.KNOWN_HOSTS, ALPHA) == (hostkeys.parse(ALPHA_KEY),)
     assert "1 VM(s)' host keys filed" in said, said
-    again = handback.imported(home, CONTROLLER, handed, os.environ)
+    again = handback.imported(home, CONTROLLER, handed, os.environ).said
     assert "0 VM(s)' host keys filed" in again and "1 filed there already" in again, again
     before = (_vault(home), Path(runner.KNOWN_HOSTS).expanduser().read_bytes())
     pinned = hostkeys.parse(ALPHA_KEY).fingerprint
@@ -175,7 +183,7 @@ def test_changed_keys_refused_at_once_go_on_left_aside_and_a_key_the_vault_alone
     with pytest.raises(retire.Refused) as stopped:
         handback.imported(home, CONTROLLER, changed, os.environ)
     assert f"where the file {runner.KNOWN_HOSTS} pins" in stopped.value.sentence, stopped.value.sentence
-    said = handback.imported(home, CONTROLLER, changed, os.environ)
+    said = handback.imported(home, CONTROLLER, changed, os.environ).said
     assert said.endswith(handback.LEFT_ASIDE.format(identities=ALPHA)), said
     assert _vault(home)[1] == {ALPHA: (ALPHA_KEY,)}
     assert hostkeys.kept(runner.KNOWN_HOSTS, ALPHA) == (hostkeys.parse(ALPHA_KEY),)
@@ -189,7 +197,7 @@ def test_changed_keys_refused_at_once_go_on_left_aside_and_a_key_the_vault_alone
     sentence = stopped.value.sentence
     vaulted = f"{FIRST}, the hand-back's ssh-ed25519 {hostkeys.parse(OTHER_KEY).fingerprint} where the vault pins"
     assert "for 2 VM(s)" in sentence and vaulted in sentence and f"; {ALPHA}, the hand-back's" in sentence, sentence
-    said = handback.imported(home, CONTROLLER, both, os.environ)
+    said = handback.imported(home, CONTROLLER, both, os.environ).said
     assert said.endswith(handback.LEFT_ASIDE.format(identities=f"{FIRST}, {ALPHA}")), said
     assert hostkeys.kept(runner.KNOWN_HOSTS, FIRST) == ()
     assert _vault(home)[1] == {ALPHA: (ALPHA_KEY,), FIRST: (ALPHA_KEY,)}
@@ -219,7 +227,7 @@ def test_the_vault_becomes_the_hand_back_s_its_key_made_only_where_no_vault_is_a
         handback.imported(home, CONTROLLER, handed, os.environ)
     assert _vault(home)[0] == {"token@pve": TOKEN}
     monkeypatch.undo()
-    said = handback.imported(home, CONTROLLER, handed, os.environ)
+    said = handback.imported(home, CONTROLLER, handed, os.environ).said
     assert said.endswith(handback.TAKEN_OUT.format(names="anthropic_api_key")) and "its key " in said, said
     assert _vault(home)[0] == {"token@pve": TOKEN}
     paths.key_file(home).unlink()
@@ -346,13 +354,13 @@ class Handing(Ctl):
         super().__init__(world)
         self.handed = handed
 
-    async def handed_back(self) -> retire.Export:
+    async def handed_back(self) -> Path:
         self.world.step("export")
-        return retire.Export(self.handed, self.world.digest)
+        return self.handed
 
 
 class Here(Stood):
-    async def imported(self, export: Path) -> str:
+    async def imported(self, export: Path) -> retire.Imported:
         self.world.step("import")
         return handback.imported(self.world.home, CONTROLLER, export, os.environ)
 
@@ -398,7 +406,7 @@ def test_a_retire_runs_end_to_end_at_the_fake_proxmox_and_its_last_acts_again_sa
         found = key or (lambda: Secret(paths.key_file(home).read_text().strip()))
         return retire_hosts.Admin(home, places, sign_in, found, release.Api, waits=WAITS)
 
-    world = World(home=home)
+    world = World(home=home, digest=HANDED[handed])
     plan_ = retire.planned(home, lambda: tuple(world.vms))
     with admin() as acting:
         run = retire.retired(home, plan_, Handing(world, handed), acting, Here(world), say=lambda _: None)
