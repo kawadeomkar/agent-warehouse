@@ -1275,13 +1275,16 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
     monkeypatch.setattr(
         access.Administrator, "resources", lambda self, kind: lagging.pop() if lagging else listed(self, kind)
     )
+    digest = "d" * 64
+    monkeypatch.setattr(control, "_listed_digest", lambda where: digest)
     status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
     out, err = capsys.readouterr()
     said = control.recorded(folder) or {}
     imported, vault = said.get("imported"), said.get("export_vault")
     # test: review 645's H1, the export kept is of another vault than this home's, so the last step writes it again
     renewed = {"export": said.get("export"), "export_vault": vault, "imported": imported, "imported_vault": vault}
-    renewed["imported_machines"] = said.get("export_machines")
+    # test: review 682's L6, the export written again records machines.yml's digest as it is, and the import its own
+    renewed["export_machines"] = renewed["imported_machines"] = digest
     assert isinstance(vault, str) and len(vault) == 64 and vault != kept.get("export_vault")
     again = {**kept, "fleet_key": FLEET_KEY, **renewed, "export_hosts": kept["hosts"], "storing": True}
     assert (status, lagging) == (0, [])
@@ -1575,7 +1578,7 @@ def test_the_adopted_machines_are_handed_over_at_the_last_step_and_one_whose_pro
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.60/24", "gateway": "192.0.2.1"}
     status, questions = _control(host, pki, first, monkeypatch, login, engine_guard, **given)
-    err = capsys.readouterr().err
+    out, err = capsys.readouterr()
     assert any(on.UNREACHED in each for each in questions)
     named = json.loads((first / "state" / "controller" / client_state.FILE).read_text())["controller"]
     assert status == control.EXITS["failed"] and "Still to hand over" in err, err
@@ -1584,6 +1587,10 @@ def test_the_adopted_machines_are_handed_over_at_the_last_step_and_one_whose_pro
     assert asked == [(names.SCAN_MACHINE, name) for name in every] + proved
     assert [_read_mark(made[name].data).controller for name in every] == [named, mark.NONE, mark.NONE]
     assert [len(made[name].lines) for name in every] == [2, 1, 1] and control.ADOPTED_STOPPED.format(name="cat") in err
+    # test: review 682's L6, the first run's export records machines.yml's digest as it is, so it is written once
+    [kept] = (first / "state").rglob(control.RECORD)
+    assert json.loads(kept.read_text())["export_machines"] == control._listed_digest(home) != ""
+    assert "Writing the fleet's export again" not in out + err
     found = record.read(home)
     left = record.HandingOver(named, ("box", "cat"))
     assert found is not None and (found.controller, found.handing_over) == (named, left)
