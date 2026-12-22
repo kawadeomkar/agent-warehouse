@@ -1454,14 +1454,23 @@ list still holds that `machines.yml` lists no longer is taken off it and said wi
 (`UNLISTED_NOW`, review 671's L2); a list so left empty finishes the hand-over (`HANDED_WHOLE`). Before any of it,
 where `machines.yml` is not the one the controller took last (`imported_machines` in the bootstrap's record, the digest
 the import or the last send kept), the computer sends it by one call over its session, `machines.listed`, with the
-file's text (`bootstrap._relisted`, review 682's M1, card L69): the controller makes it its copy only where its own
-reader takes it against its fleet, its hosts' names and the VMs its reads hold kept apart (`Opened.relist`;
-`machines.refused` otherwise, `machines.unopened` where it holds no fleet), answers its digest and records the call in
-the audit trail either way; the computer keeps the digest and says so (`LISTED_SENT`). One refused or not answered is
-said as `ADOPTED_UNHANDED`, nothing handed over, the list and the digest as they were; an unchanged file sends nothing.
-So a wrong address, port, user or `automation` fixed in `machines.yml`, or a machine added, reaches the scans and
-proofs of the next run again. Admission gives `machines.listed` to a device of kind `computer` alone (`ROLES`,
-`KINDS`), as `machine.released`, and asks no passkey: the file is the person's own. The run again is the client's: the record names the controller, so
+file's text (`bootstrap._relisted`, review 682's M1, card L69), read once, so the digest kept is the text's: the
+controller makes it its copy only where its own reader takes it against its fleet, its hosts' names and the VMs its
+reads hold kept apart, and it is no more than a job is handed (`layer.EACH_MOST`; `Opened.relist`; `machines.refused`
+otherwise, the reader's sentence its fact `said`, the controller's path cut to `machines.yml`), never through a link
+(`machines.linked`), `machines.uncopied` where the write fails and `machines.unopened` where it holds no fleet; it
+answers its digest and records the call in the audit trail either way. The computer keeps the digest only once the
+answer names it, and says so (`LISTED_SENT`); a file past `EACH_MOST` is not sent (`LISTED_LARGE`). One refused, lost,
+past the bound or answered in another form is said as `ADOPTED_UNHANDED`, with the controller's reason, nothing handed
+over, the list and the digest as they were, so the next run again sends it again; an unchanged file sends nothing. So
+a wrong address, port, user or `automation` fixed in `machines.yml`, or a machine added, reaches the scans and proofs
+of the next run again, while the hand-over's list holds a machine: once it is empty no run again reads the file, and a
+change made after is not sent until L44b's adoption at a client sends it (review 693's M1). Admission gives
+`machines.listed` to a device of kind `computer` alone (`ROLES`, `KINDS`), as `machine.released`, and asks no passkey:
+the file is the person's own, and no verb reads the copy's entries for a deploy while `verbs.LISTED` refuses a listed
+machine. A relist that adds a machine or widens one's `user`, `automation` or `repos` gives a party what it did not
+have, as `vm_user` and `--repos` under the App do, so L44b, which lifts `verbs.LISTED`, holds it to an approval as
+`settings.set` is (review 693's M2). The run again is the client's: the record names the controller, so
 `control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
 on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
 `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take; while the list is not

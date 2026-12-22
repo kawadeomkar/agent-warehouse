@@ -310,12 +310,37 @@ COPIERS = {
 
 
 def _names_file(node: ast.AST, holding: frozenset[str] = frozenset()) -> bool:
-    """Whether node names the reader's FILE, or a name of holding, the module's own names whose value names it."""
+    """Whether node names the reader's FILE, a path to it as a string, or a name of holding, the module's own names
+    whose value names it."""
     return any(
         (isinstance(each, ast.Attribute) and each.attr == "FILE" and ast.unparse(each.value) == "machines")
+        or (isinstance(each, ast.Constant) and isinstance(each.value, str) and _names_the_file(each.value))
         or (isinstance(each, ast.Name) and each.id in holding)
         for each in ast.walk(node)
     )
+
+
+def _loaded_first(function: ast.AST, holding: frozenset[str]) -> bool:
+    """Whether function writes the file (a writing call that names it, or a name of function's own holding it) only
+    after a try of its body that calls machines.load and whose every handler raises, as _relist (review 693's L6)."""
+    named = set(holding)
+    for node in ast.walk(function):
+        if isinstance(node, ast.Assign) and _names_file(node.value, frozenset(named)):
+            named |= {target.id for target in node.targets if isinstance(target, ast.Name)}
+    writes = [
+        node
+        for node in ast.walk(function)
+        if isinstance(node, ast.Call) and _writes(ast.Expr(node)) and _names_file(node, frozenset(named))
+    ]
+    tries = [
+        each
+        for each in getattr(function, "body", [])
+        if isinstance(each, ast.Try)
+        and each.handlers
+        and all(handler.body and isinstance(handler.body[-1], ast.Raise) for handler in each.handlers)
+        and any(isinstance(call, ast.Call) and ast.unparse(call.func) == "machines.load" for call in ast.walk(each))
+    ]
+    return bool(writes) and any(all(write.lineno > each.end_lineno for write in writes) for each in tries)
 
 
 def _holding(tree: ast.Module) -> frozenset[str]:
@@ -396,10 +421,11 @@ def test_the_product_never_writes_machines_yml():
     for carrier in sorted({**CARRIERS, **COPIERS}):
         tree = ast.parse((REPO / carrier).read_text())
         holding = _holding(tree)
-        carrying = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and _names_file(node, holding)]
+        functions = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
+        carrying = [function for function in functions if _names_file(function, holding)]
         writing = [function for function in carrying if _writes(function)]
         assert carrying and [function.name for function in writing] == list(COPIERS.get(carrier, {})), carrier
-        assert all("machines.load" in _calls_through_imports(function) for function in writing), carrier
+        assert all(_loaded_first(function, holding) for function in writing), carrier
     reading = [
         str(path.relative_to(REPO)) for path in sorted(lib.rglob("*.py")) if _reads_members(ast.parse(path.read_text()))
     ]
@@ -429,6 +455,27 @@ def test_the_product_never_writes_machines_yml():
 )
 def test_the_scan_finds_each_way_a_module_names_the_file(source, reaches):
     assert _reaches_the_file(ast.parse(source)) is reaches
+
+
+RAISED = "    try:\n        machines.load(h, vms=())\n    except ValueError:\n        raise\n"
+NAMED = "    path = h / machines.FILE\n"
+COPIED = "    store.replace(path, t)\n"
+WRITTEN = "    (h / 'machines.yml').write_text(t)\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "first"),
+    [
+        ("def f(h, t):\n" + NAMED + RAISED + COPIED, True),
+        ("async def f(h, t):\n" + RAISED + WRITTEN, True),
+        ("def f(h, t):\n" + NAMED + COPIED + RAISED, False),
+        ("def f(h, t):\n" + RAISED.replace("raise", "pass") + WRITTEN, False),
+        ("def f(h, t):\n    machines.load(h, vms=())\n" + WRITTEN, False),
+    ],
+)
+def test_a_copier_writes_the_file_only_after_its_reader_refused_nothing(source, first):
+    [function] = ast.parse(source).body
+    assert _loaded_first(function, frozenset()) is first
 
 
 LOOP = "def f(members):\n    for name, data in members.items():\n"

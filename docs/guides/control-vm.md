@@ -240,8 +240,10 @@ stop the run (Ctrl-C); the run ends with status 2, and `aw control` run again at
 run's own options (`--address` and the rest) and no other, goes on from them; a later word, `--retire`, `--replace` or
 `--approve` is not this run. The controller's copy of `machines.yml` is the one the hand-over took; where you change
 the file afterwards (a wrong address, port, user or `automation` fixed, or a machine added), that run again sends it
-to the controller before anything else and says so, and hands nothing over where the controller refuses it. Until the list is empty this computer keeps its vault and its key, which reach them, and
-says so.
+to the controller before anything else and says so, and hands nothing over where the controller refuses it, with its
+reason. That holds while the list names a machine: once the hand-over is whole, a change to `machines.yml` is not sent
+until a later release's adoption at a client sends it. Until the list is empty this computer keeps its vault and its
+key, which reach them, and says so.
 
 Where the fleet lists any, the plan says plainly what that leaves: they are held by their markers, which their own
 root can write, so a root that writes the fleet's fields on one gets it changed with no yes, and a marker rolled back

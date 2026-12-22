@@ -106,10 +106,16 @@ RELEASING: Final = MappingProxyType(
 )
 UNOPENED: Final = "machines.unopened"
 UNLISTED: Final = "machines.refused"
+LINKED: Final = "machines.linked"
+UNCOPIED: Final = "machines.uncopied"
 LISTING: Final = MappingProxyType(
     {
         UNOPENED: api.Error(api.LIVE, "the controller holds no fleet, so it keeps no machines.yml"),
-        UNLISTED: api.Error(api.LIVE, "its reader refuses that machines.yml at the controller: its copy stays"),
+        UNLISTED: api.Error(
+            api.LIVE, "its reader refuses that machines.yml at the controller: its copy stays", ("said",)
+        ),
+        LINKED: api.Error(api.LIVE, "the controller's machines.yml is a link, never written through: its copy stays"),
+        UNCOPIED: api.Error(api.LIVE, "the controller could not write its machines.yml: its copy stays"),
     }
 )
 REMOVING: Final = MappingProxyType(
@@ -164,8 +170,9 @@ def released(act: Act, unfile: Unfile | None) -> api.Operation:
 
 def listed(act: Act, relist: Relist) -> api.Operation:
     """machines.listed (card L69): the text of a computer's machines.yml, sent at control's run again, made the
-    controller's copy by relist where its reader takes it (UNLISTED, UNOPENED otherwise), its digest answered; recorded
-    either way. Admitted to a computer's bridge alone (admission.py), no passkey asked: the file is the person's own."""
+    controller's copy by relist where its reader takes it (UNLISTED, LINKED, UNOPENED otherwise; UNCOPIED where the
+    write fails), its digest answered; recorded either way. Admitted to a computer's bridge alone (admission.py), no
+    passkey asked: the file is the person's own."""
 
     async def recorded(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
         try:
@@ -173,6 +180,9 @@ def listed(act: Act, relist: Relist) -> api.Operation:
         except api.Refused as refused:
             await act(caller, LISTED, refused.code, None)
             raise
+        except Exception:
+            await act(caller, LISTED, UNCOPIED, None)
+            raise api.Refused(UNCOPIED) from None
         await act(caller, LISTED, ADMITTED, f"machines:{digest}")
         return {"digest": digest, "listed": True}
 

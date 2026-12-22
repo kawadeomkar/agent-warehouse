@@ -413,25 +413,35 @@ class Opened:
 
     def _relist(self, text: str) -> str:
         """text written as the fleet's machines.yml where the reader takes it, held apart from the VMs the reads hold as
-        listed() holds it: its SHA-256 in hex. Refused where no fleet is opened (controls.UNOPENED) or the reader
-        refuses it (controls.UNLISTED), the copy then as it was."""
+        listed() holds it: its SHA-256 in hex. Refused where no fleet is opened (controls.UNOPENED), the reader refuses
+        it or it is past what a job is handed (controls.UNLISTED, the reason said), or the copy is a link
+        (controls.LINKED), the copy then as it was."""
         import functools
         import hashlib
 
         from claude_vm import store as atomic
+        from claude_vm.control import layer
         from claude_vm.control.service import controls
         from claude_vm.fleet import machines, overrides, paths
+        from claude_vm.text import one_line
 
         if not self._opened():
             raise api.Refused(controls.UNOPENED)
+        path = paths.fleet_dir(self.home) / machines.FILE
+        if len(text.encode()) > layer.EACH_MOST:
+            raise api.Refused(controls.UNLISTED, said=f"{machines.FILE} holds more than a job is handed")
         vms = [one.name for host in sorted(self.held) for one in self.held[host]]
         layers = functools.partial(overrides.read, self.home, environ=self.environ)
         given = dataclasses.replace(self.home, handed=paths.Handed(text, "", "", layers))
         try:
             machines.load(given, vms=vms)
-        except (ValueError, OSError):
-            raise api.Refused(controls.UNLISTED) from None
-        atomic.replace(paths.fleet_dir(self.home) / machines.FILE, text, paths.FILE_MODE, encoding="utf-8")
+        except (ValueError, OSError) as refusal:
+            why = str(refusal).removeprefix("error: ")
+            said = one_line(machines.FILE.join(why.split(str(path))), 400)
+            raise api.Refused(controls.UNLISTED, said=said) from None
+        if path.is_symlink():
+            raise api.Refused(controls.LINKED)
+        atomic.replace(path, text, paths.FILE_MODE, encoding="utf-8")
         return hashlib.sha256(text.encode()).hexdigest()
 
     def holds(self, identity: str) -> bool | None:
