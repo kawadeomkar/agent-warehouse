@@ -192,13 +192,14 @@ class Run(report.Run, Protocol):
 
 @dataclasses.dataclass(frozen=True)
 class Filing:
-    """route, a Route, as a controller's job's (control/job/images.py's build, and settle's where the host's key holder
-    is given, Host.held, card L59): a first use's login that failed with the machine's key taken into its scratch file
-    has that key filed (file, the key holder's host.file), its identity kept in filed, and is made again, so the fleet
-    key, held to the hosts filed, signs for it through the relay; all else route's own. fleet.Differs as file raises."""
+    """route, a Route, as a controller's job's (settle's where the host's key holder is given, Host.held, card L59): a
+    first use's login that failed with the machine's key taken into its scratch file has that key filed (file, the key
+    holder's host.file), its identity kept in filed, and is made again, so the fleet key, held to the hosts filed, signs
+    for it through the relay; a key filed now whose login fails again taken back out (unfile); all else route's own."""
 
     route: Any
     file: Callable[[str, str], Awaitable[bool]]
+    unfile: Callable[[str], Awaitable[bool]]
     filed: list[str] = dataclasses.field(default_factory=list)
 
     def __getattr__(self, name: str) -> Any:
@@ -214,9 +215,14 @@ class Filing:
             key = hostkeys.taken(target.known_hosts, str(target.identity))
         except hostkeys.Refused:
             return taken
-        await self.file(str(target.identity), key.text)
-        self.filed.append(str(target.identity))
-        return await self.route.take(target, alone)
+        identity = str(target.identity)
+        now = await self.file(identity, key.text)
+        self.filed.append(identity)
+        again = await self.route.take(target, alone)
+        if now and not again.ok:
+            await self.unfile(identity)
+            self.filed.remove(identity)
+        return again
 
 
 def _direct(setting: str) -> dict[str, object]:
@@ -241,7 +247,10 @@ async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
     async def file(identity: str, key: str) -> bool:
         return await asyncio.to_thread(keys.file, identity, key)
 
-    return cast("Route", Filing(settled, file))
+    async def unfile(identity: str) -> bool:
+        return await asyncio.to_thread(keys.unfile, identity)
+
+    return cast("Route", Filing(settled, file, unfile))
 
 
 @dataclasses.dataclass(frozen=True)

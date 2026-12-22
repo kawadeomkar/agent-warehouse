@@ -270,9 +270,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
         names.EXPORT_BACKUP: Allowed(frozenset(), export=True),
-        names.DEPLOY: Allowed(
-            frozenset(row.name for row in ROWS) - TAILSCALE_API, agent=True, file=True, unfile=True, handed=True
-        ),
+        names.DEPLOY: Allowed(frozenset(row.name for row in ROWS) - TAILSCALE_API, agent=True, file=True, handed=True),
         names.DESTROY: Allowed(
             frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True, unfile=True
         ),
@@ -291,7 +289,8 @@ class Device:
 @dataclass(eq=False)
 class Grant:
     """A grant open for one job, of a kind for a target, held to the job's unit, the machines the service handed it
-    (hosts, by identity: a renewal's), and the connection that redeemed it once it is; digest names it in the log."""
+    (hosts, by identity: a renewal's), the connection that redeemed it once it is, and the VMs' identities it filed a
+    key under now (filed, host.file's); digest names it in the log."""
 
     ident: str
     job_id: str
@@ -301,6 +300,7 @@ class Grant:
     allowed: Allowed
     hosts: frozenset[str] = frozenset()
     peer: Peer | None = None
+    filed: set[str] = field(default_factory=set[str])
     digest: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -1140,21 +1140,23 @@ class Holder:
                     raise Refused("arguments") from None
                 if not await self._loaded(HOST_FILE):
                     raise Refused("agent.unloaded")
+                if grant is not None and filed:
+                    grant.filed.add(host)
             self.log(grant, HOST_FILE, host, into=log, key=hostkeys.parse(key).fingerprint, filed=filed)
         return {"filed": filed}
 
     async def _host_unfile(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """given's host, a VM's identity (checks.HOST_KEY_ALIAS_RE), or a listed machine's by a proof's grant for it
         alone (review 663's M3; else host.released), taken out of the hosts filed for the fleet key (relay.unfile),
-        where the grant's kind may take one out, and the agent given the key again for those left: whether it was
-        filed."""
+        where the grant's kind may take one out or the grant filed it itself (Grant.filed: a first use's login that
+        failed, card L59), and the agent given the key again for those left: whether it was filed."""
         import asyncio
 
         from claude_vm.control.keys import relay
         from claude_vm.ssh import runner
 
         grant, host = self._grant(peer), given["host"]
-        if not grant.allowed.unfile:
+        if not grant.allowed.unfile and host not in grant.filed:
             raise Refused("grant.refused")
         proving = grant.kind == names.PROVE_MACHINE
         if proving and host != grant.target:
@@ -1174,6 +1176,7 @@ class Holder:
                     raise Refused("arguments") from None
                 if not await self._loaded(HOST_UNFILE):
                     raise Refused("agent.unloaded")
+                grant.filed.discard(host)
             self.log(grant, HOST_UNFILE, host, into=log, unfiled=unfiled)
         return {"unfiled": unfiled}
 

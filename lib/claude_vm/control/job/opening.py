@@ -253,7 +253,8 @@ def _left(ctx: Context) -> frozenset[str]:
 def _held(ctx: Context, loop: asyncio.AbstractEventLoop) -> Held:
     """The key holder as the job's run asks it from a worker thread (fleet.opened.Held, card L59): each VM's key its
     grant names (Context.known), one it files none of or names not left out; a key filed (Context.file), Differs where
-    it holds another (Q6). fleet.Refused where it answers otherwise, waits past HELD_SECONDS, or is asked on loop."""
+    it holds another (Q6), and taken back (Context.unfile). fleet.Refused where it answers otherwise, waits past
+    HELD_SECONDS, or is asked on loop."""
     import asyncio
     import concurrent.futures
 
@@ -292,7 +293,13 @@ def _held(ctx: Context, loop: asyncio.AbstractEventLoop) -> Held:
                 raise Differs(identity) from None
             raise Refused(UNKEYED.format(verb="host.file", identity=identity, code=refused.code)) from None
 
-    return Held(keys, file)
+    def unfile(identity: str) -> bool:
+        try:
+            return bool(asked(lambda: ctx.unfile(identity)))
+        except Answered as refused:
+            raise Refused(UNKEYED.format(verb="host.unfile", identity=identity, code=refused.code)) from None
+
+    return Held(keys, file, unfile)
 
 
 def _taken(ctx: Context) -> frozenset[str]:

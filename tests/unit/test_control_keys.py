@@ -360,7 +360,7 @@ GRANTS = {
         "every_host": False,
         "agent": True,
         "file": True,
-        "unfile": True,
+        "unfile": False,
         "handed": True,
         "hosted": False,
         "facts": False,

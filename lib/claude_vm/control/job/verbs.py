@@ -293,11 +293,11 @@ def reached(asked: Mapping[str, object]) -> tuple[str, ...]:
 
 
 def reaches_none(arguments: Mapping[str, object]) -> bool:
-    """Whether a deploy of arguments reaches no VM it names: its template's or aliases' stage alone, or --check (card
-    L59, the coordinator's ruling on vm_password)."""
+    """Whether a deploy of arguments reaches no VM it names: its template's or aliases' stage alone (card L59); a
+    --check reads the VMs it names over SSH, as a run that changes them does (review 683's M2)."""
     from claude_vm.engine import deploy, template
 
-    return arguments.get("check") is True or deploy.stage_of(arguments) in (template.STAGE, deploy.ALIASES)
+    return deploy.stage_of(arguments) in (template.STAGE, deploy.ALIASES)
 
 
 def plan() -> jobs.Plan:

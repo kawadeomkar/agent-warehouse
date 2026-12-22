@@ -1078,8 +1078,8 @@ UNASKED = (
 )
 UNFILED = (
     "{names} {be} reached by no host key the controller's key holder hands this job, which it hands only for the VMs"
-    " the run names as the service last read them, and a job takes no key of a VM it did not make{why}: deploy {them}"
-    " from a computer of the fleet's"
+    " the run names as the service last read them, and a job takes no key of a VM it did not make, one a stopped run"
+    " made among them: deploy {them} from a computer of the fleet's{why}"
 )
 
 
@@ -1094,7 +1094,7 @@ def _unfiled(host: Host, targets: Sequence[Target]) -> None:
     lacking = set(fleet_keys.lacking(identities))
     unfiled = [target.name for target in targets if target.kind == KIND and target.identity in lacking]
     if unfiled:
-        one, said = len(unfiled) == 1, f" ({why.rstrip('.')})" if why else ""
+        one, said = len(unfiled) == 1, f". {why.rstrip('.')}" if why else ""
         them = "it" if one else "them"
         raise Refused(UNFILED.format(names=", ".join(unfiled), be="is" if one else "are", why=said, them=them))
 

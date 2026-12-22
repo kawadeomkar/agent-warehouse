@@ -294,7 +294,8 @@ async def test_a_machine_its_host_s_newest_read_says_unread_is_started_only_appr
     """Review 632's M3: a machine an older read found running and its host's newest read says unread has no state, so a
     start of it waits as a start and a renewal hands it as no running one. L1: a request's machines are those of the
     host the service named for its run, a whole one's every machine there, and a nameless deploy's the default VM
-    (vm_default_name), which it acts on, where that host holds it; a request with no host named, every host's."""
+    (vm_default_name, its run's --set over the host's: review 683's M3), which it acts on, where that host holds it; a
+    request with no host named, every host's."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     _home(root, github_app="false", vm_default_name="eps")
     older = _report(_vm("alpha", ALPHA, 101, "10.0.0.5"), _vm("eps", BETA, 102, "10.0.0.6"))
@@ -312,13 +313,15 @@ async def test_a_machine_its_host_s_newest_read_says_unread_is_started_only_appr
             ("deploy", {"start": True, "hosted": "far"}),
             ("deploy", {"names": ["gamma", "alpha"], "hosted": "far"}),
             ("destroy", {"hosted": "lab"}),
+            ("deploy", {"start": True, "hosted": "lab", "set": ["vm_default_name=alpha"]}),
+            ("deploy", {"start": True, "hosted": "lab", "set": ["no_such_setting=alpha"]}),
         )
         listed = [[one.name for one in await fleet.machines(verb, given)] for verb, given in asked]
     assert approving.states == {"alpha": "running", "eps": "", "gamma": "running"}
     start = approvals.listed("deploy", {"names": ["eps"], "start": True}, approving)
     assert start is approvals.Reason.START and approving.stopped(["eps"]) and not approving.stopped(["alpha"])
     assert [name for name, *_ in renewing.running] == ["gamma", "alpha"]
-    assert listed == [["alpha", "eps"], ["gamma", "alpha", "eps"], ["eps"], [], ["gamma"], []]
+    assert listed == [["alpha", "eps"], ["gamma", "alpha", "eps"], ["eps"], [], ["gamma"], [], ["alpha"], ["eps"]]
 
 
 @pytest.mark.anyio

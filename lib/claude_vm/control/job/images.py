@@ -249,7 +249,8 @@ async def built(ctx: Context, each: Opened) -> bool:
         return True
     from claude_vm.engine.routes import Filing
 
-    filing = None if each.route is None else Filing(each.route, ctx.file)
+    route = each.route
+    filing = route if isinstance(route, Filing) or route is None else Filing(route, ctx.file, ctx.unfile)
     try:
         wanted = dataclasses.replace(want, vms=())
         made = await golden.build(each.run, host, cast("Route | None", filing), wanted, keys=each.keys)

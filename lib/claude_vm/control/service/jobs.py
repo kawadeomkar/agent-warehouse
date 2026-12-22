@@ -110,8 +110,7 @@ class Plan:
     """What a job-starting operation's arguments ask for: its lock set, named whole, each resource with its mode, and
     the stages its job runs; handed, where given, puts what the job is handed (HANDED_IN) in its folder before it
     starts, which the job's settling removes; inputs, where given, what its inputs hold beside, read for its arguments
-    as it starts; and
-    reached, where given, the machines of those inputs its grant is opened with, by identity (Allowed.handed)."""
+    as it starts; and reached, where given, the machines of those inputs its grant is opened with (Allowed.handed)."""
 
     locks: Callable[[Mapping[str, object]], Locks]
     stages: Callable[[Mapping[str, object]], Sequence[str]]

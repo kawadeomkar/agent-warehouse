@@ -370,14 +370,14 @@ def test_a_deploy_that_reaches_no_vm_it_names_never_asks_the_vms_password(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Card L59 (the coordinator's ruling on item 6): vm_password, one fleet secret, is asked of the key holder only by
-    a deploy that reaches VMs it names, whose configure's sudo and create's cloud-init take it; a template's or aliases'
-    stage, or --check, never asks it, and its host holds none."""
+    a deploy that reaches VMs it names, whose configure's sudo and create's cloud-init take it, --check's reads of them
+    among them (review 683's M2); a template's or aliases' stage never asks it, and its host holds none."""
     host, vault, handed = _host(), _vault(), _handed()
     _unvaulted(monkeypatch)
     password = secrets.entry("vm_password")
     cases = (
         ({}, True), ({"names": ["alpha"]}, True), ({"only": "provision"}, True), ({"only": "template"}, False),
-        ({"only": deploy.ALIASES}, False), ({"check": True}, False),
+        ({"only": deploy.ALIASES}, False), ({"check": True}, True), ({"check": True, "only": "template"}, False),
     )  # fmt: skip
     for n, (arguments, asks) in enumerate(cases):
         keys = Keys(names.DEPLOY, host, vault)
@@ -429,6 +429,63 @@ def test_the_key_holder_is_asked_from_a_worker_thread_its_refusals_read_as_the_e
             held.keys(["a"])
 
     asyncio.run(run())
+
+
+def test_worker_threads_ask_the_key_holder_at_once_through_the_real_client_and_each_is_answered_its_own() -> None:
+    """Review 683's H1: the job's worker threads ask the key holder at once (a controller's VMs made side by side) over
+    the job's one connection, through production's Context and Keys client; each ask is sent once the one before it
+    is answered, each read its own answer, and the connection stays open for the next ask."""
+    import json
+    import shutil
+    import tempfile
+
+    from claude_vm.control.keys.client import Keys as Client
+
+    read: list[dict[str, Any]] = []
+
+    async def served(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        while line := await reader.readline():
+            asked = json.loads(line)
+            read.append(asked)
+            await asyncio.sleep(0.05)
+            params = asked["params"]
+            result = {"key": f"ssh-ed25519 {params['host']}"} if asked["method"] == "host.key" else {"filed": True}
+            writer.write(json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": result}).encode() + b"\n")
+            await writer.drain()
+        writer.close()
+
+    short = Path(tempfile.mkdtemp(prefix="held", dir="/tmp"))
+
+    async def run() -> list[object]:
+        server = await asyncio.start_unix_server(served, str(short / "k.sock"))
+        client = await Client.connect(short / "k.sock")
+        try:
+            ctx = job_main.Context(cast("Any", SimpleNamespace(granted=lambda: client)))
+            held = opening._held(ctx, asyncio.get_running_loop())
+            both = await asyncio.gather(
+                asyncio.to_thread(held.keys, ["vm-a"]),
+                asyncio.to_thread(held.file, "vm-b", "ssh-ed25519 B"),
+                asyncio.to_thread(held.keys, ["vm-c"]),
+            )
+            after = await asyncio.to_thread(held.keys, ["vm-d"])
+            return [*both, after]
+        finally:
+            await client.aclose()
+            server.close()
+            await server.wait_closed()
+
+    try:
+        answers = asyncio.run(run())
+    finally:
+        shutil.rmtree(short)
+    assert answers == [
+        {"vm-a": ("ssh-ed25519 vm-a",)},
+        True,
+        {"vm-c": ("ssh-ed25519 vm-c",)},
+        {"vm-d": ("ssh-ed25519 vm-d",)},
+    ]
+    assert [asked["id"] for asked in read] == [1, 2, 3, 4]
+    assert sorted(asked["params"]["host"] for asked in read) == ["vm-a", "vm-b", "vm-c", "vm-d"]
 
 
 def test_the_map_holds_the_grant_s_rows_alone_and_a_refused_one_is_said_by_its_entry(

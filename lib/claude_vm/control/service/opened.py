@@ -179,6 +179,19 @@ def _own(value: object) -> object:
     return "" if value is None else str(value)
 
 
+def _run_default(words: object, environ: Mapping[str, str]) -> str | None:
+    """The default VM's name a deploy's --set words give for its run (vm_default_name), as the job reads them
+    (verbs._chosen): None where they give none, or are refused, which the job then says."""
+    from claude_vm.fleet import overrides
+
+    try:
+        given = overrides.run_values(words if isinstance(words, list) else (), secrets=(), environ=environ)
+    except overrides.Refused:
+        return None
+    named = given.get(DEFAULT_NAME)
+    return named if isinstance(named, str) and named else None
+
+
 class Opened:
     """The service's Fleet (main.Fleet) over the fleet at home and the status reads store keeps, whose documents
     documents reads, answering as main.Unopened while home holds no fleet's record this program reads: each host's
@@ -277,7 +290,7 @@ class Opened:
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         """The machines a request of verb names, each whole, in its order, of the host the service named for its run
         (HOSTED) where it named one: a whole deploy's every machine there, and a nameless deploy's the default VM
-        (vm_default_name), which it acts on."""
+        (vm_default_name, its run's --set over the host's, as the job reads it: verbs._chosen), which it acts on."""
         from claude_vm.control.job.verbs import HOSTED
         from claude_vm.control.service import approvals
 
@@ -288,7 +301,9 @@ class Opened:
         if approvals.whole(verb, arguments):
             return [approvals.Machine(one.name, one.identity, one.vmid) for one in every]
         if verb == DEPLOY and not named:
-            default = await self._setting(DEFAULT_NAME, hosted if isinstance(hosted, str) else None)
+            default = _run_default(arguments.get("set"), self.environ)
+            if default is None:
+                default = await self._setting(DEFAULT_NAME, hosted if isinstance(hosted, str) else None)
             named = [default] if isinstance(default, str) and default else None
         if not isinstance(named, list):
             return ()
