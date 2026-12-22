@@ -95,7 +95,11 @@ UNDROPPED: Final = (
     "error: {record} keeps control's plan for VMID {vmid}, and the hand-over it began is under way: --replan drops a"
     " plan only where nothing of it is made yet, so nothing was changed. Run control as it was planned: {line}"
 )
-REPLANNED: Final = "Dropped the plan {record} kept: this run plans the control VM afresh."
+REPLANNED: Final = (
+    "This run plans the control VM afresh: the plan {record} keeps is replaced at its yes, and kept as it is until"
+    " then.{export}"
+)
+EXPORT_LEFT: Final = " The export that plan named stays where it is: {target}."
 TAKEN: Final = (
     "error: VMID {vmid} was taken by another VM after the plan was said: nothing was made, and control run again plans"
     " the next free VMID"
@@ -452,12 +456,12 @@ TAILNET_KEY: Final = (
     "A Tailscale auth key for the control VM, single-use, tagged and pre-authorised (pasted; never kept or shown):"
 )
 UNKEYED: Final = (
-    "error: that is no Tailscale auth key (tskey-auth-...; {shape}): nothing was sent, and control run again asks it"
-    " again"
+    "error: no Tailscale auth key (tskey-auth-...) was given: nothing was sent, and control run again asks it again"
 )
 # §16.11
 ASKS: Final = 3
-SHAPED: Final = "{refused} ({shape}): asked again, {left} more {times} at most."
+REASKED: Final = "{refused}: asked again, {left} more {times} at most."
+SHAPED: Final = "What was refused, never shown: {shape}."
 KEY_REFUSED: Final = "That is no Tailscale auth key (tskey-auth-...)"
 PASSPHRASE_REFUSED: Final = "That is no passphrase of one line of text, at most 1024 characters"
 PREFIXES: Final = ("tskey-auth-", "tskey-client-", "tskey-api-")
@@ -741,10 +745,13 @@ def _record(
     from .. import store as atomic
 
     said = {"format": FORMAT, **plan.kept, "vmid": vmid, "mark": secrets.token_hex(8)}
-    if _keyed_alone(folder):
+    replaced = _replaced_record(folder)
+    if replaced.get(KEYED) is True:
         said[KEYED] = True
     if export is not None:
         said["export"] = os.fspath(export)
+    if not rebuild and old is None:
+        rebuild, old = replaced.get("rebuild", ""), replaced.get("old")
     if rebuild:
         said["rebuild"] = rebuild
     if old is not None:
@@ -935,6 +942,19 @@ def _imported_now(where: Any, said: Mapping[str, Any]) -> bool:
     return vault in ("", imported) and said.get("export_hosts") == said.get("hosts", [])
 
 
+def _replaced_record(folder: Path) -> dict[str, Any]:
+    """What of folder's record the next one carries (review 664's H1 and M1): its KEYED mark, and a rebuild's digest
+    and old control VM; nothing of a record unread."""
+    try:
+        said = json.loads((folder / RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(said, dict):
+        return {}
+    kept = {field: said[field] for field in ("rebuild", "old") if field in said and "format" in said}
+    return {**kept, KEYED: True} if said.get(KEYED) is True else kept
+
+
 def _keyed_alone(folder: Path) -> bool:
     try:
         return json.loads((folder / RECORD).read_text(encoding="utf-8")) == {KEYED: True}
@@ -1037,9 +1057,9 @@ def prepared(folder: Path, plan: Plan) -> dict[str, Any] | None:
 
 
 def replanned(admin: Administrator, folder: Path, kept: Mapping[str, Any], waits: _Waits) -> None:
-    """The record kept dropped, where nothing of its plan is made (card L46y): Refused, nothing changed, where its
-    hand-over began (a store, a VM handed, the hand-over under way: UNDROPPED) or a guest at its VMID carries its mark
-    or cannot be read (MADE_FROM)."""
+    """Whether the record kept may be replaced, nothing of its plan made (card L46y): Refused where its hand-over began
+    (a store, a VM handed, the hand-over under way: UNDROPPED) or a guest at its VMID carries its mark or cannot be read
+    (MADE_FROM). It deletes nothing: _record replaces the record at the run's yes (review 664's H1)."""
     from ..pve import outside
 
     filled = {"record": folder / RECORD, "vmid": kept["vmid"], "name": kept["name"], "line": _line(kept)}
@@ -1049,7 +1069,6 @@ def replanned(admin: Administrator, folder: Path, kept: Mapping[str, Any], waits
     found = _found(admin, plan, int(kept["vmid"]), 0.0, waits, _quiet)
     if found is not None and (found[1] is None or outside.marked(found[1].description, str(kept["mark"]))):
         raise Refused(printer.said(MADE_FROM, filled))
-    (folder / RECORD).unlink(missing_ok=True)
 
 
 def lacking(
@@ -1114,15 +1133,26 @@ def _filed(folder: Path) -> list[str]:
         return []
 
 
-def unpinned(folder: Path, ip: str) -> None:
+def unpinned(folder: Path, ip: str) -> list[str]:
     """folder's known_hosts without its line for ip: the lost control VM's, which a rebuild at its address pins again
-    (card L24b)."""
+    (card L24b); the lines it held before."""
     from .. import store as atomic
 
     held = _filed(folder)
     kept = [row for row in held if row.split(" ", 1)[0] != ip]
     if kept != held:
         atomic.replace(folder / state.KNOWN_HOSTS, "".join(f"{row}\n" for row in kept), 0o600)
+    return held
+
+
+def _repinned(folder: Path, held: list[str]) -> None:
+    """folder's known_hosts as it held held before unpinned, a line filed since kept after them."""
+    from .. import store as atomic
+
+    now = _filed(folder)
+    if now != held:
+        rows = [*held, *(row for row in now if row not in held)]
+        atomic.replace(folder / state.KNOWN_HOSTS, "".join(f"{row}\n" for row in rows), 0o600)
 
 
 def pinned(folder: Path, ip: str, said: str) -> str:
@@ -1398,14 +1428,15 @@ def _cloned(
     admin: Administrator, plan: Plan, folder: Path, vmid: int, mark: str, fresh: bool, waits: _Waits, say: Any
 ) -> Any:
     """The VM at vmid as found, or cloned where none is; None where this run cloned it, its address's pin dropped before
-    the clone is sent, so that its new host key is pinned afresh (card L46t), every other line of known_hosts kept."""
+    the clone is sent, so that its new host key is pinned afresh (card L46t), every other line of known_hosts kept, and
+    filed again where the clone found a VM there (review 664's L1)."""
     from ..pve import outside
     from ..pve.client import Exists
 
     found = _found(admin, plan, vmid, 0.0, waits, say)
     if found is not None:
         return _judged(plan, folder, vmid, found, mark, fresh)
-    unpinned(folder, plan.ip)
+    held = unpinned(folder, plan.ip)
     say(f"Cloning the base template {plan.template} onto VMID {vmid} as {plan.name}, in no pool.")
     try:
         admin.follow(outside.clone(admin, plan.node, plan.template, vmid, plan.name, mark), stop=waits.stop)
@@ -1415,6 +1446,7 @@ def _cloned(
         found = _found(admin, plan, vmid, LISTING_LAG, waits, say)
         if found is None:
             raise Refused(UNDER_WAY.format(vmid=vmid)) from None
+        _repinned(folder, held)
         return _judged(plan, folder, vmid, found, mark, fresh)
     return None
 
@@ -1749,16 +1781,16 @@ def fleet_token(place: _Place, key: Secret) -> Secret:
 
 
 def shape(plain: str, kind: str) -> str:
-    """What a hidden answer of fleet/secrets.py's kind was, never its text (card L46u): its length, the PREFIXES it
-    begins with (an auth key's), and each character the kind's class refuses by its place, kind and code point, the
-    first SAID_MOST."""
+    """What a hidden answer of fleet/secrets.py's kind was, never its text (card L46u): its length but a password's
+    (review 664's M2), the PREFIXES it begins with (an auth key's), and each character the kind's class refuses by its
+    place, kind and code point, the first SAID_MOST."""
     import re
     import unicodedata
 
     from ..fleet.secrets import KINDS
 
     one = re.compile(re.findall(r"\[[^\]]*\]", KINDS[kind].pattern)[0])
-    said = [f"{len(plain)} characters"]
+    said = [] if kind == "password" else [f"{len(plain)} characters"]
     if kind == "auth_key":
         begun = [prefix for prefix in PREFIXES if plain.startswith(prefix)]
         said.append(f"beginning with {begun[0]}" if begun else "beginning with none of " + ", ".join(PREFIXES))
@@ -1775,23 +1807,24 @@ def shape(plain: str, kind: str) -> str:
     return ", ".join(said) if refused else ", ".join([*said, "no character refused"])
 
 
-async def _hidden(ctx: Context, asked: str, kind: str, refused: str) -> tuple[str, str]:
-    """A hidden answer of kind, asked again where the kind refuses it, ASKS times at most, each refusal's shape said
-    with the question (SHAPED): the answer, "" for none given, and the last refusal's shape where none was taken."""
+async def _hidden(ctx: Context, asked: str, kind: str, refused: str) -> str:
+    """A hidden answer of kind, asked ASKS times in all where the kind refuses it, each refusal's shape shown at the
+    terminal alone before the question again (SHAPED, ask's shown: in no event, record or log, review 664's M2): the
+    answer, "" where none was taken."""
     from ..fleet.secrets import KINDS
     from ..runs import ask
     from ..secret import Secret
 
-    question, said = asked, ""
+    question, shown = asked, None
     for left in range(ASKS - 1, -1, -1):
-        given = await ask.ask(ctx, question, Secret(""), hidden=True)
+        given = await ask.ask(ctx, question, Secret(""), hidden=True, shown=shown)
         plain = given if isinstance(given, str) else given.reveal()
         if not plain or KINDS[kind].allows(plain):
-            return plain, ""
-        said = shape(plain, kind)
+            return plain
         times = "time" if left == 1 else "times"
-        question = f"{SHAPED.format(refused=refused, shape=said, left=left, times=times)} {asked}"
-    return "", said
+        question = f"{REASKED.format(refused=refused, left=left, times=times)} {asked}"
+        shown = Secret(SHAPED.format(shape=shape(plain, kind))) if ask.shows() else None
+    return ""
 
 
 async def _passphrase(
@@ -1802,7 +1835,7 @@ async def _passphrase(
     from ..runs import ask
     from ..secret import Secret
 
-    plain, _said = await _hidden(ctx, asked, "password", PASSPHRASE_REFUSED)
+    plain = await _hidden(ctx, asked, "password", PASSPHRASE_REFUSED)
     if not plain:
         return refusals[0]
     second = await ask.ask(ctx, again, Secret(""), hidden=True)
@@ -2056,7 +2089,6 @@ def control(run: Any, **values: object) -> int:
         from ..engine import init as engine_init
         from ..fleet import machines as listed_machines
         from ..fleet import mark as marks
-        from ..fleet.secrets import KINDS
         from ..guest import signin
         from ..pve import outside
         from ..pve.answers import ProxmoxError
@@ -2096,9 +2128,9 @@ def control(run: Any, **values: object) -> int:
             request |= {} if freed is None else {handover.FREED: freed}
             answer = await handed(ctx.job, folder, plan, handover.TAILNET, request, way, program)
             if answer.get("joined") is not True:
-                plain, shaped = await _hidden(ctx, TAILNET_KEY, "auth_key", KEY_REFUSED)
+                plain = await _hidden(ctx, TAILNET_KEY, "auth_key", KEY_REFUSED)
                 if not plain:
-                    said.append(UNKEYED.format(shape=shaped or "none given"))
+                    said.append(UNKEYED)
                     return None
                 say(f"Joining the control VM to the tailnet as {hostname}, and serving its page there.")
                 answer = await handed(ctx.job, folder, plan, handover.TAILNET, {**request, "key": plain}, way, program)
@@ -2164,7 +2196,7 @@ def control(run: Any, **values: object) -> int:
             typed = sealed_with[0].reveal() if sealed_with else None
             answer = await over(at, handover.IMPORT, {**request, "passphrase": typed}, INSTALL_MOST, tail=data)
             if answer.get("asked") and typed is None:
-                plain, _shaped = await _hidden(ctx, EXPORT_ASK, "password", PASSPHRASE_REFUSED)
+                plain = await _hidden(ctx, EXPORT_ASK, "password", PASSPHRASE_REFUSED)
                 if not plain:
                     raise Refused(IMPORT_UNOPENED)
                 sealed_with.append(Hidden(plain))
@@ -2226,7 +2258,12 @@ def control(run: Any, **values: object) -> int:
 
         async def administered(where: _Place) -> Administrator:
             login = logins.pop(where.host, None)
-            why = "" if login is None else await asyncio.to_thread(renewed, login)
+            try:
+                why = "" if login is None else await asyncio.to_thread(renewed, login)
+            except BaseException:
+                if login is not None:
+                    login.admin.close()
+                raise
             if login is not None and why:
                 login.admin.close()
                 login = None
@@ -2387,7 +2424,10 @@ def control(run: Any, **values: object) -> int:
                         replan = Line("control", {**again.values, "replan": True}, host_flag="")
                         raise Refused(printer.said(REPLAN_NAMED, {"refused": str(differs), "line": replan})) from None
                 await asyncio.to_thread(replanned, admin, folder, differs.kept, _Waits(stop=ctx.stopping))
-            say(REPLANNED.format(record=folder / RECORD))
+                earlier = differs.kept.get("export")
+                there = isinstance(earlier, str) and os.path.lexists(earlier)
+                left = EXPORT_LEFT.format(target=earlier) if there else ""
+                say(REPLANNED.format(record=folder / RECORD, export=left))
             return None
 
         async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:
