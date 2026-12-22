@@ -91,8 +91,10 @@ class Host(SimpleNamespace):
 
 
 def _host(**settings: object) -> Host:
+    """A host opened in a job: its home handed no machines.yml, the settings files read where none is."""
     values = {name: SimpleNamespace(value=value) for name, value in {**NAMED, **settings}.items()}
-    home = paths.Home(Path("/nonexistent/l21a"), Path("/nonexistent/l21a/state"), Path("/nonexistent/key"), "variable")
+    plain = paths.Home(Path("/nonexistent/l21a"), Path("/nonexistent/l21a/state"), Path("/nonexistent/key"), "variable")
+    home = dataclasses.replace(plain, handed=paths.Handed("", "", "", functools.partial(overrides.read, plain)))
     return Host(name=HOST, host_flag="", values=values, secrets={}, home=home)
 
 
@@ -579,6 +581,18 @@ def test_at_a_controller_a_deploy_job_naming_a_machine_machines_yml_lists_is_ref
         said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
         assert any(line in one for one in said) if line else not any("machines.yml" in one for one in said), said
     assert len(walked) == 1 and not (tmp_path / "fleet" / "machines.yml").exists()
+    # Review 670's H1 and L1: --only provision with no name takes the default VM's too; a home handed nothing refuses.
+    dev = "dev:\n  address: 192.0.2.42\n  user: me\n"
+    for asked, handed in (({"only": "provision"}, dev), ({"names": ["alpha"]}, None)):
+        host, plain = _host(), paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+        given = None if handed is None else paths.Handed(handed, "", "", functools.partial(overrides.read, plain))
+        host.home = dataclasses.replace(plain, handed=given)
+        ctx = Ctx(asked)
+        assert asyncio.run(verbs.Deploy(_opening(host, Run("/listed-job")))(ctx)) == "failed"
+        said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
+        line = "error: vm_default_name is dev, a machine" if handed else f"error: {opening.UNLISTED}"
+        assert any(line in one for one in said), said
+    assert len(walked) == 1
 
 
 def test_a_deploy_job_s_walk_is_asked_to_write_no_machine_s_marker(monkeypatch: pytest.MonkeyPatch) -> None:

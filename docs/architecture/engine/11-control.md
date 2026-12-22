@@ -526,10 +526,11 @@ agent's job only those of them an agent may change (`mcp/confirm.py`'s `ALLOWED`
 with its reason (`REFUSED`, by verb too: a program, a file or ssh's options on the controller, where the vault sends a secret
 (`ROUTED`), the repositories, the host and its template, who reaches the VMs, what runs on them, and the guards).
 `deploy --only ssh-config` is refused: its whole effect is this computer's aliases, which a job would write into its
-own home on the controller. A machine machines.yml lists is refused as a computer refuses it
-(`fleet.listed_refusal`, read in the fleet's home before anything is declared), and any one left after that, which a
-job reaches none of; a controller's job reads the text of the controller's machines.yml the service hands in place of
-the file its home lacks (card L58, below).
+own home on the controller. A machine machines.yml lists is refused as a computer refuses it, before the host is
+opened (`fleet.listed_refusal` of the names typed, `fleet.chosen_refusal` of the default VM's where none is, a
+nameless deploy's and `--only provision`'s alike), and any one left after that, which a job reaches none of: the job
+reads the text of the controller's machines.yml the service hands in place of the file its home lacks, and one handed
+none is refused (card L58, below; review 670).
 A job writes and removes no machine's marker, which at a fleet with a controller the person's
 computer alone writes: `--adopt` is refused before the host is opened, and the walk, asked with `marking` false
 (`deploy.py`'s `Asked`), refuses at its start a machine it would adopt (the write at `adopting`) or whose unfinished

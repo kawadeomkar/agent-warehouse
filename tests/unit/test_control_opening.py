@@ -199,10 +199,10 @@ def _handed_at(person: Path) -> dict[str, object]:
 
 
 def _deployed(
-    folder: Path, host: str, vault: Mapping[str, Secret], handed: Mapping[str, Any], *chosen: str
+    folder: Path, host: str, vault: Mapping[str, Secret], handed: Mapping[str, Any], *chosen: str, said: list[str]
 ) -> tuple[str, list[str]]:
-    """chosen deployed by production's deploy job (job_main.works()), nothing of it patched: its end and what it said.
-    The job's home is never given a machines.yml."""
+    """chosen deployed by production's deploy job (job_main.works()), nothing of it patched: its end and what it said,
+    each secret it asked the key holder for put in said. The job's home is never given a machines.yml."""
     keys = Keys(names.DEPLOY, host, vault)
     ctx, job = _ctx(folder, names.DEPLOY, {verbs.HOSTED: host, "names": list(chosen)}, keys, handed)
     job.approved, job.agent, job.machines, job.shielded, job.outlasting = (), False, (), 0, []
@@ -210,6 +210,7 @@ def _deployed(
     end = asyncio.run(job_main.works()[names.DEPLOY](ctx))
     held = paths.held(os.path.join(job.home, opening.HOME))
     assert not (paths.fleet_dir(held) / machines.FILE).exists()
+    said.extend(keys.asked)
     return end, [str(event["text"]) for event in job.events.said]
 
 
@@ -227,10 +228,21 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     host, vault, where, person = _host(), _vault(), _where(), tmp_path / "person"
     _unvaulted(monkeypatch)
     (paths.fleet_dir(where) / machines.FILE).write_text(LISTED)
-    end, said = _deployed(tmp_path / "listed", host, vault, _handed_at(person), "pi")
+    asked: list[str] = []
+    end, said = _deployed(tmp_path / "listed", host, vault, _handed_at(person), "pi", said=asked)
     assert end == "failed" and verbs.LISTED.format(names="pi", be="is") in said, said
+    # Review 670's L3: refused before the host is opened, no secret asked; and L1: handed no machines.yml, refused.
+    assert asked == []
+    files = {key: value for key, value in cast("dict[str, Any]", _handed()[layer.FILES]).items() if key != layer.LISTED}
+    end, said = _deployed(tmp_path / "unlisted", host, vault, {**_handed(), layer.FILES: files}, "delta", said=asked)
+    assert end == "failed" and f"error: {opening.UNLISTED}" in said and asked == [], said
+    # Review 670's H1: a deploy naming none takes the default VM's name, held to machines.yml before the host is opened.
+    default = str(overrides.resolve(where, host)["vm_default_name"].value)
+    (paths.fleet_dir(where) / machines.FILE).write_text(f"{default}:\n  address: 192.0.2.43\n  user: me\n")
+    end, said = _deployed(tmp_path / "default", host, vault, _handed_at(person), said=asked)
+    assert end == "failed" and any(f"vm_default_name is {default}" in line for line in said) and asked == [], said
     (paths.fleet_dir(where) / machines.FILE).unlink()
-    end, said = _deployed(tmp_path / "keyed", host, vault, _handed_at(person), "alpha")
+    end, said = _deployed(tmp_path / "keyed", host, vault, _handed_at(person), "alpha", said=asked)
     unfiled = fleet.UNFILED.format(names="alpha", be="is", them="it")
     assert end == "failed" and any(unfiled in line for line in said), said
     layout = hosts.Layout(where)
@@ -239,15 +251,15 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     hosts.write(layout, "nuc", hosts.MISSING, change=lambda held: held.update({**fields, "address": "192.0.2.30"}))
     (person / ".ssh").mkdir(parents=True)
     (person / ".ssh" / "agent-warehouse.conf").write_text(_alias("delta", "nuc"))
-    end, said = _deployed(tmp_path / "aliased", host, vault, _handed_at(person), "delta")
+    end, said = _deployed(tmp_path / "aliased", host, vault, _handed_at(person), "delta", said=asked)
     assert end == "failed" and any("delta is a VM of nuc" in line for line in said), said
-    end, said = _deployed(tmp_path / "unasked", host, vault, _handed_at(person), "echo")
+    end, said = _deployed(tmp_path / "unasked", host, vault, _handed_at(person), "echo", said=asked)
     unasked = fleet.UNASKED.format(hosts="nuc", names="echo")
     assert end == "failed" and any(unasked in line for line in said), said
     (layout.hosts_dir / "nuc" / hosts.HOST_FILE).write_text("address: [\n")
     handed = _handed_at(person)
     assert cast("dict[str, Any]", handed[layer.FILES])[layer.HOSTS]["nuc"] is None
-    end, said = _deployed(tmp_path / "unread", host, vault, handed, "echo")
+    end, said = _deployed(tmp_path / "unread", host, vault, handed, "echo", said=asked)
     assert end == "failed" and any(unasked in line for line in said), said
 
 
