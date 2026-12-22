@@ -1179,8 +1179,10 @@ every host's VMs again and hands over what they made before it names that host's
 mark of none over a record that names a controller. Once the record names the control VM, `aw init` at the computer is
 refused before it writes anything (`engine/init.py`'s `HANDED`, card L67, X25a's F6): no vault, vault key or token
 comes back to a computer the take emptied, and the sentence names the record and the control VM and, where that
-control VM was retired at another computer, the import (`mode.ELSEWHERE`); its `--check`, `--print-commands`,
-`--export`, `--import` and `--rekey` are as at any computer (`test_aw_mixed_mark.py`). A run again with the hand-over
+control VM was retired at another computer, the import (`mode.ELSEWHERE`); its `--check` with no vault left says
+that sentence in place of the vault's line, which would say init makes one (review 684's D8), and with the vault there,
+as `--print-commands`, `--export`, `--import` and `--rekey`, is as at any computer (`test_aw_mixed_mark.py`). A run again
+with the hand-over
 under way asks nothing and first
 checks that it goes to the controller `controller.json` names (`ELSEWHERE` otherwise), that `bootstrap_key` is there, is
 an ed25519 key and is the key its `.pub` names, refused `UNHELD` with the hand-over kept where it is not (review 601's

@@ -380,7 +380,7 @@ def test_init_at_a_computer_whose_record_names_the_controller_never_copies_a_mar
     """Review 605's H1, its probe: the record as a hand-over leaves it, the controller named, under a mark of none:
     init --check says behind's line, which tells nobody to retire, and init is refused (card L67's HANDED, X25a's F6),
     the record kept byte for byte; under the mark naming that controller, as control's last step leaves it, with the
-    vault and its key gone as the take leaves them, refused alike, no vault or key written."""
+    vault and its key gone as the take leaves them, refused alike, no vault or key written, and --check says HANDED."""
     assert _init(fake, "--no-prompt", "--machines").returncode == EXITS["done"]
     held = record.read(_home())
     assert held is not None
@@ -408,6 +408,11 @@ def test_init_at_a_computer_whose_record_names_the_controller_never_copies_a_mar
     named = _init(fake, *given)
     assert (named.returncode, named.stderr.strip().splitlines()[-1]) == (EXITS["refused"], handed), named
     assert record.path(_home()).read_bytes() == kept and not vault.exists() and not key.exists()
+    # Review 684's D8, a case of its own: --check with no vault left says HANDED in place of the vault's line, which
+    # said it has none yet and that init makes it.
+    checked = _init(fake, "--check")
+    assert (checked.returncode, checked.stderr.strip().splitlines()[-1]) == (EXITS["refused"], handed), checked
+    assert "has none yet" not in checked.stdout + checked.stderr, checked
     assert mark.parse(_comment(fake.base)) == mark.Mark(held.fleet, CONTROLLER)
 
 
