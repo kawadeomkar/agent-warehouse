@@ -413,7 +413,8 @@ async def test_a_start_refused_as_a_busy_controller_writes_nothing_and_its_row_s
     """Review 551's M1: while the updater's switch has the job socket stopped, a row's start is refused controller.busy
     before its admission: no job, so no lost one the attention list names and no request_id bound, and the row is not
     recorded, its due time unmoved, so a tick once the socket is back starts it under the same request_id. A
-    controller held for its retire (card L25a) refuses it controller.held and leaves the row due the same way."""
+    controller held for its retire (card L25a) starts no row at all, so nothing is refused or audited each tick while
+    it holds (review 673's L5), and leaves the row due the same way."""
     async with _service(tmp_path) as service:
         await service.scheduler.put("status", names.READ_STATUS, due_at=1000, period=3600)
         if held:
@@ -421,6 +422,7 @@ async def test_a_start_refused_as_a_busy_controller_writes_nothing_and_its_row_s
         service.units.stopped = not held
         assert await service.scheduler.tick(service.api) == []
         row, made = await service.row("status"), await service.rows("SELECT id FROM jobs")
+        refused = await service.rows("SELECT outcome FROM audit WHERE outcome = 'controller.held'")
         items = [item.kind for item in await attention.Attention(service.store, Read(), service.seal).items()]
         await service.store.write(_unheld)
         service.units.stopped = False
@@ -428,6 +430,7 @@ async def test_a_start_refused_as_a_busy_controller_writes_nothing_and_its_row_s
         assert await service.scheduler.tick(service.api) == ["status"]
         started = await service.rows("SELECT id, request_id FROM jobs")
     assert (row, made, [kind for kind in items if kind.startswith(attention.JOBS)]) == ((None,) * 4 + (1000,), [], [])
+    assert refused == [], refused
     assert [request for _, request in started] == [schedule.request_id("status", 1000)]
     assert service.faults == []
 

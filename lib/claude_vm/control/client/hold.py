@@ -30,7 +30,16 @@ UNHELD: Final = (
     "error: the controller {controller} did not hold for the retire ({why}): nothing of the record or the pool's mark"
     " was changed; {retire} run again asks it again"
 )
+STANDS: Final = (
+    "error: the controller {controller} is held for the retire ({why}), and the hold stands: nothing of the record or"
+    " the pool's mark was changed; {retire} run again goes on from the hold"
+)
+MAYBE: Final = (
+    "error: the controller {controller} may be held for the retire ({why}), which this computer could not read again:"
+    " nothing of the record or the pool's mark was changed; {retire} run again asks it again and goes on from the hold"
+)
 UNREAD: Final = "it answered in a form this aw does not read"
+UNDIGESTED: Final = (retiring.UNDIGESTED, retiring.UNREAD)
 
 
 class Session(Protocol):
@@ -46,12 +55,14 @@ def held(
     most: float = MOST,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    again: Callable[[], Session] | None = None,
 ) -> retire.Hold:
     """The controller held over session and drained (retire.hold, then retire.drained each step seconds, most seconds
     at most): its Hold, the store's digest the last answer's. retire.Refused, exit 2, naming the jobs still open at the
-    deadline, or why the controller did not hold; say is given each change of the jobs waited for."""
+    deadline, or whether it holds (an answer lost is read again once over again's new session); say is given each
+    change of the jobs waited for."""
     started = clock()
-    answer = _asked(session, retiring.HOLD, controller)
+    answer = _asked(session, retiring.HOLD, controller, again)
     waited: tuple[str, ...] = ()
     while True:
         jobs = _jobs(answer)
@@ -61,36 +72,58 @@ def held(
             waited = jobs
             say(WAITING.format(controller=controller, count=len(jobs), jobs=", ".join(jobs[:SHOWN_MOST])))
         if clock() - started >= most:
-            answer = _asked(session, retiring.DRAINED, controller)
+            answer = _asked(session, retiring.DRAINED, controller, again)
             jobs = _jobs(answer)
             if jobs:
                 named = {"controller": controller, "count": len(jobs), "seconds": int(most), "retire": retire.RETIRE}
                 raise retire.Refused(printer.said(LEFT, {**named, "jobs": ", ".join(jobs[:SHOWN_MOST])}))
             continue
         sleep(step)
-        answer = _asked(session, retiring.DRAINED, controller)
+        answer = _asked(session, retiring.DRAINED, controller, again)
 
 
-def _asked(session: Session, method: str, controller: str) -> Mapping[str, object]:
+def _asked(session: Session, method: str, controller: str, again: Callable[[], Session] | None) -> Mapping[str, object]:
+    """method's answer over session; else retire.Refused saying whether the controller holds: UNHELD where it refused
+    the hold or says it holds none, STANDS where it says the hold stands, else what retire.drained over again's new
+    session reads once (MAYBE where nothing can be read)."""
     from claude_vm.control.client import transport
 
     try:
         answer = session.call(method, {})
     except transport.Answered as answered:
         why = f"{answered.code}: {answered.message}"
+        if answered.code in UNDIGESTED:
+            raise _said(STANDS, controller, why) from None
+        unheld = method == retiring.HOLD or answered.code == retiring.UNHELD
+        raise _said(UNHELD if unheld else MAYBE, controller, why) from None
     except transport.Lost as lost:
-        why = str(lost)
-    else:
-        if _formed(answer):
-            assert isinstance(answer, Mapping)
-            return answer
-        why = UNREAD
-    said = {
-        "controller": controller,
-        "why": one_line(why, 400).removeprefix("error: ").rstrip("."),
-        "retire": retire.RETIRE,
-    }
-    raise retire.Refused(printer.said(UNHELD, said))
+        raise _read_again(again, controller, str(lost)) from None
+    if not _formed(answer):
+        raise _read_again(again, controller, UNREAD)
+    assert isinstance(answer, Mapping)
+    return answer
+
+
+def _read_again(again: Callable[[], Session] | None, controller: str, why: str) -> retire.Refused:
+    """What retire.drained, which writes nothing, says of the hold once over again's new session, why the answer
+    before was not read: the hold standing, none, or MAYBE where it cannot be read."""
+    from claude_vm.control.client import transport
+
+    if again is None:
+        return _said(MAYBE, controller, why)
+    try:
+        answer = again().call(retiring.DRAINED, {})
+    except transport.Answered as answered:
+        words = UNHELD if answered.code == retiring.UNHELD else STANDS if answered.code in UNDIGESTED else MAYBE
+        return _said(words, controller, why)
+    except transport.Lost:
+        return _said(MAYBE, controller, why)
+    return _said(STANDS if _formed(answer) else MAYBE, controller, why)
+
+
+def _said(words: str, controller: str, why: str) -> retire.Refused:
+    said = one_line(why, 400).removeprefix("error: ").rstrip(".")
+    return retire.Refused(printer.said(words, {"controller": controller, "why": said, "retire": retire.RETIRE}))
 
 
 def _formed(answer: object) -> bool:

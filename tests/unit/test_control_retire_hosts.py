@@ -21,8 +21,9 @@ MARK = marks.Mark(FLEET, CONTROLLER)
 
 @dataclasses.dataclass
 class Admin:
-    """A host's administrator, stood in: its pool's comment, each write kept, a write refused once stopping is set, and
-    the comment read again after a write the one lost holds, where it holds one."""
+    """A host's administrator, stood in: its pool's comment, each write kept, a write refused once stopping is set, or
+    of more than one line as pve/access.py's _comment refuses it, and the comment read again after a write the one lost
+    holds, where it holds one."""
 
     comment: str
     writes: list[str] = dataclasses.field(default_factory=list)
@@ -33,6 +34,8 @@ class Admin:
         return dataclasses.make_dataclass("Pool", ["comment"])(self.comment)
 
     def pool_comment(self, pool: str, comment: str) -> None:
+        if "\n" in comment:
+            raise ValueError("a comment is one line of text")
         if self.stopping:
             raise ProxmoxError("the host did not answer")
         self.writes.append(comment)
@@ -44,7 +47,7 @@ def _pools(*admins: Admin) -> list[retire_hosts.Pool]:
 
 
 def _comment(controller: str, fleet: str = FLEET) -> str:
-    return f"the person's own words\n{marks.Mark(fleet, controller).line}\nmore of them"
+    return f"the person's own words {marks.Mark(fleet, controller).line} more of them"
 
 
 def test_every_host_s_mark_is_rewritten_to_none_the_rest_kept_and_one_already_none_left() -> None:
@@ -108,3 +111,13 @@ def test_a_mark_read_again_that_does_not_name_none_refuses_and_none_is_copied(lo
     assert f"it holds {why}, not this fleet's mark naming none" in refused.value.sentence
     with pytest.raises(ValueError, match="one pool at least"):
         retire_hosts.unnamed([], MARK)
+
+
+def test_a_pool_comment_of_more_than_one_line_refuses_naming_its_pool_and_host() -> None:
+    """Review 673's L2: Proxmox holds a comment of several lines, which the administrator's client refuses to write
+    (a ValueError): refused as the step's own sentence, naming the pool and host, with nothing written."""
+    first, second = Admin(_comment(CONTROLLER)), Admin(f"the person's words\n{MARK.line}")
+    with pytest.raises(retire.Refused) as refused:
+        retire_hosts.unnamed(_pools(first, second), MARK)
+    assert refused.value.sentence.startswith("error: the pool aw's mark on the host pve2 cannot be rewritten")
+    assert "one line" in refused.value.sentence and first.writes == second.writes == [], refused.value.sentence

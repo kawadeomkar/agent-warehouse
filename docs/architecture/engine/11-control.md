@@ -1184,48 +1184,56 @@ keeps the asking device as the holder (the setting `retire.held`) in the one tra
 and audits the hold; a hold by another computer is refused `retire.elsewhere`, naming the holder. From that transaction
 on, the one admission (`jobs._admit`) refuses every job `controller.held` but an export (`backup.export`, which the
 retire asks again inside the window where the store changed) and the retire's own key job for a VM a drained job made
-(`retire.keyed`, the card's step 6, where the holding computer asks it; review 665's H1), its refusal audited alone, and
-the scheduler leaves a row so refused due, as one refused `controller.busy`. Nothing in flight is cancelled and nothing
-waits inside the answer (B2: a hold that answered only once its jobs had ended looked like a dead controller at the
-client's limit): `retire.hold` and `retire.drained`, which reads the same and writes nothing, answer at once with each
-open job, its kind, its state and what it locks, and the digest of the document the key holder's store would export,
-read from the key holder's `status` (`exported`, `keys/store.py`'s `digest`: a hash, never a value); a digest not read
-refuses `retire.undigested` with the hold standing. The computer's side (`client/hold.py`'s `held`) asks `retire.hold`
-once, then `retire.drained` each step until no job is open, saying each change of the jobs it waits for, and at its
-deadline asks once more before deciding: drained, the last answer's digest is the hold's (C3: a secret changed between
-the export and the hold is exported again); else the run stops, exit 2, naming each job left with the machines it locks,
-the hold standing for the retire run again (`tests/unit/test_control_retire_hold.py`). Nothing lifts a hold yet but the
-retire's end: a retire given up leaves the controller held, which is card L25a's left work.
+(`retire.keyed`, the card's step 6, where the holding computer asks it over its bridge; review 665's H1, review 673's
+L1), its refusal audited alone, and the scheduler leaves a row so refused due, as one refused `controller.busy`. Nothing
+in flight is cancelled and nothing waits inside the answer (B2: a hold that answered only once its jobs had ended looked
+like a dead controller at the client's limit): `retire.hold` and `retire.drained`, which reads the same and writes
+nothing, answer at once with each open job, its kind, its state and what it locks, and the digest of the document the
+key holder's store would export, read from the key holder's `status` (`exported`, `keys/store.py`'s `digest`: a hash,
+never a value); a digest not read refuses `retire.undigested` with the hold standing. The computer's side
+(`client/hold.py`'s `held`) asks `retire.hold` once, then `retire.drained` each step until no job is open, saying each
+change of the jobs it waits for, and at its deadline asks once more before deciding: drained, the last answer's digest
+is the hold's (C3: a secret changed between the export and the hold is exported again); else the run stops, exit 2,
+naming each job left with the machines it locks, the hold standing for the retire run again
+(`tests/unit/test_control_retire_hold.py`). Nothing lifts a hold yet but the retire's end: a retire given up leaves the
+controller held, which card L62's lift is for. While held, the scheduler starts no row (`schedule.tick`), so nothing is
+refused or audited each minute, and a secret is not replaced (`secret.replace` refused `controller.held`, review 673's
+M5), since the retire has taken the store's digest. An answer the computer does not get (a lost session, one it cannot
+read) is read again once over a new session (`retire.drained`, which writes nothing), and the run stops saying what it
+found: the hold standing (`STANDS`, as `retire.undigested` says), none (`UNHELD`), or that the controller may be held
+(`MAYBE`), never that it did not hold where the hold stands (review 673's M3).
 **The hand-back's wrap, read as an attacker would** (card L25a; `N-20` section 6, item 5, which leaves it to this
 reading). The hand-back gives this computer the store's identity wrapped for its age key, so that the export it is
 sealed opens every secret with no passphrase. Whoever holds that wrap and any copy of the store's ciphertexts reads
-every secret the store ever sealed to that identity, every earlier export's included, so the wrap is held to these
-rules before it is built. (1) The recipient is never a caller's word: the service and a bridge's caller are not
-trusted with a value, and a recipient of their naming takes the fleet. The key holder wraps only for the recipient the
-saves are sealed to that is this computer's, as the hand-over kept it, checked against its own device table, never a
-revoked device's. (2) The wrap is made in memory into the hand-back's export alone, never written into the store's
-file, so that no later export, backup or copy of the control VM carries it. (3) It is a release of every secret to one
-device, so it runs at a person's approval (a passkey at the page, or `approvals_cli` typed at that computer's
-terminal), never on a bridge's key alone, and is a line of the key holder's own release log. (4) Only inside the
-retire's hold, so that the store it opens is the one the computer imports, the digest the hold answers being the
-export's. (5) A retire given up after the hand-back leaves the computer able to open everything sealed so far, which
-is its own fleet's, but nothing sealed later is safe from a copy of the wrap: the store is then re-keyed (`rekey`)
-before the controller drives the fleet again. (6) The machine slot and GitHub's login stay out of it, as of every
-export (`UNEXPORTED`). The reading is this card's; the wrap itself, its verb and its export, are still to build.
+every secret the store ever sealed to that identity, every earlier export's included, so the wrap is held to these rules
+before it is built. (1) The recipient is never a caller's word: the service and a bridge's caller are not trusted with a
+value, and a recipient of their naming takes the fleet. The key holder wraps only for the recipient the saves are sealed
+to that is this computer's, as the hand-over kept it, checked against its own device table, never a revoked device's.
+(2) The wrap is made in memory into the hand-back's export alone, never written into the store's file, so that no later
+export, backup or copy of the control VM carries it. (3) It is a release of every secret to one device, so it runs at a
+person's approval (a passkey at the page, or `approvals_cli` typed at that computer's terminal), never on a bridge's key
+alone, and is a line of the key holder's own release log. (4) For the retire's hand-back alone, which the retire makes
+before the hold (X76's order: the hold's window holds only the hold and the record), the hold's digest the one compared
+with the hand-back's (review 673's M1). (5) From the hand-back on, a re-key is owed: a retire given up after it, before
+or after the hold, leaves the computer able to open everything sealed so far, which is its own fleet's, but nothing
+sealed later is safe from a copy of the wrap, so the re-key owed is kept in `retire.json` and the store re-keyed
+(`rekey`) before the controller drives the fleet again. (6) The machine slot and GitHub's login stay out of it, as of
+every export (`UNEXPORTED`). The reading is this card's; the wrap itself, its verb and its export, are card L62's.
 **The retire's mark on every host** (card L25b, `control/retire_hosts.py`'s `unnamed`): as each host's administrator,
 every pool's mark is read and compared with `fleet/mark.py`'s `unnamed` before any is written, so that a mark naming
 another fleet or another control VM, or none that can be read, refuses the step with nothing written, naming that pool
-and host; then each is written in order, the current host's first (`pve/outside.py`'s `pool_marked`), and each read
-again: one that does not read as this fleet's mark naming none (a write lost, another's after it) refuses the step,
-naming what it holds, so that the record never copies a mark no host holds; the current host's, read again, is the mark
-handed back for `mark_copied`. A mark naming none already is left and said, so that a retire stopped between two hosts
-finishes run again (`tests/unit/test_control_retire_hosts.py`). The import brings no host key of a VM the controller
-made after the hand-over: the controller files each in its key holder's known-hosts file (`keys/relay.py`'s `kept`),
-which neither the store's document (`Store.exported`) nor a controller's export (`fleet/export.py`'s `CONTROLLER_TOP`)
-carries, and this computer's proof checks a VM's key strictly against its own file, never taking one at first use, so
-such a VM is not proved and the retire stops before the record (`UNPROVED`, `tests/unit/test_control_retire.py`). The
-hand-back is to carry the keys the key holder files, public keys alone, and the import to file each where none is,
-refusing one filed that differs (cards L25a's and L25b's left work).
+and host; a comment Proxmox holds on more than one line, which the administrator's client writes on one alone, refused
+the same way (review 673's L2); then each is written in order, the current host's first (`pve/outside.py`'s
+`pool_marked`), and each read again: one that does not read as this fleet's mark naming none (a write lost, another's
+after it) refuses the step, naming what it holds, so that the record never copies a mark no host holds; the current
+host's, read again, is the mark handed back for `mark_copied`. A mark naming none already is left and said, so that a
+retire stopped between two hosts finishes run again (`tests/unit/test_control_retire_hosts.py`). The import brings no
+host key of a VM the controller made after the hand-over: the controller files each in its key holder's known-hosts file
+(`keys/relay.py`'s `kept`), which neither the store's document (`Store.exported`) nor a controller's export
+(`fleet/export.py`'s `CONTROLLER_TOP`) carries, and this computer's proof checks a VM's key strictly against its own
+file, never taking one at first use, so such a VM is not proved and the retire stops before the record (`UNPROVED`,
+`tests/unit/test_control_retire.py`). The hand-back is to carry the keys the key holder files, public keys alone, and
+the import to file each where none is, refusing one filed that differs (cards L62's and L63's).
 `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
 is out of help and the command reference until card L20g (`until`) and refused before anything: first with any of the
 control VM's options, `--rebuild` too (`ALONE`); then by name (`refusal`: this computer, which is `localhost`,

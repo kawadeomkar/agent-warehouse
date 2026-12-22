@@ -32,7 +32,7 @@ from claude_vm.control.client import control, hosts, remote, state, transport, v
 from claude_vm.control.keys import service as key_holder
 from claude_vm.control.keys.store import Store as KeyStore
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, approvals, audit, credentials, holder, lists, store
+from claude_vm.control.service import api, approvals, audit, credentials, holder, jobs, lists, store
 from claude_vm.control.service.admission import Kind
 from claude_vm.fleet import vaultkey
 from claude_vm.schema.words import EXITS, VERBS
@@ -117,7 +117,8 @@ async def test_a_computer_s_put_is_refused_until_a_passkey_s_approval_of_its_ent
     refuses the bridge's put (secret.unapproved) until a passkey approved it and its repeat spent it, which tells the
     key holder through the service's Holder, and then takes it once; the page's spend tells it nothing; the approval
     and each spend's audit row name the entry, never a value; a spend the key holder was not told of is untold; under
-    approvals_cli typed, the typed computer's own replace is approved at its terminal and told as after a passkey."""
+    approvals_cli typed, the typed computer's own replace is approved at its terminal and told as after a passkey.
+    While a retire holds the controller, an approved replace is refused controller.held (review 673's M5)."""
     asking = api.Caller(frozenset({credentials.REPLACE}), 1000, Role.BRIDGE, "laptop1")
     paged = api.Caller(frozenset({credentials.REPLACE}), None, Role.SERVICE, "laptop1")
     bridge = key_holder.Peer(1000, Role.BRIDGE, device="laptop1")
@@ -180,6 +181,11 @@ async def test_a_computer_s_put_is_refused_until_a_passkey_s_approval_of_its_ent
             given = {credentials.NAME: "github_token", "request_id": "3" * 32}
             await approve(await unheard.dispatch(api.Request(credentials.REPLACE, given), asking))
             untold = await unheard.dispatch(api.Request(credentials.REPLACE, given), asking)
+            hold = "INSERT INTO settings (name, value, changed_at) VALUES (?, 'laptop1', 0)"
+            await opened.write(lambda connection: connection.execute(hold, (jobs.HOLD,)))
+            given = {credentials.NAME: "github_token", "request_id": "4" * 32}
+            await approve(await unheard.dispatch(api.Request(credentials.REPLACE, given), asking))
+            held = await unheard.dispatch(api.Request(credentials.REPLACE, given), asking)
             kept = await opened.read(lambda connected: connected.execute("SELECT operation FROM approvals").fetchall())
             rows = await opened.read(lambda connected: connected.execute("SELECT * FROM audit").fetchall())
             query = "SELECT subject, outcome FROM audit WHERE operation = ? ORDER BY seq"
@@ -190,9 +196,9 @@ async def test_a_computer_s_put_is_refused_until_a_passkey_s_approval_of_its_ent
     approval = json.loads(json.dumps(first))["error"]["data"]["approval"]
     assert spent == {"result": {"approval": approval, "name": "github_token"}}
     assert json.loads(json.dumps(by_page))["result"]["name"] == "github_token" and told_nothing == {}
-    assert _code(untold) == credentials.UNTOLD
-    assert [json.loads(row[0])["arguments"] for row in kept] == [{"name": "github_token"}] * 4
-    assert [row for row in named if row[1] == "admitted"] == [("github_token", "admitted")] * 4
+    assert _code(untold) == credentials.UNTOLD and _code(held) == api.HELD
+    assert [json.loads(row[0])["arguments"] for row in kept] == [{"name": "github_token"}] * 5
+    assert [row for row in named if row[1] == "admitted"] == [("github_token", "admitted")] * 5
     assert json.loads(json.dumps(typed))["result"]["name"] == "github_token"
     assert VALUE not in repr(kept) + repr(rows) + json.dumps([first, spent, by_page, untold])
 

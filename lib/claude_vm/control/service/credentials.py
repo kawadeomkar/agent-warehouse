@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Final
 
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, approvals
+from claude_vm.control.service import api, approvals, jobs
 from claude_vm.fleet import secrets
 
 REPLACE: Final = "secret.replace"
@@ -52,10 +52,13 @@ def _free(given: Mapping[str, object], connection: sqlite3.Connection) -> str | 
 def operation(approving: approvals.Approvals, approved: Approved) -> api.Operation:
     """REPLACE, the page's and a computer's: its entry, one of entries(), with a request_id; answered
     approval.required until a passkey approves it, then, at the asker's repeat of that request_id, the entry it named,
-    approved told for a bridge's device and the entry first (UNTOLD where the key holder was not told)."""
+    approved told for a bridge's device and the entry first (UNTOLD where the key holder was not told); api.HELD,
+    nothing told, while a retire holds the controller, whose store's digest it has taken (review 673's M5)."""
 
     async def named(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
         entry = str(given[NAME])
+        if await approving.store.read(jobs.holder) is not None:
+            raise api.Refused(api.HELD)
         if caller.role is Role.BRIDGE and caller.device is not None:
             try:
                 await approved(caller.device, entry)
