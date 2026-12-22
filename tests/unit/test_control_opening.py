@@ -31,7 +31,7 @@ from claude_vm.control.job import images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service
 from claude_vm.control.service import api
-from claude_vm.engine import fleet, fleet_keys, golden, routes
+from claude_vm.engine import deploy, fleet, fleet_keys, golden, routes
 from claude_vm.fleet import hosts, machines, overrides, paths, sealed, secrets, vaultkey
 from claude_vm.hosts.model import Request
 from claude_vm.secret import Secret
@@ -53,13 +53,16 @@ TAILSCALE = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tail
 class Keys:
     """The key holder as a job's grant reaches it (keys/service.py's secret.get): a name the grant's kind does not
     allow, or a host's of another host's but for a grant of every host's, refused grant.refused; one it keeps no value
-    of secret.unset; each asked kept in asked; refused, the entries refused with their codes."""
+    of secret.unset; each asked kept in asked; refused, the entries refused with their codes. host.key answers
+    grant.refused, as for a deploy the service handed no VM (card L59)."""
 
     def __init__(self, kind: str, target: str, kept: Mapping[str, Secret], refused: Mapping[str, str] | None = None):
         self.kind, self.target, self.kept, self.refused = kind, target, kept, dict(refused or {})
         self.asked: list[str] = []
 
     async def ask(self, verb: str, given: Mapping[str, str]) -> dict[str, object]:
+        if verb == "host.key":
+            raise api.Refused("grant.refused")
         assert verb == "secret.get", verb
         entry = given["name"]
         self.asked.append(entry)
@@ -165,7 +168,9 @@ def test_a_deploy_s_host_opens_against_the_fake_from_what_the_service_handed_and
         assert fleet.requested(found, change=False, addresses=False).names
         assert paths.inside(found.home.root, job.home) and found.vault_key is None
         assert found.unvaulted == opening.UNVAULTED
-        assert fleet_keys.keep(found, "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3") == opening.UNVAULTED
+        # Card L59: its key holder keeps a VM's key in the vault's place, the one key the job's known-hosts files.
+        alias = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
+        assert found.held is not None and "files 0 keys for it" in fleet_keys.keep(found, alias)
         assert found.tokens[host].reveal() == vault[secrets.entry("token", host=host)].reveal()
         assert found.taken == frozenset()
         assert not TAILSCALE & set(found.secrets) and not TAILSCALE & {entry.partition("@")[0] for entry in keys.asked}
@@ -262,7 +267,7 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     assert end == "failed" and verbs.LISTED.format(names="pi", be="is") in said and asked == [], said
     (paths.fleet_dir(where) / machines.FILE).unlink()
     end, said = _deployed(tmp_path / "keyed", host, vault, _handed_at(person), "alpha", said=asked)
-    unfiled = fleet.UNFILED.format(names="alpha", be="is", them="it")
+    unfiled = fleet.UNFILED.format(names="alpha", be="is", why="", them="it")
     assert end == "failed" and any(unfiled in line for line in said), said
     layout = hosts.Layout(where)
     fields = dict(overrides.literals(layout.hosts_dir / host / hosts.HOST_FILE, hosts.HOST_FIELDS)[0])
@@ -313,7 +318,7 @@ def test_a_deploy_job_s_create_takes_the_key_of_the_vm_it_made_and_never_refuses
     assert "clone" in said and used == [], said
     monkeypatch.setattr(opening, "RUNS", "jobs")
     end, said = _deployed(tmp_path / "made", host, vault, _handed_at(person), "delta", said=asked, only="provision")
-    assert not any(fleet.UNFILED.format(names="delta", be="is", them="it") in line for line in said), said
+    assert not any(fleet.UNFILED.format(names="delta", be="is", why="", them="it") in line for line in said), said
     assert end == "failed" and "key" in said and len(used) == 1, said
 
 
@@ -357,6 +362,73 @@ def test_a_set_word_is_held_to_the_granted_secrets_first_and_its_value_is_the_ru
     with pytest.raises(fleet.Refused) as refused:
         _opened(ctx, host, (f"git_user_name={token}",))
     assert token not in str(refused.value) and "secret" in str(refused.value), refused.value
+
+
+def test_a_deploy_that_reaches_no_vm_it_names_never_asks_the_vms_password(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card L59 (the coordinator's ruling on item 6): vm_password, one fleet secret, is asked of the key holder only by
+    a deploy that reaches VMs it names, whose configure's sudo and create's cloud-init take it; a template's or aliases'
+    stage, or --check, never asks it, and its host holds none."""
+    host, vault, handed = _host(), _vault(), _handed()
+    _unvaulted(monkeypatch)
+    password = secrets.entry("vm_password")
+    cases = (
+        ({}, True), ({"names": ["alpha"]}, True), ({"only": "provision"}, True), ({"only": "template"}, False),
+        ({"only": deploy.ALIASES}, False), ({"check": True}, False),
+    )  # fmt: skip
+    for n, (arguments, asks) in enumerate(cases):
+        keys = Keys(names.DEPLOY, host, vault)
+        ctx, _ = _ctx(tmp_path / str(n), names.DEPLOY, {verbs.HOSTED: host, **arguments}, keys, handed)
+        with _opened(ctx, host).host as found:
+            assert (password in keys.asked) == asks, arguments
+            assert found.held is not None and (asks or found.password is None)
+
+
+def test_the_key_holder_is_asked_from_a_worker_thread_its_refusals_read_as_the_engine_reads_them(
+    tmp_path: Path,
+) -> None:
+    """Card L59: the job's key holder as its run asks it (opening._held, fleet.opened.Held), from a worker thread: the
+    keys of the VMs its grant names, one unfiled or not named left out and any other refusal fleet.Refused; a key
+    filed, or Differs where it files another (Q6); asked on the job's own loop, fleet.Refused, never a wait on
+    itself."""
+    from claude_vm.fleet.opened import Differs
+
+    answers = {"a": "ssh-ed25519 AAAA", "b": "host.unfiled", "c": "grant.refused", "d": "store.sealed"}
+    filed: list[tuple[str, str]] = []
+
+    class Ctx:
+        async def known(self, host: str) -> str:
+            answer = answers[host]
+            if "." in answer:
+                raise api.Refused(answer)
+            return answer
+
+        async def file(self, host: str, key: str) -> bool:
+            if host == "x":
+                raise api.Refused("host.differs")
+            if host == "y":
+                raise api.Refused("store.sealed")
+            filed.append((host, key))
+            return True
+
+    async def run() -> None:
+        held = opening._held(cast("Any", Ctx()), asyncio.get_running_loop())
+        assert await asyncio.to_thread(held.keys, ["a", "b", "c", "a"]) == {"a": ("ssh-ed25519 AAAA",)}
+        with pytest.raises(fleet.Refused, match="did not answer host.key for d \\(store.sealed\\)"):
+            await asyncio.to_thread(held.keys, ["d"])
+        assert await asyncio.to_thread(held.file, "a", "ssh-ed25519 AAAA") is True
+        assert filed == [("a", "ssh-ed25519 AAAA")]
+        with pytest.raises(Differs):
+            await asyncio.to_thread(held.file, "x", "ssh-ed25519 BBBB")
+        with pytest.raises(fleet.Refused, match="host.file for y"):
+            await asyncio.to_thread(held.file, "y", "ssh-ed25519 BBBB")
+        with pytest.raises(fleet.Refused, match=opening.ON_LOOP):
+            held.keys(["a"])
+
+    asyncio.run(run())
 
 
 def test_the_map_holds_the_grant_s_rows_alone_and_a_refused_one_is_said_by_its_entry(

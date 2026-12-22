@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import functools
 import io
 import json
 import os
@@ -30,6 +31,8 @@ if TYPE_CHECKING:
 
 HOST: Final = "host"
 HOSTED: Final = "hosted"
+# §16.11
+NAMED_VMS: Final = "named_vms"
 MANY: Final = "many"
 SEALED: Final = "sealed"
 RECIPIENT: Final = re.compile(r"age1[02-9ac-hj-np-z]{58}")
@@ -263,6 +266,40 @@ def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | Non
     return (method, host) if patterns.full("current_host", host) else None
 
 
+Machines = Callable[[str, Mapping[str, object]], Awaitable[Sequence[Any]]]
+
+
+async def named(machines: Machines, arguments: Mapping[str, object]) -> Mapping[str, object]:
+    """What a deploy's inputs hold beside (NAMED_VMS): the VMs it reaches by name on its host as the service's newest
+    read found them (machines, Fleet.machines), each's name, identity and VMID; none where it reaches no VM it names
+    (reaches_none)."""
+    if reaches_none(arguments):
+        return {NAMED_VMS: []}
+    found = await machines(names.DEPLOY, arguments)
+    return {NAMED_VMS: [{"name": one.name, "identity": one.identity, "vmid": one.vmid} for one in found]}
+
+
+def reached(asked: Mapping[str, object]) -> tuple[str, ...]:
+    """The identities of the VMs a deploy's inputs name (NAMED_VMS), each once and HOSTS_MOST at most: those its grant
+    is opened with, so host.key answers for them alone (service.Allowed.handed, card L59); none out of form."""
+    from claude_vm import checks
+    from claude_vm.control.keys.service import HOSTS_MOST
+
+    given = asked.get(NAMED_VMS)
+    listed = given if isinstance(given, list) else []
+    each = [one.get("identity") if isinstance(one, Mapping) else None for one in listed]
+    found = dict.fromkeys(one for one in each if isinstance(one, str) and checks.HOST_KEY_ALIAS_RE.fullmatch(one))
+    return tuple(found)[:HOSTS_MOST]
+
+
+def reaches_none(arguments: Mapping[str, object]) -> bool:
+    """Whether a deploy of arguments reaches no VM it names: its template's or aliases' stage alone, or --check (card
+    L59, the coordinator's ruling on vm_password)."""
+    from claude_vm.engine import deploy, template
+
+    return arguments.get("check") is True or deploy.stage_of(arguments) in (template.STAGE, deploy.ALIASES)
+
+
 def plan() -> jobs.Plan:
     """What a deploy holds, as a run at a computer does (runs/lock_sets.py): its host's VMs (VMS) exclusively where it
     names none and for --only template, else shared beside each VM it names, exclusively; its host's base template,
@@ -317,12 +354,15 @@ def operation(
     hosts: Callable[[], Awaitable[Sequence[str] | None]],
     method: str = names.DEPLOY,
     sealed: Callable[[], Awaitable[str | None]] | None = None,
+    machines: Machines | None = None,
 ) -> api.Operation:
     """method (names.DEPLOY or names.DESTROY) as the service serves it: made's job-starting operation of its verb, its
     host named (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds
-    several; a destroy given the recipients sealed reads (SEALED), never the client's; refused with refusals(method)'s
-    codes."""
+    several; a destroy given the recipients sealed reads (SEALED), never the client's; a deploy the machines it names
+    as machines reads them (NAMED_VMS, its grant's, card L59); refused with refusals(method)'s codes."""
     planned = plan() if method == names.DEPLOY else destroying()
+    if method == names.DEPLOY and machines is not None:
+        planned = dataclasses.replace(planned, inputs=functools.partial(named, machines), reached=reached)
     own = {HOSTED: api.Own("value", _host), MANY: api.Own("flag")}
     if method == names.DESTROY:
         own[SEALED] = api.Own("value", recipients_of)

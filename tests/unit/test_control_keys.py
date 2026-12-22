@@ -361,7 +361,7 @@ GRANTS = {
         "agent": True,
         "file": True,
         "unfile": True,
-        "handed": False,
+        "handed": True,
         "hosted": False,
         "facts": False,
     },

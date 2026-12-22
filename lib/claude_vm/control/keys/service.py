@@ -270,7 +270,9 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
         names.EXPORT_BACKUP: Allowed(frozenset(), export=True),
-        names.DEPLOY: Allowed(frozenset(row.name for row in ROWS) - TAILSCALE_API, agent=True, file=True, unfile=True),
+        names.DEPLOY: Allowed(
+            frozenset(row.name for row in ROWS) - TAILSCALE_API, agent=True, file=True, unfile=True, handed=True
+        ),
         names.DESTROY: Allowed(
             frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True, unfile=True
         ),
