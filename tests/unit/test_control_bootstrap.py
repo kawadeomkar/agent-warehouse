@@ -1621,6 +1621,9 @@ def test_a_moved_export_is_written_again_and_export_names_the_place_where_the_ho
     assert rerun[0] == 0 and control.EXPORTED.format(target=again) in out
     # test: review 646, the line the export ends with names the host whose hop has no key carried
     assert export.UNKEYED.format(host="pve") in " ".join(out.split())
+    left = " ".join(out[out.index("NEXT STEPS") : out.index("The control VM ", out.index("NEXT STEPS"))].split())
+    assert " ".join(control.EXPORTED.format(target=again).split()) in left, out
+    assert export.UNKEYED.format(host="pve") in left, out
     assert [each for each in rerun[1] if each.endswith((control.EXPORT_ASK, control.EXPORT_AGAIN))] == [
         control.EXPORT_ASK,
         control.EXPORT_AGAIN,
@@ -2605,35 +2608,72 @@ FRAMES = re.compile(r"\x1b\[\?2026h.*?\x1b\[\?2026l", re.DOTALL)
 ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
 
 
-def test_every_report_reaches_the_terminal_in_its_order_through_the_run_s_view_the_second_approver_s_way_among_them(
-    host, pki, tmp_path: Path, monkeypatch, engine_guard
-) -> None:
-    """Card L53 (review 659's M2 and P4): at a terminal, control's view says each report above its region as it comes,
-    in the order reported, SECOND among them, where the log alone had them; its own words after the run's summary; its
-    frame the template's stage, the sign-in's at another host quiet."""
-    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
-    given = {"address": "192.0.2.77/24", "gateway": "192.0.2.1", "name": "control-drawn"}
-    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+def _drawn(host, pki, tmp_path: Path, monkeypatch, answers: dict, guard, **more) -> tuple[int, str, str]:
+    """control run as _control runs it, its standard output and error one pseudo-terminal's of the test's own: the
+    status, all it wrote there outside its frames, made plain, and what its frames drew."""
     monkeypatch.setenv("TERM", "xterm-256color")
-    reported = _reports(monkeypatch)
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
     terminal = _Terminal(slave)
     try:
         with monkeypatch.context() as at:
             at.setattr(sys, "stdout", terminal)
-            steps = {"approvers": [UNAPPROVED, APPROVED]}
-            status, _ = _control(host, pki, tmp_path, monkeypatch, login, engine_guard, steps=steps, **given)
+            at.setattr(sys, "stderr", terminal)
+            status, _ = _control(host, pki, tmp_path, monkeypatch, answers, guard, **more)
     finally:
         os.close(master)
         os.close(slave)
     raw = terminal.buffer.getvalue().decode()
-    drawn, frames = ESCAPES.sub("", FRAMES.sub("", raw)), ESCAPES.sub("", "".join(FRAMES.findall(raw)))
+    return status, ESCAPES.sub("", FRAMES.sub("", raw)), ESCAPES.sub("", "".join(FRAMES.findall(raw)))
+
+
+def test_every_report_reaches_the_terminal_in_its_order_through_the_run_s_view_the_second_approver_s_way_among_them(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard
+) -> None:
+    """Card L53 (review 659's M2 and P4, review 667's L3): at a terminal, control's view says each report above its
+    region as it comes, in the order reported, SECOND among them before the second approver is waited for, where the
+    log alone had them; its own words after the run's summary; its frame the template's stage."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.77/24", "gateway": "192.0.2.1", "name": "control-drawn"}
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    reported, sent = _reports(monkeypatch), []
+    saying = report.say
+
+    def say(run, machine, matter, text, line, **more) -> None:
+        sent.extend([len(_sent(tmp_path / "ssh", "approvers"))] if text == control.SECOND else [])
+        saying(run, machine, matter, text, line, **more)
+
+    monkeypatch.setattr(report, "say", say)
+    steps = {"approvers": [UNAPPROVED, APPROVED]}
+    status, drawn, frames = _drawn(host, pki, tmp_path, monkeypatch, login, engine_guard, steps=steps, **given)
     text = " ".join(drawn.split())
     at = [text.find(" ".join(each.split())[:40]) for each in reported]
-    assert status == 0 and control.SECOND in reported and " ".join(control.SECOND.split()) in text, drawn
+    assert status == 0 and sent == [1] and " ".join(control.SECOND.split()) in text, (sent, drawn)
     assert -1 not in at and at == sorted(at) and text.rindex(HANDED_OVER["said"]) > text.rindex(" log "), drawn
-    assert " template" in frames and " settings" not in frames, frames
+    assert " template" in frames, frames
+
+
+def test_a_no_is_said_as_the_person_s_answer_and_a_run_that_ends_short_says_why_before_its_summary(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard
+) -> None:
+    """Card L53 (review 667's H1 and M1): at a terminal, a no to the plan declines the run, its sentence above the
+    summary's head and no failure drawn; a run that ends short says its sentence above that head too; and the template
+    found usable is passed over, never a stage not run."""
+    login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
+    given = {"address": "192.0.2.78/24", "gateway": "192.0.2.1", "name": "control-ended"}
+    monkeypatch.setattr(control, "device_name", lambda: "laptop")
+    monkeypatch.setattr(control, "SECOND_WAITS", 1)
+    runs = (
+        ("no", {"Make it? (yes/no)": "no", **login}, None, control.LEFT),
+        ("short", login, {"approvers": [UNAPPROVED, UNAPPROVED]}, control.UNAPPROVED),
+    )
+    seen = []
+    for run, answers, steps, sentence in runs:
+        status, drawn, _ = _drawn(host, pki, tmp_path / run, monkeypatch, answers, engine_guard, steps=steps, **given)
+        text, said = " ".join(drawn.split()), " ".join(sentence.split())
+        before = said in text and text.index(said) < text.index("agent-warehouse control · ")
+        seen.append((status, before, "declined ·" in text, " failed" in text, "not run" in text))
+    assert seen == [(1, True, True, False, False), (2, True, False, True, False)], seen
 
 
 def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_is_gone_on_from(

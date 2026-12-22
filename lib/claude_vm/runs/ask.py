@@ -242,6 +242,7 @@ async def ask(
 
     # The choices as given: the Question makes them a tuple of Choice, refusing a str for the whole of them.
     built = Question(question, default, choices, hidden, enter)  # pyrefly: ignore[bad-argument-type]
+    await asyncio.sleep(0)
     if context.cancelled.is_set():
         raise asyncio.CancelledError("the run is stopping: no question is asked")
     fd = terminal()
@@ -253,7 +254,6 @@ async def ask(
     if shown is not None and not _at_terminal(sys.stdout):
         raise Unshown(UNSHOWN)
     async with _turn(context):
-        await asyncio.sleep(0)
         if context.cancelled.is_set():
             raise asyncio.CancelledError("the run is stopping: no question is asked")
         view = live.Live.of(context.job)

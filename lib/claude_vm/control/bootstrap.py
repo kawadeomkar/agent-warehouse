@@ -2075,12 +2075,17 @@ def control(run: Any, **values: object) -> int:
 
     async def body(ctx: Context) -> int:
         try:
-            return await whole(ctx)
+            status = await worked(ctx)
         finally:
             for login in logins.values():
                 login.admin.close()
+        for each in said if status else ():
+            print(each, file=sys.stderr, flush=True)
+        if status:
+            said.clear()
+        return status
 
-    async def whole(ctx: Context) -> int:
+    async def worked(ctx: Context) -> int:
         nonlocal every, others
         import asyncio
         import contextlib
@@ -2102,8 +2107,8 @@ def control(run: Any, **values: object) -> int:
         loop = asyncio.get_running_loop()
         sealed_with: list[Hidden] = []
         counted = getattr(run, "verbosity", 0)
-        signing = (replace(stage, quiet=True) for stage in engine_init.INIT.stages)
-        drawn = Declared("control", (*template.DECLARED.stages, *signing))
+        left: dict[str, str] = {}
+        drawn = Declared("control", template.DECLARED.stages)
         live.Live(ctx.job, drawn, sys.stdout, verbosity=counted if type(counted) is int else 0, cancelled=ctx.cancelled)
 
         def say(text: str) -> None:
@@ -2128,6 +2133,7 @@ def control(run: Any, **values: object) -> int:
         async def joined(way: routes.Way) -> dict[str, Any] | None:
             if await ask.ask(ctx, HTTPS_ASKED.format(name=plan.name), "no", ("yes", "no")) != "yes":
                 said.append(UNSERVED)
+                ctx.decline(UNSERVED)
                 return None
             hostname = plan.name if freed is None else freed.partition(".")[0]
             request: dict[str, object] = {"key": None, "hostname": hostname, "https": True}
@@ -2453,6 +2459,7 @@ def control(run: Any, **values: object) -> int:
                 linked = LINKED.format(code=one_line(code, 20), link=one_line(link, 300))
                 road = "" if signin.opener(link, os.environ) else f"{headless(link, device)}\n"
                 if await asked(LINK_ASKED, "the passkey's link", Hidden(road + linked), enter="yes") != "yes":
+                    ctx.decline(UNLINKED)
                     raise Refused(UNLINKED)
                 unpasskeyed = UNPASSKEYED.format(device=device)
                 answer = {"said": await approved(dialled, device, 1, PASSKEY_WAITS, unpasskeyed)}
@@ -2471,6 +2478,7 @@ def control(run: Any, **values: object) -> int:
                 key, recovery = client_saves.minted()
                 shown = Hidden(RECOVERY_SHOWN.format(key=key))
                 if await asked(RECOVERY_ASKED, "the recovery key", shown) != "yes":
+                    ctx.decline(UNRECOVERED)
                     raise Refused(UNRECOVERED)
                 answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": recovery})
                 if answer.get("kept") is not True:
@@ -2565,6 +2573,7 @@ def control(run: Any, **values: object) -> int:
         if login is None:
             stack.close()
             said.append(LEFT)
+            ctx.decline(LEFT)
             return EXITS["refused"]
         logins[place.host] = login
         engine, elsewhere = engines[0], cast("list[Administrator]", [])
@@ -2586,6 +2595,8 @@ def control(run: Any, **values: object) -> int:
                 fresh_rebuild = restoring is not None and not again_run
                 kept = None if fresh_rebuild else await kept_plan(login.admin)
                 found, at = await template.foreseen(ctx, engine, _settings(engine), terminal=True, again=again)
+                if at is None:
+                    ctx.emit("stage", None, template.STAGE, outcome="skipped")
                 vault: Hidden | None = None
                 if restoring is None or added:
                     vault = await asyncio.to_thread(vault_key, place, environ)
@@ -2626,6 +2637,7 @@ def control(run: Any, **values: object) -> int:
                 export_said = f"{asked_of} {rebuilt.old_said(rebuild_of.old, standing, by_host)}"
             elif there and not moved:
                 export_said = EXPORT_KEPT.format(target=earlier)
+                left["fleet"] = export_said
             else:
                 target = export_target(fleet_record.fleet, values.get("export"))
                 try:
@@ -2660,6 +2672,7 @@ def control(run: Any, **values: object) -> int:
             question = "\n".join([*planned, export_said, "Make it? (yes/no)"])
             if await ask.ask(ctx, question, "no", ("yes", "no")) != "yes":
                 said.append(LEFT)
+                ctx.decline(LEFT)
                 return EXITS["refused"]
             if rebuild_of is not None:
                 try:
@@ -2682,6 +2695,7 @@ def control(run: Any, **values: object) -> int:
                     said.append(str(refusal))
                     return EXITS["refused"]
                 export_said = " ".join([EXPORTED.format(target=target), *unkeyed])
+                left |= {"fleet": EXPORTED.format(target=target), "route": " ".join(unkeyed)}
             public = await asyncio.to_thread(bootstrap_key, folder)
             if at is not None:
                 log = textlog.of(ctx.job)
@@ -2806,6 +2820,8 @@ def control(run: Any, **values: object) -> int:
             "handed": handed_said,
             "recorded": recorded_said(controller),
         }
+        for matter, todo in left.items():
+            ctx.emit("next", None, todo, matter=matter)
         said.append(printer.said(HANDED, filled))
         return EXITS["done"]
 
