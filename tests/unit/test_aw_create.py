@@ -159,23 +159,27 @@ class _Addressed(Exception):
 
 
 @pytest.mark.parametrize(
-    ("found", "force", "states", "created", "kept", "reads", "done"),
+    ("found", "force", "states", "created", "kept", "reads", "done", "ends"),
     [
-        (None, False, ("stopped",), False, True, 1, []),
-        (_record(provisioned=True), True, ("stopped",), False, True, 1, []),
-        (None, False, ("running", "stopped"), False, True, 2, ["settings"]),
-        (None, False, ("stopped",), True, True, 1, ["settings", "start"]),
-        (None, False, ("stopped",), False, False, 1, ["settings", "start"]),
+        (None, False, ("stopped",), False, True, 1, [], create.Failed),
+        (_record(provisioned=True), True, ("stopped",), False, True, 1, [], create.Failed),
+        (None, False, ("running", "stopped"), False, True, 2, ["settings"], create.Failed),
+        (None, False, ("stopped",), True, True, 1, ["settings", "start"], _Addressed),
+        (None, False, ("stopped",), False, False, 1, ["settings", "start"], _Addressed),
+        (_record(provisioned=True), False, ("stopped",), False, True, 1, [], None),
     ],
 )
 def test_a_run_that_keeps_stopped_vms_stopped_starts_none_it_did_not_create_a_repair_or_one_not_provisioned_either(
-    monkeypatch, found, force, states, created, kept, reads, done
+    monkeypatch, found, force, states, created, kept, reads, done, ends
 ) -> None:
     """Review 685's H1 and M1 (§16.11): a controller's run no person approved (Plan.kept_stopped) fails a stopped VM
     its provision would start (not provisioned, or a repair), read before the settings call and again before the start
-    (stopped between them), naming deploy --start; a VM the run created, or a run that keeps none, starts it."""
+    (stopped between them), naming deploy --start; a VM the run created, or a run that keeps none, starts it; one with
+    nothing to configure is left stopped and said (LEFT_STOPPED, review 688's L3)."""
     from claude_vm.schema.words import Line
 
+    reported: list[str] = []
+    monkeypatch.setattr(create.report, "say", lambda run, key, matter, text, line: reported.append(text))
     monkeypatch.setattr(create, "configuration", lambda host, target: _config(ciuser="dev"))
     client = _States(*states)
     values = {"proxmox_vm_force_update": force, "vm_label": "aw", "vm_automation_user": ""}
@@ -183,7 +187,8 @@ def test_a_run_that_keeps_stopped_vms_stopped_starts_none_it_did_not_create_a_re
     target = SimpleNamespace(record=found, node="pve", vmid=FIRST, owned=SimpleNamespace(identity="id-delta"))
     asked = {"names": ["delta"], "set": ["proxmox_vm_force_update=true"]} if force else {}
     plan = create.Plan(asked=asked, kept_stopped=kept)
-    making = create.Making(SimpleNamespace(), host, UNSTOPPED, plan, None, "delta", "delta")  # type: ignore[arg-type]
+    ctx = SimpleNamespace(emit=lambda *_, **__: None)
+    making = create.Making(ctx, host, UNSTOPPED, plan, None, "delta", "delta")  # type: ignore[arg-type]
     making.target, making.created, making.label_asked = target, created, True  # type: ignore[assignment]
     ran: list[str] = []
 
@@ -199,10 +204,16 @@ def test_a_run_that_keeps_stopped_vms_stopped_starts_none_it_did_not_create_a_re
     making._configure = functools.partial(did, "settings")  # type: ignore[method-assign]
     making._start = functools.partial(did, "start")  # type: ignore[method-assign]
     making._address = addressed  # type: ignore[method-assign]
-    with pytest.raises(_Addressed if "start" in done else create.Failed) as failed:
+    if ends is None:
+        asyncio.run(making._converge())
+        assert making.ended_as == "left stopped" and len(reported) == 1
+        assert reported[0].startswith(f'VM "delta" (VMID {FIRST}) already exists and is stopped')
+        assert ran == [] and client.reads == reads
+        return
+    with pytest.raises(ends) as failed:
         asyncio.run(making._converge())
     assert [name for name in ran if name in ("settings", "start")] == done and client.reads == reads
-    if "start" not in done:
+    if ends is create.Failed:
         line = Line("deploy", {"names": ["delta"], "start": True}, host_flag="")
         sentence = create.said(create.KEPT_STOPPED, {"name": "delta", "vmid": FIRST, "line": line})
         assert str(failed.value.sentence).startswith(sentence)

@@ -31,7 +31,7 @@ import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from test_aw_deploy import SETTINGS, Links, _ended
@@ -823,6 +823,11 @@ def test_a_start_let_in_unapproved_because_its_vm_ran_is_refused_where_the_vm_ru
     assert (STOPPED in said) == (status != 0)
     handed = [(each.plan.start, each.configuring.start, each.plan.kept_stopped) for each in walks]
     assert handed == ([] if starts is None else [starts])
+    # test: review 688's L2, the live view draws configure's start only where the walk is handed it
+    [declared] = [event["data"] for event in ctx.events if event["kind"] == drawn.DECLARED]
+    stages = cast("list[dict[str, Any]]", declared["stages"])
+    steps = [step["key"] for stage in stages if stage["key"] == configure.STAGE for step in stage["steps"]]
+    assert ("start" in steps) == (starts is not None and starts[1] and not asked.get("check"))
     # test: review 685's L1, the way on waits for the status read that finds the VM stopped
     assert f"status read, every {status_read.PERIOD // 60} minutes, finds it stopped" in STOPPED
 

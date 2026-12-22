@@ -1978,8 +1978,9 @@ jobs**). Each machine's state, which a start alone reads, is the one the newest 
 waits for nothing and goes on to the list's other rows, each name taken exactly as a run takes it (review 632's M4), and
 one naming a machine in another state, one not found or none waits as a start, as does every start while the states are
 unread; a name found on
-two hosts in two states is no running one. A machine stopped since that read is started with no approval: the
-deploy's own check at its run comes with its reach (L46q).
+two hosts in two states is no running one. A machine stopped since that read is never started with no approval: the
+job reads its VMs again as it runs and refuses one no longer running (`verbs.STOPPED`), and is handed no start, so one
+stopped after that read is left stopped (card L59c).
 Until the controller's fleet is opened (the service's `Fleet`, L46) the port takes the opt-in for on and every machine named for one the fleet
 holds, so such a request waits rather than passes. Each later operation on the list (releasing a machine, a credential, a device, a listed
 setting, the controller's upgrade or reboot) adds its row with the card that adds the operation. Jobs ask the list through their gate before they admit: the first
