@@ -104,7 +104,7 @@ GRANTED: Final = frozenset(
     {GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE, HOST_KEY, STATUS_FACTS, STATUS_KEYED, SETTING_GET}
 )
 REMOVABLE: Final = frozenset({"anthropic_api_key"})
-WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE})
+WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE, COMPUTER_KEEP})
 PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         UNLOCK: frozenset({"slot", "secret"}),
@@ -210,7 +210,7 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "host.elsewhere": Error(LIVE, "that key is filed for another host, and a key is filed for one host alone"),
         "host.unfiled": Error(LIVE, "no key is filed for that host"),
         "wrap.unkept": Error(LIVE, "no computer's key is kept to wrap the store's identity for: a hand-over keeps it"),
-        "wrap.device": Error(LIVE, "the computer whose key is kept is no computer of the controller's now, or revoked"),
+        "wrap.device": Error(LIVE, "the computer whose key is kept did not ask, or is no computer now, or is revoked"),
     }
 )
 
@@ -1064,8 +1064,8 @@ class Holder:
     async def _export(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """The store's document and the host keys filed; for a grant of Allowed.wrap, read under the store's lock, the
         identity sealed to the computer root kept (computer.keep) and its recipient beside them, released only once its
-        line is in the log (§16.11): wrap.unkept where none is kept, wrap.device where that device is no computer of
-        the service's table or revoked, store.sealed while sealed."""
+        line is in the log (§16.11): wrap.unkept where none is kept, wrap.device where that device is not the grant's
+        target (the asker) or no computer of the service's table or revoked, store.sealed while sealed."""
         grant = self._grant(peer)
         if not grant.allowed.export:
             raise Refused("grant.refused")
@@ -1082,7 +1082,7 @@ class Holder:
                 try:
                     device, recipient = self._computer()
                     known = self.devices.get(device)
-                    if known is None or known.revoked or known.kind is not Kind.COMPUTER:
+                    if device != grant.target or known is None or known.revoked or known.kind is not Kind.COMPUTER:
                         raise Refused("wrap.device")
                     wrap = held.wrapped(recipient)
                 except Refused as refused:
@@ -1095,16 +1095,21 @@ class Holder:
 
     def _computer(self) -> tuple[str, str]:
         """The device and recipient root kept (computer.keep); Refused wrap.unkept where none is, or not in its form."""
-        from claude_vm.control.job.verbs import RECIPIENT
         from claude_vm.control.service.keyfiles import DEVICE
 
-        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
         try:
             handle = os.open(self.folder / COMPUTER, flags)
         except OSError:
             raise Refused("wrap.unkept") from None
-        with os.fdopen(handle, "rb") as kept:
-            data = kept.read(COMPUTER_MOST + 1)
+        try:
+            if not stat.S_ISREG(os.fstat(handle).st_mode):
+                raise Refused("wrap.unkept")
+            data = os.read(handle, COMPUTER_MOST + 1)
+        except OSError:
+            raise Refused("wrap.unkept") from None
+        finally:
+            os.close(handle)
         try:
             said = json.loads(data) if len(data) <= COMPUTER_MOST else None
         except ValueError:
@@ -1112,8 +1117,8 @@ class Holder:
         if not isinstance(said, dict) or set(said) != {"format", "device", "recipient"}:
             raise Refused("wrap.unkept")
         device, recipient = said["device"], said["recipient"]
-        whole = isinstance(device, str) and isinstance(recipient, str) and said["format"] == COMPUTER_FORMAT
-        if not (whole and DEVICE.fullmatch(device) and RECIPIENT.fullmatch(recipient)):
+        whole = isinstance(device, str) and isinstance(recipient, str) and type(said["format"]) is int
+        if not (whole and said["format"] == COMPUTER_FORMAT and DEVICE.fullmatch(device) and _recipient(recipient)):
             raise Refused("wrap.unkept")
         return device, recipient
 
@@ -1122,12 +1127,11 @@ class Holder:
         kept as COMPUTER in the holder's folder, the one recipient the hand-back's wrap is sealed to (§16.11)."""
         import asyncio
 
-        from claude_vm.control.job.verbs import RECIPIENT
         from claude_vm.control.service.keyfiles import DEVICE
         from claude_vm.control.service.saves import fingerprint
 
         device, recipient = given["device"], given["recipient"]
-        if not (DEVICE.fullmatch(device) and RECIPIENT.fullmatch(recipient)):
+        if not (DEVICE.fullmatch(device) and _recipient(recipient)):
             raise Refused("arguments")
         text = json.dumps({"format": COMPUTER_FORMAT, "device": device, "recipient": recipient}) + "\n"
         with self._opened() as log:
@@ -1421,6 +1425,12 @@ def _fleet_s(entry: str) -> None:
     store.rule(entry)
     if entry not in FLEETS:
         raise Refused("secret.device")
+
+
+def _recipient(text: str) -> bool:
+    from claude_vm.control.job.verbs import RECIPIENT
+
+    return bool(RECIPIENT.fullmatch(text)) and store.sealable(text)
 
 
 def _named(method: str, params: object) -> str | None:

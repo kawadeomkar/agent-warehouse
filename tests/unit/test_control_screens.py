@@ -28,7 +28,7 @@ import pytest
 from claude_vm.cli import status_inputs
 from claude_vm.control import names
 from claude_vm.control.job import status_read
-from claude_vm.control.service import admission, api, attention, store
+from claude_vm.control.service import admission, api, approvals, attention, main, store
 from claude_vm.control.service.page import app as page_app
 from claude_vm.control.service.page import screens, session
 from claude_vm.schema import printer
@@ -134,6 +134,24 @@ def _fleet() -> dict[str, Any]:
         },
         "failed": None,
     }
+
+
+VMIDS = {"alpha": 101, "beta": 102, "app": 103, "web": 201}
+
+
+class Standing(main.Unopened):
+    """The fleet as _fleet's documents say it, the browser job's (tests/browser/served.py): its two hosts, and of the
+    machines a request names those it holds (VMIDS), by their VM IDs, as the service's own fleet finds them
+    (service/opened.py's Fleet.machines)."""
+
+    async def hosts(self) -> tuple[str, ...]:
+        return ("nuc", "pve")
+
+    async def machines(self, verb: str, arguments: Mapping[str, object]) -> list[approvals.Machine]:
+        named = arguments.get("names")
+        given = [str(one) for one in named] if isinstance(named, list) else []
+        held = [one for one in given if one in VMIDS]
+        return [approvals.Machine(one, f"4a1f0c3e-0000-4000-8000-{VMIDS[one]:012d}", VMIDS[one]) for one in held]
 
 
 @dataclass

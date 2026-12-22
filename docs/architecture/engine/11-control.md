@@ -1288,21 +1288,29 @@ sealed later is safe from a copy of the wrap, so the re-key owed is kept in `ret
 (`rekey`) before the controller drives the fleet again. (6) The machine slot and GitHub's login stay out of it, as of
 every export (`UNEXPORTED`). The reading is L25a's; the wrap is card L68's, built to it. At the hand-over's saves step
 root keeps, beside the service's `saves.keep`, the computer's device and the recipient its saves are sealed to in the
-key holder's own folder (`computer.keep`, root's alone, `keys/service.py`'s `COMPUTER`), the one recipient a wrap is
-ever sealed to (rule 1). The hand-back is a job of its own kind, `retire.handed` (`names.RETIRE_HANDED`), started at a
-computer's bridge alone and on the approvals' list whatever it asks (`approvals.py`'s `HANDBACK`, a secret's release:
-rule 3); while held it is admitted only from the holding computer, as the key job is. Its grant (`Allowed.wrap`) is
-answered by `store.export`, under the store's lock, the store's document, the host keys filed, and the identity sealed in
-memory to the kept recipient (`keys/store.py`'s `Store.wrapped`), only while the service's device table holds that
-device as a computer not revoked (`wrap.device`; none kept, `wrap.unkept`), and only once the release log holds its
-line naming the device and the recipient's fingerprint. The job (`job/backup.py`'s `handed_back`) writes it as an
-export whose `keys_identity` member is the wrap, sealed to that recipient alone, never to the saves' recipients the
-service gives, and leaves it as a save the computer collects (rule 2: no file but that ciphertext holds it). What is
-kept, read as an attacker would: the key holder's folder holds the recipient, a public key, and the release log its
-fingerprint; the service and a job see the wrap only as ciphertext to that computer; the controller's root, which can
-read the key holder's memory, gains nothing it could not take before; the person at that computer, or anyone with its
-saves key, opens with the hand-back every secret the store has sealed to that identity, which is why the re-key is owed
-(rule 5) (`tests/unit/test_control_retire_wrap.py`). A controller rebuilt from an export keeps no computer until a
+key holder's own folder (`computer.keep`, root's alone, `keys/service.py`'s `COMPUTER`, the recipient parsed by age and
+a refusal logged), the one recipient a wrap is ever sealed to (rule 1). The hand-back is a job of its own kind,
+`retire.handed` (`names.RETIRE_HANDED`), started at a computer's bridge alone and on the approvals' list whatever it
+asks (`approvals.py`'s `HANDBACK`, a secret's release: rule 3, its page naming every secret released and the computer it
+goes to); while held it is admitted only from the holding computer, as the key job is. The service names the asking
+device in its arguments (`jobs.ASKER`) and opens its grant (`Allowed.wrap`) for that device, so only the kept computer's
+own ask releases (review 690's M3). `store.export` answers that grant, under the store's lock, with the store's
+document, the host keys filed, and the identity sealed in memory to the kept recipient (`keys/store.py`'s
+`Store.wrapped`), only where the grant's device is the kept one and the service's device table holds it as a computer
+not revoked (`wrap.device`; none kept, or a kept file that is no regular file of its form, `wrap.unkept`, read without
+waiting on a FIFO), and only once the release log holds its line naming the device and the recipient's fingerprint. The
+job (`job/backup.py`'s `handed_back`) writes it as an export whose `keys_identity` member is the wrap, sealed to that
+recipient alone, never to the saves' recipients the service gives, and leaves it as a save of its own kind
+(`saves.HANDBACK`), which `control sync` and the daily pruning leave and only the retire collects (rule 2: no file but
+that ciphertext holds it). What is kept, read as an attacker would: the key holder's folder holds the recipient, a
+public key, and the release log its fingerprint; the service and a job see the wrap only as ciphertext to that computer;
+the controller's root, which can read the key holder's memory, gains nothing it could not take before; the person at
+that computer, or anyone with its saves key, opens with the hand-back every secret the store has sealed to that
+identity, which is why the re-key is owed (rule 5), kept in `retire.json` (`retire.REKEY`) before the hand-back is asked
+(`tests/unit/test_control_retire_wrap.py`). Rule 3's approval, the asking device and the revoked check are the service's
+word (`grant.open` and the device table are the service's), so a service taken over can release with no person
+approving, though only to the recipient root kept. A kept computer revoked or lost refuses every hand-back
+(`wrap.device`) until a hand-over keeps another. A controller rebuilt from an export keeps no computer until a
 hand-over's saves step runs again, so its hand-back is refused `wrap.unkept`.
 **The retire's mark on every host** (card L25b, `control/retire_hosts.py`'s `unnamed`): as each host's administrator,
 every pool's mark is read and compared with `fleet/mark.py`'s `unnamed` before any is written, so that a mark naming
