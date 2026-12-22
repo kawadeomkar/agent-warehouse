@@ -1085,7 +1085,8 @@ where `names.HANDED` is there, the updater not asked; an expiry that fails is sa
 goes first (review 605's M1): under `UsePAM yes`, sshd takes the key of an expired account and PAM's account step then
 ends the session with no "Permission denied", so a stop between an expiry and the key's removal would leave a run
 again neither `DENIED` nor answered; a stop the other way round leaves the key refused, which a run again takes as
-`KEY_GONE` (L18k's container or L43's host confirms the PAM order). The controller finishes both by itself: the
+`KEY_GONE`. The `controller` scenario's container holds that order (card L18k): a key written back to the expired
+account is taken and the session ended, `ssh` exiting 255 with nothing said. The controller finishes both by itself: the
 updater, at each start where `names.HANDED` is there, removes that key file and expires the account where the shadow
 file names no expiry come (`updater.closed`, said to the journal and never refusing the request;
 `tests/unit/test_control_updater.py`). The VM's cloud-init `sshkeys` stay as they are: a change of its cloud-init

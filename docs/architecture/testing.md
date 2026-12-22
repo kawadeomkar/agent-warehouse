@@ -829,13 +829,7 @@ attach itself is the live tries'); root is refused by the updater; emptied, the 
 the service's account stop a job's unit and refuses its restart, a stop of another unit or of an instance out of form,
 and a job's stop; a job's account writes neither the key holder's state nor the jobs' folder, and the updater refuses a
 check from a tree its group can write; the key holder answers `status` to the service's account; and the service, killed
-past its start limit until both sockets are failed, is brought back by the kick alone (X31). A computer's device then
-asks the service for a deploy through the bridge, the service under its unit as the role installs it, no drop-in, its
-fleet alone stood in by a hook in the release's packages until the controller's fleet is opened (L18c, L19): the job is
-admitted, its folder the jobs' group's at 1770 with its inputs, its grant redeemed, and it ends failed with its exit
-record, refused before any host is opened, as the stand-in hands it no fleet's record (`opening.UNHANDED`; X30's B0,
-which lost every job to the service's setgid chmod; the container has a
-cgroup namespace of its own, without which the key holder refuses the job's grant). Last, the updater updates
+past its start limit until both sockets are failed, is brought back by the kick alone (X31). Then the updater updates
 twice in a row, each time to a release the driver signs in a repository in the container, its tree and signers file
 its own, which the updater fetches and builds itself, its uv from PyPI as the lock holds it and the packages through
 it, the interpreter uv's own CPython of this checkout's version, laid among the Pythons under its folder's name,
@@ -845,7 +839,28 @@ first update's link moves is refused as a busy controller (X21). After each, eve
 tree's files, the `.pth` and the signers file are its, the service and the key holder run from its folder, the job
 socket listens again, and the second prune takes the first release alone. A third, to a release whose install adds a
 file, is refused before its mark, naming the files and `aw control`: nothing is switched, the file is not written, the
-release it fetched is removed, and every unit still runs from the second.
+release it fetched is removed, and every unit still runs from the second. That release is then installed as `aw
+control`'s step 4 installs one, over the bootstrap account's SSH, and run again changes nothing.
+
+Over the same SSH, each step sent as `bootstrap.handed` sends it (card L18k), the hand-over runs on a fleet the driver
+makes on the lane's machine as a person makes one, with `aw init --no-prompt` and its export sealed with a passphrase,
+against `fake_pve_api.py` run in the container as a transient unit, its certificate one of `tests/unit/pki.py`'s naming
+the container's address, the engine's pool, role, user and token made in it as `harness.fake_fleet`'s engine makes them,
+and the host's read-only token as `control` makes it. The store is made with its passphrase and the host's two tokens,
+then opened by it run again. The import asks the export's passphrase where none is given, refuses one not the export's
+with nothing imported, then writes the fleet into the service's state folder, the service's, holding the pool's fleet,
+and run again holds it already. No scenario stands a fleet in by a `.pth` hook: the one `.pth` a scenario names is the
+job scenario's line of its `lib/` (`tests/unit/test_control_install.py`). The service, restarted under its unit as the
+role installs it (no drop-in, `RestrictSUIDSGID=yes`), runs its own status read (`status.read`, made due) on that fleet:
+the job's folder the jobs' group's at 1770 with its inputs, its record `succeeded`, and `status`, asked by a computer's
+device through the bridge, answered from that job's document with the host read (X30's B0, which lost every job to the
+service's setgid chmod; the container has a cgroup namespace of its own, without which the key holder refuses the job's
+grant). Last, the hand step marks the controller handed over, removes the bootstrap account's key file and expires the
+account; run again, its ssh is refused by the key, `KEY_GONE`'s road. Review 605's M1, the PAM order: the key a new
+cloud-init instance writes back to the expired account is taken by `sshd` and the session ended by PAM's account step,
+`ssh` exiting 255 with no "Permission denied" and the step not run, and the updater's next start removes the key
+(`updater.closed`). The tailnet, the computer, name, passkey, approvers and saves steps, a stop and a refusal at each
+step, and a run of `aw control` itself are not held here (card L18k's Notes).
 
 ## 11.4 The fakes — `tests/molecule/`
 

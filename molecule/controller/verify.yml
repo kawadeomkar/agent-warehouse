@@ -8,11 +8,12 @@
 # an editor's forwards through the jump ended by the rewrite that takes a machine from its line, another's kept;
 # the polkit rule's one stop; a job's account writing neither the key holder's state nor the jobs' folder; the updater
 # refusing a tree its group can write; the service and the key holder answering; the kick bringing back a service
-# killed past its start limit; a deploy a computer's device asks of the service, under its unit as installed, run to its
-# exit record; and two updates in a row from releases the updater fetches and builds itself, a job
+# killed past its start limit; two updates in a row from releases the updater fetches and builds itself, a job
 # started at the first switch refused as a busy controller, after each every unit that runs from a release running
-# from the newest, the second prune taking the first; and control's step 4 over the bootstrap account's SSH installing
-# the release an update refused, its own install's file written, and changing nothing run again.
+# from the newest, the second prune taking the first; control's step 4 over the bootstrap account's SSH installing
+# the release an update refused, its own install's file written, and changing nothing run again; over the same SSH the
+# hand-over's store, the import of a fleet made and exported against a fake Proxmox in the container, the service's
+# own status read run on that fleet under its unit as installed, and the last step, each run again; and a rebuild.
 - name: Verify the control VM
   hosts: localhost
   gather_facts: false
