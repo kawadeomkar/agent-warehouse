@@ -1424,6 +1424,9 @@ come in with it, owned by the service (`handover._hops_kept`, review 649's M1): 
 stays refused at the controller. It then renames the export's other files into the service's state
 folder's `fleet` folder, which L46a's `Fleet` reads, and keeps the export's digest
 (`fleet-imported`), which a run again reads first. A folder of another fleet there is refused before anything is put.
+A fleet of machines alone's export (card L71) is imported the same way: its `machines.yml` the service's, no host's
+folder and no hop's key. At this computer, the adopted machines' hand-over run again (`adopted_again`) opens such a
+fleet's vault by the listed machines' settings (`_alone_key`), where a fleet with hosts opens it by the current host's.
 Once the record names the controller, the computer starts one job of `machine.take` (`job/take.py`) for each VM it
 handed, in turn, through the controller's API, holding the VM from its place as a deploy naming it holds it
 (`verbs.placed`, review 685's L3): the job reaches the VM through `Reach.machine` as its automation account,

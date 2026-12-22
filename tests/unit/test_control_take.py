@@ -206,6 +206,35 @@ async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fle
 
 
 @pytest.mark.anyio
+async def test_the_controller_imports_a_fleet_of_machines_alone_its_machines_placed(tmp_path: Path) -> None:
+    """Card L71 (review 687's C1): a fleet with no host's folder, exported, is imported as one with hosts: its secret in
+    the key holder's store, its machines.yml the service's, no host's folder and no hop's key."""
+    where = paths.held(tmp_path / "computer")
+    record.write(where, record.first(FLEET))
+    key = vaultkey.make_key(paths.key_file(where))
+    sealed.create(where, key)
+    sealed.put(where, key, "anthropic_api_key", Secret(API_KEY))
+    files.write(paths.fleet_dir(where) / machines.FILE, "pi:\n  address: 192.0.2.40\n  user: pi\n")
+    target = tmp_path / "fleet.age"
+    assert export.write(where, key, target, passphrase=Secret(PASSPHRASE), environ={"HOME": str(tmp_path)}) == ()
+    data = target.read_bytes()
+    holder = Holder({}, tmp_path / "keys", agent=_Agent(tmp_path / "keys" / "known_hosts"))  # type: ignore[arg-type]
+    ask, _ = _asking(holder, asyncio.get_running_loop())
+    stored = {"passphrase": STORE_PASSPHRASE, "machine": False, "secrets": {}}
+    await asyncio.to_thread(handover.stored, stored, ask, lambda: "", str(tmp_path / "slot-key"))
+    root, marks = tmp_path / "service", tmp_path / "marks"
+    root.mkdir()
+    marks.mkdir()
+    answer = await asyncio.to_thread(handover.imported, _request(data, PASSPHRASE), data, ask, root, marks, None)
+    assert answer["ok"] is True and answer["imported"] is True, answer
+    assert holder.store is not None and holder.store.get("anthropic_api_key")[0].reveal() == API_KEY
+    fleet = paths.fleet_dir(paths.held(root))
+    assert sorted(p.name for p in fleet.iterdir()) == ["fleet.json", machines.FILE]
+    assert [each.name for each in machines.load(paths.held(root), vms=())] == ["pi"]
+    assert "0 hosts' hop keys kept" in str(answer["said"])
+
+
+@pytest.mark.anyio
 async def test_an_import_stopped_part_way_is_run_again_whole_and_another_fleet_s_folder_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
