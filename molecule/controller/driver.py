@@ -1844,20 +1844,32 @@ def _export(folder: Path) -> tuple[bytes, str]:
     return exporting.sealed(plain, (str(key.to_public()),)), str(key)
 
 
+def restore_asked(found: Any, controller: str) -> tuple[dict[str, Any], bytes]:
+    """The restore's request for the export found and the bytes after its line, as control sends it (bootstrap's
+    restored): the scenario's rebuilder its device, the control VM's own ID controller (card L72)."""
+    from claude_vm.control import rebuilt
+
+    request = {"passphrase": REBUILD_PASSPHRASE, "machine": False, "secrets": {}, "device": REBUILDER}
+    return rebuilt.framed({**request, "controller": controller}, found)
+
+
 def rebuilds(container: str, failed: list[str]) -> dict[str, object]:
     """L46o: control --rebuild's restore onto a control VM whose service never started, its state folder never made
     by the unit's StateDirectory= (the service and the key holder stopped and their state folders taken off): the
-    restore makes the folder as the unit does and writes the export's store there, and the service starts on it."""
+    restore makes the folder as the unit does and writes the export's store there, and the control VM's own ID the
+    import kept (card L72), and the service starts on it."""
     import tempfile
 
     from claude_vm.control import rebuilt, restore
+    from claude_vm.fleet import record
     from claude_vm.secret import Secret
 
     with tempfile.TemporaryDirectory(prefix="rebuild-") as scratch:
         data, key = _export(Path(scratch))
     found = restore.opened(data, [Secret(key)])
-    request = {"passphrase": REBUILD_PASSPHRASE, "machine": False, "secrets": {}, "device": REBUILDER}
-    sized, tail = rebuilt.framed(request, found)
+    own = f"{names.SERVICE_STATE}/{record.SELF_FILE}"
+    controller = sh(container, f"cat {own} 2>&1")
+    sized, tail = restore_asked(found, controller)
     # The key holder stopped once the service is: a service stopping may ask it, its socket starting it again.
     stopped = (names.SERVICE_UNIT, names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT)
     sh(container, f"systemctl stop {' '.join(stopped)}; systemctl stop {names.KEYS_UNIT}")
@@ -1874,6 +1886,7 @@ def rebuilds(container: str, failed: list[str]) -> dict[str, object]:
         failed.append(f"the rebuild's restore: {said} {done.stderr.decode(errors='replace')[-600:]}")
     # Read before the start: StateDirectory= chowns and chmods the folder at each start, which would hide the restore's.
     seen = {"folder": _stat(container, names.SERVICE_STATE), "store": _stat(container, str(service_store.PATH))}
+    seen |= {"id": sh(container, f"cat {own} 2>&1"), "own": _stat(container, own)}
     sh(container, f"systemctl start {names.API_SOCKET_UNIT} {names.PAGE_SOCKET_UNIT} {names.SERVICE_UNIT}")
     seen |= {
         "active": sh(container, f"systemctl is-active {names.SERVICE_UNIT}"),
@@ -1881,6 +1894,7 @@ def rebuilds(container: str, failed: list[str]) -> dict[str, object]:
     }
     owner = f"{names.SERVICE} {names.SERVICE}"
     wanted = {"folder": f"{owner} 700", "store": f"{owner} 600", "active": "active", "imported": found.digest}
+    wanted |= {"id": controller, "own": f"{owner} 600"}
     if seen != wanted:
         failed.append(f"after the rebuild, the service's folder, store and unit: {seen}, not {wanted}")
     return {"restore": said, "seen": seen}

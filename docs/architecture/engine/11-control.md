@@ -718,7 +718,10 @@ setting `devices.review` owed to this computer's device, the digest kept as `imp
 store that keeps that digest already is not written again, and one that cannot be read refuses the step. A new control
 VM's service has never started, so its unit's `StateDirectory=` has not made the service's folder: the step makes it as
 the unit does, 0700 and the service account's, in the folder the role makes, and leaves an existing one as it is; the
-store written there is the service account's, 0600, so that the service starts on it (card L46o). The tailnet
+store written there is the service account's, 0600, so that the service starts on it (card L46o). Beside it the step
+keeps the control VM's own ID, the controller the fleet's record names, which its request carries (`record.SELF_FILE`,
+0600 and the service's, as the hand-over's import keeps it), so that every job is handed it and judges the pool's mark
+by it; where it is not there the mark is refused, never passed (card L72). The tailnet
 step is given the old full name (`name`): a node joined under another, the old device still holding it, is logged out
 and refused, its removal in the tailnet's console said; under it, the service is started. The controller's new host key
 is pinned again here and in each of this computer's agents' folders; every other computer copies it, as the run and the

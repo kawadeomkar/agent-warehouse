@@ -52,7 +52,7 @@ HTTPS: Final = 443
 JOIN_MOST: Final = 120.0
 CALL_MOST: Final = 30.0
 STORE_FIELDS: Final = frozenset({"passphrase", "machine", "secrets"})
-RESTORE_FIELDS: Final = STORE_FIELDS | {"digest", "seq", "hash", "document", "store", "device"}
+RESTORE_FIELDS: Final = STORE_FIELDS | {"digest", "seq", "hash", "document", "store", "device", "controller"}
 SYSTEMCTL: Final = ("systemctl",)
 IMPORTED: Final = "imported"
 SERVICE_MOST: Final = 120.0
@@ -199,19 +199,20 @@ def restored(
     run: Run | None = None,
     keys_folder: Path = Path(names.KEYS_STATE),
 ) -> dict[str, object]:
-    """The rebuild's store (card L24b): the export's key holder's document loaded where the key holder keeps no store
-    and opened by the passphrase, its first unlock, before anything of the export's service store is read (review 609's
-    M2); then as stored, the machine slot, the keys and the secrets; then the service, stopped, given the export's
-    store, checked against its trail's head and cleared (restore.cleared), unless it keeps that export's already; the
-    tailnet step starts it once the old name is the controller's (joined)."""
+    """The rebuild's store (card L24b): the export's key holder's document loaded where it keeps no store and opened by
+    the passphrase, before anything of the export's service store is read (review 609's M2); then as stored, the slot,
+    keys and secrets; then the service, stopped, given the export's store, checked against its trail's head and cleared
+    (restore.cleared) unless it keeps that export's already, the request's controller its own ID beside it
+    (record.SELF_FILE, card L72); the tailnet step starts it once the old name is the controller's (joined)."""
     import subprocess
 
     from claude_vm.control import restore
     from claude_vm.control.keys import store as keys_store
     from claude_vm.control.service import store as service_stores
+    from claude_vm.fleet import record
 
     passphrase, machine, secrets = _store_request({field: request.get(field) for field in STORE_FIELDS})
-    digest, head, device = _restore_request(request, document, packed)
+    digest, head, device, controller = _restore_request(request, document, packed)
     run = run or subprocess.run
     status = _asked(ask, "status", {})
     marker = keys_folder / IMPORTED
@@ -240,6 +241,7 @@ def restored(
         path.with_name(f"{path.name}-journal").unlink(missing_ok=True)
         _state_folder(path.parent, names.SERVICE)
         _written(path, cleared, names.SERVICE)
+    _written(path.parent / record.SELF_FILE, f"{controller}\n".encode(), names.SERVICE)
     slotted = f", its machine slot sealed to {key}" if key else ", with no machine slot"
     said = (
         f"The export's key holder's store is opened by its passphrase{slotted}, and the service's store is the"
@@ -429,10 +431,13 @@ def _import_request(request: Mapping[str, Any], data: bytes) -> tuple[str, str |
     return digest, passphrase, controller
 
 
-def _restore_request(request: Mapping[str, Any], document: bytes, packed: bytes) -> tuple[str, tuple[int, str], str]:
+def _restore_request(
+    request: Mapping[str, Any], document: bytes, packed: bytes
+) -> tuple[str, tuple[int, str], str, str]:
     import re
 
     from claude_vm.control.service import keyfiles
+    from claude_vm.schema import patterns
 
     digest, seq, hashed = (request.get(field) for field in ("digest", "seq", "hash"))
     if (
@@ -445,10 +450,12 @@ def _restore_request(request: Mapping[str, Any], document: bytes, packed: bytes)
         raise Unhanded(UNRESTORED)
     if type(seq) is not int or seq < 0 or not (isinstance(hashed, str) and re.fullmatch(r"[0-9a-f]{64}", hashed)):
         raise Unhanded(UNRESTORED)
-    device = request.get("device")
+    device, controller = request.get("device"), request.get("controller")
     if not (isinstance(device, str) and keyfiles.DEVICE.fullmatch(device)):
         raise Unhanded(UNRESTORED)
-    return digest, (seq, hashed), device
+    if not (isinstance(controller, str) and patterns.full("fleet_id", controller)):
+        raise Unhanded(UNRESTORED)
+    return digest, (seq, hashed), device, controller
 
 
 def _unpacked(packed: bytes) -> bytearray:
