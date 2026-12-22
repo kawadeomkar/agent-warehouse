@@ -253,6 +253,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.START_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.COMPLETE_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.TAKE_MACHINE: Allowed(frozenset({store.HOP_KEY}), agent=True),
+        names.RETIRE_KEYED: Allowed(frozenset({store.HOP_KEY, store.CHANGE_TOKEN}), agent=True, hosted=True),
         names.START_TAILSCALE: Allowed(frozenset({store.HOP_KEY, store.CHANGE_TOKEN}), agent=True, hosted=True),
         names.CHECK_TAILSCALE: Allowed(frozenset({store.HOP_KEY, store.CHANGE_TOKEN}), agent=True, hosted=True),
         names.CANCEL_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),

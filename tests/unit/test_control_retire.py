@@ -251,9 +251,9 @@ class Ctl:
     def __init__(self, world: World) -> None:
         self.world = world
 
-    async def handed_back(self) -> retire.Export:
+    async def handed_back(self) -> Path:
         self.world.step("export")
-        return retire.Export(Path("/nonexistent/export.age"), self.world.digest)
+        return Path("/nonexistent/export.age")
 
     async def keyed(self, vm: str) -> retire.Keyed:
         self.world.sshkeys[vm] = PERSON
@@ -317,9 +317,9 @@ class Over:
     def __init__(self, world: World) -> None:
         self.world = world
 
-    async def imported(self, export: Path) -> str:
+    async def imported(self, export: Path) -> retire.Imported:
         self.world.step("import")
-        return f"Imported {export.name}."
+        return retire.Imported(f"Imported {export.name}.", self.world.digest)
 
     async def proved(self, vms: Sequence[str]) -> tuple[retire.Proof, ...]:
         again = self.world.calls[-1:] == ["listed"]
@@ -484,6 +484,34 @@ def test_a_store_changed_before_the_hold_is_exported_and_imported_again(tmp_path
     assert _run(world).status == EXITS["done"]
     assert world.calls[: world.calls.index("synced")].count("import") == 2, world.calls
     assert world.calls.index("export", 1) > world.calls.index("hold"), world.calls
+
+
+def test_the_digest_kept_is_what_the_import_opened_never_another_s_word(tmp_path, monkeypatch) -> None:
+    """Ruling 694 (card L68b): the hand-back's digest kept is the one the import gives over what it opened, so an
+    import that opened another store than the hold's digest says is imported again, and the last one kept."""
+    world = World(_home(tmp_path, _controlled()))
+    _client(world.home)
+    opened = iter(["d0", "d1"])
+
+    async def imported(self: Over, export: Path) -> retire.Imported:
+        self.world.step("import")
+        return retire.Imported(f"Imported {export.name}.", next(opened))
+
+    monkeypatch.setattr(Over, "imported", imported)
+    stops = World(_home(tmp_path / "stops", _controlled()), stop="synced")
+    _client(stops.home)
+    opened_once = iter(["d1"])
+
+    async def once(self: Over, export: Path) -> retire.Imported:
+        self.world.step("import")
+        return retire.Imported(f"Imported {export.name}.", next(opened_once))
+
+    assert _run(world).status == EXITS["done"]
+    assert world.calls[: world.calls.index("synced")].count("import") == 2, world.calls
+    monkeypatch.setattr(Over, "imported", once)
+    with pytest.raises(Killed):
+        _run(stops)
+    assert stops.calls.count("import") == 1 and retire._kept(stops.home, CONTROLLER)[retire.EXPORTED] == "d1"
 
 
 def test_a_key_taken_off_after_its_proof_stops_before_the_record(tmp_path, monkeypatch) -> None:

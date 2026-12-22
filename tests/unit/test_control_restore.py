@@ -21,18 +21,21 @@ import stat
 import subprocess
 from collections.abc import Mapping
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_control_admission import ME, _attach, _Connection, _request, _service
 from test_control_approvals import Soft, _Read, _unsealed
 from test_control_controller_page import _control
 from test_control_handover import KEY, NAME, Tailscale, _asking
+from test_control_opening import CONTROLLER as OWN_ID
 from test_control_passkeys import _code
 
-from claude_vm.control import handover, names, rebuilt, restore
+from claude_vm.control import handover, layer, names, rebuilt, restore
 from claude_vm.control.client import control as later
 from claude_vm.control.client import state, transport
 from claude_vm.control.job import backup as exporting
+from claude_vm.control.job import opening
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
 from claude_vm.control.keys.service import Holder
@@ -40,7 +43,7 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import admission, api, attention, audit, controls
 from claude_vm.control.service import store as service_store
 from claude_vm.control.service.page import control as page_control
-from claude_vm.fleet import export, sealed
+from claude_vm.fleet import export, mark, paths, record, sealed
 from claude_vm.schema import printer
 from claude_vm.secret import Secret
 
@@ -265,7 +268,7 @@ async def _restored(units: Units, request: dict, document: bytes, packed: bytes,
 
 def _framed(found: restore.Restored, passphrase: str = PASSPHRASE) -> tuple[dict, bytes, bytes]:
     request = {"passphrase": passphrase, "machine": False, "secrets": {"audit_token@lab": NEW_AUDIT}}
-    request["device"] = "laptop"
+    request |= {"device": "laptop", "controller": OWN_ID}
     sized, tail = rebuilt.framed(request, found)
     return sized, tail[: sized["document"]], tail[sized["document"] :]
 
@@ -412,6 +415,52 @@ async def test_a_store_whose_trail_is_not_its_head_s_is_refused_with_the_service
     with pytest.raises(handover.Unhanded) as refused:
         await _restored(unloaded, sized, document, packed, tmp_path)
     assert str(refused.value) == handover.UNLOADED and unloaded.calls == [("restart", names.KEYS_UNIT)]
+
+
+@pytest.mark.anyio
+async def test_the_restore_keeps_the_control_vm_s_own_id_by_which_a_job_after_the_rebuild_judges_the_mark(
+    tmp_path: Path, exported, monkeypatch
+) -> None:
+    """Card L72: the restore keeps its request's controller as the control VM's own ID beside the service's store
+    (record.SELF_FILE, where the hand-over's import keeps it), 0600 and the service's, on a first run and a run again;
+    a request naming none, or no ID, is refused with nothing done; a job handed the fleet's files there judges the
+    hand-over's mark by that ID, and with the file gone refuses it in may_change's words, never passes."""
+    data, key, _, _ = exported
+    found = restore.opened(data, [Secret(str(key))])
+    units = Units(_folders(tmp_path, monkeypatch))
+    sized, document, packed = _framed(found)
+    root = service_store.PATH.parent
+    for given in ({**sized, "controller": "c0c0"}, {name: sized[name] for name in sized if name != "controller"}):
+        with pytest.raises(handover.Unhanded) as refused:
+            await _restored(units, given, document, packed, tmp_path)
+        assert str(refused.value) == handover.UNRESTORED and units.calls == []
+    assert not (root / record.SELF_FILE).exists()
+    written: list[tuple[str, str | None]] = []
+    real = handover._written
+
+    def kept(path: Path, data: bytes, account: str | None = None) -> None:
+        written.append((path.name, account))
+        real(path, data, account)
+
+    monkeypatch.setattr(handover, "_written", kept)
+    for _ in range(2):
+        assert (await _restored(units, sized, document, packed, tmp_path))["ok"]
+    home = paths.held(root)
+    assert record.own_id(home) == OWN_ID and stat.S_IMODE((root / record.SELF_FILE).stat().st_mode) == 0o600
+    assert written.count((record.SELF_FILE, names.SERVICE)) == 2
+    fleet = record.new_id()
+    held = record.FleetRecord(record.CONTROLLED, fleet, record.KNOWN, controller=OWN_ID)
+    record.write(home, held)
+    marked = mark.Mark(fleet, OWN_ID)
+
+    def judged() -> str | None:
+        files = layer.files(home, {"HOME": str(tmp_path / "person")})
+        handed = opening._handed(SimpleNamespace(files=files, layers=lambda name: None))
+        return mark.refusal(marked.line, record.handed(files[layer.RECORD]), handed.controller)
+
+    assert judged() is None
+    (root / record.SELF_FILE).unlink()
+    assert judged() == mark.may_change(marked, held) and judged() is not None
 
 
 def test_the_restore_s_request_is_its_line_then_exactly_the_sizes_it_names(monkeypatch, capsys) -> None:

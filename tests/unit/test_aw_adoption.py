@@ -1114,7 +1114,7 @@ READS = {
 HANDING_OVER = {
     "claude_vm.control.bootstrap.control": ["_half(half)", "on.control(run, values, os.environ, PROGRAM_ROOT)"],
     "claude_vm.control.on._body": [
-        "_made(ctx, half, (machine, target, key), (host, reached, reaching), enrolling)",
+        "_made(ctx, half, (machine, target, key), (host, reached, reaching, signed), enrolling)",
         "b._half(half)",
     ],
     "claude_vm.control.bootstrap._half": [

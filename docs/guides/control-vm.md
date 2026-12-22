@@ -270,7 +270,9 @@ approval under `approvals_cli: typed:`) an agent with a shell and a pseudo-termi
 give, and the MCP tool never types.
 
 A controller on a machine of your own, always on, in place of a control VM (`aw control --on <machine>`), is not ready
-yet, and help leaves it out. It refuses, before it asks anything, a machine whose Tailscale is already signed in or
+yet, and help leaves it out. In a fleet with Proxmox hosts it signs in as each host's administrator before its plan, as
+`aw control` does, makes no VM there, only each host's read-only token for the status reads, and at its last step hands
+each host's pool and VMs over to the controller on your machine. It refuses, before it asks anything, a machine whose Tailscale is already signed in or
 whose address no one interface holds. On that machine it would change the controller's own accounts, folders, packages
 and units; Tailscale's and GitHub CLI's apt sources, each added only where the machine has none of its own for it;
 sshd's settings for its two accounts alone, whose keys answer only from the tailnet and the network you reach it on;

@@ -718,7 +718,10 @@ setting `devices.review` owed to this computer's device, the digest kept as `imp
 store that keeps that digest already is not written again, and one that cannot be read refuses the step. A new control
 VM's service has never started, so its unit's `StateDirectory=` has not made the service's folder: the step makes it as
 the unit does, 0700 and the service account's, in the folder the role makes, and leaves an existing one as it is; the
-store written there is the service account's, 0600, so that the service starts on it (card L46o). The tailnet
+store written there is the service account's, 0600, so that the service starts on it (card L46o). Beside it the step
+keeps the control VM's own ID, the controller the fleet's record names, which its request carries (`record.SELF_FILE`,
+0600 and the service's, as the hand-over's import keeps it), so that every job is handed it and judges the pool's mark
+by it; where it is not there the mark is refused, never passed (card L72). The tailnet
 step is given the old full name (`name`): a node joined under another, the old device still holding it, is logged out
 and refused, its removal in the tailnet's console said; under it, the service is started. The controller's new host key
 is pinned again here and in each of this computer's agents' folders; every other computer copies it, as the run and the
@@ -961,9 +964,14 @@ memory for the run alone: nothing written to the control VM's configuration, whi
 folder holds it (`tests/unit/test_control_bootstrap.py`); each host's login is kept for the run, in memory alone,
 and closed at its end, so the last step asks no administrator while Proxmox still takes the ticket (card L46v, from
 X19: `renewed`, below). From step 4 on, control's half after the control VM answers is module-level (card L60):
-`_half` binds its steps to a `Half`, whose `Where` gives the fleet's home, its Proxmox hosts (none for `control --on`,
-card L20g, where no host is signed in to or marked), the vault's key and the hosts' logins kept for the run, and
-returns the steps the Proxmox part calls (`Halves`). Then step 4 installs
+`_half` binds its steps to a `Half`, whose `Where` gives the fleet's home, its Proxmox hosts (none at a fleet with
+none, card L20g, where no host is signed in to or marked), the vault's key, the hosts' logins kept for the run and
+whether the current host holds the controller (`holds`, false for `control --on`, which asks there only the last
+step's calls), and returns the steps the Proxmox part calls (`Halves`). The Proxmox part both roads drive is
+module-level too (card L20h): the hosts' places (`places`, `audit_taken`), each host opened and its pool's mark read
+(`hosts_opened`), each administrator signed in (`signed_there`, `signed_elsewhere`, `left_there`), the fleet tokens
+and the audit tokens (`fleet_tokens`, `audit_tokens`, `host_secrets`), the fleet's VMs listed (`handing_over`) and the
+plan's lines of the hosts and VMs (`handing_lines`). Then step 4 installs
 the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
 a repository that is no `https://` address, which the control VM could not clone, are refused before anything is asked)
 by the updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, by the route a run settles for the host
@@ -1209,10 +1217,14 @@ goes on from the mark (`LISTED`); one with no list and the retired controller's 
 steps left (`CLOSING`); no record, a hand-over under way, an earlier retire's list still standing beside a control VM
 (`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a) and nothing to retire are
 refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
-kept as done in the client folder's `retire.json` (the export's digest, each VM keyed, the hold): the hand-back (an
-export of the controller's store sealed to this computer's key) and its import; for each VM a job of the controller's
-puts the person's keys back on the account its fleet key is on and into `sshkeys`, and this computer proves its login to
-it, one not reached named and left with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
+kept as done in the client folder's `retire.json` (the digest of what the import opened, ruling 694; each VM keyed; the
+hold): the hand-back (an export of the controller's store sealed to this computer's key) and its import; for each VM a
+job of the controller's (`retire.keyed`, `control/job/keyed.py`, card L68b) makes its `sshkeys` the person's
+(`vm_ssh_public_keys`), the fleet key's line taken out by its key (review 656), and where the VM runs puts each of them
+on the account its fleet key is on (the helper's `keylines-add` given a person's own line, never one of the product's
+comment); a stopped VM is not started, and takes them at its next start. This computer then proves its login to it, one
+not reached named and left
+with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
 the hold, which answers at once and is polled until the jobs drain (both acts passed in); from the hold on, none of
 those steps is asked again, a run again included. Where the store's digest the hold answers differs from the export's,
 it is exported and imported again; the saves are collected; a VM of the plan that no step has keyed (one a drained job
@@ -1231,7 +1243,8 @@ like `named`, a mark naming none already left), and the mark it wrote copied int
 above and has the retired controller's key taken out of every file `sshd` reads for that account by J17's writer over
 that listing (`machines.unkeyed`), read back, and leaves the list (`Retiring.finished`); one not proved or reached, or a
 file left as it was (another's, a hard link), stays on it and is said. Then the controller is told it is retired
-(`told`), once: a tell that fails is said, and the run goes on: where a VM is left, the run again tells it, and where
+(`told`; `retire.told`, the holding computer's alone, keeps it as retired, after which it admits no job and nothing
+lifts its hold), once: a tell that fails is said, and the run goes on: where a VM is left, the run again tells it, and where
 none is, the control VM is removed next, so nothing needs to (`UNTOLD_REMOVED`, review 665's L1). A VM left ends the run
 there with exit 2 (`LEFT`). Only once the list is empty are the tokens made again (step 9, H-8: after the mark) and the
 control VM removed (step 10), each kept as done once it is, so that a run again after it does neither again (one stopped
@@ -1244,11 +1257,13 @@ and the sentences say both plainly: `RETIRED_MARK`, `mode.RETIRED_COPY`, review 
 that control VM into the record is refused (`mode.RETIRING`, review 537's M1) while `behind` reads it as the mark
 behind; a changing run is refused a VM still on the list (`engine/fleet.py`'s `retire_refusal`), and `status` says the
 retire still to finish for each host's own VMs on it (`mode.left`), so no VM is said twice. The controller's acts
-(`Held`: the hand-back, the VMs' keys, the hold, the saves, the telling), the administrator's (`Admin`: the mark, the
-tokens, the control VM's removal) and this computer's (`Over`: the import, the proofs, the listing, step 8, standalone)
-are handed in: the administrator's are `control/retire_hosts.py`'s `Admin` and this computer's import and standalone
-`control/client/handback.py`'s (card L63); until the controller's (card L68) and the command line (card L25c) land,
-`aw control --retire` stays refused unasked (`tests/unit/test_control_retire.py`).
+(`Held`: the hand-back, the VMs' keys, the hold, the saves, the telling; at the computer `client/bridged.py`'s
+`Bridged`, card L68b, each over sessions of its own, the hand-back asked through its approval, its job followed and its
+save of the kind `handback` fetched to its header's size and digest but never opened, the import opening it once), the
+administrator's (`Admin`: the mark, the tokens, the control VM's removal) and this computer's (`Over`: the import, the
+proofs, the listing, step 8, standalone) are handed in: the administrator's are `control/retire_hosts.py`'s `Admin` and
+this computer's import and standalone `control/client/handback.py`'s (card L63); until the command line (card L25c)
+lands, `aw control --retire` stays refused unasked (`tests/unit/test_control_retire.py`).
 **The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
 computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
 keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,
@@ -1256,7 +1271,8 @@ and audits the hold; a hold by another computer is refused `retire.elsewhere`, n
 on, the one admission (`jobs._admit`) refuses every job `controller.held` but an export (`backup.export`), the
 retire's own hand-back (`retire.handed`, which the retire asks again inside the window where the store changed) and its
 key job for a VM a drained job made (`retire.keyed`, the card's step 6), each of the two where the holding computer asks
-it over its bridge (review 665's H1, review 673's L1), its refusal audited alone. Nothing in flight is cancelled and nothing waits inside the answer (B2: a hold that
+it over its bridge (review 665's H1, review 673's L1), its refusal audited alone; once told it is retired
+(`retire.told`, card L68b) none, and neither a lift nor the holder's revoke lifts the hold. Nothing in flight is cancelled and nothing waits inside the answer (B2: a hold that
 answered only once its jobs had ended looked like a dead controller at the client's limit): `retire.hold` and
 `retire.drained`, which reads the same and writes nothing, answer at once (`retire.drained` to the holding computer
 alone, another refused `retire.elsewhere`) with each open job, its kind, its state and what it locks, and the digest of
@@ -1400,11 +1416,11 @@ control VM's options, `--rebuild` too (`ALONE`), `--name` alone taken with it; t
 which is `localhost`, `localhost.localdomain`, a loopback or unspecified IPv4 address in any form the resolver takes, or
 its own host name, whole or its first label (`here`); a machine `machines.yml` lists by its name or address; a Proxmox
 host of the fleet's by its folder's name or address; a controller never goes on a member of the fleet it drives);
-then a fleet with a Proxmox host, whose `--on` is not built yet (`HOSTED`, card L20h). On a fleet with no Proxmox host
-it installs the controller (card L20g, `on.installed`), refused first with no terminal, with no screen for the passkey's
-link but where the fleet's record hands over (`NO_SCREEN`, as `control`), and with no controller's name (`named`:
-`--name`'s, else the machine's first label; an address names none, `NAMELESS`; a name is a host name's one label,
-`UNNAMED`). Its run resolves the machine as the person's `ssh -G` does, by the fleet's `ssh_executable` (`resolved`,
+then it installs the controller (cards L20g and L20h, `on.installed`), refused first with no terminal, with no screen
+for the passkey's link but where the fleet's record hands over (`NO_SCREEN`, as `control`), with no controller's name
+(`named`: `--name`'s, else the machine's first label; an address names none, `NAMELESS`; a name is a host name's one
+label, `UNNAMED`), and at a fleet with Proxmox hosts where they cannot be read or a host's token has the audit token's
+name (`AUDIT_TAKEN`, as `control`). Its run resolves the machine as the person's `ssh -G` does, by the fleet's `ssh_executable` (`resolved`,
 `ssh/resolved.py`'s `-G` of their own `~/.ssh/config`: its IPv4 address, account and port) and refuses an alias, an
 address of this computer's (one a socket binds to here, `local`) or one a listed machine's name resolves to
 (`aliased`), and a record of another plan
@@ -1417,21 +1433,31 @@ port, strict against the key pinned for its address where one is (`KEY_DIFFERS`)
 use, running `PROBE`, which says Tailscale's state and each interface that holds the address; refused where it is not
 reached (`UNPROBED`), its key is no ed25519 key (`NOT_ED25519`), its Tailscale has a login (`LOGGED_IN`: the step
 after would take the person's node for the controller's; one the folder's record accounts for, a run again's, goes on)
-or cannot be read (`TAILNET_UNREAD`), or no one interface holds the address (`UNHELD`, the updater's own refusal). Else
-the plan (`PLANNED`: the controller and the machine, the bootstrap account and its expiry, its host key taken at this
+or cannot be read (`TAILNET_UNREAD`), or no one interface holds the address (`UNHELD`, the updater's own refusal). At
+a fleet with Proxmox hosts, then the Proxmox part `control`'s road drives but for the VM's making (card L20h,
+`on._hosted`): each host opened and its pool's mark read for another controller (`UNLEARNT`), each administrator
+signed in (`SIGNING_IN`), held at every host to the last step's calls alone (`ELSEWHERE_CALLS`), the fleet tokens read
+and the fleet's VMs listed, each refusal said before the yes with nothing made, and every login closed at the run's end.
+Else the plan (`PLANNED`, then at a fleet with hosts `on.HOSTS` and the VMs' `HANDING_VMS`: the controller and the machine, the bootstrap account and its expiry, its host key taken at this
 first connection and pinned for its address in the state folder's `known_hosts` or checked against the one pinned
 there, the steps after, what it changes there and what stays as it was, below) and the yes. Then the export, written by `export.checked` and
-`export.write` as the control VM's run writes it (a fleet of machines alone exports, card L71); the bootstrap key and
+`export.write` as the control VM's run writes it (a fleet of machines alone exports, card L71), the vault's and
+`machines.yml`'s digests it was written of kept in the bootstrap's record (`_export_kept`), so that the last step
+writes it no second time (review 699's M1); the bootstrap key and
 the bootstrap's record (VMID 0, the machine's port kept where it is not 22, every ssh of the bootstrap's at that port,
 `Plan.port`); then `enrolled`: the person's sudo password asked hidden (sent only where sudo asks one, never kept), the
 guest helper's `bootstrap-make` making `names.BOOTSTRAP` with the bootstrap key alone and an expiry two days on, never
 none, refusing one whose expiry has passed, closed where a hand-over closed it and expired where it ran out
 ([§16.10](10-guest.md)), over the Target past the probe, which checks the key it took, and that key pinned
 (`bootstrap.pinned`); one not made is said (`UNENROLLED`), exit 2, and a run again goes on; one the machine stopped
-answering in once the helper ran may be made (`UNSURE`), as a pin that cannot be written leaves it made. Then the store's passphrase, and control's half (`_half`, card L60) at a `Where` with no
-Proxmox host and no host's secrets, over a direct way: the release, the store, the tailnet, this computer enrolled, the
+answering in once the helper ran may be made (`UNSURE`), as a pin that cannot be written leaves it made. Then the store's passphrase, each host's audit token made
+as `control` makes it (`on._audited`), and control's half (`_half`, card L60) at a `Where` of the fleet's hosts, none
+at a fleet with none, the bootstrap's record keeping them (`_hosts_given`) and the store given each one's two tokens,
+over a direct way: the release, the store, the tailnet, this computer enrolled, the
 passkey, the saves and the last step as a control VM's, said as `HANDED_ON`, each of its words said of the machine and
-of `control --on`'s line (`bootstrap.worded`, through `Half`'s `noun` and `again`). Each refusal once the account may
+of `control --on`'s line (`bootstrap.worded`, through `Half`'s `noun` and `again`; a login left named as one
+where the run signs in to a host, `signed`; the control VM and its name said as the controller of that name on the
+machine, `name`), the refusals of the fleet's hosts before the plan (`places`, `AUDIT_TAKEN`) worded the same. Each refusal once the account may
 be made, and a cancel or an interrupt there, says it stays until its expiry and the command that removes it now
 (`OPEN`, `removal`). What `--on` changes on the machine is the controller's accounts, folders, packages and units; the
 apt sources of Tailscale and GitHub's CLI, each added only where the machine has no source of its own for its URI,
