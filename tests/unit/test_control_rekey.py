@@ -60,9 +60,9 @@ async def test_a_wrap_owes_a_re_key_a_computer_makes_once_at_its_approval_and_th
     tmp_path: Path, quick: None
 ) -> None:
     """The store.wrap line names the identity released, so status says the re-key owed, read again from the release
-    log by a key holder started afresh; the computer's rekey is refused until the service says a person approved it,
-    the approval spent by one try whatever its passphrase; the re-key seals to a new identity, the wrap's opens none of
-    it, and status owes nothing more."""
+    log by a key holder started afresh (a refused line, or one of another form, releases nothing); the computer's rekey
+    is refused until the service says a person approved it, the approval spent by one try whatever its passphrase; the
+    re-key seals to a new identity, the wrap's opens none of it, and status owes nothing more."""
     age = sealed.age()
     folder = tmp_path / "keys"
     holder = _holder(folder)
@@ -73,6 +73,9 @@ async def test_a_wrap_owes_a_re_key_a_computer_makes_once_at_its_approval_and_th
     before = await _ok(holder, SERVICE, "status")
     wrap = (await _ok(holder, await _handing(holder), "store.export"))["wrap"]
     old = age.x25519.Identity.from_str(age.decrypt(str(wrap).encode(), [laptop]).decode())
+    refused = {"verb": service.WRAP, "refused": "wrap.device", "identity": NEW}
+    with (folder / service.LOG).open("a") as log:
+        log.write(f"{json.dumps([service.WRAP])}\n{json.dumps(refused)}\n")
     started = _holder(folder)
     owed = [await _ok(each, SERVICE, "status") for each in (holder, started)]
     unapproved = await _call(holder, BRIDGE, "rekey", secret=PASSPHRASE)
@@ -90,10 +93,12 @@ async def test_a_wrap_owes_a_re_key_a_computer_makes_once_at_its_approval_and_th
     _, secrets = store.exported_document(holder.store.exported().encode())
     with pytest.raises(store.Unreadable):
         store._opened(old, ENTRY, secrets[ENTRY])
-    lines = [line for line in _log(folder) if line["verb"] in (service.WRAP, service.REKEY)]
+    verbs = (service.WRAP, service.REKEY)
+    lines = [line for line in _log(folder) if isinstance(line, dict) and line["verb"] in verbs]
     said = [(line["verb"], line.get("refused"), line.get("identity")) for line in lines]
     assert said == [
         (service.WRAP, None, before["identity"]),
+        (service.WRAP, "wrap.device", NEW),
         (service.REKEY, "rekey.unapproved", None),
         (service.REKEY, "unlock.refused", None),
         (service.REKEY, "rekey.unapproved", None),

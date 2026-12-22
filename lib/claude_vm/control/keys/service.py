@@ -20,7 +20,7 @@ import stat
 import struct
 import sys
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1491,18 +1491,26 @@ def _released(path: Path) -> set[str]:
     with os.fdopen(handle, "rb") as file:
         if not stat.S_ISREG(os.fstat(handle).st_mode):
             raise store.Unreadable("the release log is not a regular file")
-        found: set[str] = set()
-        for line in file:
-            if WRAP.encode() not in line:
-                continue
-            try:
-                said = json.loads(line)
-            except ValueError:
-                continue
-            named = said.get("identity") if isinstance(said, dict) else None
-            if said.get("verb") == WRAP and "refused" not in said and isinstance(named, str):
-                found.add(named)
-        return found
+        return _wraps(file)
+
+
+def _wraps(lines: Iterable[bytes]) -> set[str]:
+    # §16.8
+    return {named for line in lines if (named := _wrapped(line)) is not None}
+
+
+def _wrapped(line: bytes) -> str | None:
+    """The identity a store.wrap line of the release log released, None where line is no such line or refused."""
+    if WRAP.encode() not in line:
+        return None
+    try:
+        said = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(said, dict) or said.get("verb") != WRAP or "refused" in said:
+        return None
+    named = said.get("identity")
+    return named if isinstance(named, str) else None
 
 
 def _arguments(method: str, params: object) -> dict[str, Any]:
