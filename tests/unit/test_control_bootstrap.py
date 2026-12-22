@@ -4043,6 +4043,39 @@ def test_a_rebuild_planned_again_and_ended_before_its_yes_took_keeps_its_record_
     assert finished == 0, capsys.readouterr().err
 
 
+def test_a_first_rebuild_whose_vmid_is_taken_before_its_clone_keeps_the_old_control_vm_for_a_run_again(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L64: a first rebuild whose free VMID another takes before the clone, the listing behind (the race): TAKEN,
+    the record given up but for the rebuild's digest and old control VM, which plans nothing; the rebuild run again
+    goes on from them, never asking the old controller again, and finishes on a VMID of its own."""
+    folder, made, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    taken, next_id, found = [9010], access.Administrator.next_id, control._found
+    monkeypatch.setattr(access.Administrator, "next_id", lambda admin: taken.pop() if taken else next_id(admin))
+
+    def behind(admin, plan, vmid, lag, waits, say):
+        return None if vmid == 9010 and not lag else found(admin, plan, vmid, lag, waits, say)
+
+    monkeypatch.setattr(control, "_found", behind)
+    again = {"rebuild": str(made), **REBUILT_AT}
+    first, _ = _control(host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, **again)
+    err = capsys.readouterr().err
+    left = json.loads((folder / control.RECORD).read_text())
+    assert first != 0 and "VMID 9010 was taken by another VM" in err and set(left) == {"rebuild", "old"}, err
+    assert control.recorded(folder) is None and left["old"]["vmid"] != 9010
+
+    def never(_client: object, _dir: object) -> bool:
+        raise AssertionError("the old controller was asked again")
+
+    monkeypatch.setattr(rebuilt, "answering", never)
+    _copied(tmp_path / "again", tmp_path / "third")
+    steps = {"restore": [RESTORED]}
+    finished, _ = _control(host, pki, tmp_path / "third", monkeypatch, LOGIN, engine_guard, steps=steps, **again)
+    third = control.recorded(tmp_path / "third" / "state" / "controller")
+    assert finished == 0 and third is not None and third["vmid"] not in (9010, left["old"]["vmid"])
+
+
 def test_a_controller_of_two_hosts_is_rebuilt_whole_its_old_vm_read_and_kept_down_on_its_own_host(
     host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
