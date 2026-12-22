@@ -4457,3 +4457,49 @@ def test_a_host_that_answers_and_refuses_is_never_left_behind(
         assert status != 0 and err.startswith("error: ") and str(error) in err, (name, err)
         assert not any(text.endswith((control.LEAVE, "Make it? (yes/no)")) for text in asked), name
         assert (_guests(host[0]), _guests(two[0])) == guests, name
+
+
+def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_fleet_has_no_proxmox_host(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Card L60: control's half, bound to a Where with no Proxmox host (control --on's, card L20g), sends the last step
+    alone to a controller a record hands over to: no host signed in or marked, the record naming it, the run done."""
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    held = record.first(record.new_id())
+    record.write(home, held)
+    folder, controller, full = client_state.folder(home), "ctl-1", "ctl.example.ts.net"
+    marked: list[tuple[object, ...]] = []
+    asked: list[tuple[str, object]] = []
+    keys: list[str] = []
+
+    async def handed(job, folder, plan, step, request, *_, **__) -> dict:
+        asked.append((step, dict(request)))
+        return {"said": "Handed."}
+
+    async def adopted_over(ctx, at, named, environ, opened, *, pool, **__) -> tuple[int, str]:
+        keys.append(opened().reveal())
+        await pool()
+        return control.EXITS["done"], ""
+
+    monkeypatch.setattr(control, "prepared", lambda *_: {"vmid": 7})
+    monkeypatch.setattr(control, "client_kept", lambda _: (controller, full))
+    monkeypatch.setattr(control, "client_name", lambda _: full)
+    monkeypatch.setattr(control, "recorded", lambda _: {"fleet_key": MACHINE_HOST})
+    monkeypatch.setattr(control, "held_key", lambda _: None)
+    monkeypatch.setattr(control, "forget_key", lambda _: None)
+    monkeypatch.setattr(control, "handed", handed)
+    monkeypatch.setattr(control, "adopted_over", adopted_over)
+    monkeypatch.setattr(control, "_marked", lambda *given: marked.append(given[1:]))
+    monkeypatch.setattr(report, "say", lambda *_: None)
+    plan = control.Plan("", "", 0, "", "", "", "ctl", "192.0.2.9/24", "192.0.2.1", "192.0.2.1", False)
+    said: list[str] = []
+
+    async def run() -> int:
+        where = control.Where(home, (), {}, lambda: Secret("key"), {})
+        ctx = types.SimpleNamespace(job=None)
+        half = control.Half(ctx, where, plan, folder, "ssh", {}, said, held, None, None, None, [], [])
+        return await control._half(half).rehanded(controller)
+
+    assert asyncio.run(run()) == control.EXITS["done"], said
+    assert asked == [(handover.HAND, {"name": full, "address": plan.ip})]
+    assert marked == [(controller, False, (), MACHINE_HOST), (controller, True)] and keys == ["key"]

@@ -1112,11 +1112,11 @@ READS = {
 # Each call of the four that reaches such a write is pinned with what it hands (review 617's M3), so a marker's value
 # handed to one fails until the pin is changed.
 HANDING_OVER = {
-    "claude_vm.control.bootstrap.control": [
-        "adopted_over(ctx, place.home, controller, environ, opened, say=say, pool=pool)",
-        "asyncio.to_thread(_marked, place.home, controller, False, left, f'{key.type} {key.data}')",
-        "asyncio.to_thread(_marked, place.home, controller, True)",
-        "partial(_handed, folder, place.home, controller)",
+    "claude_vm.control.bootstrap._half": [
+        "adopted_over(ctx, home, controller, environ, opened, say=say, pool=pool)",
+        "asyncio.to_thread(_marked, home, controller, False, left, f'{key.type} {key.data}')",
+        "asyncio.to_thread(_marked, home, controller, True)",
+        "partial(_handed, folder, home, controller)",
     ],
     "claude_vm.control.bootstrap.adopted_over": [
         "adopted.handed(home, plan, key, relayed, overs, say=say, pool=hook, lock=lock)",

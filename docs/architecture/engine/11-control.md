@@ -906,7 +906,10 @@ never the file: `client/state.py` refuses every later run without it once the fl
 memory for the run alone: nothing written to the control VM's configuration, which cloud-init hands it, nor to the state
 folder holds it (`tests/unit/test_control_bootstrap.py`); each host's login is kept for the run, in memory alone,
 and closed at its end, so the last step asks no administrator while Proxmox still takes the ticket (card L46v, from
-X19: `renewed`, below). Then step 4 installs
+X19: `renewed`, below). From step 4 on, control's half after the control VM answers is module-level (card L60):
+`_half` binds its steps to a `Half`, whose `Where` gives the fleet's home, its Proxmox hosts (none for `control --on`,
+card L20g, where no host is signed in to or marked), the vault's key and the hosts' logins kept for the run, and
+returns the steps the Proxmox part calls (`Halves`). Then step 4 installs
 the release this program runs (its `release.json` and `release_signers`; a checkout, which has none, and a release of
 a repository that is no `https://` address, which the control VM could not clone, are refused before anything is asked)
 by the updater's own road: one `ssh` to `names.BOOTSTRAP` at the address, by the route a run settles for the host

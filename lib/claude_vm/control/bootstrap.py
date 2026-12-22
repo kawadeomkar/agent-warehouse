@@ -2241,6 +2241,545 @@ def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mappin
     return status
 
 
+@dataclass
+class Where:
+    """Where control's half after the controller answers runs (card L60, §16.11): the fleet's home, its Proxmox hosts
+    the current one first (none for control --on, card L20g), the environment, the vault's key as it is opened, and
+    the hosts' logins the Proxmox part made, by host, which the last step takes before it signs in again."""
+
+    home: paths.Home
+    every: tuple[_Place, ...]
+    environ: Mapping[str, str]
+    key: Callable[[], Secret]
+    logins: dict[str, Any]
+
+    @property
+    def place(self) -> _Place | None:
+        """The current Proxmox host's place; None where the fleet has none."""
+        return self.every[0] if self.every else None
+
+
+@dataclass
+class Half:
+    """What control's half after the controller answers takes from its run (card L60): the run's context, where it
+    runs, the plan, the state folder, ssh's program, the run's values and what it says, the fleet's record, a rebuild's
+    parts (restoring, rebuild_of, freed), and the passphrases typed, the body's own list, which its export adds to."""
+
+    ctx: Context
+    where: Where
+    plan: Plan
+    folder: Path
+    program: str
+    values: Mapping[str, object]
+    said: list[str]
+    fleet_record: FleetRecord
+    restoring: Restored | None
+    rebuild_of: Rebuilding | None
+    freed: str | None
+    sealed_with: list[Secret]
+
+
+@dataclass(frozen=True)
+class Halves:
+    """The steps of control's half its Proxmox part calls (card L60): say, an export's to-do kept apart, the half once
+    the controller answers, and the last step sent again to the controller a record hands over to."""
+
+    say: Callable[[str], None]
+    kept_apart: Callable[[object, Sequence[str]], None]
+    answered: Callable[[routes.Way, Secret, dict[str, str], Mapping[str, object]], Awaitable[int]]
+    rehanded: Callable[[str], Awaitable[int]]
+
+
+def _half(half: Half) -> Halves:
+    """control's half after the controller answers (card L60, §16.11), its steps bound to half: the release, the
+    secrets, the tailnet, this computer enrolled and the last step, at half's where (no Proxmox host for --on)."""
+    import asyncio
+    import contextlib
+    import sys
+
+    from ..engine import fleet, init_api, report, template
+    from ..engine import init as engine_init
+    from ..fleet import export as exports
+    from ..fleet import machines as listed_machines
+    from ..fleet import mark as marks
+    from ..fleet import overrides, paths, sealed
+    from ..fleet import record as records
+    from ..guest import signin
+    from ..pve import outside
+    from ..pve.answers import ProxmoxError
+    from ..runs import ask
+    from ..secret import Secret as Hidden
+    from ..vendors.transport import TransportError
+    from . import handover, machines, rebuilt
+    from .client import saves as client_saves
+
+    ctx, at_fleet, plan, folder, program = half.ctx, half.where, half.plan, half.folder, half.program
+    values, said, fleet_record, environ = half.values, half.said, half.fleet_record, half.where.environ
+    restoring, rebuild_of, freed = half.restoring, half.rebuild_of, half.freed
+    sealed_with, home, logins = half.sealed_with, at_fleet.home, at_fleet.logins
+    adopted_ends: list[int] = []
+    loop = asyncio.get_running_loop()
+
+    def say(text: str) -> None:
+        loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
+
+    def kept_apart(target: object, unkeyed: Sequence[str]) -> None:
+        ctx.emit("next", None, EXPORTED.format(target=target), matter="fleet")
+        ctx.emit("next", None, " ".join(unkeyed), matter="route")
+
+    async def stored(way: routes.Way, typed: Hidden, secrets: dict[str, str]) -> str:
+        request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets}
+        say("Making the key holder's store on the control VM, and giving it each host's two tokens.")
+        await asyncio.to_thread(_storing, folder)
+        answer = await handed(ctx.job, folder, plan, handover.STORE, request, way, program)
+        await asyncio.to_thread(_keyed, folder, answer.get("public"))
+        return one_line(str(answer["said"]), 300)
+
+    async def restored(way: routes.Way, typed: Hidden, secrets: dict[str, str], found: Restored) -> str:
+        device = "" if rebuild_of is None else rebuild_of.device
+        request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets, "device": device}
+        sized, tail = rebuilt.framed(request, found)
+        say("Loading the export's key holder's store and the service's store on the control VM, in that order.")
+        await asyncio.to_thread(_storing, folder)
+        answer = await handed(ctx.job, folder, plan, handover.RESTORE, sized, way, program, INSTALL_MOST, tail=tail)
+        await asyncio.to_thread(_keyed, folder, answer.get("public"))
+        return one_line(str(answer["said"]), 300)
+
+    async def joined(way: routes.Way) -> dict[str, Any] | None:
+        if await ask.ask(ctx, HTTPS_ASKED.format(name=plan.name), "no", ("yes", "no")) != "yes":
+            said.append(UNSERVED)
+            ctx.decline(UNSERVED)
+            return None
+        hostname = plan.name if freed is None else freed.partition(".")[0]
+        request: dict[str, object] = {"key": None, "hostname": hostname, "https": True}
+        request |= {} if freed is None else {handover.FREED: freed}
+        answer = await handed(ctx.job, folder, plan, handover.TAILNET, request, way, program)
+        if answer.get("joined") is not True:
+            plain = await _hidden(ctx, TAILNET_KEY, "auth_key", KEY_REFUSED)
+            if not plain:
+                said.append(UNKEYED)
+                return None
+            say(f"Joining the control VM to the tailnet as {hostname}, and serving its page there.")
+            answer = await handed(ctx.job, folder, plan, handover.TAILNET, {**request, "key": plain}, way, program)
+        return answer
+
+    async def enrolled(answer: Mapping[str, Any]) -> tuple[Mapping[str, Any], str, str]:
+        from ..fleet.record import new_id
+
+        dialled, address = reached_at(answer)
+        kept = await asyncio.to_thread(client_kept, folder)
+        controller, device = kept if kept is not None else (new_id(), device_name())
+        public = await asyncio.to_thread(client_key, folder)
+        await asyncio.to_thread(client_written, folder, controller, address, device)
+        await asyncio.to_thread(named, folder, plan.ip, controller)
+        try:
+            state.read(folder, controller)
+        except state.Unenrolled as unenrolled:
+            raise Refused(UNCLIENTED.format(folder=folder, why=str(unenrolled))) from None
+        say(f"Enrolling this computer as the controller's device {device}, over the tailnet from its own node.")
+        request = {"device": device, "key": public}
+        lost = UNTAILED.replace("{at}", dialled)
+        found = await handed(ctx.job, folder, plan, handover.COMPUTER, request, None, program, at=dialled, lost=lost)
+        return found, dialled, controller
+
+    async def reached(answer: Mapping[str, Any]) -> tuple[str, str]:
+        dialled, address = reached_at(answer)
+        kept = await asyncio.to_thread(client_kept, folder)
+        if kept is None:
+            raise Refused(UNCLIENTED.format(folder=folder, why=f"{state.FILE} is not there"))
+        await asyncio.to_thread(client_written, folder, kept[0], address, kept[1])
+        await asyncio.to_thread(named, folder, plan.ip, kept[0])
+        return dialled, kept[0]
+
+    async def over(
+        dialled: str, step: str, request: Mapping[str, object], most: float = HANDOVER_MOST, tail: bytes = b""
+    ) -> dict[str, Any]:
+        lost = UNTAILED.replace("{at}", dialled)
+        return await handed(ctx.job, folder, plan, step, request, None, program, most, at=dialled, lost=lost, tail=tail)
+
+    async def imported(at: str) -> str:
+        import hashlib
+
+        from ..fleet import importing
+
+        kept = await asyncio.to_thread(recorded, folder) or {}
+        if await asyncio.to_thread(_imported_now, home, kept):
+            return IMPORTED_ALREADY
+        export, renewed = kept.get("export"), ""
+        if why := await asyncio.to_thread(_export_stale, home, kept):
+            export, renewed = await export_again(kept, why)
+        if not isinstance(export, str) or not os.path.isfile(export):
+            return UNIMPORTED.format(export=export or "none")
+        try:
+            data = await asyncio.to_thread(importing.source, Path(export))
+        except importing.Refused as refusal:
+            raise Refused(str(refusal)) from None
+        request = {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": None}
+        say(IMPORTING)
+        typed = sealed_with[0].reveal() if sealed_with else None
+        answer = await over(at, handover.IMPORT, {**request, "passphrase": typed}, INSTALL_MOST, tail=data)
+        if answer.get("asked") and typed is None:
+            plain = await _hidden(ctx, EXPORT_ASK, "password", PASSPHRASE_REFUSED)
+            if not plain:
+                raise Refused(IMPORT_UNOPENED)
+            sealed_with.append(Hidden(plain))
+            answer = await over(at, handover.IMPORT, {**request, "passphrase": plain}, INSTALL_MOST, tail=data)
+        if answer.get("asked"):
+            raise Refused(IMPORT_UNOPENED)
+        await asyncio.to_thread(_imported, folder, request["digest"])
+        return " ".join(part for part in (renewed, one_line(str(answer["said"]), 300)) if part)
+
+    async def export_again(kept: Mapping[str, Any], why: str) -> tuple[str, str]:
+        target = await asyncio.to_thread(_unused, export_target(fleet_record.fleet))
+        try:
+            await asyncio.to_thread(exports.checked, home, target)
+        except exports.Refused as refusal:
+            why = one_line(str(refusal), None).removeprefix("error: ")
+            raise Refused(EXPORT_AGAIN_REFUSED.format(why=why)) from None
+        sealing = sealed_with[0] if sealed_with else None
+        if sealing is None:
+            typed = await _passphrase(ctx, EXPORT_ASK, EXPORT_AGAIN, (EXPORT_RETYPED, EXPORT_RETYPED))
+            if isinstance(typed, str):
+                raise Refused(typed)
+            sealed_with.append(typed)
+            sealing = typed
+        say(f"Writing the fleet's export again to {target}, as the one kept {why}.")
+        key = await asyncio.to_thread(at_fleet.key)
+        _, vault, unkeyed = await asyncio.to_thread(
+            exported, home, key, target, sealing, folder, kept, EXPORT_AGAIN_REFUSED, environ
+        )
+        await asyncio.to_thread(_export_kept, folder, vault)
+        kept_apart(target, unkeyed)
+        earlier = kept.get("export") or "none"
+        renewed = EXPORT_RENEWED.format(earlier=earlier, why=why, target=target)
+        return os.fspath(target), " ".join([renewed, *unkeyed])
+
+    async def took(controller: str) -> str:
+        from .client import taken
+
+        try:
+            held = await asyncio.to_thread(records.read, home)
+            client = await asyncio.to_thread(state.switch, home, held)
+            if client is None:
+                return UNTAKEN.format(why=f"the fleet's record names no controller {controller}.")
+            control_dir = paths.control_dir(environ)
+            _, lines = await asyncio.to_thread(taken.take, client, control_dir, home, environ, err=sys.stderr)
+        except (records.Refused, state.Unenrolled, OSError) as error:
+            return UNTAKEN.format(why=one_line(str(error), 300).removeprefix("error: "))
+        return " ".join(lines)
+
+    async def renamed(dialled: str, tailnet: Mapping[str, Any]) -> tuple[str, str]:
+        from .service.main import NAME as FULL_NAME
+
+        name = tailnet.get("name")
+        if not (isinstance(name, str) and FULL_NAME.fullmatch(name)):
+            raise Refused(UNNAMED)
+        say(f"Naming the controller {name} on the control VM, so that its page and passkeys answer there.")
+        request = {"name": name, "agents": BRIDGE, "address": plan.ip}
+        return name, one_line(str((await over(dialled, handover.NAME, request, INSTALL_MOST))["said"]), 300)
+
+    async def administered(where: _Place) -> Administrator:
+        login = logins.pop(where.host, None)
+        try:
+            why = "" if login is None else await asyncio.to_thread(renewed, login)
+        except BaseException:
+            if login is not None:
+                login.admin.close()
+            raise
+        if login is not None and why:
+            login.admin.close()
+            login = None
+            say(EXPIRED.format(host=where.host, why=why))
+        elif login is None and where is not at_fleet.place:
+            say(SIGNING_IN.format(host=where.host))
+        try:
+            login = login or await init_api.signed_in(
+                engine_init._Asking(ctx), where.url, where.pinned, where.through, where.address
+            )
+        except engine_init.Refused as refusal:
+            why = refusal.sentence.removeprefix("error: ").partition(": nothing was made on ")[0]
+            raise Refused(LOGIN_LOST.format(host=where.host, why=why, name=plan.name)) from None
+        if login is None:
+            raise Refused(UNMARKED.format(host=where.host))
+        here = where is at_fleet.place
+        try:
+            missing = await asyncio.to_thread(lacking, login.admin, None if here else ELSEWHERE_CALLS)
+        except BaseException:
+            login.admin.close()
+            raise
+        if missing:
+            login.admin.close()
+            calls = CALLS_HERE if here else CALLS_ELSEWHERE
+            lacked = {"who": login.who, "privileges": ", ".join(missing), "host": where.host, "calls": calls}
+            raise Refused(LACKING_MARK.format(**lacked))
+        return login.admin
+
+    async def pool_marked(admin: Administrator, where: _Place, controller: str, write: bool) -> None:
+        mark, pool = marks.Mark(fleet_record.fleet, controller), str(where.settings["proxmox_pool"])
+        try:
+            await asyncio.to_thread(outside.pool_marked, admin, pool, partial(marks.named, mark), write)
+        except marks.Refused as refusal:
+            why = one_line(str(refusal), 300).removeprefix("error: ")
+            raise Refused(MARK_REFUSED.format(pool=pool, host=where.host, controller=controller, why=why)) from None
+
+    async def vms_handed(admins: Sequence[Administrator], controller: str, before: bool) -> str:
+        from ..guest import keys
+
+        kept = await asyncio.to_thread(recorded, folder)
+        public_line = (kept or {}).get("fleet_key")
+        key = keys.parsed(public_line) if isinstance(public_line, str) else None
+        if key is None:
+            raise Refused(UNKEYED_FLEET.format(record=folder / RECORD))
+        held = await asyncio.to_thread(records.read, home)
+        left = held.handing_over.machines if before and held and held.handing_over else ()
+        adopted_names = {each.name for each in await asyncio.to_thread(listed_machines.load, home, vms=())}
+        left = tuple(name for name in left if name not in adopted_names)
+        told: list[str] = []
+        here: set[str] = set()
+        try:
+            with contextlib.ExitStack() as opened_hosts:
+                engines = [
+                    opened_hosts.enter_context(await asyncio.to_thread(engine_host, each, environ))
+                    for each in at_fleet.every
+                ]
+                while True:
+                    done_ids = set((await asyncio.to_thread(recorded, folder) or {}).get("handed", []))
+                    found = await asyncio.to_thread(machines.every, engines, machines.STAYS, done_ids)
+                    fresh = machines.missing([each for one in found for each in one], done_ids, left)
+                    left = (*left, *(each for each in fresh if each.casefold() not in here))
+                    await asyncio.to_thread(_marked, home, controller, False, left, f"{key.type} {key.data}")
+                    if not left:
+                        break
+                    say(f"Handing the fleet's VMs over, one at a time: {', '.join(left)}.")
+                    for engine, admin, names_here in zip(engines, admins, machines.split(found, left), strict=True):
+                        told += await machines.handed(
+                            ctx,
+                            engine,
+                            admin,
+                            names_here,
+                            key,
+                            fleet_id=fleet_record.fleet,
+                            controller=controller,
+                            done=partial(_handed, folder, home, controller),
+                        )
+                    here |= {name.casefold() for name in left}
+                    left = ()
+        except machines.Refused as refusal:
+            raise Refused(str(refusal)) from None
+        except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
+            raise Refused(MARK_LOST.format(why=one_line(str(error), 300).removeprefix("error: "))) from None
+        return " ".join(told)
+
+    async def adopted_handed(controller: str, pool: Callable[[], Awaitable[None]]) -> str:
+        opened = at_fleet.key
+        status, text = await adopted_over(ctx, home, controller, environ, opened, say=say, pool=pool)
+        adopted_ends.append(status)
+        return text
+
+    def ended_as() -> int:
+        failing = (EXITS["failed"], EXITS["machine_refused"])
+        return next((each for each in failing if each in adopted_ends), EXITS["done"])
+
+    async def last(at: str, full: str, controller: str, before: bool) -> str:
+        kept_hosts = _hosts_kept(await asyncio.to_thread(recorded, folder))
+        changed = _hosts_changed(kept_hosts, _hosts_of(at_fleet.every))
+        if refused := _changes_said(changed, HOST_GONE):
+            raise Refused(HOSTS_CHANGED.format(kept=", ".join(kept_hosts), changed=refused))
+        left = _left_behind(changed)
+        if before:
+            await asyncio.to_thread(held_key, folder)
+        imported_said = "" if restoring is not None or before else await imported(at)
+        adopted_said = ""
+        if not logins:
+            say("Signing in as the host's administrator: the last step names the controller in the pool's mark.")
+        admins: list[Administrator] = []
+        try:
+            for each in at_fleet.every:
+                admins.append(await administered(each))
+            for each, admin in zip(at_fleet.every, admins, strict=True):
+                await pool_marked(admin, each, controller, False)
+            vms_said = "" if restoring is not None else await vms_handed(admins, controller, before)
+            say("Handing the controller over in this last ssh: the agents' bridge named, the bootstrap key closed.")
+            try:
+                answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
+            except Unanswered as refusal:
+                if not (before and DENIED in str(refusal)):
+                    raise
+                answer = {"said": KEY_GONE}
+
+            async def pools_named() -> None:
+                for each, admin in zip(at_fleet.every, admins, strict=True):
+                    pool = each.settings["proxmox_pool"]
+                    say(f"Naming the controller {controller} in {each.host}'s pool {pool}'s mark.")
+                    await pool_marked(admin, each, controller, True)
+
+            if restoring is None:
+                adopted_said = await adopted_handed(controller, pools_named)
+            else:
+                await pools_named()
+        except (ProxmoxError, TransportError) as error:
+            raise Refused(MARK_LOST.format(why=one_line(str(error), 300))) from None
+        finally:
+            for admin in admins:
+                admin.close()
+        await asyncio.to_thread(_marked, home, controller, True)
+        await asyncio.to_thread(forget_key, folder)
+        taken_said = "" if restoring is not None else await took(controller)
+        told = (left, imported_said, vms_said, one_line(str(answer["said"]), 300), adopted_said, FORGOTTEN)
+        told = (*told, taken_said)
+        return " ".join(part for part in told if part)
+
+    def recorded_said(controller: str) -> str:
+        sync = Line("control", {"word": "sync"}, host_flag="")
+        return printer.said(RECORDED, {"file": records.path(home), "controller": controller, "sync": sync})
+
+    async def rehanded(handing: str) -> int:
+        ctx.emit("stage", None, template.STAGE, outcome="skipped")
+        try:
+            kept = await asyncio.to_thread(prepared, folder, plan)
+            earlier = (kept or {}).get("export")
+            there = isinstance(earlier, str) and os.path.lexists(earlier)
+            if there:
+                ctx.emit("next", None, EXPORT_KEPT.format(target=earlier), matter="fleet")
+            client = await asyncio.to_thread(client_kept, folder)
+            if client is None or client[0] != handing:
+                named = {"file": records.path(home), "handing": handing, "folder": folder / state.FILE}
+                raise Refused(ELSEWHERE.format(**named, kept=client[0] if client else "none"))
+            full = await asyncio.to_thread(client_name, folder)
+            handed_said = await last(full, full, handing, before=True)
+        except Refused as refusal:
+            said.append(str(refusal))
+            return EXITS["failed"]
+        except OSError as error:
+            why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
+            said.append(UNREACHED.format(why=why))
+            return EXITS["failed"]
+        vmid = (kept or {}).get("vmid")
+        filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "recorded": recorded_said(handing)}
+        filled["exported"] = f"{EXPORT_KEPT.format(target=earlier)} " if there else ""
+        said.append(printer.said(REHANDED if KEY_GONE in handed_said else NOW_HANDED, filled))
+        return ended_as()
+
+    async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:
+        for _ in range(waits):
+            request = {"device": device, "approvers": approvers, "seconds": WAIT_STEP}
+            answer = await over(dialled, handover.APPROVERS, request)
+            if answer.get("done") is True:
+                return one_line(str(answer["said"]), 300)
+        raise Refused(refused)
+
+    async def passkeyed(dialled: str, device: str, node: str) -> tuple[str, str]:
+        answer = await over(dialled, handover.PASSKEY, {"device": device, "node": node})
+        if answer.get("signed") is not True:
+            link, code = answer.get("link"), answer.get("code")
+            if not (isinstance(link, str) and isinstance(code, str)):
+                raise Refused(HANDOVER_LOST.format(why="its passkey answer named no link"))
+            linked = LINKED.format(code=one_line(code, 20), link=one_line(link, 300))
+            road = "" if signin.opener(link, os.environ) else f"{headless(link, device)}\n"
+            if await asked(LINK_ASKED, "the passkey's link", Hidden(road + linked), enter="yes") != "yes":
+                ctx.decline(UNLINKED)
+                raise Refused(UNLINKED)
+            unpasskeyed = UNPASSKEYED.format(device=device)
+            answer = {"said": await approved(dialled, device, 1, PASSKEY_WAITS, unpasskeyed)}
+        first = one_line(str(answer["said"]), 300)
+        request = {"device": device, "approvers": 2, "seconds": 0}
+        second = await over(dialled, handover.APPROVERS, request)
+        if second.get("done") is True:
+            return first, one_line(str(second["said"]), 300)
+        say(SECOND)
+        return first, await approved(dialled, device, 2, SECOND_WAITS, UNAPPROVED)
+
+    async def recovered(dialled: str) -> str:
+        computer = await asyncio.to_thread(client_saves.ensured, folder)
+        answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": None})
+        if answer.get("kept") is not True:
+            key, recovery = client_saves.minted()
+            shown = Hidden(RECOVERY_SHOWN.format(key=key))
+            if await asked(RECOVERY_ASKED, "the recovery key", shown) != "yes":
+                ctx.decline(UNRECOVERED)
+                raise Refused(UNRECOVERED)
+            answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": recovery})
+            if answer.get("kept") is not True:
+                raise Refused(UNKEPT.format(said=one_line(str(answer.get("said")), 300)))
+        return one_line(str(answer["said"]), 300)
+
+    async def asked(question: str, what: str, shown: Hidden, enter: str = "") -> object:
+        try:
+            return await ask.ask(ctx, question, "no", ("yes", "no"), shown=shown, enter=enter)
+        except ask.Unshown as unshown:
+            raise Refused(UNSHOWN.format(what=what, why=unshown)) from None
+
+    async def answered(way: routes.Way, typed: Hidden, secrets: dict[str, str], head: Mapping[str, object]) -> int:
+        """The half of control after the controller is made and its bootstrap account answers (card L20g's cut): the
+        release installed over way, the secrets stored, the tailnet joined, this computer enrolled, and the last
+        step; head names the controller's name, VMID, address, folder and export said."""
+        try:
+            why = await way.ready()
+            if why:
+                said.append(UNREACHED.format(why=f"{one_line(why, 300)}, so the control VM was not reached"))
+                return EXITS["failed"]
+            say("Installing this program's release on the control VM over the bootstrap account's SSH.")
+            put = await installed(ctx.job, folder, plan, way, ssh=program)
+            if restoring is not None:
+                kept_said = await restored(way, typed, secrets, restoring)
+            else:
+                kept_said = await stored(way, typed, secrets)
+            tailnet = await joined(way)
+            if tailnet is None:
+                return EXITS["refused"]
+            joined_said = one_line(str(tailnet["said"]), 300)
+            if restoring is not None:
+                dialled, controller = await reached(tailnet)
+                repinned = await asyncio.to_thread(rebuilt.repinned, folder)
+                full, named_said = await renamed(dialled, tailnet)
+                await asyncio.to_thread(_last_sent, folder)
+                handed_said = await last(dialled, full, controller, before=False)
+                await asyncio.to_thread(_rebuilt, folder)
+                filled = {"controller": controller, **head, "file": values[rebuilt.REBUILD]}
+                filled |= {"installed": put, "restored": kept_said}
+                filled |= {"joined": joined_said, "named": named_said, "handed": handed_said}
+                filled |= {"repinned": rebuilt.repinned_said(repinned, folder)}
+                filled |= {"reviewed": Line("control", {"word": "reviewed"}, host_flag="")}
+                said.append(printer.said(rebuilt.REBUILT, {**filled, "recorded": recorded_said(controller)}))
+                todos = {"vm": printer.said(rebuilt.REVIEWED, filled), "github": rebuilt.SIGNED_OUT}
+                for matter, todo in todos.items():
+                    loop.call_soon_threadsafe(partial(ctx.emit, "next", None, todo, matter=matter))
+                return EXITS["done"]
+            computer, dialled, controller = await enrolled(tailnet)
+            device, node = computer_device(computer)
+            full, named_said = await renamed(dialled, tailnet)
+            passkey_said, approvers_said = await passkeyed(dialled, device, node)
+            saves_said = await recovered(dialled)
+            handed_said = await last(dialled, full, controller, before=False)
+        except client_saves.Failed as failed:
+            said.append(f"error: {failed}: what was made stays, and control run again goes on")
+            return EXITS["failed"]
+        except Refused as refusal:
+            said.append(str(refusal))
+            return EXITS["refused" if str(refusal) in (UNLINKED, UNRECOVERED) else "failed"]
+        except OSError as error:
+            why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
+            said.append(UNREACHED.format(why=why))
+            return EXITS["failed"]
+        filled: dict[str, object] = {**head}
+        filled |= {
+            "installed": put,
+            "stored": kept_said,
+            "joined": joined_said,
+            "enrolled": one_line(str(computer["said"]), 300),
+            "named": named_said,
+            "passkey": passkey_said,
+            "approvers": approvers_said,
+            "saves": saves_said,
+            "handed": handed_said,
+            "recorded": recorded_said(controller),
+        }
+        said.append(printer.said(HANDED, filled))
+        return ended_as()
+
+    return Halves(say, kept_apart, answered, rehanded)
+
+
 def control(run: Any, **values: object) -> int:
     """control's handler (words.py's row) where the fleet names no controller: under the fleet's lock, every host's
     login and privileges, the template judged, the yes, the export of a fleet with machines, the
@@ -2356,372 +2895,29 @@ def control(run: Any, **values: object) -> int:
         import asyncio
         import contextlib
 
-        from ..engine import fleet, init_api, report, routes, template
+        from ..engine import fleet, init_api, routes, template
         from ..engine import init as engine_init
         from ..fleet import machines as listed_machines
-        from ..fleet import mark as marks
-        from ..guest import signin
         from ..pve import outside
         from ..pve.answers import ProxmoxError
         from ..runs import live
         from ..runs.stages import Declared
         from ..secret import Secret as Hidden
         from ..vendors.transport import TimedOut, TransportError, Unreachable, Untrusted
-        from . import handover, machines
-        from .client import saves as client_saves
+        from . import machines
 
-        loop = asyncio.get_running_loop()
         sealed_with: list[Hidden] = []
         counted = getattr(run, "verbosity", 0)
         drawn = Declared("control", template.DECLARED.stages)
         live.Live(ctx.job, drawn, sys.stdout, verbosity=counted if type(counted) is int else 0, cancelled=ctx.cancelled)
-        adopted_ends: list[int] = []
 
-        def say(text: str) -> None:
-            loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
-
-        def kept_apart(target: object, unkeyed: Sequence[str]) -> None:
-            ctx.emit("next", None, EXPORTED.format(target=target), matter="fleet")
-            ctx.emit("next", None, " ".join(unkeyed), matter="route")
-
-        async def stored(way: routes.Way, typed: Hidden, secrets: dict[str, str]) -> str:
-            request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets}
-            say("Making the key holder's store on the control VM, and giving it each host's two tokens.")
-            await asyncio.to_thread(_storing, folder)
-            answer = await handed(ctx.job, folder, plan, handover.STORE, request, way, program)
-            await asyncio.to_thread(_keyed, folder, answer.get("public"))
-            return one_line(str(answer["said"]), 300)
-
-        async def restored(way: routes.Way, typed: Hidden, secrets: dict[str, str], found: Restored) -> str:
-            device = "" if rebuild_of is None else rebuild_of.device
-            request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets, "device": device}
-            sized, tail = rebuilt.framed(request, found)
-            say("Loading the export's key holder's store and the service's store on the control VM, in that order.")
-            await asyncio.to_thread(_storing, folder)
-            answer = await handed(ctx.job, folder, plan, handover.RESTORE, sized, way, program, INSTALL_MOST, tail=tail)
-            await asyncio.to_thread(_keyed, folder, answer.get("public"))
-            return one_line(str(answer["said"]), 300)
-
-        async def joined(way: routes.Way) -> dict[str, Any] | None:
-            if await ask.ask(ctx, HTTPS_ASKED.format(name=plan.name), "no", ("yes", "no")) != "yes":
-                said.append(UNSERVED)
-                ctx.decline(UNSERVED)
-                return None
-            hostname = plan.name if freed is None else freed.partition(".")[0]
-            request: dict[str, object] = {"key": None, "hostname": hostname, "https": True}
-            request |= {} if freed is None else {handover.FREED: freed}
-            answer = await handed(ctx.job, folder, plan, handover.TAILNET, request, way, program)
-            if answer.get("joined") is not True:
-                plain = await _hidden(ctx, TAILNET_KEY, "auth_key", KEY_REFUSED)
-                if not plain:
-                    said.append(UNKEYED)
-                    return None
-                say(f"Joining the control VM to the tailnet as {hostname}, and serving its page there.")
-                answer = await handed(ctx.job, folder, plan, handover.TAILNET, {**request, "key": plain}, way, program)
-            return answer
-
-        async def enrolled(answer: Mapping[str, Any]) -> tuple[Mapping[str, Any], str, str]:
-            from ..fleet.record import new_id
-
-            dialled, address = reached_at(answer)
-            kept = await asyncio.to_thread(client_kept, folder)
-            controller, device = kept if kept is not None else (new_id(), device_name())
-            public = await asyncio.to_thread(client_key, folder)
-            await asyncio.to_thread(client_written, folder, controller, address, device)
-            await asyncio.to_thread(named, folder, plan.ip, controller)
-            try:
-                state.read(folder, controller)
-            except state.Unenrolled as unenrolled:
-                raise Refused(UNCLIENTED.format(folder=folder, why=str(unenrolled))) from None
-            say(f"Enrolling this computer as the controller's device {device}, over the tailnet from its own node.")
-            request = {"device": device, "key": public}
-            lost = UNTAILED.replace("{at}", dialled)
-            found = await handed(
-                ctx.job, folder, plan, handover.COMPUTER, request, None, program, at=dialled, lost=lost
-            )
-            return found, dialled, controller
-
-        async def reached(answer: Mapping[str, Any]) -> tuple[str, str]:
-            dialled, address = reached_at(answer)
-            kept = await asyncio.to_thread(client_kept, folder)
-            if kept is None:
-                raise Refused(UNCLIENTED.format(folder=folder, why=f"{state.FILE} is not there"))
-            await asyncio.to_thread(client_written, folder, kept[0], address, kept[1])
-            await asyncio.to_thread(named, folder, plan.ip, kept[0])
-            return dialled, kept[0]
-
-        async def over(
-            dialled: str, step: str, request: Mapping[str, object], most: float = HANDOVER_MOST, tail: bytes = b""
-        ) -> dict[str, Any]:
-            lost = UNTAILED.replace("{at}", dialled)
-            return await handed(
-                ctx.job, folder, plan, step, request, None, program, most, at=dialled, lost=lost, tail=tail
-            )
-
-        async def imported(at: str) -> str:
-            import hashlib
-
-            from ..fleet import importing
-
-            kept = await asyncio.to_thread(recorded, folder) or {}
-            if await asyncio.to_thread(_imported_now, place.home, kept):
-                return IMPORTED_ALREADY
-            export, renewed = kept.get("export"), ""
-            if why := await asyncio.to_thread(_export_stale, place.home, kept):
-                export, renewed = await export_again(kept, why)
-            if not isinstance(export, str) or not os.path.isfile(export):
-                return UNIMPORTED.format(export=export or "none")
-            try:
-                data = await asyncio.to_thread(importing.source, Path(export))
-            except importing.Refused as refusal:
-                raise Refused(str(refusal)) from None
-            request = {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": None}
-            say(IMPORTING)
-            typed = sealed_with[0].reveal() if sealed_with else None
-            answer = await over(at, handover.IMPORT, {**request, "passphrase": typed}, INSTALL_MOST, tail=data)
-            if answer.get("asked") and typed is None:
-                plain = await _hidden(ctx, EXPORT_ASK, "password", PASSPHRASE_REFUSED)
-                if not plain:
-                    raise Refused(IMPORT_UNOPENED)
-                sealed_with.append(Hidden(plain))
-                answer = await over(at, handover.IMPORT, {**request, "passphrase": plain}, INSTALL_MOST, tail=data)
-            if answer.get("asked"):
-                raise Refused(IMPORT_UNOPENED)
-            await asyncio.to_thread(_imported, folder, request["digest"])
-            return " ".join(part for part in (renewed, one_line(str(answer["said"]), 300)) if part)
-
-        async def export_again(kept: Mapping[str, Any], why: str) -> tuple[str, str]:
-            target = await asyncio.to_thread(_unused, export_target(fleet_record.fleet))
-            try:
-                await asyncio.to_thread(exports.checked, place.home, target)
-            except exports.Refused as refusal:
-                why = one_line(str(refusal), None).removeprefix("error: ")
-                raise Refused(EXPORT_AGAIN_REFUSED.format(why=why)) from None
-            sealing = sealed_with[0] if sealed_with else None
-            if sealing is None:
-                typed = await _passphrase(ctx, EXPORT_ASK, EXPORT_AGAIN, (EXPORT_RETYPED, EXPORT_RETYPED))
-                if isinstance(typed, str):
-                    raise Refused(typed)
-                sealed_with.append(typed)
-                sealing = typed
-            say(f"Writing the fleet's export again to {target}, as the one kept {why}.")
-            key = await asyncio.to_thread(vault_key, place, environ)
-            _, vault, unkeyed = await asyncio.to_thread(
-                exported, place.home, key, target, sealing, folder, kept, EXPORT_AGAIN_REFUSED, environ
-            )
-            await asyncio.to_thread(_export_kept, folder, vault)
-            kept_apart(target, unkeyed)
-            earlier = kept.get("export") or "none"
-            renewed = EXPORT_RENEWED.format(earlier=earlier, why=why, target=target)
-            return os.fspath(target), " ".join([renewed, *unkeyed])
-
-        async def took(controller: str) -> str:
-            import sys
-
-            from .client import taken
-
-            try:
-                held = await asyncio.to_thread(records.read, place.home)
-                client = await asyncio.to_thread(state.switch, place.home, held)
-                if client is None:
-                    return UNTAKEN.format(why=f"the fleet's record names no controller {controller}.")
-                control_dir = paths.control_dir(environ)
-                _, lines = await asyncio.to_thread(taken.take, client, control_dir, place.home, environ, err=sys.stderr)
-            except (records.Refused, state.Unenrolled, OSError) as error:
-                return UNTAKEN.format(why=one_line(str(error), 300).removeprefix("error: "))
-            return " ".join(lines)
-
-        async def renamed(dialled: str, tailnet: Mapping[str, Any]) -> tuple[str, str]:
-            from .service.main import NAME as FULL_NAME
-
-            name = tailnet.get("name")
-            if not (isinstance(name, str) and FULL_NAME.fullmatch(name)):
-                raise Refused(UNNAMED)
-            say(f"Naming the controller {name} on the control VM, so that its page and passkeys answer there.")
-            request = {"name": name, "agents": BRIDGE, "address": plan.ip}
-            return name, one_line(str((await over(dialled, handover.NAME, request, INSTALL_MOST))["said"]), 300)
-
-        async def administered(where: _Place) -> Administrator:
-            login = logins.pop(where.host, None)
-            try:
-                why = "" if login is None else await asyncio.to_thread(renewed, login)
-            except BaseException:
-                if login is not None:
-                    login.admin.close()
-                raise
-            if login is not None and why:
-                login.admin.close()
-                login = None
-                say(EXPIRED.format(host=where.host, why=why))
-            elif login is None and where is not place:
-                say(SIGNING_IN.format(host=where.host))
-            try:
-                login = login or await init_api.signed_in(
-                    engine_init._Asking(ctx), where.url, where.pinned, where.through, where.address
-                )
-            except engine_init.Refused as refusal:
-                why = refusal.sentence.removeprefix("error: ").partition(": nothing was made on ")[0]
-                raise Refused(LOGIN_LOST.format(host=where.host, why=why, name=plan.name)) from None
-            if login is None:
-                raise Refused(UNMARKED.format(host=where.host))
-            here = where is place
-            try:
-                missing = await asyncio.to_thread(lacking, login.admin, None if here else ELSEWHERE_CALLS)
-            except BaseException:
-                login.admin.close()
-                raise
-            if missing:
-                login.admin.close()
-                calls = CALLS_HERE if here else CALLS_ELSEWHERE
-                lacked = {"who": login.who, "privileges": ", ".join(missing), "host": where.host, "calls": calls}
-                raise Refused(LACKING_MARK.format(**lacked))
-            return login.admin
-
-        async def pool_marked(admin: Administrator, where: _Place, controller: str, write: bool) -> None:
-            mark, pool = marks.Mark(fleet_record.fleet, controller), str(where.settings["proxmox_pool"])
-            try:
-                await asyncio.to_thread(outside.pool_marked, admin, pool, partial(marks.named, mark), write)
-            except marks.Refused as refusal:
-                why = one_line(str(refusal), 300).removeprefix("error: ")
-                raise Refused(MARK_REFUSED.format(pool=pool, host=where.host, controller=controller, why=why)) from None
-
-        async def vms_handed(admins: Sequence[Administrator], controller: str, before: bool) -> str:
-            from ..guest import keys
-
-            kept = await asyncio.to_thread(recorded, folder)
-            public_line = (kept or {}).get("fleet_key")
-            key = keys.parsed(public_line) if isinstance(public_line, str) else None
-            if key is None:
-                raise Refused(UNKEYED_FLEET.format(record=folder / RECORD))
-            held = await asyncio.to_thread(records.read, place.home)
-            left = held.handing_over.machines if before and held and held.handing_over else ()
-            adopted_names = {each.name for each in await asyncio.to_thread(listed_machines.load, place.home, vms=())}
-            left = tuple(name for name in left if name not in adopted_names)
-            told: list[str] = []
-            here: set[str] = set()
-            try:
-                with contextlib.ExitStack() as opened_hosts:
-                    engines = [
-                        opened_hosts.enter_context(await asyncio.to_thread(engine_host, each, environ))
-                        for each in every
-                    ]
-                    while True:
-                        done_ids = set((await asyncio.to_thread(recorded, folder) or {}).get("handed", []))
-                        found = await asyncio.to_thread(machines.every, engines, machines.STAYS, done_ids)
-                        fresh = machines.missing([each for one in found for each in one], done_ids, left)
-                        left = (*left, *(each for each in fresh if each.casefold() not in here))
-                        await asyncio.to_thread(_marked, place.home, controller, False, left, f"{key.type} {key.data}")
-                        if not left:
-                            break
-                        say(f"Handing the fleet's VMs over, one at a time: {', '.join(left)}.")
-                        for engine, admin, names_here in zip(engines, admins, machines.split(found, left), strict=True):
-                            told += await machines.handed(
-                                ctx,
-                                engine,
-                                admin,
-                                names_here,
-                                key,
-                                fleet_id=fleet_record.fleet,
-                                controller=controller,
-                                done=partial(_handed, folder, place.home, controller),
-                            )
-                        here |= {name.casefold() for name in left}
-                        left = ()
-            except machines.Refused as refusal:
-                raise Refused(str(refusal)) from None
-            except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:
-                raise Refused(MARK_LOST.format(why=one_line(str(error), 300).removeprefix("error: "))) from None
-            return " ".join(told)
-
-        async def adopted_handed(controller: str, pool: Callable[[], Awaitable[None]]) -> str:
-            opened = partial(vault_key, place, environ)
-            status, text = await adopted_over(ctx, place.home, controller, environ, opened, say=say, pool=pool)
-            adopted_ends.append(status)
-            return text
-
-        def ended_as() -> int:
-            failing = (EXITS["failed"], EXITS["machine_refused"])
-            return next((each for each in failing if each in adopted_ends), EXITS["done"])
-
-        async def last(at: str, full: str, controller: str, before: bool) -> str:
-            kept_hosts = _hosts_kept(await asyncio.to_thread(recorded, folder))
-            changed = _hosts_changed(kept_hosts, _hosts_of(every))
-            if refused := _changes_said(changed, HOST_GONE):
-                raise Refused(HOSTS_CHANGED.format(kept=", ".join(kept_hosts), changed=refused))
-            left = _left_behind(changed)
-            if before:
-                await asyncio.to_thread(held_key, folder)
-            imported_said = "" if restoring is not None or before else await imported(at)
-            adopted_said = ""
-            if not logins:
-                say("Signing in as the host's administrator: the last step names the controller in the pool's mark.")
-            admins: list[Administrator] = []
-            try:
-                for each in every:
-                    admins.append(await administered(each))
-                for each, admin in zip(every, admins, strict=True):
-                    await pool_marked(admin, each, controller, False)
-                vms_said = "" if restoring is not None else await vms_handed(admins, controller, before)
-                say("Handing the controller over in this last ssh: the agents' bridge named, the bootstrap key closed.")
-                try:
-                    answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
-                except Unanswered as refusal:
-                    if not (before and DENIED in str(refusal)):
-                        raise
-                    answer = {"said": KEY_GONE}
-
-                async def pools_named() -> None:
-                    for each, admin in zip(every, admins, strict=True):
-                        pool = each.settings["proxmox_pool"]
-                        say(f"Naming the controller {controller} in {each.host}'s pool {pool}'s mark.")
-                        await pool_marked(admin, each, controller, True)
-
-                if restoring is None:
-                    adopted_said = await adopted_handed(controller, pools_named)
-                else:
-                    await pools_named()
-            except (ProxmoxError, TransportError) as error:
-                raise Refused(MARK_LOST.format(why=one_line(str(error), 300))) from None
-            finally:
-                for admin in admins:
-                    admin.close()
-            await asyncio.to_thread(_marked, place.home, controller, True)
-            await asyncio.to_thread(forget_key, folder)
-            taken_said = "" if restoring is not None else await took(controller)
-            told = (left, imported_said, vms_said, one_line(str(answer["said"]), 300), adopted_said, FORGOTTEN)
-            told = (*told, taken_said)
-            return " ".join(part for part in told if part)
-
-        def recorded_said(controller: str) -> str:
-            sync = Line("control", {"word": "sync"}, host_flag="")
-            return printer.said(RECORDED, {"file": records.path(place.home), "controller": controller, "sync": sync})
-
-        async def rehanded(handing: str) -> int:
-            ctx.emit("stage", None, template.STAGE, outcome="skipped")
-            try:
-                kept = await asyncio.to_thread(prepared, folder, plan)
-                earlier = (kept or {}).get("export")
-                there = isinstance(earlier, str) and os.path.lexists(earlier)
-                if there:
-                    ctx.emit("next", None, EXPORT_KEPT.format(target=earlier), matter="fleet")
-                client = await asyncio.to_thread(client_kept, folder)
-                if client is None or client[0] != handing:
-                    named = {"file": records.path(place.home), "handing": handing, "folder": folder / state.FILE}
-                    raise Refused(ELSEWHERE.format(**named, kept=client[0] if client else "none"))
-                full = await asyncio.to_thread(client_name, folder)
-                handed_said = await last(full, full, handing, before=True)
-            except Refused as refusal:
-                said.append(str(refusal))
-                return EXITS["failed"]
-            except OSError as error:
-                why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
-                said.append(UNREACHED.format(why=why))
-                return EXITS["failed"]
-            vmid = (kept or {}).get("vmid")
-            filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "recorded": recorded_said(handing)}
-            filled["exported"] = f"{EXPORT_KEPT.format(target=earlier)} " if there else ""
-            said.append(printer.said(REHANDED if KEY_GONE in handed_said else NOW_HANDED, filled))
-            return ended_as()
+        at_fleet = Where(place.home, every, environ, partial(vault_key, place, environ), logins)
+        half = Half(
+            ctx, at_fleet, plan, folder, program, values, said, fleet_record, restoring, rebuild_of, freed,
+            sealed_with,
+        )  # fmt: skip
+        halves = _half(half)
+        say, kept_apart, answered, rehanded = halves.say, halves.kept_apart, halves.answered, halves.rehanded
 
         async def kept_plan() -> tuple[dict[str, Any] | None, tuple[Mapping[str, Any], Administrator] | None]:
             removing = None
@@ -2755,55 +2951,6 @@ def control(run: Any, **values: object) -> int:
                 left = EXPORT_LEFT.format(target=earlier) if exported_there else ""
                 say(REPLANNED.format(record=folder / RECORD, export=left))
             return None, removing
-
-        async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:
-            for _ in range(waits):
-                request = {"device": device, "approvers": approvers, "seconds": WAIT_STEP}
-                answer = await over(dialled, handover.APPROVERS, request)
-                if answer.get("done") is True:
-                    return one_line(str(answer["said"]), 300)
-            raise Refused(refused)
-
-        async def passkeyed(dialled: str, device: str, node: str) -> tuple[str, str]:
-            answer = await over(dialled, handover.PASSKEY, {"device": device, "node": node})
-            if answer.get("signed") is not True:
-                link, code = answer.get("link"), answer.get("code")
-                if not (isinstance(link, str) and isinstance(code, str)):
-                    raise Refused(HANDOVER_LOST.format(why="its passkey answer named no link"))
-                linked = LINKED.format(code=one_line(code, 20), link=one_line(link, 300))
-                road = "" if signin.opener(link, os.environ) else f"{headless(link, device)}\n"
-                if await asked(LINK_ASKED, "the passkey's link", Hidden(road + linked), enter="yes") != "yes":
-                    ctx.decline(UNLINKED)
-                    raise Refused(UNLINKED)
-                unpasskeyed = UNPASSKEYED.format(device=device)
-                answer = {"said": await approved(dialled, device, 1, PASSKEY_WAITS, unpasskeyed)}
-            first = one_line(str(answer["said"]), 300)
-            request = {"device": device, "approvers": 2, "seconds": 0}
-            second = await over(dialled, handover.APPROVERS, request)
-            if second.get("done") is True:
-                return first, one_line(str(second["said"]), 300)
-            say(SECOND)
-            return first, await approved(dialled, device, 2, SECOND_WAITS, UNAPPROVED)
-
-        async def recovered(dialled: str) -> str:
-            computer = await asyncio.to_thread(client_saves.ensured, folder)
-            answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": None})
-            if answer.get("kept") is not True:
-                key, recovery = client_saves.minted()
-                shown = Hidden(RECOVERY_SHOWN.format(key=key))
-                if await asked(RECOVERY_ASKED, "the recovery key", shown) != "yes":
-                    ctx.decline(UNRECOVERED)
-                    raise Refused(UNRECOVERED)
-                answer = await over(dialled, handover.SAVES, {"computer": computer, "recovery": recovery})
-                if answer.get("kept") is not True:
-                    raise Refused(UNKEPT.format(said=one_line(str(answer.get("said")), 300)))
-            return one_line(str(answer["said"]), 300)
-
-        async def asked(question: str, what: str, shown: Hidden, enter: str = "") -> object:
-            try:
-                return await ask.ask(ctx, question, "no", ("yes", "no"), shown=shown, enter=enter)
-            except ask.Unshown as unshown:
-                raise Refused(UNSHOWN.format(what=what, why=unshown)) from None
 
         def stage_refused(refusal: template.Refused) -> str:
             why = one_line(str(refusal), None).removeprefix("error: ")
@@ -2860,77 +3007,10 @@ def control(run: Any, **values: object) -> int:
                     return refused
             return ""
 
-        async def answered(way: routes.Way, typed: Hidden, secrets: dict[str, str], head: Mapping[str, object]) -> int:
-            """The half of control after the controller is made and its bootstrap account answers (card L20g's cut): the
-            release installed over way, the secrets stored, the tailnet joined, this computer enrolled, and the last
-            step; head names the controller's name, VMID, address, folder and export said."""
-            try:
-                why = await way.ready()
-                if why:
-                    said.append(UNREACHED.format(why=f"{one_line(why, 300)}, so the control VM was not reached"))
-                    return EXITS["failed"]
-                say("Installing this program's release on the control VM over the bootstrap account's SSH.")
-                put = await installed(ctx.job, folder, plan, way, ssh=program)
-                if restoring is not None:
-                    kept_said = await restored(way, typed, secrets, restoring)
-                else:
-                    kept_said = await stored(way, typed, secrets)
-                tailnet = await joined(way)
-                if tailnet is None:
-                    return EXITS["refused"]
-                joined_said = one_line(str(tailnet["said"]), 300)
-                if restoring is not None:
-                    dialled, controller = await reached(tailnet)
-                    repinned = await asyncio.to_thread(rebuilt.repinned, folder)
-                    full, named_said = await renamed(dialled, tailnet)
-                    await asyncio.to_thread(_last_sent, folder)
-                    handed_said = await last(dialled, full, controller, before=False)
-                    await asyncio.to_thread(_rebuilt, folder)
-                    filled = {"controller": controller, **head, "file": values[rebuilt.REBUILD]}
-                    filled |= {"installed": put, "restored": kept_said}
-                    filled |= {"joined": joined_said, "named": named_said, "handed": handed_said}
-                    filled |= {"repinned": rebuilt.repinned_said(repinned, folder)}
-                    filled |= {"reviewed": Line("control", {"word": "reviewed"}, host_flag="")}
-                    said.append(printer.said(rebuilt.REBUILT, {**filled, "recorded": recorded_said(controller)}))
-                    todos = {"vm": printer.said(rebuilt.REVIEWED, filled), "github": rebuilt.SIGNED_OUT}
-                    for matter, todo in todos.items():
-                        loop.call_soon_threadsafe(partial(ctx.emit, "next", None, todo, matter=matter))
-                    return EXITS["done"]
-                computer, dialled, controller = await enrolled(tailnet)
-                device, node = computer_device(computer)
-                full, named_said = await renamed(dialled, tailnet)
-                passkey_said, approvers_said = await passkeyed(dialled, device, node)
-                saves_said = await recovered(dialled)
-                handed_said = await last(dialled, full, controller, before=False)
-            except client_saves.Failed as failed:
-                said.append(f"error: {failed}: what was made stays, and control run again goes on")
-                return EXITS["failed"]
-            except Refused as refusal:
-                said.append(str(refusal))
-                return EXITS["refused" if str(refusal) in (UNLINKED, UNRECOVERED) else "failed"]
-            except OSError as error:
-                why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
-                said.append(UNREACHED.format(why=why))
-                return EXITS["failed"]
-            filled: dict[str, object] = {**head}
-            filled |= {
-                "installed": put,
-                "stored": kept_said,
-                "joined": joined_said,
-                "enrolled": one_line(str(computer["said"]), 300),
-                "named": named_said,
-                "passkey": passkey_said,
-                "approvers": approvers_said,
-                "saves": saves_said,
-                "handed": handed_said,
-                "recorded": recorded_said(controller),
-            }
-            said.append(printer.said(HANDED, filled))
-            return ended_as()
-
         left_out = list((await asyncio.to_thread(recorded, folder) or {}).get("behind", [])) if again_run else []
         others = tuple(each for each in others if each.host not in left_out)
         every = (place, *others)
+        at_fleet.every = every
         if handing is not None:
             return await rehanded(handing.controller)
         if again_run and (await asyncio.to_thread(recorded, folder) or {}).get("handing") is True:
@@ -2977,6 +3057,7 @@ def control(run: Any, **values: object) -> int:
                 return EXITS["refused"]
             others = tuple(each for each in others if each.host not in left_out)
             every = (place, *others)
+            at_fleet.every = every
             added = _added(since, left_out)
             tokened = {each.host for each in every} if restoring is None else set(added)
             try:
