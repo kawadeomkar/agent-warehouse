@@ -1111,8 +1111,9 @@ first. A new instance does write its own line over the account's line of a key i
 `update_authorized_keys`; X19's case 5 saw the comment go where `sshkeys` held the key bare), so `sshkeys` holds the
 very line the account was given, and the line stays the fleet's. A machine's line of the fleet's key is recognised by
 its comment (`keylines_read.COMMENT`) only where a line's IDs are read, and only to act on a line that has them: a
-take's one reader, `adoption.strangers`, offers to remove only a line whose comment names a controller of no record's,
-and spares one whose key's fingerprint is a kept key's; the adopted machines' undo keeps any other as the owner's edit.
+take's one reader, `adoption.strangers`, chooses by a line's comment the keys the take offers to remove (every line of
+a key one of whose lines names a controller of no record's, `deploy._strangers` going by fingerprint), and spares a key
+whose fingerprint is a kept key's; the adopted machines' undo keeps any other as the owner's edit.
 `status` goes by the key itself, its fingerprint against the record's controllers' keys. So a line whose comment went
 is never taken for a key of no fleet. A VM refused (no address, its line not added, its keys not written:
 `UNADDRESSED`, `UNKEYED`), or a run that stops between VMs (`STOPPED`), keeps the VMs left
