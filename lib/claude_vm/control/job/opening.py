@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
     from claude_vm.control.job.images import Opened, Unopened
     from claude_vm.control.job.main import Context
-    from claude_vm.fleet import hosts, paths
+    from claude_vm.fleet import hosts, overrides, paths
     from claude_vm.fleet.opened import Held
     from claude_vm.runs import attached
     from claude_vm.secret import Secret
@@ -64,6 +64,7 @@ class Fleet:
             values = _values(ctx, host, run)
         except overrides.Refused as refused:
             raise Refused(sentence(refused)) from None
+        values = {**values, **await managed(ctx, host)}
         opened = await asyncio.to_thread(connect, where, reached, values, environ=os.environ, vault=vault)
         keys = _held(ctx, asyncio.get_running_loop())
         held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx), held=keys)
@@ -227,6 +228,26 @@ async def vaulted(ctx: Context, host: str, leave: frozenset[str] = frozenset()) 
             if refused.code != UNSET:
                 raise Refused(UNGIVEN.format(entry=entry, code=refused.code, host=host)) from None
     return vault
+
+
+async def managed(ctx: Context, host: str) -> dict[str, overrides.Value]:
+    """The fleet's settings the key holder keeps that the job's grant reads (Allowed.settings), each as the fleet's
+    file sets it; one it keeps none of left at its default; fleet.Refused, naming it, where it refuses another (card
+    L59c)."""
+    from claude_vm.control.keys.service import GRANTS
+    from claude_vm.control.service.api import Refused as Answered
+    from claude_vm.fleet import overrides
+    from claude_vm.fleet.opened import Refused
+
+    allowed = GRANTS.get(ctx.method)
+    found: dict[str, overrides.Value] = {}
+    for name in sorted(() if allowed is None else allowed.settings):
+        try:
+            found[name] = overrides.Value(name, await ctx.setting(name), overrides.FLEET)
+        except Answered as refused:
+            if refused.code != UNSET:
+                raise Refused(UNGIVEN.format(entry=name, code=refused.code, host=host)) from None
+    return found
 
 
 def _values(ctx: Context, host: str, run: Mapping[str, object]) -> Mapping[str, Any]:

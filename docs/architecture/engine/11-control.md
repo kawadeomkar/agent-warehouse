@@ -433,8 +433,11 @@ held to its row's type there and one it refuses left out; each host's `settings.
 cannot be read refusing its own runs alone; and no row that may hold a secret, nor a value with a secret's shape, in
 it. Each file is built from its mapping (`overrides.mapped`), never written as text and read again, so a value is the
 file's own, a character outside the Basic Multilingual Plane and a float written with an exponent alike; the client's
-`Controlled` reads the kept rows so too. `claude_code_settings` may hold a secret, so it never enters the layer: no
-job at a controller writes it until card L46d has the key holder give it to the kinds that write it. The layer holds
+`Controlled` reads the kept rows so too. `claude_code_settings` may hold a secret, so it never enters the layer: the
+import puts it into the key holder's store (`keys/store.py`'s `MANAGED`, JSON's compact text of an object, 64 KiB at
+most), and a job whose kind's grant reads it (`Allowed.settings`: a deploy's) asks it with `setting.get` as it opens its
+host (`opening.managed`), each of its strings with a secret's shape struck from the job's events, one the store holds
+none of left at its default (card L59c, `tests/unit/test_control_opening.py`). The layer holds
 no reach key either: a host's address and jump account (`host.yml`) ride in the place argument of card L46c, the route
 and ssh options at a controller with them as the controller's own rows. The service's own settings (the agents' cap,
 the sign-in code's time, the App's opt-in) are read through it, the one host a setting is asked for read alone, and
@@ -586,7 +589,9 @@ image's build on that host holding it, which ends by itself, where the holder is
 kind. Under the GitHub App's opt-in, a job asked with `--repos` refuses a VM the fleet holds by the time
 it runs, unless the approval that admitted it named that VM (the job's `approved` machines, from its inputs), since a
 first list was admitted on a fleet read at the ask (the opt-in asked of the service as the job runs,
-`github.opted_now`). Production runs it on the host a job opens (`opening.Fleet`, card L46k, below), each of the fleet's
+`github.opted_now`). Likewise a `deploy --start` admitted with no approval, since each VM it names was found running
+at the ask, reads its VMs again as it runs and refuses one no longer running (`verbs.STOPPED`, by its name exactly as a
+run takes it), nothing started; one an approval admitted, or a `--check`, goes on (card L59c). Production runs it on the host a job opens (`opening.Fleet`, card L46k, below), each of the fleet's
 name guards seeing what a computer's run would (card L58, below; `tests/unit/test_control_verbs.py`,
 `tests/unit/test_control_opening.py`).
 
@@ -1360,7 +1365,8 @@ machine where its own copy of `machines.yml` says). Where the controller importe
 review 649's L4). The import step (`handover.py`'s `import`, its bytes framed after the
 request's line as the restore's are) opens it through the base's one reader (`fleet/importing.py`'s `opened`,
 by the export's passphrase: typed again on a run again where the controller has not imported it yet), puts the vault's
-secrets into the key holder's store (`secret.put`, as root) and files each VM's host key from it for the fleet key
+secrets, and the export's `claude_code_settings` (`handover._managed`), into the key holder's store (`secret.put`, as
+root) and files each VM's host key from it for the fleet key
 (`host.file`, which root may ask too), never writing the vault there. It keeps each host's hop keys of the export's
 `hop_keys` member ([§16.9](9-fleet.md)) by `hopkeys.keep(home, host, keys)`, in the staged fleet folder, so that they
 come in with it, owned by the service (`handover._hops_kept`, review 649's M1): a hop the export carries no key for
@@ -2041,7 +2047,9 @@ Claude's sign-in is a resource of the service's, `lib/claude_vm/control/service/
 `signin.start` names a machine; in one transaction of the store, once the caller is checked, it refuses a name no
 machine has (`signin.no_machine`) and a machine whose attempt is still starting, waiting or completing (`signin.taken`,
 naming that attempt), each refusal audited, admits a job that holds the machine exclusively (`jobs.machine`, the lock a
-sign-in's jobs take, which a job of another kind takes too where it must not run beside a sign-in), and writes the
+sign-in's jobs take, which a job of another kind takes too where it must not run beside a sign-in) and, from its place,
+the VM as a deploy naming it holds it (`verbs.placed`: `vms:<host>` shared, `vm:<host>/<name>` exclusively; card
+L59c, `tests/unit/test_control_signins.py`), and writes the
 attempt `starting`, all of it or none. Each of the attempt's jobs, the start's and the complete's, is given its
 machine's place, the host, address and VMID the opened fleet holds for the identity resolved at admission
 (`Fleet.place`, from the reads that landed), and its host's hop from the host's `host.yml` (its address, its account,
@@ -2864,7 +2872,8 @@ A grant is redeemed once, on the job's own connection, never a socket the servic
 peer is the account that connected; the service ends one never redeemed. On that connection the job gets the names its
 kind and target allow (the status read job's kind: the audit token of any host, the probe key and the hop's key, a table of
 data in the module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
-ciphertext, or files a VM's host key or takes one out (`host.file` and `host.unfile`, below), or reads the one filed
+ciphertext, or reads a fleet's setting the store keeps (`setting.get`, `claude_code_settings` for a deploy: card
+L59c), or files a VM's host key or takes one out (`host.file` and `host.unfile`, below), or reads the one filed
 under its target or one of the machines its grant was opened with (`host.key`, below). The grant ends with the
 connection, and what is left on the input shelf for its job (held in memory, each input with a life of ten minutes) is
 dropped. Every release, every refusal on a grant (an unknown verb too, logged without its name), each grant's open,

@@ -248,14 +248,15 @@ def imported(
     account: str | None = names.SERVICE,
 ) -> dict[str, object]:
     """The controller's import (card L19c): the export, data, opened by its passphrase through the base's reader
-    (fleet/importing.py); its vault's secrets put into the key holder's store and its VMs' host keys filed for the
-    fleet key, never written here; its hops' keys kept (hopkeys.keep); then its other files renamed into root's fleet
-    folder, the service's, and its digest kept (FLEET_IMPORTED). Answered asked where a passphrase is needed."""
+    (fleet/importing.py); its vault's secrets and the settings the key holder keeps (_managed) put into its store and
+    its VMs' host keys filed for the fleet key, never written here; its hops' keys kept (hopkeys.keep); then its other
+    files renamed into root's fleet folder, the service's, and its digest kept (FLEET_IMPORTED). Answered asked where a
+    passphrase is needed."""
     import hashlib
     import shutil
 
     from claude_vm import checks
-    from claude_vm.fleet import importing, paths, record, sealed
+    from claude_vm.fleet import importing, overrides, paths, record, sealed
     from claude_vm.secret import Secret
 
     digest, passphrase = _import_request(request, data)
@@ -274,8 +275,9 @@ def imported(
         hops = _hops_kept(where, found.hops)
         number = importing.held(where, found).stores["vault"]
         carried, host_keys = sealed.carried(found.members.get(sealed.FILE, b""), found.key, number)
+        managed = _managed(where)
         there = record.read(home) if paths.fleet_dir(home).exists() else None
-    except (importing.Refused, sealed.Refused, record.Refused, OSError, ValueError) as error:
+    except (importing.Refused, sealed.Refused, record.Refused, overrides.Refused, OSError, ValueError) as error:
         shutil.rmtree(where.root, ignore_errors=True)
         why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
         raise Unhanded(f"{why}: nothing was imported.") from None
@@ -284,6 +286,8 @@ def imported(
         raise Unhanded(OTHER_FLEET.format(here=there.fleet, there=found.fleet))
     for entry, value in sorted(carried.items()):
         _asked(ask, "secret.put", {"name": entry, "value": value.reveal()})
+    for entry, text in sorted(managed.items()):
+        _asked(ask, "secret.put", {"name": entry, "value": text})
     filed = sorted(machine for machine in host_keys if checks.HOST_KEY_ALIAS_RE.fullmatch(machine))
     for machine in filed:
         for key in host_keys[machine]:
@@ -302,6 +306,24 @@ def imported(
         " keys kept."
     )
     return {"ok": True, "said": said, "imported": True}
+
+
+def _managed(where: Any) -> dict[str, str]:
+    """The settings of the export's settings.yml the key holder keeps (keys/store.py's MANAGED), as JSON's compact
+    text, by name; none where it sets none. ValueError for one that is no mapping or that its rule refuses."""
+    from claude_vm.control.keys import store
+    from claude_vm.fleet import overrides
+
+    given = overrides.read(where, None, environ={}).fleet.settings.get(store.MANAGED)
+    if given is None:
+        return {}
+    try:
+        text = json.dumps(given, separators=(",", ":"), sort_keys=True)
+    except TypeError:
+        text = ""
+    if not isinstance(given, Mapping) or not store.SETTINGS.allows(text):
+        raise ValueError(f"{store.MANAGED} in the export's settings.yml is not {store.SETTINGS.said}")
+    return {store.MANAGED: text}
 
 
 def _hops_kept(where: Any, member: bytes) -> int:
