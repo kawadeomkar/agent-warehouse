@@ -514,7 +514,7 @@ def parts(
     backed = backup.Backups(opened, waiting.recipients, waiting, trail.act)
     swept = retention.Retention(opened, made.lasting, trail, folder)
     record = health.Health(opened, scheduler, keys.sealed, release, backed.record, swept=swept.record)
-    renew = {"signin": api.Own("flag"), "deliver": api.Own("flag")}
+    renew = {"signin": api.Own("flag"), "deliver": api.Own("flag"), "names": api.Own("value", _vm_names)}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
     adopted = {MACHINE: api.Own("value", runner.LISTED_IDENTITY.fullmatch, needed=True)}
     proving = {**adopted, prove.KEY: api.Own("value", _host_key, needed=True)}
@@ -688,6 +688,13 @@ def _placing(operation: api.Operation, place: Callable[[str], Mapping[str, objec
         return await operation.handler({**given, signins.PLACE: dict(where)}, caller)
 
     return dataclasses.replace(operation, handler=asked)
+
+
+def _vm_names(value: str) -> bool:
+    """Whether value is VMs' names joined by commas, a renewal's narrowing (card L21l)."""
+    from claude_vm.schema import patterns
+
+    return all(patterns.full("vm_name", name) for name in value.split(","))
 
 
 def _naming(operation: api.Operation, read: Fleet) -> api.Operation:

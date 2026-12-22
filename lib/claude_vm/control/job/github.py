@@ -61,7 +61,7 @@ SIGN_IN: Final = (
 )  # fmt: skip
 BROKERED: Final = ("read:public_key",)
 SCOPE: Final = re.compile(r"[a-z][a-z_:]{0,63}")
-ASKED: Final = ("signin", "deliver")
+ASKED: Final = ("signin", "deliver", "names")
 WORD: Final = re.compile(r"[!-~]{1,255}")
 EXPIRY: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,9})?Z")
 
@@ -79,6 +79,10 @@ def handed(inputs: Mapping[str, object]) -> tuple[str, ...]:
 
 PLAN: Final = jobs.Plan(
     lambda arguments: {LOCK: jobs.Mode.EXCLUSIVE}, lambda arguments: ["renew", "deliver"], reached=handed
+)
+NOT_RUNNING: Final = (
+    "{name}: the controller's fleet holds no running VM of that name, so the controller's GitHub token was not"
+    " delivered there"
 )
 UNKEPT: Final = (
     "no GitHub login is kept on the controller: sign in to GitHub on it, a renewal with signin, the owner at GitHub's"
@@ -212,7 +216,9 @@ def running(machine: Reached) -> Machines:
     return listed
 
 
-async def reached(ctx: Context, due: Sequence[Running]) -> tuple[list[Machine], list[str]]:
+async def reached(
+    ctx: Context, due: Sequence[Running], called: Mapping[str, str] | None = None
+) -> tuple[list[Machine], list[str]]:
     """Each machine of due reached, and the identities of those its reach refused or reached as another, each said as
     a failed delivery with its next step (review 632's M2): one machine's failure, never the renewal's."""
     found: list[Machine] = []
@@ -227,7 +233,8 @@ async def reached(ctx: Context, due: Sequence[Running]) -> tuple[list[Machine], 
             found.append(on)
             continue
         failed.append(each.identity)
-        ctx.emit("github.delivered", each.identity, OFFERED["failed"], outcome="failed")
+        named = _named(called, each.identity)
+        ctx.emit("github.delivered", each.identity, OFFERED["failed"], outcome="failed", **named)
         ctx.emit("next", each.identity, undelivered_said(each.identity), why=why)
     return found, failed
 
@@ -247,17 +254,35 @@ class Renew:
 
     async def __call__(self, ctx: Context) -> str:
         signin, deliver = asked(ctx.arguments)
+        named = narrowed(ctx.arguments)
         app = await self.opted(ctx)
         asking = scoped(await self.scopes(ctx)) if signin else ()
         listed = await self.machines(ctx)
+        unlisted = [] if named is None else [name for name in named if name not in {each.name for each in listed}]
+        listed = [each for each in listed if named is None or each.name in named]
+        for name in unlisted:
+            ctx.emit("github.delivered", None, NOT_RUNNING.format(name=name), outcome="failed", name=name)
         home = _home(private(ctx))
         try:
-            return await self._renewed(ctx, home, asking=asking, deliver=deliver, listed=listed, app=app)
+            return await self._renewed(
+                ctx, home, asking=asking, deliver=deliver, listed=listed, app=app, unlisted=unlisted
+            )
+        except SignInAgain as again:
+            ctx.emit("signin", CONTROLLER, str(again), provider="github", state="wanted")
+            raise
         finally:
             _removed(home)
 
     async def _renewed(
-        self, ctx: Context, home: Path, *, asking: Sequence[str], deliver: bool, listed: Sequence[Running], app: bool
+        self,
+        ctx: Context,
+        home: Path,
+        *,
+        asking: Sequence[str],
+        deliver: bool,
+        listed: Sequence[Running],
+        app: bool,
+        unlisted: Sequence[str] = (),
     ) -> str:
         before = None
         if asking:
@@ -280,15 +305,16 @@ class Renew:
         settled = given(record.reveal() if record is not None else "", token)
         due = [each for each in listed if not app and (deliver or each.identity not in settled)]
         left = frozenset[str]() if app else settled
-        if not (changed or fresh or due or left != settled):
+        if not (changed or fresh or due or left != settled or unlisted):
             ctx.emit("github.renewed", CONTROLLER, "nothing to refresh", refreshed=False)
             return "succeeded"
         ctx.emit("github.renewed", CONTROLLER, f"token kept, expiring {expires}", refreshed=changed, expires=expires)
-        found, unreached = await reached(ctx, due)
+        called = {each.identity: each.name for each in listed}
+        found, unreached = await reached(ctx, due, called)
         if ctx.stopping.is_set():
             return "cancelled"
-        done, failed = await delivered(ctx, found, token)
-        failed = [*unreached, *failed]
+        done, failed = await delivered(ctx, found, token, called=called)
+        failed = [*unlisted, *unreached, *failed]
         if left | done != settled:
             await ctx.put(store.GITHUB_DELIVERED, Secret(recorded(token, left | done)))
         if failed:
@@ -347,10 +373,27 @@ class Renew:
 
 
 def asked(arguments: Mapping[str, object]) -> tuple[bool, bool]:
-    """Whether a renewal signs in first, and whether it delivers though nothing was refreshed; Failed for any other."""
-    if not set(arguments) <= set(ASKED) or not all(isinstance(arguments.get(name, False), bool) for name in ASKED):
-        raise Failed(f"{names.RENEW_GITHUB} takes signin and deliver alone, each true or false")
+    """Whether a renewal signs in first, and whether it delivers though nothing was refreshed (its names beside them,
+    narrowed); Failed for any other."""
+    flags = ASKED[:2]
+    flagged = all(isinstance(arguments.get(name, False), bool) for name in flags)
+    if not set(arguments) <= set(ASKED) or not isinstance(arguments.get("names", ""), str) or not flagged:
+        raise Failed(f"{names.RENEW_GITHUB} takes signin and deliver, each true or false, and names, a text, alone")
     return bool(arguments.get("signin", False)), bool(arguments.get("deliver", False))
+
+
+def narrowed(arguments: Mapping[str, object]) -> tuple[str, ...] | None:
+    """The VMs' names a renewal is narrowed to (card L21l: login --only github at a client), each once and in order;
+    None for every running machine; Failed where names is given out of its form."""
+    from claude_vm.schema import patterns
+
+    given = arguments.get("names")
+    if given is None:
+        return None
+    named = given.split(",") if isinstance(given, str) else []
+    if not named or not all(patterns.full("vm_name", name) for name in named):
+        raise Failed(f"{names.RENEW_GITHUB} takes names as VMs' names joined by commas")
+    return tuple(dict.fromkeys(named))
 
 
 def scoped(fleet: Sequence[str]) -> tuple[str, ...]:
@@ -469,6 +512,7 @@ async def delivered(
     said: Callable[[str], str] | None = None,
     *,
     minted: bool = False,
+    called: Mapping[str, str] | None = None,
 ) -> tuple[frozenset[str], list[str]]:
     """token offered to gh on each machine of due by layer 2's github-auth step, as github_token under the method auto
     whatever the machine's own (minted: the GitHub App's, under its opt-in), never to one whose github_auth is off;
@@ -482,7 +526,8 @@ async def delivered(
     registered: list[Run] = []
     for machine in due:
         if machine.settings.get("github_auth", True) is False:
-            ctx.emit("github.delivered", machine.machine, OFFERED["off"], outcome="off")
+            named = _named(called, machine.machine)
+            ctx.emit("github.delivered", machine.machine, OFFERED["off"], outcome="off", **named)
             ended.add(machine.machine)
             continue
         if not any(run is machine.job for run in registered):
@@ -493,7 +538,7 @@ async def delivered(
         settings.update({APP: True, MINTED: True} if minted else {})
         ran = await step.run_steps(replace(machine, settings=settings), [offer])
         did = offered(offer.state, ran)
-        ctx.emit("github.delivered", machine.machine, OFFERED[did], outcome=did)
+        ctx.emit("github.delivered", machine.machine, OFFERED[did], outcome=did, **_named(called, machine.machine))
         if did != "failed":
             ended.add(machine.machine)
             continue
@@ -501,6 +546,12 @@ async def delivered(
         step_said = (said or undelivered_said)(machine.machine)
         ctx.emit("next", machine.machine, step_said, **({"why": ran.why} if ran.why else {}))
     return frozenset(ended), failed
+
+
+def _named(called: Mapping[str, str] | None, identity: str) -> dict[str, str]:
+    """A delivery event's VM name, where the renewal knows it (called, by identity), for a client to say it by."""
+    name = (called or {}).get(identity)
+    return {"name": name} if name else {}
 
 
 def deliver_said(machine: str) -> str:

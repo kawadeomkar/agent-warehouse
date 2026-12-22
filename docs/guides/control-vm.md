@@ -88,7 +88,9 @@ waits in the service for your code, which goes to the key holder, and a job of i
 setup is two short jobs in the same way (above), and so is a VM's Tailscale sign-in at a client: one job leaves its page
 for your browser and ends, and another, asked each time you press Enter, reads once whether the VM is signed in. One job
 still waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while you enter
-its code at GitHub's page. Making it two jobs, one that starts it and one that finishes it, is not built yet.
+its code at GitHub's page, which `aw login <names> --only github` at your computer asks where the controller keeps no
+GitHub login yet, then gives the token to the VMs named. It stays one job: making it two would need a new way for the
+controller to keep a sign-in going between jobs, which it does not have.
 
 ## Making one
 
