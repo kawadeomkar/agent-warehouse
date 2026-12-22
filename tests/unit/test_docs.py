@@ -760,14 +760,15 @@ NAMED_CASE = re.compile(r"test_\w+|Test[A-Z]\w*")
 # What holds a rule: a test file, or a Molecule scenario (a role's, or one of molecule/).
 HOLDER = re.compile(rf"{NAMED_TEST.pattern}|(?:roles/\w+/)?molecule/\w+(?:/\w+)?")
 # The memory page: a file past 200 lines "consume[s] more context and may reduce adherence"; the root, which loads at
-# every start and holds the security groups that cross areas, at most 220 (card K21j).
+# every start and holds the security groups that cross areas, what it measures (card K21j, review 666).
 RULES_LINES = 200
-ROOT_LINES = 220
+ROOT_LINES = 240
 
 
-# The owner's rules (2026-12-09, narrowed 2026-12-21 at card K21j): a security group that crosses areas (an address
-# or a secret in git, what is the fleet's and what a deletion takes, what an agent may reach) is CLAUDE.md's; one that
-# names one area's files alone is that area's rules file's. Each group by its opening, and the one file that holds it.
+# The owner's rules (2026-12-09, narrowed 2026-12-21 at card K21j and ruled on review 666): a security group whose
+# rule binds code in more than one area (an address or a secret in git, what is the fleet's and what a deletion takes,
+# what an agent may reach, a clause that binds every module) is CLAUDE.md's; one whose code is one area's is that area's
+# rules file's. Each group by its opening, and the one file that holds it.
 SECURITY_GROUPS = {
     "No addresses in git.": "CLAUDE.md",
     "No secrets in git.": "CLAUDE.md",
@@ -791,7 +792,7 @@ SECURITY_GROUPS = {
     "Tests never read or write the developer's `~/.claude`.": ".claude/rules/tests.md",
     "Tests never write into the developer's `~/.ssh`.": ".claude/rules/tests.md",
     "Tests never read or write the developer's fleet folder.": ".claude/rules/tests.md",
-    "A process that holds the opened vault dumps no core": ".claude/rules/fleet.md",
+    "A process that holds the opened vault dumps no core": "CLAUDE.md",
     "Tests never touch the login keychain": ".claude/rules/tests.md",
     "`aw init` writes only what is still unset": ".claude/rules/proxmox.md",
     "`aw init`'s offer is the one change the product makes on Proxmox": ".claude/rules/proxmox.md",
@@ -812,6 +813,39 @@ SECURITY_GROUPS = {
     "A job changes only the machines it names": ".claude/rules/control.md",
     "No job waits on a person": ".claude/rules/control.md",
     "The status read job changes nothing": ".claude/rules/control.md",
+    "On a controller, every name is `names.py`'s": ".claude/rules/control.md",
+    "With several hosts, every line that names a VM names its host by `host_flag`": "CLAUDE.md",
+    "Only `lib/claude_vm/fleet/paths.py` names a fleet's folders and `AGENT_WAREHOUSE_HOME`": "CLAUDE.md",
+    "Only `REVEALS`'s modules call `Secret.reveal()`.": "CLAUDE.md",
+    "The sign-ins open a page and give GitHub's code to a clipboard only under `login_desktop`": "CLAUDE.md",
+}
+# Each group of a rules file by its opening, and the modules it binds that it names in no code span (review 666's
+# finding 1): each tracked file a glob of them matches is one its file's paths: globs load for.
+RESTS_ON = {
+    "The repository sync carries the checkout": (
+        "lib/claude_vm/repo_sync.py",
+        "lib/claude_vm/guest/helper/git_sync_apply.py",
+    ),
+    "`aw code` writes in one directory of its own on the VM": (
+        "lib/claude_vm/editors/**",
+        "lib/claude_vm/sessions.py",
+        "lib/claude_vm/guest/helper/{claude_config_carry,claude_sessions_copy,git_sync_apply}.py",
+    ),
+    "A golden template holds nothing of one VM's": (
+        "lib/claude_vm/golden.py",
+        "playbooks/generalize.yml",
+        "playbooks/tasks/golden_*.yml",
+    ),
+    "`aw destroy` saves what of a VM's Claude Code sessions exists only there": (
+        "lib/claude_vm/control/client/saves.py",
+    ),
+    "Where the route goes through the Proxmox host": ("lib/claude_vm/control/bootstrap.py",),
+    "Tailscale's auth key joins a VM once": ("lib/claude_vm/engine/{signin_tailscale,configure}.py",),
+    "One transport sends every HTTPS request of the engine": ("lib/claude_vm/vendors/**",),
+    "Every `ssh` the new engine starts carries `BatchMode=yes`": (
+        "lib/claude_vm/control/client/transport.py",
+        "lib/claude_vm/control/bootstrap.py",
+    ),
 }
 
 
@@ -1028,6 +1062,40 @@ def _security_problems(texts: dict[str, str]) -> list[str]:
         f"{opening}: held by {names or 'no file'}, not by {SECURITY_GROUPS[opening]} alone"
         for opening, names in placed.items()
         if names != [SECURITY_GROUPS[opening]]
+    ]
+
+
+def _rests_on_problems(texts: dict[str, str], tracked: list[str]) -> list[str]:
+    """Each module RESTS_ON names for a group that the rules file holding it does not load for, and each of its globs
+    that names no tracked file; a group of CLAUDE.md loads at every start."""
+    problems = []
+    for opening, modules in RESTS_ON.items():
+        held = [name for name, text in texts.items() if f"\n- **{opening}" in text]
+        front = re.match(r"---\n(.*?)\n---\n", texts[held[0]], re.S) if held else None
+        globs = yaml.safe_load(front.group(1)).get("paths", []) if front else []
+        loads = [_glob(each) for pattern in globs for each in _brace(pattern)]
+        for module in modules:
+            found = [path for each in _brace(module) for path in tracked if _glob(each).fullmatch(path)]
+            if not found:
+                problems.append(f"{opening}: {module} is no tracked file")
+            if held != ["CLAUDE.md"]:
+                missed = [path for path in found if not any(load.fullmatch(path) for load in loads)]
+                problems += [f"{opening}: {path} loads no copy of it" for path in missed]
+    return problems
+
+
+def test_every_group_loads_with_each_module_it_rests_on_that_it_names_in_no_code_span():
+    """A group behind globs loads where a module that can break it is read or edited, the modules its words govern
+    without naming them in a code span among them (review 666's finding 1): a glob that leaves one out loads the rule
+    for none of its edits."""
+    tracked = [str(path.relative_to(REPO)) for path in _files()]
+    texts = _rule_texts()
+    assert _rests_on_problems(texts, tracked) == []
+    name = ".claude/rules/engine.md"
+    cut = {**texts, name: texts[name].replace('  - "lib/claude_vm/{repo_sync,sessions}.py"\n', "")}
+    assert _rests_on_problems(cut, tracked) == [
+        "The repository sync carries the checkout: lib/claude_vm/repo_sync.py loads no copy of it",
+        "`aw code` writes in one directory of its own on the VM: lib/claude_vm/sessions.py loads no copy of it",
     ]
 
 

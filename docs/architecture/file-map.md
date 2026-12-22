@@ -75,7 +75,7 @@ pyproject.toml, uv.lock           the pinned and locked Python tooling (§13); r
   proxmox.md                      what is the fleet's, the templates, a VM's creation, destroy, init, status, the client
   guest.md                        what a machine installs, layer 2's steps and sign-ins, layer 1's play, child and roles
   control.md                      the controller's names, service, keys, jobs, grants and approvals
-  fleet.md                        the fleet's files: its hosts, its opened vault and its settings
+  fleet.md                        the fleet's files: its hosts and its settings
   tests.md                        what a test never touches, the fakes, the scenarios and xdist's groups
   docs.md                         how a page of the wiki is written
   repository.md                   how every task of the justfile runs, the toolchain's traps, CI's scans

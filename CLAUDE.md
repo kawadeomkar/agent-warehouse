@@ -116,17 +116,17 @@ checked only, never from a VM name.
 The groups of one area are in its file of `.claude/rules/`, which Claude Code loads when a file its `paths:` globs name
 is read or edited, the globs read from the folder that holds `.claude/`. A sub-agent working in a worktree under
 `.claude/worktrees/` loads neither that worktree's `CLAUDE.md` nor its rules, and a session started in another checkout
-loads that checkout's. Before changing a file, read every rules file whose globs name it. The security lines that cross
-areas are in this file: no address or secret in git; what is the fleet's and what a deletion takes; what an agent may
-reach or be handed. A group that names one area's files alone, a security line among them, is in that area's file,
-behind globs that name every file it names and the files it rests on as well as they can, and its test holds it
-wherever it loads.
+loads that checkout's. Before changing a file, read every rules file whose globs name it. A security line whose rule
+binds code in more than one area is in this file: no address or secret in git; what is the fleet's and what a deletion
+takes; what an agent may reach or be handed; a clause of an area's group that binds every module, as its own group. A
+group whose code is one area's, a security line among them, is in that area's file, behind globs that name every file
+it names and every module it rests on, and its test holds it wherever it loads.
 
 - `.claude/rules/engine.md`: the `deploy` chain, a run, its record, the command line, the transport, `ssh`, `aw code`.
 - `.claude/rules/proxmox.md`: the templates, a VM's creation, name, size and record, `aw init`, `aw status`, the client.
 - `.claude/rules/guest.md`: layer 1's play, child and roles, Ansible's traps, the sign-ins, what a vendor signs.
 - `.claude/rules/control.md`: the controller's names, service, keys, jobs, grants and approvals.
-- `.claude/rules/fleet.md`: the fleet's files: its hosts, its opened vault and its settings.
+- `.claude/rules/fleet.md`: the fleet's files: its hosts and its settings.
 - `.claude/rules/tests.md`: what a test never touches, the scenarios and xdist's groups.
 - `.claude/rules/docs.md`: how a page of the wiki is written.
 - `.claude/rules/repository.md`: how every task of the justfile runs, the toolchain's traps.
@@ -178,6 +178,27 @@ wherever it loads.
   (`branch_refusal`; `test_aw_mcp_jobs.py`, `test_aw_mcp_register.py`); past `agents_vm_cap` none is made
   (`test_aw_mcp_cap.py`). What a VM printed reaches a result only through `visible_text`, under `LIMIT` characters
   (`tests/unit/test_aw_mcp_server.py`'s `test_a_log_comes_back_with_no_escape_sequence_or_bidi_character`).
+- **With several hosts, every line that names a VM names its host by `host_flag`, which every caller gives.** Read
+  [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
+  first (`test_aw_report.py`).
+- **A process that holds the opened vault dumps no core, and no ending of `aw` alone leaves its document in a file.**
+  Read [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
+  first. `fleet/vaultkey.py`'s `undumpable` (core limit none, and on Linux not dumpable) runs before the key is looked
+  for or made, and first in `init`; the document goes in the person's runtime folder, and a guard
+  (`children.start_guard`) deletes its folder once `aw` is gone, a SIGKILL included; a Ctrl-\ at the verb's own
+  questions is a Ctrl-C. `tests/unit/test_aw_vault_verb.py` holds it.
+- **Only `lib/claude_vm/fleet/paths.py` names a fleet's folders and `AGENT_WAREHOUSE_HOME`, and only it and
+  `fleet/vaultkey.py` the key file, which a module reads only where `READ_THE_KEY` says why.** Read
+  [§16.9](docs/architecture/engine/9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)
+  first. A home is the installed program's by the file system's identity (`paths.inside`), never its text; outside
+  `fleet/` nothing removes what reaches the key, and each change that removes files holds it byte for byte.
+  `tests/unit/test_aw_fleet_paths.py` holds it.
+- **Only `REVEALS`'s modules call `Secret.reveal()`.** Read [§16.1](docs/architecture/engine/1-the-two-engines.md)
+  first; `test_aw_guards.py` holds it.
+- **The sign-ins open a page and give GitHub's code to a clipboard only under `login_desktop`, only the vendor's own
+  page, by `lib/claude_vm/desktop.py`'s `page_opener`; a question is asked only at a terminal the run holds
+  (`runs/ask.py`'s `terminal()`).** Read [§11.1](docs/architecture/testing.md#111-unit--just-test-unit) first
+  (`test_aw_signin_github.py`, `tests/unit/test_aw_ask.py`).
 
 ## Architecture, and why it looks like this
 
