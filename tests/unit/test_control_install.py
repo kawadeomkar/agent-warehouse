@@ -411,12 +411,18 @@ def test_the_files_are_the_upkeep_s_and_an_interface_out_of_form_is_refused() ->
 
 
 def test_the_role_reads_every_part_of_the_plan_through_its_lookup() -> None:
-    """The plan is plain data, the lookup's return; a part the role never reads is an install nobody applies."""
+    """The plan is plain data, the lookup's return; a part the role never reads is an install nobody applies. The
+    lookup takes every input the role gives it, own among them (review 692's controller scenario)."""
     plan = install.plan(RELEASE, NAME, "vmbr1", systemd=255)
     assert json.loads(json.dumps(plan)) == plan
     lookup = load_module("roles/controller/lookup_plugins/controller_install.py", "controller_install", register=False)
     given = {"release": RELEASE, "name": NAME, "agents": "vmbr1", "owner": "", "listen": [], "systemd": 255}
     assert lookup.LookupModule().run([], **given, run="tmpfs") == [plan]
+    own = install.plan(RELEASE, NAME, "vmbr1", systemd=255, own=True)
+    assert lookup.LookupModule().run([], **given, run="tmpfs", own=True) == [own]
+    call = TASKS.read_text().partition("lookup('controller_install', ")[2].partition("}}")[0]
+    passed = re.findall(r"\b([a-z]+)=", call)
+    assert set(passed) == lookup.TAKES and lookup.TAKES <= set(inspect.signature(install.plan).parameters)
     tasks = TASKS.read_text()
     unread = [key for key in plan if f"controller_plan.{key}" not in tasks]
     assert unread == []

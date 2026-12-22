@@ -573,7 +573,7 @@ async def probed(ctx: Any, host: Any, plan: Any, reached: Reached, folder: Any) 
         return UNPROBED.format(**told, why=f"its host key was not taken ({one_line(str(error), 200)})")
     if key.type != "ssh-ed25519":
         return NOT_ED25519.format(**told, kind=key.type)
-    rows = [line.split() for line in done.lines]
+    rows = [each.split() for each in done.lines]
     tailnet = next((row[1] for row in rows if row[:1] == ["tailscale"] and len(row) == 2), "unread")
     held = {row[1] for row in rows if row[:1] == ["interface"] and row[2:] == [reached.address]}
     if tailnet == "unread":
