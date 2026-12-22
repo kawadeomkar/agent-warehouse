@@ -4498,7 +4498,7 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
 
     async def run() -> int:
         where = control.Where(home, (), {}, lambda: Secret("key"), {})
-        ctx = types.SimpleNamespace(job=None)
+        ctx = types.SimpleNamespace(job=None, emit=lambda *_, **__: None)
         half = control.Half(ctx, where, plan, folder, "ssh", {}, said, held, None, None, None, [])
         return await control._half(half).rehanded(controller)
 
