@@ -5,6 +5,7 @@ signing through the relay, J5's read of its marker and sudo -n true, nothing els
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import os
 from collections.abc import Awaitable, Callable, Mapping
@@ -14,6 +15,8 @@ from typing import TYPE_CHECKING, Final
 from claude_vm.control import names
 from claude_vm.control.service import jobs
 from claude_vm.control.service.signins import PLACE
+from claude_vm.schema import printer
+from claude_vm.schema.printer import Line
 
 if TYPE_CHECKING:
     from claude_vm.control.job.main import Context
@@ -39,7 +42,8 @@ SCAN_SAID: Final = "{name} answers at {address} port {port} with {count} host ke
 UNRELAYED: Final = "The job's unit names no relay for the fleet key (SSH_AUTH_SOCK)."
 OTHER_FILED: Final = (
     "the controller files another host key for {name} than this computer holds, and a machine's key is never replaced"
-    " there: {release} gives it up, then {deploy} adopts it again"
+    " there: {release} gives the machine up, the key filed with it; adopting it again at a fleet with a controller is"
+    " not built yet"
 )
 ELSEWHERE_FILED: Final = (
     "the controller files the host key {name} shows for another machine already, and a key is filed for one machine"
@@ -125,8 +129,6 @@ def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | Non
 async def scan(ctx: Context) -> str:
     """The work of a scan: ssh-keyscan of the machine's address and port as the controller's machines.yml gives them,
     the keys said in the event SCANNED ("<type> <base64>" each); Refused where none answered in SCAN_MOST."""
-    import asyncio
-
     from claude_vm.control.job.main import Refused
     from claude_vm.ssh import hostkeys
 
@@ -200,10 +202,10 @@ class Prove:
             raise Refused(filed_said(place.name, refused.code)) from None
         try:
             await self._proved(ctx, identity, place, key)
-        except Exception:
+        except BaseException:
             if filed:
-                with contextlib.suppress(Answered):
-                    await ctx.unfile(identity)
+                with contextlib.suppress(Answered, OSError):
+                    await asyncio.shield(ctx.unfile(identity))
             raise
         ctx.emit(PROVED, identity, SAID.format(name=place.name, user=place.user))
         return "succeeded"
@@ -227,9 +229,7 @@ class Prove:
 
 def filed_said(name: str, code: str) -> str:
     """Why the proof of name did not file its host key, the key holder's refusal code said (FILED, else UNFILED)."""
-    from claude_vm.schema import printer
-    from claude_vm.schema.printer import Line
 
     sentence = FILED.get(code, UNFILED)
-    release, deploy = Line("release", {"name": name}, host_flag=""), Line("deploy", {"names": [name]}, host_flag="")
-    return printer.said(sentence, {"name": name, "code": code, "release": release, "deploy": deploy})
+    release = Line("release", {"name": name}, host_flag="")
+    return printer.said(sentence, {"name": name, "code": code, "release": release})

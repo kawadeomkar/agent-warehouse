@@ -232,8 +232,11 @@ ADOPTED_UNHANDED: Final = (
     "The adopted machines {names} were not handed over ({why}): each stays on the hand-over's list, and {control} run"
     " again goes on from them."
 )
-ADOPTED_STOPPED: Final = "{name}: the run stopped before it, so it stays on the hand-over's list as it was."
+ADOPTED_STOPPED: Final = (
+    "{name}: the run stopped before it, unread, so it is kept on the hand-over's list until a run again reads it."
+)
 UNREAD_NAMES: Final = "machines.yml lists"
+UNREAD_DIGEST: Final = "unread"
 UNLISTED_NOW: Final = (
     "{name}: machines.yml lists it no longer, so it is taken off the hand-over's list, nothing changed on it; its"
     " marker still names this fleet: list it again and {release} gives it up."
@@ -990,15 +993,14 @@ def _export_kept(folder: Path, vault: str, listed: str = "") -> dict[str, Any] |
 
 
 def _listed_digest(where: Any) -> str:
-    """The SHA-256 of the fleet's machines.yml at where, in hex; "" where there is none (review 663's M7)."""
-    import hashlib
-
-    from ..fleet import machines, paths
+    """The digest of the fleet's machines.yml as an export carries it (export.listed_digest); UNREAD_DIGEST where the
+    export would refuse it, so that no export is taken as of it and the export written again says why."""
+    from ..fleet import export
 
     try:
-        return hashlib.sha256((paths.fleet_dir(where) / machines.FILE).read_bytes()).hexdigest()
-    except FileNotFoundError:
-        return ""
+        return export.listed_digest(where)
+    except export.Refused:
+        return UNREAD_DIGEST
 
 
 def _export_stale(where: Any, said: Mapping[str, Any]) -> str:

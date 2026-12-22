@@ -51,9 +51,16 @@ class _Process:
 class _Ctx:
     """A job's context of the test's own: its arguments, what it started, the keys it filed and its events."""
 
-    def __init__(self, arguments: Mapping[str, object], out: bytes = b"", filed: str = "", now: bool = True) -> None:
+    def __init__(
+        self,
+        arguments: Mapping[str, object],
+        out: bytes = b"",
+        filed: str = "",
+        now: bool = True,
+        unfiling: BaseException | None = None,
+    ) -> None:
         self.arguments = dict(arguments)
-        self.out, self.refused, self.now = out, filed, now
+        self.out, self.refused, self.now, self.unfiling = out, filed, now, unfiling
         self.started: list[list[str]] = []
         self.filed: list[tuple[str, str]] = []
         self.unfiled: list[str] = []
@@ -71,6 +78,8 @@ class _Ctx:
 
     async def unfile(self, host: str) -> bool:
         self.unfiled.append(host)
+        if self.unfiling is not None:
+            raise self.unfiling
         return True
 
     def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
@@ -138,7 +147,10 @@ async def test_the_proof_files_the_key_held_logs_in_reads_the_marker_and_runs_su
     with pytest.raises(job_main.Refused):
         await work(before)  # type: ignore[arg-type]
     assert before.unfiled == []
-    for code, said in (("host.differs", " pi gives it up, then "), ("host.elsewhere", "a host key of its own")):
+    for code, said in (
+        ("host.differs", "release pi gives the machine up"),
+        ("host.elsewhere", "a host key of its own"),
+    ):
         refusing = _Ctx(asked, filed=code)
         with pytest.raises(job_main.Refused) as refused:
             await work(refusing)  # type: ignore[arg-type]
@@ -146,6 +158,36 @@ async def test_the_proof_files_the_key_held_logs_in_reads_the_marker_and_runs_su
         assert refusing.unfiled == []
     assert prove.filed_said("pi", "store.sealed") == prove.UNFILED.format(name="pi", code="store.sealed")
     assert len(reached) == 4
+
+
+@pytest.mark.anyio
+async def test_a_proof_cancelled_takes_its_key_out_and_an_unfile_that_fails_leaves_the_proof_s_own_why(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 682's L1 and L2: a proof cancelled (the job's stop) still unfiles the key it filed, and an unfile whose
+    socket fails is passed by, so the proof's own failure is what the job says."""
+    asked = {prove.MACHINE: PI, prove.KEY: f"{HOST} root@pi", prove.PLACE: PLACE}
+
+    async def cancelled(*_: object) -> tuple[object, object, dict[str, str]]:
+        raise asyncio.CancelledError
+
+    stopped = _Ctx(asked)
+    with pytest.raises(asyncio.CancelledError):
+        await prove.Prove(reach=cancelled)(stopped)  # type: ignore[arg-type]
+    assert stopped.unfiled == [PI]
+
+    async def read(job: object, target: object, **_: object) -> object:
+        return marker.NotReached("Connection refused")
+
+    async def reach(*_: object) -> tuple[object, object, dict[str, str]]:
+        return None, SimpleNamespace(identity=PI), {}
+
+    monkeypatch.setattr(marker, "read", read)
+    gone = _Ctx(asked, unfiling=OSError("the key holder's socket is gone"))
+    with pytest.raises(job_main.Refused) as refused:
+        await prove.Prove(reach=reach)(gone)  # type: ignore[arg-type]
+    assert str(refused.value) == prove.UNREACHED.format(name="pi", user="dev", why="Connection refused")
+    assert gone.unfiled == [PI]
 
 
 def test_a_scan_and_a_proof_name_a_listed_machine_alone_a_proof_its_host_key_and_each_locks_that_machine() -> None:
