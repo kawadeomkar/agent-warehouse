@@ -232,6 +232,9 @@ class Fleet:
     async def relist(self, text: str) -> str:
         raise api.Refused(controls.UNOPENED)
 
+    async def widens(self, text: str) -> tuple[str, ...]:
+        return ()
+
     def holds(self, identity: str) -> bool | None:
         return None
 
