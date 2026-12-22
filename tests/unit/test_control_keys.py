@@ -1795,7 +1795,8 @@ async def test_an_export_s_grant_is_told_each_vm_s_public_host_key_filed_beside_
 async def test_the_hold_s_digest_is_the_hand_back_s_and_changes_with_a_host_key_filed_after_it(tmp_path: Path) -> None:
     """Review 673's M2: status's exported, the digest the retire's hold answers, is the digest of the store's document
     and the host keys filed beside it, the same an export's archive gives (KEYS_STORE and VM_HOST_KEYS read back); a
-    VM a drained job made after the export, its key filed then, changes it, so the retire exports again."""
+    VM a drained job made after the export, its key filed then, changes it, so the retire exports again. A known-hosts
+    file that cannot be read gives no digest, the status answered all the same (review 681's L1)."""
     from test_control_backup import host_key
 
     from claude_vm.control.job import backup
@@ -1813,3 +1814,7 @@ async def test_the_hold_s_digest_is_the_hand_back_s_and_changes_with_a_host_key_
     after = (await _ok(holder, SERVICE, "status"))["exported"]
     assert before == store.handed(members[export.KEYS_STORE], export.vm_host_keys(members))
     assert after != before and before != store.digest(said["store"])
+    known.rename(tmp_path / "kept_hosts")
+    known.symlink_to(tmp_path / "kept_hosts")
+    linked = await _ok(holder, SERVICE, "status")
+    assert linked["exported"] is None and linked["made"] is True

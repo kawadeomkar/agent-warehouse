@@ -332,7 +332,7 @@ def handed(document: str | bytes, hosts: Mapping[str, str]) -> str:
 
 def digest(document: str | bytes) -> str:
     """The SHA-256 of document, a store's document as Store.exported gives it (or its bytes as an export carries it),
-    in hex: what the retire's hold compares with the export's (§16.11)."""
+    in hex: the store's part of the hand-back's digest (handed) the retire's hold compares (§16.11)."""
     data = document.encode() if isinstance(document, str) else document
     return hashlib.sha256(data).hexdigest()
 

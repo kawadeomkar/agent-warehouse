@@ -436,6 +436,24 @@ async def test_a_start_refused_as_a_busy_controller_writes_nothing_and_its_row_s
 
 
 @pytest.mark.anyio
+async def test_a_hold_taken_inside_a_tick_leaves_the_row_it_refused_due(tmp_path: Path) -> None:
+    """Review 681's L2: a retire's hold taken between the tick's read of the hold and a row's start refuses that start
+    controller.held; the row is not recorded and stays due, so the tick after the hold is lifted starts it, never
+    skipping the run (the scheduled export among them)."""
+
+    async def holding(given: Mapping[str, object], caller: api.Caller) -> object:
+        await service.store.write(_held)
+        raise api.Refused(api.HELD)
+
+    async with _service(tmp_path) as service:
+        served = api.Api("3.1.0", (api.Operation("hold.taken", None, holding),))
+        await service.scheduler.put("taken", "hold.taken", due_at=1000, period=3600)
+        assert await service.scheduler.tick(served) == []
+        row = await service.row("taken")
+    assert row == (None,) * 4 + (1000,), row
+
+
+@pytest.mark.anyio
 async def test_a_row_s_start_is_recorded_with_its_outcome_and_its_next_due(tmp_path: Path) -> None:
     """An operation served in process ends at its start, succeeded; one the API refuses is recorded by its code; a row
     of no period runs once; a row due past a period from now, the clock stepped back, is due now; and a row is held to

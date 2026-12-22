@@ -237,9 +237,12 @@ class World:
     digest: str = "d1"
     calls: list[str] = dataclasses.field(default_factory=list)
     stop: str = ""
+    lift: str = ""
 
     def step(self, name: str) -> None:
         self.calls.append(name)
+        if self.lift == name:
+            self.held = False
         if self.stop == name:
             raise Killed(name)
 
@@ -269,6 +272,10 @@ class Ctl:
         self.world.held = True
         self.world.step("hold")
         return retire.Hold("The controller is held, its jobs drained.", self.world.digest)
+
+    async def still(self) -> None:
+        if not self.world.held:
+            raise retire.Refused("error: the controller is no longer held by this computer for the retire")
 
     async def synced(self) -> str:
         self.world.step("synced")
@@ -572,7 +579,7 @@ def test_a_fleet_with_no_vm_stopped_before_the_mark_finishes_it_before_the_token
     world.stop, ran = "", len(world.calls)
     assert _run(world).status == EXITS["done"]
     assert world.comment == mark.Mark(FLEET, mark.NONE).line
-    assert world.calls[ran:] == ["mark", "told", "tokens", "removed", "standalone"], world.calls
+    assert world.calls[ran:] == ["listed", "mark", "told", "tokens", "removed", "standalone"], world.calls
 
 
 def test_after_the_mark_a_controller_that_no_longer_answers_holds_no_vm(tmp_path, monkeypatch) -> None:
@@ -779,3 +786,30 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
         assert left.startswith("beta: the retired controller's key was not taken out (") and "hard-links" in left, left
         assert done == ["alpha", "beta"] and FLEET_KEY in (beta / "linked").read_text()
         assert alone and all(alone), alone
+
+
+@pytest.mark.parametrize("lift", ["listed", "proved again", "record"])
+def test_a_hold_lifted_mid_run_stops_the_retire_before_the_record_or_the_mark(tmp_path, monkeypatch, lift) -> None:
+    """Review 681's M2: the retire reads its hold again before the record and before the mark, and stops, exit 2, with
+    nothing more changed, where it was lifted (a lift, the holding computer revoked, a rebuild): after the VMs are
+    listed or proved, nothing recorded; after the record, the mark still naming the controller. Run again, it holds
+    the controller again before a record, and lists the VMs again before a mark."""
+    world = World(_home(tmp_path, _controlled()))
+    _client(world.home)
+    recording = retire._recorded
+
+    def recorded(home: paths.Home, plan: retire.Plan) -> None:
+        recording(home, plan)
+        world.step("record")
+
+    monkeypatch.setattr(retire, "_recorded", recorded)
+    world.lift = lift
+    ended = _run(world)
+    assert ended.status == EXITS["failed"] and "no longer held" in ended.said[-1], ended.said
+    assert "mark" not in world.calls and world.comment == mark.Mark(FLEET, CONTROLLER).line
+    held = records.read(world.home)
+    assert held is not None and (held.retiring is not None) is (lift == "record"), held
+    world.lift, ran = "", len(world.calls)
+    assert _run(world).status == EXITS["done"]
+    again = world.calls[ran:]
+    assert again[0] == ("listed" if lift == "record" else "hold") and "mark" in again, again

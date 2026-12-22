@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.keys.store import GITHUB_APP_ID, GITHUB_LOGIN
-from claude_vm.control.service import api, settings
+from claude_vm.control.service import api, jobs, settings
 from claude_vm.control.service.audit import ADMITTED
 
 if TYPE_CHECKING:
@@ -394,10 +394,14 @@ class Setup:
         ):
             await self.act(caller, ANSWER, FIELDS, None if task is None else task.name)
             raise api.Refused(FIELDS)
+        removes = task.secret is not None and given.get("way") != task.secret[0]
+        if removes and await self.store.read(jobs.holder) is not None:
+            await self.act(caller, ANSWER, api.HELD, task.name)
+            raise api.Refused(api.HELD)
         kept = json.dumps({"answers": given, "by": caller.device or ""}, sort_keys=True, separators=(",", ":"))
         await self.store.write(functools.partial(_keep, task.name, kept, int(time.time())))
         await self.act(caller, ANSWER, ADMITTED, task.name)
-        if task.secret is not None and given.get("way") != task.secret[0]:
+        if task.secret is not None and removes:
             await self._removed(caller, task.secret[1])
         return {"task": task.name, "answers": given}
 

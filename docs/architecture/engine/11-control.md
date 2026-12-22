@@ -1191,28 +1191,38 @@ retire asks again inside the window where the store changed) and the retire's ow
 (`retire.keyed`, the card's step 6, where the holding computer asks it over its bridge; review 665's H1, review 673's
 L1), its refusal audited alone. Nothing in flight is cancelled and nothing waits inside the answer (B2: a hold that
 answered only once its jobs had ended looked like a dead controller at the client's limit): `retire.hold` and
-`retire.drained`, which reads the same and writes nothing, answer at once with each open job, its kind, its state and
-what it locks, and the digest of the hand-back, read from the key holder's `status` (`exported`, `keys/store.py`'s
-`handed`: a hash, never a value): of the document its store would export and of the public host key it files beside it
-for each VM, which the export carries (review 673's M2: a VM a drained job made, its key filed after the hand-back's
-export, changes it, so the retire exports again); a digest not read refuses `retire.undigested` with the hold standing.
-The computer's side (`client/hold.py`'s `held`) asks `retire.hold` once, then `retire.drained` each step until no job is
-open, saying each change of the jobs it waits for, and at its deadline asks once more before deciding: drained, it asks
-`retire.hold` once more, whose digest is the hold's (C3: a secret changed between the export and the hold is exported
-again); else the run stops, exit 2, naming each job left with the machines it locks, the hold standing for the retire
-run again (`tests/unit/test_control_retire_hold.py`). A retire given up leaves the controller held until the hold is
-lifted (card L62, review 673's M4): `retire.lift`, a passkey's act at the page or at any computer, which needs no word
-of the holding computer's, lifts it and names its holder; revoking the holding computer lifts it in the revoke's own
-transaction; and a controller rebuilt from an export taken while held comes back unheld (`restore.cleared`). Each hold
-cancels, in its transaction, each Claude sign-in waiting for a code that has not expired and is under no open job (L25's
-step 2, review 673's L6), and names its machine in its answer, which the computer says: a code given then would be
-refused `controller.held`, and the claude left waiting on the VM ends at its own deadline. While held, the scheduler
-starts no row (`schedule.tick`), so nothing is refused or audited each minute, and a secret is not replaced
-(`secret.replace` refused `controller.held`, review 673's M5), since the retire has taken the store's digest. An answer
-the computer does not get (a lost session, one it cannot read) is read again once over a new session (`retire.drained`,
-which writes nothing), and the run stops saying what it found: the hold standing (`STANDS`, as `retire.undigested`
-says), none (`UNHELD`), or that the controller may be held (`MAYBE`), never that it did not hold where the hold stands
-(review 673's M3).
+`retire.drained`, which reads the same and writes nothing, answer at once (`retire.drained` to the holding computer
+alone, another refused `retire.elsewhere`) with each open job, its kind, its state and what it locks, and the digest of
+the hand-back, read from the key holder's `status` (`exported`, `keys/store.py`'s `handed`: a hash, never a value): of
+the document its store would export and of the public host key it files beside it for each VM, which the export carries
+(review 673's M2: a VM a drained job made, its key filed after the hand-back's export, changes it, so the retire exports
+again); a digest not read, a known-hosts file the key holder cannot read among them (review 681's L1: `status` then
+answers no digest and is answered all the same), refuses `retire.undigested` with the hold standing. The computer's side
+(`client/hold.py`'s `held`) asks `retire.hold` once, then `retire.drained` each step until no job is open, saying each
+change of the jobs it waits for, and at its deadline asks once more before deciding: drained, it asks `retire.hold` once
+more, whose digest is the hold's (C3: a secret changed between the export and the hold is exported again); else the run
+stops, exit 2, naming each job left with the machines it locks, the hold standing for the retire run again
+(`tests/unit/test_control_retire_hold.py`). A retire given up leaves the controller held until the hold is lifted (card
+L62, review 673's M4): `retire.lift`, an approved act at the page or at any computer (a passkey's, or under
+`approvals_cli` typed the asking computer's own, at once, as the controller's other acts), which needs no word of the
+holding computer's, names the holder whose hold it lifts, shown in its approval, and lifts nothing where another holds
+(review 681's L3); revoking the holding computer lifts it in the revoke's own transaction; and a controller rebuilt from
+an export taken while held comes back unheld (`restore.cleared`); each lift, the revoke's and the rebuild's too, and
+each sign-in a hold cancels, is a row of the trail (review 681's L6). The retire reads its hold again (`Held.still`,
+`client/hold.py`'s `still`) before the record and before the mark, and where this computer no longer holds the
+controller stops, exit 2, with nothing more changed (review 681's M2); run again, it holds the controller again before a
+record, and after one lists the VMs again before the mark, so that a VM the controller made since stops it (`APPEARED`).
+Each hold cancels, in its transaction, each Claude sign-in waiting for a code that has not expired and is under no open
+job (L25's step 2, review 673's L6), and names its machine in its answer, which the computer says: a code given then
+would be refused `controller.held`, and the claude left waiting on the VM ends at its own deadline. While held, the
+scheduler starts no row (`schedule.tick`), so nothing is refused or audited each minute, and a secret is neither
+replaced (`secret.replace` refused `controller.held`, review 673's M5) nor taken out by a setup answer (`setup.answer`
+refused `controller.held` where it would remove one, review 681's L4), since the retire has taken the hand-back's
+digest. An answer the computer does not get (a lost session, one it cannot read) is read again once over a new session
+(`retire.drained`, which writes nothing), as is any refusal but another computer's hold, none, or this computer not
+admitted (review 681's M1: a hold refused `internal` may have landed), and the run stops saying what it found: the hold
+standing (`STANDS`, as `retire.undigested` says), none (`UNHELD`), or that the controller may be held (`MAYBE`), never
+that it did not hold where the hold stands (review 673's M3).
 **The hand-back's wrap, read as an attacker would** (card L25a; `N-20` section 6, item 5, which leaves it to this
 reading). The hand-back gives this computer the store's identity wrapped for its age key, so that the export it is
 sealed opens every secret with no passphrase. Whoever holds that wrap and any copy of the store's ciphertexts reads
@@ -1229,7 +1239,7 @@ with the hand-back's (review 673's M1). (5) From the hand-back on, a re-key is o
 or after the hold, leaves the computer able to open everything sealed so far, which is its own fleet's, but nothing
 sealed later is safe from a copy of the wrap, so the re-key owed is kept in `retire.json` and the store re-keyed
 (`rekey`) before the controller drives the fleet again. (6) The machine slot and GitHub's login stay out of it, as of
-every export (`UNEXPORTED`). The reading is this card's; the wrap itself, its verb and its export, are card L62's.
+every export (`UNEXPORTED`). The reading is this card's; the wrap itself, its verb and its export, are card L68's.
 **The retire's mark on every host** (card L25b, `control/retire_hosts.py`'s `unnamed`): as each host's administrator,
 every pool's mark is read and compared with `fleet/mark.py`'s `unnamed` before any is written, so that a mark naming
 another fleet or another control VM, or none that can be read, refuses the step with nothing written, naming that pool
