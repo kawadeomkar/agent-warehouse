@@ -704,7 +704,8 @@ def test_a_directory_a_unit_makes_has_the_form_its_line_takes_and_a_socket_or_fi
 def test_every_name_is_in_the_collection_a_reader_walks() -> None:
     """A socket, unit, directory or file left out of its tuple would escape the checks here and every loop of a later
     card over the tuple (the role makes each account of ACCOUNTS, each directory of INSTALLED_DIRECTORIES).
-    RETIRE_KEYED, the retire's key job the hold admits, joins JOB_KINDS with the job's work (card L68b)."""
+    RETIRE_KEYED, the retire's key job the hold admits, joins JOB_KINDS with the job's work (card L68b). BOOTSTRAP_RULE
+    is the guest helper's file on a machine of the person's own, which the hand-over removes (card L20g)."""
     constants = {key: value for key, value in vars(names).items() if key.isupper() and isinstance(value, str)}
     sockets = {value for key, value in constants.items() if key.endswith("_SOCKET")}
     units = {value for value in constants.values() if UNIT.fullmatch(value)}
@@ -718,7 +719,7 @@ def test_every_name_is_in_the_collection_a_reader_walks() -> None:
     listed |= set(names.JOB_KINDS)
     listed |= set(names.SIGNIN_WORDS)
     left = {key for key, value in constants.items() if value not in listed and not key.endswith("_NAME")}
-    assert left == {"PREFIX", "DIRECTORY", "ROOT", "TABLE", "NEEDRESTART_OVERRIDE", "RETIRE_KEYED"}
+    assert left == {"PREFIX", "DIRECTORY", "ROOT", "TABLE", "NEEDRESTART_OVERRIDE", "RETIRE_KEYED", "BOOTSTRAP_RULE"}
 
 
 def test_no_two_names_are_one() -> None:

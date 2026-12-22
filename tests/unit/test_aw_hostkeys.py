@@ -517,6 +517,14 @@ def test_a_scratch_file_is_made_fresh_or_refused(tmp_path) -> None:
         hostkeys.fresh("relative", IDENTITY)
 
 
+def test_a_scratch_file_seeded_holds_the_key_and_a_kept_file_is_never_seeded(tmp_path) -> None:
+    scratch = hostkeys.fresh(tmp_path, IDENTITY)
+    hostkeys.seeded(scratch, IDENTITY, _key())
+    assert hostkeys.taken(scratch, IDENTITY) == _key()
+    with pytest.raises(hostkeys.Refused, match="never a first use's scratch"):
+        hostkeys.seeded(runner.KNOWN_HOSTS, IDENTITY, _key())
+
+
 @pytest.mark.parametrize(
     ("written", "why"),
     [
@@ -610,7 +618,8 @@ def test_no_function_here_takes_an_address_by_its_signatures(tmp_path) -> None:
         if inspect.isfunction(value) and value.__module__ == hostkeys.__name__ and not name.startswith("_")
     }
     named = {"keys_in", "marked_in"}
-    assert set(public) == {"parse", "line", "kept", "file", "replace", "fresh", "taken", "changed", "met", *named}
+    filing = {"kept", "file", "replace", "fresh", "seeded", "taken"}
+    assert set(public) == {"parse", "line", *filing, "changed", "met", *named}
     # keys_in and marked_in alone take a name that may be an address: they read the text a caller read of the person's
     # own file, for the comparison beside a first use's fingerprint (deploy.py's _own) and an export's hops' keys
     # (export.py's hop_keys, review 649's L1), and file nothing (review 493's F7).
