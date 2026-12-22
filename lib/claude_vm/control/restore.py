@@ -38,6 +38,11 @@ DIFFERS: Final = (
     " the store was changed after the export was sealed, so " + NOTHING
 )
 UNPARSED: Final = "error: the export's key holder's document is none this program wrote ({why}): " + NOTHING
+UNSAVED: Final = (
+    "error: the export's saves are sealed to no such key of this computer's, and the retire's hand-back is wrapped only"
+    " for a key they are sealed to: run control --rebuild at a computer whose key to the saves opened the export, so "
+    + NOTHING
+)
 UNREVIEWED: Final = (
     "error: the export's store holds no computer {device} not revoked, and the review a rebuild owes is ended only at"
     " that computer: run control --rebuild at a computer of the controller's, so " + NOTHING
@@ -197,6 +202,16 @@ def reviewer(store: bytes | bytearray, device: str) -> None:
         connection.close()
     if found is None:
         raise Refused(UNREVIEWED.format(device=device))
+
+
+def kept_for(store: bytes | bytearray, device: str, recipient: str) -> None:
+    """Refused where store holds no such computer (reviewer) or its saves are sealed to no recipient, the device and
+    key the rebuild's restore keeps for the retire's hand-back (card L73)."""
+    from claude_vm.control.service.saves import RECIPIENTS
+
+    reviewer(store, device)
+    if recipient not in (setting(store, RECIPIENTS) or "").split():
+        raise Refused(UNSAVED)
 
 
 def setting(store: bytes | bytearray, name: str) -> str | None:

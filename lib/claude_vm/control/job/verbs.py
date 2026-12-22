@@ -504,8 +504,10 @@ class Deploy:
     async def _walked(
         self, ctx: Context, opened: images.Opened, values: Mapping[str, object], read: Any, many: bool
     ) -> int:
+        import asyncio
+
         from claude_vm.control.service import approvals
-        from claude_vm.engine import deploy
+        from claude_vm.engine import deploy, fleet, template
 
         settings, name = opened.host.values, opened.host.name
         starter = "mcp" if ctx.agent else "terminal"
@@ -530,7 +532,13 @@ class Deploy:
         began = _began(opened.run)
         drawing = drawn.Drawing(deploy.drawn(asked, settings), title, name if many else "", asked.check, began)
         ctx.emit(drawn.DECLARED, None, "", **drawn.data(drawing))
-        await images.said(opened.run, repairs_of(ctx, name), opened.host)
+        repairs = repairs_of(ctx, name)
+        if asked.stage == template.STAGE or repairs:
+            try:
+                await asyncio.to_thread(fleet.marked, opened.host)
+            except _opening() as error:
+                return _refused(_error(error))
+        await images.said(opened.run, repairs, opened.host)
         if read.repos and not asked.check and await self.opted(ctx):
             held = await _held(opened.host, asked.chosen, ctx.approved)
             if held is not None:

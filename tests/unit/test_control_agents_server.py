@@ -246,7 +246,7 @@ def _client(
     out, err = io.StringIO(), io.StringIO()
     monkeypatch.setattr("sys.stdout", out)
     monkeypatch.setattr("sys.stderr", err)
-    where = types.SimpleNamespace(state=tmp_path / "fleet-state")
+    where = types.SimpleNamespace(state=tmp_path / "fleet-state", root=tmp_path / "aw-home", handed=None)
     controlled = record.FleetRecord(record.CONTROLLED, FLEET, dict(record.KNOWN), CONTROLLER)
     status = remote.client(where, controlled, VERBS[verb], RUN, values, environ={"HOME": str(tmp_path), **env})
     return status, out.getvalue(), err.getvalue()

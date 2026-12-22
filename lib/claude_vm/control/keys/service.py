@@ -211,9 +211,9 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "host.unfiled": Error(LIVE, "no key is filed for that host"),
         "wrap.unkept": Error(
             LIVE,
-            "no computer's key is kept to wrap the store's identity for: control keeps it at its saves step and"
-            " control --rebuild at its restore step, so run the one that made this controller again at the computer"
-            " that ran it",
+            "no computer's key is kept to wrap the store's identity for: a control or control --rebuild stopped before"
+            " it kept one is run again at the computer that ran it, and a controller made already keeps one again"
+            " when it is rebuilt from its last export with its control VM stopped (control --rebuild)",
         ),
         "wrap.device": Error(LIVE, "the computer whose key is kept did not ask, or is no computer now, or is revoked"),
     }
@@ -1134,8 +1134,9 @@ class Holder:
         return device, recipient
 
     async def _computer_keep(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
-        """Root's word at the hand-over's saves step: the computer's device and the recipient its saves are sealed to,
-        kept as COMPUTER in the holder's folder, the one recipient the hand-back's wrap is sealed to (§16.11)."""
+        """Root's word at the hand-over's saves step and the rebuild's restore step: the computer's device and the
+        recipient its saves are sealed to, kept as COMPUTER in the holder's folder, the one recipient the hand-back's
+        wrap is sealed to (§16.11)."""
         import asyncio
 
         from claude_vm.control.service.keyfiles import DEVICE

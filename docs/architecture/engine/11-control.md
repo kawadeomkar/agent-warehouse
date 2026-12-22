@@ -385,6 +385,24 @@ ever undoes the release. `--tell` (`told_alone`) tells the controller alone, rea
 only where this computer's record names a controller and lists the machine on neither its hand-over nor its retire's
 list, and refused otherwise (`tests/unit/test_control_released.py`).
 
+**`deploy` at a client naming a listed machine (card L44b).** The person's computer adopts a machine new to the fleet
+and hands it over in the same command, so no marker ever names a controller that cannot log in to it.
+`lib/claude_vm/control/client/remote.py` hands a `deploy` that names a machine `machines.yml` lists to
+`lib/claude_vm/control/client/adopting.py`'s `run` first (an agents' device's run is not: the controller's job refuses
+it). It sends `machines.yml` where the controller's copy is another (`bootstrap._relisted`, the call `machines.listed`),
+so the controller's record holds the machine before anything on it changes; a send that fails stops the run before any
+machine. Then `engine/deploy.py`'s own adopting runs for the listed machines named alone, with a `Handing` (`AtClient`):
+J7's `y` (its question names the hand-over), J9's typed name, `--adopt` unattended and the host key's first use are
+deploy's own ([§16.4](4-engine.md)). Before the question, the controller's scan of the machine (`machine.scan`) is
+compared with the host key this computer sees; a machine the controller does not reach, or reaches with another key, is
+named and changed by nobody. After the yes, in place of the marker's write, `adopted.one` hands that one machine over
+under the run's own run lock: the controller's key line, the controller's proof (`machine.prove`, which files the key
+held), then the marker written once by the compare-and-write, naming the controller; a proof that fails takes the line
+out again and writes no marker. The run configures nothing: the configure of the machines handed over, with the rest of
+the names and never `--adopt`, is the controller's `deploy` job, whose deploy of a listed machine is still refused
+(`verbs.LISTED`) until it is built. The exit status is the worse of the two (`tests/unit/test_control_adopting.py`,
+`tests/unit/test_aw_controller_lines.py`).
+
 **`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
 controller's `logs` (`lib/claude_vm/control/service/listing.py`), which starts and writes nothing: with no job, the jobs
 the caller may follow, newest first, 200 at most, each with its kind, state, start, end, the device that asked and its
@@ -716,9 +734,12 @@ and cleared (`restore.cleared`: page sessions, enrolments, push subscriptions an
 setting `devices.review` owed to this computer's device, the digest kept as `import.digest`, a trail row
 `controller.import`), written whole where the service opens it (`store.PATH`) by a rename with the service stopped; a
 store that keeps that digest already is not written again, and one that cannot be read refuses the step. Last, root
-keeps at the key holder the device and the recipient the request names, this computer's and its key to the saves,
-which opened the export (`computer.keep`, as the hand-over's saves step keeps them), so that the rebuilt controller's
-hand-back is wrapped for the computer that rebuilt it; a run again keeps them again (card L73). A new control
+keeps at the key holder the device and the recipient the request names, this computer's and the key to the saves that
+`rebuilt.read` opened the export with (`computer.keep`, as the hand-over's saves step keeps them), so that the rebuilt
+controller's hand-back is wrapped for the computer that rebuilt it; a run again keeps them again (card L73). Once the
+key holder is open, and before the service's store is written or anything kept, on a first run and a run again alike,
+the export's store is checked against its head and both against it (`restore.kept_for`): the device a computer not revoked and keyed (`reviewer`), the recipient one its saves are
+sealed to (`saves.recipients`), so the kept computer is the export's, never the request's word alone. A new control
 VM's service has never started, so its unit's `StateDirectory=` has not made the service's folder: the step makes it as
 the unit does, 0700 and the service account's, in the folder the role makes, and leaves an existing one as it is; the
 store written there is the service account's, 0600, so that the service starts on it (card L46o). Beside it the step
@@ -1353,9 +1374,12 @@ identity, which is why the re-key is owed (rule 5), kept in `retire.json` (`reti
 (`tests/unit/test_control_retire_wrap.py`). Rule 3's approval, the asking device and the revoked check are the service's
 word (`grant.open` and the device table are the service's), so a service taken over can release with no person
 approving, though only to the recipient root kept. A kept computer revoked or lost refuses every hand-back
-(`wrap.device`) until a hand-over keeps another. A controller rebuilt from an export keeps the computer that rebuilt
-it, at the restore step (card L73), never one the service names; one whose making stopped before the step that keeps
-refuses the hand-back `wrap.unkept`, whose sentence says to run that `control` again at its computer. At the import, the hand-back's one proof
+(`wrap.device`) until another is kept, which at a controller made already is only by rebuilding it from its last
+export with its control VM stopped (`control --rebuild`). A controller rebuilt from an export keeps the computer that
+rebuilt it, at the restore step (card L73), never one the service names. None kept refuses the hand-back
+`wrap.unkept`, whose sentence names the two roads that exist: a `control` or `control --rebuild` stopped before it kept
+one is run again at the computer that ran it, and a controller made already keeps one again by that rebuild. At the
+import, the hand-back's one proof
 of origin is that it opens with this computer's saves key, whose recipient the service's own store keeps too
 (`service/saves.py`'s `saves.recipients`), and age says nothing of who sealed: so a service taken over can hand the
 import a hand-back of its own making (review 694's L7). It gains nothing by it: it can already put any secret on its own
@@ -1890,7 +1914,14 @@ D3, D4). The child takes the controller's own record of the fleet whole (`record
 the control VM (below, the import), and the control VM's own ID, which the import keeps beside the fleet's folder,
 never in it (`record.SELF_FILE`, read by `record.own_id` and handed to every job as `layer.SELF`, to a deploy's as
 `paths.Handed.controller`), never the record alone; and judges the pool's mark by `mark.at_control`, the one rule a
-changing job's `requested` reads too, never by a computer's rule: the mark and the record both naming that ID agree;
+changing job's `requested` reads too (a deploy's and a destroy's), and an image job's before anything on each host
+(`fleet.marked`, requested's own first step: a build or a collection changes no pool the mark does not give its control
+VM, card L79), as a deploy job does before its template is read where its stage is the template's or the service hands
+it a repair of the template (`verbs.Deploy`: `--only template` walks to `template.ensure` with no `requested`, and
+`images.said` reads the template, reviews 702's H1 and 705's L3), never by a computer's rule: the mark and the record
+both naming that ID agree; a computer's `--only template`, which runs at a computer only where its record names no
+controller (`dispatch.controlled`), reads no mark, as the base's, a computer's mark being `requested`'s for the VM
+verbs (review 702's ruling), and a client's, the repair's line among them, is this deploy job;
 the mark naming another control VM is `mark.THERE`, change it there; any other pair is `mark.OWN`, naming both, with no
 "record is behind the pool" (X25a's F8, review 684's D1, D6, `test_aw_mixed_mark.py`). The job hands each
 host's child those facts (`status_given.HELD`), the values it worked
@@ -2121,7 +2152,9 @@ goldens past their age and the build VMs runs left, by `engine/golden.py`'s `lef
 lock: the images' ages and records keep it apart from a build and a clone, as they keep two computers' runs apart
 ([§4.14](../lifecycle.md#414-the-golden-template-new-vms-clone)). An error on one host of a collection is that host's
 line, and the job goes on to the next and fails at its end. Each kind's hosts are the ones the job opens
-(`opening.Fleet`'s `hosts`, card L46k, below), each with the engine's run it works under; no route to the build VM is
+(`opening.Fleet`'s `hosts`, card L46k, below), each with the engine's run it works under, and each host's pool's mark
+judged before anything there, as a changing run's is (`fleet.marked`, card L79): a mark that does not give the pool to
+this control VM is that host's line in the mark's words, nothing changed on it; no route to the build VM is
 given yet, so a golden that is to be built fails its job, said, until the VMs' route at a controller comes with the
 deploy's (L46q) (`tests/unit/test_control_images.py`, `tests/unit/test_control_opening.py`).
 

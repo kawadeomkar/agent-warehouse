@@ -1,0 +1,177 @@
+"""aw deploy at a client naming a listed machine (card L44b, §16.11): machines.yml sent to the controller first where
+its copy is another (bootstrap._relisted), then engine/deploy.py's own adopting of the listed machines named, each adopt
+the controller's hand-over of that machine (AtClient: the controller's scan before the question, then adopted.one's key
+line, proof and marker once); the configure of the rest, those handed over among them, is the controller's job."""
+
+from __future__ import annotations
+
+import contextlib
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Final
+
+from claude_vm.control import adopted
+from claude_vm.control.client import handing, state
+from claude_vm.schema import printer
+from claude_vm.schema.words import EXITS, Line
+from claude_vm.text import one_line
+
+if TYPE_CHECKING:
+    from claude_vm.engine import adoption
+    from claude_vm.engine import fleet as fleets
+    from claude_vm.fleet.opened import Host
+    from claude_vm.fleet.paths import Home
+    from claude_vm.fleet.record import FleetRecord
+    from claude_vm.guest import keys as ssh_keys
+    from claude_vm.guest import marker
+    from claude_vm.runs.attached import Context
+    from claude_vm.ssh import hostkeys, runner
+
+UNSEEN: Final = (
+    "{name}: the controller {controller} cannot reach it at the address its copy of machines.yml gives ({why}), so"
+    " nothing is changed on it: {deploy} run again adopts it once the controller reaches it."
+)
+OTHER_SEEN: Final = (
+    "{name}: the controller {controller} reaches another host key at the address its copy of machines.yml gives than"
+    " this computer sees ({seen}), so nothing is changed on it: that address is no way to {name}."
+)
+UNHELD: Final = (
+    "{name}: this computer holds no host key under its name, so the controller's scan has nothing to be compared with"
+    " and nothing is changed on it: {deploy} at a terminal shows its key and files it."
+)
+UNKEYED: Final = (
+    "error: this computer's record names the controller {controller} but keeps no key of it, which a machine's key line"
+    " needs: nothing was changed on any machine"
+)
+
+
+def _text(key: hostkeys.Key) -> str:
+    return f"{key.type} {key.body}"
+
+
+@dataclass
+class AtClient:
+    """engine/deploy.py's Handing at a client: the controller relayed's scan compared with the host key this computer
+    sees (seen), then the machine handed over by adopted.one under the run's own run lock (handed); the names handed
+    over (going), whose configure is the controller's."""
+
+    home: Home
+    record: FleetRecord
+    relayed: handing.Relayed
+    key: ssh_keys.Key
+    held: dict[str, tuple[str, ...]]
+    going: list[str] = field(default_factory=list)
+
+    async def seen(self, target: fleets.Target, at: runner.Target, key: hostkeys.Key | None) -> str:
+        import asyncio
+
+        from claude_vm.ssh import hostkeys
+
+        filled: dict[str, object] = {"name": target.name, "controller": self.record.controller}
+        filled["deploy"] = Line("deploy", {"names": [target.name]}, host_flag="")
+        known, identity = at.known_hosts, at.identity
+        held: tuple[str, ...] = (_text(key),) if key is not None else ()
+        if not held and known is not None and identity is not None:
+            with contextlib.suppress(hostkeys.Refused):
+                held = tuple(map(_text, await asyncio.to_thread(hostkeys.kept, known, identity)))
+        if not held:
+            return printer.said(UNHELD, filled)
+        self.held[target.name] = held
+        found = await self.relayed.scanned(target.name)
+        if isinstance(found, adopted.Unseen):
+            return printer.said(UNSEEN, {**filled, "why": one_line(found.why, 300).rstrip(".")})
+        if not set(found) & set(held):
+            return printer.said(OTHER_SEEN, {**filled, "seen": ", ".join(found) or "no key"})
+        return ""
+
+    async def handed(
+        self,
+        ctx: Context,
+        host: Host,
+        target: fleets.Target,
+        at: runner.Target,
+        read: marker.Absent | marker.Fields | marker.Unreadable,
+        decision: adoption.PartyDecision,
+    ) -> int:
+        from claude_vm.engine import report
+        from claude_vm.guest import remote
+
+        password = None if target.automation else remote.Password(lambda: host.password)
+        fleet, controller = self.record.fleet, self.record.controller
+        over = adopted.Over(target.name, ctx.job, at, self.key, fleet, controller, dict(host.environ), password)
+
+        def say(sentence: str) -> None:
+            report.say(ctx, target.identity, "vm", sentence, "")
+
+        def unlocked(_name: str) -> contextlib.AbstractAsyncContextManager[object]:
+            return contextlib.nullcontext()
+
+        try:
+            ended = await adopted.one(self.home, decision, read, self.relayed, over, say=say, lock=unlocked)
+        except adopted.Refused as refused:
+            say(str(refused))
+            return refused.status
+        if ended.status == EXITS["done"]:
+            self.going.append(target.name)
+        return ended.status
+
+
+def _key_of(record: FleetRecord) -> ssh_keys.Key | None:
+    from claude_vm.fleet import record as records
+    from claude_vm.guest import keys
+
+    for each in record.controllers:
+        if each.controller == record.controller and each.state == records.ACTIVE:
+            return keys.parsed(each.key)
+    return None
+
+
+def run(
+    where: Home,
+    record: FleetRecord,
+    controller: state.Controller,
+    given: Any,
+    values: Mapping[str, object],
+    environ: Mapping[str, str],
+) -> tuple[int, dict[str, object] | None] | None:
+    """A deploy's listed machines adopted here, as the module says: None where it names none (or is an agents' device's
+    run, which the controller's job refuses); else its exit status and the values the controller's job is asked with
+    after it (the rest of the names, with those handed over), None where nothing is left to ask."""
+    from claude_vm.control import bootstrap
+    from claude_vm.control.client import remote
+    from claude_vm.engine import deploy
+    from claude_vm.engine import fleet as fleets
+    from claude_vm.fleet import paths
+
+    given = values.get("names")
+    names = [str(each) for each in given] if isinstance(given, (list, tuple)) else []
+    if not names or remote.agents_device(controller):
+        return None
+    try:
+        listed = fleets.listed_names(where, tuple(names))
+    except fleets.Refused as refused:
+        print(f"error: {refused.sentence.removeprefix('error: ')}", file=sys.stderr)
+        return EXITS["refused"], None
+    if not listed:
+        return None
+    key = _key_of(record)
+    if key is None:
+        print(printer.said(UNKEYED, {"controller": record.controller}), file=sys.stderr)
+        return EXITS["refused"], None
+    try:
+        sent = bootstrap._relisted(where, record.controller, environ)
+    except bootstrap.Refused as refused:
+        print(f"error: {one_line(str(refused), None)}", file=sys.stderr)
+        return EXITS["failed"], None
+    if sent:
+        print(sent, file=sys.stderr)
+    held: dict[str, tuple[str, ...]] = {}
+    relayed = handing.Relayed(record.controller, controller, paths.control_dir(environ), held)
+    at_client = AtClient(where, record, relayed, key, held)
+    status = deploy.deploy(given, handing=at_client, **{**values, "names": list(listed)})
+    spelled = {each.casefold() for each in listed}
+    rest = [each for each in names if each.casefold() not in spelled] + at_client.going
+    if not rest:
+        return status, None
+    return status, {**values, "names": rest, "adopt": None}

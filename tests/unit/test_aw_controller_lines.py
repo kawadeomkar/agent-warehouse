@@ -15,6 +15,9 @@ and status's probe (guest/helper/status_probe.py's `authorized`); docs/architect
   listed and offered, kept on n, taken out on y, a line of a controller the record names and this computer's own key
   never listed, every other line byte for byte. A release at a client (card L44), through cli/dispatch.py with these
   lines planted, is test_control_released.py's.
+- In this process, at a client (card L44b), deploy's adopting with a Handing of the test's own: a machine with no marker
+  seen before its question, which names the hand-over, and handed on its y, the run writing no marker; one the seam
+  stops never asked; one whose marker names the controller a change, never seen nor handed; nothing configured.
 """
 
 from __future__ import annotations
@@ -412,3 +415,55 @@ def test_after_a_take_every_line_of_another_controller_s_keys_is_listed_kept_on_
     assert f"kept: kept the key line(s) of control VM {C3}, which still log in to it with sudo:" in said, said
     assert "--remove-key" in said and f"taken: the key line(s) of control VM {C3} taken out" in said, said
     assert "(3 of ~/.ssh/authorized_keys, 1 of ~/.ssh/authorized_keys2)" in said, said
+
+
+def test_at_a_client_a_new_machine_s_adopt_is_its_controller_s_hand_over_seen_before_its_question(
+    made, job, engine_guard, monkeypatch
+) -> None:
+    """Card L44b, engine/deploy.py's Handing: at a client (the record naming C1), a machine with no marker is seen
+    before its question, which names the hand-over, and its y hands it over through the seam, the run writing no
+    marker; one the seam stops is never asked; one whose marker names C1 is a change, never seen nor handed; and the
+    walk configures nothing (it ends with the decisions' status, one stopped making it failed)."""
+    machines = _adopt_listed(made, "new", "far", "ours")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _adopt_stood(monkeypatch, machines)
+    fleet_id, where = _fleet_id(), paths.home(REPO)
+    _planted(machines, ours=f"adopted as ours on 2026-12-01\nfleet={fleet_id}\ncontroller={C1}\n".encode())
+    names = {runner.listed_identity(name): name for name in machines}
+    acts: list[tuple[str, ...]] = []
+    questions: dict[str, str] = {}
+
+    async def answered(ctx, question, default, *_, machine=None, **__):
+        acts.append(("asked", names[machine]))
+        questions[names[machine]] = question
+        return "y"
+
+    class Stood:
+        async def seen(self, target, at, key) -> str:
+            acts.append(("seen", target.name))
+            return "far: the controller does not reach it." if target.name == "far" else ""
+
+        async def handed(self, ctx, host, target, at, read, decision) -> int:
+            acts.append(("handed", target.name, decision.outcome, decision.actor))
+            return EXITS["done"]
+
+    monkeypatch.setattr(ask, "ask", answered)
+
+    async def body() -> int:
+        ctx = SimpleNamespace(job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit,
+                              shield=_open)  # fmt: skip
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
+            ours = dataclasses.replace(opened.fleet, format=record.CONTROLLED, controller=C1, controllers=NAMED)
+            listed = tuple(machines)
+            plan = deploy.Asked(
+                None, listed, create.Plan(), configure.Plan(), machines=listed, terminal=True, handing=Stood()
+            )
+            return await deploy.walk(ctx, dataclasses.replace(opened, fleet=ours), plan)
+
+    assert asyncio.run(body()) == EXITS["failed"]
+    new = [each for each in acts if each[1] == "new"]
+    assert new == [("seen", "new"), ("asked", "new"), ("handed", "new", adoption.Outcome.ADOPT, C1)], acts
+    assert [each for each in acts if each[1] == "far"] == [("seen", "far")], acts
+    assert not [each for each in acts if each[1] == "ours" and each[0] != "asked"], acts
+    assert f"Then it is handed over to control VM {C1}: your key adds its key line" in questions["new"]
+    assert not _marker(machines["new"]).exists() and not _marker(machines["far"]).exists()
