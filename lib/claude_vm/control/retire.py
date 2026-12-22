@@ -71,6 +71,10 @@ UNTOLD: Final = (
     "The control VM {controller} was not told it is retired ({why}): nothing waits on it, and {retire} run again tells"
     " it."
 )
+UNTOLD_REMOVED: Final = (
+    "The control VM {controller} was not told it is retired ({why}): nothing waits on it, and it is removed next, so"
+    " nothing needs to tell it."
+)
 APPEARED: Final = (
     "error: {names} appeared in the fleet's pools while the controller drained its jobs, so they hold no key of yours:"
     " neither the record nor the pool's mark was changed; {retire} run again lists them, has the held controller put"
@@ -406,14 +410,15 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
         if left:
             for line in await over.unkeyed(left, (key,), done):
                 told(line)
+        left = await asyncio.to_thread(_left, home, plan.controller)
         if not kept.get(TOLD):
             try:
                 told(await held.told())
                 await asyncio.to_thread(_keep, home, plan.controller, **{TOLD: True})
             except Refused as refused:
                 why = one_line(refused.sentence, 300).removeprefix("error: ").rstrip(".")
-                told(printer.said(UNTOLD, {"controller": plan.controller, "why": why, "retire": RETIRE}))
-        left = await asyncio.to_thread(_left, home, plan.controller)
+                filled = {"controller": plan.controller, "why": why}
+                told(printer.said(UNTOLD, {**filled, "retire": RETIRE}) if left else UNTOLD_REMOVED.format(**filled))
         if left:
             told(printer.said(LEFT, {"names": ", ".join(left), "retire": RETIRE}))
             return Ended(EXITS["failed"], tuple(said))
