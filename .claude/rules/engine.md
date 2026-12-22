@@ -26,7 +26,7 @@ paths:
   - "lib/claude_vm/guest/helper/{git_sync_apply,claude_config_carry,claude_sessions_copy}.py"
   - "lib/claude_vm/control/{bootstrap,client/transport}.py"
   - "lib/claude_vm/control/{job/reach,client/code,client/jump,machines}.py"
-  - "lib/claude_vm/guest/layer1.py"
+  - "lib/claude_vm/{guest/layer1,status/reach,control/updater/updater}.py"
   - "lib/claude_vm/pve/{client,pin}.py"
   - "tests/unit/test_aw_{transport,vendor_trust,pve_reads,aliases,code,carry,handoff}.py"
   - "tests/unit/test_{aw_repo_sync,repo_sync,aw_fleet_overrides}.py"

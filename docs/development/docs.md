@@ -21,8 +21,9 @@ The root `README.md` stays a short getting-started page that links here. `CONTRI
 `CLAUDE.md`, also at the root, is for the agents that work on the repository: the tooling, the
 security lines whose rule binds code in more than one area and the conventions, in at most 240 lines.
 Each area's rules are a file of `.claude/rules/`, which Claude Code loads when a file its `paths:` globs
-name is read or edited, and every group whose code is one area's, a security line among them, is there,
-behind globs that name every file it names and every module it rests on. A rule
+name is read or edited, and every group whose code is one area's, or sits in a few named modules beyond
+it (`RESTS_ON`), a security line among them, is there, behind globs that name every file it names and
+every module it rests on. A rule
 group in either, under one of its sections of rule groups, is the rule, a link to the section of this
 wiki that says why and the test that holds it, in at most 8 lines: the mechanism is written here. The
 rest of either, its head and a section's opening words, says how the repository is worked on, held by
