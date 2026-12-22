@@ -11,9 +11,12 @@
 # killed past its start limit; two updates in a row from releases the updater fetches and builds itself, a job
 # started at the first switch refused as a busy controller, after each every unit that runs from a release running
 # from the newest, the second prune taking the first; control's step 4 over the bootstrap account's SSH installing
-# the release an update refused, its own install's file written, and changing nothing run again; over the same SSH the
-# hand-over's store, the import of a fleet made and exported against a fake Proxmox in the container, the service's
-# own status read run on that fleet under its unit as installed, and the last step, each run again; and a rebuild.
+# the release an update refused, its own install's file written, and changing nothing run again; over the same SSH,
+# from the tailnet's step on from the computer's own node over a tailnet stood in, the hand-over's store, tailnet,
+# computer, name, passkeys and approvers (a computer's and a phone's, through the page's guard and WebAuthn), saves, the
+# import of a fleet made and exported against a fake Proxmox in the container, the service's own status read run on
+# that fleet under its unit as installed, and the last step, each stopped or refused and run again, the LAN's SSH
+# closed after it and the tailnet's open; and a rebuild.
 - name: Verify the control VM
   hosts: localhost
   gather_facts: false
