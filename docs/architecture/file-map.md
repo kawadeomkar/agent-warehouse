@@ -380,6 +380,7 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   from the controller's documents (L21b); app.py, the GitHub App's page on this
                                   computer's loopback, its redirect handed to the complete (L49); released.py, a
                                   listed machine released at this computer, then the controller told (L44);
+                                  adopting.py, a deploy's new listed machine adopted and handed over here (L44b);
                                   hold.py, the retire's hold asked until the controller's jobs end (L25a);
                                   handback.py, the retire's import of the hand-back and this computer standalone
                                   again (L63); retire_hosts.py, the retire as each host's administrator: the mark,
