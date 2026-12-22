@@ -87,11 +87,12 @@ def _read(path: Path) -> bytes:
         raise Unhanded(f"it cannot be read: {plain_text(error.strerror or type(error).__name__)}") from None
 
 
-def opened(data: bytes, key: Any) -> tuple[dict[str, Secret], dict[str, str]]:
+def opened(data: bytes, key: Any) -> tuple[dict[str, Secret], dict[str, str], str]:
     """The hand-back data opened with key, this computer's to the controller's saves: the secrets of its store that are
-    the fleet's vault's (fleet/secrets.py's closed list), opened with the store's identity its wrap gives, and each VM's
-    host key by its identity (export.vm_host_keys). Unhanded where it is no control VM's export, carries no wrap or
-    none that key opens, or its store does not open with it. Writes nothing."""
+    the fleet's vault's (fleet/secrets.py's closed list), opened with the store's identity its wrap gives, each VM's
+    host key by its identity (export.vm_host_keys), and the digest of what it opened (keys/store.py's handed, ruling
+    694). Unhanded where it is no control VM's export, carries no wrap or none that key opens, or its store does not
+    open with it. Writes nothing."""
     from claude_vm.control.keys import store
     from claude_vm.fleet import export, sealed, secrets
     from claude_vm.secret import Secret
@@ -123,7 +124,8 @@ def opened(data: bytes, key: Any) -> tuple[dict[str, Secret], dict[str, str]]:
             return False
         return True
 
-    return {entry: value for entry, value in kept.items() if vaults(entry)}, hosts
+    digest = store.handed(members[export.KEYS_STORE], hosts)
+    return {entry: value for entry, value in kept.items() if vaults(entry)}, hosts, digest
 
 
 def _shown(keys: Sequence[Any]) -> str:
@@ -176,12 +178,12 @@ def _filed(home: Home, key: Secret, hosts: Mapping[str, str]) -> int:
     return filed
 
 
-def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]) -> str:
+def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]) -> retire.Imported:
     """retire.Over's imported for home, whose client folder holds controller's: the hand-back at path opened with this
     computer's key to the controller's saves (opened), each host key compared with this computer's pins (_pinned);
     then the vault, made where none is (its key only where no vault is), holding the hand-back's secrets alone (those
-    taken out kept in retire.json first, TAKEN), each key not left aside filed where none is and kept in it.
-    retire.Refused, said, where not."""
+    taken out kept in retire.json first, TAKEN), each key not left aside filed where none is and kept in it: what it
+    says and the digest of what it opened. retire.Refused, said, where not."""
     from claude_vm.control.client import saves, state
     from claude_vm.fleet import importing, sealed, vaultkey
     from claude_vm.fleet import record as records
@@ -197,7 +199,7 @@ def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]
         key = saves.identity(state.read(state.folder(home), controller))
         if key is None:
             raise Unhanded(f"no {saves.KEY} is in {state.folder(home)}")
-        secrets_, hosts = opened(_read(path), key)
+        secrets_, hosts, digest = opened(_read(path), key)
     except (state.Unenrolled, saves.Failed) as error:
         raise retire.Refused(printer.said(UNHANDED, {**named, "why": one_line(str(error), 300)})) from None
     except Unhanded as unhanded:
@@ -252,7 +254,7 @@ def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]
         said += TAKEN_OUT.format(names=", ".join(removed))
     if aside:
         said += LEFT_ASIDE.format(identities=", ".join(sorted(aside)))
-    return said
+    return retire.Imported(said, digest)
 
 
 def standalone(home: Home) -> str:
