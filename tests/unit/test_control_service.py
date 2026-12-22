@@ -341,12 +341,12 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
             trail = await audit.Trail.open(opened, path=str(folder / "no-journal"))
             made = main.parts(opened, trail, NAME, "3.1.0")
             most = await made.jobs.cap.most() if made.jobs.cap is not None else None
+            replacing = made.approvals.acts[credentials.REPLACE].run
+            bridge = api.Caller(frozenset(), None, Role.BRIDGE, "laptop1")
+            assert await replacing({credentials.NAME: "github_token"}, bridge) == {credentials.NAME: "github_token"}
+            with pytest.raises(api.Refused) as untold:
+                await replacing({credentials.NAME: "tailscale_auth_key"}, bridge)
             await trail.aclose()
-    replacing = made.approvals.acts[credentials.REPLACE].run
-    bridge = api.Caller(frozenset(), None, Role.BRIDGE, "laptop1")
-    assert await replacing({credentials.NAME: "github_token"}, bridge) == {credentials.NAME: "github_token"}
-    with pytest.raises(api.Refused) as untold:
-        await replacing({credentials.NAME: "tailscale_auth_key"}, bridge)
     assert untold.value.code == credentials.UNTOLD
     assert told == [("laptop1", "github_token"), ("laptop1", "tailscale_auth_key")]
     assert made.page.ready is not None

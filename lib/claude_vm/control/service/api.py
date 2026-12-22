@@ -109,8 +109,9 @@ ERRORS: Final[Mapping[str, Error]] = {
     ),
     HELD: Error(
         LIVE,
-        "the controller is held for its retire, and starts no job but its export: nothing was started; control --retire"
-        " run again at the computer that holds it finishes the retire",
+        "the controller is held for its retire, and starts no job but its export and the retire's own key job, and"
+        " takes no secret: nothing was started; control --retire run again at the computer that holds it finishes the"
+        " retire",
     ),
     "store.sealed": Error(SEALED, "the store is sealed"),
     REVIEW: Error(

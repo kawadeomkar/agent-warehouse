@@ -133,7 +133,8 @@ def _second(connection: sqlite3.Connection) -> None:
 @pytest.mark.anyio
 async def test_the_hold_admits_the_retire_s_own_key_job_from_the_holding_computer_alone(tmp_path) -> None:
     """Review 665's H1: a VM a drained job made is keyed by the held controller as the retire's own job, so the hold
-    admits that job (jobs.KEYED) where the computer holding it asks; the same job asked by another computer, and every
+    admits that job (jobs.KEYED) where the computer holding it asks over its bridge (review 673's L1: the page or root
+    under its name, or a holder no longer a computer, is refused); the same job asked by another computer, and every
     other job, stay refused controller.held, each refusal audited and no row made; with no hold, any device's is
     admitted as before."""
     acts: list[tuple[str, str, str | None]] = []
@@ -144,13 +145,21 @@ async def test_the_hold_admits_the_retire_s_own_key_job_from_the_holding_compute
         await _ask(served, retiring.HOLD)
         keyed = await _ask(served, jobs.KEYED, request_id="k1")
         elsewhere = await _ask(served, jobs.KEYED, OTHER, request_id="k2")
+        paged = await _ask(served, jobs.KEYED, dataclasses.replace(LAPTOP, role=Role.SERVICE), request_id="k3")
+        rooted = await _ask(served, jobs.KEYED, dataclasses.replace(LAPTOP, role=Role.ROOT), request_id="k4")
+        editing = (
+            "UPDATE devices SET kind = 'editor', enrolled_by = (SELECT id FROM devices WHERE name = 'laptop2')"
+            " WHERE name = 'laptop1'"
+        )
+        await service.store.write(lambda connection: connection.execute(editing))
+        editor = await _ask(served, jobs.KEYED, request_id="k5")
         deploy = await _ask(served, "deploy", request_id="r1", names=["delta"])
         made = await service.rows("SELECT kind, device FROM jobs ORDER BY created_at, id")
         audited = await service.rows("SELECT operation FROM audit WHERE outcome = 'controller.held' ORDER BY seq")
     assert "result" in before and "result" in keyed
-    assert [_code(elsewhere), _code(deploy)] == [api.HELD, api.HELD]
+    assert [_code(elsewhere), _code(paged), _code(rooted), _code(editor), _code(deploy)] == [api.HELD] * 5
     assert [kind for kind, _ in made] == [jobs.KEYED, jobs.KEYED] and len({device for _, device in made}) == 2
-    assert audited == [(jobs.KEYED,), ("deploy",)]
+    assert audited == [(jobs.KEYED,)] * 4 + [("deploy",)]
 
 
 def test_the_hold_is_a_computer_s_alone() -> None:
@@ -181,7 +190,9 @@ def _answer(*running: tuple[str, list[str]], digest: str = DIGEST) -> dict[str, 
     return {"holder": "laptop1", "held_at": 500, "jobs": listed, "digest": digest}
 
 
-def _held(session: Session, most: float = 60.0) -> tuple[retire.Hold | retire.Refused, list[str], list[float]]:
+def _held(
+    session: Session, most: float = 60.0, again: Session | None = None
+) -> tuple[retire.Hold | retire.Refused, list[str], list[float]]:
     said: list[str] = []
     slept: list[float] = []
     now = [0.0]
@@ -192,7 +203,14 @@ def _held(session: Session, most: float = 60.0) -> tuple[retire.Hold | retire.Re
 
     try:
         found: retire.Hold | retire.Refused = hold.held(
-            session, "ctl", say=said.append, step=10.0, most=most, clock=lambda: now[0], sleep=sleep
+            session,
+            "ctl",
+            say=said.append,
+            step=10.0,
+            most=most,
+            clock=lambda: now[0],
+            sleep=sleep,
+            again=None if again is None else lambda: again,
         )
     except retire.Refused as refused:
         found = refused
@@ -240,18 +258,62 @@ def test_at_its_deadline_the_computer_reads_again_and_names_the_jobs_still_open(
             transport.Answered(retiring.ELSEWHERE, "another computer's retire holds the controller", {}),
             "retire.elsewhere",
         ),
-        (transport.Lost("ssh: connection closed"), "ssh: connection closed"),
-        ({"jobs": [], "digest": "short"}, hold.UNREAD),
-        ({"jobs": [{"id": "j1", "kind": "deploy"}], "digest": DIGEST}, hold.UNREAD),
     ],
-    ids=["refused", "lost", "digest", "job"],
+    ids=["refused"],
 )
-def test_a_hold_refused_lost_or_unread_stops_the_retire_with_nothing_changed(answer: object, why: str) -> None:
-    """A refusal, a lost session or an answer of no form this aw reads stops the retire, exit 2, saying why and that
-    the retire run again asks again."""
+def test_a_hold_refused_stops_the_retire_with_nothing_changed(answer: object, why: str) -> None:
+    """A hold refused stops the retire, exit 2, saying why, that the controller did not hold and that the retire run
+    again asks again."""
     found, said, _ = _held(Session(answer))
     assert isinstance(found, retire.Refused) and found.status == EXITS["failed"] and said == []
-    assert why in found.sentence and "aw control --retire run again asks it again" in found.sentence
+    assert found.sentence.startswith("error: the controller ctl did not hold") and why in found.sentence
+
+
+LOST = transport.Lost("ssh: connection closed")
+UNDIGESTED = transport.Answered(retiring.UNDIGESTED, "the key holder gave no digest of its store", {})
+UNHELD = transport.Answered(retiring.UNHELD, "no computer holds the controller", {})
+UNREAD = transport.Answered(retiring.UNREAD, "the key holder gave no digest of its store", {})
+
+
+@pytest.mark.parametrize(
+    ("answers", "again", "words"),
+    [
+        ((LOST,), None, hold.MAYBE),
+        ((LOST,), (_answer(),), hold.STANDS),
+        ((LOST,), (UNHELD,), hold.UNHELD),
+        ((LOST,), (LOST,), hold.MAYBE),
+        (({"jobs": [], "digest": "short"},), (_answer(),), hold.STANDS),
+        ((UNDIGESTED,), None, hold.STANDS),
+        ((_answer(ALPHA), LOST), (_answer(ALPHA),), hold.STANDS),
+        ((_answer(ALPHA), UNREAD), None, hold.STANDS),
+        ((LOST,), (UNREAD,), hold.STANDS),
+        ((_answer(ALPHA), {"jobs": "none"}), (LOST,), hold.MAYBE),
+        ((_answer(ALPHA), transport.Answered("internal", "the controller failed", {})), None, hold.MAYBE),
+    ],
+    ids=[
+        "lost",
+        "lost-held",
+        "lost-unheld",
+        "lost-twice",
+        "unread-held",
+        "undigested",
+        "drained-lost",
+        "drained-unread-digest",
+        "lost-unread-digest",
+        "drained-unread",
+        "drained-refused",
+    ],
+)
+def test_a_lost_or_unread_answer_is_read_again_once_and_the_hold_said_as_it_is(
+    answers: tuple[object, ...], again: tuple[object, ...] | None, words: str
+) -> None:
+    """Review 673's M3: a hold whose answer is lost may have landed, so retire.drained, which writes nothing, is asked
+    once on a new session, and the retire stops saying what it found: the hold standing (the run again goes on from
+    it), none, or that the controller may be held; never that it did not hold where the hold stands."""
+    found, _, _ = _held(Session(*answers), again=None if again is None else Session(*again))
+    assert isinstance(found, retire.Refused) and found.status == EXITS["failed"], found
+    head = words.split("({why})")[0].format(controller="ctl")
+    assert found.sentence.startswith(head), found.sentence
 
 
 def test_a_hold_asked_through_asyncio_answers_the_same() -> None:

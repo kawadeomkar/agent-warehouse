@@ -1,13 +1,12 @@
 """control --retire's acts as each of the fleet's hosts' administrators (card L25b, §16.11): unnamed, the pool's mark on
 every host rewritten to name no control VM (fleet/mark.py's unnamed, through pve/outside.py's pool_marked), each pool
-read and compared before any is written, then each written in order, the current host's first, and read again as it
-is written. A mark naming none already is left as it is, so a retire stopped between two hosts finishes run again."""
+read and compared before any is written, then each written in order, the current host's first, and every one read
+again once all are. A mark naming none already is left, so a retire stopped between two hosts finishes run again."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import partial
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import retire
@@ -39,13 +38,19 @@ def unnamed(pools: Sequence[Pool], mark: marks.Mark) -> tuple[str, marks.Mark]:
     the current host's pool reads now, for the record's copy (init.mark_copied). retire.Refused naming the pool, its
     host and why, where a mark is another fleet's or another control VM's, cannot be read, does not name none read
     again, or Proxmox refused."""
-    from claude_vm.pve import outside
+    from claude_vm.pve import access, outside
     from claude_vm.pve.answers import ProxmoxError
     from claude_vm.vendors.transport import TransportError
 
     if not pools:
         raise ValueError("a retire rewrites the mark of one pool at least, the current host's")
-    rewrite = partial(marks.unnamed, mark)
+
+    def rewrite(comment: str) -> str:
+        after = marks.unnamed(mark, comment)
+        if after != comment and not access.COMMENT.fullmatch(after):
+            raise ValueError("a comment is one line of text, and Proxmox holds this one on more")
+        return after
+
     changed: dict[str, bool] = {}
     read: list[marks.Mark] = []
     for step in ("compared", "written", "read"):
@@ -55,7 +60,7 @@ def unnamed(pools: Sequence[Pool], mark: marks.Mark) -> tuple[str, marks.Mark]:
                     read.append(_none(each.admin.pool(each.pool).comment, mark))
                 else:
                     changed[each.host] = outside.pool_marked(each.admin, each.pool, rewrite, step == "written")
-            except (marks.Refused, ProxmoxError, TransportError) as error:
+            except (ValueError, ProxmoxError, TransportError) as error:
                 why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
                 raise retire.Refused(REFUSED.format(pool=each.pool, host=each.host, why=why)) from None
     said = [

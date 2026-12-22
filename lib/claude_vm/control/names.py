@@ -257,6 +257,7 @@ SIGNIN_WORDS: Final = (READ_SIGNIN, NOT_WAITING_SIGNIN)
 BUILD_IMAGES: Final = "image.build"
 COLLECT_IMAGES: Final = "image.collect"
 EXPORT_BACKUP: Final = "backup.export"
+RETIRE_KEYED: Final = "retire.keyed"  # §16.11
 TAKE_MACHINE: Final = "machine.take"
 SCAN_MACHINE: Final = "machine.scan"
 PROVE_MACHINE: Final = "machine.prove"
