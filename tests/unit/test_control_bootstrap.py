@@ -1549,6 +1549,7 @@ def _adopting(monkeypatch, made: dict[str, _Adopted]) -> list[tuple[str, str]]:
     monkeypatch.setattr(handing, "reaches", reaches)
     monkeypatch.setattr(handing, "ran", ran)
     monkeypatch.setattr(client_state, "read", lambda at, controller: types.SimpleNamespace(folder=at))
+    monkeypatch.setattr(control, "_relisted", lambda *_: "")
     return asked
 
 
@@ -1670,6 +1671,95 @@ def test_a_run_again_s_hand_over_drops_a_name_gone_from_machines_yml_says_one_un
     assert over(types.SimpleNamespace(stopping=asyncio.Event())) == (control.EXITS["done"], gone)
     found = record.read(home)
     assert found is not None and (found.controller, found.handing_over) == (named, None)
+
+
+def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_scan_and_an_unchanged_one_sends_none(
+    tmp_path, monkeypatch
+) -> None:
+    """Card L69 (review 682's M1): at a run again, a machines.yml other than the one the controller took last (the
+    bootstrap record's imported_machines) is sent by machines.listed over the client's session before any machine is
+    scanned, the controller's copy then the new one and its digest kept, and the run says so; one unchanged sends
+    nothing; one the controller's reader refuses (one of its hosts' names) is said as not handed over, the record's
+    list and the digest as they were, nothing scanned."""
+    from test_control_opened import LAB
+
+    from claude_vm.control.client import transport
+    from claude_vm.control.job import status_read
+    from claude_vm.control.service import admission, api, controls
+    from claude_vm.control.service import opened as service_opened
+    from claude_vm.control.service.admission import Kind
+
+    home, fleet_id, named = _home(tmp_path / "computer"), record.new_id(), record.new_id()
+    over = record.HandingOver(named, ("pi",))
+    handing = dataclasses.replace(record.first(fleet_id), format=record.CONTROLLED, controller=named, handing_over=over)
+    record.write(home, handing)
+    old, new = (f"pi:\n  address: 192.0.2.4{at}\n  user: me\n" for at in (0, 1))
+    listing = paths.fleet_dir(home) / fleet_machines.FILE
+    listing.write_text(new)
+    folder = client_state.folder(home)
+    folder.mkdir(parents=True)
+    digest = hashlib.sha256(old.encode()).hexdigest()
+    (folder / control.RECORD).write_text(json.dumps({"fleet_key": FLEET_KEY, "imported_machines": digest}))
+    monkeypatch.setattr(control, "recorded", lambda at: json.loads((at / control.RECORD).read_text()))
+    where = service_opened.home(tmp_path / "controller")
+    (paths.fleet_dir(where) / paths.HOSTS / "lab").mkdir(parents=True)
+    (paths.fleet_dir(where) / paths.HOSTS / "lab" / hosts.HOST_FILE).write_text(LAB)
+    record.write(where, record.first(fleet_id))
+    copy = paths.fleet_dir(where) / fleet_machines.FILE
+    copy.write_text(old)
+    relisted = control._relisted
+    rendered = _rendered("pi", datetime.date(2026, 12, 1), fleet_id)
+    made = {"pi": _Adopted("pi", rendered, ["ssh-ed25519 AAAAperson me@x"])}
+    asked = _adopting(monkeypatch, made)
+    acts: list[tuple[str, str]] = []
+
+    async def act(caller: api.Caller, method: str, outcome: str, subject: str | None) -> None:
+        acts.append((method, outcome))
+
+    fleet_read = service_opened.Opened(where, None, status_read.Documents(tmp_path / "jobs"))  # type: ignore[arg-type]
+    served = api.Api("3.1.0", (controls.listed(act, fleet_read.relist),))
+    seat = (names.Role.BRIDGE, Kind.COMPUTER)
+    caller = api.Caller(admission.table(served.operations)[seat], 0, names.Role.BRIDGE, "laptop1")
+
+    class Session:
+        def call(self, method: str, params: dict[str, object]) -> object:
+            asked.append((method, ""))
+            said = asyncio.run(served.dispatch(api.Request(method, dict(params)), caller))
+            refused = transport._answered(said)
+            if refused is not None:
+                raise refused
+            return said["result"]
+
+        def close(self) -> None:
+            pass
+
+    environ = {"HOME": str(tmp_path)}
+    monkeypatch.setattr(control, "_relisted", lambda *given: relisted(*given, connect=lambda *_: Session()))
+
+    def over_again() -> tuple[int, str]:
+        given = (types.SimpleNamespace(stopping=asyncio.Event()), home, named, environ, lambda: Secret("key"))
+        return asyncio.run(control.adopted_over(*given, say=lambda text: None))  # type: ignore[arg-type]
+
+    status, said = over_again()
+    assert status == control.EXITS["done"] and said.startswith(control.LISTED_SENT), said
+    assert copy.read_text() == new and asked[:2] == [(controls.LISTED, ""), (names.SCAN_MACHINE, "pi")], asked
+    taken_now = hashlib.sha256(new.encode()).hexdigest()
+    assert control.recorded(folder)["imported_machines"] == taken_now and acts == [(controls.LISTED, "admitted")]
+
+    def unsent(*_: object) -> None:
+        raise AssertionError("an unchanged machines.yml was sent")
+
+    assert relisted(home, named, environ, connect=unsent) == ""
+    record.write(home, handing)
+    listing.write_text("lab:\n  address: 192.0.2.50\n  user: me\n")
+    asked.clear()
+    status, said = over_again()
+    unread = f"The adopted machines {control.UNREAD_NAMES} were not handed over (machines.yml changed since"
+    assert status == control.EXITS["failed"] and said.startswith(unread) and controls.UNLISTED in said, said
+    assert asked == [(controls.LISTED, "")] and copy.read_text() == new, asked
+    assert control.recorded(folder)["imported_machines"] == taken_now
+    found = record.read(home)
+    assert found is not None and found.handing_over == over
 
 
 def test_a_run_again_goes_to_the_adopted_hand_over_with_no_option_but_the_bootstrap_s(tmp_path, monkeypatch, capsys):

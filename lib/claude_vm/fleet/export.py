@@ -171,10 +171,16 @@ def _carried(where: paths.Home) -> dict[str, bytes]:
     return {name: data for name, data in found.items() if data is not None}
 
 
+def listed(where: paths.Home) -> bytes | None:
+    """The fleet's machines.yml as an export carries it (_file): its bytes, None where there is none, Refused where an
+    export would refuse it; what control's run again sends the controller (card L69)."""
+    return _file(paths.fleet_dir(where) / machines.FILE)
+
+
 def listed_digest(where: paths.Home) -> str:
-    """The SHA-256 of the fleet's machines.yml as an export carries it (_file), in hex; "" where there is none, Refused
+    """The SHA-256 of the fleet's machines.yml as an export carries it (listed), in hex; "" where there is none, Refused
     where an export would refuse it (review 663's M7)."""
-    found = _file(paths.fleet_dir(where) / machines.FILE)
+    found = listed(where)
     return "" if found is None else hashlib.sha256(found).hexdigest()
 
 

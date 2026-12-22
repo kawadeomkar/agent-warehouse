@@ -138,6 +138,7 @@ OPERATIONS = sorted(
         controls.FREE,
         controls.REVIEWED,
         controls.RELEASED,
+        controls.LISTED,
         road.ROAD,
         saves.LIST,
         saves.COLLECTED,
@@ -225,6 +226,9 @@ class Fleet:
 
     def listed(self, identity: str) -> Mapping[str, object] | None:
         return LISTED_PLACE if identity == LISTED else None
+
+    async def relist(self, text: str) -> str:
+        raise api.Refused(controls.UNOPENED)
 
     def holds(self, identity: str) -> bool | None:
         return None

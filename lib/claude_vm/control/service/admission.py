@@ -26,7 +26,17 @@ from claude_vm.control.service import api, jobs, retiring
 from claude_vm.control.service.api import ATTACH, FLEET_OPTED, HELLO, TAKEN, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
 from claude_vm.control.service.controller import ADD, ENROL, FIRST, REBOOT, SET, UPDATE
-from claude_vm.control.service.controls import DEVICES, FREE, MACHINES, RELEASED, REMOVE, REVIEWED, RUNNING, TRAIL
+from claude_vm.control.service.controls import (
+    DEVICES,
+    FREE,
+    LISTED,
+    MACHINES,
+    RELEASED,
+    REMOVE,
+    REVIEWED,
+    RUNNING,
+    TRAIL,
+)
 from claude_vm.control.service.credentials import REPLACE
 from claude_vm.control.service.health import HEALTH
 from claude_vm.control.service.jobs import CANCEL, FOLLOW
@@ -107,7 +117,7 @@ ROLES: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, LISTED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED}
             | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
@@ -121,7 +131,7 @@ KINDS: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, LISTED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED}
             | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},

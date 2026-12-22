@@ -302,6 +302,11 @@ CARRIERS = {
     "lib/claude_vm/control/layer.py": "the service hands a job the file's text as it lies, read by _listed (card L58)",
     "lib/claude_vm/fleet/export.py": "init --export carries the file into an export as it lies, read by _file (D14)",
 }
+COPIERS = {
+    "lib/claude_vm/control/service/opened.py": {
+        "_relist": "the controller's copy of the machines.yml a computer sent, once machines.load takes it (L69)",
+    },
+}
 
 
 def _names_file(node: ast.AST, holding: frozenset[str] = frozenset()) -> bool:
@@ -375,7 +380,7 @@ def test_the_product_never_writes_machines_yml():
     """The file is the owner's alone: the reader imports nothing but what it reads by and calls no writer, and no other
     module of the program names the file, by a path or by the reader's FILE, so none reaches it to write, but a carrier
     (CARRIERS), which reads it as it lies and whose functions that name it, or a name of its own that holds it (TOP),
-    call no writer."""
+    call no writer; and the controller's copier (COPIERS), whose one writer of its copy has machines.load take it."""
     lib = REPO / "lib" / "claude_vm"
     module = lib / "fleet" / "machines.py"
     tree = ast.parse(module.read_text())
@@ -387,12 +392,14 @@ def test_the_product_never_writes_machines_yml():
         for path in sorted(lib.rglob("*.py"))
         if path != module and _reaches_the_file(ast.parse(path.read_text()))
     ]
-    assert naming == sorted(CARRIERS) and all(CARRIERS.values())
-    for carrier in CARRIERS:
+    assert naming == sorted({**CARRIERS, **COPIERS}) and all(CARRIERS.values())
+    for carrier in sorted({**CARRIERS, **COPIERS}):
         tree = ast.parse((REPO / carrier).read_text())
         holding = _holding(tree)
         carrying = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and _names_file(node, holding)]
-        assert carrying and [function.name for function in carrying if _writes(function)] == [], carrier
+        writing = [function for function in carrying if _writes(function)]
+        assert carrying and [function.name for function in writing] == list(COPIERS.get(carrier, {})), carrier
+        assert all("machines.load" in _calls_through_imports(function) for function in writing), carrier
     reading = [
         str(path.relative_to(REPO)) for path in sorted(lib.rglob("*.py")) if _reads_members(ast.parse(path.read_text()))
     ]
