@@ -119,7 +119,7 @@ ROLES: Final = MappingProxyType(
             )
             | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, LISTED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
-            | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED}
+            | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED, names.RETIRE_KEYED}
             | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
             persons=True,
         ),
@@ -133,7 +133,7 @@ KINDS: Final = MappingProxyType(
             )
             | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, LISTED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
-            | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED}
+            | {names.SCAN_MACHINE, names.PROVE_MACHINE, names.RETIRE_HANDED, names.RETIRE_KEYED}
             | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
             persons=True,
         ),
