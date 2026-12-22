@@ -1657,9 +1657,12 @@ answer names it, and says so (`LISTED_SENT`); a file past `EACH_MOST` is not sen
 past the bound or answered in another form is said as `ADOPTED_UNHANDED`, with the controller's reason, nothing handed
 over, the list and the digest as they were, so the next run again sends it again; an unchanged file sends nothing. So
 a wrong address, port, user or `automation` fixed in `machines.yml`, or a machine added, reaches the scans and proofs
-of the next run again, while the hand-over's list holds a machine: once it is empty no run again reads the file, and a
-change made after is sent by a client's `deploy` naming a listed machine (L44b; before the other verbs, L44c;
-review 693's M1). Admission gives
+of the next run again, while the hand-over's list holds a machine; once it is empty, every verb a client asks of the
+controller whose words name a machine (`vm_name`, the verb's own `Words`) sends it first where its digest is not the
+one the controller took, whatever it lists now, so a machine taken out or renamed reaches the copy too
+(`remote.relisted`, once, before the verb's own call, so `aw login pi` and `aw deploy pi` alike, a deploy's adoption at
+a client (L44b) after it; never under `--check`, nor for `status` or an agents' device; a send that fails or a file the
+reader refuses stops the verb, said, exit 2; reviews 693's M1 and 703's M1, M3, L4 and L7, card L44c). Admission gives
 `machines.listed` to a device of kind `computer` alone (`ROLES`, `KINDS`), as `machine.released`, and asks no passkey:
 the file is the person's own. But a relist that adds a machine or widens one's `user`, `automation` or `repos` gives a
 party what it did not have, as `vm_user` and `--repos` under the App do, so it waits for a person's approval as
