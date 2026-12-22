@@ -242,6 +242,7 @@ LISTED_SENT: Final = (
 )
 LISTED_UNSENT: Final = "machines.yml changed since the controller last took it, and was not sent: {why}"
 LISTED_UNREAD: Final = "it answered in a form this aw does not read"
+LISTED_LARGE: Final = "it holds more than the controller hands a job ({most} bytes at most)"
 UNREAD_DIGEST: Final = "unread"
 UNLISTED_NOW: Final = (
     "{name}: machines.yml lists it no longer, so it is taken off the hand-over's list, nothing changed on it; its"
@@ -991,18 +992,24 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
     import hashlib
 
     from ..fleet import export, paths
+    from . import layer
     from .client import transport
     from .service import controls
 
     folder = state.folder(home)
-    digest = _listed_digest(home)
-    if (recorded(folder) or {}).get("imported_machines", "") == digest:
+    taken = (recorded(folder) or {}).get("imported_machines", "")
+    if taken == _listed_digest(home):
         return ""
     try:
         found = export.listed(home)
         text = "" if found is None else found.decode()
     except ValueError as refusal:
         raise Refused(LISTED_UNSENT.format(why=one_line(str(refusal), 300).removeprefix("error: "))) from None
+    digest = "" if found is None else hashlib.sha256(found).hexdigest()
+    if taken == digest:
+        return ""
+    if len(text.encode()) > layer.EACH_MOST:
+        raise Refused(LISTED_UNSENT.format(why=LISTED_LARGE.format(most=layer.EACH_MOST)))
     why = ""
     try:
         session = (connect or transport.connect)(state.read(folder, controller), paths.control_dir(environ))
@@ -1012,7 +1019,7 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
         try:
             answer = session.call(controls.LISTED, {"text": text})
         except transport.Answered as answered:
-            why = f"{answered.code}: {answered.message}"
+            why = ": ".join([answered.code, answered.message, *answered.facts.values()])
         except transport.Lost as lost:
             session.end()
             why = str(lost)
@@ -1022,7 +1029,7 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
         finally:
             session.close()
     if why:
-        raise Refused(LISTED_UNSENT.format(why=one_line(why, 300).removeprefix("error: ").rstrip(".")))
+        raise Refused(LISTED_UNSENT.format(why=one_line(why, 600).removeprefix("error: ").rstrip(".")))
     _listed_taken(folder, digest)
     return LISTED_SENT
 

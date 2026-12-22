@@ -1518,6 +1518,11 @@ def _read_mark(data: bytes) -> object:
     return marker.parse(data)
 
 
+def _unsent(*_: object) -> None:
+    """The connect of a run that must send no machines.yml (card L69; review 693's M3)."""
+    raise AssertionError("machines.yml was sent where the controller's copy is the file's")
+
+
 def _adopting(monkeypatch, made: dict[str, _Adopted]) -> list[tuple[str, str]]:
     """This computer's reach of made (handing.reaches) and the controller's jobs on them (handing.ran) stood in: the
     scan shows MACHINE_HOST, the proof logs in where its key's line stands and the login is not shut, the run stopped
@@ -1575,7 +1580,9 @@ def test_the_adopted_machines_are_handed_over_at_the_last_step_and_one_whose_pro
         for name in ("pi", "box", "cat")
     }
     made["box"].shut = made["box"].stops = True
+    relisted = control._relisted
     asked = _adopting(monkeypatch, made)
+    monkeypatch.setattr(control, "_relisted", lambda *given: relisted(*given, connect=_unsent))
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.60/24", "gateway": "192.0.2.1"}
     status, questions = _control(host, pki, first, monkeypatch, login, engine_guard, **given)
@@ -1679,10 +1686,12 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
     """Card L69 (review 682's M1): at a run again, a machines.yml other than the one the controller took last (the
     bootstrap record's imported_machines) is sent by machines.listed over the client's session before any machine is
     scanned, the controller's copy then the new one and its digest kept, and the run says so; one unchanged sends
-    nothing; one the controller's reader refuses (one of its hosts' names) is said as not handed over, the record's
-    list and the digest as they were, nothing scanned."""
+    nothing; an answer lost or in another form, or a file past what a job is handed, keeps no digest, so the next run
+    sends again, and the digest kept is of the text sent (review 693's M3, L1, L3); one the controller's reader refuses
+    (one of its hosts' names) is said, with its reason, as not handed over, the list and the digest as they were."""
     from test_control_opened import LAB
 
+    from claude_vm.control import layer
     from claude_vm.control.client import transport
     from claude_vm.control.job import status_read
     from claude_vm.control.service import admission, api, controls
@@ -1730,8 +1739,20 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
                 raise refused
             return said["result"]
 
+        def end(self) -> None:
+            pass
+
         def close(self) -> None:
             pass
+
+    class Lost(Session):
+        def call(self, method: str, params: dict[str, object]) -> object:
+            super().call(method, params)
+            raise transport.Lost("the controller's answer was lost")
+
+    class Other(Session):
+        def call(self, method: str, params: dict[str, object]) -> object:
+            return {"digest": "0" * 64, "listed": True}
 
     environ = {"HOME": str(tmp_path)}
     monkeypatch.setattr(control, "_relisted", lambda *given: relisted(*given, connect=lambda *_: Session()))
@@ -1750,13 +1771,30 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
         raise AssertionError("an unchanged machines.yml was sent")
 
     assert relisted(home, named, environ, connect=unsent) == ""
+    third = new.replace("me", "you")
+    listing.write_text(third + "#" * layer.EACH_MOST + "\n")
+    with pytest.raises(control.Refused, match="hands a job"):
+        relisted(home, named, environ, connect=unsent)
+    listing.write_text(third)
+    for session, why in ((Lost, "was lost"), (Other, control.LISTED_UNREAD)):
+        with pytest.raises(control.Refused, match=why):
+            relisted(home, named, environ, connect=lambda *_, made=session: made())
+        assert control.recorded(folder)["imported_machines"] == taken_now
+    assert copy.read_text() == third
+    listed_digest = control._listed_digest
+    monkeypatch.setattr(control, "_listed_digest", lambda where: "e" * 64)
+    assert relisted(home, named, environ, connect=lambda *_: Session()) == control.LISTED_SENT
+    taken_now = hashlib.sha256(third.encode()).hexdigest()
+    assert control.recorded(folder)["imported_machines"] == taken_now
+    monkeypatch.setattr(control, "_listed_digest", listed_digest)
     record.write(home, handing)
-    listing.write_text("lab:\n  address: 192.0.2.50\n  user: me\n")
     asked.clear()
+    listing.write_text("lab:\n  address: 192.0.2.50\n  user: me\n")
     status, said = over_again()
     unread = f"The adopted machines {control.UNREAD_NAMES} were not handed over (machines.yml changed since"
     assert status == control.EXITS["failed"] and said.startswith(unread) and controls.UNLISTED in said, said
-    assert asked == [(controls.LISTED, "")] and copy.read_text() == new, asked
+    assert "lab" in said.split(controls.UNLISTED, 1)[1] and str(tmp_path) not in said, said
+    assert asked == [(controls.LISTED, "")] and copy.read_text() == third, asked
     assert control.recorded(folder)["imported_machines"] == taken_now
     found = record.read(home)
     assert found is not None and found.handing_over == over

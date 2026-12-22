@@ -575,8 +575,10 @@ async def test_a_computer_s_machines_yml_is_the_controller_s_copy_once_its_reade
 ) -> None:
     """Card L69: machines.listed, a computer's alone (never an agent's, an editor's, a job's, root's or the page's),
     makes the text the fleet's machines.yml where the reader takes it against the controller's fleet, its digest
-    answered, and records each call; a text naming one of its hosts, or a controller that holds no fleet, is refused
-    and its copy left as it was."""
+    answered, and records each call; a text naming one of its hosts or a VM its reads hold, or past what a job is
+    handed, is refused with the reader's reason, as is a copy that is a link, a write that fails, or a controller that
+    holds no fleet, its copy left as it was (review 693's M4, L2-L5)."""
+    from claude_vm.control import layer
     from claude_vm.control.service import controls
     from claude_vm.control.service.admission import Kind
     from claude_vm.fleet import machines
@@ -611,12 +613,35 @@ async def test_a_computer_s_machines_yml_is_the_controller_s_copy_once_its_reade
         digest = hashlib.sha256(new.encode()).hexdigest()
         assert await ask(fleet, computer, new) == {"result": {"digest": digest, "listed": True}}
         assert copy.read_text() == new
-        refused = await ask(fleet, computer, "lab:\n  address: 192.0.2.50\n  user: me\n")
-        assert refused["error"]["data"]["code"] == controls.UNLISTED and copy.read_text() == new  # type: ignore[index]
+        fleet.held = {"lab": (opened.Found("lab", "box", "agent-warehouse-b", 102, "running", "10.0.0.6"),)}
+        large = new + "#" * layer.EACH_MOST + "\n"
+        for text, why in (("lab:\n  address: 192.0.2.50\n", "lab"), (f"box:\n{new[4:]}", "box"), (large, "handed")):
+            refused = (await ask(fleet, computer, text))["error"]["data"]  # type: ignore[index]
+            assert refused["code"] == controls.UNLISTED and why in refused["said"], refused  # type: ignore[index]
+            assert str(tmp_path) not in refused["said"] and copy.read_text() == new  # type: ignore[index]
+        fleet.held = {}
+        aside = tmp_path / "aside.yml"
+        aside.write_text(new)
+        copy.unlink()
+        copy.symlink_to(aside)
+        linked = await ask(fleet, computer, old)
+        assert linked["error"]["data"]["code"] == controls.LINKED and copy.is_symlink()  # type: ignore[index]
+        assert aside.read_text() == new
+        copy.unlink()
+        copy.write_text(new)
+
+        class Unwritable:
+            async def relist(self, text: str) -> str:
+                raise OSError(28, "No space left on device")
+
+        unwritten = await ask(Unwritable(), computer, old)  # type: ignore[arg-type]
+        assert unwritten["error"]["data"]["code"] == controls.UNCOPIED  # type: ignore[index]
         unopened = await ask(main.Unopened(), computer, old)
         assert unopened["error"]["data"]["code"] == controls.UNOPENED and copy.read_text() == new  # type: ignore[index]
     assert acts == [
         (controls.LISTED, audit.ADMITTED, f"machines:{digest}"),
-        (controls.LISTED, controls.UNLISTED, None),
+        *[(controls.LISTED, controls.UNLISTED, None)] * 3,
+        (controls.LISTED, controls.LINKED, None),
+        (controls.LISTED, controls.UNCOPIED, None),
         (controls.LISTED, controls.UNOPENED, None),
     ]
