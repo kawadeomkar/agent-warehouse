@@ -15,28 +15,31 @@ import asyncio
 import dataclasses
 import json
 import os
-from collections.abc import Mapping
+import re
+import shutil
+import tempfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from aw_machine import SSH_FOLDER, Machine, offered
 from fleet_fixture import Template, mark_pool
 from harness import REPO
-from test_aw_create import made  # noqa: F401
+from test_aw_create import FIRST, KEY, SECOND, made  # noqa: F401
 from test_aw_destroy import Fake
 from test_control_destroy import fake, pki  # noqa: F401
 
 from claude_vm.control import layer, names
 from claude_vm.control.job import images, opening, verbs
 from claude_vm.control.job import main as job_main
-from claude_vm.control.keys import service
+from claude_vm.control.keys import service, store
 from claude_vm.control.service import api
 from claude_vm.engine import deploy, fleet, fleet_keys, golden, routes
 from claude_vm.fleet import hosts, machines, overrides, paths, record, sealed, secrets, vaultkey
 from claude_vm.hosts.model import Request
 from claude_vm.secret import Secret
-from claude_vm.ssh import connections, runner
 
 # Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
 EACH_WORKER = {"worker_fleet"}
@@ -48,6 +51,16 @@ CONTROLLER = "c0c0c0c0-0000-4000-8000-00000000c0c0"
 @pytest.fixture(scope="module")
 def worker_fleet(tmp_path_factory) -> Template:
     return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
+@pytest.fixture(autouse=True)
+def temporary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder a job's run directory is made in (rundir.parent, the unit's runtime folder at a controller), the
+    test's own: a run a test leaves is gone with it."""
+    folder = tmp_path / "tmp"
+    folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    return folder
 
 
 TAILSCALE = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
@@ -210,7 +223,9 @@ def test_a_deploy_s_host_opens_against_the_fake_from_what_the_service_handed_and
     allowed = service.GRANTS[names.DEPLOY].get
     assert keys.asked and all(entry.partition("@")[0] in allowed for entry in keys.asked), keys.asked
     assert opened.run.job.read()["host"] == host and opened.route is None
-    assert job.runs == [] and opened.run.directory is None
+    # Card L59b: the run is in the job's fleet home's jobs/, beside its locks, with its run directory.
+    assert Path(opened.run.job.folder).parent == paths.jobs_dir(found.home)
+    assert job.runs == [] and opened.run.directory is not None and opened.run.directory.is_dir()
     again = _opened(ctx, host)
     assert again.host.home == found.home
     again.host.close()
@@ -320,38 +335,155 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     assert end == "failed" and any(unasked in line for line in said) and asked == [], said
 
 
-def test_a_deploy_job_s_create_takes_the_key_of_the_vm_it_made_and_never_refuses_it_as_unfiled(
-    made: object,  # noqa: F811
+class Holder:
+    """The key holder on a socket of the test's own, as the job's real Keys client reaches it (control/keys/client.py):
+    secret.get, setting.get and host.key as keys answers them; host.file kept in filed, its VM's login let in from then
+    on (aw_machine.offered: a line of KEY in its authorized_keys), as the relay signs for a VM once its key is filed;
+    host.unfile kept in unfiled."""
+
+    def __init__(self, keys: Keys, machines: Sequence[Machine]) -> None:
+        self.keys, self.machines = keys, {each.identity: each for each in machines}
+        self.filed: list[tuple[str, str]] = []
+        self.unfiled: list[str] = []
+
+    async def served(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        while line := await reader.readline():
+            asked = json.loads(line)
+            try:
+                result = await self._answer(asked["method"], asked["params"])
+                said: dict[str, object] = {"result": result}
+            except api.Refused as refused:
+                said = {"error": {"code": -32000, "message": refused.code, "data": {"code": refused.code}}}
+            writer.write(json.dumps({"jsonrpc": "2.0", "id": asked["id"], **said}).encode() + b"\n")
+            await writer.drain()
+        writer.close()
+
+    async def _answer(self, verb: str, given: Mapping[str, str]) -> dict[str, object]:
+        if verb == "host.file":
+            self.filed.append((given["host"], given["key"]))
+            home = self.machines[given["host"]].home / ".ssh"
+            home.mkdir(exist_ok=True)
+            (home / "authorized_keys").write_text(KEY + "\n")
+            return {"filed": True}
+        if verb == "host.unfile":
+            self.unfiled.append(given["host"])
+            return {"unfiled": True}
+        return await self.keys.ask(verb, given)
+
+
+def test_a_deploy_job_at_a_controller_makes_two_vms_through_the_real_key_holder_client_and_files_each_one_s_key(
+    made: Any,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    engine_guard: Any,
+    temporary: Path,
+) -> None:
+    """Card L59b (review 683's H1 end to end): production's deploy job, nothing of it patched, makes two VMs at a
+    controller: its route settled there (direct, the fake's address as host.yml writes it: no ssh -G), its run in the
+    job's fleet home with its run directory, and each VM's first use filed through the real Keys client, its login let
+    in once filed, never taken back. The VMs are tests/unit/aw_machine.py's stand-ins, cloned by the fake (made); the
+    job reaches each through provision's end: clone, start, address, first use and the key filed; its run directory
+    goes at the job's end."""
+    from claude_vm.control.keys.client import Keys as Client
+
+    host = _host()
+    vault = {**_vault(), "vm_password": Secret("cloud-init's own")}
+    _unvaulted(monkeypatch)
+    first, second = made.stand_in("one", FIRST), made.stand_in("two", SECOND)
+    for each in (first, second):
+        offered(each, KEY)
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    keys = Keys(names.DEPLOY, host, vault)
+    holder = Holder(keys, (first, second))
+    arguments = {verbs.HOSTED: host, "names": ["delta", "echo"], "only": "provision"}
+    ctx, job = _ctx(tmp_path / "made", names.DEPLOY, arguments, keys, _handed_at(tmp_path / "person"))
+    job.approved, job.agent, job.machines, job.shielded, job.outlasting, job.inputs = (), False, (), 0, [], {}
+    short = Path(tempfile.mkdtemp(prefix="held", dir="/tmp"))
+
+    async def run() -> str:
+        job.stopping = asyncio.Event()
+        server = await asyncio.start_unix_server(holder.served, str(short / "k.sock"))
+        client = await Client.connect(short / "k.sock")
+        job.granted = lambda: client
+        try:
+            return await job_main.works()[names.DEPLOY](ctx)
+        finally:
+            await client.aclose()
+            server.close()
+            await server.wait_closed()
+
+    try:
+        end = asyncio.run(run())
+    finally:
+        shutil.rmtree(short)
+    said = [str(event["text"]) for event in job.events.said]
+    assert end == "succeeded", "\n".join(said)
+    assert set(holder.filed) == {(each.identity, each.key) for each in (first, second)}, holder.filed
+    assert holder.unfiled == [] and all(entry.partition("@")[0] != store.HOP_KEY for entry in keys.asked)
+    for vmid, each in ((FIRST, first), (SECOND, second)):
+        assert made.record(vmid).uuid == each.uuid and made.status(vmid) == "running"
+        assert [call["outcome"] for call in each.calls()][:1] == ["refused: no line of the key offered"], each.calls()
+    [run_of] = job.runs
+    assert Path(run_of.folder).parent.name == "jobs" and any(temporary.iterdir())
+    job_main._removed(job.runs)
+    assert not any(temporary.iterdir())
+
+
+def test_a_deploy_s_hop_is_made_from_the_hop_key_the_key_holder_keeps_asked_then_alone_and_once(
+    fake: Fake,  # noqa: F811
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Review 676's M1 and H2: past every guard, the route settled direct (card L59b settles it at a controller), a
-    job's create stops at the run's locks, found beside its run once card L59b gives it a run directory. With probe
-    P1's stand-in for that (opening.RUNS a state folder's jobs/), the VM it cloned is never refused for a host key the
-    job does not file (fleet.UNFILED): its step 8 is reached, which takes the key at first use. The fake's template is
-    this version's (tests/unit/test_aw_create.py's made)."""
-    host, person = _host(), tmp_path / "person"
-    vault = {**_vault(), "vm_password": Secret("cloud-init's own")}
-    _unvaulted(monkeypatch)
-    used: list[object] = []
+    """Card L59b, Q7: a deploy's host asks the key holder for the hop's key (store.HOP_KEY) only once a route goes
+    through it (Held.hop), once a control directory: at host.yml's address, jump (else ssh_user) and port, its host's
+    keys the lines the service handed (layer.HOP_KEYS), the key in the job's own agent (reach.hopped, its ssh-agent and
+    ssh-add stood in), which every line of the hop's names. Refused where the key holder keeps no hop's key, and where
+    the service handed no host key of the hop's."""
+    from test_control_reach import Child
 
-    async def direct(*given: object, **named: object) -> dict[str, object]:
-        return routes._direct("direct")
+    from claude_vm.control.job import reach
+    from claude_vm.fleet.opened import Refused
 
-    async def first_use(route: object, target: object) -> object:
-        used.append(target)
-        raise runner.Refused("the first use is stood in")
+    host, handed = _host(), _handed()
+    vault = {**_vault(), store.HOP_KEY: Secret(service._ed25519())}
+    line = store.public(Secret(service._ed25519()))
+    files = cast("dict[str, Any]", handed[layer.FILES])
+    hosted = {**files[layer.HOSTS], host: {**files[layer.HOSTS][host], layer.HOP_KEYS: [line]}}
+    started: list[list[str]] = []
 
-    monkeypatch.setattr(connections.Connections, "route", direct)
-    monkeypatch.setattr(routes.Route, "first_use", first_use)
-    asked: list[str] = []
-    end, said = _deployed(tmp_path / "passed", host, vault, _handed_at(person), "delta", said=asked, only="provision")
-    assert end == "failed" and any("its locks are beside it there" in line for line in said), "\n".join(said)
-    assert "clone" in said and used == [], said
-    monkeypatch.setattr(opening, "RUNS", "jobs")
-    end, said = _deployed(tmp_path / "made", host, vault, _handed_at(person), "delta", said=asked, only="provision")
-    assert not any(fleet.UNFILED.format(names="delta", be="is", why="", them="it") in line for line in said), said
-    assert end == "failed" and "key" in said and len(used) == 1, said
+    async def start(self: object, argv: list[str], **given: object) -> Child:
+        started.append(list(argv))
+        if argv[0] == reach.SSH_AGENT:
+            Path(argv[-1]).touch()
+        return Child(None if argv[0] == reach.SSH_AGENT else 0)
+
+    monkeypatch.setattr(job_main.Context, "start", start)
+    keys = Keys(names.DEPLOY, host, vault)
+    given = {**handed, layer.FILES: {**files, layer.HOSTS: hosted}}
+    ctx, _ = _ctx(tmp_path, names.DEPLOY, {verbs.HOSTED: host}, keys, given)
+    unkept = Keys(names.DEPLOY, host, vault, refused={store.HOP_KEY: "secret.unset"})
+    refusing, _ = _ctx(tmp_path / "unkept", names.DEPLOY, {verbs.HOSTED: host}, unkept, given)
+    bare, _ = _ctx(tmp_path / "bare", names.DEPLOY, {verbs.HOSTED: host}, keys, handed)
+
+    async def body() -> tuple[list[str], list[Mapping[str, object]], hosts.HostFile]:
+        opened = await opening.Fleet().opened(ctx, host, ())
+        with opened.host as found:
+            assert found.held is not None and found.held.hop is not None
+            before = list(keys.asked)
+            made = [await asyncio.to_thread(found.held.hop, "/tmp/cp") for _ in range(2)]
+            unhopped, unkept = opening.UNHOPPED.format(code="secret.unset", host=host), opening.UNKEPT.format(host=host)
+            for each, said in ((refusing, unhopped), (bare, unkept)):
+                with pytest.raises(Refused, match=f"^{re.escape(said)}"):
+                    await opening._hop(each, host, found.fields, "/tmp/cp")
+            return before, made, found.fields
+
+    before, (one, two), fields = asyncio.run(body())
+    assert store.HOP_KEY not in before and keys.asked.count(store.HOP_KEY) == 1 and one is two, keys.asked
+    agent = reach.hop_file(ctx.home, reach.HOP_AGENT, host)
+    assert (one["host"], one["user"], one["port"]) == (fields.address, fields.jump or fields.ssh_user, fields.ssh_port)
+    assert one["agent"] == agent and one["pinned"] is True
+    assert Path(str(one["known_hosts"])).read_text().endswith(line + "\n")
+    assert [argv[0] for argv in started] == [reach.SSH_AGENT, reach.SSH_ADD] and started[0][-1] == agent
 
 
 def test_a_home_handed_nothing_reads_its_files_and_one_handed_reads_what_was_handed_in_their_place(

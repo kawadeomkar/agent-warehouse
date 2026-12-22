@@ -287,7 +287,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.EXPORT_BACKUP: Allowed(frozenset(), export=True),
         names.RETIRE_HANDED: Allowed(frozenset(), export=True, wrap=True),
         names.DEPLOY: Allowed(
-            frozenset(row.name for row in ROWS) - TAILSCALE_API,
+            frozenset(row.name for row in ROWS) - TAILSCALE_API | {store.HOP_KEY},
             agent=True,
             file=True,
             handed=True,

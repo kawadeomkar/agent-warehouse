@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import os
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -227,10 +227,26 @@ def run_of(ctx: Context, identity: str, name: str, host: str) -> Job:
 
 
 async def _hopped(ctx: Context, hop: Secret, place: Place, control: str) -> tuple[dict[str, object], str]:
-    """The hop's settings for place's host (route.hop_settings), its key's public half offered alone, its host's keys
-    the place's lines alone, written in the job's own file, and the socket of the job's own ssh-agent for that host,
-    given the private half held to the hop's host key, once a job: Refused where the place carries none, and where the
-    agent did not take the key, that agent ended and its socket gone, never reused."""
+    """hopped for place's host, its hop and the hop's key lines the place carries."""
+    hop_at = (place.hop_address, place.hop_account, place.hop_port)
+    return await hopped(ctx, hop, place.host, hop_at, place.hop_keys, control)
+
+
+async def hopped(
+    ctx: Context,
+    hop: Secret,
+    host: str,
+    hop_at: tuple[str, str, int],
+    hop_keys: Sequence[str],
+    control: str,
+    *,
+    signs: bool = False,
+) -> tuple[dict[str, object], str]:
+    """The hop's settings for host (route.hop_settings), reached at hop_at (its address, account and port), its key's
+    public half offered alone, its host's keys hop_keys' lines alone, written in the job's own file, and the socket of
+    the job's own ssh-agent for that host, given the private half held to the hop's host key, once a job, named in the
+    settings where signs (a deploy's, card L59b): Refused where hop_keys holds none, and where the agent did not take
+    the key, that agent ended and its socket gone, never reused."""
     import asyncio
     import contextlib
 
@@ -240,16 +256,16 @@ async def _hopped(ctx: Context, hop: Secret, place: Place, control: str) -> tupl
     from claude_vm.control.keys import store
     from claude_vm.ssh import hostkeys, runner
 
-    host = place.host
-    name = place.hop_address if place.hop_port == SSH_PORT else f"[{place.hop_address}]:{place.hop_port}"
-    lines = "".join(f"{name} {text}\n" for text in place.hop_keys if text.isprintable())
+    address, account, port = hop_at
+    name = address if port == SSH_PORT else f"[{address}]:{port}"
+    lines = "".join(f"{name} {text}\n" for text in hop_keys if text.isprintable())
     held = hostkeys.keys_in(lines.encode(), name)
     if not held:
         raise Refused(f"No host key of {host}'s is kept for its hop, so no machine on it is reached.")
     public, socket, hosts = (hop_file(ctx.home, each, host) for each in (HOP_PUBLIC, HOP_AGENT, HOP_HOSTS))
     settings = route.hop_settings(
-        runner.SSH_PROGRAM, place.hop_account, place.hop_address, place.hop_port, public, control, host, pinned=True,
-        known_hosts=hosts,
+        runner.SSH_PROGRAM, account, address, port, public, control, host, pinned=True, known_hosts=hosts,
+        agent=socket if signs else "",
     )  # fmt: skip
     if os.path.exists(socket):
         return dict(settings), socket

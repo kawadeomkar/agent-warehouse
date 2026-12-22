@@ -45,7 +45,7 @@ import os
 import shutil
 import tempfile
 import types
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import fleet_fixture
@@ -322,6 +322,53 @@ def test_through_the_host_each_vm_takes_the_hop_after_the_product_s_own_options(
         f"VMs are reached through {LABEL}. A VM that does not answer shows as a closed connection; aw status says what"
         " the host reports for it."
     ]
+
+
+def test_a_controller_s_job_settles_with_no_ssh_configuration_and_goes_through_the_hop_its_key_holder_makes(
+    made_fleet, short, run, stand_ins
+):
+    """Card L59b (§16.11): a controller's job's host (Host.held) settles vm_ssh_route by route.py's rule alone, no
+    ssh -G read: direct asks the key holder for no hop; host takes the hop the key holder makes for the control
+    directory (Held.hop), once, and every line of it reads no ssh configuration and signs by the job's own agent
+    (IdentityAgent), the hop's first and each VM's ProxyCommand; a key holder that makes none leaves the route
+    unusable."""
+    from claude_vm.fleet.opened import Held
+
+    known, agent = short / "hop-hosts", short / "hop-agent"
+    known.write_text(f"{LOOPBACK} {stand_ins.pve.key}\n")
+    asked: list[str] = []
+
+    def made_hop(control: str) -> dict[str, object]:
+        asked.append(control)
+        settings = route.hop_settings(
+            "ssh", "root", LOOPBACK, 22, "", control, "pve", pinned=True, known_hosts=known, agent=agent
+        )
+        return dict(settings)
+
+    def held(hop: Callable[[str], dict[str, object]] | None) -> Held:
+        return Held(lambda identities: {}, lambda identity, key: True, lambda identity: True, hop)
+
+    async def settled(hop: Callable[[str], dict[str, object]] | None) -> routes.Route:
+        with _host(short) as host:
+            return await routes.settle(run, dataclasses.replace(host, held=held(hop)))
+
+    async def body() -> runner.Target:
+        found = await settled(made_hop)
+        assert isinstance(found, routes.Filing) and found.settled["hop"]["agent"] == str(agent)
+        assert unrouted(stand_ins.folder) == [] and _outcomes(stand_ins.pve)[1] == "a master, opened"
+        [alpha] = await found.targets([_vm(stand_ins.alpha)])
+        return alpha
+
+    _set(ROUTE, "direct")
+    direct = asyncio.run(settled(made_hop))
+    assert direct.settled["route"] == "direct" and asked == [] and stand_ins.pve.calls() == []
+    _set(ROUTE, "host")
+    alpha_at = asyncio.run(body())
+    assert asked == [str(short / ".ansible" / "cp")]
+    for argv in [call["argv"] for call in stand_ins.pve.calls()] + [_proxy(alpha_at).split()]:
+        assert f"IdentityAgent={agent}" in argv and argv[argv.index("-F") + 1] == "none", argv
+    with pytest.raises(routes.Unusable, match="the key holder gives no hop to the VMs of pve"):
+        asyncio.run(settled(None))
 
 
 # ---------------------------------------------------------------- a hop that cannot be used ----

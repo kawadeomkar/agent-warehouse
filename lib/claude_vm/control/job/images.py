@@ -151,17 +151,43 @@ def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | Non
 
 
 async def offered(items: Sequence[Item], host: Any, kind: str) -> Item | str | None:
-    """The repair deploy offers first at a device of kind, where the list holds the base template's of host, the
-    fleet.Host the deploy opened, at a computer alone, which holds the administrator's credential: the item while
-    engine/template.py's judged finds the template one a build is for, or cannot read it; why, offering nothing, where
-    it refuses the template, as the item's command would; None elsewhere."""
+    """The repair deploy offers first at a device of kind, at a computer alone, which holds the administrator's
+    credential: waiting's; None elsewhere."""
+    from claude_vm.control.service.admission import Kind
+
+    return await waiting(items, host) if kind == Kind.COMPUTER else None
+
+
+async def said(run: Any, items: Sequence[Item], host: Any) -> None:
+    """The repair waiting finds, which a job never offers (Q8, card L59b), said on run as the template's line with its
+    command (engine/report.py's say), or why where it refuses the template; nothing where none waits."""
+    from claude_vm.engine import report
+
+    found = await waiting(items, host)
+    if found is None:
+        return
+    text, command = (found, "") if isinstance(found, str) else _repair_line(found)
+    report.say(run, None, "template", text, command)
+
+
+def _repair_line(item: Item) -> tuple[str, str]:
+    from claude_vm.engine import report
+
+    text, command = (item.line.get(each) for each in ("text", "command"))
+    left = command if isinstance(command, str) and not report.PLACEHOLDER.search(command) else ""
+    return str(text or ""), left if left.splitlines() == [left] else ""
+
+
+async def waiting(items: Sequence[Item], host: Any) -> Item | str | None:
+    """The repair of the base template of host, the fleet.Host a deploy opened, where the list holds it: the item while
+    engine/template.py's judged finds the template one a build is for, or cannot read it; why, where it refuses the
+    template, as the item's command would; None elsewhere."""
     import asyncio
 
-    from claude_vm.control.service.admission import Kind
     from claude_vm.engine import template
 
     found = [item for item in items if (item.kind, item.machine) == (REPAIR, host.name)]
-    if not found or kind != Kind.COMPUTER:
+    if not found:
         return None
     try:
         now = await asyncio.to_thread(template.judged, host, _settings(host))

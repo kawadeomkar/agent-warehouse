@@ -46,7 +46,7 @@ from claude_vm.control.client import remote, transport
 from claude_vm.control.job import drawn, github, images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
-from claude_vm.control.service import api, jobs
+from claude_vm.control.service import api, attention, jobs
 from claude_vm.engine import configure, create, deploy, fleet, golden, template
 from claude_vm.fleet import overrides, paths, secrets
 from claude_vm.runs import job as runs
@@ -929,10 +929,28 @@ def test_a_deploy_s_grant_is_opened_with_the_vms_it_names_as_the_service_read_th
     cases = [({"names": ["beta", "gamma"]}, two), ({}, one), ({"only": "provision"}, one), ({"only": "configure"}, one)]
     cases += [({"only": "template"}, []), ({"only": deploy.ALIASES}, []), ({"check": True, "names": ["beta"]}, two[:1])]
     for arguments, found in cases:
-        inputs = asyncio.run(verbs.named(machines, arguments))
-        assert inputs == {verbs.NAMED_VMS: found}, arguments
+        inputs = asyncio.run(verbs.named(machines, None, arguments))
+        assert inputs == {verbs.NAMED_VMS: found, verbs.REPAIRS: []}, arguments
         assert verbs.reached(inputs) == tuple(each["identity"] for each in found)
     assert asked == [arguments for arguments, found in cases if found]
+    # Card L59b, Q8: the repairs of its host's template the service's list holds, handed as lines, read back as items.
+    waiting = attention.line("todo", "The base template on lab waits for a computer.", "aw deploy --only template")
+    listed = [
+        attention.Item(images.REPAIR, "lab", waiting),
+        attention.Item(images.REPAIR, "nuc", waiting),
+        attention.Item("job.failed", "lab", waiting),
+    ]
+
+    async def repairs() -> list[attention.Item]:
+        return listed
+
+    for arguments in ({verbs.HOSTED: "lab"}, {verbs.HOSTED: "lab", "only": "template"}):
+        inputs = asyncio.run(verbs.named(machines, repairs, arguments))
+        assert inputs[verbs.REPAIRS] == [waiting], inputs
+    job = SimpleNamespace(inputs={verbs.REPAIRS: [waiting, "not a line"]})
+    held = verbs.repairs_of(job_main.Context(job), "lab")  # type: ignore[arg-type]
+    assert held == [attention.Item(images.REPAIR, "lab", waiting)]
+    assert verbs.repairs_of(job_main.Context(SimpleNamespace(inputs={})), "lab") == []  # type: ignore[arg-type]
     planned: list[jobs.Plan] = []
 
     class Made:
@@ -948,7 +966,7 @@ def test_a_deploy_s_grant_is_opened_with_the_vms_it_names_as_the_service_read_th
     verbs.operation(Made(), hosts, names.DESTROY, machines=machines)  # type: ignore[arg-type]
     assert planned[0].reached is verbs.reached and planned[0].inputs is not None
     assert [(plan.inputs, plan.reached) for plan in planned[1:]] == [(None, None), (None, None)]
-    assert asyncio.run(planned[0].inputs({"names": ["alpha"]})) == {verbs.NAMED_VMS: one}
+    assert asyncio.run(planned[0].inputs({"names": ["alpha"]})) == {verbs.NAMED_VMS: one, verbs.REPAIRS: []}
 
 
 def _vm(name: str) -> str:
@@ -1051,7 +1069,7 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
 ) -> None:
     allowed = service.GRANTS[names.DEPLOY]
     api_rows = {"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"}
-    rows = frozenset(row.name for row in secrets.ROWS) - api_rows
+    rows = frozenset(row.name for row in secrets.ROWS) - api_rows | {store.HOP_KEY}
     assert allowed == service.Allowed(rows, agent=True, file=True, handed=True, settings=frozenset({store.MANAGED}))
     holder = _unsealed(tmp_path / "keys")
     _kept(holder, {"token@lab": HOST_UUID, "token@nuc": HOST_UUID, "vm_password": PASSWORD, "audit_token@lab": AUDIT})

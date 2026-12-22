@@ -778,6 +778,7 @@ class Job:
         _signalled(self._running(), signal.SIGKILL)
         await self._settled()
         await self._masters()
+        _removed(self.runs)
         if self.keys is not None:
             await self.keys.aclose()
         self.record.update(outcome=outcome, exit=0, ended=time.time(), why=why)
@@ -793,6 +794,17 @@ class Job:
     def _write(self) -> None:
         said = _said(self.record, self.events.secrets)
         replace(self.folder, runs.RECORD, json.dumps(said, indent=2) + "\n")
+
+
+def _removed(made: Iterable[runs.Job]) -> None:
+    """Each run directory this process made for the base runs made, removed (opening's, card L59b): one left is the
+    job's runtime folder's, which systemd removes with the job."""
+    from claude_vm.runs import rundir
+
+    for run in made:
+        if rundir.made(run) is not None:
+            with contextlib.suppress(OSError, ValueError, RuntimeError):
+                rundir.remove(run)
 
 
 def _runs_named(records: Iterable[Mapping[str, object]]) -> dict[str, object]:

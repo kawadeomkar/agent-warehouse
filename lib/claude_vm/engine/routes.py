@@ -70,8 +70,10 @@ from . import fleet, report
 
 if TYPE_CHECKING:
     import asyncio
+    from pathlib import Path
 
     from ..fleet import hosts
+    from ..fleet.opened import Held
     from ..runs.job import Job
 
 __all__ = [
@@ -116,6 +118,9 @@ TAIL = (
     " Where a VPN routes the VMs' network, or a jump of your own reaches them, set vm_ssh_route: direct: under auto, a"
     " host reached on a tailnet is a hop."
 )
+# §16.11
+UNHOPPED = "the key holder gives no hop to the VMs of {host}"
+HOP_WAY_OUT = "set vm_ssh_route: direct for the host in the controller's client.yml, or keep the hop's key there"
 KEPT = (
     "{why}, so the host key {identity}'s first use took stays filed there though no login with it succeeded, and a"
     " later job that names that VM is handed it"
@@ -273,9 +278,9 @@ async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
     machines alone, which never take the hop, so no login is made at its start (card J3)."""
     import asyncio
 
-    held = _Held(host.name, host.host_flag, host.fields, host.values, host.environ, host.home, host.proxmox)
-    settled = await _settled(run, held, vms)
     keys = host.held
+    held = _Held(host.name, host.host_flag, host.fields, host.values, host.environ, host.home, host.proxmox, keys)
+    settled = await _settled(run, held, vms)
     if keys is None:
         return settled
 
@@ -291,7 +296,7 @@ async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
 @dataclasses.dataclass(frozen=True)
 class _Held:
     """What a route is settled from: the host's name and flag, its host.yml, the run's values, environment and home,
-    and whether there is a Proxmox host."""
+    whether there is a Proxmox host, and a controller's job's key holder (Host.held)."""
 
     name: str
     flag: str
@@ -300,6 +305,7 @@ class _Held:
     environ: Mapping[str, str] = dataclasses.field(repr=False)
     home: paths.Home
     proxmox: bool = True
+    held: Held | None = None
 
 
 async def _settled(run: Run, host: _Held, vms: bool) -> Route:
@@ -310,11 +316,13 @@ async def _settled(run: Run, host: _Held, vms: bool) -> Route:
     try:
         fields = host.fields
         made = connections.Connections(paths.control_dir(host.environ), host.environ)
-        if host.proxmox:
+        if not host.proxmox:
+            settled = _direct(str(setting or "auto"))
+        elif host.held is not None:
+            settled = await _at_controller(str(setting or "auto"), host, made.control_dir)
+        else:
             reached = host_target(fields.address, fields.ssh_user, fields.ssh_port, host.values, host.environ)
             settled = await made.route(str(setting or "auto"), reached, jump=fields.jump, name=host.name)
-        else:
-            settled = _direct(str(setting or "auto"))
     except route.HopRefused as refused:
         raise Unusable(one_line(str(refused), None)) from None
     except connections.Unsafe as unsafe:
@@ -340,6 +348,32 @@ async def _settled(run: Run, host: _Held, vms: bool) -> Route:
         if vms and not route.ssh_jump(_words(host.values[OPTIONS].value)):
             await found.login()
     return found
+
+
+async def _at_controller(setting: str, host: _Held, control: Path) -> dict[str, object]:
+    """The route a controller's job settles (card L59b, §16.11): setting by route.py's rule on the host's address as
+    written, no ssh configuration read; through the host, the hop its key holder makes for control (Held.hop).
+    runner.Refused where the setting is none of the routes; route.HopRefused where no hop is made."""
+    import asyncio
+
+    from ..fleet.opened import Refused as Unheld
+
+    if setting not in route.ROUTES:
+        raise runner.Refused(f"vm_ssh_route is one of {', '.join(route.ROUTES)}, not {setting!r}")
+    addresses: list[str] = []
+    if setting == "auto":
+        addresses = await asyncio.to_thread(route.addresses_of, host.fields.address, route.LIMITS["resolve"])
+    found = {**_direct(setting), "addresses": addresses}
+    keys = host.held
+    if route.route_rule(setting, addresses) != "host" or keys is None:
+        return found
+    if keys.hop is None:
+        raise route.HopRefused(UNHOPPED.format(host=host.name), HOP_WAY_OUT)
+    try:
+        hop = await asyncio.to_thread(keys.hop, str(control))
+    except Unheld as refused:
+        raise route.HopRefused(one_line(refused.sentence, None), HOP_WAY_OUT) from None
+    return {**found, "route": "host", "hop": dict(hop)}
 
 
 @dataclasses.dataclass(frozen=True)

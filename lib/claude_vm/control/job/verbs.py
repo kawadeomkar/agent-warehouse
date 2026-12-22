@@ -33,6 +33,8 @@ HOST: Final = "host"
 HOSTED: Final = "hosted"
 # §16.11
 NAMED_VMS: Final = "named_vms"
+# §16.11
+REPAIRS: Final = "repairs"
 MANY: Final = "many"
 SEALED: Final = "sealed"
 RECIPIENT: Final = re.compile(r"age1[02-9ac-hj-np-z]{58}")
@@ -284,16 +286,32 @@ def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | Non
 
 
 Machines = Callable[[str, Mapping[str, object]], Awaitable[Sequence[Any]]]
+Repairs = Callable[[], Awaitable[Sequence[Any]]]
 
 
-async def named(machines: Machines, arguments: Mapping[str, object]) -> Mapping[str, object]:
+async def named(machines: Machines, repairs: Repairs | None, arguments: Mapping[str, object]) -> Mapping[str, object]:
     """What a deploy's inputs hold beside (NAMED_VMS): the VMs it reaches by name on its host as the service's newest
-    read found them (machines, Fleet.machines), each's name, identity and VMID; none where it reaches no VM it names
-    (reaches_none)."""
+    read found them (machines, Fleet.machines), each's name, identity and VMID, none where it reaches no VM it names
+    (reaches_none); and the line of each repair of its host's base template the service's list holds (REPAIRS,
+    attention.Attention.items; card L59b)."""
+    host = arguments.get(HOSTED)
+    kept: Sequence[Any] = [] if repairs is None else await repairs()
+    waiting = [dict(item.line) for item in kept if (item.kind, item.machine) == (images.REPAIR, host)]
     if reaches_none(arguments):
-        return {NAMED_VMS: []}
+        return {NAMED_VMS: [], REPAIRS: waiting}
     found = await machines(names.DEPLOY, arguments)
-    return {NAMED_VMS: [{"name": one.name, "identity": one.identity, "vmid": one.vmid} for one in found]}
+    named = [{"name": one.name, "identity": one.identity, "vmid": one.vmid} for one in found]
+    return {NAMED_VMS: named, REPAIRS: waiting}
+
+
+def repairs_of(ctx: Context, host: str) -> list[Any]:
+    """The repairs of host's base template a deploy's inputs hold (REPAIRS), as the service's list items; one out of
+    form passed over."""
+    from claude_vm.control.service.attention import Item
+
+    given = ctx.input(REPAIRS)
+    lines = [one for one in given if isinstance(one, Mapping)] if isinstance(given, list) else []
+    return [Item(images.REPAIR, host, {str(key): value for key, value in one.items()}) for one in lines]
 
 
 def reached(asked: Mapping[str, object]) -> tuple[str, ...]:
@@ -383,17 +401,19 @@ def operation(
     method: str = names.DEPLOY,
     sealed: Callable[[], Awaitable[str | None]] | None = None,
     machines: Machines | None = None,
+    repairs: Repairs | None = None,
     *,
     opens: bool = True,
 ) -> api.Operation:
     """method (names.DEPLOY or names.DESTROY) as the service serves it: made's job-starting operation of its verb, its
     host named (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds
     several; a destroy given the recipients sealed reads (SEALED), never the client's; a deploy the machines it names
-    as machines reads them (NAMED_VMS, its grant's, card L59); refused with refusals(method)'s codes, and a destroy
-    whose work opens no host (built) with UNBUILT before anything is asked (card L67)."""
+    as machines reads them (NAMED_VMS, its grant's, card L59), and its template's repairs as repairs lists them
+    (REPAIRS); refused with refusals(method)'s codes, and a destroy whose work opens no host (built) with UNBUILT
+    before anything is asked (card L67)."""
     planned = plan() if method == names.DEPLOY else destroying()
     if method == names.DEPLOY and machines is not None:
-        planned = dataclasses.replace(planned, inputs=functools.partial(named, machines), reached=reached)
+        planned = dataclasses.replace(planned, inputs=functools.partial(named, machines, repairs), reached=reached)
     own = {HOSTED: api.Own("value", _host), MANY: api.Own("flag")}
     if method == names.DESTROY:
         own[SEALED] = api.Own("value", recipients_of)
@@ -511,6 +531,7 @@ class Deploy:
         began = _began(opened.run)
         drawing = drawn.Drawing(deploy.drawn(asked, settings), title, name if many else "", asked.check, began)
         ctx.emit(drawn.DECLARED, None, "", **drawn.data(drawing))
+        await images.said(opened.run, repairs_of(ctx, name), opened.host)
         if read.repos and not asked.check and await self.opted(ctx):
             held = await _held(opened.host, asked.chosen, ctx.approved)
             if held is not None:
