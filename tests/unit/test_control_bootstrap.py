@@ -1281,6 +1281,8 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
     assert {key: (said.get(key), again.get(key)) for key in {*said, *again} if said.get(key) != again.get(key)} == {}
     assert isinstance(imported, str) and len(imported) == 64 and said.get("export") != kept["export"]
     assert control.EXPORT_VAULT_CHANGED in out and Path(str(said.get("export"))).is_file()
+    left = " ".join(out[out.index("NEXT STEPS") : out.index("The control VM ", out.index("NEXT STEPS"))].split())
+    assert str(said.get("export")) in left and str(kept["export"]) not in left, out
     # test: review 646, the host's hop has no key in the person's known-hosts files, so the export says it carries none
     assert export.UNKEYED.format(host="pve") in " ".join((out + err).split())
     named = [
@@ -2417,6 +2419,7 @@ def test_another_host_refused_before_the_yes_makes_nothing(
     }[case]
     prompts = {"lacking": 2, "left": 1, "audit": 0}[case]
     assert (status, err) == (control.EXITS["refused"], said)
+    assert case == "audit" or _ended(tmp_path) == ("declined" if case == "left" else "failed", 1)
     assert not (tmp_path / "state" / "controller" / control.RECORD).exists()
     assert [text.split()[-1] for text in asked] == ["Administrator:", "Password:"] * prompts
     assert _marks(host, two) == (mark.NONE, mark.NONE)
@@ -2571,6 +2574,13 @@ def _sent(folder: Path, step: str) -> list[dict]:
     return [json.loads(each["stdin"]) for each in _calls(folder, step)]
 
 
+def _ended(tmp_path: Path) -> tuple[str, int]:
+    """The outcome and the exit status the last run in _control's home at tmp_path recorded."""
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    record = jobs.listed(paths.jobs_dir(home))[0].read()
+    return record["outcome"], record["exit"]
+
+
 def _own(out: str) -> str:
     """What control says on standard output once its run's view has ended: after the summary, whose last line is its
     log's (runs/view.py)."""
@@ -2656,24 +2666,38 @@ def test_every_report_reaches_the_terminal_in_its_order_through_the_run_s_view_t
 def test_a_no_is_said_as_the_person_s_answer_and_a_run_that_ends_short_says_why_before_its_summary(
     host, pki, tmp_path: Path, monkeypatch, engine_guard
 ) -> None:
-    """Card L53 (review 667's H1 and M1): at a terminal, a no to the plan declines the run, its sentence above the
-    summary's head and no failure drawn; a run that ends short says its sentence above that head too; and the template
-    found usable is passed over, never a stage not run."""
+    """Card L53 (review 667's H1 and M1, review 672's M1): at a terminal, the login left or a no to the plan declines
+    the run, its sentence above the summary's head and no failure drawn; a run that ends short says its sentence above
+    that head too; and the template found usable is passed over, never a stage not run."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.78/24", "gateway": "192.0.2.1", "name": "control-ended"}
     monkeypatch.setattr(control, "device_name", lambda: "laptop")
     monkeypatch.setattr(control, "SECOND_WAITS", 1)
     runs = (
+        ("login", login, None, control.LEFT),
         ("no", {"Make it? (yes/no)": "no", **login}, None, control.LEFT),
         ("short", login, {"approvers": [UNAPPROVED, UNAPPROVED]}, control.UNAPPROVED),
     )
     seen = []
+
+    async def leaving(*_given, **_kwargs) -> None:
+        return None
+
     for run, answers, steps, sentence in runs:
-        status, drawn, _ = _drawn(host, pki, tmp_path / run, monkeypatch, answers, engine_guard, steps=steps, **given)
-        text, said = " ".join(drawn.split()), " ".join(sentence.split())
+        with monkeypatch.context() as at:
+            if run == "login":
+                at.setattr(init_api, "signed_in", leaving)
+            ran = _drawn(host, pki, tmp_path / run, monkeypatch, answers, engine_guard, steps=steps, **given)
+        text, said = " ".join(ran[1].split()), " ".join(sentence.split())
         before = said in text and text.index(said) < text.index("agent-warehouse control · ")
-        seen.append((status, before, "declined ·" in text, " failed" in text, "not run" in text))
-    assert seen == [(1, True, True, False, False), (2, True, False, True, False)], seen
+        drawn = ("declined ·" in text, " failed" in text, "not run" in text)
+        seen.append((ran[0], before, *drawn, _ended(tmp_path / run)))
+    declined, failed = ("declined", 1), ("failed", 2)
+    assert seen == [
+        (1, True, True, False, False, declined),
+        (1, True, True, False, False, declined),
+        (2, True, False, True, False, failed),
+    ], seen
 
 
 def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_is_gone_on_from(
@@ -2728,6 +2752,7 @@ def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_
         (0, "", True, True, [(1, most), (2, 0), (2, most)], 1, True),
     ]
     assert handed and LINKED["said"] not in out
+    assert [_ended(tmp_path / run)[0] for run, _, _ in runs] == ["declined", "failed", "failed", "succeeded"]
 
 
 def test_a_computer_with_no_browser_is_told_a_port_forward_and_a_chrome_of_its_own_with_this_run_s_names() -> None:
@@ -2767,6 +2792,7 @@ def test_the_recovery_key_is_shown_once_and_kept_only_once_it_is_written_down(
         host, pki, tmp_path / "first", monkeypatch, {written: "no", **login}, engine_guard, steps=steps, **given
     )
     assert (status, capsys.readouterr().err.strip()) == (control.EXITS["failed"], control.UNRECOVERED)
+    assert _ended(tmp_path / "first") == ("declined", control.EXITS["failed"])
     key = tmp_path / "first" / "state" / "controller" / client_saves.KEY
     computer = str(client_saves.key_of(key.read_bytes()).to_public())  # type: ignore[attr-defined]
     assert key.stat().st_mode & 0o777 == 0o600
@@ -2887,6 +2913,7 @@ def test_an_answer_the_hand_over_cannot_take_is_said_and_nothing_after_it_is_sen
     before = len(_minted(host))
     status, _ = _control(host, pki, tmp_path, monkeypatch, {**answers, **login}, engine_guard, steps=steps, **given)
     assert (status, capsys.readouterr().err.strip()) == (control.EXITS["refused"], said)
+    assert _ended(tmp_path) == ("declined" if said == control.UNSERVED else "failed", 1)
     stored = [each["passphrase"] for each in _store_requests(tmp_path / "ssh")]
     assert (stored, [json.loads(each["stdin"])["key"] for each in _calls(tmp_path / "ssh", "tailnet")]) == sent
     assert bool(len(_minted(host)) - before) is bool(stored)
@@ -3874,6 +3901,7 @@ def test_a_host_that_does_not_answer_is_left_behind_on_the_person_s_typed_word(
     status, asked = _control(host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, **again)
     err = capsys.readouterr().err.strip()
     assert status == control.EXITS["refused"] and err.startswith("error: the host pve does not answer (")
+    assert _ended(tmp_path / "again") == ("declined", 1)
     assert asked[-1].endswith(control.LEAVE) and not any(text.endswith("Make it? (yes/no)") for text in asked)
     recorded = control._marked
 

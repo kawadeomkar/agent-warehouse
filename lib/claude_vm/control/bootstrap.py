@@ -2107,12 +2107,15 @@ def control(run: Any, **values: object) -> int:
         loop = asyncio.get_running_loop()
         sealed_with: list[Hidden] = []
         counted = getattr(run, "verbosity", 0)
-        left: dict[str, str] = {}
         drawn = Declared("control", template.DECLARED.stages)
         live.Live(ctx.job, drawn, sys.stdout, verbosity=counted if type(counted) is int else 0, cancelled=ctx.cancelled)
 
         def say(text: str) -> None:
             loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
+
+        def kept_apart(target: object, unkeyed: Sequence[str]) -> None:
+            ctx.emit("next", None, EXPORTED.format(target=target), matter="fleet")
+            ctx.emit("next", None, " ".join(unkeyed), matter="route")
 
         async def stored(way: routes.Way, typed: Hidden, secrets: dict[str, str]) -> str:
             request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets}
@@ -2238,6 +2241,7 @@ def control(run: Any, **values: object) -> int:
                 exported, place.home, key, target, sealing, folder, kept, EXPORT_AGAIN_REFUSED, environ
             )
             await asyncio.to_thread(_export_kept, folder, vault)
+            kept_apart(target, unkeyed)
             earlier = kept.get("export") or "none"
             renewed = EXPORT_RENEWED.format(earlier=earlier, why=why, target=target)
             return os.fspath(target), " ".join([renewed, *unkeyed])
@@ -2506,6 +2510,7 @@ def control(run: Any, **values: object) -> int:
                 sentence = f"error: {refusal.sentence.removeprefix('error: ')}"
                 return sentence, sentence if isinstance(refusal, engine_init.Unanswered) else ""
             if signed is None:
+                ctx.decline(LEFT)
                 return LEFT, ""
             logins[other.host] = signed
             try:
@@ -2526,7 +2531,10 @@ def control(run: Any, **values: object) -> int:
         async def left_there(host: str, unanswered: str) -> str:
             why = unanswered.removeprefix("error: ").partition(": nothing was made on ")[0]
             typed = await ask.ask(ctx, f"{UNANSWERED.format(host=host, why=why)}\n{LEAVE}", "")
-            return "" if str(typed).strip() == host else KEPT_BACK.format(host=host, why=why)
+            if str(typed).strip() == host:
+                return ""
+            ctx.decline(KEPT_BACK.format(host=host, why=why))
+            return KEPT_BACK.format(host=host, why=why)
 
         async def signed_elsewhere(admins: list[Administrator], behind: list[str]) -> str:
             for other in others:
@@ -2637,7 +2645,7 @@ def control(run: Any, **values: object) -> int:
                 export_said = f"{asked_of} {rebuilt.old_said(rebuild_of.old, standing, by_host)}"
             elif there and not moved:
                 export_said = EXPORT_KEPT.format(target=earlier)
-                left["fleet"] = export_said
+                ctx.emit("next", None, export_said, matter="fleet")
             else:
                 target = export_target(fleet_record.fleet, values.get("export"))
                 try:
@@ -2695,7 +2703,7 @@ def control(run: Any, **values: object) -> int:
                     said.append(str(refusal))
                     return EXITS["refused"]
                 export_said = " ".join([EXPORTED.format(target=target), *unkeyed])
-                left |= {"fleet": EXPORTED.format(target=target), "route": " ".join(unkeyed)}
+                kept_apart(target, unkeyed)
             public = await asyncio.to_thread(bootstrap_key, folder)
             if at is not None:
                 log = textlog.of(ctx.job)
@@ -2820,8 +2828,6 @@ def control(run: Any, **values: object) -> int:
             "handed": handed_said,
             "recorded": recorded_said(controller),
         }
-        for matter, todo in left.items():
-            ctx.emit("next", None, todo, matter=matter)
         said.append(printer.said(HANDED, filled))
         return EXITS["done"]
 
