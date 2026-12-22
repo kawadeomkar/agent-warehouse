@@ -749,7 +749,7 @@ async def _automated(
     ctx: Context, host: fleet.Host, route: routes.Route, target: fleet.Target, at: runner.Target
 ) -> tuple[runner.Target | None, str]:
     """A machine that opts in (machines.yml's automation): its account made whole (account.make, the keys
-    vm_ssh_public_keys lists and the fleet's controllers', review 636's L6) as itself where it answers, else through
+    vm_ssh_public_keys lists and the active controllers', _handing) as itself where it answers, else through
     the person's account at and its sudo, the plan and the take-over said where it was made; the account's Target,
     which the run's acts then go through, or None and why not (NO_ACCOUNT). Card L20d."""
     from ..guest import account, remote
@@ -758,7 +758,7 @@ async def _automated(
     try:
         listed = configure.listed_settings(host, target)["vm_ssh_public_keys"].value or ()
         assert isinstance(listed, (list, tuple))
-        lines = account.held_keys(_with_controllers(listed, [each.key for each in host.fleet.controllers]))
+        lines = account.held_keys(_with_controllers(listed, _handing(host.fleet)))
     except (overrides.Refused, paths.Refused, runner.Refused) as error:
         return None, said(NO_ACCOUNT, {"name": name, "why": one_line(str(error), None).rstrip(".")})
     [own] = await route.targets([dataclasses.replace(target, user=account.ACCOUNT)])
@@ -777,6 +777,15 @@ async def _automated(
     elif outside:
         report.say(ctx, target.identity, "vm", KEYS_OUTSIDE.format(name=name, outside=outside), "")
     return own, ""
+
+
+def _handing(found: Any) -> list[str]:
+    """The keys of the controllers a hand-over writes a line for, the record's own and the one it hands over to, each
+    active: never a retired one's, whose lines its retire takes out (review 682's H1)."""
+    from ..fleet import record
+
+    ids = {found.controller, *([found.handing_over.controller] if found.handing_over is not None else [])}
+    return [each.key for each in found.controllers if each.state == record.ACTIVE and each.controller in ids]
 
 
 def _with_controllers(listed: Sequence[object], controllers: Sequence[str]) -> list[object]:
