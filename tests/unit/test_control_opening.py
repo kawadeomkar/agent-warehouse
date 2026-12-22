@@ -388,16 +388,18 @@ def test_a_deploy_that_reaches_no_vm_it_names_never_asks_the_vms_password(
 
 
 def test_the_key_holder_is_asked_from_a_worker_thread_its_refusals_read_as_the_engine_reads_them(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Card L59: the job's key holder as its run asks it (opening._held, fleet.opened.Held), from a worker thread: the
     keys of the VMs its grant names, one unfiled or not named left out and any other refusal fleet.Refused; a key
-    filed, or Differs where it files another (Q6); asked on the job's own loop, fleet.Refused, never a wait on
-    itself."""
+    filed, or Differs where it files another (Q6); an ask unanswered within HELD_SECONDS fleet.Refused and cancelled
+    on the job's loop, never left to reach the key holder later (review 686's M-B); asked on the job's own loop,
+    fleet.Refused, never a wait on itself."""
     from claude_vm.fleet.opened import Differs
 
     answers = {"a": "ssh-ed25519 AAAA", "b": "host.unfiled", "c": "grant.refused", "d": "store.sealed"}
     filed: list[tuple[str, str]] = []
+    cancelled: list[str] = []
 
     class Ctx:
         async def known(self, host: str) -> str:
@@ -411,6 +413,12 @@ def test_the_key_holder_is_asked_from_a_worker_thread_its_refusals_read_as_the_e
                 raise api.Refused("host.differs")
             if host == "y":
                 raise api.Refused("store.sealed")
+            if host == "z":
+                try:
+                    await asyncio.Event().wait()
+                except asyncio.CancelledError:
+                    cancelled.append(host)
+                    raise
             filed.append((host, key))
             return True
 
@@ -425,8 +433,148 @@ def test_the_key_holder_is_asked_from_a_worker_thread_its_refusals_read_as_the_e
             await asyncio.to_thread(held.file, "x", "ssh-ed25519 BBBB")
         with pytest.raises(fleet.Refused, match="host.file for y"):
             await asyncio.to_thread(held.file, "y", "ssh-ed25519 BBBB")
+        monkeypatch.setattr(opening, "HELD_SECONDS", 0.05)
+        with pytest.raises(fleet.Refused, match="did not answer within 0.05 seconds"):
+            await asyncio.to_thread(held.file, "z", "ssh-ed25519 BBBB")
+        for _ in range(100):
+            if cancelled:
+                break
+            await asyncio.sleep(0.01)
+        assert cancelled == ["z"] and filed == [("a", "ssh-ed25519 AAAA")]
         with pytest.raises(fleet.Refused, match=opening.ON_LOOP):
             held.keys(["a"])
+
+    asyncio.run(run())
+
+
+def test_a_first_use_s_key_is_taken_back_through_the_key_holder_unless_its_login_succeeds_a_stop_among_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 686's M-A and M-B: a controller's job's route (routes.settle's Filing over production's opening._held of a
+    key holder stand-in) files a first use's key and, unless the login made again succeeds, takes it back (host.unfile)
+    where that login fails, the filing is refused (its load failed: P2) or a stop comes during the login (P1) or the
+    filing, once the filing answered; never one filed before or Differs. A refused take-back is fleet.Refused saying
+    the key stays filed; one asked outlives a cancel."""
+    from test_aw_hostkeys import IDENTITY, ONE
+
+    from claude_vm.fleet.opened import Differs
+
+    scratch = tmp_path / "first"
+    scratch.write_text(f"{IDENTITY} {ONE.text}\n")
+    first = SimpleNamespace(first_use=True, known_hosts=scratch, identity=IDENTITY)
+    file, back = ("host.file", IDENTITY), ("host.unfile", IDENTITY)
+
+    class Route:
+        def __init__(self, second: bool | None) -> None:
+            self.second, self.taken, self.waiting = second, 0, asyncio.Event()
+
+        async def take(self, target: object, alone: bool = False) -> SimpleNamespace:
+            self.taken += 1
+            if self.taken > 1 and self.second is None:
+                self.waiting.set()
+                await asyncio.Event().wait()
+            return SimpleNamespace(ok=self.taken > 1 and bool(self.second), said="")
+
+    class Ctx:
+        def __init__(self, answer: str = "now", unfiles: bool = True) -> None:
+            self.answer, self.unfiles, self.asked = answer, unfiles, list[tuple[str, str]]()
+            self.filing, self.answering = asyncio.Event(), asyncio.Event()
+
+        async def file(self, host: str, key: str) -> bool:
+            self.asked.append(("host.file", host))
+            self.filing.set()
+            if self.answer == "late":
+                await self.answering.wait()
+            if "." in self.answer:
+                raise api.Refused(self.answer)
+            return self.answer != "before"
+
+        async def unfile(self, host: str) -> bool:
+            self.asked.append(("host.unfile", host))
+            if not self.unfiles:
+                raise api.Refused("internal")
+            return True
+
+    async def opened(ctx: Ctx, second: bool | None) -> tuple[routes.Filing, Route]:
+        settled = Route(second)
+
+        async def _settled(*_args: object) -> Route:
+            return settled
+
+        monkeypatch.setattr(routes, "_settled", _settled)
+        held = opening._held(cast("Any", ctx), asyncio.get_running_loop())
+        fields = dict(name="pve", host_flag="", fields=None, values={}, environ={}, home=None, proxmox=True)
+        route = await routes.settle(cast("Any", None), cast("Any", SimpleNamespace(**fields, held=held)))
+        assert isinstance(route, routes.Filing) and route.route is settled
+        return route, settled
+
+    async def run() -> None:
+        for answer, second, asked, kept in (
+            ("now", False, [file, back], []),
+            ("now", True, [file], [IDENTITY]),
+            ("before", False, [file], [IDENTITY]),
+        ):
+            ctx = Ctx(answer)
+            route, _ = await opened(ctx, second)
+            assert (await route.take(first)).ok is second
+            assert (ctx.asked, route.filed) == (asked, kept), answer
+        ctx = Ctx("host.differs")
+        route, _ = await opened(ctx, False)
+        with pytest.raises(Differs):
+            await route.take(first)
+        assert (ctx.asked, route.filed) == ([file], [])
+        ctx = Ctx("agent.unloaded")
+        route, _ = await opened(ctx, False)
+        with pytest.raises(fleet.Refused, match=f"host.file for {IDENTITY} \\(agent.unloaded\\)$"):
+            await route.take(first)
+        assert (ctx.asked, route.filed) == ([file, back], [])
+        ctx = Ctx(unfiles=False)
+        route, _ = await opened(ctx, False)
+        kept = f"host.unfile for {IDENTITY} \\(internal\\), so the host key {IDENTITY}'s first use took stays filed"
+        with pytest.raises(fleet.Refused, match=kept):
+            await route.take(first)
+        assert (ctx.asked, route.filed) == ([file, back], [IDENTITY])
+        ctx = Ctx()
+        route, settled = await opened(ctx, None)
+        stopped = asyncio.create_task(route.take(first))
+        await settled.waiting.wait()
+        stopped.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await stopped
+        assert (ctx.asked, route.filed) == ([file, back], [])
+        ctx = Ctx("late")
+        route, _ = await opened(ctx, False)
+        stopped = asyncio.create_task(route.take(first))
+        await ctx.filing.wait()
+        stopped.cancel()
+        await asyncio.sleep(0.05)
+        assert ctx.asked == [file] and not stopped.done()
+        ctx.answering.set()
+        with pytest.raises(asyncio.CancelledError):
+            await stopped
+        assert (ctx.asked, route.filed) == ([file, back], [])
+        unfiled, asking, let = list[str](), asyncio.Event(), asyncio.Event()
+
+        async def filed(identity: str, key: str) -> bool:
+            return True
+
+        async def unfile(identity: str) -> bool:
+            asking.set()
+            await let.wait()
+            unfiled.append(identity)
+            return True
+
+        stopped = asyncio.create_task(routes.Filing(Route(False), filed, unfile).take(first))
+        await asking.wait()
+        stopped.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await stopped
+        let.set()
+        for _ in range(100):
+            if unfiled:
+                break
+            await asyncio.sleep(0.01)
+        assert unfiled == [IDENTITY]
 
     asyncio.run(run())
 
