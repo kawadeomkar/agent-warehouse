@@ -83,11 +83,15 @@ way, and the service hands it the control VM's machines.yml and SSH aliases as t
 computer refuses; machines.yml is never written. Two things it cannot see yet refuse the deploy, naming them: a new VM's
 name, where the fleet has another Proxmox host (the job holds no other host's token), and a VM it would reach whose SSH
 host key the control VM does not hold, such as one made from a computer since. Run those from a computer of the fleet's.
-The control VM hands a deploy the SSH host keys of the VMs it names alone, and is to keep the key of each VM a deploy
-there makes once a deploy there can reach a VM, which it cannot yet; a VM whose key is not the one kept is never given a
-new one by a deploy: it fails, naming the VM. The VMs' password is asked only by a deploy that reaches the VMs it names,
+The control VM hands a deploy the SSH host keys of the VMs it names alone, and keeps the key of each VM a deploy there
+makes; a VM whose key is not the one kept is never given a new one by a deploy: it fails, naming the VM. A deploy there
+reaches its VMs by the control VM's own `vm_ssh_route` for the host and its `vm_ssh_options` (its client.yml), as a
+sign-in there does, never your computer's: through the host, it logs in there with the hop's key the control VM
+keeps, checked against the host keys it holds for that host; a template that waits for a computer's repair is said with
+the command that repairs it, never offered. The VMs' password is asked only by a deploy that reaches the VMs it names,
 `--check` among them, never by `--only template` or `--only ssh-config`. A destroy at the control VM is refused for now,
-before it asks for the machines' names. A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in the
+before it asks for the machines' names.
+A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in the
 service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's setup is two
 short jobs in the same way (above), and so is a VM's Tailscale sign-in at a client: one job leaves its page for your
 browser and ends, and another, asked each time you press Enter, reads once whether the VM is signed in. One job still

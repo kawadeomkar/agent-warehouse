@@ -66,14 +66,17 @@ class Differs(Exception):
 
 @dataclasses.dataclass(frozen=True)
 class Held:
-    """The controller's key holder as a job's run asks it, from a worker thread (card L59, §16.11): keys, the public
-    keys it files under those of identities the job's grant was opened with, by identity (one it files none of, or was
-    not opened with, left out); file, a VM's key filed under its identity, whether filed now (Differs; Refused);
-    unfile, one the job filed now taken back out."""
+    """A controller's job's key holder as its run asks it from a worker thread (cards L59, L59b, §16.11): keys, the
+    public keys it files of identities the grant names, by identity; file, a VM's key filed, whether filed now
+    (Differs; Refused); unfile, one the job filed now taken back; hop, the hop to the host's VMs for a control
+    directory (route.hop_settings' settings), None where it gives none; control, the job's own control directory, where
+    every shared connection of its run is (units.CONTROL)."""
 
     keys: Callable[[Sequence[str]], Mapping[str, tuple[str, ...]]]
     file: Callable[[str, str], bool]
     unfile: Callable[[str], bool]
+    hop: Callable[[str], Mapping[str, object]] | None = None
+    control: str = ""
 
 
 @dataclasses.dataclass(frozen=True, eq=False)

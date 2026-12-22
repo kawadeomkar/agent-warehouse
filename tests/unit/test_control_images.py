@@ -414,9 +414,21 @@ def test_a_template_the_job_may_not_build_waits_for_a_computer_said_whole_within
     offered = [asyncio.run(images.offered([item], lab.host, kind)) for kind in ("computer", "agent", "editor")]
     assert offered == [item, None, None]
     assert asyncio.run(images.offered([item], SimpleNamespace(**{**vars(lab.host), "name": "nuc"}), "computer")) is None
+    # Card L59b, Q8: a deploy job never offers it; it says it as the template's line with its command, at any kind.
+    assert _said_at_a_job([item], lab.host) == [("report", why), ("next", "aw deploy --only template")]
+    assert _said_at_a_job([], lab.host) == []
     with monkeypatch.context() as patched:
         patched.setattr(template, "compare", _unread)
         assert asyncio.run(images.offered([item], lab.host, "computer")) == item
+        assert _said_at_a_job([item], lab.host) == [("report", why), ("next", "aw deploy --only template")]
+
+
+def _said_at_a_job(items: list[attention.Item], host: object) -> list[tuple[str, str]]:
+    """What images.said says on a deploy job's run of host, each event's kind and text."""
+    said: list[tuple[str, str]] = []
+    run = SimpleNamespace(emit=lambda kind, machine, text, **data: said.append((kind, text)))
+    asyncio.run(images.said(run, items, host))
+    return said
 
 
 def test_a_template_refused_unread_or_without_its_drive_a_golden_that_fails_and_an_error_fail_the_job_on_either_route(
@@ -443,6 +455,7 @@ def test_a_template_refused_unread_or_without_its_drive_a_golden_that_fails_and_
         failed(ctx, ended, "the base template on lab is refused.")
         why = asyncio.run(images.offered([listed], lab.host, "computer"))
         assert isinstance(why, str) and "holds a VM, not the finished template" in why and why in ctx.said(), ctx.said()
+        assert _said_at_a_job([listed], lab.host) == [("report", why), ("next", "")]
         with monkeypatch.context() as patched:
             patched.setattr(template, "compare", _unread)
             failed(*_built(lab.host), "could not be read: the host did not answer")

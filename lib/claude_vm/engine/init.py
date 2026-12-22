@@ -2971,9 +2971,12 @@ HANDED = (
 )
 
 
-def _handed_over(home: paths.Home) -> str | None:
-    """HANDED where the fleet's record at home names a control VM (card L67, X25a's F6), before init writes anything;
-    None otherwise, a record that cannot be read left to the run's own refusal."""
+def _handed_over(home: paths.Home, checking: bool) -> str | None:
+    """HANDED where the fleet's record at home names a control VM (card L67, X25a's F6), before init writes anything,
+    and for checking alone where no vault is left here, in place of the vault's line (review 684's D8); None
+    otherwise, a record that cannot be read left to the run's own refusal."""
+    if checking and os.path.lexists(sealed.path(home)):
+        return None
     try:
         found = record.read(home)
     except record.Refused:
@@ -3143,7 +3146,7 @@ def init(run: Any, **values: object) -> int:
         return _refused(refused.sentence)
     except paths.Refused as error:
         return _refused(f"error: {error}")
-    if not checking and (handed := _handed_over(home)):
+    if handed := _handed_over(home, checking):
         return _refused(handed)
 
     from claude_vm import runs

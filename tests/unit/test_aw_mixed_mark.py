@@ -151,22 +151,34 @@ def test_copy_mark_keeps_a_hand_over_under_way_and_refuses_another_control_vm_th
 
 
 def test_a_control_vm_s_own_record_is_judged_against_the_mark_naming_it_and_never_by_a_computer_s_rule() -> None:
-    """Card L66 (X25a's F8): at the control VM its own record naming it agrees with the mark naming it, which a
-    computer's may_change refuses and behind does not, as both naming none agree; any other pair is OWN, naming both,
-    and no mark or another fleet's is may_change's own sentence. In-process, one row a case."""
+    """Card L66 (X25a's F8) and review 684's D1, D6: at the control VM whose own ID the service hands, its record and
+    the mark both naming it agree, which a computer's may_change refuses, as both naming none agree; never by the
+    record alone (no own ID: may_change's sentence). The mark naming another control VM is THERE; any other pair is
+    OWN, naming both; no mark or another fleet's is may_change's own sentence. In-process, one row a case."""
     first, mine = record.first(FLEET), _controlled()
-    assert mode.own(mine, mark.Mark(FLEET, CONTROLLER)) is None
-    assert mode.own(first, mark.Mark(FLEET, mark.NONE)) is None
+    assert mark.at_control(mark.Mark(FLEET, CONTROLLER), mine, CONTROLLER) is None
+    assert mark.at_control(mark.Mark(FLEET, mark.NONE), first, CONTROLLER) is None
+    assert mark.at_control(mark.Mark(FLEET, mark.NONE), first, "") is None
     assert mark.may_change(mark.Mark(FLEET, CONTROLLER), mine) is not None
-    for held, found, record_s, mark_s in (
-        (first, mark.Mark(FLEET, CONTROLLER), "no control VM", f"the control VM {CONTROLLER}"),
-        (mine, mark.Mark(FLEET, mark.NONE), f"the control VM {CONTROLLER}", "no control VM"),
-        (mine, mark.Mark(FLEET, SECOND), f"the control VM {CONTROLLER}", f"the control VM {SECOND}"),
+    for own in ("", SECOND):
+        found = mark.Mark(FLEET, CONTROLLER)
+        assert mark.at_control(found, mine, own) == mark.may_change(found, mine) is not None, own
+    held_c, held_s, none = f"the control VM {CONTROLLER}", f"the control VM {SECOND}", "no control VM"
+    for held, found, record_s, mark_s, said in (
+        (first, mark.Mark(FLEET, CONTROLLER), none, held_c, mark.OWN),
+        (mine, mark.Mark(FLEET, mark.NONE), held_c, none, mark.OWN),
+        (mine, mark.Mark(FLEET, SECOND), held_c, held_s, mark.THERE),
+        (first, mark.Mark(FLEET, SECOND), none, held_s, mark.THERE),
     ):
         filled = {"file": record.FILE, "held": record_s, "marked": mark_s}
-        assert mode.own(held, found) == mode.OWN.format_map(filled), (held, found)
+        assert mark.at_control(found, held, CONTROLLER) == said.format_map(filled), (held, found)
     for found in (None, mark.Mark(OTHER, CONTROLLER)):
-        assert mode.own(mine, found) == mark.may_change(found, mine) is not None, found
+        assert mark.at_control(found, mine, CONTROLLER) == mark.may_change(found, mine) is not None, found
+    # The comment's reader: a computer's run (own None) is may_change's, a control VM's at_control's.
+    line = mark.Mark(FLEET, CONTROLLER).line
+    assert mark.refusal(line, mine, CONTROLLER) is None and mark.refusal(line, mine) == mark.may_change(
+        mark.Mark(FLEET, CONTROLLER), mine
+    )
 
 
 def test_behind_says_one_line_of_its_fixed_list_only_where_the_controllers_differ() -> None:
@@ -368,7 +380,7 @@ def test_init_at_a_computer_whose_record_names_the_controller_never_copies_a_mar
     """Review 605's H1, its probe: the record as a hand-over leaves it, the controller named, under a mark of none:
     init --check says behind's line, which tells nobody to retire, and init is refused (card L67's HANDED, X25a's F6),
     the record kept byte for byte; under the mark naming that controller, as control's last step leaves it, with the
-    vault and its key gone as the take leaves them, refused alike, no vault or key written."""
+    vault and its key gone as the take leaves them, refused alike, no vault or key written, and --check says HANDED."""
     assert _init(fake, "--no-prompt", "--machines").returncode == EXITS["done"]
     held = record.read(_home())
     assert held is not None
@@ -396,6 +408,11 @@ def test_init_at_a_computer_whose_record_names_the_controller_never_copies_a_mar
     named = _init(fake, *given)
     assert (named.returncode, named.stderr.strip().splitlines()[-1]) == (EXITS["refused"], handed), named
     assert record.path(_home()).read_bytes() == kept and not vault.exists() and not key.exists()
+    # Review 684's D8, a case of its own: --check with no vault left says HANDED in place of the vault's line, which
+    # said it has none yet and that init makes it.
+    checked = _init(fake, "--check")
+    assert (checked.returncode, checked.stderr.strip().splitlines()[-1]) == (EXITS["refused"], handed), checked
+    assert "has none yet" not in checked.stdout + checked.stderr, checked
     assert mark.parse(_comment(fake.base)) == mark.Mark(held.fleet, CONTROLLER)
 
 

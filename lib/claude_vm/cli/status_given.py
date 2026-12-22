@@ -36,6 +36,7 @@ JOB_CONTROL_REFUSED: Final = "control_refused"
 JOB_HOP_KEY: Final = "hop_key"
 JOB_HOPS: Final = "hops"
 JOB_KNOWN: Final = "job_known_hosts"
+KEY_HOLDER: Final = "key_holder"
 HOST_KEYS: Final = "host_keys"
 NO_CONFIG: Final = "-F none"
 BASE: Final = ("proxmox_template_vmid", "proxmox_template_name", "proxmox_node", "proxmox_template_rebuild")
@@ -60,7 +61,8 @@ class Refused(Exception):
 def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str]) -> dict[str, object]:
     """host's settings as a read job's arguments carry them, LISTED's the listed machines': status_inputs.load's dict
     (hostless's) as data, worked out with no vault (card L46j), so no secret and no function in it; each VM's block
-    unfilled, the vault's host keys none and desired none, which the child works out from what the job hands it."""
+    unfilled, the vault's host keys none and desired none, which the child works out from what the job hands it, and
+    the control VM's own ID as fleet keeps it (record.own_id), which the pool's mark is judged by."""
     from claude_vm.fleet import record as records
     from claude_vm.pve import outside
 
@@ -98,6 +100,7 @@ def settings(fleet: paths.Home, host: str, *, environ: Mapping[str, str]) -> dic
         },
         base={name: value[name] for name in BASE},
         fleet=None if record is None else records.text(record),
+        controller=records.own_id(fleet),
         vault_keys=[],
         desired=None,
     )
@@ -197,15 +200,19 @@ def _members(client: Any, pool: str) -> set[str]:
 
 def readers(config: dict[str, Any], home: str, known: str = "") -> None:
     """Every reach of config made the read job's: the VMs' as the reader's account to the installed helper's held probe,
-    each host key checked in known, the job's file of those the key holder files, where it is given (card L66), the
-    listed machines' to their account's gate, no password, no key file, the job's own control folder and no ssh
-    configuration but the job's."""
+    each host key checked in known, the job's file of those the key holder files, where given, and said as its (card
+    L66), the listed machines' to their account's gate, no password, no key file, the job's own control folder, no ssh
+    configuration but the job's and no alias judged, since aliases are each computer's (review 684's D3, D4)."""
     from claude_vm.guest import reader
 
     control = os.path.join(home, CONTROL)
     pool = config.get("pool")
     if known and isinstance(pool, dict):
         pool["known_hosts"] = known
+    fleet = config.get("fleet")
+    if isinstance(fleet, dict):
+        fleet["ssh_config"] = False
+        fleet["settings"] = {**fleet.get("settings", {}), KEY_HOLDER: True}
 
     def made(how: Mapping[str, Any], gate: bool) -> dict[str, Any]:
         own = {"reader": "gate" if gate else "installed", "key": "", "become": False, "control_dir": control}

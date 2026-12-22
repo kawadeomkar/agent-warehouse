@@ -41,7 +41,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from claude_vm.fleet.record import RETIRED, FleetRecord
+from claude_vm.fleet.record import FILE, RETIRED, FleetRecord
 from claude_vm.schema import patterns
 
 # The mark's first word, and the value of `controller=` of a fleet with no control VM.
@@ -256,9 +256,39 @@ def may_change(mark: Mark | None, record: FleetRecord) -> str | None:
     return None
 
 
-def refusal(comment: str, record: FleetRecord) -> str | None:
-    """may_change's answer for a pool's comment, a comment that cannot be read refused in its own sentence."""
+# §16.11
+OWN = (
+    "this control VM's record of the fleet ({file}) names {held}, where the pool's mark names {marked}: the hand-over"
+    " to it, or its retire, stopped half way at the computer that ran it, and that run again there finishes it"
+)
+# §16.11
+THERE = (
+    "this control VM's record of the fleet ({file}) names {held}, where the pool's mark names {marked}, which holds the"
+    " pool: change the fleet at that control VM, or retire it there"
+)
+
+
+def _named(controller: str) -> str:
+    return "no control VM" if controller == NONE else f"the control VM {controller}"
+
+
+def at_control(mark: Mark | None, record: FleetRecord, own: str) -> str | None:
+    """At a control VM whose own ID the service hands (own, "" for none, never the record's alone): None where the mark
+    and record both name own, or both none; may_change's sentence where there is no mark, it is another fleet's, or
+    both name another control VM; THERE where the mark names a control VM not own; else OWN, naming both."""
+    if mark is None or mark.fleet != record.fleet:
+        return may_change(mark, record)
+    if mark.controller == record.controller:
+        return None if mark.controller in (NONE, own) else may_change(mark, record)
+    named = {"file": FILE, "held": _named(record.controller), "marked": _named(mark.controller)}
+    return (THERE if mark.controller not in (NONE, own) else OWN).format_map(named)
+
+
+def refusal(comment: str, record: FleetRecord, own: str | None = None) -> str | None:
+    """may_change's answer for a pool's comment, at_control's at a control VM whose own ID is own (None: a computer's
+    run), a comment that cannot be read refused in its own sentence."""
     try:
-        return may_change(parse(comment), record)
+        found = parse(comment)
     except Refused as error:
         return str(error)
+    return may_change(found, record) if own is None else at_control(found, record, own)

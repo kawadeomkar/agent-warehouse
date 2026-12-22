@@ -460,6 +460,11 @@ class Context:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(name, dir_fd=self._job.folder)
 
+    @property
+    def shared(self) -> str:
+        """The job's own control directory (units.CONTROL), every shared connection of its runs' in it (§16.11)."""
+        return self._job.control
+
     def control(self, account: str, port: int = units.SSH_PORT) -> str:
         """The path of the job's shared connection to a machine reached as account at port, its folder made the job's
         alone; Refused off Linux and where the path does not fit (units.fits)."""
@@ -778,6 +783,7 @@ class Job:
         _signalled(self._running(), signal.SIGKILL)
         await self._settled()
         await self._masters()
+        _removed(self.runs)
         if self.keys is not None:
             await self.keys.aclose()
         self.record.update(outcome=outcome, exit=0, ended=time.time(), why=why)
@@ -793,6 +799,17 @@ class Job:
     def _write(self) -> None:
         said = _said(self.record, self.events.secrets)
         replace(self.folder, runs.RECORD, json.dumps(said, indent=2) + "\n")
+
+
+def _removed(made: Iterable[runs.Job]) -> None:
+    """Each run directory this process made for the base runs made, removed (opening's, card L59b): one left is the
+    job's runtime folder's, which systemd removes with the job."""
+    from claude_vm.runs import rundir
+
+    for run in made:
+        if rundir.made(run) is not None:
+            with contextlib.suppress(OSError, ValueError, RuntimeError):
+                rundir.remove(run)
 
 
 def _runs_named(records: Iterable[Mapping[str, object]]) -> dict[str, object]:

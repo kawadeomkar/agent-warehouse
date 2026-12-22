@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from secrets import token_urlsafe
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from claude_vm import checks
 from claude_vm.control import names
@@ -287,7 +287,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.EXPORT_BACKUP: Allowed(frozenset(), export=True),
         names.RETIRE_HANDED: Allowed(frozenset(), export=True, wrap=True),
         names.DEPLOY: Allowed(
-            frozenset(row.name for row in ROWS) - TAILSCALE_API,
+            frozenset(row.name for row in ROWS) - TAILSCALE_API | {store.HOP_KEY},
             agent=True,
             file=True,
             handed=True,
@@ -442,7 +442,8 @@ class Holder:
     """The key holder over the store in folder: accounts gives each peer's role by uid, group a job's control group by
     pid, and kinds what each kind of job may be granted; fault is given each failure answered internal, keep the
     identity to carry across a restart, or None to drop it (kept), and agent the fleet key while unsealed. The service
-    gives it the devices the bridge may attach."""
+    gives it the devices the bridge may attach. Each connection's handler that serve starts is held in handling until
+    it ends."""
 
     def __init__(
         self,
@@ -472,6 +473,7 @@ class Holder:
         self.approved: dict[tuple[str, str], float] = {}
         self._said: dict[tuple[str, str], float] = {}
         self._lock: asyncio.Lock | None = None
+        self.handling: set[asyncio.Task[None]] = set()
         self._handlers: dict[str, Handler] = {
             UNLOCK: self._unlock,
             PUT: self._put,
@@ -606,6 +608,8 @@ class Holder:
         async def connected(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
             peer = self.peer(writer.get_extra_info("socket"))
             peer.connection = writer.transport
+            handler = cast("asyncio.Task[None]", asyncio.current_task())
+            self.handling.add(handler)  # §16.11
             try:
                 if peer.role is Role.BRIDGE:
                     try:
@@ -634,6 +638,7 @@ class Holder:
                     self._failed(CLOSE, error)
                 finally:
                     writer.close()
+                    self.handling.discard(handler)
 
         return await asyncio.start_unix_server(
             connected, sock=sock, limit=api.LINE_MOST, backlog=socket.SOMAXCONN, cleanup_socket=False

@@ -319,6 +319,20 @@ def text(record: FleetRecord) -> str:
     return _text(record)
 
 
+# §16.11
+SELF_FILE = "controller-id"
+
+
+def own_id(home: paths.Home) -> str:
+    """A control VM's own ID, as the hand-over's import keeps it at home's top (SELF_FILE, beside the fleet's folder,
+    never in it): "" where none is kept or it is no ID (card L66, review 684's D1)."""
+    try:
+        kept = (home.root / SELF_FILE).read_text(encoding="ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return kept if patterns.full("fleet_id", kept) else ""
+
+
 def handed(given: str) -> FleetRecord:
     """given, the fleet.json a controller's job was handed, as a record; Unreadable or Newer as read refuses one."""
     return _parsed(Path(HANDED), given)

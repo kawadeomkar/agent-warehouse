@@ -29,6 +29,7 @@ import base64
 import contextlib
 import dataclasses
 import functools
+import gc
 import hashlib
 import json
 import os
@@ -412,6 +413,7 @@ GRANTS = {
         "get": [
             "anthropic_api_key",
             "github_token",
+            "hop_key",
             "tailscale_auth_key",
             "token",
             "vm_password",
@@ -1165,6 +1167,55 @@ async def test_a_grant_ends_with_its_connection_and_drops_what_its_job_left_on_t
         writer.close()
     assert _code(await _call(holder, _job(GROUP_A), "grant.redeem", grant=grant)) == "grant.unknown"
     assert [line["verb"] for line in _log(folder)][-2:] == ["grant.redeem", "grant.close"]
+
+
+@pytest.mark.anyio
+async def test_a_handler_waiting_after_its_caller_s_end_is_held_until_it_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """L77, as L76 found at the relay: once a caller has sent its end (the bridge's, at its input's end), a handler
+    waiting on another connection is reached from nothing but itself, so serve holds it in handling, and a collection
+    while it waits ends no request. Today's handlers wait on a thread or the holder's lock; the stand-in reads a
+    connection of its own."""
+    holder = Holder({ME: Role.SERVICE}, tmp_path / "keys")
+    asked, collected = asyncio.Event(), asyncio.Event()
+
+    async def answering(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.readline()
+        asked.set()
+        await collected.wait()
+        writer.write(b"answered\n")
+        await writer.drain()
+        writer.close()
+
+    async with _listening(holder) as path:
+        other = str(Path(path).with_name("other"))
+
+        async def waiting(arguments: Mapping[str, object], peer: Peer) -> dict[str, object]:
+            reader, writer = await asyncio.open_unix_connection(other)
+            try:
+                writer.write(b"?\n")
+                return {"said": (await reader.readline()).decode().strip()}
+            finally:
+                writer.close()
+
+        monkeypatch.setitem(holder._handlers, service.STATUS, waiting)
+        standing = await asyncio.start_unix_server(answering, path=other)
+        try:
+            reader, writer = await asyncio.open_unix_connection(path)
+            writer.write(json.dumps({"jsonrpc": "2.0", "id": 7, "method": service.STATUS, "params": {}}).encode())
+            writer.write(b"\n")
+            writer.write_eof()
+            await asyncio.wait_for(asked.wait(), 10)
+            gc.collect()
+            collected.set()
+            said = await asyncio.wait_for(reader.read(), 10)
+            writer.close()
+        finally:
+            standing.close()
+            await standing.wait_closed()
+    replies = [json.loads(line).get("result") for line in said.splitlines()]
+    assert (replies, holder.handling) == ([{"said": "answered"}], set())
 
 
 def test_the_wait_doubles_from_one_second_to_its_ceiling() -> None:

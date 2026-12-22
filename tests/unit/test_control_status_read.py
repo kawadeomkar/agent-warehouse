@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
@@ -45,7 +46,7 @@ from test_aw_status_pool import API_ONLY, FLEET_VMS, _aw, _made, _report
 from claude_vm import route
 from claude_vm.cli import status_given, status_inputs, status_pool
 from claude_vm.control import handover, layer, names
-from claude_vm.control.job import main, status_read
+from claude_vm.control.job import main, status_read, verbs
 from claude_vm.control.keys import relay, store
 from claude_vm.control.keys import service as keys_service
 from claude_vm.control.names import Role
@@ -281,8 +282,10 @@ async def test_a_host_s_read_lands_status_json_s_report_through_get_alone_and_le
     report = _report(_aw(held, home, tmp_path, "--json", "--only", API_ONLY))
     assert set(document) == set(report)
     assert [vm["unapplied"] for vm in report["vms"]] == ["no", "yes", status_pool.NOT_KNOWN]
-    assert document["vms"] == report["vms"]
-    assert _todos(document) == _todos(report)
+    # Review 684's D3: aliases are each computer's, so the controller's read judges none.
+    assert all(vm["alias"] is None for vm in document["vms"]), document["vms"]
+    assert document["vms"] == [{**vm, "alias": None} for vm in report["vms"]]
+    assert _todos(document) == [todo for todo in _todos(report) if todo[1] != "it has no SSH alias"]
     changed = [vm for vm, text, _ in _todos(report) if text == status_pool.CHANGED_SINCE.format(name=vm)]
     assert changed == ["beta"]
 
@@ -374,18 +377,21 @@ EXPORT_PASSPHRASE = "unit-test-export-passphrase-0"
 async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_filed_and_its_record_is_the_mark_s(
     held, home, tmp_path, short, engine_guard, pki
 ) -> None:
-    """Card L66 (X25a's F7, F8): the fleet's export imported as the hand-over imports it, its VMs' host keys filed by
-    the key holder and its record naming the control VM, the pool's mark naming it too; the read then reads alpha and
-    beta over SSH by the keys the key holder files, says no line of the mark (neither the computer's refusal nor a
-    record behind it), and would say gamma, filed nowhere, with no command (deploy is no verb the controller runs)."""
+    """Card L66 (X25a's F7, F8) and review 684's D1, D3, D4, D7: the export imported as the hand-over imports it, the
+    VMs' host keys filed by the key holder, the record and the controller's own ID naming the control VM, the mark too;
+    the read dials alpha and beta by the keys the key holder files (beta's filed key another's), says no line of the
+    mark and no alias, beta's changed key as the key holder's, and gamma, running and filed nowhere, never dialled;
+    every line with no command or one the controller takes."""
     where = paths.home(REPO)
     key = vaultkey.open(where, key_file="", key_command=())
     made = {vmid: machine(tmp_path / "machines", name) for vmid, name in FLEET_VMS.items()}
+    _pve(held.base, "PUT", "fake/agent-ready-after", polls=0)
+    _pve(held.base, "POST", "nodes/pve/qemu/9012/status/start")
     for vmid, vm in made.items():
         also_takes(tmp_path / "machines", vm, reader.ACCOUNT)
         planted(held.base, vmid, vm)
-        if vm.name != "gamma":
-            sealed.keep_host_keys(where, key, vm.identity, [vm.key])
+    sealed.keep_host_keys(where, key, made[9010].identity, [made[9010].key])
+    sealed.keep_host_keys(where, key, made[9011].identity, [made[9012].key])
     recorded(held.base, list(made))
     engine_guard.first_on_path(ssh_stand_in(tmp_path / "ssh", made.values()))
     target = tmp_path / "fleet.age"
@@ -405,6 +411,7 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     ours = paths.held(tmp_path / "service")
     named = record.read(ours)
     assert named is not None and named.controller == CONTROLLER and named.handing_over is None
+    assert record.own_id(ours) == CONTROLLER
     mark_pool(held.base, named.fleet, controller=CONTROLLER)
     settings = status_given.settings(ours, held.host, environ=os.environ)
     settings["fleet"]["route"] = "direct"
@@ -420,14 +427,27 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     said = [(item["vm"], item["text"], item["command"]) for item in report["attention"]]
     assert [vm.name for vm in made.values() if vm.calls()] == ["alpha", "beta"], said
     assert not [item for item in said if item[0] == "proxmox" and "control VM" in item[1]], said
-    assert not [item for item in said if "host key" in item[1]], said
+    assert not [item for item in said if "alias" in item[1]], said
+    beta = model.FILED_CHANGED.format(address=made[9011].address, name="beta", alias=made[9011].identity)
+    assert [item for item in said if "SSH host key at" in item[1]] == [("beta", beta, "")], said
+    gamma = [item for item in said if item[0] == "gamma"]
+    assert ("gamma", f"not read: {status_pool.UNFILED.format(name='gamma')}", "") in gamma, gamma
+    assert all(_taken(command) for _, _, command in said), said
     for vm in (made[9010], made[9011]):
         checked = {option for call in vm.calls() for option in _options(call["argv"]) if "KnownHosts" in option}
         assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, checked
-    # gamma, stopped in the fake, is never dialled: its line, were it running, has no command (no deploy runs here).
-    pool = SimpleNamespace(own=True, known_hosts=str(known))
-    unfiled = status_pool.Pool.unkeyed(pool, None, "gamma", {}, made[9012].identity)  # type: ignore[arg-type]
-    assert unfiled == (status_pool.UNFILED.format(name="gamma"), "")
+
+
+def _taken(command: str) -> bool:
+    """Whether a read's command is none, or a verb the controller runs that its job takes: no deploy --only ssh-config
+    (verbs.ALIASES), no --adopt (verbs.ADOPTING), no --set a job refuses (verbs.SETTABLE) and no listed machine
+    (verbs.LISTED: the fleet lists none here)."""
+    words = shlex.split(command)
+    if not words:
+        return True
+    settable = verbs.SETTABLE.get(words[1], frozenset())
+    named = [word.partition("=")[0] for at, word in enumerate(words) if at and words[at - 1] == "--set"]
+    return bool(settable) and set(named) <= settable and "ssh-config" not in words and "--adopt" not in words
 
 
 def _digest(data: bytes) -> str:

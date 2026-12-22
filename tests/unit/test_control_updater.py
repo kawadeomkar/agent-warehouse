@@ -68,10 +68,11 @@ import tomllib
 from harness import GIT_ENV, REPO, load_module
 
 from claude_vm.cli import install
-from claude_vm.control import names
+from claude_vm.control import handover, names
 from claude_vm.control.service import api, keyfiles, starter
 from claude_vm.control.service import store as service_store
 from claude_vm.control.updater import updater
+from claude_vm.fleet import record
 from claude_vm.schema import patterns
 
 UPDATER = REPO / "lib" / "claude_vm" / "control" / "updater" / "updater.py"
@@ -1208,6 +1209,14 @@ def test_every_program_lib_starts_by_its_module_is_a_root_of_the_release_and_its
         started |= set(PROGRAM.findall(path.read_text(encoding="utf-8")))
     assert {"claude_vm.cli.status_given", "claude_vm.control.handover", "claude_vm.control.keys.main"} <= started
     assert sorted(started - set(_driver().IMPORTED)) == []
+
+
+def test_the_controller_scenario_s_import_asks_what_the_control_vm_s_import_takes() -> None:
+    """Card L66 and N224's verify: the driver's import request is one handover's import takes (IMPORT_FIELDS, the
+    control VM's ID a fleet ID), as control's own is, so the scenario imports, never stops at UNIMPORTED."""
+    data, controller = b"an export", record.new_id()
+    asked = _driver().import_asked(data, controller)
+    assert handover._import_request(asked, data) == (asked["digest"], None, controller)
 
 
 def test_a_running_release_no_order_places_is_refused_before_anything_is_fetched(host: Host) -> None:

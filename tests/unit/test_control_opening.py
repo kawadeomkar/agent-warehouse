@@ -15,37 +15,55 @@ import asyncio
 import dataclasses
 import json
 import os
-from collections.abc import Mapping
+import re
+import shutil
+import tempfile
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from fleet_fixture import Template
+from aw_machine import SSH_FOLDER, Machine, offered
+from fleet_fixture import Template, mark_pool
 from harness import REPO
-from test_aw_create import made  # noqa: F401
+from test_aw_create import FIRST, KEY, SECOND, made  # noqa: F401
 from test_aw_destroy import Fake
 from test_control_destroy import fake, pki  # noqa: F401
 
 from claude_vm.control import layer, names
 from claude_vm.control.job import images, opening, verbs
 from claude_vm.control.job import main as job_main
-from claude_vm.control.keys import service
-from claude_vm.control.service import api
+from claude_vm.control.keys import service, store
+from claude_vm.control.service import api, attention
 from claude_vm.engine import deploy, fleet, fleet_keys, golden, routes
-from claude_vm.fleet import hosts, machines, overrides, paths, sealed, secrets, vaultkey
+from claude_vm.fleet import hosts, machines, overrides, paths, record, sealed, secrets, vaultkey
 from claude_vm.hosts.model import Request
 from claude_vm.secret import Secret
-from claude_vm.ssh import connections, runner
 
 # Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
 EACH_WORKER = {"worker_fleet"}
 TAKEN_VM = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
+# The control VM a hand-over names in the pool's mark, the record it imports and the ID it keeps (review 684's D1).
+CONTROLLER = "c0c0c0c0-0000-4000-8000-00000000c0c0"
+REPAIR = "aw deploy --only template"
+STEP = 0.02
+OVERLAP = 0.5
 
 
 @pytest.fixture(scope="module")
 def worker_fleet(tmp_path_factory) -> Template:
     return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
+@pytest.fixture(autouse=True)
+def temporary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder a job's run directory is made in (rundir.parent, the unit's runtime folder at a controller), the
+    test's own: a run a test leaves is gone with it."""
+    folder = tmp_path / "tmp"
+    folder.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(folder))
+    return folder
 
 
 TAILSCALE = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
@@ -109,14 +127,38 @@ def _vault() -> dict[str, Secret]:
     return {entry: value for entry, value in (sealed.read(where, key) or {}).items() if isinstance(value, Secret)}
 
 
+def handed_over_at(base: str) -> None:
+    """The pool's mark of the fleet at _where naming CONTROLLER, as a hand-over leaves it (review 684's D1)."""
+    fleet = record.read(_where())
+    assert fleet is not None
+    mark_pool(base, fleet.fleet, controller=CONTROLLER)
+
+
+@pytest.fixture(autouse=True)
+def handed_over(request: pytest.FixtureRequest) -> None:
+    """handed_over_at for a test of this file that has a fake Proxmox."""
+    for name in ("fake", "made"):
+        if name in request.fixturenames:
+            handed_over_at(request.getfixturevalue(name).base)
+
+
+def _files(environ: Mapping[str, str]) -> dict[str, Any]:
+    """layer.files at the fleet's home as a control VM's service reads them after the hand-over: its record naming
+    CONTROLLER, the import's, and its own ID CONTROLLER (layer.SELF)."""
+    files = layer.files(_where(), environ)
+    held = record.handed(files[layer.RECORD])
+    named = dataclasses.replace(held, format=max(held.format, record.CONTROLLED), controller=CONTROLLER)
+    return {**files, layer.RECORD: record.text(named), layer.SELF: CONTROLLER}
+
+
 def _handed() -> dict[str, object]:
     """What the service hands each job beside its own (control/service/main.py's handed): the layer, the controller's
-    own rows and the fleet's files, read at the fleet's home."""
+    own rows and the fleet's files, read at the fleet's home, as after the hand-over (_files)."""
     where = _where()
     return {
         layer.INPUT: layer.of(where, {}, os.environ),
         layer.OWN: layer.own(where, os.environ),
-        layer.FILES: layer.files(where, os.environ),
+        layer.FILES: _files(os.environ),
     }
 
 
@@ -133,13 +175,14 @@ def _unvaulted(monkeypatch: pytest.MonkeyPatch) -> None:
 def _ctx(
     tmp_path: Path, kind: str, arguments: Mapping[str, object], keys: Keys, handed: Mapping[str, Any]
 ) -> tuple[job_main.Context, SimpleNamespace]:
-    """A job's Context of kind over a job stood in: its home a folder of its own, the inputs handed, keys its grant's
-    key holder."""
+    """A job's Context of kind over a job stood in: its home a folder of its own, its control directory in it, the
+    inputs handed, keys its grant's key holder."""
     home = tmp_path / "job-home"
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     events = Events()
     job = SimpleNamespace(
-        id="2026122112000001", method=kind, arguments=dict(arguments), home=str(home), layer=handed.get(layer.INPUT),
+        id="2026122112000001", method=kind, arguments=dict(arguments), home=str(home), control=str(home / "cp"),
+        layer=handed.get(layer.INPUT),
         controller=handed.get(layer.OWN) or {}, files=handed.get(layer.FILES), runs=[], events=events,
         granted=lambda: keys,
     )  # fmt: skip
@@ -151,6 +194,10 @@ def _ctx(
 
     job.held = held
     return job_main.Context(cast("Any", job)), job
+
+
+def _unread(*given: object, **named: object) -> None:
+    raise fleet.Refused("the host did not answer")
 
 
 def _opened(ctx: job_main.Context, host: str, words: tuple[str, ...] = ()) -> images.Opened:
@@ -177,6 +224,8 @@ def test_a_deploy_s_host_opens_against_the_fake_from_what_the_service_handed_and
         # Card L59: its key holder keeps a VM's key in the vault's place, the one key the job's known-hosts files.
         alias = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
         assert found.held is not None and "files 0 keys for it" in fleet_keys.keep(found, alias)
+        # Review 695's M1: the run's shared connections are the job's own control directory's (units.CONTROL).
+        assert found.held.control == ctx.shared == job.control
         assert found.tokens[host].reveal() == vault[secrets.entry("token", host=host)].reveal()
         assert found.taken == frozenset()
         assert not TAILSCALE & set(found.secrets) and not TAILSCALE & {entry.partition("@")[0] for entry in keys.asked}
@@ -184,7 +233,9 @@ def test_a_deploy_s_host_opens_against_the_fake_from_what_the_service_handed_and
     allowed = service.GRANTS[names.DEPLOY].get
     assert keys.asked and all(entry.partition("@")[0] in allowed for entry in keys.asked), keys.asked
     assert opened.run.job.read()["host"] == host and opened.route is None
-    assert job.runs == [] and opened.run.directory is None
+    # Card L59b: the run is in the job's fleet home's jobs/, beside its locks, with its run directory.
+    assert Path(opened.run.job.folder).parent == paths.jobs_dir(found.home)
+    assert job.runs == [] and opened.run.directory is not None and opened.run.directory.is_dir()
     again = _opened(ctx, host)
     assert again.host.home == found.home
     again.host.close()
@@ -208,7 +259,7 @@ def _alias(name: str, origin: str) -> str:
 
 def _handed_at(person: Path) -> dict[str, object]:
     """_handed, the service's user home person, whose managed SSH config it hands."""
-    return {**_handed(), layer.FILES: layer.files(_where(), {**os.environ, "HOME": str(person)})}
+    return {**_handed(), layer.FILES: _files({**os.environ, "HOME": str(person)})}
 
 
 def _deployed(
@@ -218,14 +269,17 @@ def _deployed(
     handed: Mapping[str, Any],
     *chosen: str,
     said: list[str],
+    inputs: Mapping[str, object] | None = None,
     **more: object,
 ) -> tuple[str, list[str]]:
-    """chosen deployed by production's deploy job (job_main.works()), nothing of it patched, asked more beside: its end
-    and what it said, each secret it asked the key holder for put in said. The job's home gets no machines.yml."""
+    """chosen deployed by production's deploy job (job_main.works()), patched in nothing but what its caller stands in,
+    asked more beside, its plan's inputs (none by default): its end and what it said, each secret it asked the key
+    holder for put in said. The job's home gets no machines.yml."""
     keys = Keys(names.DEPLOY, host, vault)
     arguments = {verbs.HOSTED: host, "names": list(chosen), **more}
     ctx, job = _ctx(folder, names.DEPLOY, arguments, keys, handed)
-    job.approved, job.agent, job.machines, job.shielded, job.outlasting, job.inputs = (), False, (), 0, [], {}
+    job.approved, job.agent, job.machines, job.shielded, job.outlasting = (), False, (), 0, []
+    job.inputs = dict(inputs or {})
     job.stopping = asyncio.Event()
     end = asyncio.run(job_main.works()[names.DEPLOY](ctx))
     held = paths.held(os.path.join(job.home, opening.HOME))
@@ -234,7 +288,7 @@ def _deployed(
     return end, [str(event["text"]) for event in job.events.said]
 
 
-def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against_the_fake_with_nothing_patched(
+def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against_the_fake(
     fake: Fake,  # noqa: F811
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -244,7 +298,8 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     refused; the managed SSH config's, a name another host's alias records refused; another host, which a job cannot
     ask, refused by name, as is one whose files the service could not read; and a VM whose host key the job does not
     file refused by name. machines.yml is never written into the job's home. A name none of them refuses goes on to the
-    route, whose ssh -G a test's stand-in refuses (the next test settles it direct)."""
+    route, whose ssh -G a test's stand-in refuses (the next test settles it direct). Nothing of the job is patched but
+    the template's read in the repair's case, stood in unread (review 696's L-B)."""
     host, vault, where, person = _host(), _vault(), _where(), tmp_path / "person"
     _unvaulted(monkeypatch)
     (paths.fleet_dir(where) / machines.FILE).write_text(LISTED)
@@ -272,9 +327,16 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     end, said = _deployed(tmp_path / "set", host, vault, _handed_at(person), said=asked, **words)
     assert end == "failed" and verbs.LISTED.format(names="pi", be="is") in said and asked == [], said
     (paths.fleet_dir(where) / machines.FILE).unlink()
-    end, said = _deployed(tmp_path / "keyed", host, vault, _handed_at(person), "alpha", said=asked)
+    # Review 695's L2: the host's repair the service handed is said as the template's line with its command, the
+    # template's read standing in unread (images.waiting then finds the item), before the VM is refused.
+    waits = attention.line("todo", "The base template on the host waits for a computer.", REPAIR)
+    with monkeypatch.context() as unread:
+        unread.setattr(images, "_settings", _unread)
+        repairs = {verbs.REPAIRS: [waits]}
+        end, said = _deployed(tmp_path / "keyed", host, vault, _handed_at(person), "alpha", said=asked, inputs=repairs)
     unfiled = fleet.UNFILED.format(names="alpha", be="is", why="", them="it")
     assert end == "failed" and any(unfiled in line for line in said), said
+    assert said.index(str(waits["text"])) + 1 == said.index(REPAIR), said
     layout = hosts.Layout(where)
     fields = dict(overrides.literals(layout.hosts_dir / host / hosts.HOST_FILE, hosts.HOST_FIELDS)[0])
     fields = {key: value for key, value in fields.items() if key not in ("trust_kind", "fingerprint")}
@@ -294,38 +356,172 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     assert end == "failed" and any(unasked in line for line in said) and asked == [], said
 
 
-def test_a_deploy_job_s_create_takes_the_key_of_the_vm_it_made_and_never_refuses_it_as_unfiled(
-    made: object,  # noqa: F811
+class Holder:
+    """The key holder on a socket of the test's own, as the job's real Keys client reaches it (control/keys/client.py),
+    each ask answered as it comes: secret.get, setting.get and host.key as keys answers them; host.file kept in filed,
+    its VM's login let in from then on (aw_machine.offered: a line of KEY in its authorized_keys), as the relay signs
+    for a VM once its key is filed, the first answered only once another ask came or OVERLAP passed, so that the two
+    VMs' asks overlap on the one client unless it holds each until the one before is answered (review 695's H1);
+    host.unfile kept in unfiled."""
+
+    def __init__(self, keys: Keys, machines: Sequence[Machine]) -> None:
+        self.keys, self.machines = keys, {each.identity: each for each in machines}
+        self.filed: list[tuple[str, str]] = []
+        self.unfiled: list[str] = []
+        self.arrived = self.filing = 0
+
+    async def served(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        answering: set[asyncio.Task[None]] = set()
+        while line := await reader.readline():
+            self.arrived += 1
+            answering.add(asyncio.create_task(self._answered(json.loads(line), writer)))
+        await asyncio.gather(*answering)
+        writer.close()
+
+    async def _answered(self, asked: Mapping[str, Any], writer: asyncio.StreamWriter) -> None:
+        try:
+            result = await self._answer(asked["method"], asked["params"])
+            said: dict[str, object] = {"result": result}
+        except api.Refused as refused:
+            said = {"error": {"code": -32000, "message": refused.code, "data": {"code": refused.code}}}
+        writer.write(json.dumps({"jsonrpc": "2.0", "id": asked["id"], **said}).encode() + b"\n")
+        await writer.drain()
+
+    async def _overlapped(self) -> None:
+        arrived = self.arrived
+        for _ in range(int(OVERLAP / STEP)):
+            if self.arrived > arrived:
+                return
+            await asyncio.sleep(STEP)
+
+    async def _answer(self, verb: str, given: Mapping[str, str]) -> dict[str, object]:
+        if verb == "host.file":
+            self.filing += 1
+            if self.filing == 1:
+                await self._overlapped()
+            self.filed.append((given["host"], given["key"]))
+            home = self.machines[given["host"]].home / ".ssh"
+            home.mkdir(exist_ok=True)
+            (home / "authorized_keys").write_text(KEY + "\n")
+            return {"filed": True}
+        if verb == "host.unfile":
+            self.unfiled.append(given["host"])
+            return {"unfiled": True}
+        return await self.keys.ask(verb, given)
+
+
+def test_a_deploy_job_at_a_controller_makes_two_vms_through_the_real_key_holder_client_and_files_each_one_s_key(
+    made: Any,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    engine_guard: Any,
+    temporary: Path,
+) -> None:
+    """Card L59b (review 683's H1 end to end): production's deploy job, nothing of it patched, makes two VMs at a
+    controller: its route settled there (direct, the fake's address as host.yml writes it: no ssh -G), its shared
+    connections in the job's control directory, its run in the job's fleet home with its run directory, and each VM's
+    first use filed through the real Keys client, the two filings at once (Holder, review 695's H1), its login let in
+    once filed, never taken back. The VMs are tests/unit/aw_machine.py's stand-ins, cloned by the fake (made); the job
+    reaches each through provision's end: clone, start, address, first use and the key filed."""
+    from claude_vm.control.keys.client import Keys as Client
+
+    host = _host()
+    vault = {**_vault(), "vm_password": Secret("cloud-init's own")}
+    _unvaulted(monkeypatch)
+    first, second = made.stand_in("one", FIRST), made.stand_in("two", SECOND)
+    for each in (first, second):
+        offered(each, KEY)
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    keys = Keys(names.DEPLOY, host, vault)
+    holder = Holder(keys, (first, second))
+    arguments = {verbs.HOSTED: host, "names": ["delta", "echo"], "only": "provision"}
+    ctx, job = _ctx(tmp_path / "made", names.DEPLOY, arguments, keys, _handed_at(tmp_path / "person"))
+    job.approved, job.agent, job.machines, job.shielded, job.outlasting, job.inputs = (), False, (), 0, [], {}
+    short = Path(tempfile.mkdtemp(prefix="held", dir="/tmp"))
+    job.control = str(short / "cp")
+
+    async def run() -> str:
+        job.stopping = asyncio.Event()
+        server = await asyncio.start_unix_server(holder.served, str(short / "k.sock"))
+        client = await Client.connect(short / "k.sock")
+        job.granted = lambda: client
+        try:
+            return await job_main.works()[names.DEPLOY](ctx)
+        finally:
+            await client.aclose()
+            server.close()
+            await server.wait_closed()
+
+    try:
+        end = asyncio.run(run())
+    finally:
+        shutil.rmtree(short)
+    said = [str(event["text"]) for event in job.events.said]
+    assert end == "succeeded", "\n".join(said)
+    assert set(holder.filed) == {(each.identity, each.key) for each in (first, second)}, holder.filed
+    assert holder.unfiled == [] and all(entry.partition("@")[0] != store.HOP_KEY for entry in keys.asked)
+    for vmid, each in ((FIRST, first), (SECOND, second)):
+        assert made.record(vmid).uuid == each.uuid and made.status(vmid) == "running"
+        assert [call["outcome"] for call in each.calls()][:1] == ["refused: no line of the key offered"], each.calls()
+    [run_of] = job.runs
+    assert Path(run_of.folder).parent.name == "jobs" and any(temporary.iterdir())
+
+
+def test_a_deploy_s_hop_is_made_from_the_hop_key_the_key_holder_keeps_asked_then_alone_and_once(
+    fake: Fake,  # noqa: F811
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Review 676's M1 and H2: past every guard, the route settled direct (card L59b settles it at a controller), a
-    job's create stops at the run's locks, found beside its run once card L59b gives it a run directory. With probe
-    P1's stand-in for that (opening.RUNS a state folder's jobs/), the VM it cloned is never refused for a host key the
-    job does not file (fleet.UNFILED): its step 8 is reached, which takes the key at first use. The fake's template is
-    this version's (tests/unit/test_aw_create.py's made)."""
-    host, person = _host(), tmp_path / "person"
-    vault = {**_vault(), "vm_password": Secret("cloud-init's own")}
-    _unvaulted(monkeypatch)
-    used: list[object] = []
+    """Card L59b, Q7: a deploy's host asks the key holder for the hop's key (store.HOP_KEY) only once a route goes
+    through it (Held.hop), once a control directory: at host.yml's address, jump (else ssh_user) and port, its host's
+    keys the lines the service handed (layer.HOP_KEYS), the key in the job's own agent (reach.hopped, its ssh-agent and
+    ssh-add stood in), which every line of the hop's names. Refused where the key holder keeps no hop's key, and where
+    the service handed no host key of the hop's."""
+    from test_control_reach import Child
 
-    async def direct(*given: object, **named: object) -> dict[str, object]:
-        return routes._direct("direct")
+    from claude_vm.control.job import reach
+    from claude_vm.fleet.opened import Refused
 
-    async def first_use(route: object, target: object) -> object:
-        used.append(target)
-        raise runner.Refused("the first use is stood in")
+    host, handed = _host(), _handed()
+    vault = {**_vault(), store.HOP_KEY: Secret(service._ed25519())}
+    line = store.public(Secret(service._ed25519()))
+    files = cast("dict[str, Any]", handed[layer.FILES])
+    hosted = {**files[layer.HOSTS], host: {**files[layer.HOSTS][host], layer.HOP_KEYS: [line]}}
+    started: list[list[str]] = []
 
-    monkeypatch.setattr(connections.Connections, "route", direct)
-    monkeypatch.setattr(routes.Route, "first_use", first_use)
-    asked: list[str] = []
-    end, said = _deployed(tmp_path / "passed", host, vault, _handed_at(person), "delta", said=asked, only="provision")
-    assert end == "failed" and any("its locks are beside it there" in line for line in said), "\n".join(said)
-    assert "clone" in said and used == [], said
-    monkeypatch.setattr(opening, "RUNS", "jobs")
-    end, said = _deployed(tmp_path / "made", host, vault, _handed_at(person), "delta", said=asked, only="provision")
-    assert not any(fleet.UNFILED.format(names="delta", be="is", why="", them="it") in line for line in said), said
-    assert end == "failed" and "key" in said and len(used) == 1, said
+    async def start(self: object, argv: list[str], **given: object) -> Child:
+        started.append(list(argv))
+        if argv[0] == reach.SSH_AGENT:
+            Path(argv[-1]).touch()
+        return Child(None if argv[0] == reach.SSH_AGENT else 0)
+
+    monkeypatch.setattr(job_main.Context, "start", start)
+    keys = Keys(names.DEPLOY, host, vault)
+    given = {**handed, layer.FILES: {**files, layer.HOSTS: hosted}}
+    ctx, _ = _ctx(tmp_path, names.DEPLOY, {verbs.HOSTED: host}, keys, given)
+    unkept = Keys(names.DEPLOY, host, vault, refused={store.HOP_KEY: "secret.unset"})
+    refusing, _ = _ctx(tmp_path / "unkept", names.DEPLOY, {verbs.HOSTED: host}, unkept, given)
+    bare, _ = _ctx(tmp_path / "bare", names.DEPLOY, {verbs.HOSTED: host}, keys, handed)
+
+    async def body() -> tuple[list[str], list[Mapping[str, object]], hosts.HostFile]:
+        opened = await opening.Fleet().opened(ctx, host, ())
+        with opened.host as found:
+            assert found.held is not None and found.held.hop is not None
+            before = list(keys.asked)
+            made = [await asyncio.to_thread(found.held.hop, "/tmp/cp") for _ in range(2)]
+            unhopped, unkept = opening.UNHOPPED.format(code="secret.unset", host=host), opening.UNKEPT.format(host=host)
+            for each, said in ((refusing, unhopped), (bare, unkept)):
+                with pytest.raises(Refused, match=f"^{re.escape(said)}"):
+                    await opening._hop(each, host, found.fields, "/tmp/cp")
+            return before, made, found.fields
+
+    before, (one, two), fields = asyncio.run(body())
+    assert store.HOP_KEY not in before and keys.asked.count(store.HOP_KEY) == 1 and one is two, keys.asked
+    agent = reach.hop_file(ctx.home, reach.HOP_AGENT, host)
+    assert (one["host"], one["user"], one["port"]) == (fields.address, fields.jump or fields.ssh_user, fields.ssh_port)
+    assert one["agent"] == agent and one["pinned"] is True
+    assert Path(str(one["known_hosts"])).read_text().endswith(line + "\n")
+    assert [argv[0] for argv in started] == [reach.SSH_AGENT, reach.SSH_ADD] and started[0][-1] == agent
 
 
 def test_a_home_handed_nothing_reads_its_files_and_one_handed_reads_what_was_handed_in_their_place(

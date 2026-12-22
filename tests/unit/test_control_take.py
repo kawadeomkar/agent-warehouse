@@ -200,6 +200,8 @@ async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fle
     # test: card L66, the control VM's own record names it, with no hand-over under way (X25a's F8)
     named = record.read(paths.held(root))
     assert named is not None and (named.fleet, named.controller, named.handing_over) == (FLEET, CONTROLLER, None)
+    # test: review 684's D1, the controller's own ID kept beside the fleet's folder, never in it, which jobs are handed
+    assert record.own_id(paths.held(root)) == CONTROLLER and (root / record.SELF_FILE).stat().st_mode & 0o777 == 0o600
     assert not (fleet / sealed.FILE).exists() and not (root / handover.STAGING).exists()
     # test: review 685's H2, the key holder keeps claude_code_settings and the service's fleet folder none of it
     assert sorted(p.name for p in fleet.iterdir()) == sorted(["fleet.json", hopkeys.FILE, "hosts"])

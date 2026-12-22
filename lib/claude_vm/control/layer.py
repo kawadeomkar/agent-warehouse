@@ -26,7 +26,13 @@ LISTED: Final = "listed"
 UNLISTED: Final = "unlisted"
 ALIASES: Final = "aliases"
 TAKEN: Final = "taken"
-ROWS: Final = ("network_proxy", "tls_ca_file")
+SELF: Final = "self"
+HOP_KEYS: Final = "hop_keys"
+OPTIONS: Final = "vm_ssh_options"
+AGENT_OPTION: Final = "IdentityAgent"
+ROWS: Final = ("network_proxy", "tls_ca_file", OPTIONS)
+HOSTED_ROWS: Final = ("vm_ssh_route",)
+MACHINE_ROWS: Final = (OPTIONS,)
 MOST: Final = 1 << 18
 EACH_MOST: Final = 1 << 16
 FLEET: Final = "fleet"
@@ -98,18 +104,19 @@ def _host(home: paths.Home, host: str, environ: Mapping[str, str]) -> dict[str, 
 
 
 def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, Any]:
-    """The fleet's files a job opens a host from (card L46k), none a secret: its record (fleet.json, None where none
-    or unread), each host's host.yml as its reader takes it with its anchor's certificates, by folder, a host unread
-    None; machines.yml's text (LISTED, "" for none; UNLISTED why it or the managed SSH config is unread, each held to
-    EACH_MOST), the managed SSH config's (ALIASES) and the VMs taken (TAKEN), cards L46q and L58; nothing at no home.
-    Unread past MOST as JSON, or the VMs taken no text."""
+    """The fleet's files a job opens a host from (card L46k), none a secret: its record (fleet.json, None where none or
+    unread), each host's host.yml with its anchor's certificates and its hop's key lines (HOP_KEYS, L59b), by folder, a
+    host unread None; machines.yml's text (LISTED, "" for none; UNLISTED why it or the SSH config is unread, each held
+    to EACH_MOST), the managed SSH config's (ALIASES), the VMs taken (TAKEN), L46q and L58, the control VM's own ID
+    (SELF, record.own_id); nothing at no home. Unread past MOST as JSON, or the VMs taken no text."""
     from claude_vm.fleet import hosts as layout
     from claude_vm.fleet import record, taken
     from claude_vm.hosts import model
 
-    found: dict[str, Any] = {RECORD: None, HOSTS: {}, LISTED: "", UNLISTED: "", ALIASES: "", TAKEN: []}
+    found: dict[str, Any] = {RECORD: None, HOSTS: {}, LISTED: "", UNLISTED: "", ALIASES: "", TAKEN: [], SELF: ""}
     if home is None:
         return found
+    found[SELF] = record.own_id(home)
     try:
         kept = record.read(home)
         found[RECORD] = None if kept is None else record.text(kept)
@@ -120,7 +127,7 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
         folders = held.folders()
     except (layout.Refused, OSError):
         folders = list[str]()
-    found[HOSTS] = {name: _fields(held, name) for name in folders if not model.name_refusal(name)}
+    found[HOSTS] = {name: _fields(home, held, name) for name in folders if not model.name_refusal(name)}
     found[LISTED], found[UNLISTED] = _listed(home)
     found[ALIASES], unaliased = _aliases(held)
     found[UNLISTED] = found[UNLISTED] or unaliased
@@ -179,11 +186,11 @@ def _aliases(held: hosts.Layout) -> tuple[str, str]:
         return "", ""
 
 
-def _fields(held: hosts.Layout, name: str) -> dict[str, object] | None:
-    """name's host.yml as held reads it, its fields as the file holds them, and its anchor; None where either cannot be
-    read."""
+def _fields(home: paths.Home, held: hosts.Layout, name: str) -> dict[str, object] | None:
+    """name's host.yml as held reads it, its fields as the file holds them, its anchor, and its hop's key lines home
+    keeps; None where either of the first cannot be read."""
+    from claude_vm.fleet import hopkeys, overrides
     from claude_vm.fleet import hosts as layout
-    from claude_vm.fleet import overrides
 
     try:
         fields = held.fields(name)
@@ -191,21 +198,43 @@ def _fields(held: hosts.Layout, name: str) -> dict[str, object] | None:
         raw = overrides.literals(held.hosts_dir / name / layout.HOST_FILE, layout.HOST_FIELDS)[0]
     except (layout.Refused, overrides.Refused, OSError):
         return None
-    return {FIELDS: {str(key): value for key, value in raw.items()}, ANCHOR: anchor}
+    hops = list(hopkeys.read(home, name))
+    return {FIELDS: {str(key): value for key, value in raw.items()}, ANCHOR: anchor, HOP_KEYS: hops}
 
 
 def own(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, object]:
-    """The controller's own values of ROWS, this computer's rows a job reads beside the layer, from the client.yml at
-    home (none: none); Unread where it cannot be read."""
-    from claude_vm.fleet import overrides, registry
+    """The controller's own values of ROWS, this computer's rows a job reads beside the layer, of HOSTED_ROWS for each
+    host its client.yml's hosts names them for (HOSTS) and of MACHINE_ROWS for each machine its machines names them
+    for (MACHINES), from the client.yml at home (none: none), OPTIONS unsigned (cards L59b, review 695's L5); Unread
+    where it cannot be read."""
+    from claude_vm.fleet import overrides
 
     if home is None:
         return {}
     try:
-        client = overrides.read(home, None, environ=environ).client.settings
+        client = overrides.read(home, None, environ=environ).client
     except (overrides.Refused, OSError) as error:
         raise Unread(f"the controller's own settings cannot be read ({error})") from None
-    return {name: registry.plain(client[name]) for name in ROWS if name in client}
+    found: dict[str, object] = _rows(client.settings, ROWS)
+    for key, rows, kept in ((HOSTS, HOSTED_ROWS, client.hosts), (MACHINES, MACHINE_ROWS, client.machines)):
+        held = {name: each for name, values in kept.items() if (each := _rows(values, rows))}
+        found.update({key: held} if held else {})
+    return found
+
+
+def unsigned[Value](options: Mapping[str, Value]) -> dict[str, Value]:
+    """options, vm_ssh_options' value, with no AGENT_OPTION: a machine at a controller signs through the job's relay
+    alone (§16.11)."""
+    return {str(name): value for name, value in options.items() if str(name).lower() != AGENT_OPTION.lower()}
+
+
+def _rows(values: Mapping[str, object], rows: Collection[str]) -> dict[str, object]:
+    """Each of rows values holds, plain, OPTIONS unsigned."""
+    from claude_vm.fleet import registry
+
+    found = {name: registry.plain(values[name]) for name in rows if name in values}
+    given = found.get(OPTIONS)
+    return {**found, OPTIONS: unsigned(given)} if isinstance(given, Mapping) else found
 
 
 def text(layer: Mapping[str, object]) -> str:
@@ -219,12 +248,17 @@ def layers(
     environ: Mapping[str, str] = os.environ,
     controller: Mapping[str, Any] | None = None,
 ) -> overrides.Layers:
-    """The three layers a run against host reads (overrides.Layers), from layer, its client.yml controller's ROWS alone
-    (own's), every other row of this computer's at its default; Unread where either is not what of_ and own make, or
-    layer holds host's settings unread."""
+    """The three layers a run against host reads (overrides.Layers), from layer, its client.yml controller's ROWS,
+    HOSTED_ROWS and MACHINE_ROWS alone (own's), every other row of this computer's at its default; Unread where either
+    is not what of_ and own make, or layer holds host's settings unread."""
     from claude_vm.fleet import overrides
 
-    rows = {name: value for name, value in (controller or {}).items() if name in ROWS}
+    kept = controller or {}
+    rows: dict[str, object] = _rows(kept, ROWS)
+    for key, named in ((HOSTS, HOSTED_ROWS), (MACHINES, MACHINE_ROWS)):
+        given = kept.get(key)
+        if isinstance(given, Mapping):
+            rows[key] = {str(name): _rows(each, named) for name, each in given.items() if isinstance(each, Mapping)}
     try:
         given = None if host is None else layer[HOSTS].get(host, {})
         if host is not None and given is None:
