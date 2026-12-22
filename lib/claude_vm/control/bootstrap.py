@@ -2603,7 +2603,7 @@ def _half(half: Half) -> Halves:
         lost = UNTAILED.replace("{at}", dialled)
         return await handed(ctx.job, folder, plan, step, request, None, program, most, at=dialled, lost=lost, tail=tail)
 
-    async def imported(at: str) -> str:
+    async def imported(at: str, controller: str) -> str:
         import hashlib
 
         from ..fleet import importing
@@ -2620,7 +2620,8 @@ def _half(half: Half) -> Halves:
             data = await asyncio.to_thread(importing.source, Path(export))
         except importing.Refused as refusal:
             raise Refused(str(refusal)) from None
-        request = {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": None}
+        digest = hashlib.sha256(data).hexdigest()
+        request = {"digest": digest, "export": len(data), "passphrase": None, "controller": controller}
         say(IMPORTING)
         typed = sealed_with[0].reveal() if sealed_with else None
         answer = await over(at, handover.IMPORT, {**request, "passphrase": typed}, INSTALL_MOST, tail=data)
@@ -2797,7 +2798,7 @@ def _half(half: Half) -> Halves:
         left = _left_behind(changed)
         if before:
             await asyncio.to_thread(held_key, folder)
-        imported_said = "" if restoring is not None or before else await imported(at)
+        imported_said = "" if restoring is not None or before else await imported(at, controller)
         adopted_said = ""
         if not logins:
             say("Signing in as the host's administrator: the last step names the controller in the pool's mark.")

@@ -1163,6 +1163,9 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     named = json.loads((folder / client_state.FILE).read_text())["controller"]
     found = record.read(_home(tmp_path / "yes"))
     assert found is not None and (found.format, found.controller, found.handing_over) == (2, named, None)
+    # test: card L66, the import names the controller, which the control VM's own record names (X25a's F8)
+    framed = [each["stdin"].partition("\n")[0] for each in _calls(tmp_path / "yes" / "ssh", "import")]
+    assert [json.loads(each)["controller"] for each in framed] == [named]
     assert mark.parse(_comment(host[0])) == mark.Mark(found.fleet, named)
     last = f"names the controller {named}: from this computer every verb is asked of it, and aw control sync collects"
     assert out.endswith(f"{last} the sessions a destroy saves there.")

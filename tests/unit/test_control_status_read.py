@@ -37,20 +37,20 @@ from typing import Any, cast
 import pytest
 import test_control_schedule as scheduled
 from aw_machine import LOOPBACK, also_takes, filed, hop, hop_modes, machine, planted, ssh_stand_in
-from fleet_fixture import Template, recorded
+from fleet_fixture import Template, mark_pool, recorded
 from harness import ENGINE_TOKEN, ENGINE_USER, REPO, _pve
 from pki import proxmox_pki
 from test_aw_status_pool import API_ONLY, FLEET_VMS, _aw, _made, _report
 
 from claude_vm import route
 from claude_vm.cli import status_given, status_inputs, status_pool
-from claude_vm.control import layer, names
+from claude_vm.control import handover, layer, names
 from claude_vm.control.job import main, status_read
+from claude_vm.control.keys import relay, store
 from claude_vm.control.keys import service as keys_service
-from claude_vm.control.keys import store
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, attention, jobs, starter
-from claude_vm.fleet import hopkeys, hosts, overrides, paths, sealed, vaultkey
+from claude_vm.fleet import export, hopkeys, hosts, overrides, paths, record, sealed, vaultkey
 from claude_vm.guest import reader, system
 from claude_vm.pve import access, outside, pin
 from claude_vm.pve.client import Proxmox
@@ -363,6 +363,77 @@ async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_
     [unread] = [item for item in report["attention"] if item["vm"] == "alpha" and item["level"] == "unread"]
     assert "(said under PROXMOX)" in unread["text"], report["attention"]
     assert len(alpha.calls()) == dialled
+
+
+CONTROLLER = "c0c0c0c0-0000-4000-8000-00000000c0c0"
+EXPORT_PASSPHRASE = "unit-test-export-passphrase-0"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="a job's control folder is a Linux unit's (Context.control)")
+@pytest.mark.anyio
+async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_filed_and_its_record_is_the_mark_s(
+    held, home, tmp_path, short, engine_guard, pki
+) -> None:
+    """Card L66 (X25a's F7, F8): the fleet's export imported as the hand-over imports it, its VMs' host keys filed by
+    the key holder and its record naming the control VM, the pool's mark naming it too; the read then reads alpha and
+    beta over SSH by the keys the key holder files, says no line of the mark (neither the computer's refusal nor a
+    record behind it), and would say gamma, filed nowhere, with no command (deploy is no verb the controller runs)."""
+    where = paths.home(REPO)
+    key = vaultkey.open(where, key_file="", key_command=())
+    made = {vmid: machine(tmp_path / "machines", name) for vmid, name in FLEET_VMS.items()}
+    for vmid, vm in made.items():
+        also_takes(tmp_path / "machines", vm, reader.ACCOUNT)
+        planted(held.base, vmid, vm)
+        if vm.name != "gamma":
+            sealed.keep_host_keys(where, key, vm.identity, [vm.key])
+    recorded(held.base, list(made))
+    engine_guard.first_on_path(ssh_stand_in(tmp_path / "ssh", made.values()))
+    target = tmp_path / "fleet.age"
+    export.write(where, key, target, passphrase=Secret(EXPORT_PASSPHRASE), environ={"HOME": str(home)})
+    data = target.read_bytes()
+    known = tmp_path / "keys" / "known_hosts"
+    known.parent.mkdir()
+
+    def ask(method: str, params: Mapping[str, str]) -> object:
+        return {"filed": relay.file(known, params["host"], params["key"])} if method == "host.file" else {}
+
+    digest = _digest(data)
+    request = {"digest": digest, "export": len(data), "passphrase": EXPORT_PASSPHRASE, "controller": CONTROLLER}
+    (tmp_path / "service").mkdir()
+    (tmp_path / "marks").mkdir()
+    handover.imported(request, data, ask, tmp_path / "service", tmp_path / "marks", None)
+    ours = paths.held(tmp_path / "service")
+    named = record.read(ours)
+    assert named is not None and named.controller == CONTROLLER and named.handing_over is None
+    mark_pool(held.base, named.fleet, controller=CONTROLLER)
+    settings = status_given.settings(ours, held.host, environ=os.environ)
+    settings["fleet"]["route"] = "direct"
+    settings["opts"] = status_given.opts(str(tmp_path / "cache"), only="vms,system")
+    holder = _holder(short, held.host, _audited(held, pki))
+    holder.facts = {**holder.facts, "filed": list(relay.filed(known)), "known": list(relay.known(known))}
+    given = status_read.arguments({held.host: settings})
+    job, ctx = _context(tmp_path / "jobs", short, given, holder, "o", _layered(ours))
+    assert await status_read.work(_child(short))(ctx) == "succeeded"
+    _ended(job, short)
+    report = (await status_read.Documents(tmp_path / "jobs").read(JOB))[held.host]
+    assert isinstance(report, dict)
+    said = [(item["vm"], item["text"], item["command"]) for item in report["attention"]]
+    assert [vm.name for vm in made.values() if vm.calls()] == ["alpha", "beta"], said
+    assert not [item for item in said if item[0] == "proxmox" and "control VM" in item[1]], said
+    assert not [item for item in said if "host key" in item[1]], said
+    for vm in (made[9010], made[9011]):
+        checked = {option for call in vm.calls() for option in _options(call["argv"]) if "KnownHosts" in option}
+        assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, checked
+    # gamma, stopped in the fake, is never dialled: its line, were it running, has no command (no deploy runs here).
+    pool = SimpleNamespace(own=True, known_hosts=str(known))
+    unfiled = status_pool.Pool.unkeyed(pool, None, "gamma", {}, made[9012].identity)  # type: ignore[arg-type]
+    assert unfiled == (status_pool.UNFILED.format(name="gamma"), "")
+
+
+def _digest(data: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
 
 
 @pytest.mark.anyio

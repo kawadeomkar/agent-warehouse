@@ -1498,8 +1498,10 @@ the file removed where it holds nothing else), so the service's fleet folder kee
 (`host.file`, which root may ask too), never writing the vault there. It keeps each host's hop keys of the export's
 `hop_keys` member ([§16.9](9-fleet.md)) by `hopkeys.keep(home, host, keys)`, in the staged fleet folder, so that they
 come in with it, owned by the service (`handover._hops_kept`, review 649's M1): a hop the export carries no key for
-stays refused at the controller. It then renames the export's other files into the service's state
-folder's `fleet` folder, which L46a's `Fleet` reads, and keeps the export's digest
+stays refused at the controller. The staged record names the control VM the request names (`controller`, the ID
+`controller.json` keeps), with no hand-over under way (`handover._named`, card L66): the control VM's own record names
+it, as `adoption.party_of` holds a controller's record to. It then renames the export's other files into the service's
+state folder's `fleet` folder, which L46a's `Fleet` reads, and keeps the export's digest
 (`fleet-imported`), which a run again reads first. A folder of another fleet there is refused before anything is put.
 A fleet of machines alone's export (card L71) is imported the same way: its `machines.yml` the service's, no host's
 folder and no hop's key. At this computer, the adopted machines' hand-over run again (`adopted_again`) opens such a
@@ -1823,8 +1825,16 @@ with that host's own token (`token@<host>`, `guest/desired.py`'s `keyed`, as con
 which the read's grant does not allow (review 653's H1); and `status.facts` for one of its hosts: which of status's
 names (`lib/claude_vm/status/held.py`) the store holds, those held blank, whether the Tailscale key is an OAuth client's
 secret, and the identities the fleet key's known-hosts file files a key under (`relay.filed`, the fleet's, never one
-host's); never a value, and another kind or another host is refused `grant.refused`
-(`tests/unit/test_control_keys.py`). The job hands each host's child those facts (`status_given.HELD`), the values it worked
+host's), each with the one public host key filed under it (`relay.known`, card L66); never a value, and another kind
+or another host is refused `grant.refused` (`tests/unit/test_control_keys.py`). The job writes those host keys to a
+known-hosts file of its own for the host (`status_read.KNOWN_FILE` in the job's home), which the child checks each VM's
+host key in (`status_given.JOB_KNOWN`, `readers`), never the service home's file, which nothing at a controller writes;
+a VM filed there is read over SSH, and one it files no key for is `status_pool.UNFILED`, with no command, since no verb
+the controller runs files one (X25a's F7, `test_control_status_read.py`). The child takes the controller's own record
+of the fleet whole (`record.text`, `record.handed`), which names the control VM (below, the import), and judges the
+pool's mark against it by `mode.own`, never by a computer's rule: the mark naming that control VM agrees, and any other
+is `mode.OWN`, naming both, with no "record is behind the pool" (X25a's F8, `test_aw_mixed_mark.py`). The job hands each
+host's child those facts (`status_given.HELD`), the values it worked
 out for the host from the layer the service handed it (`VALUES`, `Context.values`) and, where they ask sudo for a
 password (`desired.asks`: `system.PASSWORDLESS` off), that keyed digest (`KEYED`, `Context.keyed`); the child fills each VM's block from the facts (`status_given.filled`,
 `status_inputs.held_fields`: Remote Control wanted by `remote_control.wanted`, the step's one rule), refuses a block
