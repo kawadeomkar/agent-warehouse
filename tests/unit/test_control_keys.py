@@ -230,7 +230,7 @@ GRANTS = {
         "facts": False,
     },
     "tailscale.start": {
-        "get": ["hop_key"],
+        "get": ["hop_key", "token"],
         "put": [],
         "sign": [],
         "export": False,
@@ -239,11 +239,11 @@ GRANTS = {
         "file": False,
         "unfile": False,
         "handed": False,
-        "hosted": False,
+        "hosted": True,
         "facts": False,
     },
     "tailscale.check": {
-        "get": ["hop_key"],
+        "get": ["hop_key", "token"],
         "put": [],
         "sign": [],
         "export": False,
@@ -252,7 +252,7 @@ GRANTS = {
         "file": False,
         "unfile": False,
         "handed": False,
-        "hosted": False,
+        "hosted": True,
         "facts": False,
     },
     "credentials.renew": {

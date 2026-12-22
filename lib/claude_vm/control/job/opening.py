@@ -94,13 +94,16 @@ def _closed(found: Sequence[Opened | Unopened]) -> None:
 
 
 def _target(ctx: Context) -> str | None:
-    """The host the job's grant names (verbs' hosted, the images' host), None where the grant is every host's."""
-    from claude_vm.control.job import images, verbs
+    """The host the job's grant names (verbs' hosted, the images' host, a Tailscale job's place's), None where the
+    grant is every host's."""
+    from claude_vm.control.job import images, tailscale, verbs
     from claude_vm.control.keys.service import GRANTS
 
     allowed = GRANTS.get(ctx.method)
     if allowed is not None and allowed.every_host:
         return None
+    if ctx.method in tailscale.KINDS:
+        return next(iter(tailscale.hosted({"arguments": ctx.arguments})), "")
     named = ctx.arguments.get(verbs.HOSTED, ctx.arguments.get(images.HOST))
     return named if isinstance(named, str) else ""
 

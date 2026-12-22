@@ -159,7 +159,9 @@ def asked(
 ) -> int:
     """aw login with values at a client of controller: its exit status, each line said on out or err; read gives the
     code typed hidden after its prompt, and answers whether anyone is there to ask (a terminal the run holds where
-    None); an agent's device starts each attempt and says its link, never asking a code; --detach is refused."""
+    None); an agent's device starts each attempt and says its link, never asking a code; each VM's Claude sign-in, then
+    its Tailscale web login, then GitHub's token given to them all, or the one provider --only names; --detach is
+    refused."""
     from claude_vm.control.client import control
     from claude_vm.runs import ask
 
@@ -225,7 +227,8 @@ class _Drawn:
 
 
 class _Queue:
-    """Each VM's attempt asked of the controller in turn, what it ended said, and NEXT STEPS' lines kept."""
+    """Each VM's sign-ins asked of the controller in turn, Claude's and Tailscale's (wants), then GitHub's for every VM
+    at once, what each ended said, and NEXT STEPS' lines kept."""
 
     def __init__(
         self,
@@ -248,9 +251,9 @@ class _Queue:
         self.browse: Callable[[str], bool] = lambda page: False
 
     def signed(self, names: Sequence[str]) -> int:
-        """Each of names signed in to Claude, one after another: the exit a computer's run gives, failed where any
-        failed, cancelled where a Ctrl-C stopped it, refused where the controller could not be reached; the VMs not
-        begun named."""
+        """Each of names signed in to what wants holds, one after another, GitHub last for them all: the exit a
+        computer's run gives, failed where any failed, cancelled where a Ctrl-C stopped it, refused where the
+        controller could not be reached; the VMs not begun named."""
         from claude_vm.runs import live
         from claude_vm.text import banner
 
@@ -372,7 +375,7 @@ class _Queue:
         succeed, why; each VM's delivery said."""
         job, ended, why = self._followed(self._call(methods.RENEW_GITHUB, {**asked, **self._id()}), follow.ASKS)
         for name, said in self.drawn.given:
-            print(f"{name}: {said}", file=self.out)
+            print(said if said.startswith(f"{name}: ") else f"{name}: {said}", file=self.out)
         return ended, "" if ended == "succeeded" else (self.drawn.wanted or _job_said(job, ended, why))
 
     def _shown(self, said: str, page: str) -> None:
@@ -395,10 +398,13 @@ class _Queue:
         return False
 
     def _tailed(self, kind: str, name: str) -> Mapping[str, object]:
-        """kind's job for name followed to its end: its tailscale event's fields, its words said; _Refused with why
-        where it ended otherwise or said nothing."""
+        """kind's job for name followed to its end: its tailscale event's fields, its words said, the line it leaves
+        for NEXT STEPS kept; _Refused with why where it ended otherwise or said nothing."""
         job, ended, why = self._followed(self._call(kind, {MACHINE: name, **self._id()}), follow.WAITS)
         found = self.drawn.joined
+        left = found.get("left") if found is not None else None
+        if isinstance(left, str) and left.strip():
+            self.left.append(plain_text(left))
         if ended != "succeeded" or found is None:
             raise _Refused(self.drawn.said or _job_said(job, ended, why))
         print(self.drawn.said, file=self.out)

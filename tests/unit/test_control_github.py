@@ -551,12 +551,14 @@ async def test_a_machine_the_reach_refuses_fails_alone_after_gh_ran_and_the_othe
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("app", [False, True], ids=["delivered", "the App's"])
 async def test_a_renewal_narrowed_by_names_delivers_to_those_alone_each_said_by_name_and_one_not_running_fails(
-    tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job
+    tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job, app: bool
 ) -> None:
     """Card L21l: login --only github at a client is a renewal with deliver narrowed to the VMs named: a running VM
     named takes the token, said by its name, one running but not named is not reached, and a name the fleet holds no
-    running VM of fails that name alone, said so, after the others took it."""
+    running VM of fails that name alone, said so, after the others took it. Under the GitHub App opt-in (review 680's
+    M1) each running VM named is said not given, its token the App's to mint, and the renewal fails."""
     keys = Keys()
     await _signed_in(tmp_path, hub, keys, [])
     on = _machine(run_job, alpha)
@@ -571,11 +573,18 @@ async def test_a_renewal_narrowed_by_names_delivers_to_those_alone_each_said_by_
 
     async with _context(tmp_path, keys, deliver=True, names=f"{name},nowhere,{name}") as ctx:
         with pytest.raises(github.Failed) as failed:
-            await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=listed)(ctx)
-    assert str(failed.value) == "the token was not delivered to nowhere"
-    assert _held(alpha) == keys.kept[store.GITHUB_ACCESS]
+            await github.Renew(opted=_opted(app), gh=str(hub.gh), machines=listed)(ctx)
     said = [(event["machine"], event["data"]) for event in _events(tmp_path) if event["kind"] == "github.delivered"]
     nowhere, took = (None, {"outcome": "failed", "name": "nowhere"}), (on.machine, {"outcome": "took", "name": name})
+    if app:
+        assert str(failed.value) == f"the token was not delivered to nowhere, {name}"
+        texts = [event["text"] for event in _events(tmp_path) if event["kind"] == "github.delivered"]
+        assert said == [nowhere, (None, {"outcome": "failed", "name": name})]
+        assert texts[-1] == github.MINTS.format(name=name, mint=names.MINT_GITHUB)
+        assert not (alpha.home / ".config" / "gh" / "fake-token").exists()
+        return
+    assert str(failed.value) == "the token was not delivered to nowhere"
+    assert _held(alpha) == keys.kept[store.GITHUB_ACCESS]
     assert said[-2:] == [nowhere, took]
     assert github.narrowed({}) is None and github.narrowed({"names": "a,b,a"}) == ("a", "b")
     for given in ("", "a b", "a,,b", ["a"]):

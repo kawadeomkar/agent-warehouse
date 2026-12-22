@@ -84,6 +84,10 @@ NOT_RUNNING: Final = (
     "{name}: the controller's fleet holds no running VM of that name, so the controller's GitHub token was not"
     " delivered there"
 )
+MINTS: Final = (
+    "{name}: the fleet's GitHub App mints this VM's token, so the controller's GitHub token is not delivered there: a"
+    " mint ({mint}) gives it one"
+)
 UNKEPT: Final = (
     "no GitHub login is kept on the controller: sign in to GitHub on it, a renewal with signin, the owner at GitHub's"
     " page"
@@ -262,6 +266,11 @@ class Renew:
         listed = [each for each in listed if named is None or each.name in named]
         for name in unlisted:
             ctx.emit("github.delivered", None, NOT_RUNNING.format(name=name), outcome="failed", name=name)
+        minted = [each.name for each in listed] if app and named is not None else []
+        for name in minted:
+            said = MINTS.format(name=name, mint=names.MINT_GITHUB)
+            ctx.emit("github.delivered", None, said, outcome="failed", name=name)
+        unlisted = [*unlisted, *minted]
         home = _home(private(ctx))
         try:
             return await self._renewed(

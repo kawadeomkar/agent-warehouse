@@ -314,40 +314,55 @@ the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any 
 sign-in, or alone under `--only tailscale`, comes its Tailscale web login (card L21m), by two job kinds that wait on no
 one, each reaching the machine by its identity (the service resolves the name asked, as a sign-in's start does,
 `signin.no_machine` for none, and places it, `machine.no_address`), each a computer's alone, never an agent's, under the
-VM's lock, granted the hop key: `tailscale.start` runs one keyless `tailscale up` with a short timeout, reads the page
-`tailscaled` keeps, held to Tailscale's own (`OURS`) or under `tailscale_login_server`, marks the sign-in pending as a
-computer's run does and ends, its `tailscale` event carrying the page and `tailscale_login_timeout` (the page, in its
-data and its words, relayed to the person's computer whose own start the job is alone, `jobs.withheld` as a sign-in's
-full page is); a page of another's is said to nobody and fails the job; Tailscale off, not installed or signed in
-already is said and ends it. The client says the page, opens it in this computer's browser, and asks a `tailscale.check`
-at each Enter, which reads the node's state once and, `Running` or `NeedsMachineAuth`, settles it and marks its node key
-on the machine as a computer's run records a login; past `tailscale_login_timeout` it stops asking, the VM left under
-NEXT STEPS (`aw login <name> --only tailscale`), no failure, and a Ctrl-C stops the run, the page still valid. The auth
-key at a controller stays the deploy's (card L46k). Last, unless `--only` names another, comes GitHub (card L21l): one
-`credentials.renew` with `deliver`, narrowed by its `names` (the VMs named, joined by commas; a computer's and the
-bridge's to ask, never an agent's), gives the controller's token to those VMs alone, each said by its name from its
-`github.delivered` event, each machine's marker as the delivery writes it; a name the fleet holds no running VM of fails
-that name alone (`NOT_RUNNING`), after the others took it. Where no login is kept on the controller, or GitHub refused
-it, the renewal says so in a `signin` event of GitHub's, state `wanted`, before it ends: under `--only github` at a
-terminal the client then asks a renewal with `signin` too, the first sign-in, which waits on the person for up to `FLOW`
-(the one job that does), says its code and GitHub's page and opens that page here; otherwise the VMs are left under NEXT
-STEPS (`aw login <names> --only github`), no failure. A Ctrl-C cancels the renewal and stops the run. An `--only` with
-no name (`aw status --only sign-ins` reads every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are
-refused with nothing asked. A client is not a computer in these: its page opens in no browser here, as `login_desktop`
-is the controller's setting; the browser comes back to the client itself, not over a forward: where the read gives the
-full page (card L21k) and the run is not itself over SSH (`SSH_CONNECTION`, where the browser would be another
-computer's, as `_at_the_desk` has it), the client listens on this computer's loopback alone at its port, `127.0.0.1` and
-`::1` where there is one, says the full page in `COMES_BACK`'s words, answers any request but the attempt's own return
-404, and posts that return, a `Secret`, as the complete's value, the code asked of nobody; meanwhile it reads the
-terminal, its echo off (`INSTEAD`): a code pasted there is sent as the paste's would be, and Enter alone goes on to the
-paste's prompt; Claude's refusal brought back, an OAuth `error` with the attempt's own `state`, ends the wait at once,
-sends nothing and goes on to the paste (`ERRED`); a port held here, or no return within `RETURN_SECONDS` (5 minutes),
-falls back to the paste, and a Ctrl-C there cancels the attempt as anywhere else; the run is no declared run with a live
-view; the marker of a login made and Remote Control's start after it are not the client's; and no VM's Claude state is
-read before its start. A computer reads it first and asks only a VM that wants a sign-in; a client starts one on each VM
-named: a VM signed in already shows its page again (Enter keeps its login), one the vault's API key signs is asked too,
-and one with no claude fails in the keeper's words. The controller's status read is no stand-in for that read, since it
-may be older than the VM's state and a client has no way past a skip it would make (`tests/unit/test_control_login.py`).
+VM's lock, granted the hop key and its host's change token (`Allowed.hosted`, the place's host): each first reads the VM
+by a changing read of its host, as a computer's login does, for what Tailscale's join reads of its record
+(`configure.tailscale_of`: its name, whether its record names Tailscale, and that the key may reach it), and writes the
+record's `joined` once a login is seen or a sign-in is under way, as a computer's run does (`configure.record_joined`;
+where that write fails, `UNRECORDED` with the deploy line that records it fails the job). `tailscale.start`, where
+`web.possible` holds, runs one keyless `tailscale up` with a short timeout, reads the page `tailscaled` keeps, held to
+Tailscale's own (`OURS`) or under `tailscale_login_server`, marks the sign-in pending as a computer's run does and ends,
+its `tailscale` event carrying the page and `tailscale_login_timeout` (the page, in its data and its words, relayed to
+the person's computer whose own start the job is alone, `jobs.withheld` as a sign-in's full page is); a page of
+another's is said to nobody and fails the job; Tailscale off or not installed, and a node it may not sign in (a
+Tailscale not the role's, an expired login made by hand, the method key), are said as a computer's run reports them, the
+line left for NEXT STEPS in the event's `left`, which the client keeps. The client says the page, opens it in this
+computer's browser, and asks a `tailscale.check` at each Enter, which reads the node's state once and, `Running` or
+`NeedsMachineAuth` on a sign-in of the role's (`decide`'s adopt: the node pending and signed in), settles it and marks
+its node key on the machine as a computer's run does; any other login, made by hand or on a Tailscale not the role's, is
+reported and left, never marked, so that `aw destroy` never takes it for the product's; past `tailscale_login_timeout`
+it stops asking, the VM left under NEXT STEPS (`aw login <name> --only tailscale`), no failure, and a Ctrl-C stops the
+run, the page still valid. The auth key at a controller stays the deploy's (card L46k). Last, unless `--only` names
+another, comes GitHub (card L21l): one `credentials.renew` with `deliver`, narrowed by its `names` (the VMs named,
+joined by commas; a computer's and the bridge's to ask, never an agent's), gives the controller's token to those VMs
+alone, each said by its name from its `github.delivered` event, each machine's marker as the delivery writes it; a name
+the fleet holds no running VM of fails that name alone (`NOT_RUNNING`), after the others took it; under the GitHub App
+opt-in, where each VM's token is minted, each VM named is said not given (`MINTS`, a mint gives it one) and the renewal
+fails. GitHub's code and page in the renewal's `signin` event reach every device of the person's that follows the
+renewal, and the page, whole: unlike Tailscale's page, withheld from all but the computer whose own start it is, it
+signs in the controller's one GitHub login, not one computer's VM, which any of the person's devices may finish, and it
+hands no device a token; an agent can neither ask a renewal nor follow another device's job, and a revoked device is
+refused. Where no login is kept on the controller, or GitHub refused it, the renewal says so in a `signin` event of
+GitHub's, state `wanted`, before it ends: under `--only github` at a terminal the client then asks a renewal with
+`signin` too, the first sign-in, which waits on the person for up to `FLOW` (the one job that does), says its code and
+GitHub's page and opens that page here; otherwise the VMs are left under NEXT STEPS (`aw login <names> --only github`),
+no failure. A Ctrl-C cancels the renewal and stops the run. An `--only` with no name (`aw status --only sign-ins` reads
+every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
+computer in Claude's sign-in: its full page opens in no browser here, as `login_desktop` is the controller's setting
+(Tailscale's and GitHub's pages do open here, as said above); the browser comes back to the client itself, not over a
+forward: where the read gives the full page (card L21k) and the run is not itself over SSH (`SSH_CONNECTION`, where the
+browser would be another computer's, as `_at_the_desk` has it), the client listens on this computer's loopback alone at
+its port, `127.0.0.1` and `::1` where there is one, says the full page in `COMES_BACK`'s words, answers any request but
+the attempt's own return 404, and posts that return, a `Secret`, as the complete's value, the code asked of nobody;
+meanwhile it reads the terminal, its echo off (`INSTEAD`): a code pasted there is sent as the paste's would be, and
+Enter alone goes on to the paste's prompt; Claude's refusal brought back, an OAuth `error` with the attempt's own
+`state`, ends the wait at once, sends nothing and goes on to the paste (`ERRED`); a port held here, or no return within
+`RETURN_SECONDS` (5 minutes), falls back to the paste, and a Ctrl-C there cancels the attempt as anywhere else; the run
+is no declared run with a live view; the marker of a login made and Remote Control's start after it are not the
+client's; and no VM's Claude state is read before its start. A computer reads it first and asks only a VM that wants a
+sign-in; a client starts one on each VM named: a VM signed in already shows its page again (Enter keeps its login), one
+the vault's API key signs is asked too, and one with no claude fails in the keeper's words. The controller's status read
+is no stand-in for that read, since it may be older than the VM's state and a client has no way past a skip it would
+make (`tests/unit/test_control_login.py`).
 
 **`release` at a client (card L44).** The controller holds no command that writes or removes a marker, so the person's
 computer releases a listed machine itself: `release` is one of `cli/dispatch.py`'s `AT_THE_COMPUTER`, and its handler,
