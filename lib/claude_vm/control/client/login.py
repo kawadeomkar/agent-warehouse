@@ -1,7 +1,7 @@
-"""aw login at a controller's client (cards L21e, L21o, L21k; §16.11): Claude's sign-in of each VM named in turn, by
-the controller's attempts (started, read, completed, cancelled), completed by the browser's return to this computer's
-loopback or a pasted code, sent only as the complete's argument; GitHub's and Tailscale's said not built at a client.
-A failed sign-in never ends the run; a Ctrl-C does, its attempt cancelled first, and so does a controller never reached.
+"""aw login at a controller's client (cards L21e, L21o, L21k, L21m, L21l; §16.11): each VM named in turn, Claude's
+sign-in by the controller's attempts, completed by the browser's return here or a pasted code, sent only as the
+complete's argument, then Tailscale's web login by a start job and a check job, then the controller's GitHub token
+given to them all (L21l). A failed sign-in never ends the run; a Ctrl-C does, and so does a controller never reached.
 The exit is the one a computer's run gives."""
 
 from __future__ import annotations
@@ -45,15 +45,28 @@ QUIET: Final = 2.0
 BACK: Final = "Claude Code's sign-in goes on in the terminal that asked for it. This page can be closed."
 NOT_OURS: Final = "Not this sign-in's address."
 TAKEN: Final = frozenset({NAMES, ONLY, "verbosity"})
-LATER_CARDS: Final = {"github": ("GitHub", "L21l"), "tailscale": ("Tailscale", "L21m")}
-NOT_BUILT: Final = (
-    "{provider}'s sign-in is not built yet at a client of the controller {controller} (card {card}), so it was not"
-    " asked, and each VM's stays as it is."
+GITHUB: Final = "github"
+GIVES: Final = "Giving the controller's GitHub token to {names}."
+GIVE_FIRST: Final = (
+    "No GitHub login is kept on the controller, so it signs in to GitHub first: enter the code it shows at GitHub's"
+    " page. The controller waits up to 15 minutes, and a Ctrl-C ends that wait."
 )
-ONLY_NOT_BUILT: Final = (
-    "error: {command}: {provider}'s sign-in is not built yet at a client of the controller {controller} (card {card}):"
-    " nothing was asked of it"
+GIVE_UNKEPT: Final = "GitHub: {said}. {line} signs it in at this terminal and gives the token."
+GIVE_FAILED: Final = "GitHub's token was not given to every VM named: {why}. {line} tries again."
+GIVE_AGENT: Final = "GitHub's token is given at a person's terminal, never by an agent: {line} there."
+GIVE_STOPPED: Final = "Stopped while GitHub's token was given: {line} gives it again."
+TAILSCALE: Final = "tailscale"
+JOINS: Final = "{name}: signing in to Tailscale."
+JOIN_PROMPT: Final = "Press Enter once you have signed in to Tailscale at that page: "
+JOIN_OPENED: Final = "{name}: the page was opened in your browser here."
+JOIN_FAILED: Final = "{name}: Tailscale's sign-in failed: {why}. {line} tries again."
+JOIN_UNFINISHED: Final = (
+    "{name}: Tailscale's sign-in was not seen within {wait}; its page stays valid for 7 days, and {line} gives a fresh"
+    " one."
 )
+JOIN_NOBODY: Final = "{name}: Tailscale's sign-in was skipped: nobody to ask: run it at a terminal."
+JOIN_AGENT: Final = "{name}: Tailscale's sign-in is asked at a person's terminal, never by an agent: {line} there."
+JOIN_STOPPED: Final = "Stopped at {name}: its Tailscale page stays valid for 7 days, and {line} gives a fresh one."
 UNNAMED: Final = (
     "error: {command} names no VM: at a client of the controller {controller} a login signs in the VMs it names, and"
     " {status} reads how every VM is signed in: nothing was asked of it"
@@ -118,6 +131,10 @@ class _Interrupted(Exception):
     """A first Ctrl-C during a followed job, which has ended since."""
 
 
+class _Refused(Exception):
+    """A Tailscale job that ended other than succeeded, or said nothing: why."""
+
+
 class _Unreached(Exception):
     """No connection to the controller opened before any did: said once, and the run stops."""
 
@@ -138,10 +155,13 @@ def asked(
     answers: bool | None = None,
     agent: bool = False,
     detach: bool = False,
+    browse: Callable[[str], bool] | None = None,
 ) -> int:
     """aw login with values at a client of controller: its exit status, each line said on out or err; read gives the
     code typed hidden after its prompt, and answers whether anyone is there to ask (a terminal the run holds where
-    None); an agent's device starts each attempt and says its link, never asking a code; --detach is refused."""
+    None); an agent's device starts each attempt and says its link, never asking a code; each VM's Claude sign-in, then
+    its Tailscale web login, then GitHub's token given to them all, or the one provider --only names; --detach is
+    refused."""
     from claude_vm.control.client import control
     from claude_vm.runs import ask
 
@@ -156,40 +176,46 @@ def asked(
         option = "--detach" if detach else f"--{extra[0].replace('_', '-')}"
         print(printer.said(OPTION, {**named, "command": command, "option": option}), file=err)
         return EXITS["refused"]
-    if isinstance(only, str) and only in LATER_CARDS:
-        provider, card = LATER_CARDS[only]
-        print(printer.said(ONLY_NOT_BUILT, {**named, "command": command, "provider": provider, "card": card}), file=err)
-        return EXITS["refused"]
     if not names:
         status = Line("status", {"only": "sign-ins"}, host_flag="")
         print(printer.said(UNNAMED, {**named, "command": command, "status": status}), file=err)
         return EXITS["refused"]
-    if only is None:
-        for provider, card in LATER_CARDS.values():
-            print(printer.said(NOT_BUILT, {**named, "provider": provider, "card": card}), file=out)
     there = ask.terminal() is not None if answers is None else answers
     queue = _Queue(controller, control_dir, connect or transport.connect, out, err, read or control._hidden)
-    queue.agent, queue.answers = agent, there
+    queue.agent, queue.answers, queue.browse = agent, there, browse or control.browse
     queue.desk, queue.typing = not os.environ.get("SSH_CONNECTION"), ask.terminal()
+    queue.wants = (only,) if isinstance(only, str) else (claude.MATTER, TAILSCALE, GITHUB)
     return queue.signed(names)
 
 
-def _again(name: str) -> str:
-    """name's NEXT STEPS line: its Claude sign-in asked again."""
-    return printer.line(LOGIN, {NAMES: [name], "only": claude.MATTER}, refused=False, host_flag="")
+def _again(name: str, only: str = claude.MATTER) -> str:
+    """name's NEXT STEPS line: its sign-in of only (Claude's, else Tailscale's) asked again."""
+    return printer.line(LOGIN, {NAMES: [name], "only": only}, refused=False, host_flag="")
 
 
 class _Drawn:
     """What a followed job's events said of its failure: the last failed step's words, else its end's."""
 
-    def __init__(self) -> None:
-        self.step, self.end = "", ""
+    def __init__(self, shown: Callable[[str, str], None] | None = None) -> None:
+        self.step, self.end, self.said, self.wanted = "", "", "", ""
+        self.joined: Mapping[str, object] | None = None
+        self.given: list[tuple[str, str]] = []
+        self.shown = shown
 
     def draw(self, event: Mapping[str, object]) -> None:
         kind, text, data = event.get("kind"), event.get("text"), event.get("data")
-        outcome = data.get("outcome") if isinstance(data, Mapping) else None
+        held = data if isinstance(data, Mapping) else {}
+        outcome = held.get("outcome")
         if not isinstance(text, str) or not text.strip():
             return
+        if kind == TAILSCALE:
+            self.joined, self.said = held, plain_text(text)
+        elif kind == "github.delivered":
+            self.given.append((plain_text(str(held.get("name") or event.get("machine"))), one_line(text, 300)))
+        elif kind == "signin" and held.get("provider") == GITHUB and held.get("state") == "wanted":
+            self.wanted = one_line(text, 300)
+        elif kind == "signin" and held.get("provider") == GITHUB and held.get("state") == "waiting" and self.shown:
+            self.shown(plain_text(text), str(held.get("page", "")))
         if kind == "end" and event.get("machine") is None:
             self.end = one_line(text, 300)
         elif outcome == "failed":
@@ -201,7 +227,8 @@ class _Drawn:
 
 
 class _Queue:
-    """Each VM's attempt asked of the controller in turn, what it ended said, and NEXT STEPS' lines kept."""
+    """Each VM's sign-ins asked of the controller in turn, Claude's and Tailscale's (wants), then GitHub's for every VM
+    at once, what each ended said, and NEXT STEPS' lines kept."""
 
     def __init__(
         self,
@@ -219,32 +246,45 @@ class _Queue:
         self.typing: int | None = None
         self.left: list[str] = []
         self.made: list[transport.Session] = []
+        self.wants: tuple[str, ...] = (claude.MATTER,)
+        self.at, self.drawn = claude.MATTER, _Drawn()
+        self.browse: Callable[[str], bool] = lambda page: False
 
     def signed(self, names: Sequence[str]) -> int:
-        """Each of names signed in to Claude, one after another: the exit a computer's run gives, failed where any
-        failed, cancelled where a Ctrl-C stopped it, refused where the controller could not be reached; the VMs not
-        begun named."""
+        """Each of names signed in to what wants holds, one after another, GitHub last for them all: the exit a
+        computer's run gives, failed where any failed, cancelled where a Ctrl-C stopped it, refused where the
+        controller could not be reached; the VMs not begun named."""
         from claude_vm.runs import live
         from claude_vm.text import banner
 
         failed, stopped, unreached = False, False, False
         for index, name in enumerate(names):
             try:
-                failed = not self._one(name) or failed
+                failed = not self._both(name) or failed
             except _Stopped:
                 stopped = True
             except (KeyboardInterrupt, _Left):
                 print(printer.said(LEFT, {"name": name}), file=self.err)
-                self.left.append(_again(name))
+                self.left.append(_again(name, self.at))
                 stopped = True
             except _Unreached as gone:
                 print(remote._unreached(self.controller, gone.lost), file=self.err)
-                self.left.append(_again(name))
+                self.left.append(_again(name, self.at))
                 unreached = True
             if (stopped or unreached) and names[index + 1 :]:
                 print(NOT_BEGUN.format(names=", ".join(names[index + 1 :])), file=self.err)
             if stopped or unreached:
                 break
+        if GITHUB in self.wants and not (stopped or unreached):
+            self.at = GITHUB
+            try:
+                failed = not self._given(names) or failed
+            except _Stopped:
+                stopped = True
+            except _Unreached as gone:
+                print(remote._unreached(self.controller, gone.lost), file=self.err)
+                self.left.append(_again(", ".join(names), GITHUB))
+                unreached = True
         if self.left:
             print(banner(self.left, live.NEXT_STEPS), file=self.out, end="")
         if unreached:
@@ -252,6 +292,123 @@ class _Queue:
         if stopped:
             return EXITS["cancelled"]
         return EXITS["failed"] if failed else EXITS["done"]
+
+    def _both(self, name: str) -> bool:
+        """name's sign-ins wanted, Claude's then Tailscale's: whether neither failed."""
+        ok = True
+        for wanted in self.wants:
+            self.at = wanted
+            if wanted == claude.MATTER:
+                ok = self._one(name) and ok
+            elif wanted == TAILSCALE:
+                ok = self._joined(name) and ok
+        return ok
+
+    def _joined(self, name: str) -> bool:
+        """name's Tailscale web login (card L21m): a start job's page said and opened here, then a check job asked at
+        each Enter until tailscale_login_timeout; whether it ended without a failure. A Ctrl-C stops the run."""
+        from claude_vm.guest.signin import tailscale as web
+
+        line = _again(name, TAILSCALE)
+        if self.agent or not self.answers:
+            print(printer.said(JOIN_AGENT if self.agent else JOIN_NOBODY, {"name": name, "line": line}), file=self.out)
+            self.left.append(line)
+            return True
+        print(JOINS.format(name=name), file=self.out)
+        try:
+            found = self._tailed(methods.START_TAILSCALE, name)
+            if found.get("state") != "waiting":
+                return True
+            page, timeout = str(found.get("page", "")), found.get("timeout")
+            until = time.monotonic() + (timeout if type(timeout) is int else 0)
+            if page and self.browse(page):
+                print(printer.said(JOIN_OPENED, {"name": name}), file=self.out)
+            if self._checked(name, until):
+                return True
+        except (_Interrupted, KeyboardInterrupt):
+            print(printer.said(JOIN_STOPPED, {"name": name, "line": line}), file=self.err)
+            self.left.append(line)
+            raise _Stopped from None
+        except (transport.Answered, transport.Lost, transport.Skewed, _Refused) as error:
+            print(printer.said(JOIN_FAILED, {"name": name, "why": _why(error), "line": line}), file=self.err)
+            self.left.append(line)
+            return False
+        wait = web.wait_said(timeout if type(timeout) is int else 0)
+        print(printer.said(JOIN_UNFINISHED, {"name": name, "wait": wait, "line": line}), file=self.out)
+        self.left.append(line)
+        return True
+
+    def _given(self, names: Sequence[str]) -> bool:
+        """The controller's GitHub token given to names by one renewal that delivers (card L21l), each VM said; where
+        no login is kept there, under --only github at a terminal, its first sign-in, which waits for the person;
+        whether it ended without a failure. A Ctrl-C cancels the renewal and stops the run."""
+        line = printer.line(LOGIN, {NAMES: list(names), "only": GITHUB}, refused=False, host_flag="")
+        if self.agent:
+            print(printer.said(GIVE_AGENT, {"line": line}), file=self.out)
+            self.left.append(line)
+            return True
+        print(GIVES.format(names=", ".join(names)), file=self.out)
+        asked: dict[str, object] = {"deliver": True, "names": ",".join(names)}
+        try:
+            ended, why = self._renewal(asked)
+            if self.drawn.wanted and not (self.wants == (GITHUB,) and self.answers):
+                print(printer.said(GIVE_UNKEPT, {"said": self.drawn.wanted, "line": line}), file=self.out)
+                self.left.append(line)
+                return True
+            if self.drawn.wanted:
+                print(GIVE_FIRST, file=self.out)
+                ended, why = self._renewal({**asked, "signin": True})
+        except (_Interrupted, KeyboardInterrupt):
+            print(printer.said(GIVE_STOPPED, {"line": line}), file=self.err)
+            self.left.append(line)
+            raise _Stopped from None
+        except (transport.Answered, transport.Lost, transport.Skewed) as error:
+            ended, why = "failed", _why(error)
+        if ended == "succeeded":
+            return True
+        print(printer.said(GIVE_FAILED, {"why": why, "line": line}), file=self.err)
+        self.left.append(line)
+        return False
+
+    def _renewal(self, asked: Mapping[str, object]) -> tuple[str, str]:
+        """A renewal asked and followed to its end, a first Ctrl-C cancelling it: how it ended and, where it did not
+        succeed, why; each VM's delivery said."""
+        job, ended, why = self._followed(self._call(methods.RENEW_GITHUB, {**asked, **self._id()}), follow.ASKS)
+        for name, said in self.drawn.given:
+            print(said if said.startswith(f"{name}: ") else f"{name}: {said}", file=self.out)
+        return ended, "" if ended == "succeeded" else (self.drawn.wanted or _job_said(job, ended, why))
+
+    def _shown(self, said: str, page: str) -> None:
+        """GitHub's code and page said as the controller's first sign-in waits, the page opened here where it is
+        GitHub's own."""
+        from claude_vm.guest.signin import github as device
+
+        print(f"GitHub: {said}", file=self.out)
+        if page == device.PAGE and self.browse(page):
+            print(printer.said(JOIN_OPENED, {"name": "GitHub"}), file=self.out)
+
+    def _checked(self, name: str, until: float) -> bool:
+        """A check job asked for name at each Enter until it reads signed in (True) or the monotonic clock passes
+        until, or nobody answers (False): a loop of its own, out of _joined's try (tests/unit/test_aw_back_edges.py)."""
+        while self.read(JOIN_PROMPT) is not None:
+            if self._tailed(methods.CHECK_TAILSCALE, name).get("state") == "signed_in":
+                return True
+            if time.monotonic() >= until:
+                return False
+        return False
+
+    def _tailed(self, kind: str, name: str) -> Mapping[str, object]:
+        """kind's job for name followed to its end: its tailscale event's fields, its words said, the line it leaves
+        for NEXT STEPS kept; _Refused with why where it ended otherwise or said nothing."""
+        job, ended, why = self._followed(self._call(kind, {MACHINE: name, **self._id()}), follow.WAITS)
+        found = self.drawn.joined
+        left = found.get("left") if found is not None else None
+        if isinstance(left, str) and left.strip():
+            self.left.append(plain_text(left))
+        if ended != "succeeded" or found is None:
+            raise _Refused(self.drawn.said or _job_said(job, ended, why))
+        print(self.drawn.said, file=self.out)
+        return found
 
     def _one(self, name: str) -> bool:
         """name's sign-in: whether it ended without a failure (signed in, skipped, or left waiting for a person); any
@@ -482,7 +639,7 @@ class _Queue:
         job = answer.get(JOB) if isinstance(answer, Mapping) else None
         if not isinstance(job, str) or not JOB_ID.fullmatch(job):
             raise transport.Lost("the controller answered with no job's ID")
-        drawn = _Drawn()
+        drawn = self.drawn = _Drawn(self._shown)
         try:
             ended = follow.follow(job, drawn.draw, self._opened, say=self._said, first=first)
         finally:

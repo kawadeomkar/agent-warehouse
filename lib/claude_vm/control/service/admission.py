@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from claude_vm.control import names, restore
 from claude_vm.control.job.status_read import SHOWN
 from claude_vm.control.names import Role
-from claude_vm.control.service import api, retiring
+from claude_vm.control.service import api, jobs, retiring
 from claude_vm.control.service.api import ATTACH, FLEET_OPTED, HELLO, TAKEN, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
 from claude_vm.control.service.controller import ADD, ENROL, FIRST, REBOOT, SET, UPDATE
@@ -57,6 +57,7 @@ API_ROLES: Final = (Role.ROOT, Role.JOB, Role.BRIDGE)
 ATTACH_MEMBERS: Final = frozenset({"jsonrpc", "method", "params"})
 ATTACH_PARAMS: Final = ("device", "key", "from", "channel")
 BULK: Final = "bulk"
+REVOKE_LIFTS: Final = "its holding computer revoked"
 CHANNELS: Final = frozenset({"api", BULK})
 
 
@@ -108,7 +109,8 @@ ROLES: Final = MappingProxyType(
             )
             | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
-            | {names.SCAN_MACHINE, names.PROVE_MACHINE},
+            | {names.SCAN_MACHINE, names.PROVE_MACHINE}
+            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
             persons=True,
         ),
     }
@@ -121,7 +123,8 @@ KINDS: Final = MappingProxyType(
             )
             | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
-            | {names.SCAN_MACHINE, names.PROVE_MACHINE},
+            | {names.SCAN_MACHINE, names.PROVE_MACHINE}
+            | {names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB},
             persons=True,
         ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST, ATTEMPT}), persons=True),
@@ -263,6 +266,7 @@ class Admission:
         rewrite: Rewrite,
         clock: Callable[[], int] = _now,
         revoked: Revoked | None = None,
+        audit: jobs.Audit | None = None,
     ) -> None:
         self.api = served
         self.store = store
@@ -270,6 +274,7 @@ class Admission:
         self.rewrite = rewrite
         self.clock = clock
         self.revoked = revoked
+        self.audit = audit
         self.table = table(served.operations)
         self._open: dict[str, set[Connection]] = {}
 
@@ -349,7 +354,8 @@ class Admission:
         """Marks device revoked, closes its open connections, gives revoked the device, then rewrite the devices left,
         the second whether or not the first raised; False, and neither called, where no device of that name was left
         to revoke. Where marked, device was marked revoked already, in the transaction that checked it may be."""
-        marked, kept = await self.store.write(functools.partial(_revoke, device, self.clock(), marked))
+        revoking = functools.partial(_revoke, device, self.clock(), marked, self.audit)
+        marked, kept = await self.store.write(revoking)
         for connection in self._open.pop(device, set()):
             connection.close()
         if marked:
@@ -390,8 +396,10 @@ def _session(digest: bytes, node: str, now: int, connection: sqlite3.Connection)
     ).fetchone()
 
 
-def _revoke(name: str, now: int, already: bool, connection: sqlite3.Connection) -> tuple[bool, tuple[Device, ...]]:
-    retiring.lifted_hold(connection, name)
+def _revoke(
+    name: str, now: int, already: bool, audit: jobs.Audit | None, connection: sqlite3.Connection
+) -> tuple[bool, tuple[Device, ...]]:
+    retiring.lifted_hold(connection, name, audit, REVOKE_LIFTS)
     if already:
         query = "SELECT count(*) FROM devices WHERE name = ? AND revoked_at IS NOT NULL"
         marked = connection.execute(query, (name,)).fetchone()[0]

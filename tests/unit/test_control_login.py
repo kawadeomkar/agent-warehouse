@@ -4,8 +4,9 @@
 Each VM named is signed in to Claude in turn through the controller's attempts: started, its job followed, read, the
 code typed hidden here sent only as the complete's argument, and read again; a refusal or a refused code fails that VM
 alone and the next goes on; Enter alone cancels its attempt and skips it; a Ctrl-C at the code cancels the attempt and
-stops the run; an agent's device says the link and asks no code. GitHub's and Tailscale's sign-ins are said not built at
-a client, which is no failure; --only either of them, no name, or an option a client does not take is refused unasked.
+stops the run; an agent's device says the link and asks no code. Tailscale's web login follows each VM's (card L21m) and
+GitHub's token is given to them all last (card L21l), --only taking any one of the three; no name, or an option a client
+does not take, is refused unasked.
 Review 652's round: a cancel that misses said, a Ctrl-C during a job stopping the run, a code of another form asked
 again and any other failure cancelling the attempt, NEXT STEPS and the VMs not begun, nothing started with nobody to
 ask, a failed job's why and log, an unreachable controller said once, --detach refused, a read before the job's end.
@@ -28,6 +29,7 @@ import pytest
 
 from claude_vm.control import names
 from claude_vm.control.client import follow, login, remote, state, transport
+from claude_vm.control.job import github
 from claude_vm.guest.signin import claude
 from claude_vm.runs import ask
 from claude_vm.schema import printer
@@ -37,6 +39,9 @@ CONTROLLER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 PAGE = "https://claude.ai/oauth/authorize?code=true&client_id=x&state=s"
 CODE = "the-code#the-state"
 START, COMPLETE, CANCEL = names.START_SIGNIN, names.COMPLETE_SIGNIN, names.CANCEL_SIGNIN
+JOIN, CHECK, RENEW = names.START_TAILSCALE, names.CHECK_TAILSCALE, names.RENEW_GITHUB
+TOOK = "gh there holds the controller's GitHub token"
+OFF = "{name}: Tailscale is off (vpn is not tailscale), so there is nothing to sign in."
 
 
 def _attempt(machine: str, state_: str, **more: object) -> dict[str, object]:
@@ -68,6 +73,8 @@ class Controller:
         self.calls: list[tuple[str, dict[str, object]]] = []
         self.following = ""
         self.opened = self.closed = 0
+        self.opened_pages: list[str] = []
+        self.opens = True
 
     def send(self, method: str, params: Mapping[str, object]) -> int:
         self.calls.append((method, dict(params)))
@@ -120,6 +127,29 @@ class Controller:
         return [method for method, _ in self.calls if method != follow.FOLLOW]
 
 
+def _joining(
+    machine: str, *found: tuple[str, str, Mapping[str, object]], ended: str = "succeeded"
+) -> tuple[dict[str, list[object]], dict[str, list[dict[str, object]]], dict[str, str]]:
+    """Tailscale's jobs for machine stood in, a start then each check: each one's tailscale event (its state, its words
+    and its fields) as answers, events and the jobs' ends, the last ended as ended."""
+    answers: dict[str, list[object]] = {JOIN: [], CHECK: []}
+    events: dict[str, list[dict[str, object]]] = {}
+    for n, (state_, text, data) in enumerate(found, 1):
+        kind = JOIN if n == 1 else CHECK
+        job = _job(kind, machine, n)
+        answers[kind].append(job)
+        events[str(job["job_id"])] = [{"kind": "tailscale", "text": text, "data": {"state": state_, **data}}]
+    return answers, events, {str(job["job_id"]): ended}
+
+
+def _given(
+    n: int, *said: tuple[str, str, Mapping[str, object]]
+) -> tuple[dict[str, object], dict[str, list[dict[str, object]]]]:
+    """The n-th renewal's job stood in, with its events, each (kind, text, data)."""
+    job = _job(RENEW, "github", n)
+    return job, {str(job["job_id"]): [{"kind": kind, "text": text, "data": dict(data)} for kind, text, data in said]}
+
+
 def _job(method: str, machine: str, n: int = 1) -> dict[str, object]:
     ident = hashlib.sha256(f"{method} {machine} {n}".encode()).hexdigest()[:16]
     return {"attempt": machine[0] * 32, "job_id": ident, "state": "x"}
@@ -136,6 +166,7 @@ def _login(
     folder: Path | None = None,
 ) -> tuple[int, str, str, list[str]]:
     out, err, prompts, given = io.StringIO(), io.StringIO(), [], list(typed or [])
+    opened = controller.opened_pages
 
     def read(prompt: str) -> str | None:
         prompts.append(prompt)
@@ -146,6 +177,7 @@ def _login(
 
     where = state.Controller(CONTROLLER, "ctl.example", "laptop1", folder or tmp_path)
     asked = {"connect": controller.connect, "out": out, "err": err, "read": read, "agent": agent, "detach": detach}
+    asked["browse"] = lambda page: bool(opened.append(page)) or controller.opens
     status = login.asked(where, tmp_path, values, answers=answers, **asked)
     assert controller.closed >= controller.opened
     return status, out.getvalue(), err.getvalue(), prompts
@@ -156,26 +188,33 @@ def test_each_vm_is_signed_in_in_turn_its_code_sent_only_to_the_complete_and_a_r
 ) -> None:
     taken = transport.Answered("signin.taken", "an attempt to sign this machine in is under way", {})
     again = _attempt("alpha", "waiting", again=True, said="paste the whole code")
+    alpha, alpha_said, _ = _joining("alpha", ("none", OFF.format(name="alpha"), {}))
+    beta, beta_said, _ = _joining("beta", ("none", OFF.format(name="beta"), {}))
+    renewal, renewal_said = _given(1, *(("github.delivered", TOOK, {"outcome": "took", "name": n}) for n in "ab"))
     reads = [_attempt("alpha", "waiting"), again, _attempt("alpha", "signed_in")]
     refused = _job(COMPLETE, "alpha")
     controller = Controller(
         {START: [_job(START, "alpha"), taken], COMPLETE: [refused, _job(COMPLETE, "alpha", 2)]}
-        | {"signin.read": reads},
+        | {"signin.read": reads, JOIN: [alpha[JOIN][0], beta[JOIN][0]], RENEW: [renewal]},
         jobs={str(refused["job_id"]): "failed"},
+        events={**alpha_said, **beta_said, **renewal_said},
     )
     got, out, err, prompts = _login(tmp_path, {"names": ["alpha", "beta"]}, controller, ["  part  ", CODE])
     assert got == EXITS["failed"] and prompts == [login.CODE_PROMPT] * 2
-    assert controller.methods() == [START, "signin.read", COMPLETE, "signin.read", COMPLETE, "signin.read", START]
+    after = [START, "signin.read", COMPLETE, "signin.read", COMPLETE, "signin.read", JOIN, START, JOIN, RENEW]
+    assert controller.methods() == after and controller.opened_pages == []
+    assert [params for method, params in controller.calls if method == RENEW][0]["names"] == "alpha,beta"
+    assert f"a: {TOOK}" in out and f"b: {TOOK}" in out
+    assert OFF.format(name="alpha") in out and OFF.format(name="beta") in out
     sent = [params for method, params in controller.calls if method == COMPLETE]
     assert [params["code"] for params in sent] == ["part", CODE]
     assert all(CODE not in str(params) for method, params in controller.calls if method != COMPLETE)
     assert CODE not in out + err
     lines = out.splitlines()
-    assert lines[0].startswith("GitHub's sign-in is not built yet") and "(card L21l)" in lines[0]
-    assert lines[1].startswith("Tailscale's sign-in is not built yet") and "(card L21m)" in lines[1]
-    assert lines[2] == claude.PASTE.format(name="alpha", page=PAGE, opens="")
+    assert "not built" not in out
+    assert lines[0] == claude.PASTE.format(name="alpha", page=PAGE, opens="")
     assert claude.AGAIN.format(name="alpha", said="paste the whole code") in lines
-    assert claude.SIGNED.format(name="alpha") in lines and lines.count(lines[2]) == 1
+    assert claude.SIGNED.format(name="alpha") in lines and lines.count(lines[0]) == 1
     assert err == "error: the controller refused aw login beta: an attempt to sign this machine in is under way\n"
     assert out.rstrip().endswith("aw login beta --only claude")
 
@@ -217,8 +256,6 @@ def test_a_ctrl_c_at_the_code_cancels_the_attempt_and_stops_the_run_and_an_agent
 @pytest.mark.parametrize(
     ("values", "said"),
     [
-        ({"names": ["alpha"], "sign_in": "github"}, "GitHub's sign-in is not built yet"),
-        ({"names": ["alpha"], "sign_in": "tailscale"}, "Tailscale's sign-in is not built yet"),
         ({}, "aw login names no VM"),
         ({"names": ["alpha"], "take_over_past": "1h"}, "--take-over-past is not built yet"),
         ({"names": ["alpha"]}, "--detach is not built yet"),
@@ -333,6 +370,13 @@ def test_nobody_to_ask_starts_nothing_a_failed_job_says_why_an_unreachable_contr
     got, out, err, _ = _login(tmp_path, {"names": ["alpha", "beta"], "sign_in": "claude"}, nobody, answers=None)
     assert (got, nobody.calls, err) == (EXITS["done"], [], "")
     assert printer.said(login.NOBODY, {"name": "beta"}) in out and out.rstrip().endswith("aw login beta --only claude")
+    renewal, renewal_said = _given(1, ("github.delivered", TOOK, {"outcome": "took", "name": "alpha"}))
+    alone = Controller({RENEW: [renewal]}, events=renewal_said)
+    got, out, err, _ = _login(tmp_path, {"names": ["alpha"]}, alone, answers=False)
+    assert (got, alone.methods(), err) == (EXITS["done"], [RENEW], "")
+    tailscale = "aw login alpha --only tailscale"
+    assert printer.said(login.JOIN_NOBODY, {"name": "alpha", "line": tailscale}) in out
+    assert tailscale in out.split("NEXT STEPS")[-1]
     started = _job(START, "alpha")
     gone = _attempt("alpha", "failed")
     jobs = {str(started["job_id"]): "failed"}
@@ -500,15 +544,21 @@ def test_an_agent_s_start_held_for_approval_says_the_approval_and_the_parser_s_v
     got, _, err, _ = _login(tmp_path, {"names": ["alpha"], "sign_in": "claude"}, held, agent=True, folder=agents)
     assert got == EXITS["failed"] and approval in err and link in err and "approval_read" in err
     reads = [_attempt("alpha", "waiting"), _attempt("alpha", "signed_in")]
-    whole = Controller({START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads})
+    joined, said, _ = _joining("alpha", ("none", OFF.format(name="alpha"), {}))
+    renewal, renewal_said = _given(1, ("github.delivered", TOOK, {"outcome": "took", "name": "alpha"}))
+    answers = {START: [_job(START, "alpha")], COMPLETE: [_job(COMPLETE, "alpha")], "signin.read": reads, **joined}
+    whole = Controller({**answers, RENEW: [renewal]}, events={**said, **renewal_said})
     monkeypatch.setattr(ask, "terminal", lambda: object())
     monkeypatch.setattr(control, "_hidden", lambda prompt: CODE)
+    monkeypatch.setattr(control, "browse", whole.opened_pages.append)
     reading = parse.read(["login", "alpha"])
     run = type("Run", (), {"detach": False, "detached_run": False, "set": (), "verbosity": 0})()
     where = state.Controller(CONTROLLER, "ctl.example", "laptop1", tmp_path)
     out, err_ = io.StringIO(), io.StringIO()
     got = remote.asked(where, tmp_path, VERBS["login"], run, reading.values, connect=whole.connect, out=out, err=err_)
     assert (got, err_.getvalue()) == (EXITS["done"], "") and claude.SIGNED.format(name="alpha") in out.getvalue()
+    assert whole.methods()[-2:] == [JOIN, RENEW] and whole.opened_pages == []
+    assert OFF.format(name="alpha") in out.getvalue() and f"alpha: {TOOK}" in out.getvalue()
 
 
 def _free() -> int:
@@ -708,6 +758,140 @@ def test_a_ctrl_c_while_the_browser_is_awaited_cancels_the_attempt_and_frees_the
     assert made and made[0] and all(server.socket.fileno() == -1 for server in made[0])
     with socket.socket() as again:
         again.bind(("127.0.0.1", port))
+
+
+TS_PAGE = "https://login.tailscale.com/a/0123abcd"
+FOREIGN = "alpha: Tailscale is installed (Running) outside this project, so it is left as it is."
+
+
+@pytest.mark.parametrize("case", ["signed in at the second check", "not seen in time", "a ctrl-c at the prompt"])
+def test_tailscale_s_web_login_at_a_client_opens_its_page_here_and_checks_once_at_each_enter(
+    tmp_path: Path, case: str
+) -> None:
+    """Card L21m: --only tailscale starts a job that ends with the page, opened in this computer's browser, then asks
+    a check job once at each Enter: signed in ends it; tailscale_login_timeout passed leaves it in NEXT STEPS, no
+    failure; a Ctrl-C stops the run, the page still valid. No job waits on the person."""
+    waiting = ("waiting", f"alpha: sign in to Tailscale at {TS_PAGE}", {"page": TS_PAGE, "timeout": 600})
+    found = [waiting, ("waiting", "alpha: Tailscale is not signed in yet (NeedsLogin)", {})]
+    found += [("signed_in", "alpha: Tailscale signed in as alpha.", {})]
+    if case == "not seen in time":
+        found[0] = ("waiting", waiting[1], {"page": TS_PAGE, "timeout": 0})
+    answers, events, _ = _joining("alpha", *found)
+    controller = Controller(answers, events=events)
+    typed = [KeyboardInterrupt()] if case == "a ctrl-c at the prompt" else ["", ""]
+    got, out, err, prompts = _login(tmp_path, {"names": ["alpha"], "sign_in": "tailscale"}, controller, typed)
+    assert controller.opened_pages == [TS_PAGE] and login.JOINS.format(name="alpha") in out
+    assert printer.said(login.JOIN_OPENED, {"name": "alpha"}) in out and f"sign in to Tailscale at {TS_PAGE}" in out
+    line = "aw login alpha --only tailscale"
+    if case == "signed in at the second check":
+        assert (got, controller.methods(), prompts) == (EXITS["done"], [JOIN, CHECK, CHECK], [login.JOIN_PROMPT] * 2)
+        assert "alpha: Tailscale signed in as alpha." in out and line not in out and err == ""
+    elif case == "not seen in time":
+        assert (got, controller.methods(), prompts) == (EXITS["done"], [JOIN, CHECK], [login.JOIN_PROMPT])
+        said = {"name": "alpha", "wait": "0 seconds", "line": line}
+        assert printer.said(login.JOIN_UNFINISHED, said) in out and out.rstrip().endswith(line)
+    else:
+        assert (got, controller.methods()) == (EXITS["cancelled"], [JOIN])
+        assert printer.said(login.JOIN_STOPPED, {"name": "alpha", "line": line}) in err
+
+
+@pytest.mark.parametrize("case", ["one not to sign in", "a page not tailscale's", "the start refused"])
+def test_tailscale_s_start_that_finds_nothing_to_sign_in_ends_it_and_one_that_fails_fails_that_vm_alone(
+    tmp_path: Path, case: str
+) -> None:
+    """Card L21m: a start job that finds Tailscale off, or a node it may not sign in, says so and asks nothing more,
+    the line its event leaves kept for NEXT STEPS (review 680's L5); one that ends failed (a page held to neither
+    Tailscale's nor the control server's) or a refused start fails that VM in its words, the next VM going on, and
+    nothing is opened here."""
+    untrusted = "tailscale on alpha gave a page that is not Tailscale's sign-in page, so it is not shown"
+    if case == "one not to sign in":
+        answers, events, ended = _joining("alpha", ("none", FOREIGN, {"left": FOREIGN}))
+    elif case == "a page not tailscale's":
+        answers, events, ended = _joining("alpha", ("none", untrusted, {}), ended="failed")
+    else:
+        nothing = transport.Answered("signin.no_machine", "no machine of that name", {})
+        answers, events, ended = {JOIN: [nothing]}, {}, {}
+    beta, beta_said, _ = _joining("beta", ("none", OFF.format(name="beta"), {}))
+    answers[JOIN] += beta[JOIN]
+    controller = Controller(answers, jobs=ended, events={**events, **beta_said})
+    got, out, err, prompts = _login(tmp_path, {"names": ["alpha", "beta"], "sign_in": "tailscale"}, controller, [])
+    assert (controller.methods(), prompts, controller.opened_pages) == ([JOIN, JOIN], [], [])
+    assert OFF.format(name="beta") in out
+    if case == "one not to sign in":
+        assert (got, err, out.count(FOREIGN)) == (EXITS["done"], "", 2) and out.rstrip().endswith(FOREIGN)
+        return
+    why = untrusted if case == "a page not tailscale's" else "no machine of that name"
+    assert got == EXITS["failed"] and err.startswith(f"alpha: Tailscale's sign-in failed: {why}")
+    assert out.rstrip().endswith("aw login alpha --only tailscale")
+
+
+GH_PAGE = "https://github.com/login/device"
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "kept",
+        "first sign-in",
+        "nothing kept, nobody",
+        "a ctrl-c at the first sign-in",
+        "a ctrl-c as it is asked",
+        "one not delivered",
+        "the App's",
+    ],
+)
+def test_only_github_at_a_client_gives_the_controller_s_token_to_the_vms_named_by_one_renewal(
+    tmp_path: Path, case: str
+) -> None:
+    """Card L21l: --only github is one renewal with deliver narrowed to the VMs named, each VM's delivery said by its
+    name; where no login is kept on the controller, at a terminal, the renewal's first sign-in, which waits, its code
+    and GitHub's page said and the page opened here; with nobody to ask it is left under NEXT STEPS; a Ctrl-C cancels
+    the renewal and stops the run; a VM not given the token fails the run."""
+    took = ("github.delivered", TOOK, {"outcome": "took", "name": "alpha"})
+    wanted = ("signin", "no GitHub login is kept on the controller", {"provider": "github", "state": "wanted"})
+    code = ("signin", f"enter ABCD-1234 at {GH_PAGE}", {"provider": "github", "state": "waiting", "page": GH_PAGE})
+    missed = ("github.delivered", github.NOT_RUNNING.format(name="beta"), {"outcome": "failed", "name": "beta"})
+    mints = {name: github.MINTS.format(name=name, mint=names.MINT_GITHUB) for name in ("alpha", "beta")}
+    minted = [("github.delivered", text, {"outcome": "failed", "name": name}) for name, text in mints.items()]
+    said = {"kept": [took], "one not delivered": [took, missed], "the App's": minted}
+    first, first_said = _given(1, *said.get(case, [wanted]))
+    stray = {"provider": "github", "state": "waiting", "page": "https://x.example/login/device"}
+    elsewhere = ("signin", "enter ABCD-1234 there", stray)
+    second, second_said = _given(2, elsewhere, code, took)
+    ends = {} if case in ("kept",) else {str(first["job_id"]): "failed"}
+    interrupts = {str(second["job_id"]): 1} if case == "a ctrl-c at the first sign-in" else {}
+    if interrupts:
+        ends[str(second["job_id"])] = "cancelled"
+    asked_second: object = KeyboardInterrupt() if case == "a ctrl-c as it is asked" else second
+    controller = Controller(
+        {RENEW: [first, asked_second]}, jobs=ends, events={**first_said, **second_said}, interrupts=interrupts
+    )
+    values = {"names": ["alpha", "beta"], "sign_in": "github"}
+    got, out, err, _ = _login(tmp_path, values, controller, [], answers=case != "nothing kept, nobody")
+    asked = [params for method, params in controller.calls if method == RENEW]
+    assert all(params["deliver"] is True and params["names"] == "alpha,beta" for params in asked)
+    assert login.GIVES.format(names="alpha, beta") in out
+    line = "aw login alpha beta --only github"
+    if case == "kept":
+        assert (got, len(asked), err) == (EXITS["done"], 1, "") and f"alpha: {TOOK}" in out and line not in out
+    elif case == "first sign-in":
+        assert (got, [params.get("signin") for params in asked]) == (EXITS["done"], [None, True])
+        assert login.GIVE_FIRST in out and f"GitHub: enter ABCD-1234 at {GH_PAGE}" in out
+        assert controller.opened_pages == [GH_PAGE] and f"alpha: {TOOK}" in out
+    elif case == "nothing kept, nobody":
+        assert (got, len(asked), controller.opened_pages) == (EXITS["done"], 1, [])
+        assert out.rstrip().endswith(line) and "GitHub: no GitHub login is kept on the controller." in out
+    elif case.startswith("a ctrl-c"):
+        cancelled = follow.CANCEL in [method for method, _ in controller.calls]
+        assert (got, cancelled) == (EXITS["cancelled"], case == "a ctrl-c at the first sign-in")
+        assert printer.said(login.GIVE_STOPPED, {"line": line}) in err
+    elif case == "one not delivered":
+        assert (got, len(asked)) == (EXITS["failed"], 1) and f"{github.NOT_RUNNING.format(name='beta')}\n" in out
+        assert err.startswith("GitHub's token was not given to every VM named") and out.rstrip().endswith(line)
+        assert "beta: beta:" not in out
+    else:
+        assert (got, len(asked), TOOK in out) == (EXITS["failed"], 1, False) and out.rstrip().endswith(line)
+        assert all(f"{text}\n" in out for _, text, _ in minted) and names.MINT_GITHUB in out
 
 
 def _unused(*_: object) -> Callable[[], None]:

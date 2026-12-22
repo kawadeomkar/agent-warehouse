@@ -310,25 +310,59 @@ reads it (`remote.awaits`). A controller that cannot be reached at the run's fir
 words at a client, and the run stops (1); a connection that fails to open after that is that VM's lost connection. An
 agent's device starts the attempt and says its link and that a person completes it on the page, asking no code. Each VM
 left signed out, a VM stopped at among them, keeps its `aw login <name> --only claude` line, said under NEXT STEPS at
-the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0. With no `--only`,
-GitHub's and Tailscale's sign-ins are said, on lines of their own, not built yet at a client (cards L21l and L21m),
-which is no failure; `--only github` or `--only tailscale`, no name (`aw status --only sign-ins` reads every VM's), and
-`--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a computer in these:
-its page opens in no browser here, as `login_desktop` is the controller's setting; the browser comes back to the client
-itself, not over a forward: where the read gives the full page (card L21k) and the run is not itself over SSH
-(`SSH_CONNECTION`, where the browser would be another computer's, as `_at_the_desk` has it), the client listens on this
-computer's loopback alone at its port, `127.0.0.1` and `::1` where there is one, says the full page in `COMES_BACK`'s
-words, answers any request but the attempt's own return 404, and posts that return, a `Secret`, as the complete's value,
-the code asked of nobody; meanwhile it reads the terminal, its echo off (`INSTEAD`): a code pasted there is sent as the
-paste's would be, and Enter alone goes on to the paste's prompt; Claude's refusal brought back, an OAuth `error` with
-the attempt's own `state`, ends the wait at once, sends nothing and goes on to the paste (`ERRED`); a port held here, or
-no return within `RETURN_SECONDS` (5 minutes), falls back to the paste, and a Ctrl-C there cancels the attempt as
-anywhere else; the run is no declared run with a live view; the marker of a login made and Remote Control's start after
-it are not the client's; and no VM's Claude state is read before its start. A computer reads it first and asks only a VM
-that wants a sign-in; a client starts one on each VM named: a VM signed in already shows its page again (Enter keeps its
-login), one the vault's API key signs is asked too, and one with no claude fails in the keeper's words. The controller's
-status read is no stand-in for that read, since it may be older than the VM's state and a client has no way past a skip
-it would make (`tests/unit/test_control_login.py`).
+the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0. After a VM's Claude
+sign-in, or alone under `--only tailscale`, comes its Tailscale web login (card L21m), by two job kinds that wait on no
+one, each reaching the machine by its identity (the service resolves the name asked, as a sign-in's start does,
+`signin.no_machine` for none, and places it, `machine.no_address`), each a computer's alone, never an agent's, under the
+VM's lock, granted the hop key and its host's change token (`Allowed.hosted`, the place's host): each first reads the VM
+by a changing read of its host, as a computer's login does, for what Tailscale's join reads of its record
+(`configure.tailscale_of`: its name, whether its record names Tailscale, and that the key may reach it), and writes the
+record's `joined` once a login is seen or a sign-in is under way, as a computer's run does (`configure.record_joined`;
+where that write fails, `UNRECORDED` with the deploy line that records it fails the job). `tailscale.start`, where
+`web.possible` holds, runs one keyless `tailscale up` with a short timeout, reads the page `tailscaled` keeps, held to
+Tailscale's own (`OURS`) or under `tailscale_login_server`, marks the sign-in pending as a computer's run does and ends,
+its `tailscale` event carrying the page and `tailscale_login_timeout` (the page, in its data and its words, relayed to
+the person's computer whose own start the job is alone, `jobs.withheld` as a sign-in's full page is); a page of
+another's is said to nobody and fails the job; Tailscale off or not installed, and a node it may not sign in (a
+Tailscale not the role's, an expired login made by hand, the method key), are said as a computer's run reports them, the
+line left for NEXT STEPS in the event's `left`, which the client keeps. The client says the page, opens it in this
+computer's browser, and asks a `tailscale.check` at each Enter, which reads the node's state once and, `Running` or
+`NeedsMachineAuth` on a sign-in of the role's (`decide`'s adopt: the node pending and signed in), settles it and marks
+its node key on the machine as a computer's run does; any other login, made by hand or on a Tailscale not the role's, is
+reported and left, never marked, so that `aw destroy` never takes it for the product's; past `tailscale_login_timeout`
+it stops asking, the VM left under NEXT STEPS (`aw login <name> --only tailscale`), no failure, and a Ctrl-C stops the
+run, the page still valid. The auth key at a controller stays the deploy's (card L46k). Last, unless `--only` names
+another, comes GitHub (card L21l): one `credentials.renew` with `deliver`, narrowed by its `names` (the VMs named,
+joined by commas; a computer's and the bridge's to ask, never an agent's), gives the controller's token to those VMs
+alone, each said by its name from its `github.delivered` event, each machine's marker as the delivery writes it; a name
+the fleet holds no running VM of fails that name alone (`NOT_RUNNING`), after the others took it; under the GitHub App
+opt-in, where each VM's token is minted, each VM named is said not given (`MINTS`, a mint gives it one) and the renewal
+fails. GitHub's code and page in the renewal's `signin` event reach every device of the person's that follows the
+renewal, and the page, whole: unlike Tailscale's page, withheld from all but the computer whose own start it is, it
+signs in the controller's one GitHub login, not one computer's VM, which any of the person's devices may finish, and it
+hands no device a token; an agent can neither ask a renewal nor follow another device's job, and a revoked device is
+refused. Where no login is kept on the controller, or GitHub refused it, the renewal says so in a `signin` event of
+GitHub's, state `wanted`, before it ends: under `--only github` at a terminal the client then asks a renewal with
+`signin` too, the first sign-in, which waits on the person for up to `FLOW` (the one job that does), says its code and
+GitHub's page and opens that page here; otherwise the VMs are left under NEXT STEPS (`aw login <names> --only github`),
+no failure. A Ctrl-C cancels the renewal and stops the run. An `--only` with no name (`aw status --only sign-ins` reads
+every VM's), and `--host`, `--set`, `--take-over-past` or `--detach` are refused with nothing asked. A client is not a
+computer in Claude's sign-in: its full page opens in no browser here, as `login_desktop` is the controller's setting
+(Tailscale's and GitHub's pages do open here, as said above); the browser comes back to the client itself, not over a
+forward: where the read gives the full page (card L21k) and the run is not itself over SSH (`SSH_CONNECTION`, where the
+browser would be another computer's, as `_at_the_desk` has it), the client listens on this computer's loopback alone at
+its port, `127.0.0.1` and `::1` where there is one, says the full page in `COMES_BACK`'s words, answers any request but
+the attempt's own return 404, and posts that return, a `Secret`, as the complete's value, the code asked of nobody;
+meanwhile it reads the terminal, its echo off (`INSTEAD`): a code pasted there is sent as the paste's would be, and
+Enter alone goes on to the paste's prompt; Claude's refusal brought back, an OAuth `error` with the attempt's own
+`state`, ends the wait at once, sends nothing and goes on to the paste (`ERRED`); a port held here, or no return within
+`RETURN_SECONDS` (5 minutes), falls back to the paste, and a Ctrl-C there cancels the attempt as anywhere else; the run
+is no declared run with a live view; the marker of a login made and Remote Control's start after it are not the
+client's; and no VM's Claude state is read before its start. A computer reads it first and asks only a VM that wants a
+sign-in; a client starts one on each VM named: a VM signed in already shows its page again (Enter keeps its login), one
+the vault's API key signs is asked too, and one with no claude fails in the keeper's words. The controller's status read
+is no stand-in for that read, since it may be older than the VM's state and a client has no way past a skip it would
+make (`tests/unit/test_control_login.py`).
 
 **`release` at a client (card L44).** The controller holds no command that writes or removes a marker, so the person's
 computer releases a listed machine itself: `release` is one of `cli/dispatch.py`'s `AT_THE_COMPUTER`, and its handler,
@@ -1191,28 +1225,38 @@ retire asks again inside the window where the store changed) and the retire's ow
 (`retire.keyed`, the card's step 6, where the holding computer asks it over its bridge; review 665's H1, review 673's
 L1), its refusal audited alone. Nothing in flight is cancelled and nothing waits inside the answer (B2: a hold that
 answered only once its jobs had ended looked like a dead controller at the client's limit): `retire.hold` and
-`retire.drained`, which reads the same and writes nothing, answer at once with each open job, its kind, its state and
-what it locks, and the digest of the hand-back, read from the key holder's `status` (`exported`, `keys/store.py`'s
-`handed`: a hash, never a value): of the document its store would export and of the public host key it files beside it
-for each VM, which the export carries (review 673's M2: a VM a drained job made, its key filed after the hand-back's
-export, changes it, so the retire exports again); a digest not read refuses `retire.undigested` with the hold standing.
-The computer's side (`client/hold.py`'s `held`) asks `retire.hold` once, then `retire.drained` each step until no job is
-open, saying each change of the jobs it waits for, and at its deadline asks once more before deciding: drained, it asks
-`retire.hold` once more, whose digest is the hold's (C3: a secret changed between the export and the hold is exported
-again); else the run stops, exit 2, naming each job left with the machines it locks, the hold standing for the retire
-run again (`tests/unit/test_control_retire_hold.py`). A retire given up leaves the controller held until the hold is
-lifted (card L62, review 673's M4): `retire.lift`, a passkey's act at the page or at any computer, which needs no word
-of the holding computer's, lifts it and names its holder; revoking the holding computer lifts it in the revoke's own
-transaction; and a controller rebuilt from an export taken while held comes back unheld (`restore.cleared`). Each hold
-cancels, in its transaction, each Claude sign-in waiting for a code that has not expired and is under no open job (L25's
-step 2, review 673's L6), and names its machine in its answer, which the computer says: a code given then would be
-refused `controller.held`, and the claude left waiting on the VM ends at its own deadline. While held, the scheduler
-starts no row (`schedule.tick`), so nothing is refused or audited each minute, and a secret is not replaced
-(`secret.replace` refused `controller.held`, review 673's M5), since the retire has taken the store's digest. An answer
-the computer does not get (a lost session, one it cannot read) is read again once over a new session (`retire.drained`,
-which writes nothing), and the run stops saying what it found: the hold standing (`STANDS`, as `retire.undigested`
-says), none (`UNHELD`), or that the controller may be held (`MAYBE`), never that it did not hold where the hold stands
-(review 673's M3).
+`retire.drained`, which reads the same and writes nothing, answer at once (`retire.drained` to the holding computer
+alone, another refused `retire.elsewhere`) with each open job, its kind, its state and what it locks, and the digest of
+the hand-back, read from the key holder's `status` (`exported`, `keys/store.py`'s `handed`: a hash, never a value): of
+the document its store would export and of the public host key it files beside it for each VM, which the export carries
+(review 673's M2: a VM a drained job made, its key filed after the hand-back's export, changes it, so the retire exports
+again); a digest not read, a known-hosts file the key holder cannot read among them (review 681's L1: `status` then
+answers no digest and is answered all the same), refuses `retire.undigested` with the hold standing. The computer's side
+(`client/hold.py`'s `held`) asks `retire.hold` once, then `retire.drained` each step until no job is open, saying each
+change of the jobs it waits for, and at its deadline asks once more before deciding: drained, it asks `retire.hold` once
+more, whose digest is the hold's (C3: a secret changed between the export and the hold is exported again); else the run
+stops, exit 2, naming each job left with the machines it locks, the hold standing for the retire run again
+(`tests/unit/test_control_retire_hold.py`). A retire given up leaves the controller held until the hold is lifted (card
+L62, review 673's M4): `retire.lift`, an approved act at the page or at any computer (a passkey's, or under
+`approvals_cli` typed the asking computer's own, at once, as the controller's other acts), which needs no word of the
+holding computer's, names the holder whose hold it lifts, shown in its approval, and lifts nothing where another holds
+(review 681's L3); revoking the holding computer lifts it in the revoke's own transaction; and a controller rebuilt from
+an export taken while held comes back unheld (`restore.cleared`); each lift, the revoke's and the rebuild's too, and
+each sign-in a hold cancels, is a row of the trail (review 681's L6). The retire reads its hold again (`Held.still`,
+`client/hold.py`'s `still`) before the record and before the mark, and where this computer no longer holds the
+controller stops, exit 2, with nothing more changed (review 681's M2); run again, it holds the controller again before a
+record, and after one lists the VMs again before the mark, so that a VM the controller made since stops it (`APPEARED`).
+Each hold cancels, in its transaction, each Claude sign-in waiting for a code that has not expired and is under no open
+job (L25's step 2, review 673's L6), and names its machine in its answer, which the computer says: a code given then
+would be refused `controller.held`, and the claude left waiting on the VM ends at its own deadline. While held, the
+scheduler starts no row (`schedule.tick`), so nothing is refused or audited each minute, and a secret is neither
+replaced (`secret.replace` refused `controller.held`, review 673's M5) nor taken out by a setup answer (`setup.answer`
+refused `controller.held` where it would remove one, review 681's L4), since the retire has taken the hand-back's
+digest. An answer the computer does not get (a lost session, one it cannot read) is read again once over a new session
+(`retire.drained`, which writes nothing), as is any refusal but another computer's hold, none, or this computer not
+admitted (review 681's M1: a hold refused `internal` may have landed), and the run stops saying what it found: the hold
+standing (`STANDS`, as `retire.undigested` says), none (`UNHELD`), or that the controller may be held (`MAYBE`), never
+that it did not hold where the hold stands (review 673's M3).
 **The hand-back's wrap, read as an attacker would** (card L25a; `N-20` section 6, item 5, which leaves it to this
 reading). The hand-back gives this computer the store's identity wrapped for its age key, so that the export it is
 sealed opens every secret with no passphrase. Whoever holds that wrap and any copy of the store's ciphertexts reads
@@ -1229,7 +1273,7 @@ with the hand-back's (review 673's M1). (5) From the hand-back on, a re-key is o
 or after the hold, leaves the computer able to open everything sealed so far, which is its own fleet's, but nothing
 sealed later is safe from a copy of the wrap, so the re-key owed is kept in `retire.json` and the store re-keyed
 (`rekey`) before the controller drives the fleet again. (6) The machine slot and GitHub's login stay out of it, as of
-every export (`UNEXPORTED`). The reading is this card's; the wrap itself, its verb and its export, are card L62's.
+every export (`UNEXPORTED`). The reading is this card's; the wrap itself, its verb and its export, are card L68's.
 **The retire's mark on every host** (card L25b, `control/retire_hosts.py`'s `unnamed`): as each host's administrator,
 every pool's mark is read and compared with `fleet/mark.py`'s `unnamed` before any is written, so that a mark naming
 another fleet or another control VM, or none that can be read, refuses the step with nothing written, naming that pool

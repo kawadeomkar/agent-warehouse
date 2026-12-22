@@ -238,6 +238,8 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.START_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.COMPLETE_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.TAKE_MACHINE: Allowed(frozenset({store.HOP_KEY}), agent=True),
+        names.START_TAILSCALE: Allowed(frozenset({store.HOP_KEY, store.CHANGE_TOKEN}), agent=True, hosted=True),
+        names.CHECK_TAILSCALE: Allowed(frozenset({store.HOP_KEY, store.CHANGE_TOKEN}), agent=True, hosted=True),
         names.CANCEL_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.SCAN_MACHINE: Allowed(frozenset()),
         names.PROVE_MACHINE: Allowed(frozenset(), agent=True, file=True),
@@ -918,7 +920,7 @@ class Holder:
             "slots": [] if held is None else sorted(held.slots),
             "refused": [] if held is None else held.refused(),
             "grants": len(self.grants),
-            "exported": None if held is None else store.handed(held.exported(), await self._filed()),
+            "exported": None if held is None else await self._handed(held),
         }
 
     async def _lock_store(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -1034,6 +1036,17 @@ class Holder:
         filed = await self._filed()
         self.log(grant, EXPORT)
         return {"store": document, "hosts": filed}
+
+    async def _handed(self, held: Store) -> str | None:
+        """The hand-back's digest (store.handed) of held and the host keys filed; None where the known-hosts file
+        cannot be read (relay.Unloaded, review 681's L1), which the hold refuses as no digest, the hold standing."""
+        from claude_vm.control.keys import relay
+
+        try:
+            filed = await self._filed()
+        except relay.Unloaded:
+            return None
+        return store.handed(held.exported(), filed)
 
     async def _filed(self) -> dict[str, str]:
         """Each VM's public host key filed in the agent's known-hosts file, by identity (relay.filed_keys); {} with no

@@ -123,8 +123,8 @@ class Holder:
         return Names(frozenset(str(name) for name in secrets), frozenset(str(name) for name in refused))
 
     async def digest(self) -> str:
-        """The digest of the document the key holder's store would export (keys/store.py's digest), by its own word;
-        ValueError where it says none."""
+        """The digest of the hand-back, the document the key holder's store would export and the host keys it files
+        (keys/store.py's handed), by its own word; ValueError where it says none."""
         said = (await self._ask(STATUS, {})).get("exported")
         if not isinstance(said, str) or not DIGEST.fullmatch(said):
             raise ValueError("the key holder's status gives no digest of its store")

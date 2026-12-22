@@ -551,6 +551,61 @@ async def test_a_machine_the_reach_refuses_fails_alone_after_gh_ran_and_the_othe
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("app", [False, True], ids=["delivered", "the App's"])
+async def test_a_renewal_narrowed_by_names_delivers_to_those_alone_each_said_by_name_and_one_not_running_fails(
+    tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job, app: bool
+) -> None:
+    """Card L21l: login --only github at a client is a renewal with deliver narrowed to the VMs named: a running VM
+    named takes the token, said by its name, one running but not named is not reached, and a name the fleet holds no
+    running VM of fails that name alone, said so, after the others took it. Under the GitHub App opt-in (review 680's
+    M1) each running VM named is said not given, its token the App's to mint, and the renewal fails."""
+    keys = Keys()
+    await _signed_in(tmp_path, hub, keys, [])
+    on = _machine(run_job, alpha)
+    machines = _given([on])
+    name = str(on.settings.get("vm_name", on.machine))
+
+    async def unasked() -> step.Context:
+        raise AssertionError("a VM not named is not reached")
+
+    async def listed(ctx: main.Context) -> list[github.Running]:
+        return [*await machines(ctx), github.Running("beta", "agent-warehouse-beta", unasked)]
+
+    async with _context(tmp_path, keys, deliver=True, names=f"{name},nowhere,{name}") as ctx:
+        with pytest.raises(github.Failed) as failed:
+            await github.Renew(opted=_opted(app), gh=str(hub.gh), machines=listed)(ctx)
+    said = [(event["machine"], event["data"]) for event in _events(tmp_path) if event["kind"] == "github.delivered"]
+    nowhere, took = (None, {"outcome": "failed", "name": "nowhere"}), (on.machine, {"outcome": "took", "name": name})
+    if app:
+        assert str(failed.value) == f"the token was not delivered to nowhere, {name}"
+        texts = [event["text"] for event in _events(tmp_path) if event["kind"] == "github.delivered"]
+        assert said == [nowhere, (None, {"outcome": "failed", "name": name})]
+        assert texts[-1] == github.MINTS.format(name=name, mint=names.MINT_GITHUB)
+        assert not (alpha.home / ".config" / "gh" / "fake-token").exists()
+        return
+    assert str(failed.value) == "the token was not delivered to nowhere"
+    assert _held(alpha) == keys.kept[store.GITHUB_ACCESS]
+    assert said[-2:] == [nowhere, took]
+    assert github.narrowed({}) is None and github.narrowed({"names": "a,b,a"}) == ("a", "b")
+    for given in ("", "a b", "a,,b", ["a"]):
+        with pytest.raises(github.Failed):
+            github.narrowed({"names": given})
+
+
+@pytest.mark.anyio
+async def test_a_renewal_with_no_login_kept_says_a_sign_in_is_wanted_as_an_event_for_a_client(
+    tmp_path: Path, hub: GitHub
+) -> None:
+    """Card L21l: a renewal that finds no login kept on the controller says so in a signin event of GitHub's, state
+    wanted, before it ends, so a client asks the first sign-in at its terminal; the words are UNKEPT's."""
+    async with _context(tmp_path, Keys(), deliver=True) as ctx:
+        with pytest.raises(github.SignInAgain):
+            await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given([]))(ctx)
+    [said] = [event for event in _events(tmp_path) if event["kind"] == "signin"]
+    assert (said["text"], said["data"]) == (github.UNKEPT, {"provider": "github", "state": "wanted"})
+
+
+@pytest.mark.anyio
 async def test_an_opt_in_the_renewal_cannot_read_ends_it_before_gh_runs(tmp_path: Path, hub: GitHub) -> None:
     """Review 632's L2: the renewal reads the opt-in it was handed before anything else, so one it cannot read ends it
     with gh never run: no machine's token is ended by a refresh the run then fails after."""
@@ -664,6 +719,8 @@ ASKED = (
     ({"deliver": True}, (False, True)),
     ({"signin": "yes"}, None),
     ({"names": ["alpha"]}, None),
+    ({"deliver": True, "names": "alpha,beta"}, (False, True)),
+    ({"other": True}, None),
 )
 
 

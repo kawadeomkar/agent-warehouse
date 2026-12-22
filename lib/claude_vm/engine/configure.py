@@ -541,6 +541,18 @@ def own_secrets(host: fleet.Host, target: fleet.Target) -> Mapping[str, Secret]:
     return {name: value for name, value in host.secrets.items() if name != vpn_join.SECRET}
 
 
+def tailscale_of(target: fleet.Target) -> dict[str, object]:
+    """What Tailscale's join reads of target beside its host's settings (guest/layer2/tailscale.py's wanted), here and
+    at a controller's Tailscale jobs alike: its name, whether its record names Tailscale, and whether the store's key
+    may reach it, a VM's record keeping whether it joined."""
+    held = target.record
+    return {
+        "vm_name": target.name,
+        "tailscale_joined_before": held is not None and TAILSCALE in held.joined,
+        "tailscale_key_allowed": target.kind != fleet.MACHINE,
+    }
+
+
 GITHUB_APP = "github_app"
 
 
@@ -568,10 +580,8 @@ def settings_of(
         found[GITHUB_APP] = github_app_on(True, host.fleet.controller)
     held = target.record
     found.update(
-        vm_name=target.name,
+        tailscale_of(target),
         host_flag=flag_of(host, target),
-        tailscale_joined_before=held is not None and TAILSCALE in held.joined,
-        tailscale_key_allowed=target.kind != fleet.MACHINE,
         claude_code_key_marked=target.kind == fleet.MACHINE,
         vm_repos=None if held is None else held.repositories,
         vm_push=held is not None and held.push,

@@ -35,6 +35,7 @@ from claude_vm.control.job import (
     prove,
     signin,
     status_read,
+    tailscale,
     units,
     verbs,
 )
@@ -1077,6 +1078,8 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.TAKE_MACHINE: taking.Take(machine=found.machine),
                 names.SCAN_MACHINE: prove.scan,
                 names.PROVE_MACHINE: prove.Prove(),
+                names.START_TAILSCALE: tailscale.Web(machine=found.machine, opened=fleet.opened, starts=True),
+                names.CHECK_TAILSCALE: tailscale.Web(machine=found.machine, opened=fleet.opened, starts=False),
             }
         )
 
@@ -1100,6 +1103,8 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.TAKE_MACHINE: taking.Take(machine=reach.machine),
             names.SCAN_MACHINE: prove.scan,
             names.PROVE_MACHINE: prove.Prove(),
+            names.START_TAILSCALE: tailscale.Web(machine=reach.machine, opened=reach.opened, starts=True),
+            names.CHECK_TAILSCALE: tailscale.Web(machine=reach.machine, opened=reach.opened, starts=False),
         }
     )
 

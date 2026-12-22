@@ -53,7 +53,7 @@ def _served(service, holder: Holder, acts: list[tuple[str, str, str | None]], *m
         service.jobs.operation(names.EXPORT_BACKUP, None, EXPORT),
         service.jobs.operation(jobs.KEYED, None, KEYED),
     )
-    held = retiring.operations(service.store, act, holder.digest, clock=lambda: 500)
+    held = retiring.operations(service.store, act, holder.digest, clock=lambda: 500, audit=_audit)
     return api.Api("3.1.0", (*started, *held, *more))
 
 
@@ -118,12 +118,14 @@ async def test_one_computer_holds_and_a_hold_whose_digest_is_not_read_stands_and
         undigested = await _ask(served, retiring.HOLD)
         refused = await _ask(served, "deploy", request_id="r1", names=["alpha"])
         elsewhere = await _ask(served, retiring.HOLD, OTHER)
+        watched = await _ask(served, retiring.DRAINED, OTHER)
         holder.failing = False
         answered = await _ask(served, retiring.HOLD)
         kept = await service.store.read(jobs.holder)
     assert [_code(unheld), _code(undigested), _code(refused)] == [retiring.UNHELD, retiring.UNDIGESTED, api.HELD]
     error = elsewhere["error"]
     assert isinstance(error, dict) and (_code(elsewhere), error["data"]["holder"]) == (retiring.ELSEWHERE, "laptop1")
+    assert _code(watched) == retiring.ELSEWHERE
     unheld_jobs = {"holder": "laptop1", "held_at": 500, "jobs": [], "digest": DIGEST, "cancelled": []}
     assert answered == {"result": unheld_jobs}
     assert kept == "laptop1" and acts == [(retiring.HOLD, ADMITTED, "controller")] * 2
@@ -173,9 +175,10 @@ async def _machines(verb: str, given: Mapping[str, object]) -> list[approvals.Ma
 
 @pytest.mark.anyio
 async def test_a_hold_is_lifted_without_its_holder_by_a_passkey_s_act_by_its_revoke_and_by_a_rebuild(tmp_path) -> None:
-    """Review 673's M4: retire.lift, asked at the page or by another computer, waits for a passkey's approval and then
-    lifts the hold, naming its holder, so jobs are admitted again; revoking the holding computer lifts it too (another
-    device's revoke leaves it), and a controller rebuilt from an export taken while held comes back unheld."""
+    """Review 673's M4: retire.lift, asked at the page or by another computer, waits for an approval and then lifts the
+    hold of the holder it names (review 681's L3: one naming another lifts nothing), so jobs are admitted again;
+    revoking the holding computer lifts it too (another device's revoke leaves it), and a controller rebuilt from an
+    export taken while held comes back unheld, each of the two with a row of the trail (review 681's L6)."""
     acts: list[tuple[str, str, str | None]] = []
     page = api.Caller(frozenset({retiring.LIFT}), None, Role.SERVICE, "laptop2")
     async with _service(tmp_path) as service:
@@ -183,17 +186,26 @@ async def test_a_hold_is_lifted_without_its_holder_by_a_passkey_s_act_by_its_rev
         listing = approvals.Approvals(service.store, _audit, _machines, "https://ctl.example", lambda: 500)
         served = _served(service, Holder(), acts, retiring.lift(listing, service.store))
         await _ask(served, retiring.HOLD)
-        asked = await _ask(served, retiring.LIFT, page, request_id="l1")
+        approving = "UPDATE approvals SET state = 'approved' WHERE id = ?"
+        other = await _ask(served, retiring.LIFT, page, request_id="l0", holder="laptop2")
+        named = other["error"]["data"]["approval"]  # type: ignore[index]
+        await service.store.write(lambda connection: connection.execute(approving, (named,)))
+        other = await _ask(served, retiring.LIFT, page, request_id="l0", holder="laptop2")
+        asked = await _ask(served, retiring.LIFT, page, request_id="l1", holder="laptop1")
         held = await _ask(served, "deploy", request_id="r1", names=["alpha"])
         approval = asked["error"]["data"]["approval"]  # type: ignore[index]
-        approving = "UPDATE approvals SET state = 'approved' WHERE id = ?"
         await service.store.write(lambda connection: connection.execute(approving, (approval,)))
-        lifted = await _ask(served, retiring.LIFT, page, request_id="l1")
+        lifted = await _ask(served, retiring.LIFT, page, request_id="l1", holder="laptop1")
         admitted = await _ask(served, "deploy", request_id="r2", names=["alpha"])
         await _ask(served, retiring.HOLD)
-        await service.store.write(functools.partial(admission._revoke, "agent1", 600, False))
+        lifts: list[jobs.Act] = []
+
+        def audited(connection: sqlite3.Connection, act: jobs.Act) -> None:
+            lifts.append(act)
+
+        await service.store.write(functools.partial(admission._revoke, "agent1", 600, False, audited))
         kept = await service.store.read(jobs.holder)
-        await service.store.write(functools.partial(admission._revoke, "laptop1", 600, False))
+        await service.store.write(functools.partial(admission._revoke, "laptop1", 600, False, audited))
         revoked = await service.store.read(jobs.holder)
         holding = "INSERT INTO settings (name, value, changed_at) VALUES (?, 'laptop2', 0)"
         await service.store.write(lambda connection: connection.execute(holding, (jobs.HOLD,)))
@@ -201,15 +213,20 @@ async def test_a_hold_is_lifted_without_its_holder_by_a_passkey_s_act_by_its_rev
     rebuilt = sqlite3.connect(":memory:")
     rebuilt.deserialize(restore.cleared(whole, "ab" * 32, 700, "laptop2"))
     assert [_code(asked), _code(held)] == [approvals.REQUIRED, api.HELD]
+    assert other["result"]["holder"] is None  # type: ignore[index]
     assert lifted["result"] == {"approval": approval, "holder": "laptop1"} and "result" in admitted
     assert (kept, revoked, jobs.holder(rebuilt)) == ("laptop1", None, None)
+    revoking = jobs.Act(None, None, retiring.LIFT, None, ADMITTED, subject="laptop1", detail=admission.REVOKE_LIFTS)
+    assert lifts == [revoking], lifts
+    query = "SELECT operation, subject, detail FROM audit WHERE operation = ? ORDER BY seq DESC LIMIT 1"
+    assert rebuilt.execute(query, (retiring.LIFT,)).fetchone() == (retiring.LIFT, "laptop2", restore.REBUILT)
 
 
 @pytest.mark.anyio
 async def test_the_hold_cancels_each_sign_in_waiting_for_a_code_and_names_its_machine(tmp_path) -> None:
     """L25's step 2 (review 673's L6): the hold cancels each sign-in waiting for a code, which the hold would refuse to
-    complete, naming its machine in its answer; one expired, one under an open job (a cancel's) and one ended are left
-    as they are, and asked again the hold cancels nothing more."""
+    complete, naming its machine in its answer and a row of the trail each (review 681's L6); one expired, one under an
+    open job (a cancel's) and one ended are left as they are, and asked again the hold cancels nothing more."""
     acts: list[tuple[str, str, str | None]] = []
     async with _service(tmp_path) as service:
         served = _served(service, Holder(), acts)
@@ -234,7 +251,10 @@ async def test_the_hold_cancels_each_sign_in_waiting_for_a_code_and_names_its_ma
         first = (await _ask(served, retiring.HOLD))["result"]
         again = (await _ask(served, retiring.HOLD))["result"]
         states = await service.rows("SELECT id, state, ended_at FROM signins ORDER BY id")
+        cancels = "SELECT operation, outcome FROM audit WHERE operation = 'signin.cancel' ORDER BY seq"
+        trail = await service.rows(cancels)
     assert first["cancelled"] == ["gamma", "zeta"] and again["cancelled"] == []  # type: ignore[index]
+    assert trail == [(names.CANCEL_SIGNIN, retiring.CANCELLED)] * 2, trail
     assert states == [
         ("s1", "cancelled", 500),
         ("s2", "waiting", None),
@@ -358,6 +378,8 @@ LOST = transport.Lost("ssh: connection closed")
 UNDIGESTED = transport.Answered(retiring.UNDIGESTED, "the key holder gave no digest of its store", {})
 UNHELD = transport.Answered(retiring.UNHELD, "no computer holds the controller", {})
 UNREAD = transport.Answered(retiring.UNREAD, "the key holder gave no digest of its store", {})
+INTERNAL = transport.Answered("internal", "the service failed to answer", {})
+UNADMITTED = transport.Answered(api.NOT_ADMITTED, "the method is not admitted", {})
 
 
 @pytest.mark.parametrize(
@@ -374,6 +396,9 @@ UNREAD = transport.Answered(retiring.UNREAD, "the key holder gave no digest of i
         ((LOST,), (UNREAD,), hold.STANDS),
         ((_answer(ALPHA), {"jobs": "none"}), (LOST,), hold.MAYBE),
         ((_answer(ALPHA), transport.Answered("internal", "the controller failed", {})), None, hold.MAYBE),
+        ((_answer(ALPHA), _answer(), INTERNAL), (_answer(),), hold.STANDS),
+        ((INTERNAL,), (_answer(),), hold.STANDS),
+        ((UNADMITTED,), None, hold.UNHELD),
     ],
     ids=[
         "lost",
@@ -387,6 +412,9 @@ UNREAD = transport.Answered(retiring.UNREAD, "the key holder gave no digest of i
         "lost-unread-digest",
         "drained-unread",
         "drained-refused",
+        "rehold-internal",
+        "hold-internal",
+        "hold-unadmitted",
     ],
 )
 def test_a_lost_or_unread_answer_is_read_again_once_and_the_hold_said_as_it_is(
@@ -399,6 +427,38 @@ def test_a_lost_or_unread_answer_is_read_again_once_and_the_hold_said_as_it_is(
     assert isinstance(found, retire.Refused) and found.status == EXITS["failed"], found
     head = words.split("({why})")[0].format(controller="ctl")
     assert found.sentence.startswith(head), found.sentence
+
+
+@pytest.mark.parametrize(
+    ("answer", "words"),
+    [
+        (_answer(), None),
+        (UNREAD, None),
+        (UNHELD, hold.LIFTED),
+        (transport.Answered(retiring.ELSEWHERE, "another computer's retire holds the controller", {}), hold.LIFTED),
+        (UNADMITTED, hold.LIFTED),
+        (LOST, hold.MAYBE),
+        (INTERNAL, hold.MAYBE),
+        ({"jobs": "none"}, hold.MAYBE),
+    ],
+    ids=["held", "undigested", "unheld", "elsewhere", "revoked", "lost", "internal", "unread"],
+)
+def test_still_reads_the_hold_again_and_stops_where_this_computer_no_longer_holds_it(
+    answer: object, words: str | None
+) -> None:
+    """Review 681's M2: still asks retire.drained, which writes nothing: nothing where this computer holds the
+    controller (its digest unread too), LIFTED where none or another holds it or this computer is revoked, MAYBE where
+    the answer cannot be read; each a stop, exit 2."""
+    session = Session(answer)
+    try:
+        hold.still(session, "ctl")
+        found: str | None = None
+    except retire.Refused as refused:
+        assert refused.status == EXITS["failed"]
+        found = refused.sentence
+    assert session.asked == [retiring.DRAINED]
+    head = None if words is None else words.split("({why})")[0].format(controller="ctl")
+    assert found is None if head is None else (found or "").startswith(head), found
 
 
 def test_a_hold_asked_through_asyncio_answers_the_same() -> None:

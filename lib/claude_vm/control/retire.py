@@ -113,7 +113,8 @@ class Plan:
 
 @dataclasses.dataclass(frozen=True)
 class Export:
-    """The fleet's export the hand-back wrote, sealed to this computer's key, and the digest of the store it holds."""
+    """The fleet's export the hand-back wrote, sealed to this computer's key, and the hand-back's digest (its store's
+    document and the VMs' host keys, keys/store.py's handed)."""
 
     path: Path
     digest: str
@@ -157,6 +158,10 @@ class Held(Protocol):
     """The controller's acts over the bridge, each Refused in its own sentence, each reading before it acts."""
 
     async def hold(self) -> Hold: ...
+
+    async def still(self) -> None:
+        """Nothing where this computer still holds the controller; else Refused, the hold lifted (hold.py's still)."""
+        ...
 
     async def synced(self) -> str: ...
 
@@ -339,9 +344,10 @@ async def _keyed(
 
 async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> Plan:
     """Steps 4 to 6 before the hold (X76's order), each kept as done, none of them before it again once held; then the
-    hold, the import again where the store's digest changed, the saves, step 6 for a VM of the plan a drained job made
-    (the retire's own job: the card's step 2), the VMs listed again and each login proved again: the plan the record
-    takes, every VM of it keyed. Refused where a login is not proved or a VM appeared since the plan (APPEARED)."""
+    hold, the import again where the hand-back's digest changed, the saves, step 6 for a VM of the plan a drained job
+    made (the retire's own job: the card's step 2), the VMs listed again and each login proved again: the plan the
+    record takes, every VM of it keyed. Refused where a login is not proved or a VM appeared since the plan
+    (APPEARED)."""
     import asyncio
 
     kept = await asyncio.to_thread(_kept, home, plan.controller)
@@ -358,20 +364,24 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
         await _imported(home, plan, held, over, say)
     say(await held.synced())
     await _keyed(home, plan, held, over, done, say)
-    planned_ = {name.casefold() for name in plan.vms}
-    appeared = [name for name in await over.listed() if name.casefold() not in planned_]
-    if appeared:
-        raise Refused(printer.said(APPEARED, {"names": ", ".join(appeared), "retire": RETIRE}))
+    await _unappeared(plan, over)
     proved = set(await _proved(over, [vm for vm in plan.vms if done.get(vm) == PROVED], say))
     kept_vms = [vm for vm in plan.vms if vm in proved or done.get(vm) == UNREACHED_]
     return dataclasses.replace(plan, vms=tuple(kept_vms))
 
 
+async def _unappeared(plan: Plan, over: Over) -> None:
+    planned_ = {name.casefold() for name in plan.vms}
+    appeared = [name for name in await over.listed() if name.casefold() not in planned_]
+    if appeared:
+        raise Refused(printer.said(APPEARED, {"names": ", ".join(appeared), "retire": RETIRE}))
+
+
 async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, *, say: Callable[[str], None]) -> Ended:
     """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; every stage then the
-    mark and its copy (J18) unless kept as done, step 8 for each VM on the list, the controller told (a failure said),
-    and only once the list is empty the tokens (9), the control VM (10) and standalone. Ended, its status J6's: 0 once
-    all ran, 2 where a VM is left or a step was refused, which says it, what was written staying."""
+    mark and its copy (J18) unless kept, each after the hold is read again (still), or run again the VMs listed; step 8
+    for each VM on the list, the controller told (a failure said), and once the list is empty the tokens (9), the
+    control VM (10) and standalone. Ended, its status J6's: 0 once all ran, 2 where a VM is left or a step refused."""
     import asyncio
 
     from ..engine import init
@@ -384,12 +394,15 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
 
     file = _file(home)
     try:
-        if plan.stage == FRESH:
+        fresh = plan.stage == FRESH
+        if fresh:
             plan = await _before(home, plan, held, over, told)
+            await held.still()
             await asyncio.to_thread(_recorded, home, plan)
             told(RECORDED.format(file=file, controller=plan.controller, count=len(plan.vms)))
         kept = await asyncio.to_thread(_kept, home, plan.controller)
         if not kept.get(MARKED):
+            await (held.still() if fresh else _unappeared(plan, over))
             try:
                 line, written = await admin.unnamed(marks.Mark(plan.fleet, plan.controller))
             except Refused as refused:
