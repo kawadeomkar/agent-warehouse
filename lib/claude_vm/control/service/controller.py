@@ -101,7 +101,7 @@ ENROLMENT: Final = MappingProxyType(
         KEYLESS: api.Error(
             api.LIVE,
             "an editor device is enrolled at the computer that holds its key, whose SSH key the road answers it to:"
-            " aw control --add-device editor there",
+            " add it as an editor device there",
         ),
         NODELESS: api.Error(
             api.LIVE, "a passkey's link is opened from its asking device's tailnet node, and this device has none"
