@@ -1147,6 +1147,8 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
     assert out.startswith(f"The control VM control-asked (VMID {vmid}) runs at 192.0.2.30")
+    imported = _calls(tmp_path / "yes" / "ssh", "import")
+    assert [json.loads(each["stdin"].partition("\n")[0])["passphrase"] for each in imported] == [SEALED_WITH]
     handed = [INSTALLED, STORED, JOINED, COMPUTED, RENAMED, SIGNED, APPROVED, KEPT, IMPORTED, HANDED_OVER]
     # test: card L19c, the export imported before the last ssh, and with no VM to take the vault gone at once
     unvaulted = "Every VM the hand-over handed answers to the fleet key alone: this computer's vault"
@@ -4497,7 +4499,7 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
     async def run() -> int:
         where = control.Where(home, (), {}, lambda: Secret("key"), {})
         ctx = types.SimpleNamespace(job=None)
-        half = control.Half(ctx, where, plan, folder, "ssh", {}, said, held, None, None, None, [], [])
+        half = control.Half(ctx, where, plan, folder, "ssh", {}, said, held, None, None, None, [])
         return await control._half(half).rehanded(controller)
 
     assert asyncio.run(run()) == control.EXITS["done"], said
