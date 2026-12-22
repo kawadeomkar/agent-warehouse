@@ -12,6 +12,7 @@ a controller opens its host so and judges its template against the fake.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -30,12 +31,13 @@ from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service
 from claude_vm.control.service import api
 from claude_vm.engine import fleet, fleet_keys, golden
-from claude_vm.fleet import hosts, overrides, paths, sealed, secrets, vaultkey
+from claude_vm.fleet import hosts, machines, overrides, paths, sealed, secrets, vaultkey
 from claude_vm.hosts.model import Request
 from claude_vm.secret import Secret
 
 # Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
 EACH_WORKER = {"worker_fleet"}
+TAKEN_VM = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
 
 
 @pytest.fixture(scope="module")
@@ -163,6 +165,7 @@ def test_a_deploy_s_host_opens_against_the_fake_from_what_the_service_handed_and
         assert found.unvaulted == opening.UNVAULTED
         assert fleet_keys.keep(found, "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3") == opening.UNVAULTED
         assert found.tokens[host].reveal() == vault[secrets.entry("token", host=host)].reveal()
+        assert found.taken == frozenset()
         assert not TAILSCALE & set(found.secrets) and not TAILSCALE & {entry.partition("@")[0] for entry in keys.asked}
         assert TAILSCALE <= {row.name for row in secrets.ROWS} and not TAILSCALE & service.GRANTS[names.DEPLOY].get
     allowed = service.GRANTS[names.DEPLOY].get
@@ -172,6 +175,118 @@ def test_a_deploy_s_host_opens_against_the_fake_from_what_the_service_handed_and
     again = _opened(ctx, host)
     assert again.host.home == found.home
     again.host.close()
+    # Card L46q: the VMs taken the service handed are the host's, each a VM's identity; another word is left out.
+    files = {**handed[layer.FILES], layer.TAKEN: [TAKEN_VM, "not-a-vm", 7]}  # type: ignore[dict-item]
+    ctx, job = _ctx(tmp_path / "taken", names.DEPLOY, {verbs.HOSTED: host}, keys, {**handed, layer.FILES: files})
+    with _opened(ctx, host).host as found:
+        assert found.taken == frozenset({TAKEN_VM})
+
+
+LISTED = "pi:\n  address: 192.0.2.40\n  user: me\n"
+
+
+def _alias(name: str, origin: str) -> str:
+    """The managed SSH config's block of name, recording origin as the host its VM is on."""
+    return (
+        f"# BEGIN agent-warehouse: {name}\n# origin: {origin}\nHost {name}\n  HostName 192.0.2.50\n"
+        f"# END agent-warehouse: {name}\n"
+    )
+
+
+def _handed_at(person: Path) -> dict[str, object]:
+    """_handed, the service's user home person, whose managed SSH config it hands."""
+    return {**_handed(), layer.FILES: layer.files(_where(), {**os.environ, "HOME": str(person)})}
+
+
+def _deployed(
+    folder: Path, host: str, vault: Mapping[str, Secret], handed: Mapping[str, Any], *chosen: str, said: list[str]
+) -> tuple[str, list[str]]:
+    """chosen deployed by production's deploy job (job_main.works()), nothing of it patched: its end and what it said,
+    each secret it asked the key holder for put in said. The job's home is never given a machines.yml."""
+    keys = Keys(names.DEPLOY, host, vault)
+    ctx, job = _ctx(folder, names.DEPLOY, {verbs.HOSTED: host, "names": list(chosen)}, keys, handed)
+    job.approved, job.agent, job.machines, job.shielded, job.outlasting = (), False, (), 0, []
+    job.stopping = asyncio.Event()
+    end = asyncio.run(job_main.works()[names.DEPLOY](ctx))
+    held = paths.held(os.path.join(job.home, opening.HOME))
+    assert not (paths.fleet_dir(held) / machines.FILE).exists()
+    said.extend(keys.asked)
+    return end, [str(event["text"]) for event in job.events.said]
+
+
+def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against_the_fake_with_nothing_patched(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card L58: production's deploy job opens its host as a computer's run does, and every guard reads what the
+    service handed in place of the files its home lacks (paths.Handed): machines.yml's text, a listed machine
+    refused; the managed SSH config's, a name another host's alias records refused; another host, which a job cannot
+    ask, refused by name, as is one whose files the service could not read; and a VM whose host key the job does not
+    file refused by name. machines.yml is never written into the job's home. A name none of them refuses goes on to the
+    route, which a job settles with no client.yml's vm_ssh_route (card L59)."""
+    host, vault, where, person = _host(), _vault(), _where(), tmp_path / "person"
+    _unvaulted(monkeypatch)
+    (paths.fleet_dir(where) / machines.FILE).write_text(LISTED)
+    asked: list[str] = []
+    end, said = _deployed(tmp_path / "listed", host, vault, _handed_at(person), "pi", said=asked)
+    assert end == "failed" and verbs.LISTED.format(names="pi", be="is") in said, said
+    # Review 670's L3: refused before the host is opened, no secret asked; and L1: handed no machines.yml, refused.
+    assert asked == []
+    files = {key: value for key, value in cast("dict[str, Any]", _handed()[layer.FILES]).items() if key != layer.LISTED}
+    end, said = _deployed(tmp_path / "unlisted", host, vault, {**_handed(), layer.FILES: files}, "delta", said=asked)
+    assert end == "failed" and f"error: {opening.UNLISTED}" in said and asked == [], said
+    # Review 670's H1: a deploy naming none takes the default VM's name, held to machines.yml before the host is opened.
+    default = str(overrides.resolve(where, host)["vm_default_name"].value)
+    (paths.fleet_dir(where) / machines.FILE).write_text(f"{default}:\n  address: 192.0.2.43\n  user: me\n")
+    end, said = _deployed(tmp_path / "default", host, vault, _handed_at(person), said=asked)
+    assert end == "failed" and any(f"vm_default_name is {default}" in line for line in said) and asked == [], said
+    (paths.fleet_dir(where) / machines.FILE).unlink()
+    end, said = _deployed(tmp_path / "keyed", host, vault, _handed_at(person), "alpha", said=asked)
+    unfiled = fleet.UNFILED.format(names="alpha", be="is", them="it")
+    assert end == "failed" and any(unfiled in line for line in said), said
+    layout = hosts.Layout(where)
+    fields = dict(overrides.literals(layout.hosts_dir / host / hosts.HOST_FILE, hosts.HOST_FIELDS)[0])
+    fields = {key: value for key, value in fields.items() if key not in ("trust_kind", "fingerprint")}
+    hosts.write(layout, "nuc", hosts.MISSING, change=lambda held: held.update({**fields, "address": "192.0.2.30"}))
+    (person / ".ssh").mkdir(parents=True)
+    (person / ".ssh" / "agent-warehouse.conf").write_text(_alias("delta", "nuc"))
+    end, said = _deployed(tmp_path / "aliased", host, vault, _handed_at(person), "delta", said=asked)
+    assert end == "failed" and any("delta is a VM of nuc" in line for line in said), said
+    end, said = _deployed(tmp_path / "unasked", host, vault, _handed_at(person), "echo", said=asked)
+    unasked = fleet.UNASKED.format(hosts="nuc", names="echo")
+    assert end == "failed" and any(unasked in line for line in said), said
+    (layout.hosts_dir / "nuc" / hosts.HOST_FILE).write_text("address: [\n")
+    handed = _handed_at(person)
+    assert cast("dict[str, Any]", handed[layer.FILES])[layer.HOSTS]["nuc"] is None
+    end, said = _deployed(tmp_path / "unread", host, vault, handed, "echo", said=asked)
+    assert end == "failed" and any(unasked in line for line in said), said
+
+
+def test_a_home_handed_nothing_reads_its_files_and_one_handed_reads_what_was_handed_in_their_place(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+) -> None:
+    """Card L58: at a computer (no paths.Handed) machines.yml, the managed SSH config and the settings files are read
+    from the files as ever; a home handed reads the text and the layers handed in their place, and no file."""
+    host, where, person = _host(), _where(), tmp_path / "person"
+    environ = {**os.environ, "HOME": str(person)}
+    (paths.fleet_dir(where) / machines.FILE).write_text(LISTED)
+    (person / ".ssh").mkdir(parents=True)
+    (person / ".ssh" / "agent-warehouse.conf").write_text(_alias("delta", host))
+    assert where.handed is None and [each.name for each in machines.load(where, vms=())] == ["pi"]
+    assert hosts.Layout(where, environ).origins(["delta", "echo"]) == {"delta": host}
+    read = overrides.read(where, host)
+    layers = overrides.read(where, None)
+    nas = "nas:\n  address: 192.0.2.41\n  user: me\n"
+    handed = dataclasses.replace(where, handed=paths.Handed(nas, "", _alias("echo", host), lambda name: layers))
+    assert [each.name for each in machines.load(handed, vms=())] == ["nas"]
+    assert hosts.Layout(handed, environ).origins(["delta", "echo"]) == {"echo": host}
+    assert overrides.read(handed, host) is layers and overrides.read(where, host) == read
+    unread = paths.Handed("", "machines.yml cannot be read", "", lambda name: layers)
+    unlisted = dataclasses.replace(handed, handed=unread)
+    with pytest.raises(machines.Refused, match="machines.yml cannot be read"):
+        machines.load(unlisted, vms=())
 
 
 def test_a_set_word_is_held_to_the_granted_secrets_first_and_its_value_is_the_run_s(

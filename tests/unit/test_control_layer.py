@@ -24,11 +24,12 @@ from claude_vm.control.job import main as job_main
 from claude_vm.control.service import api, audit, jobs, main, opened, settings, store
 from claude_vm.engine import configure, fleet
 from claude_vm.engine import record as engine_record
-from claude_vm.fleet import overrides, paths, record
+from claude_vm.fleet import machines, overrides, paths, record, taken
 from claude_vm.secret import Secret
 
 ENV = {"HOME": "/nonexistent"}
 TOKEN = "ghp_" + "a1" * 18
+TAKEN = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
 PROXY = "http://proxy.example:3128"
 JOB = "0123456789abcdef"
 UUID = "5b0c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
@@ -113,7 +114,27 @@ async def test_a_kept_row_outranks_the_fleet_s_file_and_one_the_list_s_rule_or_i
     assert record.handed(files[layer.RECORD]) == record.read(where) and TOKEN not in layer.text(files)
     fields = {"address": "192.0.2.20", "token_user": "aw@pve", "token_id": "aw"}
     assert files[layer.HOSTS]["lab"] == {layer.FIELDS: fields, layer.ANCHOR: None} and files[layer.HOSTS]["bad"] is None
-    assert layer.files(None, ENV) == {layer.RECORD: None, layer.HOSTS: {}}
+    assert (files[layer.LISTED], files[layer.UNLISTED], files[layer.ALIASES], files[layer.TAKEN]) == ("", "", "", [])
+    nothing = {layer.RECORD: None, layer.HOSTS: {}, layer.LISTED: "", layer.UNLISTED: "", layer.ALIASES: ""}
+    assert layer.files(None, ENV) == {**nothing, layer.TAKEN: []}
+    # Cards L46q and L58: machines.yml's text (its reader's sentence where it cannot be read), the managed SSH config's
+    # text, which the job reads in place of the files (paths.Handed), and the VMs taken.
+    listed = "pi:\n  address: 192.0.2.40\n  user: me\n"
+    (paths.fleet_dir(where) / machines.FILE).write_text(listed)
+    aliases = tmp_path / "person" / ".ssh" / "agent-warehouse.conf"
+    aliases.parent.mkdir(parents=True)
+    aliases.write_text("Host delta\n  HostName 192.0.2.50\n")
+    taken.keep(where, TAKEN)
+    files = layer.files(where, {**ENV, "HOME": str(tmp_path / "person")})
+    assert (files[layer.LISTED], files[layer.UNLISTED], files[layer.TAKEN]) == (listed, "", [TAKEN])
+    assert files[layer.ALIASES] == aliases.read_text()
+    (paths.fleet_dir(where) / machines.FILE).write_bytes(b"pi: \xff\n")
+    files = layer.files(where, ENV)
+    assert files[layer.LISTED] == "" and machines.FILE in files[layer.UNLISTED]
+    # Review 670's L4: a taken file that is not UTF-8 is a layer that cannot be read (the service hands no layer).
+    taken.path(where).write_bytes(b"\xff\n")
+    with pytest.raises(layer.Unread, match="the VMs taken cannot be read"):
+        layer.files(where, ENV)
     assert layer.own(None, ENV) == {} and layer.of(where, held, ENV, ("lab",))[layer.HOSTS] == {"lab": lab}
     reached = layer.resolved(json.loads(text), "lab", environ=ENV, controller={**own, "ssh_executable": "/x"})
     assert (reached["network_proxy"].value, reached["network_proxy"].layer) == (PROXY, overrides.CLIENT)

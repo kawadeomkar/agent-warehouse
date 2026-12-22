@@ -31,6 +31,7 @@ from claude_vm.control.job import (
     github_app,
     github_manifest,
     images,
+    opening,
     prove,
     signin,
     status_read,
@@ -208,6 +209,19 @@ class Context:
             return layer.resolved(self._job.layer, host, machine, controller=self._job.controller, run=run)
         except layer.Unread as unread:
             raise Refused(f"{str(unread)[:1].upper()}{str(unread)[1:]}.") from None
+
+    def layers(self, host: str | None) -> overrides.Layers:
+        """The three layers a run against host reads (overrides.Layers) from the fleet's layer and the controller's own
+        rows the service handed: what a run's reads of the fleet's settings files take in the job's home (paths.Handed,
+        card L58); overrides.Refused where it handed no layer or either cannot be read."""
+        from claude_vm.fleet import overrides as files
+
+        if self._job.layer is None:
+            raise files.Refused("The service handed the job no fleet's settings.")
+        try:
+            return layer.layers(self._job.layer, host, controller=self._job.controller)
+        except layer.Unread as unread:
+            raise files.Refused(f"{str(unread)[:1].upper()}{str(unread)[1:]}.") from None
 
     @property
     def files(self) -> Mapping[str, Any] | None:
@@ -1029,9 +1043,9 @@ class Reach(Protocol):
 def works(reach: Reach | None = None) -> Mapping[str, Work]:
     """Each kind of job's work by its method, each reaching its machines and hosts through reach, the one reach every
     kind shares; with none, the sign-ins', the renewal's and the mint's machines reached at their places by their
-    identities (reach.Machines), the mint's opt-in asked of the service again before it delivers, the images' kinds'
-    hosts opened from what the service handed the job (opening.Fleet), and each other kind its own defaults: deploy and
-    destroy refuse (verbs.unopened) until cards L46q and L46r switch them on (§16.11)."""
+    identities (reach.Machines), the mint's opt-in asked of the service again before it delivers, the images' and a
+    deploy's hosts opened from what the service handed (opening.Fleet), the deploy's opt-in asked as it runs
+    (github.opted_now), and each other kind its own defaults: destroy refuses (verbs.unopened) until card L46r."""
     if reach is None:
         found, fleet = Machines(), Fleet()
 
@@ -1050,7 +1064,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.BUILD_IMAGES: images.Build(hosts=fleet.hosts),
                 names.COLLECT_IMAGES: images.Collect(hosts=fleet.hosts),
                 names.EXPORT_BACKUP: backup.work,
-                names.DEPLOY: verbs.Deploy(),
+                names.DEPLOY: verbs.Deploy(opened=fleet.opened, opted=github.opted_now, homed=opening.home),
                 names.DESTROY: verbs.Destroy(),
                 names.TAKE_MACHINE: taking.Take(machine=found.machine),
                 names.SCAN_MACHINE: prove.scan,

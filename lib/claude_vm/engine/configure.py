@@ -1053,12 +1053,17 @@ class Configuring:
         return listed_settings(self.host, self.target)
 
     def _variables(self, parts: Sequence[str], *, wait: bool = True) -> dict[str, object]:
-        """The play's variables for parts on the machine (wiring.role_variables of _settings under _profile); with
-        wait false, the play's wait for cloud-init left out."""
+        """The play's variables for parts on the machine (wiring.role_variables of _settings under _profile, taken where
+        a controller's take job left it with the fleet key alone, Host.taken); with wait false, the play's wait for
+        cloud-init left out."""
         values = self._settings()
         if not wait:
             values = {**values, CLOUD_INIT_WAIT: overrides.Value(CLOUD_INIT_WAIT, False, overrides.RUN)}
-        return wiring.role_variables(values, self.name, parts, self._profile())
+        return wiring.role_variables(values, self.name, parts, self._profile(), self._taken())
+
+    def _taken(self) -> bool:
+        """Whether a controller's take job left the machine with the fleet key alone (Host.taken)."""
+        return bool(self.target.identity) and self.target.identity in self.host.taken
 
     def _wanted(self) -> str:
         from ..guest import desired
@@ -1066,7 +1071,7 @@ class Configuring:
         key = self.host.tokens.get(self.host.name)
         values = self._settings()
         chosen = desired.choices(self.name, values, password=self.host.password, key=key)
-        return desired.digest(values, chosen, desired.version(), self._profile())
+        return desired.digest(values, chosen, desired.version(), self._profile(), self._taken())
 
     def _ask(self) -> desired.Ask:
         from ..guest import desired

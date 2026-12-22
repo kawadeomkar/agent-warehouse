@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import functools
 import io
 import json
@@ -42,12 +43,12 @@ from test_control_keys import AUDIT, HOST_UUID, _call, _code, _kept, _ok, _redee
 
 from claude_vm.control import names
 from claude_vm.control.client import remote, transport
-from claude_vm.control.job import drawn, images, opening, verbs
+from claude_vm.control.job import drawn, github, images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, jobs
 from claude_vm.engine import configure, create, deploy, fleet, golden
-from claude_vm.fleet import paths, secrets
+from claude_vm.fleet import overrides, paths, secrets
 from claude_vm.runs import job as runs
 from claude_vm.runs import live, view
 from claude_vm.schema.words import EXITS
@@ -90,8 +91,10 @@ class Host(SimpleNamespace):
 
 
 def _host(**settings: object) -> Host:
+    """A host opened in a job: its home handed no machines.yml, the settings files read where none is."""
     values = {name: SimpleNamespace(value=value) for name, value in {**NAMED, **settings}.items()}
-    home = paths.Home(Path("/nonexistent/l21a"), Path("/nonexistent/l21a/state"), Path("/nonexistent/key"), "variable")
+    plain = paths.Home(Path("/nonexistent/l21a"), Path("/nonexistent/l21a/state"), Path("/nonexistent/key"), "variable")
+    home = dataclasses.replace(plain, handed=paths.Handed("", "", "", functools.partial(overrides.read, plain)))
     return Host(name=HOST, host_flag="", values=values, secrets={}, home=home)
 
 
@@ -103,6 +106,7 @@ class Ctx:
         self.method, self.id = names.DEPLOY, ID
         self.arguments = {**arguments, verbs.HOSTED: HOST}
         self.approved, self.agent = approved, agent
+        self.files: Mapping[str, object] | None = None
         self.stopping = asyncio.Event()
         self.runs: list[object] = []
         self.events: list[dict[str, object]] = []
@@ -545,6 +549,52 @@ def test_a_deploy_job_naming_a_listed_machine_the_computer_would_take_refuses_it
     assert [event["kind"] for event in ctx.events].count(drawn.DECLARED) == 0
 
 
+def test_at_a_controller_a_deploy_job_naming_a_machine_machines_yml_lists_is_refused_by_the_text_handed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cards L46q and L58: the job's home holds no machines.yml, so the text the service handed (paths.Handed, read by
+    fleet.listed in its place) says which of the names a deploy chose are listed machines, in any case, which a job
+    reaches none of; a deploy naming none of them walks, one where the service could not read the file is refused with
+    its sentence, one whose text the job holds to the file's shape refused by the reader's, and one naming none whose
+    vm_default_name is a listed machine refused as a computer refuses it (fleet.chosen_refusal; review 670's H1)."""
+    walked: list[tuple[str, ...]] = []
+
+    async def walk(run: object, host: object, asked: deploy.Asked) -> int:
+        walked.append(tuple(asked.chosen))
+        return EXITS["done"]
+
+    monkeypatch.setattr(deploy, "walk", walk)
+    listed = "pi:\n  address: 192.0.2.40\n  user: me\nnas:\n  address: 192.0.2.41\n  user: me\n"
+    unread = "machines.yml is not UTF-8 text: the machines are not known"
+    for names_given, text, unlisted, end, line in [
+        (["alpha", "PI"], listed, "", "failed", verbs.LISTED.format(names="pi", be="is")),
+        (["alpha"], listed, "", "succeeded", None),
+        (["alpha"], "", unread, "failed", f"error: {unread}"),
+        (["alpha"], "pi: [\n", "", "failed", "machines.yml"),
+        ([], "dev:\n  address: 192.0.2.42\n  user: me\n", "", "failed", "error: vm_default_name is dev, a machine"),
+    ]:
+        host, plain = _host(), paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+        handed = paths.Handed(text, unlisted, "", functools.partial(overrides.read, plain))
+        host.home = dataclasses.replace(plain, handed=handed)
+        ctx = Ctx({"names": names_given})
+        assert asyncio.run(verbs.Deploy(_opening(host, Run("/listed-job")))(ctx)) == end
+        said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
+        assert any(line in one for one in said) if line else not any("machines.yml" in one for one in said), said
+    assert len(walked) == 1 and not (tmp_path / "fleet" / "machines.yml").exists()
+    # Review 670's H1 and L1: --only provision with no name takes the default VM's too; a home handed nothing refuses.
+    dev = "dev:\n  address: 192.0.2.42\n  user: me\n"
+    for asked, handed in (({"only": "provision"}, dev), ({"names": ["alpha"]}, None)):
+        host, plain = _host(), paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+        given = None if handed is None else paths.Handed(handed, "", "", functools.partial(overrides.read, plain))
+        host.home = dataclasses.replace(plain, handed=given)
+        ctx = Ctx(asked)
+        assert asyncio.run(verbs.Deploy(_opening(host, Run("/listed-job")))(ctx)) == "failed"
+        said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
+        line = "error: vm_default_name is dev, a machine" if handed else f"error: {opening.UNLISTED}"
+        assert any(line in one for one in said), said
+    assert len(walked) == 1
+
+
 def test_a_deploy_job_s_walk_is_asked_to_write_no_machine_s_marker(monkeypatch: pytest.MonkeyPatch) -> None:
     # Card L20e: and with no terminal, so the walk's adopting takes each machine's run lock without waiting for it.
     marking: list[tuple[bool, bool]] = []
@@ -642,16 +692,18 @@ def test_a_job_whose_run_s_record_lacks_a_word_of_its_clones_writes_none_of_them
         assert jobs.cloned(named) is None
 
 
-def test_with_no_reach_deploy_and_destroy_refuse_and_the_images_open_their_hosts_from_what_the_service_handed() -> None:
-    """Review 661's H1: at a controller the fleet's name guards read nothing yet (no machines.yml, no alias file, no
-    other host's token in the job's home), so production's deploy and destroy keep refusing (verbs.unopened) until
-    cards L46q and L46r; the images' kinds open their hosts through opening.Fleet (tests/unit/test_control_opening.py).
-    """
-    for kind, made in ((names.DEPLOY, verbs.Deploy), (names.DESTROY, verbs.Destroy)):
-        worked = job_main.WORK[kind]
-        assert isinstance(worked, made) and worked.opened is verbs.unopened
-        with pytest.raises(verbs.Failed, match="no host is opened for a run from a job yet"):
-            asyncio.run(worked.opened(Ctx({"names": ["alpha"]}), HOST, ()))  # type: ignore[arg-type]
+def test_with_no_reach_deploy_and_the_images_open_hosts_from_what_the_service_handed_and_destroy_refuses() -> None:
+    """Review 661's H1 and card L58: production's deploy opens its host through opening.Fleet, its name guards reading
+    what the service handed (tests/unit/test_control_opening.py), its opt-in asked of the service as it runs; destroy
+    keeps refusing (verbs.unopened) until card L46r; the images' kinds open their hosts through opening.Fleet."""
+    worked = job_main.WORK[names.DESTROY]
+    assert isinstance(worked, verbs.Destroy) and worked.opened is verbs.unopened
+    with pytest.raises(verbs.Failed, match="no host is opened for a run from a job yet"):
+        asyncio.run(worked.opened(Ctx({"names": ["alpha"]}), HOST, ()))  # type: ignore[arg-type]
+    deploying = job_main.WORK[names.DEPLOY]
+    assert isinstance(deploying, verbs.Deploy)
+    assert isinstance(getattr(deploying.opened, "__self__", None), opening.Fleet)
+    assert deploying.opted is github.opted_now
     for kind, made in ((names.BUILD_IMAGES, images.Build), (names.COLLECT_IMAGES, images.Collect)):
         worked = job_main.WORK[kind]
         assert isinstance(worked, made) and isinstance(getattr(worked.hosts, "__self__", None), opening.Fleet)
