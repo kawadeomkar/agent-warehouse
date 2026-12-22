@@ -158,7 +158,8 @@ def _keyed(host: str | None) -> _Keyed:
         for note in reached.notes:
             print(f"{note.level}: {note.text}", file=sys.stderr)
     name = None if reached is None else reached.host.name
-    key_file, key_command = overrides.vault_key(overrides.resolve(home, name, environ=environ))
+    scope = overrides.ADOPTED if reached is None else name
+    key_file, key_command = overrides.vault_key(overrides.resolve(home, scope, environ=environ))
     return _Keyed(home, key_file, tuple(key_command), name, missing)
 
 

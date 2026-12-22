@@ -1132,3 +1132,28 @@ def test_a_hypervisor_s_option_and_a_deletion_of_a_listed_machine_are_refused_an
     assert "\nerror: --cores sizes a new VM, and pi is a machine machines.yml lists" in sized.stderr, sized
     assert sized.stderr.endswith(" deploy pi without it\n"), sized
     assert "\nerror: pi is a machine machines.yml lists, which the product never owns" in deleted.stderr, deleted
+
+
+def test_a_hostless_fleet_s_vault_key_is_opened_one_way_by_the_listed_machines_settings(monkeypatch, tmp_path) -> None:
+    """Review 692's L4: fleet.alone_key, the opener of open_machines and the hand-over of machines alone, resolves the
+    listed machines' settings where it is given none, and opens the key they name with the terminal it is given."""
+    resolved: list[tuple[object, ...]] = []
+    opened_with: list[dict[str, object]] = []
+    named = {
+        "vault_key_file": overrides.Value("vault_key_file", "/k", "default"),
+        "vault_key_command": overrides.Value("vault_key_command", [], "default"),
+    }
+
+    def resolve(home, scope, *_a, **_k):
+        resolved.append((home, scope))
+        return named
+
+    def open_(home, **given):
+        opened_with.append(given)
+        return "the key"
+
+    monkeypatch.setattr(fleet.overrides, "resolve", resolve)
+    monkeypatch.setattr(fleet.vaultkey, "open", open_)
+    assert fleet.alone_key(tmp_path, {}, terminal=False) == "the key" and resolved == [(tmp_path, overrides.ADOPTED)]
+    assert opened_with[-1] == {"key_file": "/k", "key_command": [], "environ": {}, "aside": None, "terminal": False}
+    assert fleet.alone_key(tmp_path, {}, named) == "the key" and len(resolved) == 1 and opened_with[-1]["terminal"]

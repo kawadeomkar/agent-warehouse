@@ -2001,15 +2001,6 @@ def vault_key(place: _Place, environ: Mapping[str, str]) -> Secret:
     return vaultkey.open(place.home, key_file=key_file, key_command=key_command, environ=environ, terminal=False)
 
 
-def _alone_key(home: Any, values: Mapping[str, Any], environ: Mapping[str, str]) -> Secret:
-    """The vault key of a fleet of machines alone, by the listed machines' settings, values (card L71), opened as
-    vault_key opens it; the vault's Refused where it is not."""
-    from ..fleet import overrides, vaultkey
-
-    key_file, key_command = overrides.vault_key(values)
-    return vaultkey.open(home, key_file=key_file, key_command=key_command, environ=environ, terminal=False)
-
-
 def fleet_token(place: _Place, key: Secret) -> Secret:
     """The secret of the host's one token, from the vault key opens; Refused, saying UNTOKENED, where it holds none."""
     from ..fleet import sealed, secrets
@@ -2341,6 +2332,7 @@ def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mappin
     import sys
 
     from .. import runs
+    from ..engine import fleet as fleets
     from ..fleet import hosts, opened, overrides, paths
     from ..runs import textlog
     from .client import taken
@@ -2364,7 +2356,8 @@ def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mappin
         def say(text: str) -> None:
             loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
 
-        opener = partial(vault_key, place, environ) if place else partial(_alone_key, home, alone, environ)
+        alone_key = partial(fleets.alone_key, home, environ, alone, terminal=False)
+        opener = partial(vault_key, place, environ) if place else alone_key
         try:
             status, text = await adopted_over(ctx, home, controller, environ, opener, say=say)
         except Refused as refusal:
