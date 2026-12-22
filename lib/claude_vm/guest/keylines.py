@@ -626,6 +626,48 @@ async def add(
     return added_outcome(outcome, words, source, command)
 
 
+def person_line(line: object) -> str | None:
+    """line where it is a person's key line add_person puts on (vm_ssh_public_keys'): one line, a key at its start with
+    no options, its comment its own and never the product's; None otherwise."""
+    if not isinstance(line, str) or "\n" in line or "\r" in line or line != line.strip(" \t"):
+        return None
+    key, words = ssh_keys.parsed(line), line.split(None, 2)
+    if key is None or words[:2] != [key.type, key.data]:
+        return None
+    return None if re.fullmatch(PRODUCT.format(fleet=".*", controller=".*"), (words[2:] or [""])[0]) else line
+
+
+async def add_person(
+    job: Job,
+    target: runner.Target,
+    line: str,
+    *,
+    env: Mapping[str, str],
+    password: remote.Password | None = None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+    stand_in: str | None = None,
+) -> Added | File | NotReached:
+    """A person's key line (person_line) put on target's account by keylines-add as the account, as add puts the
+    product's: in the first file sshd reads for it, where none of them holds a line of the key; added_outcome's answer.
+    Refused before anything is asked where it is no such line (the retire's step 6, §16.11)."""
+    if person_line(line) is None:
+        raise Refused("a person's key is put on by its own line: a key with no options, never the product's comment")
+    found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in)
+    if isinstance(found, NotReached):
+        return found
+    words, source, command = found
+    if not words:
+        return NotReached(NO_FILE)
+    request = {"account": target.account, "files": [*words], "line": line, "person": True}
+    outcome = await remote.helper(
+        job, target, ADD, asked=request, as_root=False, limits=limits, env=env, python=python, started=started
+    )
+    return added_outcome(outcome, words, source, command)
+
+
 async def only(
     job: Job,
     target: runner.Target,
