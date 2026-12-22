@@ -37,7 +37,6 @@ from typing import Any, cast
 
 import pytest
 
-from claude_vm import checks
 from claude_vm.control import names
 from claude_vm.control.keys import relay, service, store
 from claude_vm.control.keys.relay import Agent, Relay
@@ -45,6 +44,7 @@ from claude_vm.control.keys.service import Allowed, Holder, Peer
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 
 SYSTEM = os.pathsep.join(("/usr/bin", "/bin", "/usr/sbin", "/sbin"))
 SSH, KEYGEN, SSHD, AGENT, ADD = (
@@ -709,7 +709,7 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
         (_alias(), host, "host.elsewhere"),
         ("pve", other, "arguments"),
         ("192.0.2.10", other, "arguments"),
-        ("agent-warehouse-machine-", other, "arguments"),
+        ("agent-warehouse-machine-pi", other, "arguments"),
         (alias.upper(), other, "arguments"),
         (_alias(), f"{alias} {other}", "arguments"),
         (_alias(), "ssh-ed25519 AAAA", "arguments"),
@@ -749,7 +749,7 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
     ]
 
     def _named(name: str) -> str | None:
-        return name if checks.HOST_KEY_ALIAS_RE.fullmatch(name) else None
+        return name if runner.is_identity(name) else None
 
     put_by, out_by = ("host.file", names.BUILD_IMAGES), ("host.unfile", names.BUILD_IMAGES)
     assert said == [
@@ -772,7 +772,8 @@ async def test_a_vm_s_host_key_is_filed_once_by_a_kind_that_files_taken_out_agai
 @pytest.mark.anyio
 async def test_a_listed_machine_s_host_key_is_filed_by_a_proof_s_grant_and_its_key_read_back(tmp_path: Path) -> None:
     """Card L20f: a proof's grant files an adopted machine's host key under its listed identity, once, the agent given
-    the key for it beside a VM's, and reads it back by host.key; a line of the release log names it."""
+    the key for it beside a VM's, and reads it back by host.key; a line of the release log names it. Another machine's
+    identity or a VM's it files never."""
     folder, listed, alias = tmp_path / "keys", "agent-warehouse-machine-pi", _alias()
     loading = Loading(folder / "known_hosts")
     holder = Holder({ME: Role.JOB}, folder, group=lambda pid: _group("job-1"), agent=loading)  # type: ignore[arg-type]
@@ -790,6 +791,11 @@ async def test_a_listed_machine_s_host_key_is_filed_by_a_proof_s_grant_and_its_k
     assert await _ok(holder, proof.peer, service.HOST_KEY, host=listed) == {"key": " ".join(host.split()[:2])}
     named = [line["name"] for line in _log(holder) if line["verb"] in ("host.file", service.HOST_KEY)]
     assert named == [listed] * 3
+    # Review 663's M2: a proof's grant files its own machine's key alone, never another's nor a VM's.
+    other_listed = "agent-warehouse-machine-box"
+    assert _code(await _call(holder, proof.peer, "host.file", host=other_listed, key=other)) == "arguments"
+    assert _code(await _call(holder, proof.peer, "host.file", host=_alias(), key=other)) == "grant.refused"
+    assert relay.filed(folder / "known_hosts") == (alias, listed)
 
 
 @pytest.mark.anyio

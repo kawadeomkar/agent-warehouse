@@ -59,11 +59,13 @@ from harness import (
 )
 from pki import proxmox_pki
 
+from claude_vm.cli import before, dispatch
 from claude_vm.control import bootstrap as control
 from claude_vm.control import handover, machines, names, on, rebuilt, restore
 from claude_vm.control.client import control as later
 from claude_vm.control.client import saves as client_saves
 from claude_vm.control.client import state as client_state
+from claude_vm.control.client import taken
 from claude_vm.control.job import backup as exporting
 from claude_vm.engine import fleet, init_api, report, routes, template
 from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
@@ -1583,16 +1585,21 @@ def test_the_adopted_machines_are_handed_over_at_the_last_step_and_one_whose_pro
     left = record.HandingOver(named, ("box", "cat"))
     assert found is not None and (found.controller, found.handing_over) == (named, left)
     assert mark.parse(_comment(base)) == mark.Mark(fleet_id, named)
+    # Review 663's H2: the vault and its key stay while machines are left, said.
+    assert sealed.path(home).exists() and "box, cat are still to hand over" in err
     made["box"].shut = made["box"].stops = False
     again = tmp_path / "again"
     _copied(first, again)
-    status, _ = _control(host, pki, again, monkeypatch, {}, engine_guard, **given)
+    # Review 663's H1: the run again is the person's bare control, at this computer, now the controller's client.
+    monkeypatch.setattr(dispatch, "_home", lambda *_: _home(again))
+    status = dispatch.dispatch(REPO, VERBS["control"], before.RunWords(), {}, environ=dict(os.environ))
     out, err = capsys.readouterr()
-    assert status == 0 and not _calls(again / "ssh", "hand") and control.KEY_GONE in out, err
+    assert status == 0 and not _calls(again / "ssh", "hand"), err
     assert [_read_mark(made[name].data).controller for name in every] == [named] * 3
     assert asked[5:] == [(kind, name) for kind in (names.SCAN_MACHINE, names.PROVE_MACHINE) for name in every]
     found = record.read(_home(again))
     assert found is not None and (found.controller, found.handing_over) == (named, None)
+    assert not sealed.path(_home(again)).exists() and taken.UNVAULTED.split(":")[0] in out, out
 
 
 def _rendered(name: str, day: datetime.date, fleet_id: str) -> bytes:

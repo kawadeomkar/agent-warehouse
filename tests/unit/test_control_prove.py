@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import io
 from collections.abc import Mapping
 from pathlib import Path
@@ -28,7 +29,7 @@ from claude_vm.control.job import main as job_main
 from claude_vm.control.job import prove
 from claude_vm.control.service import jobs, opened
 from claude_vm.control.service.api import Refused as Answered
-from claude_vm.fleet import paths
+from claude_vm.fleet import machines, paths
 from claude_vm.guest import marker
 from claude_vm.ssh import runner
 
@@ -160,6 +161,7 @@ def test_the_service_places_a_listed_machine_by_the_controller_s_own_machines_ym
     folder.mkdir(parents=True)
     (folder / "machines.yml").write_text(
         "pi:\n  address: 192.0.2.30\n  user: dev\n  port: 2222\nbox:\n  address: box.example\n  user: owner\n"
+        "cat:\n  address: 192.0.2.31\n  user: owner\n  automation: true\n"
     )
     fleet = SimpleNamespace(home=home, held={})
     listed = opened.Opened.listed
@@ -167,8 +169,97 @@ def test_the_service_places_a_listed_machine_by_the_controller_s_own_machines_ym
     box = {"name": "box", "address": "box.example", "user": "owner", "port": 22}
     assert listed(fleet, runner.listed_identity("box")) == box  # type: ignore[arg-type]
     assert listed(fleet, runner.listed_identity("gone")) is None  # type: ignore[arg-type]
+    # one that opts in is proved as its automation account (card L20d; review 663)
+    cat = {"name": "cat", "address": "192.0.2.31", "user": machines.AUTOMATION, "port": 22}
+    assert listed(fleet, runner.listed_identity("cat")) == cat  # type: ignore[arg-type]
     (folder / "machines.yml").write_text("pi: [\n")
     assert listed(fleet, PI) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.anyio
+async def test_the_proof_reaches_the_listed_machine_strictly_through_the_relay_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 663's L1: prove.reached's machine, its key the one given and checked strictly, signed through the relay;
+    refused where the unit names no relay."""
+    from claude_vm.control.job import reach
+    from claude_vm.engine import routes
+
+    made: list[dict[str, object]] = []
+
+    async def target(job: object, identity: str, address: str, account: str, control: str, **given: object) -> str:
+        made.append({"at": (identity, address, account), **given})
+        return "target"
+
+    monkeypatch.setattr(routes, "controller_target", target)
+    ctx = SimpleNamespace(
+        home=str(tmp_path), method=names.PROVE_MACHINE, register=lambda _: None, control=lambda *_: str(tmp_path / "s")
+    )
+    place = prove.Listed("pi", "192.0.2.30", "dev", 2222)
+    monkeypatch.delenv(reach.RELAY, raising=False)
+    with pytest.raises(job_main.Refused, match="names no relay"):
+        await prove.reached(ctx, PI, place, HOST)  # type: ignore[arg-type]
+    monkeypatch.setenv(reach.RELAY, str(tmp_path / "relay.sock"))
+    _, found, _ = await prove.reached(ctx, PI, place, HOST)  # type: ignore[arg-type]
+    [asked] = made
+    assert found == "target" and asked["at"] == (PI, "192.0.2.30", "dev") and asked["port"] == 2222
+    assert Path(str(asked["known_hosts"])).read_text() == f"{PI} {HOST}\n"
+    assert asked["settled"] == {"route": "direct", "hop": {}, "policy": "yes"}
+    assert asked["given"] == {reach.AGENT_OPTION: str(tmp_path / "relay.sock")}
+
+
+@pytest.mark.anyio
+async def test_the_computer_reaches_each_machine_listed_with_the_vault_s_sudo_password_or_as_its_automation_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 663's L1: handing.reaches' Overs, a machine reached as its user with the vault's sudo password, one that
+    opts in as aw-auto with none; Unreached where the fleet cannot be opened."""
+    from claude_vm.engine import fleet as fleets
+    from claude_vm.engine import routes as roads
+    from claude_vm.guest import keys
+    from claude_vm.secret import Secret
+
+    pi = fleets.Target(fleets.MACHINE, "pi", PI, fleets.LISTED, "", 0, "dev")
+    cat = fleets.Target(fleets.MACHINE, "cat", runner.listed_identity("cat"), fleets.LISTED, "", 0, "owner")
+    cat = dataclasses.replace(cat, automation=machines.AUTOMATION)
+    asked: list[list[str]] = []
+
+    class Host(SimpleNamespace):
+        def __enter__(self) -> Host:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+    class Route:
+        async def targets(self, given: list[fleets.Target]) -> list[str]:
+            asked.append([each.user for each in given])
+            return [f"at-{each.name}" for each in given]
+
+    async def settle(*_: object, **__: object) -> Route:
+        return Route()
+
+    host = Host(environ={"A": "1"}, password=Secret("pw"))
+    monkeypatch.setattr(fleets, "open_machines", lambda *_, **__: host)
+    monkeypatch.setattr(fleets, "requested", lambda *_, **__: SimpleNamespace(targets=[pi, cat]))
+    monkeypatch.setattr(roads, "settle", settle)
+    run = SimpleNamespace(job="job")
+    key = keys.parsed(HOST)
+    assert key is not None
+    given = {"key": key, "fleet": "f", "controller": "c", "vault_key": Secret("v"), "environ": {}}
+    async with handing.reaches(run, Path("/nonexistent"), ["pi", "cat"], **given) as overs:  # type: ignore[arg-type]
+        assert asked == [["dev", machines.AUTOMATION]] and [each.target for each in overs] == ["at-pi", "at-cat"]
+        [password, none] = [each.password for each in overs]
+        held = password._source() if password is not None else None
+        assert none is None and held is not None and held.reveal() == "pw"
+
+    def unopened(*_: object, **__: object) -> None:
+        raise fleets.Refused("no vault")
+
+    monkeypatch.setattr(fleets, "open_machines", unopened)
+    with pytest.raises(handing.Unreached, match="no vault"):
+        async with handing.reaches(run, Path("/nonexistent"), ["pi"], **given):  # type: ignore[arg-type]
+            pass
 
 
 def test_the_computer_proves_a_key_it_holds_that_the_scan_showed_and_a_refusal_is_a_failed_proof(
@@ -195,6 +286,16 @@ def test_the_computer_proves_a_key_it_holds_that_the_scan_showed_and_a_refusal_i
     answers.append("Permission denied (publickey).")
     assert asyncio.run(relayed.proved("pi")) == adopted.Proof(False, "Permission denied (publickey).")
     assert len(asked) == 4
+    # Review 663's M1: a machine never scanned (adopted.one's) is scanned first, and its proof refused where that fails.
+    fresh = handing.Relayed("c", client, Path("/nonexistent"), held, err=io.StringIO())
+    answers.extend([({"kind": prove.SCANNED, prove.KEYS: [OTHER]},), (), "ssh-keyscan answered no host key"])
+    assert asyncio.run(fresh.proved("pi")) == adopted.Proof(True)
+    assert asked[-2:] == [
+        (names.SCAN_MACHINE, {prove.MACHINE: PI}),
+        (names.PROVE_MACHINE, {prove.MACHINE: PI, prove.KEY: OTHER}),
+    ]
+    assert asyncio.run(fresh.proved("box")) == adopted.Proof(False, "ssh-keyscan answered no host key")
+    assert asked[-1][0] == names.SCAN_MACHINE and len(asked) == 7
 
 
 def test_a_job_s_end_is_its_events_where_it_succeeded_and_else_its_own_last_word(
