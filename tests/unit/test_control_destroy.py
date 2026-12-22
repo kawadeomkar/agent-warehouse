@@ -516,6 +516,26 @@ def test_the_service_names_a_destroy_s_host_at_the_ask_and_refuses_by_destroy_s_
         assert reply["result"][verbs.HOSTED] == answer and reply["result"][verbs.MANY] is True  # type: ignore[index]
 
 
+def test_a_destroy_whose_work_opens_no_host_is_refused_before_its_host_or_any_typed_name_is_asked() -> None:
+    """Card L67 (X25a's F9): production's destroy is built with verbs.unopened, so the controller refuses it by
+    UNBUILT, the guide's "refused for now", before it asks for the fleet's hosts or the approval its typed names
+    go with; a destroy whose work opens a host is built."""
+    asked: list[str] = []
+
+    async def listed() -> list[str] | None:
+        asked.append("hosts")
+        return ["lab"]
+
+    assert not verbs.built(job_main.WORK, names.DESTROY) and names.DESTROY in job_main.UNBUILT_KINDS
+    assert verbs.built({names.DESTROY: verbs.Destroy(opened=listed)}, names.DESTROY)  # type: ignore[arg-type]
+    made = verbs.operation(Made(), listed, names.DESTROY, opens=False)  # type: ignore[arg-type]
+    assert made.refusals["destroy.unbuilt"].message == verbs.UNBUILT
+    served = api.Api("3.1.0", (made,))
+    caller = api.Caller(frozenset({names.DESTROY}))
+    reply = asyncio.run(served.dispatch(api.Request(names.DESTROY, {"names": ["alpha"]}), caller))
+    assert reply["error"]["data"] == {"code": "destroy.unbuilt"} and asked == [], reply  # type: ignore[index]
+
+
 def test_a_destroy_holds_its_host_s_vms_shared_and_each_vm_it_names_and_is_granted_for_that_host() -> None:
     plan, vms = verbs.destroying(), verbs.VMS.format(host="lab")
     shared, exclusive = jobs.Mode.SHARED, jobs.Mode.EXCLUSIVE

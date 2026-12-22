@@ -57,7 +57,7 @@ SYSTEMCTL: Final = ("systemctl",)
 IMPORTED: Final = "imported"
 SERVICE_MOST: Final = 120.0
 UNRESTORED: Final = "The restore's request is not of its form: nothing was done."
-IMPORT_FIELDS: Final = frozenset({"digest", "export", "passphrase"})
+IMPORT_FIELDS: Final = frozenset({"digest", "export", "passphrase", "controller"})
 FLEET_IMPORTED: Final = "fleet-imported"
 STAGING: Final = ".fleet-importing"
 UNIMPORTED: Final = "The import's request is not of its form: nothing was done."
@@ -259,9 +259,9 @@ def imported(
 ) -> dict[str, object]:
     """The controller's import (card L19c): the export, data, opened by its passphrase through the base's reader
     (fleet/importing.py); its vault's secrets and the settings the key holder keeps (_managed) put into its store and
-    its VMs' host keys filed for the fleet key, never written here; its hops' keys kept (hopkeys.keep); then its other
-    files renamed into root's fleet folder, the service's, and its digest kept (FLEET_IMPORTED). Answered asked where a
-    passphrase is needed."""
+    its VMs' host keys filed for the fleet key, never written here; its hops' keys kept (hopkeys.keep); its record
+    naming the controller the request names (card L66); then its other files renamed into root's fleet folder, the
+    service's, and its digest kept (FLEET_IMPORTED). Answered asked where a passphrase is needed."""
     import hashlib
     import shutil
 
@@ -269,7 +269,7 @@ def imported(
     from claude_vm.fleet import importing, overrides, paths, record, sealed
     from claude_vm.secret import Secret
 
-    digest, passphrase = _import_request(request, data)
+    digest, passphrase, controller = _import_request(request, data)
     if hashlib.sha256(data).hexdigest() != digest:
         raise Unhanded(UNIMPORTED)
     marker = keys_folder / FLEET_IMPORTED
@@ -283,7 +283,9 @@ def imported(
         found = importing.opened(data, [], lambda: Secret(passphrase))
         importing._members_written(where, _vaultless(found.members))
         hops = _hops_kept(where, found.hops)
-        number = importing.held(where, found).stores["vault"]
+        staged = importing.held(where, found)
+        number = staged.stores["vault"]
+        record.write(where, _named(staged, controller))
         carried, host_keys = sealed.carried(found.members.get(sealed.FILE, b""), found.key, number)
         managed = _managed(where)
         _unmanaged(where)
@@ -351,6 +353,17 @@ def _unmanaged(where: Any) -> None:
         held.path.unlink()
 
 
+def _named(staged: Any, controller: str) -> Any:
+    """staged, the export's record of the fleet, naming controller with no hand-over under way: the control VM's own
+    record names that control VM (adoption.party_of's own, card L66)."""
+    import dataclasses
+
+    from claude_vm.fleet import record
+
+    form = max(staged.format, record.CONTROLLED)
+    return dataclasses.replace(staged, format=form, controller=controller, handing_over=None)
+
+
 def _hops_kept(where: Any, member: bytes) -> int:
     """Each host's keys in the export's hop_keys member, `<host> <type> <base64>` a line, kept in where's fleet folder
     (hopkeys.keep, review 649's M1): the hosts kept. ValueError for a line that is not a host's key."""
@@ -397,19 +410,22 @@ def _owned(folder: Path, account: str | None) -> None:
             os.lchown(each, owner.pw_uid, owner.pw_gid)
 
 
-def _import_request(request: Mapping[str, Any], data: bytes) -> tuple[str, str | None]:
+def _import_request(request: Mapping[str, Any], data: bytes) -> tuple[str, str | None, str]:
     import re
 
     from claude_vm.fleet.secrets import KINDS
+    from claude_vm.schema import patterns
 
-    digest, passphrase = request.get("digest"), request.get("passphrase")
+    digest, passphrase, controller = request.get("digest"), request.get("passphrase"), request.get("controller")
     if set(request) != IMPORT_FIELDS or request.get("export") != len(data):
         raise Unhanded(UNIMPORTED)
     if not (isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)):
         raise Unhanded(UNIMPORTED)
     if passphrase is not None and not (isinstance(passphrase, str) and KINDS["password"].allows(passphrase)):
         raise Unhanded(UNIMPORTED)
-    return digest, passphrase
+    if not (isinstance(controller, str) and patterns.full("fleet_id", controller)):
+        raise Unhanded(UNIMPORTED)
+    return digest, passphrase, controller
 
 
 def _restore_request(request: Mapping[str, Any], document: bytes, packed: bytes) -> tuple[str, tuple[int, str], str]:

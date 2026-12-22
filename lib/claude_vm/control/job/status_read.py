@@ -1,8 +1,8 @@
-"""The status read job, names.READ_STATUS (cards L14, L14a, L46b, L46j): granted its hosts' audit tokens, facts and
-password's keyed digest, the probe key and the hop's key, in an ssh-agent that is its own child, the hop's held to the
-hops' hosts; each host read by a child (cli/status_given.py) given those, its control folder and the hop's key's public
-half, killed by its session at the deadline, its document or unread line written by atomic replace and said by an
-event; and the service's side: its row, its operation, status's own (SHOWN, L21b)."""
+"""The status read job, names.READ_STATUS (cards L14, L14a, L46b, L46j, L66): granted its hosts' audit tokens, facts
+and password's keyed digest, the probe key and the hop's key, in an ssh-agent that is its own child; each host read by
+a child (cli/status_given.py) given those, its control folder, the hop's public key and the VMs' host keys, killed by
+its session at the deadline, its document or unread line written by atomic replace and said by an event; and the
+service's side: its row, its operation, status's own (SHOWN, L21b)."""
 
 from __future__ import annotations
 
@@ -68,6 +68,9 @@ JOB_HOP_KEY: Final = "hop_key"
 JOB_HOPS: Final = "hops"
 HOST_KEYS: Final = "host_keys"
 HELD: Final = "held"
+KNOWN: Final = "known"
+JOB_KNOWN: Final = "job_known_hosts"
+KNOWN_FILE: Final = "known-{host}"
 KEYED: Final = "keyed"
 VALUES: Final = "values"
 UNWORKED: Final = "unworked"
@@ -384,12 +387,15 @@ async def _handed(ctx: Context, host: str) -> dict[str, object]:
     """What host's read is handed beside its settings and token (status_given's HELD, KEYED and VALUES, card L46j): what
     the key holder tells the job of the fleet's secrets (Context.facts), every setting's value for a run against host
     from the fleet's layer the service handed (Context.values, none where it handed none or it cannot be read), and
-    where they ask sudo for the VMs' password, its digest keyed as configure keys it (Context.keyed); never the
-    vault."""
+    where they ask sudo for the VMs' password, its digest keyed as configure keys it (Context.keyed), and the job's own
+    file of the host keys the key holder files (_known), where it tells them; never the vault."""
     from claude_vm.control.job import main
     from claude_vm.guest import desired
 
-    said: dict[str, object] = {HELD: dict(await ctx.facts(host))}
+    facts = dict(await ctx.facts(host))
+    said: dict[str, object] = {HELD: facts}
+    if KNOWN in facts:
+        said[JOB_KNOWN] = _known(ctx, host, facts.pop(KNOWN))
     try:
         values = ctx.values(host)
     except main.Refused:
@@ -398,6 +404,16 @@ async def _handed(ctx: Context, host: str) -> dict[str, object]:
     if desired.asks(values):
         said[KEYED] = await ctx.keyed(host)
     return said
+
+
+def _known(ctx: Context, host: str, lines: object) -> str:
+    """lines, the key holder's "<identity> <type> <base64>" of each machine it files (status.facts' KNOWN), written to
+    the job's own known-hosts file for host's read (KNOWN_FILE), which its child checks every VM's host key in: its
+    path (card L66)."""
+    held = lines if isinstance(lines, (list, tuple)) else ()
+    path = os.path.join(ctx.home, KNOWN_FILE.format(host=host))
+    Path(path).write_text("".join(f"{line}\n" for line in held if isinstance(line, str) and line.isprintable()))
+    return path
 
 
 async def _hop_key(ctx: Context) -> Secret | None:

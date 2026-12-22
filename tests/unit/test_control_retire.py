@@ -37,7 +37,7 @@ from test_control_machines import worker_fleet as worker_fleet
 
 from claude_vm.cli import status_pool
 from claude_vm.control import machines, retire
-from claude_vm.control.client import state
+from claude_vm.control.client import handback, state
 from claude_vm.engine import fleet
 from claude_vm.fleet import hosts, mark, mode, paths
 from claude_vm.fleet import record as records
@@ -697,10 +697,11 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
     left as it was (a hard link) keeps beta on the list, said. A changing run is refused beta while it is listed.
     Review 665's M1: where sshd names an AuthorizedKeysCommand, or does not say its files, beta is not proved
     (UNSHOWN) and keeps the key and its place on the list.
-    L25b's check: a VM whose host key this computer never filed (one the controller made after the hand-over, its key
-    filed at the key holder alone, which no export carries) is not proved, its key not taken at first use."""
+    L25b's check: a VM whose host key this computer never filed (one the controller made after the hand-over) is not
+    proved, its key not taken at first use; L63's: once the hand-back that carries its key is imported, it is."""
     from harness import _executable
     from test_aw_keylines import _sshd
+    from test_control_retire_admin import _saves_key, handed_back
 
     monkeypatch.setattr(machines, "PYTHON", "python3")
     monkeypatch.setattr(machines, "SUDO", "sudo")
@@ -773,6 +774,10 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
             [unpinned] = asyncio.run(machines.proved(ctx, host, ("alpha",)))
             assert "Host key verification failed" in unpinned.why, unpinned
             assert product.read_text().splitlines() == unfiled
+            identity, _, carried = made["alpha"].line.partition(" ")
+            handed = handed_back(tmp_path / "handed.age", _saves_key(where), {identity: carried})
+            assert "1 VM(s)' host keys filed" in handback.imported(where, CONTROLLER, handed, os.environ)
+            assert asyncio.run(machines.proved(ctx, host, ("alpha",))) == (retire.Proof("alpha"),)
             unshown = machines.UNPROVED.format(why=machines.UNSHOWN)
             for said in ("authorizedkeysfile .ssh/authorized_keys\\nauthorizedkeyscommand /usr/bin/keys %%u", None):
                 if said is None:

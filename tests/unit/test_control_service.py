@@ -368,6 +368,10 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     reading = api.Caller(frozenset({names.READ_STATUS}), role=Role.SERVICE)
     read = await made.api.dispatch(api.Request(names.READ_STATUS, {jobs.REQUEST_ID: "r1"}), reading)
     assert read["error"]["data"] == {"code": main.UNOPENED}, read  # type: ignore[index]
+    # test: card L67 (X25a's F9), production's destroy refused as no host is opened for it, before any typed name
+    deleting = api.Caller(frozenset({names.DESTROY}), role=Role.SERVICE)
+    unbuilt = await made.api.dispatch(api.Request(names.DESTROY, {"names": ["alpha"], jobs.REQUEST_ID: "d1"}), deleting)
+    assert unbuilt["error"]["data"] == {"code": "destroy.unbuilt"}, unbuilt  # type: ignore[index]
     assert made.api.audit == trail.refused and made.admission.revoked == made.keys.revoked
     assert made.page.fault is not None and made.page.held == made.keys.held
     assert isinstance(made.jobs.starter, starter.Units) and made.jobs.audit == trail.job

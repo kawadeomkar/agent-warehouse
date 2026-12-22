@@ -1131,6 +1131,8 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
 
 
 WORK: Final[Mapping[str, Work]] = works()
+# §16.11
+UNBUILT_KINDS: Final = frozenset(kind for kind in (names.DEPLOY, names.DESTROY) if not verbs.built(WORK, kind))
 
 
 def _exported(said: Mapping[str, object]) -> tuple[str, dict[str, str]]:

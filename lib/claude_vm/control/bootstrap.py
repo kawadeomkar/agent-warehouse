@@ -43,6 +43,7 @@ NAME: Final = names.CONTROL_VM
 VM_NOUN: Final = "the control VM"
 RECORD: Final = "bootstrap.json"
 KEYED: Final = "keyed_export"
+HANDED_NAMES: Final = "handed_names"
 KEY: Final = state.BOOTSTRAP_KEY
 FORMAT: Final = 1
 DENIED: Final = "Permission denied (publickey"
@@ -208,6 +209,7 @@ EXPORT_VAULT_CHANGED: Final = "is of the fleet's vault before it changed"
 EXPORT_HOSTS_CHANGED: Final = "is of other hosts than the fleet's now"
 EXPORT_MACHINES_CHANGED: Final = "is of the fleet's machines.yml before it changed"
 IMPORTED_FIELDS: Final = ("imported", "imported_vault", "imported_machines")
+TAILNET: Final = "tailnet"
 EXPORT_RETYPED: Final = (
     "error: the export written again needs its passphrase typed twice alike: what was made stays, and control run"
     " again asks it again"
@@ -351,10 +353,11 @@ FORWARD: Final = 8443
 COMPUTER: Final = "<this-computer>"
 HEADLESS: Final = (
     "This computer has no browser, and the page admits its device {device} only from its own tailnet node. From your"
-    " own computer, forward the page's port to its loopback through this computer, {computer} being the name you"
-    " reach it by over SSH, and keep it open:\n\n    ssh -N -o ExitOnForwardFailure=yes -L"
-    " 127.0.0.1:{port}:{page}:443 {computer}\n\nthen open the link below in a Chrome of its own that takes {page} to"
-    " that forward (elsewhere than a Mac, google-chrome or chromium with the same two options):\n\n    open -na"
+    " own computer, forward the page's port to its loopback through this computer, {computer} by its own name (the"
+    " name you reach it by over SSH in its place where that differs), and keep it open:\n\n    ssh -N -o"
+    " ExitOnForwardFailure=yes -L 127.0.0.1:{port}:{page}:443 {computer}\n\nthen open the link below in a Chrome of"
+    " its own that takes {page} to that forward (elsewhere than a Mac, google-chrome or chromium with the same two"
+    " options):\n\n    open -na"
     " 'Google Chrome' --args --user-data-dir=\"$HOME/.chrome-{device}-page\" {rules}\n\nThe passkey made there is your"
     " own computer's, enrolled as {device}: its keychain, a security key or that Chrome's own folder holds it, so keep"
     " the folder. The page as {device} later, the phone's adding among it, takes this road again.\n"
@@ -768,8 +771,11 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("fleet_key", ""), str)
         and isinstance(said.get("handed", []), list)
         and all(isinstance(each, str) for each in said.get("handed", []))
+        and isinstance(said.get(HANDED_NAMES, {}), dict)
+        and all(isinstance(each, str) for each in said.get(HANDED_NAMES, {}).values())
         and all(isinstance(said.get(field, ""), str) for field in (*IMPORTED_FIELDS, "export_vault", "export_machines"))
         and isinstance(said.get(KEYED, False), bool)
+        and _tailnet_of(said.get(TAILNET, {}))
         and all(isinstance(said.get(field, []), list) for field in ("taken", "gone", "unaccounted", "export_hosts"))
         and all(isinstance(each, str) for field in ("taken", "gone", "unaccounted") for each in said.get(field, []))
         and all(_kept_host(each) for each in said.get("export_hosts", []))
@@ -783,6 +789,13 @@ def recorded(folder: Path) -> dict[str, Any] | None:
     ):
         raise Refused(f"error: {folder / RECORD} is no record of control's: remove it only once no VM is at its VMID")
     return said
+
+
+def _tailnet_of(kept: object) -> bool:
+    """Whether kept is a record's TAILNET: none, or the node's ID and name, each a string."""
+    if kept == {}:
+        return True
+    return isinstance(kept, dict) and kept.keys() == {"node", "name"} and all(isinstance(v, str) for v in kept.values())
 
 
 def _carried(said: object) -> bool:
@@ -930,6 +943,21 @@ def _storing(folder: Path) -> None:
         atomic.replace(folder / RECORD, json.dumps({**said, "storing": True}, indent=2) + "\n", 0o600)
 
 
+def _tailnet_kept(folder: Path, answer: Mapping[str, Any]) -> None:
+    """The control VM's node on the tailnet, its stable ID and its name as the tailnet step answered them, kept in
+    folder's record (TAILNET), for the retire to delete its device by that ID (card L63); none where it names none."""
+    from .. import store as atomic
+    from .service.page.guard import STABLE_ID
+
+    node, name = answer.get("node"), answer.get("name")
+    if not (isinstance(node, str) and STABLE_ID.fullmatch(node) and isinstance(name, str) and name):
+        return
+    said = recorded(folder)
+    kept = {"node": node, "name": name}
+    if said is not None and said.get(TAILNET) != kept:
+        atomic.replace(folder / RECORD, json.dumps({**said, TAILNET: kept}, indent=2) + "\n", 0o600)
+
+
 def _keyed(folder: Path, public: object) -> str:
     """The fleet key's public line the store step answered (public's FLEET_KEY), "<type> <base64>", kept in folder's
     record for a run again: the line. Refused where public names none."""
@@ -973,14 +1001,16 @@ def _marked(where: Any, controller: str, handed: bool, machines: Sequence[str] |
 
 
 def _handed(folder: Path, where: Any, controller: str, name: str, identity: str) -> None:
-    """name's VM handed over: its identity, where it has one, kept in folder's record (handed), then name taken off
-    the list of the fleet's record's hand-over to controller (_off)."""
+    """name's VM handed over: its identity, where it has one, kept in folder's record (handed) with its name beside it
+    (HANDED_NAMES, card L67), then name taken off the list of the fleet's record's hand-over to controller (_off)."""
     from .. import store as atomic
 
     said = recorded(folder)
     if identity and said is not None and identity not in said.get("handed", []):
         handed = [*said.get("handed", []), identity]
-        atomic.replace(folder / RECORD, json.dumps({**said, "handed": handed}, indent=2) + "\n", 0o600)
+        named = {**said.get(HANDED_NAMES, {}), identity: name}
+        written = {**said, "handed": handed, HANDED_NAMES: named}
+        atomic.replace(folder / RECORD, json.dumps(written, indent=2) + "\n", 0o600)
     _off(where, controller, name)
 
 
@@ -1281,18 +1311,26 @@ def _unlike(node: str, mark: str, entry: Any, config: Any) -> str:
     return ""
 
 
-def removed(admin: Administrator, folder: Path, kept: Mapping[str, Any], waits: _Waits) -> None:
+def removed(
+    admin: Administrator,
+    folder: Path,
+    kept: Mapping[str, Any],
+    waits: _Waits,
+    said_as: tuple[str, str, object] = (UNPROVEN, HALF_REMOVED, None),
+) -> None:
     """The control VM the kept record made removed through admin, its host's, once the person confirmed it (card L54):
     its protection turned off, stopped where its own status is not stopped, deleted, each sent at a read that shows it
-    the record's still (_removable; HALF_REMOVED where one after a change does not); the record is _record's to
-    replace. Changed, Refused or the task's failure ends it, what was done kept."""
+    the record's still (_removable; HALF_REMOVED where one after a change does not, or said_as's, the retire's, with
+    its line); the record is _record's to replace. Changed, Refused or the task's failure ends it, what was done
+    kept."""
     from ..pve import outside
 
     node, vmid = str(kept["node"]), int(kept["vmid"])
-    filled = {"record": folder / RECORD, "vmid": vmid, "name": kept["name"], "line": _line(kept)}
+    again = said_as[2] if said_as[2] is not None else _line(kept)
+    filled = {"record": folder / RECORD, "vmid": vmid, "name": kept["name"], "line": again}
 
     def read(done: str) -> Any:
-        said, unproven = ({**filled, "done": done}, HALF_REMOVED) if done else (filled, UNPROVEN)
+        said, unproven = ({**filled, "done": done}, said_as[1]) if done else (filled, said_as[0])
         found = _found(admin, _kept_plan(kept), vmid, 0.0, waits, _quiet)
         if found is None or found[1] is None:
             raise Refused(printer.said(unproven, {**said, "why": "is gone or cannot be read"}))
@@ -1441,14 +1479,19 @@ def device_name(hostname: str | None = None) -> str:
     return "".join(ch for ch in label if ch in string.ascii_lowercase + string.digits)[:40] or "computer"
 
 
-def headless(link: str, device: str) -> str:
-    """HEADLESS for link's page and device (computer_device's), the SSH forward's end COMPUTER for the person to name:
-    a port forward to the person's loopback alone, never a SOCKS proxy of everything (card L46x)."""
+def headless(link: str, device: str, computer: str | None = None) -> str:
+    """HEADLESS for link's page and device (computer_device's), the SSH forward's end this computer by computer, its
+    own host name unless given, COMPUTER where that is no host name (card L67): a port forward to the person's
+    loopback alone, never a SOCKS proxy of everything (card L46x)."""
+    import re
     import shlex
+    import socket
 
     name = urllib.parse.urlsplit(link).hostname or ""
     rules = shlex.quote(f"--host-resolver-rules=MAP {name} 127.0.0.1:{FORWARD}")
-    return HEADLESS.format(device=device, page=shlex.quote(name), port=FORWARD, computer=COMPUTER, rules=rules)
+    own = socket.gethostname() if computer is None else computer
+    end = own if re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?", own) else COMPUTER
+    return HEADLESS.format(device=device, page=shlex.quote(name), port=FORWARD, computer=end, rules=rules)
 
 
 def computer_device(answer: Mapping[str, Any]) -> tuple[str, str]:
@@ -2571,7 +2614,7 @@ def _half(half: Half) -> Halves:
         lost = UNTAILED.replace("{at}", dialled)
         return await handed(ctx.job, folder, plan, step, request, None, program, most, at=dialled, lost=lost, tail=tail)
 
-    async def imported(at: str) -> str:
+    async def imported(at: str, controller: str) -> str:
         import hashlib
 
         from ..fleet import importing
@@ -2588,7 +2631,8 @@ def _half(half: Half) -> Halves:
             data = await asyncio.to_thread(importing.source, Path(export))
         except importing.Refused as refusal:
             raise Refused(str(refusal)) from None
-        request = {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": None}
+        digest = hashlib.sha256(data).hexdigest()
+        request = {"digest": digest, "export": len(data), "passphrase": None, "controller": controller}
         say(IMPORTING)
         typed = sealed_with[0].reveal() if sealed_with else None
         answer = await over(at, handover.IMPORT, {**request, "passphrase": typed}, INSTALL_MOST, tail=data)
@@ -2765,7 +2809,7 @@ def _half(half: Half) -> Halves:
         left = _left_behind(changed)
         if before:
             await asyncio.to_thread(held_key, folder)
-        imported_said = "" if restoring is not None or before else await imported(at)
+        imported_said = "" if restoring is not None or before else await imported(at, controller)
         adopted_said = ""
         if not logins:
             say("Signing in as the host's administrator: the last step names the controller in the pool's mark.")
@@ -2904,6 +2948,7 @@ def _half(half: Half) -> Halves:
             tailnet = await joined(way)
             if tailnet is None:
                 return EXITS["refused"]
+            await asyncio.to_thread(_tailnet_kept, folder, tailnet)
             joined_said = one_line(str(tailnet["said"]), 300)
             if restoring is not None:
                 dialled, controller = await reached(tailnet)

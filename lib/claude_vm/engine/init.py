@@ -2963,6 +2963,26 @@ def _refused(sentence: str) -> int:
     return EXITS["refused"]
 
 
+# §16.11
+HANDED = (
+    "error: this computer's record of the fleet ({file}) names the control VM {controller}, which runs the fleet"
+    " now: init writes nothing here, so no vault, vault key or token comes back to this computer, and every other"
+    " command is asked of the control VM; {elsewhere}"
+)
+
+
+def _handed_over(home: paths.Home) -> str | None:
+    """HANDED where the fleet's record at home names a control VM (card L67, X25a's F6), before init writes anything;
+    None otherwise, a record that cannot be read left to the run's own refusal."""
+    try:
+        found = record.read(home)
+    except record.Refused:
+        return None
+    if found is None or found.controller == record.NONE:
+        return None
+    return HANDED.format(file=record.path(home), controller=found.controller, elsewhere=mode.ELSEWHERE)
+
+
 # The one sentence init --print-commands says on standard error, beside the script on standard output.
 PRINTED = (
     "The access script for {address}, rendered for its values: run it there as root, {print_commands} | ssh"
@@ -3123,6 +3143,8 @@ def init(run: Any, **values: object) -> int:
         return _refused(refused.sentence)
     except paths.Refused as error:
         return _refused(f"error: {error}")
+    if not checking and (handed := _handed_over(home)):
+        return _refused(handed)
 
     from claude_vm import runs
     from claude_vm.runs import locks, textlog

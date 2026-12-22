@@ -950,6 +950,7 @@ FILED_A, FILED_B = (
     "agent-warehouse-3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b",
     "agent-warehouse-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
 )
+FILED_KEY = base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(range(1, 33))).decode()
 
 
 @pytest.mark.anyio
@@ -957,17 +958,16 @@ async def test_a_status_read_is_told_what_is_held_of_its_names_for_its_own_hosts
     tmp_path: Path,
 ) -> None:
     """Card L46j: a read's grant, opened with the hosts it reads, is told for each of them which of status's names the
-    store holds, whether the Tailscale key is an OAuth client's, and the identities filed for the fleet key; never a
-    value or a key line. A host it was not opened with, another kind's grant, and a hosts list on a kind that takes
-    none are refused and logged; its hosts' own tokens alone are its. Where sudo asks, it is told the VMs' password's
-    digest keyed with the host's own token, as configure keys it, never the password (review 653's H1)."""
+    store holds, whether the Tailscale key is an OAuth client's, and the identities filed for the fleet key, each with
+    the one public host key filed under it (card L66: FILED_A's is no key, so it has none); never a value. A host it
+    was not opened with, another kind's grant, and a hosts list on a kind that takes none are refused and logged; its
+    hosts' own tokens alone are its. Where sudo asks, it is told the VMs' password's digest keyed with the host's own
+    token, as configure keys it, never the password (review 653's H1)."""
     from claude_vm.control.keys.relay import Agent
     from claude_vm.guest import desired
 
     folder, known = tmp_path / "keys", tmp_path / "known_hosts"
-    known.write_text(
-        f"{FILED_B} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB\n# {FILED_A} a comment\n{FILED_A},x ssh-rsa AAAAB\n"
-    )
+    known.write_text(f"{FILED_B} ssh-ed25519 {FILED_KEY}\n# {FILED_A} a comment\n{FILED_A},x ssh-rsa AAAAB\n")
     holder = _unsealed(folder, agent=Agent(known, tmp_path / "agent"))
     values = {
         "anthropic_api_key": "sk-ant-api03-facts-key-0000",
@@ -983,6 +983,7 @@ async def test_a_status_read_is_told_what_is_held_of_its_names_for_its_own_hosts
         "blank": [],
         "client": True,
         "filed": [FILED_B, FILED_A],
+        "known": [f"{FILED_B} ssh-ed25519 {FILED_KEY}"],
     }
     assert _code(await _call(holder, reader, "secret.get", name="vm_password")) == "grant.refused"
     keyed = desired.keyed(Secret(values["vm_password"]), Secret(main))

@@ -1332,8 +1332,8 @@ class Holder:
     async def _status_facts(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """What a status read is told for host, one of the hosts its grant was opened with (Allowed.facts): which of
         status's names (status/held.py) the store holds, those held empty, whether the Tailscale key is an OAuth
-        client's secret, and the identities the fleet key's known-hosts file files a key under (relay.filed); never a
-        value or a key."""
+        client's secret, the identities the fleet key's known-hosts file files a key under (relay.filed) and each with
+        its public host key (relay.known, card L66); never a value or a private key."""
         import asyncio
 
         from claude_vm.control.keys import relay
@@ -1350,8 +1350,9 @@ class Holder:
                 if refused.code != "secret.unset":
                     raise
         filed = () if self.agent is None else await asyncio.to_thread(relay.filed, self.agent.known_hosts)
+        known = () if self.agent is None else await asyncio.to_thread(relay.known, self.agent.known_hosts)
         self.log(grant, STATUS_FACTS, host)
-        return {**held.of(found).said(), "filed": list(filed)}
+        return {**held.of(found).said(), "filed": list(filed), "known": list(known)}
 
     async def _status_keyed(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """The VMs' password as a status read of host, one of the hosts its grant was opened with, compares it: its

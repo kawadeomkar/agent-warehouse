@@ -1163,6 +1163,9 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     named = json.loads((folder / client_state.FILE).read_text())["controller"]
     found = record.read(_home(tmp_path / "yes"))
     assert found is not None and (found.format, found.controller, found.handing_over) == (2, named, None)
+    # test: card L66, the import names the controller, which the control VM's own record names (X25a's F8)
+    framed = [each["stdin"].partition("\n")[0] for each in _calls(tmp_path / "yes" / "ssh", "import")]
+    assert [json.loads(each)["controller"] for each in framed] == [named]
     assert mark.parse(_comment(host[0])) == mark.Mark(found.fleet, named)
     last = f"names the controller {named}: from this computer every verb is asked of it, and aw control sync collects"
     assert out.endswith(f"{last} the sessions a destroy saves there.")
@@ -1288,6 +1291,7 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
     renewed["export_machines"] = renewed["imported_machines"] = digest
     assert isinstance(vault, str) and len(vault) == 64 and vault != kept.get("export_vault")
     again = {**kept, "fleet_key": FLEET_KEY, **renewed, "export_hosts": kept["hosts"], "storing": True}
+    again[control.TAILNET] = {"node": JOINED["node"], "name": JOINED["name"]}
     assert (status, lagging) == (0, [])
     assert {key: (said.get(key), again.get(key)) for key in {*said, *again} if said.get(key) != again.get(key)} == {}
     assert isinstance(imported, str) and len(imported) == 64 and said.get("export") != kept["export"]
@@ -1447,6 +1451,8 @@ def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_control
     assert mark.parse(_comment(base)).controller == mark.NONE
     kept = control.recorded(folder)
     assert (kept["fleet_key"], kept.get("handed", [])) == (FLEET_KEY, [f"id-{name}" for name in handed])
+    # test: card L67, each VM's name kept beside its identity, which the take says (X25a's F5)
+    assert kept.get(control.HANDED_NAMES, {}) == {f"id-{name}": name for name in handed}
     _copied(first, again)
     met = _handing(monkeypatch, base, again, {})
     status, _ = _control(host, pki, again, monkeypatch, {}, engine_guard, vms=("alpha", "beta", "gamma"), **given)
@@ -1892,6 +1898,7 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     out_sent, err_sent = capsys.readouterr()
     assert status == 0 and HANDED_OVER["said"] in first and _fleet(tmp_path / "first") == (named, None)
     assert f"{HANDED_OVER['said']} {control.FORGOTTEN}" in first and _halves(kept) == []
+    assert json.loads(kept.read_text())[control.TAILNET] == {"node": JOINED["node"], "name": JOINED["name"]}
     assert json.loads(name["stdin"]) == {"name": JOINED["name"], "agents": control.BRIDGE, "address": "192.0.2.65"}
     assert json.loads(sent["stdin"]) == {"name": JOINED["name"], "address": "192.0.2.65"}
     assert f"{names.BOOTSTRAP}@{TAILNET_IP}" in sent["argv"]
@@ -3388,13 +3395,18 @@ def test_the_first_passkey_and_the_second_approver_are_waited_for_and_each_stop_
 
 def test_a_computer_with_no_browser_is_told_a_port_forward_and_a_chrome_of_its_own_with_this_run_s_names() -> None:
     """Card L46x: the page's port forwarded to the person's loopback through this computer, never a SOCKS proxy, and a
-    Chrome that takes the page's name to it; each command parses, its names this run's, the SSH end the person's to
-    name; a device the hand-over answers not of a device's form is refused before it reaches a line (review 659)."""
-    said = control.headless(LINKED["link"], "laptop")
+    Chrome that takes the page's name to it; each command parses, its names this run's, the SSH end this computer by
+    its own host name (card L67, X25a's F2), the placeholder where that is no host name; a device the hand-over
+    answers not of a device's form is refused before it reaches a line (review 659)."""
+    said = control.headless(LINKED["link"], "laptop", "worktop-7.lan")
     page = "aw-control.tail0000.ts.net"
     forward, browser = (line.strip() for line in said.splitlines() if line.startswith("    "))
     through = ["-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{control.FORWARD}:{page}:443"]
-    assert shlex.split(forward) == ["ssh", "-N", *through, control.COMPUTER]
+    assert shlex.split(forward) == ["ssh", "-N", *through, "worktop-7.lan"]
+    assert "worktop-7.lan by its own name" in " ".join(said.split()) and control.COMPUTER not in said
+    for odd in ("x$(echo INJECTED)y", "-oProxyCommand=x", ""):
+        lines = control.headless(LINKED["link"], "laptop", odd).splitlines()
+        assert shlex.split(next(line for line in lines if line.startswith("    ")))[-1] == control.COMPUTER, odd
     words = shlex.split(browser)
     assert words[:5] == ["open", "-na", "Google Chrome", "--args", "--user-data-dir=$HOME/.chrome-laptop-page"]
     assert words[5:] == [f"--host-resolver-rules=MAP {page} 127.0.0.1:{control.FORWARD}"]

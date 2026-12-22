@@ -33,7 +33,9 @@ G22), or a job alone this computer has no record of, which a run on another comp
 that ended without its outcome (lost); a VM this computer has filed no host key for, whose SSH sections are not read,
 since status takes none, and which the first run that reaches it from here files, or, where its record says one was
 filed before, the line that computer's file holds; the pool's mark where it refuses this computer's changes
-(fleet/mark.py's one rule), or where this computer's record is behind it (fleet/mode.py's behind); the node's other
+(fleet/mark.py's one rule), or where this computer's record is behind it (fleet/mode.py's behind), and at a control
+VM's own read (given's own, card L66) where the mark does not name the control VM its own record names (mode.own), and
+a VM its key holder files no key for said with no command, since none it runs files one; the node's other
 VMs not read under proxmox_audit_scope: pool. A storage's figure of its disks says what it counts where it counts less
 than every VM's.
 
@@ -117,6 +119,11 @@ NOTHING: Final[dict[str, object]] = {"count": 0, "vcpus": 0, "mem": 0, "running"
 # §16.3
 KINDS: Final = ("vm", "machine")
 UNKEYED: Final = "no host key of {name} is filed here and status takes none, so its SSH sections are not read"
+# §16.11
+UNFILED: Final = (
+    "the controller's key holder files no host key of {name}, so its SSH sections are not read: the hand-over's import"
+    " files the key of each VM the fleet's vault held"
+)
 
 
 @dataclass
@@ -149,6 +156,16 @@ def _behind(comment: str, ours: FleetRecord) -> str | None:
         return mode.behind(ours, mark.parse(comment))
     except mark.Refused:
         return None
+
+
+def _own(comment: str, ours: FleetRecord) -> str | None:
+    """mode.own's line for the pool's comment at a control VM, its own record ours; the comment's refusal where it
+    cannot be read (card L66)."""
+    try:
+        found = mark.parse(comment)
+    except mark.Refused as refused:
+        return str(refused)
+    return mode.own(ours, found)
 
 
 def _json(value: Any) -> Any:
@@ -344,6 +361,7 @@ class Pool:
         self.vault_keys: frozenset[str] = given["vault_keys"]
         self.host = str(given["host"])
         self.host_flag = str(given["host_flag"])
+        self.own = given.get("own") is True
         self.desired: Callable[[str], str] | None = given.get("desired")
         self.read: dict[int, _Read] = {}
         self.configs: dict[int, dict[str, Any]] = {}
@@ -394,9 +412,12 @@ class Pool:
             )
             return None
         comment = str(pool.get("comment") or "")
-        refused = mark.refusal(comment, self.ours) if self.ours else None
+        if self.own:
+            refused, late = (_own(comment, self.ours) if self.ours else None), None
+        else:
+            refused = mark.refusal(comment, self.ours) if self.ours else None
+            late = _behind(comment, self.ours) if self.ours else None
         parts = [refused.removeprefix("error: ")] if refused else []
-        late = _behind(comment, self.ours) if self.ours else None
         parts += [late] if late else []
         members = {
             key: one
@@ -576,6 +597,8 @@ class Pool:
             return f"{one_line(str(refused), None)}, so its SSH sections are not read", ""
         if filed:
             return "", ""
+        if self.own:
+            return UNFILED.format(name=_plain(name)), ""
         # The way on is the printer's whole line, since a sentence around it would be cut where a report's fields are.
         files = printer.line("deploy", {"names": [name], "only": "provision"}, refused=False, host_flag=self.host_flag)
         if self._keyed(name) and key_alias not in self.vault_keys:
