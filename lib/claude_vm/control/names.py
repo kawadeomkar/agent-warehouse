@@ -261,6 +261,8 @@ RETIRE_KEYED: Final = "retire.keyed"  # §16.11
 TAKE_MACHINE: Final = "machine.take"
 SCAN_MACHINE: Final = "machine.scan"
 PROVE_MACHINE: Final = "machine.prove"
+START_TAILSCALE: Final = "tailscale.start"
+CHECK_TAILSCALE: Final = "tailscale.check"
 JOB_KINDS: Final = (
     RENEW_GITHUB,
     MINT_GITHUB,
@@ -279,4 +281,6 @@ JOB_KINDS: Final = (
     TAKE_MACHINE,
     SCAN_MACHINE,
     PROVE_MACHINE,
+    START_TAILSCALE,
+    CHECK_TAILSCALE,
 )

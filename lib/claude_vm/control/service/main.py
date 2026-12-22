@@ -320,6 +320,7 @@ def granting() -> Mapping[str, Granting]:
         images,
         prove,
         status_read,
+        tailscale,
         take,
         verbs,
     )
@@ -343,6 +344,8 @@ def granting() -> Mapping[str, Granting]:
         names.TAKE_MACHINE: take.grant,
         names.SCAN_MACHINE: prove.grant,
         names.PROVE_MACHINE: prove.grant,
+        names.START_TAILSCALE: tailscale.grant,
+        names.CHECK_TAILSCALE: tailscale.grant,
     }
 
 
@@ -423,6 +426,7 @@ def parts(
         images,
         prove,
         status_read,
+        tailscale,
         take,
         verbs,
     )
@@ -522,6 +526,10 @@ def parts(
         _taking(_placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place), made, read, watching),
         _placing(made.operation(names.SCAN_MACHINE, None, prove.SCAN_PLAN, adopted), read.listed),
         _placing(made.operation(names.PROVE_MACHINE, None, prove.PROVE_PLAN, proving), read.listed),
+        *(
+            _naming(_placing(made.operation(kind, None, tailscale.PLAN, mint), read.place), read)
+            for kind in tailscale.KINDS
+        ),
         made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, github_manifest.TAKES),
         made.operation(names.COMPLETE_GITHUB_APP, None, github_manifest.COMPLETE_PLAN),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
@@ -678,6 +686,24 @@ def _placing(operation: api.Operation, place: Callable[[str], Mapping[str, objec
         if where is None:
             raise api.Refused(signins.UNPLACED)
         return await operation.handler({**given, signins.PLACE: dict(where)}, caller)
+
+    return dataclasses.replace(operation, handler=asked)
+
+
+def _naming(operation: api.Operation, read: Fleet) -> api.Operation:
+    """operation, one that starts a job reaching the machine its MACHINE argument names by identity, asked by the
+    machine's name instead (card L21m): that name's one machine in the fleet (Fleet.machines, as a sign-in's start
+    finds it); refused signin.no_machine where the fleet holds none or several."""
+    import dataclasses
+
+    from claude_vm.control.service import signins
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        name = str(given.get(MACHINE))
+        found = [one for one in await read.machines("login", {"names": [name]}) if one.name == name]
+        if len(found) != 1:
+            raise api.Refused(signins.NO_MACHINE)
+        return await operation.handler({**given, MACHINE: found[0].identity}, caller)
 
     return dataclasses.replace(operation, handler=asked)
 
