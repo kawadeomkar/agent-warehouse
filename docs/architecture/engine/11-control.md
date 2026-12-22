@@ -1316,7 +1316,13 @@ identity, which is why the re-key is owed (rule 5), kept in `retire.json` (`reti
 word (`grant.open` and the device table are the service's), so a service taken over can release with no person
 approving, though only to the recipient root kept. A kept computer revoked or lost refuses every hand-back
 (`wrap.device`) until a hand-over keeps another. A controller rebuilt from an export keeps no computer until a
-hand-over's saves step runs again, so its hand-back is refused `wrap.unkept`.
+hand-over's saves step runs again, so its hand-back is refused `wrap.unkept`. At the import, the hand-back's one proof
+of origin is that it opens with this computer's saves key, whose recipient the service's own store keeps too
+(`service/saves.py`'s `saves.recipients`), and age says nothing of who sealed: so a service taken over can hand the
+import a hand-back of its own making (review 694's L7). It gains nothing by it: it can already put any secret on its own
+approval word (`secret.put`) and release the wrap with no person approving (above); a host key it forges for a VM this
+computer pins is compared first and refused, and one for a VM it does not pin fails the proof, which takes no key at
+first use (`UNPROVED`).
 **The retire's mark on every host** (card L25b, `control/retire_hosts.py`'s `unnamed`): as each host's administrator,
 every pool's mark is read and compared with `fleet/mark.py`'s `unnamed` before any is written, so that a mark naming
 another fleet or another control VM, or none that can be read, refuses the step with nothing written, naming that pool
@@ -1355,21 +1361,24 @@ import: the hand-back, sealed to this computer's key to the controller's saves (
 (`keys_identity`, card L68); the store's secrets of the vault's closed list are opened with it
 (`store.exported_secrets`; the store's own, the status reads' token among them, left out) and become the vault's: one of
 the vault's that the hand-back lacks, a secret the controller took out (its setup takes `anthropic_api_key` out), is
-taken out and named (`TAKEN_OUT`, review 689's M2). The vault is made where none is, and its key only where no vault is:
-a vault whose key is not found refuses with nothing written (`UNKEYED`, `importing.own_key`, `vaultkey.make_key`). Every
-host key it carries is compared with this computer's pins first, whatever its type: the known-hosts file's keys under
-its identity, then the vault's; one not among them refuses the import with nothing written (`DIFFERS`, review 689's H1
-and M3: a key of another type filed beside the pin would be accepted by ssh). The vault never replaces a VM's key
+taken out and named (`TAKEN_OUT`, review 689's M2), the names kept in `retire.json` (`taken_out`) before the vault's
+write, so a run again after a stop there names them still (review 694's L3). The vault is made where none is, and its
+key only where no vault is: a vault whose key is not found refuses with nothing written (`UNKEYED`, `importing.own_key`,
+`vaultkey.make_key`). Every host key it carries is compared with this computer's pins first, whatever its type: the
+known-hosts file's keys under its identity, then the vault's; one not among them refuses the import with nothing written
+(`DIFFERS`, review 689's H1 and M3: a key of another type filed beside the pin would be accepted by ssh). The vault
+never replaces a VM's key
 ([§16.9](9-fleet.md#169-fleet--the-fleets-files-the-settings-the-secrets-and-the-fleets-mark)), so the refusal names the
-one way on: the key refused is kept in `retire.json` (`differed`), and the run again leaves that key aside, this
-computer's pin kept and said (`LEFT_ASIDE`); another key for it is refused again. A VM whose key did change is made
-again, under a new identity. Then each key not left aside is kept in the vault and filed where the file files none under
-its identity. A key filed there between the compare and the filing is said with the secrets written (`UNFILED`). Run
-again (the hand-back made again after the hold), it writes the same. Standalone, last: the client folder goes whole (the
-controller's address, this computer's keys to it and to its saves, `bootstrap.json`, `retire.json`), so a control VM's
-export collected here opens only with the recovery key; an agents' server registered with an agent device is named,
-since every run now leaves the device aside, with `aw mcp`, which registers it again, its options the person's
-(`tests/unit/test_control_retire_admin.py`).
+one way on: every key refused is kept in `retire.json` (`differed`), all named in one refusal (review 694's L5), and the
+run again leaves those keys aside, this computer's pin kept and said (`LEFT_ASIDE`); another key for it is refused
+again. A VM whose key did change is made again, under a new identity. Then each key not left aside is filed where the
+file files none under its identity, and only then kept in the vault; a key filed there between the compare and the
+filing refuses it before the vault keeps it, said with the secrets written (`UNFILED`, review 694's L1). A known-hosts
+file that cannot be read at the compare is `UNREAD`, nothing written. Run again (the hand-back made again after the
+hold), it writes the same. Standalone, last: the client folder goes whole (the controller's address, this computer's
+keys to it and to its saves, `bootstrap.json`, `retire.json`), so a control VM's export collected here opens only with
+the recovery key; an agents' server registered with an agent device is named, since every run now leaves the device
+aside, with `aw mcp`, which registers it again, its options the person's (`tests/unit/test_control_retire_admin.py`).
 `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
 is out of help and the command reference until card L20i (`until`) and refused before anything: first with any of the
 control VM's options, `--rebuild` too (`ALONE`), `--name` alone taken with it; then by name (`refusal`: this computer,

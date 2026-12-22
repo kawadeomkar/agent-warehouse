@@ -35,11 +35,12 @@ UNHANDED: Final = (
 )
 UNRECORDED: Final = "error: {record} is not there, so no fleet's home takes the hand-back: nothing was imported"
 DIFFERS: Final = (
-    "error: the hand-back files the host key {offered} for {identity}, and this computer pins {pinned} for it in"
-    " {where}, which every login to it is checked against: nothing was imported. A VM's host key is never replaced, so"
-    " this computer keeps its pin: look into it at the VM (one whose key did change is made again, under a new"
-    " identity), then run {retire} again, which goes on with this key for {identity} left aside"
+    "error: the hand-back files another host key than this computer pins, which every login to the VM is checked"
+    " against, for {count} VM(s): {each}: nothing was imported. A VM's host key is never replaced, so this computer"
+    " keeps its pins: look into each at its VM (one whose key did change is made again, under a new identity), then"
+    " run {retire} again, which goes on with these keys left aside"
 )
+DIFFER: Final = "{identity}, the hand-back's {offered} where {where} pins {pinned}"
 UNKEYED: Final = (
     "error: {vault} is there, and no key to it is found ({place}, or client.yml's vault_key_file): nothing was"
     " imported; put its key back there and run {retire} again"
@@ -47,8 +48,9 @@ UNKEYED: Final = (
 UNREAD: Final = "error: {why}: nothing was imported, and {retire} run again imports it"
 UNWRITTEN: Final = "error: {why}: nothing more was imported, and {retire} run again imports it again"
 UNFILED: Final = (
-    "error: the hand-back's secrets were written to {vault}, and the host key of {identity} was not filed: {file} files"
-    " another for it now, filed since the import compared it; look into it at the VM, then run {retire} again"
+    "error: the hand-back's secrets were written to {vault}, and the host key of {identity} was neither filed nor kept"
+    " in it: {file} files another for it now, filed since the import compared it; look into it at the VM, then run"
+    " {retire} again"
 )
 STANDALONE: Final = (
     "This computer is the fleet's alone again: the retired controller's client folder {folder} is gone, its key to the"
@@ -59,6 +61,7 @@ AGENTS_LEFT: Final = (
     " run now leaves aside: {mcp} registers it again without one."
 )
 DIFFERED: Final = "differed"
+TAKEN: Final = "taken_out"
 MADE_KEY: Final = "its key made at {place}"
 KEPT_KEY: Final = "its key {place}"
 
@@ -133,12 +136,13 @@ def _shown(keys: Sequence[Any]) -> str:
 
 def _pinned(
     hosts: Mapping[str, str], vaulted: Mapping[str, Sequence[str]], named: Mapping[str, object]
-) -> tuple[dict[str, str] | None, set[str]]:
-    """The first of hosts whose key this computer's known-hosts file, or the vault (vaulted), pins another for under
-    its identity, whatever its type, as DIFFERS fills it, or None; and the identities left aside: those whose key a
+) -> tuple[dict[str, dict[str, str]], set[str]]:
+    """Each of hosts whose key this computer's known-hosts file, or the vault (vaulted), pins another for under its
+    identity, whatever its type, by identity as DIFFER fills it; and the identities left aside: those whose key a
     refusal named before (named, retire.json's), the same key, this computer's pin kept."""
     from claude_vm.ssh import hostkeys, runner
 
+    differs: dict[str, dict[str, str]] = {}
     aside: set[str] = set()
     for identity, text in sorted(hosts.items()):
         key, filed, kept = hostkeys.parse(text), hostkeys.kept(runner.KNOWN_HOSTS, identity), vaulted.get(identity, ())
@@ -149,31 +153,35 @@ def _pinned(
             aside.add(identity)
             continue
         pinned, where = (_shown(filed), f"the file {runner.KNOWN_HOSTS}") if unfiled else (_shown(kept), "the vault")
-        return {"identity": identity, "offered": _shown([key]), "pinned": pinned, "where": where}, set()
-    return None, aside
+        differs[identity] = {"identity": identity, "offered": _shown([key]), "pinned": pinned, "where": where}
+    return differs, aside
 
 
 def _filed(home: Home, key: Secret, hosts: Mapping[str, str]) -> int:
-    """Each of hosts kept in the vault at home under its identity where it holds none, and filed in this computer's
-    known-hosts file where it files none under it: how many were filed. hostkeys.Changed where one filed there since
-    differs."""
+    """Each of hosts filed in this computer's known-hosts file where it files none under its identity, then kept in
+    the vault at home where it holds none: how many were filed. hostkeys.Changed, before the vault keeps it, where the
+    file files another key under it now."""
     from claude_vm.fleet import paths, sealed
     from claude_vm.ssh import hostkeys, runner
 
     filed = 0
     for identity, text in sorted(hosts.items()):
-        sealed.keep_host_keys(home, key, identity, [text])
-        if not hostkeys.kept(runner.KNOWN_HOSTS, identity):
-            hostkeys.file(runner.KNOWN_HOSTS, identity, hostkeys.parse(text), paths.state(home))
+        offered, there = hostkeys.parse(text), hostkeys.kept(runner.KNOWN_HOSTS, identity)
+        if there and offered not in there:
+            raise hostkeys.Changed(runner.KNOWN_HOSTS, identity, there, offered)
+        if not there:
+            hostkeys.file(runner.KNOWN_HOSTS, identity, offered, paths.state(home))
             filed += 1
+        sealed.keep_host_keys(home, key, identity, [text])
     return filed
 
 
 def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]) -> str:
     """retire.Over's imported for home, whose client folder holds controller's: the hand-back at path opened with this
     computer's key to the controller's saves (opened), each host key compared with this computer's pins (_pinned);
-    then the vault, made where none is (and its key, only where no vault is), holding the hand-back's secrets alone,
-    each host key not left aside kept in it and filed where none is. retire.Refused, said, where not."""
+    then the vault, made where none is (its key only where no vault is), holding the hand-back's secrets alone (those
+    taken out kept in retire.json first, TAKEN), each key not left aside filed where none is and kept in it.
+    retire.Refused, said, where not."""
     from claude_vm.control.client import saves, state
     from claude_vm.fleet import importing, sealed, vaultkey
     from claude_vm.fleet import record as records
@@ -205,13 +213,23 @@ def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]
     except (importing.Refused, sealed.Refused, OSError) as error:
         why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
         raise retire.Refused(printer.said(UNREAD, {**named, "why": why})) from None
-    kept = retire._kept(home, controller).get(DIFFERED)
-    refused = kept if isinstance(kept, dict) else {}
-    differs, aside = _pinned(hosts, vaulted, refused)
-    if differs is not None:
-        retire._keep(home, controller, **{DIFFERED: {**refused, differs["identity"]: hosts[differs["identity"]]}})
-        raise retire.Refused(printer.said(DIFFERS, {**named, **differs}))
+    told = retire._kept(home, controller)
+    differed, taken_out = told.get(DIFFERED), told.get(TAKEN)
+    refused = differed if isinstance(differed, dict) else {}
+    try:
+        differs, aside = _pinned(hosts, vaulted, refused)
+    except hostkeys.Refused as error:
+        why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
+        raise retire.Refused(printer.said(UNREAD, {**named, "why": why})) from None
+    if differs:
+        retire._keep(home, controller, **{DIFFERED: {**refused, **{each: hosts[each] for each in differs}}})
+        each = "; ".join(DIFFER.format(**differs[identity]) for identity in sorted(differs))
+        raise retire.Refused(printer.said(DIFFERS, {**named, "count": len(differs), "each": each}))
     taken = {identity: text for identity, text in hosts.items() if identity not in aside}
+    earlier = taken_out if isinstance(taken_out, list) else []
+    removed = sorted({*map(str, earlier), *current} - set(secrets_))
+    if removed:
+        retire._keep(home, controller, **{TAKEN: removed})
     try:
         made = own is None
         if own is None:
@@ -230,7 +248,6 @@ def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]
     said_key = (MADE_KEY if made else KEPT_KEY).format(place=place)
     said_filed = FILED.format(count=filed, already=len(taken) - filed, file=runner.KNOWN_HOSTS)
     said = IMPORTED.format(file=path, count=len(secrets_), vault=vault, key=said_key, filed=said_filed)
-    removed = sorted(set(current) - set(secrets_))
     if removed:
         said += TAKEN_OUT.format(names=", ".join(removed))
     if aside:

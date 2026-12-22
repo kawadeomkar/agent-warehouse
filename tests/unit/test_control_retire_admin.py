@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pyrage
 import pytest
@@ -126,10 +127,10 @@ def test_the_hand_back_is_imported_its_host_keys_filed_and_one_that_differs_refu
         "a fleet's export, which init --import reads": _fleet_export(tmp_path / "fleet.age", key),
         "carries no keys_identity": handed_back(tmp_path / "unwrapped.age", key, {}, wrapped=False),
         "no hand-back this computer opens": handed_back(tmp_path / "another.age", x25519.Identity.generate(), {}),
-        f"{hostkeys.parse(OTHER_KEY).fingerprint} for {ALPHA}, and this computer pins": handed_back(
+        f"{ALPHA}, the hand-back's ssh-ed25519 {hostkeys.parse(OTHER_KEY).fingerprint} where the file": handed_back(
             tmp_path / "differs.age", key, {FIRST: ALPHA_KEY, ALPHA: OTHER_KEY}
         ),
-        f"pins ssh-ed25519 {pinned} for it in the file {runner.KNOWN_HOSTS},": handed_back(
+        f"where the file {runner.KNOWN_HOSTS} pins ssh-ed25519 {pinned}: nothing": handed_back(
             tmp_path / "typed.age", key, {ALPHA: _ecdsa()}
         ),
     }
@@ -160,12 +161,12 @@ def _ecdsa() -> str:
     return public.public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode()
 
 
-def test_a_changed_key_refused_goes_on_left_aside_and_a_key_the_vault_alone_pins_is_compared(
+def test_changed_keys_refused_at_once_go_on_left_aside_and_a_key_the_vault_alone_pins_is_compared(
     tmp_path: Path, aw_home: Path, engine_guard
 ) -> None:
-    """Review 689's M3: a hand-back whose key for ALPHA differs from the pin is refused; run again, that key is left
-    aside, this computer's pin kept and said, where another key for it is refused again. A key the vault alone pins
-    for FIRST, the file filing none, is compared too: refused, nothing filed."""
+    """Review 689's M3 and 694's L4 and L5: a hand-back whose key for ALPHA differs from the pin is refused; run again,
+    that key is left aside, this computer's pin kept and said, where another key for it is refused again. Two that
+    differ, one FIRST's that the vault alone pins, are named in one refusal; one run again ends, neither filed."""
     aw_home.mkdir()
     home = _home(tmp_path, _controlled())
     key = _saves_key(home)
@@ -173,7 +174,7 @@ def test_a_changed_key_refused_goes_on_left_aside_and_a_key_the_vault_alone_pins
     changed = handed_back(tmp_path / "changed.age", key, {ALPHA: OTHER_KEY})
     with pytest.raises(retire.Refused) as stopped:
         handback.imported(home, CONTROLLER, changed, os.environ)
-    assert f"in the file {runner.KNOWN_HOSTS}" in stopped.value.sentence, stopped.value.sentence
+    assert f"where the file {runner.KNOWN_HOSTS} pins" in stopped.value.sentence, stopped.value.sentence
     said = handback.imported(home, CONTROLLER, changed, os.environ)
     assert said.endswith(handback.LEFT_ASIDE.format(identities=ALPHA)), said
     assert _vault(home)[1] == {ALPHA: (ALPHA_KEY,)}
@@ -182,19 +183,25 @@ def test_a_changed_key_refused_goes_on_left_aside_and_a_key_the_vault_alone_pins
         handback.imported(home, CONTROLLER, handed_back(tmp_path / "third.age", key, {ALPHA: _host_key(3)}), os.environ)
     vault_key = Secret(paths.key_file(home).read_text().strip())
     sealed.keep_host_keys(home, vault_key, FIRST, [ALPHA_KEY])
+    both = handed_back(tmp_path / "both.age", key, {FIRST: OTHER_KEY, ALPHA: _host_key(4)})
     with pytest.raises(retire.Refused) as stopped:
-        handback.imported(home, CONTROLLER, handed_back(tmp_path / "vault.age", key, {FIRST: OTHER_KEY}), os.environ)
-    assert f"for {FIRST}, and this computer pins" in stopped.value.sentence, stopped.value.sentence
-    assert "for it in the vault" in stopped.value.sentence, stopped.value.sentence
-    assert hostkeys.kept(runner.KNOWN_HOSTS, FIRST) == () and _vault(home)[1][FIRST] == (ALPHA_KEY,)
+        handback.imported(home, CONTROLLER, both, os.environ)
+    sentence = stopped.value.sentence
+    vaulted = f"{FIRST}, the hand-back's ssh-ed25519 {hostkeys.parse(OTHER_KEY).fingerprint} where the vault pins"
+    assert "for 2 VM(s)" in sentence and vaulted in sentence and f"; {ALPHA}, the hand-back's" in sentence, sentence
+    said = handback.imported(home, CONTROLLER, both, os.environ)
+    assert said.endswith(handback.LEFT_ASIDE.format(identities=f"{FIRST}, {ALPHA}")), said
+    assert hostkeys.kept(runner.KNOWN_HOSTS, FIRST) == ()
+    assert _vault(home)[1] == {ALPHA: (ALPHA_KEY,), FIRST: (ALPHA_KEY,)}
 
 
 def test_the_vault_becomes_the_hand_back_s_its_key_made_only_where_no_vault_is_and_a_late_changed_key_said(
     tmp_path: Path, aw_home: Path, engine_guard, monkeypatch
 ) -> None:
-    """Review 689's M2: an entry the vault holds and the hand-back lacks (the controller's setup took the API key out)
-    is taken out and named. L4: a vault whose key is not found refuses, no key made. L5: a key filed between the
-    compare and the filing is said with the secrets written."""
+    """Review 689's M2: an entry the vault holds and the hand-back lacks is taken out and named, by the run again
+    after a stop past the write too (694's L3). 689's L4: a vault whose key is not found refuses, no key made. 694's
+    L1: a key filed between the compare and the filing is said with the secrets written, the vault keeping none. L2:
+    a known-hosts file that cannot be read is said as the import's read."""
     aw_home.mkdir()
     home = _home(tmp_path, _controlled())
     key = _saves_key(home)
@@ -202,7 +209,17 @@ def test_the_vault_becomes_the_hand_back_s_its_key_made_only_where_no_vault_is_a
     sealed.create(home, vault_key)
     stale = {"anthropic_api_key": Secret("unit-test-api-key"), "token@pve": Secret(AUDIT)}
     sealed.write(home, vault_key, stale, expect={})
-    said = handback.imported(home, CONTROLLER, handed_back(tmp_path / "handed.age", key, {}), os.environ)
+    handed = handed_back(tmp_path / "handed.age", key, {})
+
+    def stopped_there(*_: object) -> int:
+        raise RuntimeError("stopped")
+
+    monkeypatch.setattr(handback, "_filed", stopped_there)
+    with pytest.raises(RuntimeError):
+        handback.imported(home, CONTROLLER, handed, os.environ)
+    assert _vault(home)[0] == {"token@pve": TOKEN}
+    monkeypatch.undo()
+    said = handback.imported(home, CONTROLLER, handed, os.environ)
     assert said.endswith(handback.TAKEN_OUT.format(names="anthropic_api_key")) and "its key " in said, said
     assert _vault(home)[0] == {"token@pve": TOKEN}
     paths.key_file(home).unlink()
@@ -219,6 +236,27 @@ def test_the_vault_becomes_the_hand_back_s_its_key_made_only_where_no_vault_is_a
     with pytest.raises(retire.Refused) as stopped:
         handback.imported(home, CONTROLLER, handed_back(tmp_path / "late.age", key, {ALPHA: ALPHA_KEY}), os.environ)
     assert stopped.value.sentence.startswith("error: the hand-back's secrets were written to"), stopped.value.sentence
+    assert ALPHA not in _vault(home)[1]
+    monkeypatch.undo()
+    compared = handback._pinned
+
+    def raced(*given: Any) -> Any:
+        found = compared(*given)
+        hostkeys.file(runner.KNOWN_HOSTS, ALPHA, hostkeys.parse(OTHER_KEY), paths.state(home))
+        return found
+
+    monkeypatch.setattr(handback, "_pinned", raced)
+    with pytest.raises(retire.Refused) as stopped:
+        handback.imported(home, CONTROLLER, handed_back(tmp_path / "raced.age", key, {ALPHA: ALPHA_KEY}), os.environ)
+    assert f"host key of {ALPHA} was neither filed nor kept" in stopped.value.sentence, stopped.value.sentence
+    assert ALPHA not in _vault(home)[1]
+    monkeypatch.undo()
+    known = Path(runner.KNOWN_HOSTS).expanduser()
+    known.unlink()
+    known.mkdir()
+    with pytest.raises(retire.Refused) as stopped:
+        handback.imported(home, CONTROLLER, handed_back(tmp_path / "unread.age", key, {ALPHA: ALPHA_KEY}), os.environ)
+    assert "known_hosts" in stopped.value.sentence and "nothing was imported" in stopped.value.sentence
 
 
 def test_standalone_takes_the_client_folder_and_names_the_agent_devices_left(tmp_path: Path) -> None:

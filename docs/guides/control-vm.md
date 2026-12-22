@@ -408,10 +408,10 @@ you run it again:
    (such as the Anthropic API key, which its setup removes) is taken out here too, and named. The vault, and its key,
    are made where there are none; a vault whose key is not found stops the retire, which names where it looks. Each
    VM's host key is filed in `~/.ssh/agent-warehouse.known_hosts` where none is filed. A key that differs from the one
-   this computer pins for that VM, in that file or in the vault, of any type, stops the retire with nothing written:
-   a changed key is yours to look into, and this computer keeps the key it pins: a VM's host key is never replaced.
-   Run the retire again, and it goes on with the control VM's key for that VM left aside, and says so. A VM whose key
-   did change is made again, under a new identity.
+   this computer pins for that VM, in that file or in the vault, of any type, stops the retire with nothing written,
+   naming every VM whose key differs: a changed key is yours to look into, and this computer keeps the key it pins: a
+   VM's host key is never replaced. Run the retire again, and it goes on with the control VM's keys for those VMs left
+   aside, and says so. A VM whose key did change is made again, under a new identity.
 2. Each VM is given your keys back, and this computer proves it logs in to each with them, so that a VM the control
    VM made after the hand-over is proved too; one it cannot log in to stops the retire before anything changes.
 3. The control VM is held and its jobs drained; then the fleet's record, and every host's pool mark, say the fleet
