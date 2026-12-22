@@ -918,7 +918,7 @@ class Holder:
             "slots": [] if held is None else sorted(held.slots),
             "refused": [] if held is None else held.refused(),
             "grants": len(self.grants),
-            "exported": None if held is None else store.digest(held.exported()),
+            "exported": None if held is None else store.handed(held.exported(), await self._filed()),
         }
 
     async def _lock_store(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -1030,16 +1030,21 @@ class Holder:
         grant = self._grant(peer)
         if not grant.allowed.export:
             raise Refused("grant.refused")
+        document = self._made().exported()
+        filed = await self._filed()
+        self.log(grant, EXPORT)
+        return {"store": document, "hosts": filed}
+
+    async def _filed(self) -> dict[str, str]:
+        """Each VM's public host key filed in the agent's known-hosts file, by identity (relay.filed_keys); {} with no
+        agent loaded."""
         import asyncio
 
         from claude_vm.control.keys import relay
 
-        document = self._made().exported()
-        filed: dict[str, str] = {}
-        if self.agent is not None:
-            filed = await asyncio.to_thread(relay.filed_keys, self.agent.known_hosts)
-        self.log(grant, EXPORT)
-        return {"store": document, "hosts": filed}
+        if self.agent is None:
+            return {}
+        return await asyncio.to_thread(relay.filed_keys, self.agent.known_hosts)
 
     async def _slot_add(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         import asyncio

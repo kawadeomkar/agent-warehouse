@@ -107,6 +107,7 @@ OPERATIONS: Final = {
     "devices.reviewed": ("The devices' review after a rebuild", "Every device reviewed"),
     "controller.reboot": ("A restart", "Restart asked of the updater"),
     "controller.update": ("An update", "Update asked of the updater"),
+    "retire.lift": ("A retire's hold lifted", "Hold lifted"),
 }
 
 Caller = Callable[["Request"], Awaitable[api.Caller | None]]

@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from claude_vm.control import names, restore
 from claude_vm.control.job.status_read import SHOWN
 from claude_vm.control.names import Role
-from claude_vm.control.service import api
+from claude_vm.control.service import api, retiring
 from claude_vm.control.service.api import ATTACH, FLEET_OPTED, HELLO, TAKEN, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
 from claude_vm.control.service.controller import ADD, ENROL, FIRST, REBOOT, SET, UPDATE
@@ -33,7 +33,7 @@ from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.lists import HOST, VAULT
 from claude_vm.control.service.notices import SUBSCRIBE
 from claude_vm.control.service.passkeys import LINK, REVOKE, SIGNERS
-from claude_vm.control.service.retiring import DRAINED, HOLD
+from claude_vm.control.service.retiring import DRAINED, HOLD, LIFT
 from claude_vm.control.service.road import ROAD
 from claude_vm.control.service.saves import COLLECTED, KEEP, KEPT, LIST, NAME, UNKEEP
 from claude_vm.control.service.schedule import KICK
@@ -106,7 +106,7 @@ ROLES: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP, HOLD, DRAINED}
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE},
             persons=True,
@@ -119,7 +119,7 @@ KINDS: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP, HOLD, DRAINED}
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD, ATTEMPT, STOP, HOLD, DRAINED, LIFT}
             | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN}
             | {names.SCAN_MACHINE, names.PROVE_MACHINE},
             persons=True,
@@ -134,7 +134,7 @@ PAGE: Final = Methods(
         | {REBOOT, ADD, ENROL, DEVICES, TRAIL, RUNNING, MACHINES, REMOVE}
         | {TASKS, ANSWER, names.CHECK_API_KEY, SUBSCRIBE}
         | {REPLACE, FREE}
-        | {KEPT, UNKEEP}
+        | {KEPT, UNKEEP, LIFT}
     ),
     persons=True,
 )
@@ -391,6 +391,7 @@ def _session(digest: bytes, node: str, now: int, connection: sqlite3.Connection)
 
 
 def _revoke(name: str, now: int, already: bool, connection: sqlite3.Connection) -> tuple[bool, tuple[Device, ...]]:
+    retiring.lifted_hold(connection, name)
     if already:
         query = "SELECT count(*) FROM devices WHERE name = ? AND revoked_at IS NOT NULL"
         marked = connection.execute(query, (name,)).fetchone()[0]

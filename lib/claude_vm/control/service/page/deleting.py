@@ -22,6 +22,7 @@ from claude_vm.control.service import (
     credentials,
     jobs,
     passkeys,
+    retiring,
     saves,
     settings,
 )
@@ -77,6 +78,7 @@ ACTED: Final = {
     controller.ADD: "Add a device of kind {kind}?",
     controller.UPDATE: "Update the controller to {version}?",
     controller.REBOOT: "Reboot the controller?",
+    retiring.LIFT: "Lift the retire's hold on the controller, which then starts jobs again?",
     controller.SET: "Set {device} to wait for a person on {approve}?",
     names.START_SIGNIN: "Start a sign-in on {machine}?",
     settings.SET: "Change the setting {name}?",

@@ -586,6 +586,7 @@ def parts(
         *tasks.operations(),
         *told.operations(),
         *retiring.operations(opened, trail.act, keys.digest),
+        retiring.lift(approving, opened),
     )
     served = api.Api(release, operations, _fault("operation"), trail.refused)
     admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)
