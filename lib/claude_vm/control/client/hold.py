@@ -1,7 +1,7 @@
-"""control --retire's hold of the controller from the computer (card L25a, X76's B3, §16.11): retire.hold asked once
-and answered at once; then retire.drained asked each step until no job the controller started is open, and asked again
-at the deadline before deciding. Drained, the hold's digest of the store is the answer; else the jobs left are named,
-each with the machines it locks, and the run stops with the hold standing, which the retire run again goes on from."""
+"""control --retire's hold of the controller from the computer (card L25a, X76's B3, §16.11): retire.hold asked once and
+answered at once; then retire.drained asked each step until no job the controller started is open, and asked again at
+the deadline before deciding. Drained, retire.hold asked once more gives the hand-back's digest; else the jobs left are
+named, each with the machines it locks, and the run stops with the hold standing, which the run again goes on from."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Final, Protocol
 
 from claude_vm.control import retire
-from claude_vm.control.service import retiring
+from claude_vm.control.service import api, retiring
 from claude_vm.schema import printer
 from claude_vm.text import one_line
 
@@ -44,6 +44,12 @@ CANCELLED: Final = (
     " code given now would not complete: {machines}."
 )
 UNDIGESTED: Final = (retiring.UNDIGESTED, retiring.UNREAD)
+NOT_HOLDING: Final = (retiring.ELSEWHERE, retiring.UNHELD, api.NOT_ADMITTED, api.REVIEW)
+LIFTED: Final = (
+    "error: the controller {controller} is no longer held by this computer for the retire ({why}): its hold was lifted,"
+    " so it may start jobs again, and nothing more of the retire was changed; {retire} run again goes on: before the"
+    " record it holds the controller again, after it it lists the VMs before the mark"
+)
 
 
 class Session(Protocol):
@@ -90,10 +96,29 @@ def held(
         answer, method = _asked(session, retiring.DRAINED, controller, again), retiring.DRAINED
 
 
+def still(session: Session, controller: str) -> None:
+    """Whether this computer still holds the controller (retire.drained, which writes nothing; review 681's M2):
+    nothing where it does, else retire.Refused, exit 2: LIFTED where it holds none or another holds it, MAYBE where
+    the answer cannot be read."""
+    from claude_vm.control.client import transport
+
+    try:
+        answer = session.call(retiring.DRAINED, {})
+    except transport.Answered as answered:
+        why = f"{answered.code}: {answered.message}"
+        if answered.code in UNDIGESTED:
+            return
+        raise _said(LIFTED if answered.code in NOT_HOLDING else MAYBE, controller, why) from None
+    except transport.Lost as lost:
+        raise _said(MAYBE, controller, str(lost)) from None
+    if not _formed(answer):
+        raise _said(MAYBE, controller, UNREAD)
+
+
 def _asked(session: Session, method: str, controller: str, again: Callable[[], Session] | None) -> Mapping[str, object]:
-    """method's answer over session; else retire.Refused saying whether the controller holds: UNHELD where it refused
-    the hold or says it holds none, STANDS where it says the hold stands, else what retire.drained over again's new
-    session reads once (MAYBE where nothing can be read)."""
+    """method's answer over session; else retire.Refused saying whether the controller holds: UNHELD where another
+    holds it, it holds none or this computer is not admitted, STANDS where it says the hold stands, else what
+    retire.drained over again's new session reads once (MAYBE where nothing can be read)."""
     from claude_vm.control.client import transport
 
     try:
@@ -102,8 +127,9 @@ def _asked(session: Session, method: str, controller: str, again: Callable[[], S
         why = f"{answered.code}: {answered.message}"
         if answered.code in UNDIGESTED:
             raise _said(STANDS, controller, why) from None
-        unheld = method == retiring.HOLD or answered.code == retiring.UNHELD
-        raise _said(UNHELD if unheld else MAYBE, controller, why) from None
+        if answered.code in NOT_HOLDING:
+            raise _said(UNHELD, controller, why) from None
+        raise _read_again(again, controller, why) from None
     except transport.Lost as lost:
         raise _read_again(again, controller, str(lost)) from None
     if not _formed(answer):
@@ -122,7 +148,7 @@ def _read_again(again: Callable[[], Session] | None, controller: str, why: str) 
     try:
         answer = again().call(retiring.DRAINED, {})
     except transport.Answered as answered:
-        words = UNHELD if answered.code == retiring.UNHELD else STANDS if answered.code in UNDIGESTED else MAYBE
+        words = UNHELD if answered.code in NOT_HOLDING else STANDS if answered.code in UNDIGESTED else MAYBE
         return _said(words, controller, why)
     except transport.Lost:
         return _said(MAYBE, controller, why)

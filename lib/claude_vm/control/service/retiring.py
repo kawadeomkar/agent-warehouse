@@ -2,16 +2,18 @@
 holder (jobs.HOLD) in the transaction that reads the jobs still open and cancels the sign-ins waiting, from which only
 an export and the holder's own key job (jobs.KEYED) are admitted (jobs._admit); retire.drained reads the same and writes
 nothing. Each answers at once: the jobs open, each with what it locks, and the digest of the hand-back (keys/store.py's
-handed). retire.lift, a passkey's act at the page or any computer, lifts the hold (card L62)."""
+handed). retire.lift, an approved act at the page or any computer, lifts the named holder's hold (card L62)."""
 
 from __future__ import annotations
 
 import functools
+import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
+from claude_vm.control import names
 from claude_vm.control.service import api, approvals, jobs
 from claude_vm.control.service.audit import ADMITTED
 
@@ -23,10 +25,13 @@ if TYPE_CHECKING:
 HOLD: Final = "retire.hold"
 DRAINED: Final = "retire.drained"
 LIFT: Final = "retire.lift"
+HOLDER: Final = "holder"
+DEVICE: Final = re.compile(r"[a-z0-9_]{1,40}")
 ELSEWHERE: Final = "retire.elsewhere"
 UNHELD: Final = "retire.unheld"
 UNDIGESTED: Final = "retire.undigested"
 UNREAD: Final = "retire.unread"
+CANCELLED: Final = "cancelled"
 _UNREAD: Final = "the key holder gave no digest of its store: the hold stands, and asked again it answers again"
 HOLDING: Final = MappingProxyType(
     {
@@ -46,9 +51,10 @@ Digest = Callable[[], Awaitable[str]]
 
 
 def operations(
-    store: Store, act: Act, digest: Digest, clock: Callable[[], float] = time.time
+    store: Store, act: Act, digest: Digest, clock: Callable[[], float] = time.time, audit: jobs.Audit | None = None
 ) -> tuple[api.Operation, ...]:
-    """retire.hold and retire.drained over store, each hold audited by act, the store's digest read by digest."""
+    """retire.hold and retire.drained over store, each hold audited by act and each sign-in it cancels by audit, the
+    hand-back's digest read by digest."""
 
     async def answered(held: Mapping[str, object], code: str) -> Mapping[str, object]:
         try:
@@ -58,7 +64,7 @@ def operations(
         return {**held, "digest": found}
 
     async def hold(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
-        held = await store.write(functools.partial(_hold, str(caller.device), int(clock())))
+        held = await store.write(functools.partial(_hold, str(caller.device), int(clock()), audit))
         if isinstance(held, str):
             raise api.Refused(ELSEWHERE, holder=held)
         await act(caller, HOLD, ADMITTED, "controller")
@@ -68,47 +74,56 @@ def operations(
         held = await store.read(_open)
         if held["holder"] is None:
             raise api.Refused(UNHELD)
+        if held["holder"] != caller.device:
+            raise api.Refused(ELSEWHERE, holder=str(held["holder"]))
         return await answered(held, UNREAD)
 
     return (api.Operation(HOLD, None, hold, HOLDING), api.Operation(DRAINED, None, drained, DRAINING))
 
 
 def lift(approving: approvals.Approvals, store: Store) -> api.Operation:
-    """retire.lift, a passkey's act its asker's repeat runs (review 673's M4), needing no word of the holding
-    computer's: the hold lifted whoever holds it, its holder answered, None where none held."""
+    """retire.lift, an approved act its asker's repeat runs (review 673's M4), needing no word of the holding
+    computer's: the hold of the holder it names (review 681's L3) lifted, that holder answered, None where it holds
+    none."""
 
     async def lifted(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
-        return {"holder": await store.write(lifted_hold)}
+        return {HOLDER: await store.write(functools.partial(lifted_hold, device=str(given[HOLDER])))}
 
-    return approving.act(LIFT, approvals.Act(_free, lifted, approvals.Reason.CONTROLLER), {}, {})
+    held = {HOLDER: api.Own("value", DEVICE.fullmatch, True)}
+    return approving.act(LIFT, approvals.Act(_free, lifted, approvals.Reason.CONTROLLER, subject=HOLDER), held, {})
 
 
-def lifted_hold(connection: sqlite3.Connection, device: str | None = None) -> str | None:
-    """The hold lifted where device holds it (any holder where device is None), in connection's transaction: the
-    holder it lifted, None where none."""
-    holder = jobs.holder(connection)
-    if holder is None or (device is not None and holder != device):
+def lifted_hold(
+    connection: sqlite3.Connection, device: str, audit: jobs.Audit | None = None, why: str | None = None
+) -> str | None:
+    """The hold lifted where device holds it, in connection's transaction, with audit's row of LIFT naming it and why
+    where audit is given (a revoke's, review 681's L6): the holder it lifted, None where it holds none."""
+    if jobs.holder(connection) != device:
         return None
     connection.execute("DELETE FROM settings WHERE name = ?", (jobs.HOLD,))
-    return holder
+    if audit is not None:
+        audit(connection, jobs.Act(None, None, LIFT, None, ADMITTED, subject=device, detail=why))
+    return device
 
 
 def _free(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:
     return None
 
 
-def _hold(device: str, now: int, connection: sqlite3.Connection) -> Mapping[str, object] | str:
+def _hold(
+    device: str, now: int, audit: jobs.Audit | None, connection: sqlite3.Connection
+) -> Mapping[str, object] | str:
     holder = jobs.holder(connection)
     if holder is None:
         connection.execute("INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)", (jobs.HOLD, device, now))
     elif holder != device:
         return holder
-    return {**_open(connection), "cancelled": _cancelled(now, connection)}
+    return {**_open(connection), "cancelled": _cancelled(now, audit, connection)}
 
 
-def _cancelled(now: int, connection: sqlite3.Connection) -> list[str]:
-    """Each sign-in waiting for a code, not expired and under no open job (a cancel's), cancelled: its machine, in
-    the order they began (L25's step 2, review 673's L6)."""
+def _cancelled(now: int, audit: jobs.Audit | None, connection: sqlite3.Connection) -> list[str]:
+    """Each sign-in waiting for a code, not expired and under no open job (a cancel's), cancelled, with audit's row
+    naming its machine (review 681's L6): its machine, in the order they began (L25's step 2, review 673's L6)."""
     states = ", ".join("?" * len(jobs.OPEN))
     rows = connection.execute(
         "SELECT id, machine FROM signins WHERE state = 'waiting' AND (expires_at IS NULL OR expires_at > ?)"
@@ -117,6 +132,10 @@ def _cancelled(now: int, connection: sqlite3.Connection) -> list[str]:
     ).fetchall()
     ending = "UPDATE signins SET state = 'cancelled', ended_at = ? WHERE id = ?"
     connection.executemany(ending, [(now, attempt) for attempt, _ in rows])
+    if audit is not None:
+        for _, machine in rows:
+            ended = jobs.Act(None, None, names.CANCEL_SIGNIN, None, CANCELLED, subject=str(machine), detail=HOLD)
+            audit(connection, ended)
     return [str(machine) for _, machine in rows]
 
 

@@ -585,11 +585,11 @@ def parts(
         *waiting.operations(),
         *tasks.operations(),
         *told.operations(),
-        *retiring.operations(opened, trail.act, keys.digest),
+        *retiring.operations(opened, trail.act, keys.digest, audit=trail.job),
         retiring.lift(approving, opened),
     )
     served = api.Api(release, operations, _fault("operation"), trail.refused)
-    admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)
+    admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked, audit=trail.job)
     page = page_app.Page(
         name,
         served,
