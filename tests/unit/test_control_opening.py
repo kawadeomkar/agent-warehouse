@@ -22,6 +22,7 @@ from typing import Any, cast
 import pytest
 from fleet_fixture import Template
 from harness import REPO
+from test_aw_create import made  # noqa: F401
 from test_aw_destroy import Fake
 from test_control_destroy import fake, pki  # noqa: F401
 
@@ -30,10 +31,11 @@ from claude_vm.control.job import images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service
 from claude_vm.control.service import api
-from claude_vm.engine import fleet, fleet_keys, golden
+from claude_vm.engine import fleet, fleet_keys, golden, routes
 from claude_vm.fleet import hosts, machines, overrides, paths, sealed, secrets, vaultkey
 from claude_vm.hosts.model import Request
 from claude_vm.secret import Secret
+from claude_vm.ssh import connections, runner
 
 # Made again on each worker that needs it, joining no group: the folder of the fleet whole_fleet copies.
 EACH_WORKER = {"worker_fleet"}
@@ -199,12 +201,19 @@ def _handed_at(person: Path) -> dict[str, object]:
 
 
 def _deployed(
-    folder: Path, host: str, vault: Mapping[str, Secret], handed: Mapping[str, Any], *chosen: str, said: list[str]
+    folder: Path,
+    host: str,
+    vault: Mapping[str, Secret],
+    handed: Mapping[str, Any],
+    *chosen: str,
+    said: list[str],
+    **more: object,
 ) -> tuple[str, list[str]]:
-    """chosen deployed by production's deploy job (job_main.works()), nothing of it patched: its end and what it said,
-    each secret it asked the key holder for put in said. The job's home is never given a machines.yml."""
+    """chosen deployed by production's deploy job (job_main.works()), nothing of it patched, asked more beside: its end
+    and what it said, each secret it asked the key holder for put in said. The job's home gets no machines.yml."""
     keys = Keys(names.DEPLOY, host, vault)
-    ctx, job = _ctx(folder, names.DEPLOY, {verbs.HOSTED: host, "names": list(chosen)}, keys, handed)
+    arguments = {verbs.HOSTED: host, "names": list(chosen), **more}
+    ctx, job = _ctx(folder, names.DEPLOY, arguments, keys, handed)
     job.approved, job.agent, job.machines, job.shielded, job.outlasting = (), False, (), 0, []
     job.stopping = asyncio.Event()
     end = asyncio.run(job_main.works()[names.DEPLOY](ctx))
@@ -224,7 +233,7 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     refused; the managed SSH config's, a name another host's alias records refused; another host, which a job cannot
     ask, refused by name, as is one whose files the service could not read; and a VM whose host key the job does not
     file refused by name. machines.yml is never written into the job's home. A name none of them refuses goes on to the
-    route, which a job settles with no client.yml's vm_ssh_route (card L59)."""
+    route, whose ssh -G a test's stand-in refuses (the next test settles it direct)."""
     host, vault, where, person = _host(), _vault(), _where(), tmp_path / "person"
     _unvaulted(monkeypatch)
     (paths.fleet_dir(where) / machines.FILE).write_text(LISTED)
@@ -240,7 +249,17 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     default = str(overrides.resolve(where, host)["vm_default_name"].value)
     (paths.fleet_dir(where) / machines.FILE).write_text(f"{default}:\n  address: 192.0.2.43\n  user: me\n")
     end, said = _deployed(tmp_path / "default", host, vault, _handed_at(person), said=asked)
-    assert end == "failed" and any(f"vm_default_name is {default}" in line for line in said) and asked == [], said
+    listed = verbs.LISTED.format(names=default, be="is")
+    assert end == "failed" and listed in said and asked == [], said
+    # Review 676's H1, L1 and L2: a configure naming none, with --check or not, takes no listed machine, and a --set
+    # vm_default_name of a listed machine is refused before the host is opened too, by the sentence of a typed name.
+    for more in ({"only": "configure"}, {"only": "configure", "check": True}):
+        end, said = _deployed(tmp_path / "configure", host, vault, _handed_at(person), said=asked, **more)
+        assert end == "failed" and listed in said and asked == [], (more, said)
+    (paths.fleet_dir(where) / machines.FILE).write_text(LISTED)
+    words = {"set": ["vm_default_name=pi"]}
+    end, said = _deployed(tmp_path / "set", host, vault, _handed_at(person), said=asked, **words)
+    assert end == "failed" and verbs.LISTED.format(names="pi", be="is") in said and asked == [], said
     (paths.fleet_dir(where) / machines.FILE).unlink()
     end, said = _deployed(tmp_path / "keyed", host, vault, _handed_at(person), "alpha", said=asked)
     unfiled = fleet.UNFILED.format(names="alpha", be="is", them="it")
@@ -253,14 +272,49 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
     (person / ".ssh" / "agent-warehouse.conf").write_text(_alias("delta", "nuc"))
     end, said = _deployed(tmp_path / "aliased", host, vault, _handed_at(person), "delta", said=asked)
     assert end == "failed" and any("delta is a VM of nuc" in line for line in said), said
+    asked.clear()
     end, said = _deployed(tmp_path / "unasked", host, vault, _handed_at(person), "echo", said=asked)
     unasked = fleet.UNASKED.format(hosts="nuc", names="echo")
-    assert end == "failed" and any(unasked in line for line in said), said
+    assert end == "failed" and any(unasked in line for line in said) and asked == [], said
     (layout.hosts_dir / "nuc" / hosts.HOST_FILE).write_text("address: [\n")
     handed = _handed_at(person)
     assert cast("dict[str, Any]", handed[layer.FILES])[layer.HOSTS]["nuc"] is None
     end, said = _deployed(tmp_path / "unread", host, vault, handed, "echo", said=asked)
-    assert end == "failed" and any(unasked in line for line in said), said
+    assert end == "failed" and any(unasked in line for line in said) and asked == [], said
+
+
+def test_a_deploy_job_s_create_takes_the_key_of_the_vm_it_made_and_never_refuses_it_as_unfiled(
+    made: object,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 676's M1 and H2: past every guard, the route settled direct (card L59b settles it at a controller), a
+    job's create stops at the run's locks, found beside its run once card L59b gives it a run directory. With probe
+    P1's stand-in for that (opening.RUNS a state folder's jobs/), the VM it cloned is never refused for a host key the
+    job does not file (fleet.UNFILED): its step 8 is reached, which takes the key at first use. The fake's template is
+    this version's (tests/unit/test_aw_create.py's made)."""
+    host, person = _host(), tmp_path / "person"
+    vault = {**_vault(), "vm_password": Secret("cloud-init's own")}
+    _unvaulted(monkeypatch)
+    used: list[object] = []
+
+    async def direct(*given: object, **named: object) -> dict[str, object]:
+        return routes._direct("direct")
+
+    async def first_use(route: object, target: object) -> object:
+        used.append(target)
+        raise runner.Refused("the first use is stood in")
+
+    monkeypatch.setattr(connections.Connections, "route", direct)
+    monkeypatch.setattr(routes.Route, "first_use", first_use)
+    asked: list[str] = []
+    end, said = _deployed(tmp_path / "passed", host, vault, _handed_at(person), "delta", said=asked, only="provision")
+    assert end == "failed" and any("its locks are beside it there" in line for line in said), "\n".join(said)
+    assert "clone" in said and used == [], said
+    monkeypatch.setattr(opening, "RUNS", "jobs")
+    end, said = _deployed(tmp_path / "made", host, vault, _handed_at(person), "delta", said=asked, only="provision")
+    assert not any(fleet.UNFILED.format(names="delta", be="is", them="it") in line for line in said), said
+    assert end == "failed" and "key" in said and len(used) == 1, said
 
 
 def test_a_home_handed_nothing_reads_its_files_and_one_handed_reads_what_was_handed_in_their_place(

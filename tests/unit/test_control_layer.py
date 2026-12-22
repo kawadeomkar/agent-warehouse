@@ -131,6 +131,18 @@ async def test_a_kept_row_outranks_the_fleet_s_file_and_one_the_list_s_rule_or_i
     (paths.fleet_dir(where) / machines.FILE).write_bytes(b"pi: \xff\n")
     files = layer.files(where, ENV)
     assert files[layer.LISTED] == "" and machines.FILE in files[layer.UNLISTED]
+    # Review 676's L3 and L4: a malformed machines.yml is refused here, naming the controller's file; a machines.yml or
+    # an alias file past EACH_MOST is handed unread, which a deploy alone refuses, never the whole layer.
+    (paths.fleet_dir(where) / machines.FILE).write_text("pi: [\n")
+    files = layer.files(where, ENV)
+    assert files[layer.LISTED] == "" and str(paths.fleet_dir(where) / machines.FILE) in files[layer.UNLISTED]
+    (paths.fleet_dir(where) / machines.FILE).write_text(listed + "#" * layer.EACH_MOST + "\n")
+    files = layer.files(where, ENV)
+    assert files[layer.LISTED] == "" and "more than a job is handed" in files[layer.UNLISTED]
+    (paths.fleet_dir(where) / machines.FILE).write_text(listed)
+    aliases.write_text("#" * (layer.EACH_MOST + 1))
+    files = layer.files(where, {**ENV, "HOME": str(tmp_path / "person")})
+    assert (files[layer.LISTED], files[layer.ALIASES]) == (listed, "") and str(aliases) in files[layer.UNLISTED]
     # Review 670's L4: a taken file that is not UTF-8 is a layer that cannot be read (the service hands no layer).
     taken.path(where).write_bytes(b"\xff\n")
     with pytest.raises(layer.Unread, match="the VMs taken cannot be read"):

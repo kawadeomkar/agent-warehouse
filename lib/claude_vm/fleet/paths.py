@@ -108,8 +108,7 @@ class Home:
 
     ``root`` holds `client.yml` and `fleet/`; ``state`` is the state folder; ``key_file`` the vault's key. ``how`` is
     how the home was reached: ``"variable"``, ``"checkout"`` or ``"installed"``; ``pointer`` the `client.yml` whose
-    `fleet_home` was followed, or None; ``handed`` what a controller's job reads in place of files (Handed), None at a
-    computer.
+    `fleet_home` was followed, or None.
     """
 
     root: Path
@@ -117,6 +116,7 @@ class Home:
     key_file: Path
     how: str
     pointer: Path | None = None
+    # §16.11
     handed: Handed | None = None
 
 

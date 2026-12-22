@@ -1469,8 +1469,8 @@ def deploy(run: Any, **values: object) -> int:
 
 
 def listed_among(values: Mapping[str, object], home: paths.Home, chosen: tuple[str, ...]) -> tuple[str, ...]:
-    """The machines machines.yml lists among chosen, as the fleet refuses them (fleet.chosen_refusal), at a computer
-    and in a controller's job (control/job/verbs.py, home's handed text): Unread."""
+    """The machines machines.yml lists among chosen, as the fleet refuses them (fleet.chosen_refusal), at a computer (a
+    controller's job refuses any: control/job/verbs.py's _listing): Unread."""
     try:
         machine = fleet.chosen_refusal("deploy", values, home, chosen)
         listed = fleet.listed_names(home, chosen)
