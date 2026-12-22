@@ -1344,7 +1344,8 @@ L62, review 673's M4): `retire.lift`, an approved act at the page or at any comp
 `approvals_cli` typed the asking computer's own, at once, as the controller's other acts), which needs no word of the
 holding computer's, names the holder whose hold it lifts, shown in its approval, and lifts nothing where another holds
 (review 681's L3); revoking the holding computer lifts it in the revoke's own transaction; and a controller rebuilt from
-an export taken while held comes back unheld (`restore.cleared`); each lift, the revoke's and the rebuild's too, and
+an export taken while held comes back unheld (`restore.cleared`), each of the three but where a hand-back's release
+owes a re-key (rule 5 below, card L74); each lift, the revoke's and the rebuild's too, and
 each sign-in a hold cancels, is a row of the trail (review 681's L6). The retire reads its hold again (`Held.still`,
 `client/hold.py`'s `still`) before the record and before the mark, and where this computer no longer holds the
 controller stops, exit 2, with nothing more changed (review 681's M2); run again, it holds the controller again before a
@@ -1375,7 +1376,31 @@ before the hold (X76's order: the hold's window holds only the hold and the reco
 with the hand-back's (review 673's M1). (5) From the hand-back on, a re-key is owed: a retire given up after it, before
 or after the hold, leaves the computer able to open everything sealed so far, which is its own fleet's, but nothing
 sealed later is safe from a copy of the wrap, so the re-key owed is kept in `retire.json` and the store re-keyed
-(`rekey`) before the controller drives the fleet again. (6) The machine slot and GitHub's login stay out of it, as of
+(`rekey`) before the controller drives the fleet again (card L74). The controller keeps its own record of the release,
+never resting on the computer's word alone (review 690's M1): the key holder's `store.wrap` line of its release log
+names the identity released (`identity`, the SHA-256 of the store's recipient, `Store.named`), and its `status` answers
+the identity held and whether a line names it (`rekey`, true where the log cannot be read); and the service marks, in
+the transaction that admits a hand-back's job, that a release is under way (`jobs.RELEASED`), naming the identity once
+the key holder is read. A retire is given up by a verb of its own, `retire.given_up`, the computer's at its bridge,
+with its `retire.json`'s word (`rekey`), refused `retire.elsewhere` where another computer holds the controller and
+`retire.finished` once it was told it is retired: where a re-key is owed by any of the three words, the controller is
+held for it (`jobs.REKEY`, the hold kept for the asking computer), and admits no job but an export (`controller.rekey`),
+`retire.hold` and `retire.told` refused the same, and no secret replaced or taken out, as under a hold; else the
+computer's hold is lifted and the records taken out; either way the computer takes out its `retire.json`, so the
+retire run again begins afresh (`retire.py`'s `given_up`). `retire.lift` is refused `controller.rekey` while the re-key
+is owed, and lifts the hold and the records once it is not; a revoke of the computer the release went to, or of the
+holder, and a rebuild from an export taken after a release, hold the controller for the re-key where they would lift
+the hold: the service's record is in every export taken after the hand-back's admission, though the key holder's
+release log is in none, so a controller rebuilt from one, whose store holds the released identity, owes the re-key as
+the original did and is held for it by the rebuilding computer's word (`restore.cleared`, review 698 on L73). The re-key is at a person's approval: `store.rekey`, an approved act at a computer's bridge (as
+`secret.replace`, `approvals.Reason.SECRET`), whose run tells the key holder (`rekey.approved`) that this computer may
+re-key once within two minutes; the computer then sends `rekey` with the passphrase over its input channel, straight to
+the key holder (`client/bridged.py`'s `rekeyed`), which takes it only where it opens the passphrase's slot
+(`unlock.refused`, the approval spent either way), seals every secret to a new identity, keeps the machine slot by the
+credential systemd hands it, and logs the new identity's name; no wrap made before opens what it seals from then on.
+Root's `rekey` stays root's, refused while the machine slot exists: after the hand-over root has no road that carries a
+person's passphrase (the hand-over's steps are closed, the updater reads no secret), so the person's re-key is the
+bridge's under approval, as a put is (`tests/unit/test_control_rekey.py`). (6) The machine slot and GitHub's login stay out of it, as of
 every export (`UNEXPORTED`). The reading is L25a's; the wrap is card L68's, built to it. At the hand-over's saves step
 root keeps, beside the service's `saves.keep`, the computer's device and the recipient its saves are sealed to in the
 key holder's own folder (`computer.keep`, root's alone, `keys/service.py`'s `COMPUTER`, the recipient parsed by age and
@@ -3141,8 +3166,9 @@ The key holder is `lib/claude_vm/control/keys/service.py`, one process behind th
 is (one JSON-RPC 2.0 request a line, at most 262,144 bytes), with an error table of its own that never says the input
 back. A verb is admitted by the peer's account, read when the connection is accepted: the service may unlock, put a
 secret, put an input, say a device's put approved (`secret.approved`), ask the state, lock, give the devices, revoke
-one, and open a grant for one job (its ID, its kind, its target and its unit) or end one; the bridge may unlock, put a
-secret and put an input; root may add and remove a
+one, and open a grant for one job (its ID, its kind, its target and its unit) or end one, and say a computer's
+re-key approved (`rekey.approved`, card L74); the bridge may unlock, put a secret, put an input and, a computer's once
+approved, re-key; root may add and remove a
 slot, re-key, ask the state, unlock, put a secret, and make the keys the hand-over makes (`keys.make`, card L18c: the fleet key, the probe key and the hop's key, each made in the key holder where the store keeps none, never again,
 its public line alone answered and the fleet key loaded in the agent); and none of the service's or the bridge's verbs answers with a
 value. The bridge's first line on the
@@ -3213,8 +3239,8 @@ rollback is a replace), or change the recipient so that the puts after are seale
 put before, and the next unlock finds a changed recipient and says so as the store tampered with, never as a wrong
 passphrase, and counts nothing. A put that would take the document past 1 MiB is refused. A ciphertext moved to another
 name or version is never released; the identity is wrapped by each slot's secret in the same document, so a re-key,
-which seals every secret again and keeps the passphrase's slot alone, is one atomic write (refused while the machine
-slot exists, below). Its names are the vault's
+which seals every secret again and keeps the passphrase's slot alone, is one atomic write (root's refused while the
+machine slot exists, below). Its names are the vault's
 closed list and the add-on's own, the audit token, the probe key and the hop's key; age, the names' checks and the atomic write are the
 base's ([§16.9](9-fleet.md)) (`tests/unit/test_control_keys.py`).
 
@@ -3251,8 +3277,10 @@ in a user's manager on systemd 259, the key holder starting sealed, for the pass
 manager it fails the unit's start (status 243/CREDENTIALS, read on a lane, 2026-12-21), as `LoadCredentialEncrypted=`
 would, until systemd's start limit, which the page's fleet screen says with the guide's way out: the attention list's
 `keys.limited`, read from the key holder's socket, whose `Result` is then `service-start-limit-hit` while the service's
-stays at its last failure's (`exit-code`), read on systemd 255 (review 658's H1). The key holder refuses a re-key while the machine slot exists
-(`slot.machine`), since a re-key keeps the passphrase's slot alone: root takes the slot out, re-keys and makes it again.
+stays at its last failure's (`exit-code`), read on systemd 255 (review 658's H1). The key holder refuses root's re-key while the machine slot exists
+(`slot.machine`), since root's re-key keeps the passphrase's slot alone: root takes the slot out, re-keys and makes it
+again. A computer's re-key, at a person's approval (§16.11's rule 5), keeps the machine slot, wrapped again by the
+credential systemd hands the key holder, and is refused `slot.machine` where none is handed that opens it.
 At its start the key holder opens the store by the machine slot where the credential is in its credentials folder, and
 otherwise by the identity systemd hands back from the unit's descriptor store: under "ask me after every restart" (no
 machine slot) the key holder, once unsealed, keeps its identity there, a sealed memory file sent on the unit's notify

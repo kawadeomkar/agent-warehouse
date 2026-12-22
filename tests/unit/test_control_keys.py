@@ -104,13 +104,14 @@ TABLE = {
         "host.released",
         "input.put",
         "lock",
+        "rekey.approved",
         "secret.approved",
         "secret.put",
         "secret.remove",
         "status",
         "unlock",
     ],
-    "bridge": ["input.put", "secret.put", "unlock"],
+    "bridge": ["input.put", "rekey", "secret.put", "unlock"],
     "job": ["grant.redeem"],
     "root": [
         "computer.keep",
@@ -137,7 +138,7 @@ TABLE = {
         "store.export",
     ],
 }
-DEVICE_TABLE = {"computer": ["input.put", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
+DEVICE_TABLE = {"computer": ["input.put", "rekey", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
 GRANTS = {
     "status.read": {
         "get": ["audit_token", "hop_key", "probe_key"],
@@ -669,6 +670,7 @@ async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path,
     sealed = {"made": True, "sealed": True, "secrets": {}, "slots": ["passphrase"], "refused": [], "grants": 0}
     assert holder.store is not None
     sealed["exported"] = store.handed(holder.store.exported(), {})
+    sealed |= {"identity": holder.store.named(), "rekey": False}
     assert await _ok(holder, SERVICE, "status") == sealed
     assert await _ok(holder, SERVICE, "secret.approved", device="laptop", name="github_token") == {}
     assert await _ok(holder, BRIDGE, "secret.put", name="github_token", value=CODE) == {"version": 1}
@@ -1294,8 +1296,10 @@ async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Pa
         "unlock": {"slot": "passphrase", "secret": PASSPHRASE},
         "secret.put": {"name": "github_token", "value": CODE},
         "secret.approved": {"device": "laptop", "name": "github_token"},
+        "rekey.approved": {"device": "laptop"},
         "secret.remove": {"name": "anthropic_api_key"},
         "input.put": {"job_id": "job-1", "name": "code", "value": CODE},
+        "rekey": {"secret": PASSPHRASE},
         "status": {},
         "grant.open": {"job_id": "job-1", "kind": names.READ_STATUS, "target": "lab", "unit": UNIT_A},
         "grant.close": {"grant": closing},
@@ -1725,7 +1729,7 @@ async def test_a_bridge_s_verbs_are_its_device_s_kind_s_and_none_before_its_atta
     devices = {name: Peer(102, Role.BRIDGE, device=name) for name in (*DEVICES, "nobody")}
     admitted = {name: sorted(holder.methods(peer)) for name, peer in devices.items()}
     assert admitted == {
-        "laptop": ["input.put", "secret.put", "unlock"],
+        "laptop": ["input.put", "rekey", "secret.put", "unlock"],
         "phone": ["input.put"],
         "pad": [],
         "gone": [],
@@ -2042,6 +2046,8 @@ async def test_an_unlock_whose_device_is_revoked_while_its_passphrase_opens_leav
         "refused": [],
         "grants": 0,
         "exported": store.handed(holder.store.exported(), {}),
+        "identity": holder.store.named(),
+        "rekey": False,
     }
 
 

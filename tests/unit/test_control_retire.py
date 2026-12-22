@@ -329,6 +329,11 @@ class Ctl:
         self.world.step("told")
         return "The controller was told it is retired."
 
+    async def given_up(self, rekey: bool) -> bool:
+        self.world.held = rekey
+        self.world.step("given up")
+        return rekey
+
 
 class Admin:
     def __init__(self, world: World) -> None:

@@ -155,6 +155,8 @@ OPERATIONS = sorted(
         retiring.DRAINED,
         retiring.LIFT,
         retiring.TOLD,
+        retiring.GIVEN_UP,
+        retiring.REKEY,
         *names.JOB_KINDS,
     }
 )
