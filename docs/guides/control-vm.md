@@ -98,10 +98,11 @@ aw control --address 192.0.2.30/24 --gateway 192.0.2.1
 `--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator once, at the start: the
 login is kept in memory for the run's last step, which names the control VM in the pool's mark, and asked again only
 where Proxmox no longer takes it (a login lasts two hours) or a run again begins at that step; the administrator's
-password reaches neither the control VM nor any file. A run keeps its plan until the control VM is made from it: run
+password reaches neither the control VM nor any file. A run keeps its plan until the hand-over begins on the control VM: run
 again with other options, it says both plans and asks whether to drop the kept one (`--replan` drops it without
 asking). Where the control VM is made already and nothing of the fleet's is on it yet, the run asks you to confirm its
-removal too, and removes it only once you say yes to the plan, then makes it again; once its store is made, it goes on only as it was planned. The run says its plan and asks a yes, then clones the control VM
+removal too, through its own host's administrator where it is on another host, and removes it only once you say yes
+to the plan, then makes it again; once its store is made, it goes on only as it was planned. The run says its plan and asks a yes, then clones the control VM
 from the base template, installs a signed release on it, and asks along the way for a Tailscale auth key
 (single-use, tagged, pre-authorised), whether to serve the page over HTTPS on your tailnet, this computer's passkey
 (a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is

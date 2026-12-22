@@ -2253,29 +2253,56 @@ def test_replan_after_the_clone_removes_the_control_vm_once_confirmed_and_makes_
     ]
     assert named == [kept["vmid"]] and "tpmstate0" not in _config(host[0], kept["vmid"])
     files = [path.read_text(errors="replace") for path in (tmp_path / "yes").rglob("*") if path.is_file()]
-    assert any(control.REMOVING.format(name="control-removed", vmid=vmid) in text for text in files)
+    removing = control.REMOVING.format(name="control-removed", vmid=vmid)
+    log = next(text for text in files if removing in text)
+    assert log.index("Writing the fleet's export to ") < log.index(removing), "the export first (review 675's L3)"
 
 
-def test_a_guest_at_the_kept_vmid_is_removed_only_where_it_is_the_record_s_control_vm(host, pki, tmp_path) -> None:
-    """Card L54, in this process: the record's control VM is offered for removal; renamed before removed() reads it,
-    or before replanned(), refused (UNPROVEN) and never touched; its store step sent (storing) refused (MADE_FROM);
-    without the plan's mark, another's, never touched, nor the record (review 664's H1); a stop or a deletion sent at
-    a stale read refused (Changed), nothing sent."""
+def test_a_guest_at_the_kept_vmid_is_removed_only_where_it_is_the_record_s_control_vm(
+    host, pki, tmp_path, monkeypatch
+) -> None:
+    """Card L54, in this process: the record's control VM is offered for removal; renamed, listed on another node, a
+    template or in a pool (review 675's M1, each as _judged says it: L5) before removed() or replanned() reads it,
+    refused (UNPROVEN) and never touched; with no administrator of its host, UNPROVEN, read nowhere (review 675's H1);
+    its store step sent (storing) refused (MADE_FROM) before any read, with an administrator or none; without the
+    plan's mark, another's, never touched, nor the record (review 664's H1); a stop or a deletion sent at a stale read
+    refused (Changed), nothing sent."""
     plan, folder = _plan("control-guarded", address="192.0.2.97/24"), tmp_path / "state" / "controller"
+    found = control._found
     with _admin(host, pki) as admin:
         vmid = _filed(folder, plan, admin)
         _made(admin, plan, folder, vmid, fresh=True)
         kept, route = control.recorded(folder) or {}, f"nodes/{NODE}/qemu/{vmid}/config"
         assert control.replanned(admin, folder, kept, WAITS).name == "control-guarded"
+        before = _config(host[0], vmid)
         _pve(host[0], "PUT", route, name="renamed-by-hand")
-        for call in (control.removed, control.replanned):
-            with pytest.raises(control.Refused) as refused:
-                call(admin, folder, kept, WAITS)
-            assert "carries the plan's mark but is named renamed-by-hand" in str(refused.value)
-        _pve(host[0], "PUT", route, name="control-guarded")
+        unlike = {
+            "renamed-by-hand, not named control-guarded as planned": ({}, {}),
+            f"control-guarded on pve2, not on {NODE}": ({"node": "pve2"}, {}),
+            "the template control-guarded, never the control VM": ({}, {"template": True}),
+            f"control-guarded in the pool {POOL}, and the control VM is in none": ({"pool": POOL}, {}),
+        }
+        for what, (listed, configured) in unlike.items():
+
+            def finding(*args, listed=listed, configured=configured):
+                entry, config = found(*args)
+                return dataclasses.replace(entry, **listed), dataclasses.replace(config, **configured)
+
+            monkeypatch.setattr(control, "_found", finding)
+            for call in (control.removed, control.replanned):
+                with pytest.raises(control.Refused) as refused:
+                    call(admin, folder, kept, WAITS)
+                assert f"the guest there is {what}: control removes only" in str(refused.value)
+            monkeypatch.setattr(control, "_found", found)
+            _pve(host[0], "PUT", route, name="control-guarded")
+        assert {**_config(host[0], vmid), "digest": ""} == {**before, "digest": ""}
         with pytest.raises(control.Refused) as refused:
-            control.replanned(admin, folder, {**kept, "storing": True}, WAITS)
-        assert "the hand-over gave the control VM control-guarded" in str(refused.value)
+            control.replanned(None, folder, kept, WAITS)
+        assert "this run signs in to no administrator of its host pve" in str(refused.value)
+        for admin_or_none in (admin, None):
+            with pytest.raises(control.Refused) as refused:
+                control.replanned(admin_or_none, folder, {**kept, "storing": True}, WAITS)
+            assert "the hand-over gave the control VM control-guarded" in str(refused.value)
         for call in (outside.stop, outside.delete):
             with pytest.raises(client.Changed):
                 call(admin, NODE, vmid, "0" * 40)
@@ -2283,6 +2310,114 @@ def test_a_guest_at_the_kept_vmid_is_removed_only_where_it_is_the_record_s_contr
         before = _config(host[0], vmid)
         assert control.replanned(admin, folder, kept, WAITS) is None and control.recorded(folder) == kept
         assert _config(host[0], vmid) == before
+
+
+def test_removed_reads_the_vm_s_own_status_and_says_what_it_did_where_a_later_read_refuses(
+    host, pki, tmp_path, monkeypatch
+) -> None:
+    """Review 675's L3 and L4: a read after the protection's write that shows the VM renamed refuses saying what was
+    done (HALF_REMOVED), the VM left there, its protection off and running; a listing behind that says it stopped while
+    it runs does not keep the stop from being sent (admin.current), so the deletion finds it stopped."""
+    plan, folder = _plan("control-halved", address="192.0.2.98/24"), tmp_path / "state" / "controller"
+    configure, found = outside.configure, control._found
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        _made(admin, plan, folder, vmid, fresh=True)
+        kept, route = control.recorded(folder) or {}, f"nodes/{NODE}/qemu/{vmid}/config"
+
+        def renaming(*args, **kwargs):
+            configure(*args, **kwargs)
+            _pve(host[0], "PUT", route, name="renamed-meanwhile")
+
+        monkeypatch.setattr(outside, "configure", renaming)
+        with pytest.raises(control.Refused) as refused:
+            control.removed(admin, folder, kept, WAITS)
+        assert "after control turned its protection off the guest there is renamed-meanwhile" in str(refused.value)
+        assert "what was done stays" in str(refused.value) and "nothing was changed" not in str(refused.value)
+        config = _config(host[0], vmid)
+        assert (str(config["protection"]), admin.current(NODE, vmid).status) == ("0", "running")
+        monkeypatch.setattr(outside, "configure", configure)
+        _pve(host[0], "PUT", route, name="control-halved")
+
+        def behind(*args):
+            entry, config = found(*args)
+            return dataclasses.replace(entry, status="stopped"), config
+
+        monkeypatch.setattr(control, "_found", behind)
+        control.removed(admin, folder, kept, WAITS)
+    assert vmid not in _guests(host[0])
+
+
+def test_a_replan_of_a_plan_made_on_another_host_removes_its_control_vm_there_through_its_own_administrator(
+    host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 675's H1: a plan made on pve, run again with --replan and TWO current: its control VM is read through
+    pve's administrator, signed in before kept_plan; that one lacking VM.Allocate, which the deletion asks there
+    (CALLS_REMOVE), refused before anything is asked of the removal, the VM and the record kept; a yes to the removal
+    and a no to the plan, which says the removal, the same; a yes to both removes it on pve and makes the control VM on
+    TWO."""
+    given = {"address": "192.0.2.93/24", "gateway": "192.0.2.1", "name": "control-crossed", "two": two}
+    plan, folder = _plan("control-crossed", address="192.0.2.93/24"), tmp_path / "lacking" / "state" / "controller"
+    with _admin(host, pki) as admin:
+        vmid = _filed(folder, plan, admin)
+        _made(admin, plan, folder, vmid, fresh=True)
+    record, before = (folder / control.RECORD).read_text(), _config(host[0], vmid)
+    permissions, urls = access.Administrator.permissions, _signing(monkeypatch)
+    _held_back(monkeypatch, urls, host[0], "VM.Allocate")
+    again = {**given, "current_two": True, "replan": True}
+    status, asked = _control(host, pki, tmp_path / "lacking", monkeypatch, YES, engine_guard, **again)
+    lacked = {"who": ADMIN, "privileges": "VM.Allocate", "host": "pve", "calls": control.CALLS_REMOVE}
+    assert (status, capsys.readouterr().err.strip()) == (control.EXITS["refused"], control.LACKING.format(**lacked))
+    assert not any(text.endswith(REMOVE) for text in asked)
+    assert (folder / control.RECORD).read_text() == record and _config(host[0], vmid)["digest"] == before["digest"]
+    monkeypatch.setattr(access.Administrator, "permissions", permissions)
+    folder = _copied(tmp_path / "lacking", tmp_path / "later").parent
+    later = {REMOVE: "yes", "Make it? (yes/no)": "no", **YES}
+    left, asked = _control(host, pki, tmp_path / "later", monkeypatch, later, engine_guard, **again)
+    capsys.readouterr()
+    removes = control.REMOVES.format(name="control-crossed", vmid=vmid)
+    assert left == control.EXITS["refused"] and removes in asked[-1] and asked[-1].endswith("Make it? (yes/no)")
+    assert any("is on the host pve, made from the kept plan" in text for text in asked)
+    assert (folder / control.RECORD).read_text() == record and _config(host[0], vmid)["digest"] == before["digest"]
+    folder = _copied(tmp_path / "later", tmp_path / "yes").parent
+    status, asked = _control(host, pki, tmp_path / "yes", monkeypatch, YES, engine_guard, **again)
+    kept, err = control.recorded(folder), capsys.readouterr().err
+    assert status == 0 and kept is not None and len([each for each in asked if each.endswith(REMOVE)]) == 1, err
+    assert vmid not in _guests(host[0]) and kept["host"] == TWO and kept["vmid"] in _guests(two[0])
+
+
+def test_a_replan_after_the_store_or_the_restore_step_was_sent_and_not_answered_removes_nothing(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 675's M1 (its probe P2): a run whose store step is sent and its answer lost leaves the record storing,
+    as does a rebuild's restore step; --replan --no-tpm then refuses it (MADE_FROM), nothing asked of the removal, the
+    VM the step was sent to kept."""
+    given = {"address": "192.0.2.92/24", "gateway": "192.0.2.1", "name": "control-stored"}
+    first = _control(host, pki, tmp_path / "first", monkeypatch, YES, engine_guard, steps={"store": [LOST]}, **given)
+    capsys.readouterr()
+    folder = tmp_path / "first" / "state" / "controller"
+    kept = control.recorded(folder) or {}
+    assert first[0] != 0 and kept.get("storing") is True and not kept.get("fleet_key")
+    before, replan = _config(host[0], kept["vmid"]), {"replan": True, "no_tpm": True}
+    _copied(tmp_path / "first", tmp_path / "again")
+    status, asked = _control(host, pki, tmp_path / "again", monkeypatch, YES, engine_guard, **replan, **given)
+    err = capsys.readouterr().err.strip()
+    assert status == control.EXITS["refused"] and "the hand-over gave the control VM control-stored" in err, err
+    assert not any(text.endswith(REMOVE) for text in asked) and _config(host[0], kept["vmid"]) == before
+    lost, made, _ = _lost(host, pki, tmp_path / "rebuild", monkeypatch, engine_guard)
+    capsys.readouterr()
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    rebuild = {"rebuild": str(made), **REBUILT_AT}
+    home = tmp_path / "rebuild" / "again"
+    status, _ = _control(host, pki, home, monkeypatch, LOGIN, engine_guard, steps={"restore": [LOST]}, **rebuild)
+    capsys.readouterr()
+    kept = control.recorded(lost) or {}
+    assert status != 0 and kept.get("storing") is True and "old" in kept
+    before, home = _config(host[0], kept["vmid"]), _copied(home, tmp_path / "rebuild" / "third").parents[2]
+    status, asked = _control(host, pki, home, monkeypatch, LOGIN, engine_guard, **replan, **rebuild)
+    err = capsys.readouterr().err.strip()
+    assert status == control.EXITS["refused"] and "the hand-over gave the control VM" in err, err
+    assert not any(text.endswith(REMOVE) for text in asked) and _config(host[0], kept["vmid"]) == before
 
 
 def _ran_out(monkeypatch, base: str, out: bool = True) -> list[str]:
