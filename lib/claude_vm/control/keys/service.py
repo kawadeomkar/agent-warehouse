@@ -73,6 +73,7 @@ HOST_RELEASED: Final = "host.released"
 HOST_KEY: Final = "host.key"
 STATUS_FACTS: Final = "status.facts"
 STATUS_KEYED: Final = "status.keyed"
+SETTING_GET: Final = "setting.get"
 PASSWORD: Final = "vm_password"
 TOKEN: Final = "token"
 START: Final = "start"
@@ -98,7 +99,7 @@ DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
     }
 )
 GRANTED: Final = frozenset(
-    {GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE, HOST_KEY, STATUS_FACTS, STATUS_KEYED}
+    {GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE, HOST_KEY, STATUS_FACTS, STATUS_KEYED, SETTING_GET}
 )
 REMOVABLE: Final = frozenset({"anthropic_api_key"})
 WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE})
@@ -131,6 +132,7 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         HOST_KEY: frozenset({"host"}),
         STATUS_FACTS: frozenset({"host"}),
         STATUS_KEYED: frozenset({"host"}),
+        SETTING_GET: frozenset({"name"}),
     }
 )
 OPTIONAL: Final[Mapping[str, frozenset[str]]] = MappingProxyType({OPEN: frozenset({"hosts"})})
@@ -210,8 +212,8 @@ class Allowed:
     """What a grant of a kind may have: names to get, put and sign with, a host's own only for its target (every_host:
     any; hosted: the hosts it was opened with, card L46j), the store's ciphertext, signing with the fleet key through
     the relay (with host.key for its target, and where handed for each machine it was opened with), filing a VM's host
-    key (host.file) and taking one out, and facts, what is held of status's names (status.facts) and the VMs' password
-    keyed (status.keyed), never a value."""
+    key (host.file) and taking one out, facts, what is held of status's names (status.facts) and the VMs' password
+    keyed (status.keyed), never a value, and settings, the fleet's settings kept here to read (setting.get)."""
 
     get: frozenset[str]
     put: frozenset[str] = frozenset()
@@ -224,6 +226,7 @@ class Allowed:
     handed: bool = False
     hosted: bool = False
     facts: bool = False
+    settings: frozenset[str] = frozenset()
 
 
 TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
@@ -273,7 +276,13 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
         names.EXPORT_BACKUP: Allowed(frozenset(), export=True),
-        names.DEPLOY: Allowed(frozenset(row.name for row in ROWS) - TAILSCALE_API, agent=True, file=True, handed=True),
+        names.DEPLOY: Allowed(
+            frozenset(row.name for row in ROWS) - TAILSCALE_API,
+            agent=True,
+            file=True,
+            handed=True,
+            settings=frozenset({store.MANAGED}),
+        ),
         names.DESTROY: Allowed(
             frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True, unfile=True
         ),
@@ -481,6 +490,7 @@ class Holder:
             HOST_KEY: self._host_key,
             STATUS_FACTS: self._status_facts,
             STATUS_KEYED: self._status_keyed,
+            SETTING_GET: self._setting_get,
         }
 
     def peer(self, sock: socket.socket) -> Peer:
@@ -1013,6 +1023,13 @@ class Holder:
         value, version = self._made().get(entry)
         self.log(grant, GET, entry, version)
         return {"value": value.reveal(), "version": version}
+
+    async def _setting_get(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        grant, entry = self._grant(peer), given["name"]
+        self._granted(grant, entry, grant.allowed.settings)
+        value, version = self._made().get(entry)
+        self.log(grant, SETTING_GET, entry, version)
+        return {"value": json.loads(value.reveal()), "version": version}
 
     async def _input_take(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         grant, name = self._grant(peer), given["name"]

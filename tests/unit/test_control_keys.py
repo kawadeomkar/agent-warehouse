@@ -119,6 +119,7 @@ TABLE = {
         "input.take",
         "secret.get",
         "secret.put",
+        "setting.get",
         "sign.jwt",
         "status.facts",
         "status.keyed",
@@ -139,6 +140,7 @@ GRANTS = {
         "handed": False,
         "hosted": True,
         "facts": True,
+        "settings": [],
     },
     "apikey.check": {
         "get": [],
@@ -152,6 +154,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "signin.start": {
         "get": ["hop_key"],
@@ -165,6 +168,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "signin.complete": {
         "get": ["hop_key"],
@@ -178,6 +182,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "machine.take": {
         "get": ["hop_key"],
@@ -191,6 +196,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "signin.cancel": {
         "get": ["hop_key"],
@@ -204,6 +210,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "machine.scan": {
         "get": [],
@@ -217,6 +224,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "machine.prove": {
         "get": [],
@@ -230,6 +238,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "tailscale.start": {
         "get": ["hop_key", "token"],
@@ -243,6 +252,7 @@ GRANTS = {
         "handed": False,
         "hosted": True,
         "facts": False,
+        "settings": [],
     },
     "tailscale.check": {
         "get": ["hop_key", "token"],
@@ -256,6 +266,7 @@ GRANTS = {
         "handed": False,
         "hosted": True,
         "facts": False,
+        "settings": [],
     },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
@@ -269,6 +280,7 @@ GRANTS = {
         "handed": True,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "image.build": {
         "get": ["token"],
@@ -282,6 +294,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "image.collect": {
         "get": ["token"],
@@ -295,6 +308,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "backup.export": {
         "get": [],
@@ -308,6 +322,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "credentials.mint": {
         "get": ["github_app_id", "hop_key"],
@@ -321,6 +336,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "credentials.app": {
         "get": ["github_app_id"],
@@ -334,6 +350,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "credentials.app.complete": {
         "get": ["github_app_id", "github_app_started"],
@@ -347,6 +364,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
     "deploy": {
         "get": [
@@ -366,6 +384,7 @@ GRANTS = {
         "handed": True,
         "hosted": False,
         "facts": False,
+        "settings": ["claude_code_settings"],
     },
     "destroy": {
         "get": [
@@ -386,6 +405,7 @@ GRANTS = {
         "handed": False,
         "hosted": False,
         "facts": False,
+        "settings": [],
     },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
@@ -577,6 +597,40 @@ async def test_a_secret_put_while_sealed_is_got_after_the_unlock(tmp_path: Path)
 
 
 @pytest.mark.anyio
+async def test_a_deploy_s_grant_reads_the_fleet_s_claude_code_settings_by_a_verb_of_its_own_and_no_other_kind(
+    tmp_path: Path,
+) -> None:
+    """Card L59c: claude_code_settings may hold a secret, so the layer never carries it; the key holder keeps it, JSON's
+    text of an object, and setting.get gives it a deploy's grant alone, as the mapping, logged by its name and version
+    and never its value; it is no secret.get, and an unset one is secret.unset."""
+    folder = tmp_path / "keys"
+    holder = _unsealed(folder)
+    kept = '{"env":{"ANTHROPIC_BASE_URL":"https://l59c.invalid"},"theme":"dark"}'
+    refused = [
+        _code(await _call(holder, ROOT, "secret.put", name=store.MANAGED, value=value)) for value in ("[1]", "{1}")
+    ]
+    deploy, read = await _redeemed(holder, "job-1", names.DEPLOY), await _redeemed(holder, "job-2", names.READ_STATUS)
+    unset = _code(await _call(holder, deploy, "setting.get", name=store.MANAGED))
+    assert await _ok(holder, ROOT, "secret.put", name=store.MANAGED, value=kept) == {"version": 1}
+    got = await _ok(holder, deploy, "setting.get", name=store.MANAGED)
+    assert got == {"value": json.loads(kept), "version": 1}
+    codes = [
+        _code(await _call(holder, read, "setting.get", name=store.MANAGED)),
+        _code(await _call(holder, deploy, "secret.get", name=store.MANAGED)),
+        _code(await _call(holder, deploy, "setting.get", name="vm_password")),
+    ]
+    assert (refused, unset, codes) == (["secret.value"] * 2, "secret.unset", ["grant.refused"] * 3)
+    lines = [line for line in _log(folder) if line.get("verb") == "setting.get"]
+    assert [(line["name"], line["version"], line.get("refused")) for line in lines] == [
+        (store.MANAGED, None, "secret.unset"),
+        (store.MANAGED, 1, None),
+        (store.MANAGED, None, "grant.refused"),
+        ("vm_password", None, "grant.refused"),
+    ]
+    assert "l59c.invalid" not in (folder / service.LOG).read_text()
+
+
+@pytest.mark.anyio
 async def test_the_service_takes_the_api_key_out_sealed_or_not_and_no_other_secret_nor_any_peer_but_it(
     tmp_path: Path,
 ) -> None:
@@ -610,6 +664,7 @@ OWN = {
     "github_app_id": "12345",
     "github_app_key": f"-----BEGIN RSA PRIVATE {'KEY-----'}\nbDljYW5uZWQ=\n-----END RSA PRIVATE {'KEY-----'}\n",
     "github_app_started": f"{'0' * 64} 1766000000 1",
+    "claude_code_settings": '{"env":{"KEEP":"1"},"theme":"dark"}',
     "token@lab": HOST_UUID,
 }
 FLEETS = {

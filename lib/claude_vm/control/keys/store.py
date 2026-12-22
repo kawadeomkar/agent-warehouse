@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Final
+from typing import Final, override
 
 from claude_vm.control.service.api import Refused
 from claude_vm.fleet import files, sealed, secrets
@@ -49,6 +49,8 @@ UNEXPORTED: Final = frozenset(
     {GITHUB_LOGIN, GITHUB_ACCESS, GITHUB_EXPIRES, GITHUB_REFUSED, GITHUB_DELIVERED, GITHUB_APP_STARTED}
 )
 CHANGE_TOKEN: Final = "token"
+MANAGED: Final = "claude_code_settings"
+MANAGED_MOST: Final = 65_536
 ARMOR: Final = "OPENSSH " + "PRIVATE KEY-----"
 OPENSSH_KEY: Final = ValueRule(
     rf"-----BEGIN {ARMOR}\n[A-Za-z0-9+/=\n]{{1,16384}}-----END {ARMOR}\n?",
@@ -64,6 +66,25 @@ RSA_ARMOR: Final = "(?:RSA )?PRIVATE " + "KEY-----"
 APP_KEY: Final = ValueRule(
     rf"-----BEGIN {RSA_ARMOR}\n[A-Za-z0-9+/=\n]{{1,16384}}-----END {RSA_ARMOR}\n?",
     "a GitHub App's private key as GitHub gives it, an RSA key in PEM",
+)
+
+
+@dataclass(frozen=True)
+class Mapped(ValueRule):
+    """A value the pattern matches whole that is JSON's text of an object (MANAGED's)."""
+
+    @override
+    def allows(self, value: str) -> bool:
+        if not super().allows(value):
+            return False
+        try:
+            return isinstance(json.loads(value), dict)
+        except ValueError:
+            return False
+
+
+SETTINGS: Final = Mapped(
+    rf"\{{[ -~]{{0,{MANAGED_MOST - 2}}}\}}", "claude_code_settings as JSON's compact text of an object, 64 KiB at most"
 )
 SPENT: Final = "spent"
 START: Final = r"([0-9a-f]{64}) ([0-9]{1,20}) ([01])"
@@ -88,6 +109,7 @@ ADDED: Final[Mapping[str, tuple[str, ValueRule]]] = MappingProxyType(
         GITHUB_APP_ID: ("global", APP_ID),
         GITHUB_APP_KEY: ("global", APP_KEY),
         GITHUB_APP_STARTED: ("global", STARTED),
+        MANAGED: ("global", SETTINGS),
     }
 )
 

@@ -58,6 +58,10 @@ HELD: Final = (
     " waits for a person's approval while the GitHub App's opt-in is on: nothing was changed on it. Ask again, and the"
     " request waits for that approval."
 )
+STOPPED: Final = (
+    "error: deploy --start: {name} runs no longer, and the job was let in with no person's approval because each VM it"
+    " names ran then: nothing was started. Ask again, and the request waits for a person's approval of the start."
+)
 ROUTED: Final[Mapping[str, str]] = MappingProxyType(
     {
         "github_projects_api_url": "github_token, to the server that lists the repositories",
@@ -328,6 +332,17 @@ def plan() -> jobs.Plan:
     return jobs.Plan(locks, stages)
 
 
+def placed(place: object) -> jobs.Locks:
+    """What a job of one VM given its place (service/main.py's Fleet.place) holds as a deploy naming it holds it: its
+    host's VMs (VMS) shared and the VM (VM) exclusively, its name taken as a run takes it; none for a place that names
+    no host and VM."""
+    held = place if isinstance(place, Mapping) else {}
+    host, name = held.get(HOST), held.get("name")
+    if not isinstance(host, str) or not isinstance(name, str):
+        return {}
+    return {VMS.format(host=host): jobs.Mode.SHARED, VM.format(host=host, name=_taken(name)): jobs.Mode.EXCLUSIVE}
+
+
 def destroying() -> jobs.Plan:
     """What a destroy holds, as a run at a computer does (runs/lock_sets.py's machines): its host's VMs (VMS) shared
     beside each VM it names, exclusively, and exclusively where it names none. Its stages, every one it may run."""
@@ -450,7 +465,7 @@ class Deploy:
     async def _walked(
         self, ctx: Context, opened: images.Opened, values: Mapping[str, object], read: Any, many: bool
     ) -> int:
-
+        from claude_vm.control.service import approvals
         from claude_vm.engine import deploy
 
         settings, name = opened.host.values, opened.host.name
@@ -477,6 +492,13 @@ class Deploy:
             held = await _held(opened.host, asked.chosen, ctx.approved)
             if held is not None:
                 return _refused(printer.said(HELD, {"name": held}))
+        if values.get("start") is True and not asked.check and ctx.input(approvals.APPROVAL) is None:
+            try:
+                stopped = await _halted(opened.host, asked.chosen)
+            except _opening() as error:
+                return _refused(_error(error))
+            if stopped is not None:
+                return _refused(printer.said(STOPPED, {"name": stopped}))
         return await _guarded(ctx, opened.run, deploy.walk(opened.run, opened.host, asked))
 
 
@@ -789,6 +811,18 @@ async def _held(host: Any, chosen: Sequence[str], approved: Sequence[str]) -> st
     found = await asyncio.to_thread(fleet.requested, host, change=False, addresses=False)
     holding, named = {_taken(name) for name in found.names}, {_taken(name) for name in approved}
     return next((name for name in chosen if _taken(name) in holding - named), None)
+
+
+async def _halted(host: Any, chosen: Sequence[str]) -> str | None:
+    """The first VM of chosen the host's pools do not hold running by now, its name exactly as a run takes it; None for
+    none."""
+    import asyncio
+
+    from claude_vm.engine import fleet
+
+    found = await asyncio.to_thread(fleet.requested, host, change=False, addresses=False)
+    running = {target.name for target in found.targets if target.running}
+    return next((name for name in chosen if name not in running), None)
 
 
 def _taken(name: str) -> str:
