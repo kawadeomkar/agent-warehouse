@@ -1334,7 +1334,7 @@ holder files, public keys alone (`fleet/export.py`'s `vm_host_keys`, card L62: t
 them beside the store, `relay.filed_keys`); the import is to file each where none is, refusing one filed that differs
 (card L63).
 `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
-is out of help and the command reference until card L20g (`until`) and refused before anything: first with any of the
+is out of help and the command reference until card L20i (`until`) and refused before anything: first with any of the
 control VM's options, `--rebuild` too (`ALONE`); then by name (`refusal`: this computer, which is `localhost`,
 `localhost.localdomain`, a loopback or unspecified IPv4 address in any form the resolver takes, or its own host name,
 whole or its first label (`here`); a machine `machines.yml` lists by its name or address; a Proxmox host of the fleet's
