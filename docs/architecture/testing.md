@@ -846,24 +846,28 @@ Over the same SSH, each step sent as `bootstrap.handed` sends it (card L18k), th
 makes on the lane's machine as a person makes one, with `aw init --no-prompt` and its export sealed with a passphrase,
 against `fake_pve_api.py` run in the container as a transient unit, its certificate one of `tests/unit/pki.py`'s naming
 the container's address, the engine's pool, role, user and token made in it as `harness.fake_fleet`'s engine makes them,
-and the host's read-only token as `control` makes it (cards L18k and L18l). Each step is stopped part way or refused,
+and the host's read-only token as `control` makes it (cards L18k and L18l). Each step is stopped part way and refused,
 and run again. The store is stopped by a token the key holder refuses, made and that token not kept; refused a
 passphrase that does not open it; then opened by its own and given both tokens. The tailnet, against
 `fake_tailscale.sh` as `tailscale` (a copy of its state in a private `/tmp` for the service's guard, which cannot write
 there), asks for a key where none is given, says a key Tailscale refuses with nothing joined, joins with a tagged key and
-stops where Serve is refused, and run again serves the page once. From there the steps go as `control`'s do, over the
+stops where Serve is refused, and run again serves the page once. After it the steps go as `control`'s do, over the
 tailnet: the computer's own node is a network namespace behind a veth that is the control VM's `tailscale0`, which the
-controller's firewall reads as the tailnet's. The computer's step is refused over the LAN, whose address is no node, and
-writes the computer's row from its node. The name's refuses a name of no full name's form and installs the release
-again under the tailnet's full name. The first passkey's link is at that name and refused for another node; a browser
-and its passkeys stood in, sending what Serve forwards (the peer's address and the page's host) to the page's socket,
-are refused at another host by the guard, then enrol the computer's passkey by the link with the code the step said;
-the wait stops with one approver; a phone is added on the page, approved by the computer's passkey, and joins by its
-link from its own node and enrols its passkey; run again, the step says signed and two approvers sign. The saves refuse
-a key out of form, keep nothing without the recovery key, then keep both. The import asks the export's passphrase where
-none is given, refuses one not the export's with nothing imported, is stopped part way by the key holder not reached,
-its socket closed (nothing in the service's state folder), and after the store run again writes the fleet into the
-service's state folder, the service's, holding the pool's fleet; run again it holds it already. No scenario stands a fleet in by a hook: the release's site-packages hold no `.pth` but
+controller's firewall reads as the tailnet's. The computer's step is refused over the LAN, whose address is no node;
+stopped by the service not reached, its API socket and unit stopped, nothing written; then writes the computer's row
+from its node. The name's refuses a name of no full name's form; is stopped part way by a task of the release's role
+failing once (polkit's rule's file made a folder); then installs the release again under the tailnet's full name. The
+first passkey's link is at that name and refused for another node; the wait refuses more approvers than it takes; a
+browser and its passkeys stood in, sending what Serve forwards (the peer's address and the page's host) to the page's
+socket, are refused at another host by the guard, then enrol the computer's passkey by the link with the code the step
+said; the wait stops with one approver; a phone (a node in `whois`) is added on the page, approved by the computer's
+passkey, and joins by its link from its own node and enrols its passkey; run again, the step says signed and two
+approvers sign. The saves refuse a key out of form, keep nothing without the recovery key, then keep both. The import
+asks the export's passphrase where none is given, refuses one not the export's with nothing imported, is stopped part
+way by the key holder not reached, its socket closed (no fleet folder in the service's state folder; the import's
+staging is left there, and the run again sweeps it), and after the store run again writes the fleet into the service's
+state folder, the service's, holding the pool's fleet; run again it holds it already.
+No scenario stands a fleet in by a hook: the release's site-packages hold no `.pth` but
 `install.LIB_PATH`, and its interpreter finds no `sitecustomize` or `usercustomize`; and in every file git holds under a
 scenario's folder the one `.pth` named is the job scenario's line of its `lib/`, with no `runpy` or `__import__`
 (`tests/unit/test_control_install.py`). The service, restarted under its unit as the role installs it (no drop-in,
