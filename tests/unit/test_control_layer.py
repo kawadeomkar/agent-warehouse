@@ -315,10 +315,12 @@ def test_one_vm_has_one_road_from_a_controller_its_sign_in_s_ssh_line_and_its_de
     a deploy job (own's ROWS and MACHINES) and read from that layer alone (routes.own_options); the line a deploy job
     builds for a VM and the one a sign-in builds from its place (service/opened.py's place, reach.Machines) are the
     same, the person's IdentityAgent put aside in both (layer.unsigned): the sign-in names the job's relay, the deploy
-    signs through it (SSH_AUTH_SOCK)."""
+    signs through it (SSH_AUTH_SOCK). Through the host, the VM's hop the same, naming the hop's agent (review 696's
+    L-A)."""
     import asyncio
     import dataclasses
 
+    from claude_vm import route
     from claude_vm.control.job import reach
     from claude_vm.engine import routes
     from claude_vm.ssh import runner
@@ -355,6 +357,12 @@ def test_one_vm_has_one_road_from_a_controller_its_sign_in_s_ssh_line_and_its_de
     assert " ".join(signed).replace(f" -o {reach.AGENT_OPTION}={relay}", "") == " ".join(deployed), (signed, deployed)
     assert "Compression=yes" in deployed, deployed
     assert not any(each.lower().startswith("identityagent=") for each in deployed), deployed
+    # Through the host, each road as its own code settles it around the hop reach.hopped makes, its agent named.
+    hop_agent = str(tmp_path / "hop-agent")
+    hop = dict(route.hop_settings("ssh", "root", "192.0.2.5", 22, "", str(tmp_path), "lab", agent=hop_agent))
+    at_sign_in = route.vm_hop({"route": "host", "hop": hop, "policy": "yes"}, address)
+    at_deploy = route.vm_hop({**routes._direct("host"), "route": "host", "hop": hop}, address)
+    assert at_sign_in == at_deploy and f"IdentityAgent={hop_agent}" in at_deploy["option"], (at_sign_in, at_deploy)
 
 
 def test_a_job_takes_the_layer_from_its_inputs(tmp_path: Path) -> None:

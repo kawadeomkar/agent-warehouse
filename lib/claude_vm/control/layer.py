@@ -106,9 +106,9 @@ def _host(home: paths.Home, host: str, environ: Mapping[str, str]) -> dict[str, 
 def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, Any]:
     """The fleet's files a job opens a host from (card L46k), none a secret: its record (fleet.json, None where none or
     unread), each host's host.yml with its anchor's certificates and its hop's key lines (HOP_KEYS, L59b), by folder, a
-    host unread None; machines.yml's text (LISTED, "" for none; UNLISTED why it or the managed SSH config is unread,
-    each held to EACH_MOST), the managed SSH config's (ALIASES), the VMs taken (TAKEN), cards L46q and L58, and the
-    control VM's own ID (SELF, record.own_id); nothing at no home. Unread past MOST as JSON, or the VMs taken no text."""
+    host unread None; machines.yml's text (LISTED, "" for none; UNLISTED why it or the SSH config is unread, each held
+    to EACH_MOST), the managed SSH config's (ALIASES), the VMs taken (TAKEN), L46q and L58, the control VM's own ID
+    (SELF, record.own_id); nothing at no home. Unread past MOST as JSON, or the VMs taken no text."""
     from claude_vm.fleet import hosts as layout
     from claude_vm.fleet import record, taken
     from claude_vm.hosts import model

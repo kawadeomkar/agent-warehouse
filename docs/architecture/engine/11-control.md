@@ -2384,10 +2384,12 @@ the agent holds the hop's key to, and the key holder's known-hosts file, a VM's 
 for a host. The hop's key, which the sign-in, mint and renewal kinds now get, is given to an `ssh-agent -D` of the job's
 own, held to the
 hop's host key (`ssh-add -h`, `status_read.hop_words`), and offered alone (`IdentitiesOnly=yes`) on every line of the
-hop (`route.hop_settings` with its known-hosts file, `-F none`), the machine's own line taking the relay through
-`IdentityAgent`, so the hop's agent never signs at the machine and the fleet key never at the host (a person's own
-`IdentityAgent` among the place's `vm_ssh_options` put aside); the route is the place's `vm_ssh_route`, by route.py's
-rule on the hop's address, and a direct one takes no hop and asks no hop's key; the place's `network_proxy` and
+hop (`route.hop_settings` with its known-hosts file, `-F none`), each of which names that agent (`IdentityAgent`), the
+machine's own line taking the relay through `IdentityAgent` and every ssh's `SSH_AUTH_SOCK` the relay, a deploy's
+alike (review 696's L-A), so the hop's agent never signs at the machine, nor at a jump of the machine's own, and the
+fleet key never at the host (a person's own `IdentityAgent` among the place's `vm_ssh_options` put aside); the route
+is the place's `vm_ssh_route`, by route.py's rule on the hop's address, and a direct one takes no hop and asks no
+hop's key; the place's `network_proxy` and
 `tls_ca_file` are the step's; the hop is the machine's `ProxyCommand` (`Connections.target_for`), and root on it is
 `sudo -n` alone, no password granted. A sign-in's grant names the machine's identity, as a mint's does. The rest is each
 kind's own refusal until cards L46q (deploy) and L46r (destroy) build it on the host a job opens
@@ -2425,11 +2427,14 @@ Its route to the VMs is the one `routes.settle` settles for the host (`Host.held
 controller's own for that host (client.yml's `hosts` map, `layer.own`'s `hosts`; refused as a job's `--set`), by
 route.py's rule on `host.yml`'s address as written, no ssh configuration read (`routes._at_controller`); direct takes
 no hop and asks no hop's key; through the host, the hop the key holder makes (`Held.hop`, `opening._hop`): the deploy's
-grant gets the hop's key (`store.HOP_KEY`, Q7), asked only then and once a control directory, put in an `ssh-agent -D`
+grant gets the hop's key (`store.HOP_KEY`, Q7), asked only then, once a control directory, and only once a VM of the
+run takes the hop: none for a run of listed machines alone, nor while its VMs bring a jump of their own (`Route.unmade`,
+review 696's M-A), put in an `ssh-agent -D`
 of the job's own held to the hop's host key (`reach.hopped`, as a sign-in's), its host keys the lines the service hands
 with `host.yml` (`layer.HOP_KEYS`, `fleet/hopkeys.py`), at `host.yml`'s address, port and jump (else `ssh_user`); every
 line of the hop's reads no ssh configuration (`-F none`), offers its key alone and signs by that agent
-(`route.hop_settings`' `agent`, `IdentityAgent`), while a VM's own line signs through the relay. An agent whose
+(`route.hop_settings`' `agent`, `IdentityAgent`), while a VM's own line signs through the relay, as a sign-in's. An
+agent whose
 `ssh-add` failed, or whose ask was cancelled first, is ended and its socket removed, so a later ask starts another and
 is never handed one that holds no key. Its shared connections are in the job's own control directory (`Held.control`,
 `units.CONTROL`, `/tmp/cp`), where `Job._masters` closes each at the job's end. The image build's route

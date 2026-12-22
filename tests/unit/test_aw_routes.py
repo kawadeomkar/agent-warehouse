@@ -382,6 +382,42 @@ def test_a_controller_s_job_settles_with_no_ssh_configuration_and_goes_through_t
         asyncio.run(settled(None, TAILNET))
 
 
+def test_a_controller_s_run_whose_vms_take_no_hop_asks_the_key_holder_for_none(made_fleet, short, run, stand_ins):
+    """Review 696's M-A (§16.11): a controller's run through the host asks its key holder for the hop only once a VM
+    takes it: none for a run of listed machines alone (vms False), refused nothing where none is kept, nor where its
+    VMs bring a jump of their own; a VM given none takes the hop then, once."""
+    from claude_vm.fleet.opened import Held
+
+    known, asked = short / "hop-hosts", []
+    known.write_text(f"{LOOPBACK} {stand_ins.pve.key}\n")
+
+    def made_hop(control: str) -> dict[str, object]:
+        asked.append(control)
+        return dict(route.hop_settings("ssh", "root", LOOPBACK, 22, "", control, "pve", pinned=True, known_hosts=known))
+
+    def held(hop: Callable[[str], dict[str, object]] | None) -> Held:
+        return Held(lambda identities: {}, lambda identity, key: True, lambda identity: True, hop, str(short / "cp"))
+
+    async def settled(hop: Callable[[str], dict[str, object]] | None, vms: bool) -> routes.Route:
+        with _host(short) as host:
+            return await routes.settle(run, dataclasses.replace(host, held=held(hop)), vms=vms)
+
+    async def body() -> tuple[runner.Target, runner.Target]:
+        found = await settled(made_hop, True)
+        [alpha] = await found.targets([_vm(stand_ins.alpha)])
+        assert asked == [] and found.label == LABEL, asked
+        [beta] = await found.targets([_vm(stand_ins.beta)])
+        return alpha, beta
+
+    _set(ROUTE, "host")
+    listed = asyncio.run(settled(None, False))
+    assert listed.through and listed.label == LABEL and stand_ins.pve.calls() == []
+    _set("vm_ssh_options", {"ProxyJump": "jump.invalid"})
+    _set("vm_ssh_options", {"ProxyJump": "none"}, machine_name="beta")
+    alpha, beta = asyncio.run(body())
+    assert alpha.hop is None and beta.hop is not None and asked == [str(short / "cp")], asked
+
+
 # ---------------------------------------------------------------- a hop that cannot be used ----
 
 
