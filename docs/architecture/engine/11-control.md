@@ -2966,10 +2966,10 @@ host because no host's account takes it: the host's forward-only line names the 
 key, a rule for every card that writes it (L18, L46c, L46d). Every filing that is not refused, the key filed now or
 before, gives the agent the fleet key again before the answer, so a filing whose load failed loads on its next try,
 and is a line of the release log naming the host and the key's fingerprint. `host.unfile`, on the grant of a kind
-that may (`Allowed.unfile`: a build and a destroy), or of one that filed that identity itself in this job
-(`Grant.filed`, recorded by `host.file` once the line is written: a deploy's first use, above), takes an identity
-out (`relay.unfile`, the file written whole in its place at 0600) and gives the agent the key again for the hosts
-left, a line of the release log
+that may (`Allowed.unfile`: a build, a destroy, and a proof for its own listed machine alone), or of one that filed
+that identity itself in this job (`Grant.filed`, recorded by `host.file` once the line is written: a deploy's first
+use, above), takes an identity out (`relay.unfile`, the file written whole in its place at 0600) and gives the agent
+the key again for the hosts left, a line of the release log
 too; OpenSSH's agent takes at most 1,024 hosts for a key, so a VM gone is taken out. `host.released`, the service's
 alone and on no grant, takes a listed machine's identity out the same way once a client released it (card L44, above),
 sealed or not, a line of the release log naming the service's role; with no agent, nothing is filed and it says so. A VM whose host key changes
