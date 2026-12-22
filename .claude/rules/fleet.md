@@ -2,6 +2,7 @@
 paths:
   - "lib/claude_vm/fleet/**"
   - "tests/unit/test_aw_{fleet,vault,settings,report}*.py"
+  - "lib/claude_vm/control/client/settings.py"
 ---
 
 The fleet's files: its hosts and its settings. `CLAUDE.md`'s groups hold here too.
