@@ -22,6 +22,7 @@ from claude_vm.control.keys.service import (
     HOST_RELEASED,
     INPUT_PUT,
     PUT,
+    REKEY_APPROVED,
     REMOVE,
     STATUS,
     UNLOCK,
@@ -53,6 +54,15 @@ class Names:
 
     kept: frozenset[str]
     refused: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class Owed:
+    """The key holder's store's identity, by its SHA-256 (None where none is made), and whether the re-key a
+    hand-back's release owes is owed (§16.11's rule 5)."""
+
+    identity: str | None
+    rekey: bool
 
 
 class Holder:
@@ -129,6 +139,20 @@ class Holder:
         if not isinstance(said, str) or not DIGEST.fullmatch(said):
             raise ValueError("the key holder's status gives no digest of its store")
         return said
+
+    async def owed(self) -> Owed:
+        """The name of the key holder's store's identity and whether a hand-back released it with no re-key since
+        (§16.11's rule 5), by its own word; ValueError where it says neither."""
+        said = await self._ask(STATUS, {})
+        named, rekey = said.get("identity"), said.get("rekey")
+        if not (named is None or (isinstance(named, str) and DIGEST.fullmatch(named))) or not isinstance(rekey, bool):
+            raise ValueError("the key holder's status gives no name of its store's identity")
+        return Owed(named, rekey)
+
+    async def rekey_approved(self, device: str) -> None:
+        """The key holder told a person approved device's re-key, which it then takes from that device's bridge once;
+        Refused with the key holder's code."""
+        await self._ask(REKEY_APPROVED, {"device": device})
 
     async def remove(self, name: str) -> None:
         """The secret name taken out of the key holder's store; Refused with the key holder's code."""

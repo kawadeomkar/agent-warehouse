@@ -62,6 +62,8 @@ SHOWN: Final = (
     controller.REBOOT,
     controller.UPDATE,
     retiring.LIFT,
+    retiring.REKEY,
+    retiring.GIVEN_UP,
     MACHINES,
     REMOVE,
     FREE,

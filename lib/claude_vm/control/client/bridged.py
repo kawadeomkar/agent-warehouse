@@ -1,7 +1,7 @@
-"""control --retire's acts of the held controller, asked from the computer over the bridge (card L68b, §16.11 of
-docs/architecture/engine/11-control.md): Bridged, retire.Held's acts, each on sessions of its own (transport.connect):
-the hand-back asked, approved and collected unopened; each VM's key job followed; the hold and its waits (hold.py); the
-saves collected (synced); and the controller told it is retired (told), from then admitting no job."""
+"""control --retire's acts of the held controller, asked from the computer over the bridge (card L68b, §16.11):
+Bridged, retire.Held's acts, each on sessions of its own (transport.connect): the hand-back asked, approved and
+collected unopened; each VM's key job followed; the hold and its waits (hold.py); the saves collected; the controller
+told it is retired; a retire given up, held for the re-key its hand-back owes, and that re-key made (card L74)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from claude_vm.control.client import hold, saves, state, transport
 from claude_vm.control.service import retiring
 from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS
+from claude_vm.secret import Secret
 from claude_vm.text import one_line
 
 SYNCED: Final = "The saves waiting on the controller {controller} were collected into {root}."
@@ -44,6 +45,20 @@ UNKEYED: Final = (
 UNSAID_KEYS: Final = "its key job {job} ended {state} without saying the keys put"
 GONE: Final = "{vm} is no machine of the fleet's now, so no key was put on it."
 SAID_NOTHING: Final = "it said no more"
+REKEY: Final = "rekey"
+UNGIVEN: Final = (
+    "error: the controller {controller} did not take the retire's giving up ({why}): its retire stands as it was, and"
+    " giving it up again asks it again"
+)
+UNREKEYED: Final = "error: the controller {controller}'s store was not re-keyed ({why}): it stays held for the re-key"
+REKEYED: Final = (
+    "The controller {controller}'s store is re-keyed: a new identity seals every secret, so no copy of the hand-back's"
+    " wrap opens what it seals from now on."
+)
+REKEYED_HELD: Final = (
+    "The controller {controller}'s store is re-keyed, but its hold stands ({why}): retire.lift, at a person's approval,"
+    " lifts it."
+)
 
 
 def synced(
@@ -96,9 +111,13 @@ class Bridged:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
         environ: Mapping[str, str] | None = None,
+        opened: saves.Connect | None = None,
     ) -> None:
+        from claude_vm.control.client import control
+
         self.controller, self.control_dir, self.err, self.say = controller, control_dir, err, say
         self.connect: saves.Connect = connect or transport.connect
+        self.opened: saves.Connect = opened or control._input
         self.sleep, self.clock, self.environ = sleep, clock, environ
 
     async def hold(self) -> retire.Hold:
@@ -133,6 +152,63 @@ class Bridged:
         import asyncio
 
         return await asyncio.to_thread(self._told)
+
+    async def given_up(self, rekey: bool) -> bool:
+        import asyncio
+
+        return await asyncio.to_thread(self._sessioned, lambda session: self._given_up(session, rekey))
+
+    async def rekeyed(self, secret: Secret) -> str:
+        """The store re-keyed (§16.11's rule 5): retiring.REKEY asked through its approval, then the passphrase,
+        secret, sent once over the input channel to the key holder, then the hold this computer has lifted by its
+        giving up again: REKEYED, or REKEYED_HELD where another holds; retire.Refused where it was not re-keyed."""
+        import asyncio
+
+        return await asyncio.to_thread(self._rekeyed, secret)
+
+    def _given_up(self, session: transport.Session, rekey: bool) -> bool:
+        try:
+            answer = session.call(retiring.GIVEN_UP, {retiring.OWED: rekey})
+        except transport.Answered as answered:
+            raise self._said(UNGIVEN, f"{answered.code}: {answered.message}", EXITS["refused"]) from None
+        except transport.Lost as lost:
+            raise self._said(UNGIVEN, lost.why) from None
+        owed = answer.get(retiring.OWED) if isinstance(answer, Mapping) else None
+        if not isinstance(owed, bool):
+            raise self._said(UNGIVEN, hold.UNREAD)
+        return owed
+
+    def _rekeyed(self, secret: Secret) -> str:
+        import secrets
+
+        from claude_vm.control.client import control
+
+        acting = control._Acting(self.controller, self.control_dir, self.connect, self.sleep, self.clock, self.err)
+        try:
+            control.acted(acting, retiring.REKEY, {control.REQUEST_ID: secrets.token_hex(16)})
+        except control.Ended as ended:
+            raise self._said(UNREKEYED, "said above", ended.status) from None
+        finally:
+            acting.close()
+        try:
+            session = self.opened(self.controller, self.control_dir)
+        except (transport.Lost, transport.Skewed, transport.Answered) as error:
+            raise self._said(UNREKEYED, error) from None
+        try:
+            session.call(REKEY, {"secret": secret.reveal()})
+        except transport.Answered as answered:
+            raise self._said(UNREKEYED, f"{answered.code}: {answered.message}", EXITS["refused"]) from None
+        except transport.Lost as lost:
+            raise self._said(UNREKEYED, lost.why) from None
+        finally:
+            session.close()
+        named = {"controller": self.controller.controller}
+        try:
+            if self._sessioned(lambda session: self._given_up(session, False)):
+                return REKEYED_HELD.format(why="the key holder still names the store released", **named)
+        except retire.Refused as refused:
+            return REKEYED_HELD.format(why=one_line(refused.sentence, 300).removeprefix("error: "), **named)
+        return REKEYED.format(**named)
 
     def _said(self, words: str, why: object, status: int = EXITS["failed"], **more: object) -> retire.Refused:
         said = one_line(str(why), 400).removeprefix("error: ").rstrip(".")

@@ -56,7 +56,7 @@ TABLE = {
         + ["signin.cancel", "signin.read"]
         + ["devices.reviewed", "host", "machine.released", "machine.road", "secret.replace", "vault"]
         + ["machines.listed", "retire.drained", "retire.hold", "retire.lift", "retire.handed"]
-        + ["retire.keyed", "retire.told"]
+        + ["retire.keyed", "retire.told", "retire.given_up", "store.rekey"]
         + ["credentials.app", "credentials.app.complete", "machine.take", "taken.read", "machine.scan", "machine.prove"]
         + ["tailscale.check", "tailscale.start", "credentials.renew"]
     ),

@@ -1,8 +1,8 @@
 """control --retire at the person's computer (card L25, §16.11): where this computer's record stands (`planned`), then
 in order the hand-back and the import, each VM's keys put back and proved, the controller held, its saves collected, the
-record then the pool's mark, each VM's fleet key taken out by this computer, the tokens and the control VM (`retired`);
-a stop anywhere is finished by a run again. The controller's acts (`Held`), the administrator's (`Admin`) and this
-computer's (`Over`) are handed in; nothing here reads the terminal, and nothing reads a machine's marker."""
+record then the pool's mark, each VM's fleet key taken out, the tokens and the control VM (`retired`), a stop finished
+by a run again; before the record, the retire given up (`given_up`, card L74). The controller's acts (`Held`), the
+administrator's (`Admin`) and this computer's (`Over`) are handed in; nothing here reads the terminal or a marker."""
 
 from __future__ import annotations
 
@@ -94,6 +94,19 @@ EARLIER: Final = (
 )
 LEFT: Final = "Still to finish, on the retire's list: {names}. {retire} run again goes on from them."
 DONE: Final = "The control VM {controller} is retired: this computer is the fleet's again, its every verb its own."
+GIVEN_UP: Final = (
+    "The retire of the control VM {controller} is given up, and nothing of its store was released: its hold is lifted,"
+    " and it starts jobs again."
+)
+GIVEN_UP_OWED: Final = (
+    "The retire of the control VM {controller} is given up, but its hand-back released every secret of its store to"
+    " this computer: the controller stays held, starting no job but its export and taking no secret, until its store"
+    " is re-keyed at a person's approval."
+)
+PAST: Final = (
+    "error: {file} names no control VM now: the retire of {controller} is past its record, so it is finished, not given"
+    " up; {retire} run again goes on"
+)
 
 
 class Refused(Exception):
@@ -178,6 +191,11 @@ class Held(Protocol):
     async def keyed(self, vm: str) -> Keyed: ...
 
     async def told(self) -> str: ...
+
+    async def given_up(self, rekey: bool) -> bool:
+        """The retire given up at the controller, rekey this computer's word that its hand-back was asked: whether the
+        controller is held for the re-key (retiring.GIVEN_UP)."""
+        ...
 
 
 class Admin(Protocol):
@@ -406,6 +424,31 @@ async def _unappeared(plan: Plan, over: Over) -> None:
     appeared = [name for name in await over.listed() if name.casefold() not in planned_]
     if appeared:
         raise Refused(printer.said(APPEARED, {"names": ", ".join(appeared), "retire": RETIRE}))
+
+
+async def given_up(home: Home, held: Held, *, say: Callable[[str], None]) -> Ended:
+    """The retire under way given up before its record (§16.11's rule 5): the controller told, with this computer's
+    word from retire.json that a hand-back was asked, and held for the re-key where one is owed; then retire.json
+    taken out, the retire to begin afresh. Ended, exit 0, or 1 where the record no longer names the controller (PAST)
+    or none is to retire, 2 where the controller did not answer."""
+    import asyncio
+
+    try:
+        plan = await asyncio.to_thread(planned, home, lambda: ())
+        if plan.stage != FRESH:
+            filled = {"file": _file(home), "controller": plan.controller, "retire": RETIRE}
+            raise Refused(printer.said(PAST, filled), EXITS["refused"])
+        kept = await asyncio.to_thread(_kept, home, plan.controller)
+        owed = await held.given_up(kept.get(REKEY) is True)
+        await asyncio.to_thread((state.folder(home) / FILE).unlink, missing_ok=True)
+    except Refused as refused:
+        return Ended(refused.status, (refused.sentence,))
+    except OSError as error:
+        why = one_line(error.strerror or str(error), 300)
+        return Ended(EXITS["failed"], (printer.said(UNWRITTEN, {"file": _file(home), "why": why, "retire": RETIRE}),))
+    line = (GIVEN_UP_OWED if owed else GIVEN_UP).format(controller=plan.controller)
+    say(line)
+    return Ended(EXITS["done"], (line,))
 
 
 async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, *, say: Callable[[str], None]) -> Ended:

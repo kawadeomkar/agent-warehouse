@@ -69,8 +69,9 @@ async def run(sockets: Mapping[str, socket.socket], environ: Mapping[str, str]) 
     except (KeyError, ValueError) as error:
         raise Refused(f"The key holder's accounts are not as the controller's role makes them: {error}") from None
     try:
-        holder = Holder(roles, fault=_fault, keep=slots.keeper(environ), agent=relay.Agent())
-        slots.opened(holder, environ.get("CREDENTIALS_DIRECTORY"), slots.stored(environ))
+        credentials = environ.get("CREDENTIALS_DIRECTORY")
+        holder = Holder(roles, fault=_fault, keep=slots.keeper(environ), agent=relay.Agent(), credentials=credentials)
+        slots.opened(holder, credentials, slots.stored(environ))
     except (store.Unreadable, OSError) as error:
         raise Refused(f"The key holder's store cannot be used: {type(error).__name__}") from None
     await holder.started()
