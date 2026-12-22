@@ -135,6 +135,29 @@ def test_an_import_puts_the_fleet_s_claude_code_settings_where_the_key_holder_ke
         assert handover._managed(where) == kept
 
 
+@pytest.mark.parametrize(
+    ("text", "left"),
+    [
+        ("", None),
+        (MANAGED, None),
+        (MANAGED + "vm_user: dev\n", {"vm_user": "dev"}),
+        ("vm_user: dev\n", {"vm_user": "dev"}),
+    ],
+)
+def test_the_import_s_staged_settings_keep_none_of_the_claude_code_settings_the_key_holder_keeps(
+    tmp_path: Path, text: str, left: dict[str, str] | None
+) -> None:
+    """Review 685's H2 (.claude/rules/control.md: the service keeps no secret but its push signing key): the staged
+    settings.yml, renamed into the service's fleet folder, is written again without claude_code_settings, its other
+    settings kept, and removed where it holds nothing else."""
+    where = paths.held(tmp_path / "export")
+    file = paths.fleet_dir(where) / overrides.SETTINGS
+    if text:
+        files.write(file, text)
+    handover._unmanaged(where)
+    assert (overrides.read(where, None, environ={}).fleet.settings if file.exists() else None) == left
+
+
 def _request(data: bytes, passphrase: str | None) -> dict[str, Any]:
     return {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": passphrase}
 
@@ -170,7 +193,8 @@ async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fle
     fleet = paths.fleet_dir(paths.held(root))
     assert (fleet / record.FILE).is_file() and (fleet / "hosts" / "pve" / hosts.HOST_FILE).is_file()
     assert not (fleet / sealed.FILE).exists() and not (root / handover.STAGING).exists()
-    assert sorted(p.name for p in fleet.iterdir()) == sorted(["fleet.json", hopkeys.FILE, "hosts", overrides.SETTINGS])
+    # test: review 685's H2, the key holder keeps claude_code_settings and the service's fleet folder none of it
+    assert sorted(p.name for p in fleet.iterdir()) == sorted(["fleet.json", hopkeys.FILE, "hosts"])
     # test: review 649's M1, the export's hop key of pve is kept under pve's name, 0600, in the service's fleet folder
     assert hopkeys.read(paths.held(root), "pve") == (HOP_KEY,) and "hop keys kept" in str(answer["said"])
     assert hopkeys.path(paths.held(root)).stat().st_mode & 0o777 == 0o600
@@ -220,6 +244,12 @@ async def test_an_import_stopped_part_way_is_run_again_whole_and_another_fleet_s
     with pytest.raises(handover.Unhanded) as refused:
         await asyncio.to_thread(handover.imported, unlike, data, ask, root, marks, None)
     assert str(refused.value) == handover.UNIMPORTED and calls == []
+    assert not (marks / handover.FLEET_IMPORTED).exists()
+    # test: review 685's L2, an export whose claude_code_settings its rule refuses is refused whole, nothing put
+    big, _ = _exported(tmp_path / "big", managed=f"claude_code_settings:\n  big: {'x' * store.MANAGED_MOST}\n")
+    with pytest.raises(handover.Unhanded) as refused:
+        await asyncio.to_thread(handover.imported, _request(big, PASSPHRASE), big, ask, root, marks, None)
+    assert str(refused.value).startswith(f"{store.MANAGED} in the export's settings.yml is not") and calls == []
     assert not (marks / handover.FLEET_IMPORTED).exists()
 
 
@@ -338,7 +368,9 @@ def test_a_take_names_one_vm_s_identity_and_its_place_and_locks_that_vm() -> Non
     place = {"host": "lab", "name": "alpha"}
     assert take.grant(names.TAKE_MACHINE, {take.MACHINE: VM, take.PLACE: place}) == (names.TAKE_MACHINE, VM)
     assert take.grant(names.MINT_GITHUB, {"machine": VM}) is None
-    assert dict(take.PLAN.locks({take.MACHINE: VM, take.PLACE: place})) == {"vm:lab/alpha": take.jobs.Mode.EXCLUSIVE}
+    # test: review 685's L3, held as a deploy naming it holds it, its name taken as a run takes it
+    locks = dict(take.PLAN.locks({take.MACHINE: VM, take.PLACE: {"host": "lab", "name": "Al_pha"}}))
+    assert locks == {"vms:lab": take.jobs.Mode.SHARED, "vm:lab/al-pha": take.jobs.Mode.EXCLUSIVE}
     for wrong in ({}, {take.MACHINE: "f" * 40}, {take.MACHINE: VM, "other": 1}):
         with pytest.raises(job_main.Refused):
             take.asked(wrong)

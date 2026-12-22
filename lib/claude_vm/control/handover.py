@@ -276,6 +276,7 @@ def imported(
         number = importing.held(where, found).stores["vault"]
         carried, host_keys = sealed.carried(found.members.get(sealed.FILE, b""), found.key, number)
         managed = _managed(where)
+        _unmanaged(where)
         there = record.read(home) if paths.fleet_dir(home).exists() else None
     except (importing.Refused, sealed.Refused, record.Refused, overrides.Refused, OSError, ValueError) as error:
         shutil.rmtree(where.root, ignore_errors=True)
@@ -324,6 +325,20 @@ def _managed(where: Any) -> dict[str, str]:
     if not isinstance(given, Mapping) or not store.SETTINGS.allows(text):
         raise ValueError(f"{store.MANAGED} in the export's settings.yml is not {store.SETTINGS.said}")
     return {store.MANAGED: text}
+
+
+def _unmanaged(where: Any) -> None:
+    """where's settings.yml written again with none of the settings the key holder keeps (keys/store.py's MANAGED),
+    through the fleet's settings writer, and removed where it holds nothing else."""
+    from claude_vm.control.keys import store
+    from claude_vm.fleet import overrides
+
+    held = overrides.read(where, None, environ={}).fleet
+    if store.MANAGED not in held.settings:
+        return
+    overrides.unset(where, store.MANAGED, None, held.digest, environ={})
+    if not held.path.read_bytes():
+        held.path.unlink()
 
 
 def _hops_kept(where: Any, member: bytes) -> int:

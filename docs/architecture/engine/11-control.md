@@ -437,7 +437,10 @@ file's own, a character outside the Basic Multilingual Plane and a float written
 import puts it into the key holder's store (`keys/store.py`'s `MANAGED`, JSON's compact text of an object, 64 KiB at
 most), and a job whose kind's grant reads it (`Allowed.settings`: a deploy's) asks it with `setting.get` as it opens its
 host (`opening.managed`), each of its strings with a secret's shape struck from the job's events, one the store holds
-none of left at its default (card L59c, `tests/unit/test_control_opening.py`). The layer holds
+none of left at its default (card L59c, `tests/unit/test_control_opening.py`). Nothing changes it at a controller
+after the hand-over: no verb, page or device puts `MANAGED` (`settings.set` refuses a row that may hold a secret, a
+device's puts are the vault's rows, and the computer's mode is refused once the mark names a controller), so the value
+the import put stays until a card gives a way (review 685's L4). The layer holds
 no reach key either: a host's address and jump account (`host.yml`) ride in the place argument of card L46c, the route
 and ssh options at a controller with them as the controller's own rows. The service's own settings (the agents' cap,
 the sign-in code's time, the App's opt-in) are read through it, the one host a setting is asked for read alone, and
@@ -591,7 +594,12 @@ it runs, unless the approval that admitted it named that VM (the job's `approved
 first list was admitted on a fleet read at the ask (the opt-in asked of the service as the job runs,
 `github.opted_now`). Likewise a `deploy --start` admitted with no approval, since each VM it names was found running
 at the ask, reads its VMs again as it runs and refuses one no longer running (`verbs.STOPPED`, by its name exactly as a
-run takes it), nothing started; one an approval admitted, or a `--check`, goes on (card L59c). Production runs it on the host a job opens (`opening.Fleet`, card L46k, below), each of the fleet's
+run takes it), nothing started, and its way on waits for the status read that finds it stopped; one an approval
+admitted, or a `--check`, goes on (card L59c). A deploy no approval admitted is handed no start at all (`verbs.py`'s
+`_unstarting`: `--start` taken off both plans, and `create.Plan`'s `kept_stopped`), so a VM stopped after that read
+is left stopped, and no stopped VM the run did not create is started, a repair (`proxmox_vm_force_update`) or a VM not
+yet provisioned either: its provision fails with `create.KEPT_STOPPED`, which names the `deploy --start` that waits
+for a person's approval (review 685's H1 and M1, `tests/unit/test_control_verbs.py`, `tests/unit/test_aw_create.py`). Production runs it on the host a job opens (`opening.Fleet`, card L46k, below), each of the fleet's
 name guards seeing what a computer's run would (card L58, below; `tests/unit/test_control_verbs.py`,
 `tests/unit/test_control_opening.py`).
 
@@ -1366,7 +1374,8 @@ review 649's L4). The import step (`handover.py`'s `import`, its bytes framed af
 request's line as the restore's are) opens it through the base's one reader (`fleet/importing.py`'s `opened`,
 by the export's passphrase: typed again on a run again where the controller has not imported it yet), puts the vault's
 secrets, and the export's `claude_code_settings` (`handover._managed`), into the key holder's store (`secret.put`, as
-root) and files each VM's host key from it for the fleet key
+root), that setting taken out of the staged `settings.yml` through the fleet's settings writer (`handover._unmanaged`,
+the file removed where it holds nothing else), so the service's fleet folder keeps none of it (review 685's H2), and files each VM's host key from it for the fleet key
 (`host.file`, which root may ask too), never writing the vault there. It keeps each host's hop keys of the export's
 `hop_keys` member ([§16.9](9-fleet.md)) by `hopkeys.keep(home, host, keys)`, in the staged fleet folder, so that they
 come in with it, owned by the service (`handover._hops_kept`, review 649's M1): a hop the export carries no key for
@@ -1374,7 +1383,8 @@ stays refused at the controller. It then renames the export's other files into t
 folder's `fleet` folder, which L46a's `Fleet` reads, and keeps the export's digest
 (`fleet-imported`), which a run again reads first. A folder of another fleet there is refused before anything is put.
 Once the record names the controller, the computer starts one job of `machine.take` (`job/take.py`) for each VM it
-handed, in turn, through the controller's API: the job reaches the VM through `Reach.machine` as its automation account,
+handed, in turn, through the controller's API, holding the VM from its place as a deploy naming it holds it
+(`verbs.placed`, review 685's L3): the job reaches the VM through `Reach.machine` as its automation account,
 signing with the fleet key through the relay, and in that same reach the helper's `keylines-only` takes every other
 key's line off the account ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)), so the
 fleet key is its only entry; vm_user's account is never so changed. Nothing is taken where sshd did not say which
