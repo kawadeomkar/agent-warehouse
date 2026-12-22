@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -25,25 +25,40 @@ IMPORTED: Final = (
     " {filed}."
 )
 FILED: Final = "{count} VM(s)' host keys filed in {file} where it filed none, {already} filed there already"
+TAKEN_OUT: Final = " Taken out of the vault, as the hand-back holds them no longer (the controller's doing): {names}."
+LEFT_ASIDE: Final = (
+    " Left aside, this computer's pin kept as the refusal before said: the hand-back's host key for {identities}."
+)
 UNHANDED: Final = (
     "error: {file} is no hand-back this computer opens ({why}): nothing was imported, and {retire} run again asks the"
     " controller for it again"
 )
 UNRECORDED: Final = "error: {record} is not there, so no fleet's home takes the hand-back: nothing was imported"
 DIFFERS: Final = (
-    "error: the hand-back files another host key for {identity} than {file} does, which this computer checks every"
-    " login to it against: nothing was imported. A changed key is your decision: once you know which is the VM's, take"
-    " the line out of {file} or keep it, and run {retire} again"
+    "error: the hand-back files the host key {offered} for {identity}, and this computer pins {pinned} for it in"
+    " {where}, which every login to it is checked against: nothing was imported. A VM's host key is never replaced, so"
+    " this computer keeps its pin: look into it at the VM (one whose key did change is made again, under a new"
+    " identity), then run {retire} again, which goes on with this key for {identity} left aside"
 )
+UNKEYED: Final = (
+    "error: {vault} is there, and no key to it is found ({place}, or client.yml's vault_key_file): nothing was"
+    " imported; put its key back there and run {retire} again"
+)
+UNREAD: Final = "error: {why}: nothing was imported, and {retire} run again imports it"
 UNWRITTEN: Final = "error: {why}: nothing more was imported, and {retire} run again imports it again"
+UNFILED: Final = (
+    "error: the hand-back's secrets were written to {vault}, and the host key of {identity} was not filed: {file} files"
+    " another for it now, filed since the import compared it; look into it at the VM, then run {retire} again"
+)
 STANDALONE: Final = (
     "This computer is the fleet's alone again: the retired controller's client folder {folder} is gone, its key to the"
-    " controller's saves with it, so a control VM's export collected here opens nowhere now."
+    " controller's saves with it, so a control VM's export collected here opens only with the recovery key now."
 )
 AGENTS_LEFT: Final = (
     " The agents' server registered here gives its runs the retired controller's agent device {devices}, which every"
     " run now leaves aside: {mcp} registers it again without one."
 )
+DIFFERED: Final = "differed"
 MADE_KEY: Final = "its key made at {place}"
 KEPT_KEY: Final = "its key {place}"
 
@@ -108,39 +123,57 @@ def opened(data: bytes, key: Any) -> tuple[dict[str, Secret], dict[str, str]]:
     return {entry: value for entry, value in kept.items() if vaults(entry)}, hosts
 
 
-def _unlike(hosts: Mapping[str, str]) -> str | None:
-    """The first identity of hosts this computer's known-hosts file files another key of the same kind for, else None:
-    as hostkeys.file would refuse it, read before anything is written."""
+def _shown(keys: Sequence[Any]) -> str:
+    """keys, host keys' texts or hostkeys.Key, by their types and fingerprints."""
+    from claude_vm.ssh import hostkeys
+
+    each = [hostkeys.parse(key) if isinstance(key, str) else key for key in keys]
+    return ", ".join(f"{key.type} {key.fingerprint}" for key in each)
+
+
+def _pinned(
+    hosts: Mapping[str, str], vaulted: Mapping[str, Sequence[str]], named: Mapping[str, object]
+) -> tuple[dict[str, str] | None, set[str]]:
+    """The first of hosts whose key this computer's known-hosts file, or the vault (vaulted), pins another for under
+    its identity, whatever its type, as DIFFERS fills it, or None; and the identities left aside: those whose key a
+    refusal named before (named, retire.json's), the same key, this computer's pin kept."""
     from claude_vm.ssh import hostkeys, runner
 
+    aside: set[str] = set()
     for identity, text in sorted(hosts.items()):
-        key = hostkeys.parse(text)
-        filed = hostkeys.kept(runner.KNOWN_HOSTS, identity)
-        family = hostkeys._family(key.type)
-        if key not in filed and any(hostkeys._family(each.type) == family for each in filed):
-            return identity
-    return None
+        key, filed, kept = hostkeys.parse(text), hostkeys.kept(runner.KNOWN_HOSTS, identity), vaulted.get(identity, ())
+        unfiled, unkept = bool(filed) and key not in filed, bool(kept) and text not in kept
+        if not (unfiled or unkept):
+            continue
+        if named.get(identity) == text:
+            aside.add(identity)
+            continue
+        pinned, where = (_shown(filed), f"the file {runner.KNOWN_HOSTS}") if unfiled else (_shown(kept), "the vault")
+        return {"identity": identity, "offered": _shown([key]), "pinned": pinned, "where": where}, set()
+    return None, aside
 
 
 def _filed(home: Home, key: Secret, hosts: Mapping[str, str]) -> int:
-    """Each of hosts kept in the vault at home under its identity and filed in this computer's known-hosts file where
-    none is: how many were filed. hostkeys.Changed where one of its kind filed there differs."""
+    """Each of hosts kept in the vault at home under its identity where it holds none, and filed in this computer's
+    known-hosts file where it files none under it: how many were filed. hostkeys.Changed where one filed there since
+    differs."""
     from claude_vm.fleet import paths, sealed
     from claude_vm.ssh import hostkeys, runner
 
     filed = 0
     for identity, text in sorted(hosts.items()):
         sealed.keep_host_keys(home, key, identity, [text])
-        if hostkeys.file(runner.KNOWN_HOSTS, identity, hostkeys.parse(text), paths.state(home)):
+        if not hostkeys.kept(runner.KNOWN_HOSTS, identity):
+            hostkeys.file(runner.KNOWN_HOSTS, identity, hostkeys.parse(text), paths.state(home))
             filed += 1
     return filed
 
 
 def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]) -> str:
     """retire.Over's imported for home, whose client folder holds controller's: the hand-back at path opened with this
-    computer's key to the controller's saves (opened), each host key it carries compared with this computer's file
-    first; then the fleet's vault, made where none is (and its key, where none is), each secret of the hand-back's
-    written over its own, each host key kept in the vault and filed where none is. retire.Refused, said, where not."""
+    computer's key to the controller's saves (opened), each host key compared with this computer's pins (_pinned);
+    then the vault, made where none is (and its key, only where no vault is), holding the hand-back's secrets alone,
+    each host key not left aside kept in it and filed where none is. retire.Refused, said, where not."""
     from claude_vm.control.client import saves, state
     from claude_vm.fleet import importing, sealed, vaultkey
     from claude_vm.fleet import record as records
@@ -161,29 +194,48 @@ def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]
         raise retire.Refused(printer.said(UNHANDED, {**named, "why": one_line(str(error), 300)})) from None
     except Unhanded as unhanded:
         raise retire.Refused(printer.said(UNHANDED, {**named, "why": str(unhanded)})) from None
-    unlike = _unlike(hosts)
-    if unlike is not None:
-        raise retire.Refused(printer.said(DIFFERS, {**named, "identity": unlike, "file": runner.KNOWN_HOSTS}))
+    vault = sealed.path(home)
     try:
         own, place = importing.own_key(home, environ)
+        there = os.path.lexists(vault)
+        if own is None and there:
+            raise retire.Refused(printer.said(UNKEYED, {**named, "vault": vault, "place": place}))
+        vaulted = dict(sealed.host_keys(home, own)) if own is not None and there else {}
+        current = (sealed.read(home, own) or {}) if own is not None and there else {}
+    except (importing.Refused, sealed.Refused, OSError) as error:
+        why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
+        raise retire.Refused(printer.said(UNREAD, {**named, "why": why})) from None
+    kept = retire._kept(home, controller).get(DIFFERED)
+    refused = kept if isinstance(kept, dict) else {}
+    differs, aside = _pinned(hosts, vaulted, refused)
+    if differs is not None:
+        retire._keep(home, controller, **{DIFFERED: {**refused, differs["identity"]: hosts[differs["identity"]]}})
+        raise retire.Refused(printer.said(DIFFERS, {**named, **differs}))
+    taken = {identity: text for identity, text in hosts.items() if identity not in aside}
+    try:
         made = own is None
         if own is None:
             with HOLD:
                 own = vaultkey.make_key(place, undone=True)
-        if not os.path.lexists(sealed.path(home)):
+        if not os.path.lexists(vault):
             sealed.create(home, own)
-        current = sealed.read(home, own) or {}
-        sealed.write(home, own, {**current, **secrets_}, expect=current)
-        filed = _filed(home, own, hosts)
+        sealed.write(home, own, secrets_, expect=current)
+        filed = _filed(home, own, taken)
     except (importing.Refused, sealed.Refused, hostkeys.Refused, OSError) as error:
         why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
         raise retire.Refused(printer.said(UNWRITTEN, {**named, "why": why})) from None
     except hostkeys.Changed as changed:
-        unlike_now = {**named, "identity": changed.identity, "file": runner.KNOWN_HOSTS}
-        raise retire.Refused(printer.said(DIFFERS, unlike_now)) from None
+        unfiled = {**named, "vault": vault, "identity": changed.identity, "file": runner.KNOWN_HOSTS}
+        raise retire.Refused(printer.said(UNFILED, unfiled)) from None
     said_key = (MADE_KEY if made else KEPT_KEY).format(place=place)
-    said_filed = FILED.format(count=filed, already=len(hosts) - filed, file=runner.KNOWN_HOSTS)
-    return IMPORTED.format(file=path, count=len(secrets_), vault=sealed.path(home), key=said_key, filed=said_filed)
+    said_filed = FILED.format(count=filed, already=len(taken) - filed, file=runner.KNOWN_HOSTS)
+    said = IMPORTED.format(file=path, count=len(secrets_), vault=vault, key=said_key, filed=said_filed)
+    removed = sorted(set(current) - set(secrets_))
+    if removed:
+        said += TAKEN_OUT.format(names=", ".join(removed))
+    if aside:
+        said += LEFT_ASIDE.format(identities=", ".join(sorted(aside)))
+    return said
 
 
 def standalone(home: Home) -> str:
