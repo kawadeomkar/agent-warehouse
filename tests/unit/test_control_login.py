@@ -4,8 +4,9 @@
 Each VM named is signed in to Claude in turn through the controller's attempts: started, its job followed, read, the
 code typed hidden here sent only as the complete's argument, and read again; a refusal or a refused code fails that VM
 alone and the next goes on; Enter alone cancels its attempt and skips it; a Ctrl-C at the code cancels the attempt and
-stops the run; an agent's device says the link and asks no code. GitHub's and Tailscale's sign-ins are said not built at
-a client, which is no failure; --only either of them, no name, or an option a client does not take is refused unasked.
+stops the run; an agent's device says the link and asks no code. Tailscale's web login follows each VM's (card L21m) and
+GitHub's token is given to them all last (card L21l), --only taking any one of the three; no name, or an option a client
+does not take, is refused unasked.
 Review 652's round: a cancel that misses said, a Ctrl-C during a job stopping the run, a code of another form asked
 again and any other failure cancelling the attempt, NEXT STEPS and the VMs not begun, nothing started with nobody to
 ask, a failed job's why and log, an unreachable controller said once, --detach refused, a read before the job's end.
@@ -28,6 +29,7 @@ import pytest
 
 from claude_vm.control import names
 from claude_vm.control.client import follow, login, remote, state, transport
+from claude_vm.control.job import github
 from claude_vm.guest.signin import claude
 from claude_vm.runs import ask
 from claude_vm.schema import printer
@@ -368,6 +370,13 @@ def test_nobody_to_ask_starts_nothing_a_failed_job_says_why_an_unreachable_contr
     got, out, err, _ = _login(tmp_path, {"names": ["alpha", "beta"], "sign_in": "claude"}, nobody, answers=None)
     assert (got, nobody.calls, err) == (EXITS["done"], [], "")
     assert printer.said(login.NOBODY, {"name": "beta"}) in out and out.rstrip().endswith("aw login beta --only claude")
+    renewal, renewal_said = _given(1, ("github.delivered", TOOK, {"outcome": "took", "name": "alpha"}))
+    alone = Controller({RENEW: [renewal]}, events=renewal_said)
+    got, out, err, _ = _login(tmp_path, {"names": ["alpha"]}, alone, answers=False)
+    assert (got, alone.methods(), err) == (EXITS["done"], [RENEW], "")
+    tailscale = "aw login alpha --only tailscale"
+    assert printer.said(login.JOIN_NOBODY, {"name": "alpha", "line": tailscale}) in out
+    assert tailscale in out.split("NEXT STEPS")[-1]
     started = _job(START, "alpha")
     gone = _attempt("alpha", "failed")
     jobs = {str(started["job_id"]): "failed"}
@@ -752,6 +761,7 @@ def test_a_ctrl_c_while_the_browser_is_awaited_cancels_the_attempt_and_frees_the
 
 
 TS_PAGE = "https://login.tailscale.com/a/0123abcd"
+FOREIGN = "alpha: Tailscale is installed (Running) outside this project, so it is left as it is."
 
 
 @pytest.mark.parametrize("case", ["signed in at the second check", "not seen in time", "a ctrl-c at the prompt"])
@@ -785,16 +795,17 @@ def test_tailscale_s_web_login_at_a_client_opens_its_page_here_and_checks_once_a
         assert printer.said(login.JOIN_STOPPED, {"name": "alpha", "line": line}) in err
 
 
-@pytest.mark.parametrize("case", ["tailscale is off", "a page not tailscale's", "the start refused"])
+@pytest.mark.parametrize("case", ["one not to sign in", "a page not tailscale's", "the start refused"])
 def test_tailscale_s_start_that_finds_nothing_to_sign_in_ends_it_and_one_that_fails_fails_that_vm_alone(
     tmp_path: Path, case: str
 ) -> None:
-    """Card L21m: a start job that finds Tailscale off or signed in says so and asks nothing more; one that ends failed
-    (a page held to neither Tailscale's nor the control server's) or a refused start fails that VM in its words, the
-    next VM going on, and nothing is opened here."""
+    """Card L21m: a start job that finds Tailscale off, or a node it may not sign in, says so and asks nothing more,
+    the line its event leaves kept for NEXT STEPS (review 680's L5); one that ends failed (a page held to neither
+    Tailscale's nor the control server's) or a refused start fails that VM in its words, the next VM going on, and
+    nothing is opened here."""
     untrusted = "tailscale on alpha gave a page that is not Tailscale's sign-in page, so it is not shown"
-    if case == "tailscale is off":
-        answers, events, ended = _joining("alpha", ("none", OFF.format(name="alpha"), {}))
+    if case == "one not to sign in":
+        answers, events, ended = _joining("alpha", ("none", FOREIGN, {"left": FOREIGN}))
     elif case == "a page not tailscale's":
         answers, events, ended = _joining("alpha", ("none", untrusted, {}), ended="failed")
     else:
@@ -806,8 +817,8 @@ def test_tailscale_s_start_that_finds_nothing_to_sign_in_ends_it_and_one_that_fa
     got, out, err, prompts = _login(tmp_path, {"names": ["alpha", "beta"], "sign_in": "tailscale"}, controller, [])
     assert (controller.methods(), prompts, controller.opened_pages) == ([JOIN, JOIN], [], [])
     assert OFF.format(name="beta") in out
-    if case == "tailscale is off":
-        assert (got, err) == (EXITS["done"], "") and OFF.format(name="alpha") in out
+    if case == "one not to sign in":
+        assert (got, err, out.count(FOREIGN)) == (EXITS["done"], "", 2) and out.rstrip().endswith(FOREIGN)
         return
     why = untrusted if case == "a page not tailscale's" else "no machine of that name"
     assert got == EXITS["failed"] and err.startswith(f"alpha: Tailscale's sign-in failed: {why}")
@@ -826,6 +837,7 @@ GH_PAGE = "https://github.com/login/device"
         "a ctrl-c at the first sign-in",
         "a ctrl-c as it is asked",
         "one not delivered",
+        "the App's",
     ],
 )
 def test_only_github_at_a_client_gives_the_controller_s_token_to_the_vms_named_by_one_renewal(
@@ -838,8 +850,11 @@ def test_only_github_at_a_client_gives_the_controller_s_token_to_the_vms_named_b
     took = ("github.delivered", TOOK, {"outcome": "took", "name": "alpha"})
     wanted = ("signin", "no GitHub login is kept on the controller", {"provider": "github", "state": "wanted"})
     code = ("signin", f"enter ABCD-1234 at {GH_PAGE}", {"provider": "github", "state": "waiting", "page": GH_PAGE})
-    missed = ("github.delivered", "no running VM of that name", {"outcome": "failed", "name": "beta"})
-    first, first_said = _given(1, *{"kept": [took], "one not delivered": [took, missed]}.get(case, [wanted]))
+    missed = ("github.delivered", github.NOT_RUNNING.format(name="beta"), {"outcome": "failed", "name": "beta"})
+    mints = {name: github.MINTS.format(name=name, mint=names.MINT_GITHUB) for name in ("alpha", "beta")}
+    minted = [("github.delivered", text, {"outcome": "failed", "name": name}) for name, text in mints.items()]
+    said = {"kept": [took], "one not delivered": [took, missed], "the App's": minted}
+    first, first_said = _given(1, *said.get(case, [wanted]))
     stray = {"provider": "github", "state": "waiting", "page": "https://x.example/login/device"}
     elsewhere = ("signin", "enter ABCD-1234 there", stray)
     second, second_said = _given(2, elsewhere, code, took)
@@ -870,9 +885,13 @@ def test_only_github_at_a_client_gives_the_controller_s_token_to_the_vms_named_b
         cancelled = follow.CANCEL in [method for method, _ in controller.calls]
         assert (got, cancelled) == (EXITS["cancelled"], case == "a ctrl-c at the first sign-in")
         assert printer.said(login.GIVE_STOPPED, {"line": line}) in err
-    else:
-        assert (got, len(asked)) == (EXITS["failed"], 1) and "beta: no running VM of that name" in out
+    elif case == "one not delivered":
+        assert (got, len(asked)) == (EXITS["failed"], 1) and f"{github.NOT_RUNNING.format(name='beta')}\n" in out
         assert err.startswith("GitHub's token was not given to every VM named") and out.rstrip().endswith(line)
+        assert "beta: beta:" not in out
+    else:
+        assert (got, len(asked), TOOK in out) == (EXITS["failed"], 1, False) and out.rstrip().endswith(line)
+        assert all(f"{text}\n" in out for _, text, _ in minted) and names.MINT_GITHUB in out
 
 
 def _unused(*_: object) -> Callable[[], None]:
