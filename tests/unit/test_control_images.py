@@ -137,7 +137,7 @@ def _baked(
     monkeypatch: pytest.MonkeyPatch, made_in: Lab, *, fails: bool = False, files: str = ""
 ) -> list[tuple[int, str]]:
     """golden.bake stood in, as tests/unit/test_aw_engine_golden.py stands it in: the VMID it was given and the keys
-    its build VM takes, each time; the build VM files filed through the job's route (images.Filing), failing where
+    its build VM takes, each time; the build VM files filed through the job's route (routes.Filing), failing where
     fails says."""
     baked: list[tuple[int, str]] = []
 

@@ -80,6 +80,7 @@ from typing import TYPE_CHECKING
 
 from .. import proxmox
 from ..fleet import overrides, paths
+from ..fleet.opened import Differs
 from ..guest import system, wiring
 from ..pve import agent
 from ..pve import record as block
@@ -212,6 +213,13 @@ MIB = 1024**2
 UNLABELLED = (
     "{name} is not labelled {label} in Proxmox, which refused the tag ({why}): it is the fleet's by its pool and its"
     " record all the same. Each later bare deploy or --only provision asks for the label again."
+)
+# §16.11
+DIFFERS = (
+    "{name}'s SSH host key is not the one the controller's key holder files under {identity}, and a job never puts a"
+    " new key in place of a filed one: nothing was filed, and {name} was not reached. A VM's key changes when it is"
+    " made again, or when something else answers at its address; nothing at the controller puts a new key in place"
+    " of a filed one yet, so if you know why it changed, deploy {name} from a computer of the fleet's"
 )
 KEPT_HERE = (
     "{name}'s SSH host key, as this computer files it, is not in the fleet's vault, so no other computer of the fleet's"
@@ -988,7 +996,11 @@ class Making:
         else:
             first = await self.route.first_use(base)
             if first.first_use:
-                if why := await let_in(self.route, first, self.name, address):
+                try:
+                    why = await let_in(self.route, first, self.name, address)
+                except Differs:
+                    raise Failed(said(DIFFERS, {"name": self.name, "identity": target.identity})) from None
+                if why:
                     raise Failed(why)
                 assert first.known_hosts is not None and base.known_hosts is not None
                 try:
@@ -1004,7 +1016,11 @@ class Making:
         if master is not None and not master.ok:
             told = runner.ended_at_once(self.name, address, master.said)
             raise Failed(told + "." if told else f"{self.name} at {address} could not be reached: {master.said}")
-        if why := await self.call(fleet_keys.keep, self.host, target.identity):
+        try:
+            why = await self.call(fleet_keys.keep, self.host, target.identity)
+        except Differs:
+            raise Failed(said(DIFFERS, {"name": self.name, "identity": target.identity})) from None
+        if why:
             report.say(self.ctx, self.key, "vm", said(KEPT_HERE, {"name": self.name, "why": why}), "")
         self.step("key", "done")
 

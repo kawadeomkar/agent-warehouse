@@ -844,6 +844,45 @@ def test_a_deploy_holds_its_host_s_vms_template_and_each_vm_it_names_as_the_base
     assert verbs.grant(names.BUILD_IMAGES, {verbs.HOSTED: "lab"}) is None
 
 
+def test_a_deploy_s_grant_is_opened_with_the_vms_it_names_as_the_service_read_them_alone() -> None:
+    """Card L59: a deploy's inputs hold the VMs it names on its host as the service's newest read found them
+    (Fleet.machines; a nameless deploy's default VM, as it reads it), and its grant is opened with their identities
+    (verbs.reached), so host.key answers for those alone; a template's or aliases' stage, or --check, reaches no VM it
+    names and is handed none, and the plan the service serves carries both."""
+    alias = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
+    asked: list[Mapping[str, object]] = []
+
+    async def machines(verb: str, arguments: Mapping[str, object]) -> list[SimpleNamespace]:
+        assert verb == names.DEPLOY
+        asked.append(arguments)
+        return [SimpleNamespace(name="alpha", identity=alias, vmid=101)]
+
+    one = [{"name": "alpha", "identity": alias, "vmid": 101}]
+    cases = [({"names": ["alpha"]}, one), ({}, one), ({"only": "provision"}, one), ({"only": "configure"}, one)]
+    cases += [({"only": "template"}, []), ({"only": deploy.ALIASES}, []), ({"check": True, "names": ["alpha"]}, [])]
+    for arguments, found in cases:
+        inputs = asyncio.run(verbs.named(machines, arguments))
+        assert inputs == {verbs.NAMED_VMS: found}, arguments
+        assert verbs.reached(inputs) == tuple(each["identity"] for each in found)
+    assert len(asked) == 4
+    planned: list[jobs.Plan] = []
+
+    class Made:
+        def operation(self, method: str, verb: str, plan: jobs.Plan, own: Mapping[str, api.Own]) -> api.Operation:
+            planned.append(plan)
+            return api.Operation(method, verb, lambda given, caller: given, own=dict(own))
+
+    async def hosts() -> list[str]:
+        return ["lab"]
+
+    verbs.operation(Made(), hosts, machines=machines)  # type: ignore[arg-type]
+    verbs.operation(Made(), hosts)  # type: ignore[arg-type]
+    verbs.operation(Made(), hosts, names.DESTROY, machines=machines)  # type: ignore[arg-type]
+    assert planned[0].reached is verbs.reached and planned[0].inputs is not None
+    assert [(plan.inputs, plan.reached) for plan in planned[1:]] == [(None, None), (None, None)]
+    assert asyncio.run(planned[0].inputs({"names": ["alpha"]})) == {verbs.NAMED_VMS: one}
+
+
 @pytest.mark.anyio
 async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_and_refuses_each_other_by_name(
     tmp_path: Path,
@@ -851,7 +890,7 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
     allowed = service.GRANTS[names.DEPLOY]
     api_rows = {"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"}
     rows = frozenset(row.name for row in secrets.ROWS) - api_rows
-    assert allowed == service.Allowed(rows, agent=True, file=True, unfile=True)
+    assert allowed == service.Allowed(rows, agent=True, file=True, unfile=True, handed=True)
     holder = _unsealed(tmp_path / "keys")
     _kept(holder, {"token@lab": HOST_UUID, "token@nuc": HOST_UUID, "vm_password": PASSWORD, "audit_token@lab": AUDIT})
     peer = await _redeemed(holder, "job-1", names.DEPLOY)

@@ -58,7 +58,7 @@ import dataclasses
 import shlex
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from .. import checks, route
 from ..fleet import overrides, paths
@@ -74,7 +74,18 @@ if TYPE_CHECKING:
     from ..fleet import hosts
     from ..runs.job import Job
 
-__all__ = ["Refused", "Route", "Unusable", "Way", "controller_target", "host_target", "own_options", "settle", "way"]
+__all__ = [
+    "Filing",
+    "Refused",
+    "Route",
+    "Unusable",
+    "Way",
+    "controller_target",
+    "host_target",
+    "own_options",
+    "settle",
+    "way",
+]
 
 # The settings the route is made from: how this computer reaches the host's machines, and the person's own options for
 # a machine's connections.
@@ -179,19 +190,58 @@ class Run(report.Run, Protocol):
     def job(self) -> Job: ...
 
 
+@dataclasses.dataclass(frozen=True)
+class Filing:
+    """route, a Route, as a controller's job's (control/job/images.py's build, and settle's where the host's key holder
+    is given, Host.held, card L59): a first use's login that failed with the machine's key taken into its scratch file
+    has that key filed (file, the key holder's host.file), its identity kept in filed, and is made again, so the fleet
+    key, held to the hosts filed, signs for it through the relay; all else route's own. fleet.Differs as file raises."""
+
+    route: Any
+    file: Callable[[str, str], Awaitable[bool]]
+    filed: list[str] = dataclasses.field(default_factory=list)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.route, name)
+
+    async def take(self, target: Any, alone: bool = False) -> Any:
+        from ..ssh import hostkeys
+
+        taken = await self.route.take(target, alone)
+        if taken.ok or not target.first_use or target.known_hosts is None:
+            return taken
+        try:
+            key = hostkeys.taken(target.known_hosts, str(target.identity))
+        except hostkeys.Refused:
+            return taken
+        await self.file(str(target.identity), key.text)
+        self.filed.append(str(target.identity))
+        return await self.route.take(target, alone)
+
+
 def _direct(setting: str) -> dict[str, object]:
     """The route of a run that reaches no Proxmox host (card J14): direct, with no hop."""
     return {"route": "direct", "setting": setting, "hop": {}, "policy": runner.STRICT, "addresses": []}
 
 
 async def settle(run: Run, host: fleet.Host, *, vms: bool = True) -> Route:
-    """The run's route to host's machines, settled once (see the module's docstring): Unusable, with the sentence that
-    names vm_ssh_route, where it cannot be settled or the hop's login made at its start fails; Refused where the host's
-    settings or the control directory are not what a connection is made from. Says the route's line once, where it goes
-    through the host, and the connections' notes. vms False: the run reaches listed machines alone, which never take
-    the hop, so no login is made at its start (card J3)."""
+    """The run's route to host's machines, settled once (see the module's docstring), a controller's job's a Filing
+    (Host.held): Unusable, naming vm_ssh_route, where it cannot be settled or the hop's login at its start fails;
+    Refused where the host's settings or the control directory are not what a connection is made from. Says the
+    route's line once, where it goes through the host, and the connections' notes. vms False: the run reaches listed
+    machines alone, which never take the hop, so no login is made at its start (card J3)."""
+    import asyncio
+
     held = _Held(host.name, host.host_flag, host.fields, host.values, host.environ, host.home, host.proxmox)
-    return await _settled(run, held, vms)
+    settled = await _settled(run, held, vms)
+    keys = host.held
+    if keys is None:
+        return settled
+
+    async def file(identity: str, key: str) -> bool:
+        return await asyncio.to_thread(keys.file, identity, key)
+
+    return cast("Route", Filing(settled, file))
 
 
 @dataclasses.dataclass(frozen=True)

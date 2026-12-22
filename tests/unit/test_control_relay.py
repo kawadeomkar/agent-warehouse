@@ -891,11 +891,40 @@ async def test_a_renewal_reads_the_hop_s_key_and_the_keys_of_the_machines_handed
 
 
 @pytest.mark.anyio
+async def test_a_deploy_reads_the_keys_of_the_vms_it_names_alone_and_one_it_did_not_name_is_refused(
+    tmp_path: Path,
+) -> None:
+    """Card L59 (the coordinator's ruling on its item 3): a deploy's grant as the key holder serves it
+    (service.GRANTS) is opened with the identities of the VMs the run names (verbs.reached) and gets host.key for those
+    alone, one filed under an identity it did not name grant.refused, so no deploy job learns which keys are filed."""
+    from claude_vm.control.job import verbs
+
+    folder, keys = tmp_path / "ssh", tmp_path / "keys"
+    folder.mkdir(mode=0o700)
+    named, other = _key(folder, "named"), _key(folder, "other")
+    alias, unnamed, unfiled = _alias(), _alias(), _alias()
+    holder = Holder({ME: Role.JOB}, keys, group=lambda pid: _group("job-1"), agent=Agent(keys / "known_hosts", folder))
+    holder.store = store.Store.create(keys, {})
+    (keys / "known_hosts").write_text(_filed(alias, named) + _filed(unnamed, other))
+    (keys / "known_hosts").chmod(0o600)
+    vms = [{"name": "alpha", "identity": alias, "vmid": 101}, {"name": "beta", "identity": unfiled, "vmid": 102}]
+    hosts = verbs.reached({verbs.NAMED_VMS: [*vms, {"name": "x", "identity": "alpha", "vmid": 1}]})
+    assert hosts == (alias, unfiled)
+    deploy = await _redeemed(holder, "job-1", names.DEPLOY, "lab", hosts=",".join(hosts))
+    peer = cast("Peer", deploy.peer)
+    said = [await _call(holder, peer, service.HOST_KEY, host=host) for host in (alias, unnamed, unfiled)]
+    assert said[0].get("result") == {"key": " ".join(named.split()[:2])}, said[0]
+    assert [_code(each) for each in said[1:]] == ["grant.refused", "host.unfiled"]
+    bare = await _redeemed(holder, "job-2", names.DEPLOY, "lab")
+    assert _code(await _call(holder, cast("Peer", bare.peer), service.HOST_KEY, host=alias)) == "grant.refused"
+
+
+@pytest.mark.anyio
 async def test_a_build_vm_s_first_login_is_made_again_once_its_key_is_filed_now_or_before(tmp_path: Path) -> None:
-    """Review 623's L1: the build's route (images.Filing) files the key a failed first login took and logs in again
+    """Review 623's L1: the build's route (routes.Filing) files the key a failed first login took and logs in again
     whether the key holder filed it now or before (a filing whose load failed), keeping the identity it filed; a login
     that is no first use, or one that took no key, is never filed."""
-    from claude_vm.control.job import images
+    from claude_vm.engine import routes
 
     alias, public = _alias(), store.public(Secret(service._ed25519()))
     scratch = tmp_path / "first"
@@ -917,7 +946,7 @@ async def test_a_build_vm_s_first_login_is_made_again_once_its_key_is_filed_now_
             return now
 
         route = Route()
-        filing = images.Filing(route, file)
+        filing = routes.Filing(route, file)
         first = SimpleNamespace(first_use=True, known_hosts=scratch, identity=alias)
         assert (await filing.take(first)).ok is True
         assert (route.taken, files, filing.filed) == (2, [(alias, " ".join(public.split()[:2]))], [alias])
@@ -926,7 +955,7 @@ async def test_a_build_vm_s_first_login_is_made_again_once_its_key_is_filed_now_
         SimpleNamespace(first_use=True, known_hosts=tmp_path / "none", identity=alias),
     ):
         route = Route()
-        unasked = images.Filing(route, file)
+        unasked = routes.Filing(route, file)
         assert (await unasked.take(target)).ok is False and (route.taken, unasked.filed) == (1, [])
 
 
@@ -958,12 +987,13 @@ def _signed(port: int, alias: str, key: Path, known: Path, agent: Path, *, first
 async def test_a_build_vm_s_key_taken_at_first_use_is_filed_and_its_login_signed_through_the_relay(
     tmp_path: Path, short: Path, agent: Path
 ) -> None:
-    """Review 494's #2, end to end but the engine's route: the build job's route (images.Filing) tries its build VM's
+    """Review 494's #2, end to end but the engine's route: the build job's route (routes.Filing) tries its build VM's
     first login, which the relay cannot sign while its key is filed nowhere, files the key ssh took into the run's
     scratch file through the key holder's host.file, which gives the agent the fleet key for it, and logs in again with
     one signature, its line naming the build's grant and the VM's host key; the build ended, its VM is taken out again
     and the agent emptied (review 623's M3)."""
     from claude_vm.control.job import images
+    from claude_vm.engine import routes
 
     folder = tmp_path / "ssh"
     folder.mkdir(mode=0o700)
@@ -996,7 +1026,7 @@ async def test_a_build_vm_s_key_taken_at_first_use_is_filed_and_its_login_signed
         return (await _ok(holder, grant.peer, "host.unfile", host=identity))["unfiled"] is True
 
     target = type("Target", (), {"first_use": True, "known_hosts": scratch, "identity": alias})()
-    filing = images.Filing(Route(), file)
+    filing = routes.Filing(Route(), file)
     with _sshd(folder, pwd.getpwuid(ME).pw_name, public) as port:
         async with _serving(Relay(holder, agent), short) as path:
             master = await filing.take(target)

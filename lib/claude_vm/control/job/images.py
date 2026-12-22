@@ -93,34 +93,6 @@ class Unopened:
 Hosts = Callable[["Context", str | None], Awaitable[Sequence[Opened | Unopened]]]
 
 
-@dataclasses.dataclass(frozen=True)
-class Filing:
-    """route, an engine/routes.py Route, as a job's: a first use's login that failed with the machine's key taken into
-    its scratch file has that key filed (file, Context.file), its identity kept in filed, and is made again, so the
-    fleet key, held to the hosts filed, signs for it through the relay; all else route's own."""
-
-    route: Any
-    file: Callable[[str, str], Awaitable[bool]]
-    filed: list[str] = dataclasses.field(default_factory=list)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.route, name)
-
-    async def take(self, target: Any, alone: bool = False) -> Any:
-        from claude_vm.ssh import hostkeys
-
-        taken = await self.route.take(target, alone)
-        if taken.ok or not target.first_use or target.known_hosts is None:
-            return taken
-        try:
-            key = hostkeys.taken(target.known_hosts, str(target.identity))
-        except hostkeys.Refused:
-            return taken
-        await self.file(str(target.identity), key.text)
-        self.filed.append(str(target.identity))
-        return await self.route.take(target, alone)
-
-
 async def unwired(ctx: Context, host: str | None) -> Sequence[Opened | Unopened]:
     """No host opened: the refusing default of a kind built with no reach (production's is opening.Fleet's hosts)."""
     raise Failed("no host is opened from a job yet, so no image is built or collected")
@@ -275,6 +247,8 @@ async def built(ctx: Context, each: Opened) -> bool:
     if want is None:
         ctx.emit(SAID, host.name, choice.said or f"The golden template {choice.golden_name} is fresh.")
         return True
+    from claude_vm.engine.routes import Filing
+
     filing = None if each.route is None else Filing(each.route, ctx.file)
     try:
         wanted = dataclasses.replace(want, vms=())
@@ -287,8 +261,8 @@ async def built(ctx: Context, each: Opened) -> bool:
 
 
 async def _unfiled(ctx: Context, host: str, filed: Sequence[str]) -> None:
-    """Each build VM filed (Filing) taken out of the hosts the fleet key signs for, once its build has ended: deleted,
-    or made the template, which no login reaches; one that is not, said."""
+    """Each build VM filed (routes.Filing) taken out of the hosts the fleet key signs for, once its build has ended:
+    deleted, or made the template, which no login reaches; one that is not, said."""
     for identity in dict.fromkeys(filed):
         try:
             await ctx.unfile(identity)

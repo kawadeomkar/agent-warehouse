@@ -537,7 +537,7 @@ def parts(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
         ),
-        held.then(verbs.operation(made, read.hosts)),
+        held.then(verbs.operation(made, read.hosts, machines=read.machines)),
         verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
         backed.operation(made),
     )
@@ -817,7 +817,7 @@ def renewal(fleet: Fleet) -> Plan:
 
     from claude_vm.control.job import github
 
-    async def facts() -> Mapping[str, object]:
+    async def facts(_arguments: Mapping[str, object]) -> Mapping[str, object]:
         return {github.FACTS: (await fleet.renewing()).said()}
 
     return dataclasses.replace(github.PLAN, inputs=facts)
