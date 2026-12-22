@@ -427,6 +427,16 @@ def _sealed(recipient: str, entry: str, version: int, plain: str) -> str:
     return _armored(recipient, json.dumps({"name": entry, "version": version, "value": plain}).encode())
 
 
+def sealable(recipient: str) -> bool:
+    """Whether recipient, an age recipient's text, is one age seals to (its checksum whole)."""
+    pyrage = sealed.age()
+    try:
+        _armored(recipient, b"")
+    except pyrage.RecipientError:
+        return False
+    return True
+
+
 def _armored(recipient: str, data: bytes) -> str:
     pyrage = sealed.age()
     return pyrage.encrypt(data, [pyrage.x25519.Recipient.from_str(recipient)], armored=True).decode()

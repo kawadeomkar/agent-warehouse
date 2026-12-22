@@ -56,6 +56,7 @@ HANDED_IN: Final = "handed.sqlite"
 AGENT: Final = "agent"
 HOLD: Final = restore.HELD
 KEYED: Final = names.RETIRE_KEYED
+ASKER: Final = "device"
 DEPLOYS_MOST: Final = 20  # §16.11
 FOLDER_MODE: Final = 0o770
 INPUTS_MODE: Final = 0o640
@@ -109,14 +110,16 @@ def machine(identity: str) -> str:
 class Plan:
     """What a job-starting operation's arguments ask for: its lock set, named whole, each resource with its mode, and
     the stages its job runs; handed, where given, puts what the job is handed (HANDED_IN) in its folder before it
-    starts, which the job's settling removes; inputs, where given, what its inputs hold beside, read for its arguments
-    as it starts; and reached, where given, the machines of those inputs its grant is opened with (Allowed.handed)."""
+    starts, which the job's settling removes; inputs, what its inputs hold beside, read for its arguments as it
+    starts; reached, the machines of those inputs its grant is opened with (Allowed.handed); asker, the asker's
+    device in its arguments (ASKER)."""
 
     locks: Callable[[Mapping[str, object]], Locks]
     stages: Callable[[Mapping[str, object]], Sequence[str]]
     handed: Callable[[Path], Awaitable[None]] | None = None
     inputs: Callable[[Mapping[str, object]], Awaitable[Mapping[str, object]]] | None = None
     reached: Callable[[Mapping[str, object]], tuple[str, ...]] | None = None
+    asker: bool = False
 
 
 @dataclass(frozen=True)
@@ -469,6 +472,7 @@ class Jobs:
         self, method: str, verb: str | None, plan: Plan, arguments: Mapping[str, object], caller: api.Caller
     ) -> object:
         given = {name: value for name, value in arguments.items() if name not in (REQUEST_ID, VALIDATE_ONLY)}
+        given |= {ASKER: caller.device or ""} if plan.asker else {}
         own = owned(given)
         locks = dict(plan.locks(own))
         if arguments.get(VALIDATE_ONLY) is True:

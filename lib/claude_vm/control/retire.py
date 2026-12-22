@@ -316,12 +316,12 @@ async def _proved(over: Over, vms: Sequence[str], say: Callable[[str], None]) ->
 
 
 async def _imported(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> None:
-    """The hand-back made and imported, the re-key it makes owed kept first (§16.11's rule 5), its digest once
-    imported."""
+    """The hand-back asked and imported, the re-key its release owes kept before it is asked (§16.11's rule 5), its
+    digest once imported."""
     import asyncio
 
-    export = await held.handed_back()
     await asyncio.to_thread(_keep, home, plan.controller, **{REKEY: True})
+    export = await held.handed_back()
     say(await over.imported(export.path))
     await asyncio.to_thread(_keep, home, plan.controller, **{EXPORTED: export.digest})
 

@@ -88,6 +88,7 @@ ACTED: Final = {
     controls.FREE: "Free the name {name} from the agents' cap?",
     credentials.REPLACE: "Replace the secret {name}?",
     names.MAKE_GITHUB_APP: "Replace the GitHub App?",
+    names.RETIRE_HANDED: "Release every secret of the controller's store to {device}, the computer retiring it?",
 }
 DIGEST_SHOWN: Final = 16
 
