@@ -5,13 +5,15 @@ prepare.yml runs `driver.py release <container>`: a release of this checkout amo
 alone (its lib/, its signers file, and an environment of this checkout's interpreter with the packages the add-on's
 programs import), and the agents' bridge. side_effect.yml runs `driver.py stop` and `driver.py resume` around a run
 that stops. verify.yml runs `driver.py verify <container>`: one line of JSON, the cases that failed among it, and exit 0
-only where none did. Its job case asks the service for a deploy through the bridge under its unit as installed. Its
-last case updates twice, each time to a release it signs in a repository there, which the
+only where none did. It updates twice, each time to a release it signs in a repository there, which the
 updater fetches and builds itself (uv's own from PyPI, the interpreter this checkout's), a job started at the first
 switch refused as a busy controller, then once to one whose install adds a file, which the updater refuses; that
 release is then installed as control's step 4 installs one, over the bootstrap account's SSH, and its install's file
-written, which this checkout's install does not write, and run again it changes nothing. Its rebuild case restores
-an export onto the control VM with the service's state folder never made, and the service starts on the store.
+written, which this checkout's install does not write, and run again it changes nothing. Over the same SSH, the
+hand-over's store, the import of a fleet this computer made with aw init and exported against a fake Proxmox in the
+container, then the last step; between them the controller's own status read job runs on that fleet, under its unit
+as installed, and a computer's device asks status of it through the bridge. Its rebuild case restores an export onto
+the control VM with the service's state folder never made, and the service starts on the store.
 """
 
 from __future__ import annotations
@@ -19,12 +21,14 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import os
 import shlex
 import subprocess
 import sys
 import sysconfig
 import time
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
@@ -33,7 +37,6 @@ sys.path.insert(0, str(REPO / "lib"))
 from claude_vm.control import bootstrap, install, names
 from claude_vm.control.client import jump as client_jump
 from claude_vm.control.client import state as client_state
-from claude_vm.control.job import drawn, opening
 from claude_vm.control.job import units as job_units
 from claude_vm.control.keys.service import STATUS
 from claude_vm.control.service import api, jobs, keyfiles
@@ -760,33 +763,32 @@ def services(container: str, failed: list[str]) -> dict[str, object]:
     return {"killed": killed, "limited": limited}
 
 
-# L17c (X30's B0): a job asked of the service through the bridge, under its unit as the role installs it
+# L18k: control's hand-over steps, sent over the bootstrap account's SSH as bootstrap.handed sends them, for a fleet the
+# computer's aw init made and exported against a fake Proxmox in the container (tests/molecule/fake_pve_api.py), which
+# the controller's own status read job then reads
 LAPTOP = "scenario_laptop"
 HOST = "scenario-host"
-FLEET_HOOK = ("scenario_fleet.py", "scenario-fleet.pth")
-FLEET = (
-    "import runpy, sys\n"
-    "SERVICE = 'claude_vm.control.service.main'\n"
-    "_run = runpy._run_module_as_main\n\n\n"
-    "def _fleet(name, alter_argv=True):\n"
-    "    if name != SERVICE:\n"
-    "        return _run(name, alter_argv)\n"
-    "    from claude_vm.control.service import approvals, main, opened\n\n"
-    "    class Fleet(main.Unopened):\n"
-    "        async def hosts(self):\n"
-    f"            return ({HOST!r},)\n\n"
-    "        async def approving(self):\n"
-    "            return approvals.Fleet(False, frozenset())\n\n"
-    "    async def at(*_given, **_named):\n"
-    "        return Fleet()\n\n"
-    "    opened.at = at\n"
-    "    sys.exit(main.main())\n\n\n"
-    "runpy._run_module_as_main = _fleet\n"
-)
+PVE = "/root/scenario-pve"
+PVE_UNIT = "scenario-pve"
+PVE_PORT = 8006
+PVE_SECRET = "a-made-up-token-secret-of-the-scenario-s-fake-proxmox"
+PVE_VERSION = "9.2.21"
+ADMIN = "admin@pve"
+ADMIN_PASSWORD = "a made up administrator password of the scenario"
+NODE = "pve"
+POOL = "aw-fleet"
+ROLE = "AgentWarehouse"
+USER = "agent-warehouse@pve"
+TOKEN = "aw"
+STORAGE = "local-lvm"
+LAN = "vmbr0"
+STORE_PASSPHRASE = "a made up passphrase of the scenario's key holder"
+EXPORT_PASSPHRASE = "a made up passphrase of the scenario's export"
+REFUSING_SSH = '#!/bin/sh\necho "ssh: connect to host port 22: Connection refused" >&2\nexit 255\n'
 DEVICE_ROW = (
     "import base64, hashlib, sqlite3, sys, time\n"
     "from claude_vm.control.service import store\n"
-    "name, key, put = sys.argv[1], sys.argv[2], sys.argv[3] == 'put'\n"
+    "name, key, put, due = sys.argv[1], sys.argv[2], sys.argv[3] == 'put', sys.argv[4]\n"
     "blob = base64.b64decode(key.split()[1])\n"
     "found = 'SHA256:' + base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip('=')\n"
     "with sqlite3.connect(store.PATH, timeout=30) as connection:\n"
@@ -795,31 +797,33 @@ DEVICE_ROW = (
     "            'INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, ?)',\n"
     "            (name, 'computer', key, found, int(time.time())),\n"
     "        )\n"
+    "        connection.execute('UPDATE schedules SET due_at = ? WHERE name = ?', (int(time.time()), due))\n"
     "    else:\n"
     "        connection.execute('UPDATE devices SET revoked_at = ? WHERE name = ?', (int(time.time()), name))\n"
     "        connection.execute('DELETE FROM schedules WHERE job IS NULL')\n"
 )
 SESSION = (
-    "import json, subprocess, sys\n"
-    "key, account, asked = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])\n"
-    "argv = ['timeout', '240', 'ssh', '-T', '-i', key, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',\n"
+    "import json, subprocess, sys, time\n"
+    "key, account, tries = sys.argv[1], sys.argv[2], int(sys.argv[3])\n"
+    "argv = ['timeout', '400', 'ssh', '-T', '-i', key, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',\n"
     "        '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR',\n"
     "        f'{account}@127.0.0.1', 'api']\n"
     "child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)\n"
     "said = {}\n\n\n"
-    "def asking(ident, method, params, until):\n"
+    "def asking(ident, method, params):\n"
     "    child.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': ident, 'method': method, 'params': params}) + '\\n')\n"
     "    child.stdin.flush()\n"
     "    for line in child.stdout:\n"
     "        found = json.loads(line)\n"
-    "        if until(found):\n"
+    "        if found.get('id') == ident:\n"
     "            return found\n"
     "    return {}\n\n\n"
-    "said['hello'] = asking(1, 'hello', {}, lambda found: found.get('id') == 1)\n"
-    "said['deploy'] = asking(2, 'deploy', asked, lambda found: found.get('id') == 2)\n"
-    "job = (said['deploy'].get('result') or {}).get('id')\n"
-    "if job:\n"
-    "    said['ended'] = asking(3, 'job.follow', {'id': job}, lambda found: found.get('method') == 'job.ended')\n"
+    "said['hello'] = asking(1, 'hello', {})\n"
+    "for ident in range(2, 2 + tries):\n"
+    "    said['shown'] = asking(ident, 'status', {})\n"
+    "    if (said['shown'].get('result') or {}).get('read_job'):\n"
+    "        break\n"
+    "    time.sleep(1)\n"
     "child.stdin.close()\n"
     "child.wait(timeout=30)\n"
     "print(json.dumps(said))\n"
@@ -834,63 +838,300 @@ def _json(text: str) -> dict[str, object]:
     return found if isinstance(found, dict) else {"unread": text}
 
 
-def _said(text: str) -> list[str]:
-    """What a job's events file (jobs.EVENTS) says it said (drawn.SAID), each line's text."""
-    found: list[str] = []
-    for line in text.splitlines():
-        event = _json(line)
-        if event.get("kind") == drawn.SAID:
-            found.append(str(event.get("text")))
-    return found
-
-
 def _restarted(container: str) -> str:
     sockets = f"{names.API_SOCKET_UNIT} {names.PAGE_SOCKET_UNIT}"
     sh(container, f"systemctl reset-failed {names.SERVICE_UNIT} {sockets}; systemctl restart {names.SERVICE_UNIT}")
     return _wait(container, f"systemctl is-active {names.SERVICE_UNIT}", "active")
 
 
+def _current_python() -> str:
+    return f"{names.CURRENT}/{updater.ENVIRONMENT}/bin/python"
+
+
+def _pve(base: str, method: str, endpoint: str, **params: object) -> dict[str, Any]:
+    """One request to the fake Proxmox at base, as a test's fixture makes one (tests/unit/harness.py's _pve)."""
+    import ssl
+    import urllib.parse
+    import urllib.request
+
+    request = urllib.request.Request(
+        f"{base}/api2/json/{endpoint}",
+        data=urllib.parse.urlencode(params).encode() if params else None,
+        method=method,
+        headers={"Authorization": f"PVEAPIToken=ansible@pve!ansible={PVE_SECRET}"},
+    )
+    unverified = ssl.create_default_context()
+    unverified.check_hostname = False
+    unverified.verify_mode = ssl.CERT_NONE
+    with urllib.request.urlopen(request, timeout=10, context=unverified) as answer:
+        return json.loads(answer.read() or b"{}")
+
+
+def _proxmox(container: str, address: str, scratch: Path) -> tuple[str, dict[str, Any]]:
+    """The fake Proxmox started in container as a transient unit, on PVE_PORT of every address, serving a node
+    certificate of tests/unit/pki.py's that names address, with the engine's pool, role, user and token, and an
+    administrator, as harness.fake_fleet's engine makes them: its base URL and the certificates. The controller's
+    firewall takes PVE_PORT from the LAN until its next load, for the computer here. The fake reads the engine's table
+    of privileges from the lib/ two folders above it, so it is laid out as the checkout lays it out, that module and
+    its packages' files alone beside it."""
+    sys.path.insert(0, str(REPO / "tests" / "unit"))
+    from pki import proxmox_pki
+
+    from claude_vm.pve import privileges
+
+    (scratch / "pki").mkdir()
+    pki = proxmox_pki(scratch / "pki", key_usage=True, address=address)
+    laid = ("tests/molecule/fake_pve_api.py", "tests/molecule/fake_pve_cli.py", "lib/claude_vm/__init__.py")
+    laid += ("lib/claude_vm/pve/__init__.py", "lib/claude_vm/pve/privileges.py")
+    docker(container, "mkdir", "-p", f"{PVE}/state", f"{PVE}/tests/molecule", f"{PVE}/lib/claude_vm/pve")
+    files = {"cert.pem": Path(pki["cert"]).read_bytes(), "key.pem": Path(pki["key"]).read_bytes()}
+    for name, data in files.items() | {(path, (REPO / path).read_bytes()) for path in laid}:
+        docker(container, "sh", "-c", f"cat > {PVE}/{name}", given=data)
+    fake = f"{PVE}/{laid[0]}"
+    served = (fake, str(PVE_PORT), f"{PVE}/cert.pem", f"{PVE}/key.pem", f"{PVE}/state", PVE_SECRET)
+    docker(container, "systemd-run", f"--unit={PVE_UNIT}", "--collect", _current_python(), "-I", *served)
+    docker(container, "nft", "insert", "rule", "inet", names.TABLE, "input", "tcp", "dport", str(PVE_PORT), "accept")
+    base = f"https://{address}:{PVE_PORT}"
+    for _ in range(240):
+        try:
+            _pve(base, "GET", "version")
+            break
+        except OSError:
+            time.sleep(0.5)
+    _pve(base, "PUT", "fake/version", version=PVE_VERSION)
+    _pve(base, "PUT", "fake/administrator", userid=ADMIN, password=ADMIN_PASSWORD)
+    _pve(base, "POST", "pools", poolid=POOL, comment="the scenario's fleet")
+    _pve(base, "POST", "access/roles", roleid=ROLE, privs=",".join(sorted(privileges.needed("pool"))))
+    _pve(base, "POST", "access/users", userid=USER)
+    made = _pve(base, "POST", f"access/users/{USER}/token/{TOKEN}", privsep=1)["data"]
+    _pve(base, "PUT", "access/acl", path=f"/pool/{POOL}", roles=ROLE, users=USER, tokens=f"{USER}!{TOKEN}")
+    return base, {**pki, "secret": made["value"]}
+
+
+def _environ(scratch: Path) -> dict[str, str]:
+    """A computer of the scenario's own at scratch: its fleet's home, its HOME and XDG folders, and an ssh first on its
+    PATH that reaches no host, so that init's root SSH never answers (tests/unit/fleet_fixture.py's refusing_ssh)."""
+    from claude_vm.fleet import paths
+
+    folders = {name: scratch / name.lower() for name in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME")}
+    folders |= {"XDG_CACHE_HOME": scratch / "cache", "XDG_RUNTIME_DIR": scratch / "runtime", "BIN": scratch / "bin"}
+    for folder in folders.values():
+        folder.mkdir(mode=0o700)
+    (folders["BIN"] / "ssh").write_text(REFUSING_SSH)
+    (folders["BIN"] / "ssh").chmod(0o755)
+    environ = {key: value for key, value in os.environ.items() if key != paths.VARIABLE}
+    environ |= {name: str(folder) for name, folder in folders.items() if name != "BIN"}
+    environ |= {paths.VARIABLE: str(scratch / "fleet"), "PATH": f"{folders['BIN']}:{os.environ['PATH']}"}
+    environ |= {"BROWSER": "/bin/false", "GIT_CONFIG_NOSYSTEM": "1"}
+    return environ
+
+
+def _fleet(container: str, address: str, scratch: Path) -> dict[str, Any]:
+    """A fleet made as a person makes one (tests/unit/fleet_fixture.py's initialised): host.yml's port, token and
+    address and the route pinned direct, written through their writers before aw init runs with no prompt against the
+    fake, its storage, bridge, node and pool set where init left them unset; then the fleet's export, sealed with
+    EXPORT_PASSPHRASE as control writes it (bootstrap.exported), and the host's read-only token, as control makes it
+    (outside.audit_token)."""
+    from claude_vm import trust
+    from claude_vm.fleet import export, hosts, mark, overrides, paths, record, vaultkey
+    from claude_vm.pve import access, outside, pin
+    from claude_vm.secret import Secret
+
+    base, pki = _proxmox(container, address, scratch)
+    fleet = record.new_id()
+    _pve(base, "PUT", "pools", poolid=POOL, comment=mark.Mark(fleet, mark.NONE).line)
+    environ = _environ(scratch)
+    home = paths.home(REPO, environ)
+    layout = hosts.Layout(home, environ)
+    fields = {"address": address, "api_port": PVE_PORT, "token_user": USER, "token_id": TOKEN}
+    hosts.write(layout, HOST, layout.state(HOST).digest, change=lambda raw: raw.update(fields))
+    client = overrides.read(home, None, environ=environ).client.digest
+    overrides.set(home, "vm_ssh_route", "direct", HOST, client, environ=environ)
+    secret = scratch / "token-secret"
+    secret.write_text(f"{pki['secret']}\n")
+    secret.chmod(0o600)
+    asked = [sys.executable, "-I", str(REPO / "tools" / "aw"), "init", "--no-prompt", "--host", HOST]
+    asked += ["--token-secret-file", str(secret)]
+    asked += ["--certificate", trust.pem_fingerprint(pki["node"]), "--storage", STORAGE, "--bridge", LAN]
+    done = subprocess.run(asked, cwd=home.root, env=environ, capture_output=True, text=True, timeout=600, check=False)
+    if done.returncode not in (0, 1):
+        raise SystemExit(f"aw init ended with {done.returncode}: {done.stdout[-1500:]} {done.stderr[-1500:]}")
+    for setting, value in (("proxmox_node", NODE), ("proxmox_storage", STORAGE), ("proxmox_bridge", LAN)):
+        own = overrides.read(home, HOST, environ=environ).host
+        if own is None or own.settings.get(setting) in (None, ""):
+            digest = own.digest if own is not None else overrides.MISSING
+            overrides.set(home, setting, value, HOST, digest, environ=environ)
+    own = overrides.read(home, HOST, environ=environ).host
+    overrides.set(home, "proxmox_pool", POOL, HOST, own.digest if own else overrides.MISSING, environ=environ)
+    key = vaultkey.open(home, key_file=None, key_command=(), environ=environ, terminal=False)
+    target = scratch / "export.age"
+    export.write(home, key, target, passphrase=Secret(EXPORT_PASSPHRASE), environ=environ)
+    admin = access.login(base, pin.kept(pki["ca"]), ADMIN, Secret(ADMIN_PASSWORD))
+    try:
+        audit = outside.audit_token(admin, USER, TOKEN)
+    finally:
+        admin.close()
+    sh(container, f"systemctl reload {names.FIREWALL_UNIT}")
+    return {"fleet": fleet, "secret": pki["secret"], "audit": audit.reveal(), "export": target.read_bytes()}
+
+
+def _step(container: str, address: str, step: str, request: dict[str, object], tail: bytes = b"") -> dict[str, Any]:
+    """One step of the hand-over sent over the bootstrap account's SSH as bootstrap.handed sends it, from the computer's
+    state folder installs made: its answer, else what ssh said on its error and its exit."""
+    from claude_vm.control import handover, rebuilt
+
+    remote = shlex.join([*bootstrap.HANDOVER, step]) + (f" {handover.PEER}" if step == handover.COMPUTER else "")
+    asked = ["docker", "exec", "-i", "-u", "root", container]
+    asked += bootstrap.argv(Path(BOOTSTRAP), address, None, bootstrap.SSH, remote)
+    done = subprocess.run(asked, input=rebuilt.line(request, tail), capture_output=True, timeout=1800, check=False)
+    found = bootstrap.answered(done.stdout)
+    if found is not None:
+        return found
+    return {"exit": done.returncode, "error": done.stderr.decode(errors="replace").strip()[-600:]}
+
+
+def stores(container: str, address: str, fleet: dict[str, Any], failed: list[str]) -> dict[str, object]:
+    """Step 5: the key holder's store made with its passphrase and given the host's two tokens, as control gives them,
+    then opened by it when run again, each answered as made or opened (handover.stored)."""
+    from claude_vm.control import handover
+    from claude_vm.control.keys import store as keys_store
+    from claude_vm.fleet.secrets import entry
+
+    secrets = {entry("token", host=HOST): fleet["secret"], f"{keys_store.AUDIT_TOKEN}@{HOST}": fleet["audit"]}
+    request = {"passphrase": STORE_PASSPHRASE, "machine": False, "secrets": secrets}
+    said = {run: _step(container, address, handover.STORE, request) for run in ("made", "again")}
+    if said["made"].get("ok") is not True or said["made"].get("made") is not True:
+        failed.append(f"the store's step: {said['made']}")
+    if said["again"].get("ok") is not True or said["again"].get("made") is not False:
+        failed.append(f"the store's step run again: {said['again']}")
+    return said
+
+
+def imports(container: str, address: str, fleet: dict[str, Any], failed: list[str]) -> dict[str, object]:
+    """L19c: the export imported as control sends it, its passphrase asked of a first request with none; a passphrase
+    that does not open it refused, nothing imported; the export's own imported, the fleet's files in the service's
+    state folder, the service's, and run again it holds the fleet already."""
+    from claude_vm.control import handover
+    from claude_vm.fleet import paths, record
+
+    data = fleet["export"]
+    request = {"digest": hashlib.sha256(data).hexdigest(), "export": len(data), "passphrase": None}
+    said = {"unsealed": _step(container, address, handover.IMPORT, request, data)}
+    if said["unsealed"] != {"ok": True, "asked": True, "said": handover.UNSEALED}:
+        failed.append(f"the import with no passphrase: {said['unsealed']}")
+    wrong = {**request, "passphrase": "not the export's passphrase"}
+    said["refused"] = _step(container, address, handover.IMPORT, wrong, data)
+    held = paths.held(Path(names.SERVICE_STATE))
+    there = f"test -e {paths.fleet_dir(held)} && echo there"
+    if said["refused"].get("ok") is not False or "nothing was imported" not in str(said["refused"].get("said")):
+        failed.append(f"the import with a passphrase not the export's: {said['refused']}")
+    if sh(container, there) == "there":
+        failed.append(f"the refused import left {paths.fleet_dir(held)}")
+    given = {**request, "passphrase": EXPORT_PASSPHRASE}
+    said |= {run: _step(container, address, handover.IMPORT, given, data) for run in ("imported", "again")}
+    if said["imported"].get("ok") is not True or said["imported"].get("imported") is not True:
+        failed.append(f"the import: {said['imported']}")
+    if said["again"].get("ok") is not True or said["again"].get("imported") is not False:
+        failed.append(f"the import run again: {said['again']}")
+    found = _json(docker(container, "cat", str(record.path(held)), check=False))
+    if found.get("fleet") != fleet["fleet"]:
+        failed.append(f"the service's fleet record after the import: {found}")
+    owner = _stat(container, str(paths.fleet_dir(held))).split()[:1]
+    if owner != [names.SERVICE]:
+        failed.append(f"the imported fleet folder's owner: {owner}")
+    return said
+
+
 def job(container: str, failed: list[str]) -> dict[str, object]:
-    """L17c, X30's B0: a computer's device asks the service for a deploy through the bridge, the service under its
-    unit as the role installs it (no drop-in, RestrictSUIDSGID= whole), its fleet alone stood in (opened.at) by a hook
-    of the release's site-packages, as the scenario's controller holds no fleet's record (L19c writes it); the job is
-    admitted, its folder made, its unit started and its grant redeemed, and it ends failed with its exit record,
-    refused before any host is opened, as the stand-in hands it no fleet's record (opening.UNHANDED, card L58)."""
-    python = install.python(RELEASE)
+    """X30's B0 and L18j's one job: the controller's own status read, due now, run on the fleet the import wrote, no
+    hook standing a fleet in; the service under its unit as the role installs it (no drop-in, RestrictSUIDSGID=
+    whole); the read job's folder made, its unit started, its grant of the host's read-only token redeemed, its record
+    succeeded, and status asked by a computer's device through the bridge answered from its document, the host read."""
+    python = _current_python()
     public = " ".join(docker(container, "cat", f"{KEY}.pub").split()[:2])
-    site = docker(container, python, "-I", "-c", "import sysconfig; print(sysconfig.get_path('purelib'))")
-    hooks = [f"{site}/{name}" for name in FLEET_HOOK]
-    docker(container, python, "-I", "-c", DEVICE_ROW, LAPTOP, public, "put", user=names.SERVICE)
-    docker(container, "sh", "-c", f"cat > {hooks[0]}", given=FLEET.encode())
-    docker(container, "sh", "-c", f"cat > {hooks[1]}", given=b"import scenario_fleet\n")
+    docker(container, python, "-I", "-c", DEVICE_ROW, LAPTOP, public, "put", names.READ_STATUS, user=names.SERVICE)
     said: dict[str, object] = {}
     try:
         if (active := _restarted(container)) != "active":
-            failed.append(f"the service with the fleet stood in: {active}")
+            failed.append(f"the service on the imported fleet: {active}")
         shown = sh(container, f"systemctl show {names.SERVICE_UNIT} -p DropInPaths -p RestrictSUIDSGID")
         if set(shown.splitlines()) != {"RestrictSUIDSGID=yes", "DropInPaths="}:
             failed.append(f"the service's unit is not as the role installs it: {shown}")
-        asked = json.dumps({"names": ["scenario-vm"], "request_id": "l17c-scenario"})
-        session = ("python3", "-I", "-c", SESSION, KEY, names.BRIDGE, asked)
-        said = _json(docker(container, *session, check=False, seconds=300))
-        started = (said.get("deploy") or {}).get("result") or {}
-        ended = (said.get("ended") or {}).get("params") or {}
-        if started.get("state") != "running" or ended.get("state") != "failed":
-            failed.append(f"the job asked of the service did not run to its end: {said}")
-        folder = f"{names.JOBS_STATE}/{started.get('id')}"
+        session = ("python3", "-I", "-c", SESSION, KEY, names.BRIDGE, "150")
+        said = _json(docker(container, *session, check=False, seconds=600))
+        answer = (said.get("shown") or {}).get("result") or {}
+        read = str(answer.get("read_job") or "")
+        host = (answer.get("hosts") or {}).get(HOST) or {}
+        if not read or host.get("read_job") != read or host.get("read_at") is None:
+            failed.append(f"status asked of the controller was not answered from its read job's document: {said}")
+        folder = f"{names.JOBS_STATE}/{read}"
         held = {"folder": _stat(container, folder), "inputs": _stat(container, f"{folder}/{jobs.INPUTS}")}
         if held != {"folder": f"{names.SERVICE} {names.JOB} 1770", "inputs": f"{names.SERVICE} {names.JOB} 640"}:
-            failed.append(f"the job's folder and inputs: {held}")
+            failed.append(f"the read job's folder and inputs: {held}")
         record = _json(docker(container, "cat", f"{folder}/{runs.RECORD}", check=False))
-        told = _said(docker(container, "cat", f"{folder}/{jobs.EVENTS}", check=False))
-        if record.get("outcome") != "failed" or not any(opening.UNHANDED in line for line in told):
-            failed.append(f"the job's exit record: {record}, and what it said: {told}")
-        said |= held | {"record": record, "told": told}
+        if record.get("outcome") != "succeeded":
+            failed.append(f"the read job's exit record: {record}")
+        said |= held | {"record": record}
     finally:
-        sh(container, f"rm -f {' '.join(hooks)} {site}/__pycache__/scenario_fleet.*")
-        docker(container, python, "-I", "-c", DEVICE_ROW, LAPTOP, public, "gone", user=names.SERVICE, check=False)
+        docker(container, python, "-I", "-c", DEVICE_ROW, LAPTOP, public, "gone", "", user=names.SERVICE, check=False)
         if (active := _restarted(container)) != "active":
-            failed.append(f"the service as shipped, after the job: {active}")
+            failed.append(f"the service, after the job: {active}")
+    return said
+
+
+def hands(container: str, address: str, failed: list[str]) -> dict[str, object]:
+    """L18i and L18j's last step: the controller handed over, the bootstrap account's key file removed and the account
+    expired; run again, its ssh is refused by the key (KEY_GONE's road). Review 605's M1, the PAM order: the key a new
+    cloud-init instance writes back to the expired account is taken by sshd and the session then ended by PAM's account
+    step, ssh's exit 255 with no "Permission denied" and the step not run, which is why the key goes before the expiry;
+    the updater's next start removes that key (updater.closed)."""
+    from claude_vm.control import handover
+
+    account = names.BOOTSTRAP
+    keys = f"/home/{account}/.ssh/authorized_keys"
+    request = {"name": NAME, "address": address}
+    said = {"handed": _step(container, address, handover.HAND, request)}
+    if said["handed"].get("ok") is not True or said["handed"].get("handed") is not True:
+        failed.append(f"the last step: {said['handed']}")
+    expiry = sh(container, f"getent shadow {account} | cut -d: -f8")
+    seen = {"handed": sh(container, f"test -e {names.HANDED} && echo there"), "key": sh(container, f"ls {keys} 2>&1")}
+    if seen["handed"] != "there" or "No such file" not in seen["key"] or expiry != "1":
+        failed.append(f"after the last step, the mark, the key file and the expiry: {seen} {expiry}")
+    said["again"] = _step(container, address, handover.HAND, request)
+    if bootstrap.DENIED not in str(said["again"].get("error")):
+        failed.append(f"the last step run again was not refused by the key: {said['again']}")
+    written = f"install -m 0600 -o {account} -g {account} {BOOTSTRAP}/{bootstrap.KEY}.pub {keys}"
+    sh(container, written)
+    said["written back"] = _step(container, address, handover.HAND, request)
+    if "ok" in said["written back"] or said["written back"].get("exit") != 255:
+        failed.append(f"an expired account was let in by a key written back: {said['written back']}")
+    elif bootstrap.DENIED in str(said["written back"].get("error")):
+        failed.append(f"sshd refused the key of an expired account, not PAM: {said['written back']}")
+    said["report"] = _ask(container, names.UPDATER_SOCKET, {"request": "report"}, names.SERVICE)
+    if "No such file" not in sh(container, f"ls {keys} 2>&1"):
+        failed.append(f"the updater's start did not remove the key written back: {said['report']}")
+    return said
+
+
+def handed_over(container: str, failed: list[str]) -> dict[str, object]:
+    """L18k: the steps whose stand-ins the scenario holds, in control's order, each run again (installs is step 4):
+    the store, the import of a fleet made and exported at a fake Proxmox here, the controller's own read job on it,
+    and the last step; the fake stopped after."""
+    import tempfile
+
+    address = sh(container, "ip -o -4 address show dev eth0 | awk '{print $4}' | cut -d/ -f1")
+    said: dict[str, object] = {}
+    try:
+        with tempfile.TemporaryDirectory(prefix="scenario-fleet-") as scratch:
+            fleet = _fleet(container, address, Path(scratch))
+        said["store"] = stores(container, address, fleet, failed)
+        said["import"] = imports(container, address, fleet, failed)
+        said["job"] = job(container, failed)
+        said["hand"] = hands(container, address, failed)
+    except (OSError, ValueError, KeyError, SystemExit) as error:
+        failed.append(f"the hand-over's steps stopped: {error!r}")
+    finally:
+        sh(container, f"systemctl stop {PVE_UNIT}; rm -rf {PVE}")
     return said
 
 
@@ -1165,9 +1406,9 @@ def verify(container: str) -> dict[str, object]:
     said |= {"ends": ends(container, failed)}
     refusals(container, failed)
     said |= services(container, failed)
-    said |= {"job": job(container, failed)}
     said |= updates(container, failed)
     said |= {"installs": installs(container, failed)}
+    said |= {"handed over": handed_over(container, failed)}
     said |= {"rebuilds": rebuilds(container, failed)}
     journal = ""
     if failed:
