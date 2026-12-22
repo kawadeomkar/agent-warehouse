@@ -815,9 +815,13 @@ class Making:
             text = UNLABELLED.format(name=self.name, label=label, why=fleet.sentence(refused))
             report.say(self.ctx, self.key, "vm", text, "")
 
+    def _identity(self) -> tuple[str, ...]:
+        """The identity of the VM this run made (step 4), whose host key its step 8 takes: none for one it did not."""
+        return (self.owned.identity,) if self.created and self.owned is not None else ()
+
     async def _read(self) -> fleet.Target:
         """The VM read again, as a changing read gives it: the target with its Owned, and its address where it runs."""
-        requested = await self.call(fleet.requested, self.host, (self.name,), change=True)
+        requested = await self.call(fleet.requested, self.host, (self.name,), change=True, made=self._identity())
         [target] = adoption.kept(None, requested.targets)
         return target
 
@@ -954,7 +958,7 @@ class Making:
         await agent.wait_for_address(
             self.host.client, target.node, target.vmid, target.mac, agent.DEADLINE, self.ctx.cancelled
         )
-        requested = await self.call(fleet.requested, self.host, (self.name,), change=False)
+        requested = await self.call(fleet.requested, self.host, (self.name,), change=False, made=self._identity())
         [read] = requested.targets
         if not read.address:
             raise Failed(" ".join(requested.said) or f"{self.name} reported no address")

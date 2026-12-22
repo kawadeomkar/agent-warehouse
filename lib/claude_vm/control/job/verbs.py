@@ -358,12 +358,12 @@ class Deploy:
     """The kind names.DEPLOY: engine/deploy.py's parsed, asked_of and walk, on the host opened opens for the run, the
     opt-in read by opted, an agent's job run as an agents' server's (starter mcp); its drawing, each line the run says
     and its end with its exit status the job's events; a stop the run's first Ctrl-C, the body left to its own end.
-    homed, given, is the fleet's home of the job's own (opening.home), whose machines.yml a deploy is held to before
-    its host is opened; with none, once it is."""
+    homed is the fleet's home of the job's own (opening.home), whose machines.yml a deploy is held to before its host
+    is opened."""
 
     opened: Open = unopened
     opted: Opted = unknown
-    homed: Homed | None = None
+    homed: Homed = dataclasses.field(kw_only=True)
 
     async def __call__(self, ctx: Context) -> str:
         import asyncio
@@ -390,15 +390,14 @@ class Deploy:
                 return _ended(ctx, _refused(ALIASES))
             if values.get("adopt") is True:
                 return _ended(ctx, _refused(ADOPTING))
-            if self.homed is not None:
-                try:
-                    home = await asyncio.to_thread(self.homed, ctx)
-                except _opening() as error:
-                    return _ended(ctx, _refused(_error(error)))
-                chosen = _chosen(ctx, host, read)
-                machines = await asyncio.to_thread(_listed, values, home, read.names, chosen)
-                if machines is not None:
-                    return _ended(ctx, _refused(machines))
+            try:
+                where = await asyncio.to_thread(self.homed, ctx)
+            except _opening() as error:
+                return _ended(ctx, _refused(_error(error)))
+            chosen = _chosen(ctx, host, read)
+            machines = await asyncio.to_thread(_listed, values, where, read, chosen, host)
+            if machines is not None:
+                return _ended(ctx, _refused(machines))
             try:
                 opened = await self.opened(ctx, host, read.words)
             except _opening() as error:
@@ -411,23 +410,18 @@ class Deploy:
     async def _walked(
         self, ctx: Context, opened: images.Opened, values: Mapping[str, object], read: Any, many: bool
     ) -> int:
-        import asyncio
 
         from claude_vm.engine import deploy
 
         settings, name = opened.host.values, opened.host.name
         starter = "mcp" if ctx.agent else "terminal"
-        home = opened.host.home
-        machines = None if self.homed is not None else await asyncio.to_thread(_listed, values, home, read.names)
-        if machines is not None:
-            return _refused(machines)
         try:
             asked = deploy.asked_of(
                 values,
                 read,
                 settings,
                 os.environ,
-                listing=lambda chosen: deploy.listed_among(values, home, chosen),
+                listing=_listing(opened.host.home, read.stage),
                 many=many,
                 host_name=name,
                 starter=starter,
@@ -612,48 +606,77 @@ async def _guarded(ctx: Context, run: Any, work: Awaitable[int]) -> int:
 
 
 def _chosen(ctx: Context, host: str, read: Any) -> tuple[str, ...]:
-    """The names a deploy chooses as asked_of chooses them, the default VM's from the layer (vm_default_name, a --set
-    word's left to asked_of once the host is opened): none for a template's or a configure's stage."""
+    """The names a deploy chooses as asked_of chooses them, the default VM's from a --set word over the layer's
+    (vm_default_name; review 676's L1): none for a template's or a configure's stage."""
     from claude_vm.control.job.main import Refused
     from claude_vm.engine import configure, deploy, template
+    from claude_vm.fleet import overrides
 
     if read.stage in (template.STAGE, configure.STAGE, deploy.ALIASES) or read.names:
         return tuple(read.names)
     try:
-        default = ctx.settings(host).get("vm_default_name")
-    except Refused:
-        return ()
+        default = overrides.run_values(read.words, secrets=(), environ=os.environ).get("vm_default_name")
+    except overrides.Refused:
+        default = None
+    if not isinstance(default, str) or not default:
+        try:
+            default = ctx.settings(host).get("vm_default_name")
+        except Refused:
+            return ()
     return (default,) if isinstance(default, str) and default else ()
 
 
-def _listed(
-    values: Mapping[str, object], home: Any, typed: Sequence[str], chosen: Sequence[str] | None = None
-) -> str | None:
-    """Any of the names typed that machines.yml lists, which a job reaches none of (LISTED), and a default one of chosen
-    (deploy.listed_among): what a computer refuses of them (fleet.listed_refusal, in home, which reads the text the
-    service handed in place of the file, paths.Handed), then any left: the sentence, or None. A home handed nothing is
-    refused (opening.UNLISTED): a job's own holds no machines.yml."""
+def _listed(values: Mapping[str, object], home: Any, read: Any, chosen: Sequence[str], host: str) -> str | None:
+    """Of the names a deploy chose (typed, the default VM's, or every listed machine for a configure naming none), any
+    machines.yml lists, which a job reaches none of (LISTED), as home holds the text the service handed in place of the
+    file (paths.Handed), after what a computer refuses of the typed (fleet.listed_refusal); then a VM to create whose
+    name another host may hold (fleet.unasked): the sentence, or None. A home handed nothing is refused (UNLISTED)."""
     from claude_vm.control.job import opening
-    from claude_vm.engine import deploy, fleet
+    from claude_vm.engine import configure, create, fleet, template
 
     if getattr(home, "handed", None) is None:
         return f"error: {opening.UNLISTED}"
-    if chosen:
-        try:
-            deploy.listed_among(values, home, tuple(chosen))
-        except deploy.Unread as unread:
-            return unread.sentence
-    if not typed:
+    if read.stage == template.STAGE:
+        return None
+    typed = tuple(read.names)
+    asked = typed or tuple(chosen)
+    if not asked and read.stage != configure.STAGE:
         return None
     try:
-        every = fleet.listed(home, typed)
+        every = fleet.listed(home, asked)
     except fleet.Refused as error:
         return _error(error)
-    refused = fleet.listed_refusal("deploy", values, every, proxmox=True)
-    if refused is not None or not every:
+    refused = fleet.listed_refusal("deploy", values, every, proxmox=True) if typed else None
+    if refused is not None:
         return refused
-    listed = {"names": ", ".join(each.name for each in every), "be": "is" if len(every) == 1 else "are"}
-    return printer.said(LISTED, listed)
+    if every:
+        return _listed_said([each.name for each in every])
+    if values.get("check") is True or read.stage not in (None, create.STAGE):
+        return None
+    return fleet.unasked(home, host, asked)
+
+
+def _listed_said(found: Sequence[str]) -> str:
+    return printer.said(LISTED, {"names": ", ".join(found), "be": "is" if len(found) == 1 else "are"})
+
+
+def _listing(home: Any, stage: str | None) -> Callable[[tuple[str, ...]], tuple[str, ...]]:
+    """asked_of's listing in a job: any machine machines.yml lists among chosen (every one where none is chosen)
+    refused (LISTED), so the walk is handed none; none for a template's stage, which reaches no machine."""
+    from claude_vm.engine import deploy, fleet, template
+
+    def listing(chosen: tuple[str, ...]) -> tuple[str, ...]:
+        if stage == template.STAGE:
+            return ()
+        try:
+            found = fleet.listed_names(home, chosen)
+        except fleet.Refused as error:
+            raise deploy.Unread(f"error: {error.sentence}") from None
+        if found:
+            raise deploy.Unread(_listed_said(found))
+        return found
+
+    return listing
 
 
 def _opening() -> tuple[type[Exception], ...]:

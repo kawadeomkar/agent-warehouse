@@ -28,6 +28,7 @@ ALIASES: Final = "aliases"
 TAKEN: Final = "taken"
 ROWS: Final = ("network_proxy", "tls_ca_file")
 MOST: Final = 1 << 18
+EACH_MOST: Final = 1 << 16
 FLEET: Final = "fleet"
 MACHINES: Final = "machines"
 HOSTS: Final = "hosts"
@@ -99,8 +100,9 @@ def _host(home: paths.Home, host: str, environ: Mapping[str, str]) -> dict[str, 
 def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, Any]:
     """The fleet's files a job opens a host from (card L46k), none a secret: its record (fleet.json, None where none
     or unread), each host's host.yml as its reader takes it with its anchor's certificates, by folder, a host unread
-    None; machines.yml's text (LISTED, "" for none; UNLISTED why unread), the managed SSH config's (ALIASES) and the
-    VMs taken (TAKEN), cards L46q and L58; nothing at no home. Unread past MOST as JSON, or the VMs taken no text."""
+    None; machines.yml's text (LISTED, "" for none; UNLISTED why it or the managed SSH config is unread, each held to
+    EACH_MOST), the managed SSH config's (ALIASES) and the VMs taken (TAKEN), cards L46q and L58; nothing at no home.
+    Unread past MOST as JSON, or the VMs taken no text."""
     from claude_vm.fleet import hosts as layout
     from claude_vm.fleet import record, taken
     from claude_vm.hosts import model
@@ -120,7 +122,8 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
         folders = list[str]()
     found[HOSTS] = {name: _fields(held, name) for name in folders if not model.name_refusal(name)}
     found[LISTED], found[UNLISTED] = _listed(home)
-    found[ALIASES] = _aliases(held)
+    found[ALIASES], unaliased = _aliases(held)
+    found[UNLISTED] = found[UNLISTED] or unaliased
     try:
         found[TAKEN] = sorted(taken.read(home))
     except OSError:
@@ -138,25 +141,42 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
 
 def _listed(home: paths.Home) -> tuple[str, str]:
     """home's machines.yml's text as its reader reads it ("" where it is not there) and "", or "" and why it cannot be
-    read, the reader's sentence; the job holds the text to the file's shape (machines.load, paths.Handed)."""
+    read: past EACH_MOST, or the reader's sentence, which names the controller's file (machines.load, held to the
+    file's shape here; review 676's L3)."""
     from claude_vm.fleet import machines, overrides, paths
 
+    path = paths.fleet_dir(home) / machines.FILE
     try:
-        return overrides.text_of(paths.fleet_dir(home) / machines.FILE, machines.WHAT), ""
-    except overrides.Refused as error:
+        text = overrides.text_of(path, machines.WHAT)
+        if len(text.encode("utf-8")) > EACH_MOST:
+            return "", f"{path} holds more than a job is handed ({EACH_MOST} bytes at most): the machines are not known"
+        if text:
+            machines.load(home, vms=())
+    except (overrides.Refused, machines.Refused) as error:
         return "", str(error)
+    except OSError as error:
+        return "", f"{path} cannot be read ({error.strerror or error}): the machines are not known"
+    return text, ""
 
 
-def _aliases(held: hosts.Layout) -> str:
-    """The managed SSH config's text as Layout.origins reads it: "" where the aliases are off, it is not there or it
-    cannot be read."""
+def _aliases(held: hosts.Layout) -> tuple[str, str]:
+    """The managed SSH config's text as Layout.origins reads it ("" where the aliases are off, it is not there or it
+    cannot be read) and "", or "" and why a job is handed none: it holds more than EACH_MOST bytes (review 676's L4),
+    which refuses a deploy alone."""
     from claude_vm.fleet import hosts as layout
 
     try:
         path = held.alias_file()
-        return path.read_text(encoding="utf-8") if path else ""
+        if not path:
+            return "", ""
+        with path.open("rb") as file:
+            data = file.read(EACH_MOST + 1)
+        if len(data) > EACH_MOST:
+            whole = f"{path} holds more than a job is handed ({EACH_MOST} bytes at most)"
+            return "", f"{whole}: which host each VM is on is not known"
+        return data.decode("utf-8"), ""
     except (layout.Refused, OSError, UnicodeDecodeError):
-        return ""
+        return "", ""
 
 
 def _fields(held: hosts.Layout, name: str) -> dict[str, object] | None:
