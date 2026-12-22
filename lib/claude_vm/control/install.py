@@ -167,13 +167,14 @@ def tree(release: str) -> tuple[dict[str, str], ...]:
     )
 
 
-def drop_in(listen: Sequence[str] = ()) -> str:
+def drop_in(listen: Sequence[str] = (), own: bool = False) -> str:
     """sshd's drop-in: no password, keepalives, a ListenAddress for each of listen; the bridge's and the jump's
     accounts each reading the key file the updater writes for it, with no AuthorizedKeysCommand; the bridge forwarding
-    nothing and the jump nothing but local TCP and no session; Match all closing the blocks."""
-    head = [f"ListenAddress {address}" for address in listen]
-    head += ["PasswordAuthentication no", "KbdInteractiveAuthentication no"]
-    head += [f"ClientAliveInterval {ALIVE[0]}", f"ClientAliveCountMax {ALIVE[1]}"]
+    nothing and the jump nothing but local TCP and no session; Match all closing the blocks. Where own (control --on),
+    no line outside the two accounts' blocks: the password and keepalive lines within them (card L20g)."""
+    sshd = ["PasswordAuthentication no", "KbdInteractiveAuthentication no"]
+    sshd += [f"ClientAliveInterval {ALIVE[0]}", f"ClientAliveCountMax {ALIVE[1]}"]
+    head = [f"ListenAddress {address}" for address in listen] + ([] if own else sshd)
     bridge = [
         f"AuthorizedKeysFile {names.AUTHORIZED_KEYS}",
         "AuthenticationMethods publickey",
@@ -194,6 +195,8 @@ def drop_in(listen: Sequence[str] = ()) -> str:
         "PermitUserRC no",
         "MaxSessions 0",
     ]
+    if own:
+        bridge, jump = [*sshd, *bridge], [*sshd, *jump]
     blocks = [f"Match User {names.BRIDGE}", *(f"    {line}" for line in bridge)]
     blocks += [f"Match User {names.JUMP}", *(f"    {line}" for line in jump), "Match all"]
     return "".join(f"{line}\n" for line in (*head, *blocks))
@@ -240,16 +243,18 @@ def _file(path: str, content: str, mode: int = FILE, validate: str = "") -> dict
     return {"path": path, "content": content, "mode": f"{mode:04o}", "validate": validate}
 
 
-def files(bridge: str, owner: str | None = None, listen: Sequence[str] = ()) -> tuple[dict[str, str], ...]:
+def files(
+    bridge: str, owner: str | None = None, listen: Sequence[str] = (), own: bool = False
+) -> tuple[dict[str, str], ...]:
     """Every file the role writes, root's: sshd's drop-in, the bridge's command, the firewall's table, needrestart's
-    line, unattended-upgrades', the bridge's ARP setting and polkit's rule; Refused for an interface the table cannot
-    name."""
+    line, unattended-upgrades', the bridge's ARP setting and polkit's rule, the drop-in and table a machine of the
+    person's where own (control --on); Refused for an interface the table cannot name."""
     try:
-        table = upkeep.table(bridge, owner)
+        table = upkeep.table(bridge, owner, own)
     except upkeep.Refused as refused:
         raise Refused(str(refused)) from None
     return (
-        _file(names.SSHD_DROP_IN, drop_in(listen), validate=f"{SSHD} -t -f %s"),
+        _file(names.SSHD_DROP_IN, drop_in(listen, own), validate=f"{SSHD} -t -f %s"),
         _file(names.BRIDGE_COMMAND, bridge_command(), PROGRAM),
         _file(names.FIREWALL, table, validate=f"{upkeep.NFT} -c -f %s"),
         _file(names.NEEDRESTART, upkeep.needrestart()),
@@ -438,7 +443,7 @@ STARTED: Final = (
     names.PATCH_TIMER,
 )
 RESTARTED: Final = (names.SSH_AGENT_UNIT, names.SERVICE_UNIT, names.KEYS_UNIT)
-INPUTS: Final = ("name", "agents", "owner", "listen", "distribution", "codename", "machine")
+INPUTS: Final = ("name", "agents", "owner", "listen", "distribution", "codename", "machine", "own")
 REPOSITORY_PACKAGES: Final = ("python3-debian",)
 KEYS: Final = {
     "tailscale.asc": "53c6f7dfbd774839d9f37e6c5022ba952108aba9a0e556a56f292a9eb605d7cf",
@@ -475,10 +480,12 @@ def plan(
     codename: str = "noble",
     run: str = RUN_FILESYSTEM,
     machine: str = "x86_64",
+    own: bool = False,
 ) -> Mapping[str, Any]:
     """The whole install for release on the control VM named name, its agents' bridge agents and the owner's interface
     owner, sshd listening on listen, under systemd's version systemd, on distribution's release codename and machine's
-    architecture: what the role applies, as plain data. Refused where /run is on run, a file system but a tmpfs."""
+    architecture, on a machine of the person's own where own (control --on): what the role applies, as plain data.
+    Refused where /run is on run, a file system but a tmpfs."""
     if run != RUN_FILESYSTEM:
         raise Refused(
             f"/run on this machine lies on {run}, not a {RUN_FILESYSTEM}: a job's "
@@ -487,7 +494,7 @@ def plan(
         )
     key, value = arp(agents)
     given = {"name": name, "agents": agents, "owner": owner or None, "listen": list(listen)}
-    given |= {"distribution": distribution, "codename": codename, "machine": machine}
+    given |= {"distribution": distribution, "codename": codename, "machine": machine, "own": own}
     return {
         "repository_packages": list(REPOSITORY_PACKAGES),
         "repositories": repositories(distribution, codename, machine),
@@ -498,7 +505,7 @@ def plan(
         "tree": list(tree(release)),
         "lib": {"python": python(release), "name": LIB_PATH, "content": f"{release_folder(release)}/lib\n"},
         "signers": {"src": f"{release_folder(release)}/{names.SIGNERS_NAME}", "path": names.SIGNERS},
-        "files": [*files(agents, owner or None, listen), inputs(**given)],
+        "files": [*files(agents, owner or None, listen, own), inputs(**given)],
         "units": [
             {"name": unit, "path": f"{SYSTEM_UNITS}/{unit}", "content": text}
             for unit, text in units(release, name, systemd).items()

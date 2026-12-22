@@ -2393,6 +2393,7 @@ def test_the_first_install_takes_the_release_by_its_tag_checked_and_synced_runs_
         "controller_bridge": "agents0",
         "controller_owner_interface": "eth0",
         "controller_listen": [],
+        "controller_own": False,
     }
     assert played["cwd"] == os.path.realpath(str(played["home"])) and not Path(str(played["cwd"])).exists()
     kept = folder.stat().st_ino
@@ -2639,6 +2640,7 @@ def test_the_installed_release_is_installed_again_under_the_tailnet_s_name_and_h
         "controller_bridge": "agents0",
         "controller_owner_interface": "eth0",
         "controller_listen": [],
+        "controller_own": False,
     }
     assert (host.place.releases / "v1.0.0").stat().st_ino == kept
     (host.root / "role-exit").write_text("2")
@@ -2653,10 +2655,37 @@ def test_the_installed_release_is_installed_again_under_the_tailnet_s_name_and_h
         "controller_bridge": "eth0",
         "controller_owner_interface": "",
         "controller_listen": [],
+        "controller_own": False,
     }
     assert json.loads(host.place.handed.read_text()) == {"name": named}
     assert updater.bridged(place, named, ADDRESS)["said"].startswith("This controller was handed over")
     assert len(_played(forge)) == 3
+
+
+def test_a_machine_of_the_person_s_own_keeps_its_interfaces_at_the_hand_over(forge: Forge) -> None:
+    """Review 687's H6: where the role last ran for a machine of the person's own (the inputs' OWN, control --on),
+    renamed and bridged run it again for one, the interface holding the address the owner's before the hand-over and
+    after it, the agents' bridge the placeholder still; FIRST takes OWN as yes alone."""
+    host = forge.host
+    ip = host.root / "ip"
+    ip.write_text(f"#!/bin/sh\necho '2: eth0    inet {ADDRESS}/24 brd 192.0.2.255 scope global eth0'\n")
+    ip.chmod(0o755)
+    place = dataclasses.replace(host.place, ip=str(ip))
+    host.place.inputs.parent.mkdir(parents=True, exist_ok=True)
+    host.place.inputs.write_text(json.dumps({"name": NAME, "agents": "agents0", "own": True}))
+    host.place.inputs.chmod(0o644)
+    forge.release("v1.0.0", 1)
+    forge.install("v1.0.0")
+    (host.root / "role-changed").write_text("1")
+    named = "control.tail0123.ts.net"
+    assert updater.renamed(place, named, "agents0", ADDRESS)["ok"] is True
+    assert updater.bridged(place, named, ADDRESS)["ok"] is True
+    own = {"controller_release": "v1.0.0", "controller_name": named, "controller_bridge": "agents0"}
+    own |= {"controller_owner_interface": "eth0", "controller_listen": [], "controller_own": True}
+    assert [each["given"] for each in _played(forge)] == [own, own]
+    request = {"version": "v1.0.0", "repository": "r", "signers": "s", "name": NAME, "agents": "b", "address": ADDRESS}
+    answered = updater.installing(json.dumps({**request, updater.OWN: "no"}).encode(), host.place)
+    assert answered["ok"] is False and "own, where it is given, is yes" in str(answered["said"]), answered
 
 
 def test_the_first_install_runs_only_before_the_hand_over_and_names_control_update_after_it(forge: Forge) -> None:

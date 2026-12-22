@@ -20,6 +20,7 @@ BRIDGE: Final = "aw-bridge"
 JUMP: Final = "aw-jump"
 ROOT: Final = "root"
 BOOTSTRAP: Final = "aw-bootstrap"
+BOOTSTRAP_RULE: Final = "/etc/sudoers.d/90-aw-bootstrap"
 CONTROL_VM: Final = "aw-control"
 EXPORT: Final = "aw-fleet"
 OUTSIDE: Final = (BOOTSTRAP, CONTROL_VM, EXPORT)

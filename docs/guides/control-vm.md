@@ -262,11 +262,10 @@ approval under `approvals_cli: typed:`) an agent with a shell and a pseudo-termi
 give, and the MCP tool never types.
 
 A controller on a machine of your own, always on, in place of a control VM (`aw control --on <machine>`), is not ready
-yet, and help leaves it out: for a fleet with a Proxmox host it is refused, nothing asked or changed. It is refused
-first where any of the control VM's options is given with it (`--rebuild` too), then by name, where the machine is one
-machines.yml lists (its name or its address), one of the fleet's Proxmox hosts (its name or its address) or this
-computer (`localhost`, a loopback address or its own host name): a controller never goes on a machine of the fleet it
-drives, and never on a host itself.
+yet, and help leaves it out. On that machine it would change the controller's own accounts, folders, packages and
+units, sshd's settings for its two accounts alone, and one firewall table of its own that holds the controller's HTTPS
+port to the tailnet and the interface you reach it on; your interfaces, your other services and sshd's password settings
+for every other account stay as they were.
 
 ## Approvals at a control VM
 

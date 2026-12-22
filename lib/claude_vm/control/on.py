@@ -6,18 +6,20 @@ of control's says plainly of a controller (N-23 section 13's points 10, 21 and 2
 from __future__ import annotations
 
 import os
+import re
 import socket
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from ..schema.printer import line
-from ..schema.words import EXITS
+from ..schema import printer
+from ..schema.printer import PLACEHOLDER, line
+from ..schema.words import EXITS, Line
 from ..text import one_line
 
 if TYPE_CHECKING:
     from ..fleet.paths import Home
 
-PROXMOX: Final = ("address", "gateway", "nameserver", "name", "no_tpm", "replan", "rebuild")
+PROXMOX: Final = ("address", "gateway", "nameserver", "no_tpm", "replan", "rebuild")
 ALONE: Final = "error: --on takes none of {flags}, which make a control VM on a Proxmox host: nothing was asked"
 MEMBER: Final = (
     "error: {machine} is {how} the fleet's machine {name} in machines.yml: a controller goes on a machine that is no"
@@ -35,12 +37,53 @@ HOSTED: Final = (
 )
 UNRESOLVED: Final = "error: {machine} is not reached as your ssh resolves it ({why}): nothing was asked"
 PLANNED: Final = (
-    "The controller goes on {machine}, at {address}, reached by your own SSH as {user}, port {port}:",
+    "The controller {name} goes on {machine}, at {address}, reached by your own SSH as {user}, port {port}:",
     "  an account {account} made there through your sudo, whose password is asked next and never kept, its one key"
-    " this computer's bootstrap key in {folder}, closed at the last step",
-    "  its host key taken at this first connection and pinned for {address} in {known_hosts}",
+    " this computer's bootstrap key in {folder}, closed at the last step or by its expiry a day after it is made,"
+    " whichever comes first",
+    "  its host key taken at this first connection and pinned for {address} in {known_hosts}, or checked against the"
+    " one pinned there already",
     "  this program's release installed there as on a control VM, then the same steps: the store, the tailnet, this"
     " computer enrolled, your passkey, the saves and the last step",
+    "  what it changes there: the controller's accounts, folders, packages and units, sshd's settings for its own two"
+    " accounts alone (a Match User block each), and one nftables table of its own that holds the controller's HTTPS"
+    " port to the tailnet and the interface it is reached on; your interfaces, your other services, and sshd's"
+    " password settings for every other account stay as they were",
+)
+NAME: Final = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\Z")
+NAMELESS: Final = (
+    "error: {machine} is an address, which names no controller: give the controller its name with --name, as {line};"
+    " nothing was asked"
+)
+UNNAMED: Final = (
+    "error: {name} is no controller's name: one is 1 to 63 letters, digits and hyphens, a letter or a digit first and"
+    " last; give another with --name; nothing was asked"
+)
+ON_DIFFERS: Final = (
+    "error: {record} keeps control --on's plan for the controller {name} on {address}, port {port}, and this run gives"
+    " another: nothing was asked. Run it as it was planned ({line}); or, for another machine than {address}, remove"
+    " its account {account} first ({remove}), then {record}"
+)
+PROBE: Final = ("systemctl", "is-enabled", "nftables.service")
+UNPROBED: Final = (
+    "error: {machine} was not reached by your own SSH as {user}, port {port} ({why}): nothing was asked or made there"
+)
+KEY_DIFFERS: Final = (
+    "error: {machine}'s host key is not the one {file} pins for {address}: nothing was asked or made there. Where that"
+    " machine was made again, remove that address's line alone ({unpin}), then run control --on again"
+)
+NOT_ED25519: Final = (
+    "error: {machine} offered its {kind} host key, and control pins an ed25519 key alone: give its sshd one (sudo"
+    " ssh-keygen -A makes each kind it lacks), then run control --on again; nothing was asked or made there"
+)
+NFTABLES: Final = (
+    "error: nftables.service is enabled on {machine}: its start and stop flush every table, Tailscale's chains too,"
+    " which tailscaled does not put back. Run systemctl disable nftables.service there and move any rules of your own"
+    " into a table that a unit of your own loads, then run control --on again; nothing was asked or made there"
+)
+REMOVE: Final = "sudo userdel -r {account} && sudo rm -f {rule}, run on {machine},"
+OPEN: Final = (
+    "  The account {account} stays on {machine} until its expiry, a day after it was made; {remove} removes it now."
 )
 SUDO_ASK: Final = "Your sudo password on {machine}, for the account {account} alone (never kept):"
 UNENROLLED: Final = "error: {account} was not made on {machine}: {why}; control --on run again goes on"
@@ -145,9 +188,52 @@ def control(run: Any, values: Mapping[str, object], environ: Mapping[str, str], 
     return EXITS["refused"]
 
 
+def named(machine: str, values: Mapping[str, object]) -> tuple[str, str]:
+    """The controller's name: --name's, else machine's first label where machine is no address (card L20g); with ""
+    where it is NAME's, else "" and why not (NAMELESS, UNNAMED)."""
+    import ipaddress
+
+    given = values.get("name")
+    if not given:
+        try:
+            ipaddress.ip_address(machine.removesuffix("."))
+        except ValueError:
+            given = _bare(machine).split(".")[0]
+        else:
+            nameless = Line("control", {**values, "name": PLACEHOLDER}, host_flag="")
+            return "", printer.said(NAMELESS, {"machine": machine, "line": nameless})
+    if not (isinstance(given, str) and NAME.fullmatch(given)):
+        return "", UNNAMED.format(name=given)
+    return given, ""
+
+
+def aliased(home: Home, reached: Reached) -> str:
+    """Why the machine ssh reached may not take the controller where its name did not say (card L20g, review 687's M2):
+    an address of this computer's, or one a machine machines.yml lists resolves to; "" where none. The fleet's files'
+    Refused where they cannot be read."""
+    import ipaddress
+
+    from ..fleet import machines
+
+    def addresses(name: str) -> set[str]:
+        try:
+            return {str(each[4][0]) for each in socket.getaddrinfo(name, None, socket.AF_INET, socket.SOCK_STREAM)}
+        except (OSError, UnicodeError):
+            return set()
+
+    address = ipaddress.IPv4Address(reached.address)
+    if address.is_loopback or address.is_unspecified or reached.address in addresses(socket.gethostname()):
+        return HERE.format(machine=reached.machine)
+    for listed in machines.load(home, vms=()):
+        if reached.address in addresses(listed.address):
+            how = f"by your ssh at {reached.address}, an alias of"
+            return MEMBER.format(machine=reached.machine, how=how, name=listed.name)
+    return ""
+
+
 async def resolved(job: Any, machine: str, environ: Mapping[str, str], program: str = "") -> Reached:
-    """machine as the person's ssh resolves it from their own ~/.ssh/config (ssh/resolved.py's -G): its IPv4 address,
-    account and port; ValueError, saying why, otherwise."""
+    """machine as the person's ssh, program, resolves it from their own ~/.ssh/config (ssh/resolved.py's -G): its IPv4
+    address, account and port; ValueError, saying why, otherwise."""
     import asyncio
     import ipaddress
     from pathlib import Path
@@ -168,9 +254,10 @@ async def resolved(job: Any, machine: str, environ: Mapping[str, str], program: 
 
 
 def installed(run: Any, home: Home, machine: str, values: Mapping[str, object], environ: Mapping[str, str]) -> int:
-    """The controller installed on machine, of a fleet with no Proxmox host (card L20g): the plan and the yes, the
-    export, the bootstrap account made by the person's SSH and sudo (enrolled), then bootstrap._half at a Where with
-    no host. The exit status."""
+    """The controller installed on machine, of a fleet with no Proxmox host (card L20g): refused first where there is
+    no terminal, no screen for the passkey's link (but where a record hands over) or no controller's name (named);
+    then the plan and the yes, the export, the bootstrap account made by the person's SSH and sudo (enrolled), then
+    bootstrap._half at a Where with no host, its words said of the machine (spoken). The exit status."""
     import sys
 
     from .. import runs
@@ -193,10 +280,17 @@ def installed(run: Any, home: Home, machine: str, values: Mapping[str, object], 
         filled = {"file": records.path(home), "init": Line("init", {}, host_flag="")}
         print(bootstrap.printer.said(bootstrap.UNRECORDED, filled), file=sys.stderr)
         return EXITS["refused"]
-    said: list[str] = []
+    if not ask.shows() and fleet_record.handing_over is None:
+        print(bootstrap.NO_SCREEN, file=sys.stderr)
+        return EXITS["refused"]
+    name, unnamed = named(machine, values)
+    if unnamed:
+        print(unnamed, file=sys.stderr)
+        return EXITS["refused"]
+    told: list[str] = []
 
     async def body(ctx: Any) -> int:
-        return await _body(ctx, home, machine, fleet_record, values, environ, said)
+        return await _body(ctx, home, (machine, name), fleet_record, values, environ, told)
 
     draft = runs.Draft(
         paths.jobs_dir(home),
@@ -214,21 +308,57 @@ def installed(run: Any, home: Home, machine: str, values: Mapping[str, object], 
     except bootstrap.Refused as refusal:
         print(refusal, file=sys.stderr)
         return EXITS["refused"]
-    for each in said:
-        print(each, file=sys.stderr if status else sys.stdout)
+    noun, again = spoken(machine, values)
+    for each in told:
+        print(bootstrap.worded(each, noun, again), file=sys.stderr if status else sys.stdout)
     return status
+
+
+def spoken(machine: str, values: Mapping[str, object]) -> tuple[str, Line]:
+    """How control's half names machine and its run again under --on (bootstrap.worded): the noun, the line."""
+    return f"the machine {machine}", Line("control", values, host_flag="")
+
+
+def removal(machine: str) -> str:
+    """The commands that remove the bootstrap account on machine, its sudo rule too, run there."""
+    from . import names
+
+    return REMOVE.format(machine=machine, account=names.BOOTSTRAP, rule=names.BOOTSTRAP_RULE)
+
+
+def second(folder: Any, plan: Any, machine: str) -> str:
+    """Why plan may not be made where folder's record keeps another (review 687's M3): control --on's plan for another
+    machine (ON_DIFFERS, with --on's own line) or a control VM's (bootstrap.DIFFERS); "" where it keeps none or plan's.
+    bootstrap.Refused where the record is no record of control's."""
+    from . import bootstrap, names
+
+    kept = bootstrap.recorded(folder)
+    same = kept is not None and {field: kept.get(field) for field in plan.kept} == plan.kept
+    if kept is None or (same and kept.get("port", bootstrap.PORT) == plan.port):
+        return ""
+    record = folder / bootstrap.RECORD
+    if kept["host"]:
+        filled = {"record": record, "vmid": kept["vmid"], "kept": bootstrap._described(kept)}
+        return bootstrap.printer.said(bootstrap.DIFFERS, {**filled, "line": bootstrap._line(kept)})
+    address = str(kept["address"]).partition("/")[0]
+    again = Line("control", {"on": address, "name": kept["name"]}, host_flag="")
+    filled = {"record": record, "name": kept["name"], "address": address, "port": kept.get("port", bootstrap.PORT)}
+    return printer.said(ON_DIFFERS, {**filled, "line": again, "account": names.BOOTSTRAP, "remove": removal(address)})
 
 
 async def _body(
     ctx: Any,
     home: Home,
-    machine: str,
+    given: tuple[str, str],
     fleet_record: Any,
     values: Mapping[str, object],
     environ: Mapping[str, str],
     said: list[str],
 ) -> int:
-    """installed's run: the plan and the yes, the export, enrolled, then control's half at a Where with no host."""
+    """installed's run, of the machine given and the controller's name: the machine resolved and refused where it may
+    not take the controller; a record handing over sent its last step again (rehanded); else the plan and the yes, the
+    checks no enrolment passes (probed), the export, enrolled, then control's half at a Where with no host, which names
+    the machine as spoken does."""
     import asyncio
 
     from ..engine import fleet as fleets
@@ -241,13 +371,8 @@ async def _body(
     from .client import state
 
     b = bootstrap
+    machine, name = given
     folder = state.folder(home)
-    try:
-        reached = await resolved(ctx.job, machine, environ)
-    except ValueError as error:
-        said.append(UNRESOLVED.format(machine=machine, why=one_line(str(error), 200)))
-        return EXITS["refused"]
-    plan = b.Plan("", "", 0, "", "", "", _bare(machine).split(".")[0], f"{reached.address}/32", "", "", False)
     try:
         host = await asyncio.to_thread(fleets.open_machines, home, (), environ)
         adopted = [each.name for each in await asyncio.to_thread(listed_machines.load, home, vms=())]
@@ -257,23 +382,49 @@ async def _body(
     with host:
         key = host.vault_key
         assert key is not None
+        program = str(host.values["ssh_executable"].value or b.SSH)
+        try:
+            reached = await resolved(ctx.job, machine, environ, program)
+        except ValueError as error:
+            said.append(UNRESOLVED.format(machine=machine, why=one_line(str(error), 200)))
+            return EXITS["refused"]
+        plan = b.Plan("", "", 0, "", "", "", name, f"{reached.address}/32", "", "", False, reached.port)
+        try:
+            refused = await asyncio.to_thread(aliased, home, reached)
+            refused = refused or await asyncio.to_thread(second, folder, plan, machine)
+        except (listed_machines.Refused, b.Refused) as error:
+            refused = f"error: {one_line(str(error), None).removeprefix('error: ')}: nothing was asked"
+        if refused:
+            said.append(refused)
+            return EXITS["refused"]
+        noun, again = spoken(machine, values)
+        where = b.Where(home, (), environ, lambda: key, {})
+        half = b.Half(ctx, where, plan, folder, program, values, said, fleet_record, None, None, None, [], noun, again)
+        if fleet_record.handing_over is not None:
+            return await b._half(half).rehanded(fleet_record.handing_over.controller)
         target = b.export_target(fleet_record.fleet, values.get("export"))
         try:
             await asyncio.to_thread(exports.checked, home, target)
         except exports.Refused as refusal:
             said.append(b.UNEXPORTED.format(why=one_line(str(refusal), None).removeprefix("error: ")))
             return EXITS["refused"]
-        filled = {**reached._asdict(), "account": names.BOOTSTRAP, "folder": folder}
+        filled = {**reached._asdict(), "name": name, "account": names.BOOTSTRAP, "folder": folder}
         filled["known_hosts"] = folder / state.KNOWN_HOSTS
         planned = [each.format(**filled) for each in PLANNED]
         question = [*planned, *said_plainly(adopted), b.EXPORTING.format(target=target), "Install it? (yes/no)"]
         if await ask.ask(ctx, "\n".join(question), "no", ("yes", "no")) != "yes":
             said.append(b.LEFT)
             return EXITS["refused"]
+        reaching = await probed(ctx, host, plan, reached, folder)
+        if isinstance(reaching, str):
+            said.append(reaching)
+            return EXITS["refused"]
         sealing = await b._passphrase(ctx, b.EXPORT_ASK, b.EXPORT_AGAIN, (b.EXPORT_UNTYPED, b.EXPORT_UNMATCHED))
         if isinstance(sealing, str):
             said.append(sealing)
             return EXITS["refused"]
+        half.sealed_with.append(sealing)
+        made = False
         try:
             await asyncio.to_thread(folder.mkdir, 0o700, True, True)
             if await asyncio.to_thread(b.prepared, folder, plan) is None:
@@ -283,67 +434,122 @@ async def _body(
                 b.exported, home, key, target, sealing, folder, kept, b.EXPORT_REFUSED, environ
             )
             public = await asyncio.to_thread(b.bootstrap_key, folder)
-            refused = await enrolled(ctx, host, plan, reached, public, folder)
+            made, refused = await enrolled(ctx, host, plan, reached, public, folder, reaching)
         except b.Refused as refusal:
             said.append(str(refusal))
-            return EXITS["refused"]
+            return _open(said, machine, made, EXITS["refused"])
         except OSError as error:
             why = one_line(f"{error.filename or folder}: {error.strerror or error}", 300)
             said.append(b.UNREACHED.format(why=why))
-            return EXITS["failed"]
+            return _open(said, machine, made, EXITS["failed"])
         if refused:
             said.append(refused)
-            return EXITS["failed"]
+            return _open(said, machine, made, EXITS["failed"])
         typed = await b._passphrase(ctx)
         if isinstance(typed, str):
             said.append(typed)
-            return EXITS["refused"]
-        where = b.Where(home, (), environ, lambda: key, {})
-        program = str(host.values["ssh_executable"].value or b.SSH)
-        half = b.Half(ctx, where, plan, folder, program, values, said, fleet_record, None, None, None, [sealing])
+            return _open(said, machine, True, EXITS["refused"])
         head = {"name": plan.name, "vmid": None, "address": plan.ip, "folder": folder}
         head["exported"] = " ".join([b.EXPORTED.format(target=target), *exported[2]])
-        return await b._half(half).answered(roads.Way(()), typed, {}, head)
+        status = await b._half(half).answered(roads.Way(()), typed, {}, head)
+        return _open(said, machine, True, status)
 
 
-async def enrolled(ctx: Any, host: Any, plan: Any, reached: Reached, public: str, folder: Any) -> str:
-    """The bootstrap account made on reached by the person's own SSH and sudo (account.bootstrap, card L20g), its host
-    key taken at that first use and pinned for plan's address in folder (bootstrap.pinned): "" where it was, else
-    UNENROLLED. bootstrap.Refused where the key is not pinned."""
+def _open(said: list[str], machine: str, made: bool, status: int) -> int:
+    """status, OPEN said where the bootstrap account was made and the run did not finish (review 687's H2)."""
+    from . import names
+
+    if made and status != EXITS["done"]:
+        said.append(OPEN.format(account=names.BOOTSTRAP, machine=machine, remove=removal(machine)))
+    return status
+
+
+class Probed(NamedTuple):
+    """The machine reached past its first connection (probed): the Target that checks its host key, and that key."""
+
+    target: Any
+    key: Any
+
+
+async def probed(ctx: Any, host: Any, plan: Any, reached: Reached, folder: Any) -> Probed | str:
+    """The machine reached by the person's own SSH before anything is asked or made there (review 687's H1, H2 and
+    L5): strict against the key folder pins for plan's address where one is, else taking its key at this first use;
+    refused where it is not reached, its key differs or is no ed25519 key, or nftables.service is enabled there (the
+    controller role's refusal). Probed, or the refusal."""
+    import shlex
+
     from ..engine import fleet as fleets
     from ..engine import routes as roads
-    from ..guest import account, remote
-    from ..runs import ask
-    from ..secret import Secret
+    from ..guest import account
     from ..ssh import hostkeys, runner
-    from . import bootstrap, names
+    from . import bootstrap
+    from .client import state
 
-    told = {"machine": reached.machine, "account": names.BOOTSTRAP}
-    identity = runner.listed_identity(plan.name)
+    told = {"machine": reached.machine, "user": reached.user, "port": reached.port}
     try:
+        identity = runner.listed_identity(plan.name)
         route = await roads.settle(ctx, host, vms=False)
         listed = fleets.Target(
             kind=fleets.MACHINE, name=plan.name, identity=identity, host=fleets.LISTED, node="", vmid=0,
             user=reached.user, address=reached.address, port=reached.port,
         )  # fmt: skip
         [at] = await route.targets([listed])
-        first = await route.first_use(at)
-    except (roads.Refused, runner.Refused) as error:
-        return UNENROLLED.format(**told, why=one_line(str(error), 300).removeprefix("error: "))
+        first = await route.first_use(at, again=True)
+        scratch = first.known_hosts
+        assert scratch is not None
+        kept = _pin(folder, plan.ip)
+        if kept is not None:
+            hostkeys.seeded(scratch, identity, kept)
+            first = route.checked(first)
+    except (roads.Refused, runner.Refused, hostkeys.Refused, OSError) as error:
+        return UNPROBED.format(**told, why=one_line(str(error), 300).removeprefix("error: "))
+    done = await runner.run(ctx.job, first, PROBE, b"", account.LIMITS, dict(host.environ))
+    if not isinstance(done, runner.Done):
+        if kept is not None and runner.key_changed(done.said):
+            unpin = bootstrap.UNPIN.format(ip=plan.ip, file=shlex.quote(os.fspath(folder / state.KNOWN_HOSTS)))
+            return KEY_DIFFERS.format(**told, file=folder / state.KNOWN_HOSTS, address=plan.ip, unpin=unpin)
+        return UNPROBED.format(**told, why=one_line(done.said, 300) or "it said nothing")
+    try:
+        key = kept or hostkeys.taken(scratch, identity)
+    except hostkeys.Refused as error:
+        return UNPROBED.format(**told, why=f"its host key was not taken ({one_line(str(error), 200)})")
+    if key.type != "ssh-ed25519":
+        return NOT_ED25519.format(**told, kind=key.type)
+    if [each.strip() for each in done.lines[:1]] == ["enabled"]:
+        return NFTABLES.format(**told)
+    return Probed(route.checked(first), key)
+
+
+def _pin(folder: Any, ip: str) -> Any:
+    """The host key folder's known-hosts file pins for ip (bootstrap's), or None."""
+    from ..ssh import hostkeys
+    from . import bootstrap
+
+    pin = [row.split(" ", 1)[1] for row in bootstrap._filed(folder) if row.split(" ", 1)[0] == ip]
+    return hostkeys.parse(pin[0]) if pin else None
+
+
+async def enrolled(
+    ctx: Any, host: Any, plan: Any, reached: Reached, public: str, folder: Any, reaching: Probed
+) -> tuple[bool, str]:
+    """The bootstrap account made on reached by the person's own SSH and sudo (account.bootstrap, card L20g), on
+    reaching's Target, which checks the host key probed took, then that key pinned for plan's address in folder
+    (bootstrap.pinned): whether the account was made, with "" or why not (UNENROLLED, or the pin's refusal)."""
+    from ..guest import account, remote
+    from ..runs import ask
+    from ..secret import Secret
+    from . import bootstrap, names
+
+    told = {"machine": reached.machine, "account": names.BOOTSTRAP}
     typed = await ask.ask(ctx, SUDO_ASK.format(**told), Secret(""), hidden=True)
     held = typed if isinstance(typed, Secret) else Secret(typed)
     password = remote.Password(lambda: held)
-    found = await account.bootstrap(ctx.job, first, (public,), env=dict(host.environ), password=password)
+    found = await account.bootstrap(ctx.job, reaching.target, (public,), env=dict(host.environ), password=password)
     if not isinstance(found, account.Made):
         assert isinstance(found, (account.Refused, account.SudoRefused, account.NotReached))
-        return UNENROLLED.format(**told, why=one_line(account.sentence(found), 300).rstrip("."))
-    assert at.known_hosts is not None and first.known_hosts is not None
+        return False, UNENROLLED.format(**told, why=one_line(account.sentence(found), 300).rstrip("."))
     try:
-        if first.first_use:
-            key = hostkeys.taken(first.known_hosts, identity)
-        else:
-            key = hostkeys.kept(at.known_hosts, identity)[0]
-    except (hostkeys.Refused, IndexError) as error:
-        return UNENROLLED.format(**told, why=f"its host key was not taken ({one_line(str(error), 200)})")
-    bootstrap.pinned(folder, plan.ip, f"{key.type} {key.body}")
-    return ""
+        bootstrap.pinned(folder, plan.ip, f"{reaching.key.type} {reaching.key.body}")
+    except bootstrap.Refused as refusal:
+        return True, str(refusal)
+    return True, ""
