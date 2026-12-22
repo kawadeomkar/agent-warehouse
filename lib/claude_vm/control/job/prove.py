@@ -5,7 +5,6 @@ signing through the relay, J5's read of its marker and sudo -n true, nothing els
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import os
 from collections.abc import Awaitable, Callable, Mapping
@@ -129,6 +128,8 @@ def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | Non
 async def scan(ctx: Context) -> str:
     """The work of a scan: ssh-keyscan of the machine's address and port as the controller's machines.yml gives them,
     the keys said in the event SCANNED ("<type> <base64>" each); Refused where none answered in SCAN_MOST."""
+    import asyncio
+
     from claude_vm.control.job.main import Refused
     from claude_vm.ssh import hostkeys
 
@@ -191,6 +192,8 @@ class Prove:
     reach: Callable[[Context, str, Listed, str], Awaitable[tuple[Job, runner.Target, Mapping[str, str]]]] = reached
 
     async def __call__(self, ctx: Context) -> str:
+        import asyncio
+
         from claude_vm.control.job.main import Refused
         from claude_vm.control.service.api import Refused as Answered
 
