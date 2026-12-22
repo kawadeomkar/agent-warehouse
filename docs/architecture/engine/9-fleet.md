@@ -922,8 +922,10 @@ file. The archive is sealed with a passphrase, asked twice, hidden, at a termina
 the age public key `--recipient` names, the one way with no terminal, and written `O_EXCL`, never through a link, at
 0600 whatever the umask, nothing left where a write fails; never past the bounds `read` takes back, and never in the
 fleet's folder or in a git work tree (`git rev-parse --show-toplevel` from the target's folder), which a person copies
-or a commit may publish: the refusal names a place outside. A fleet with no host's folder is refused (`HOSTLESS`): an
-import reads no fleet of machines alone yet. The handler holds the fleet's lock exclusively, as `init` does in every
+or a commit may publish: the refusal names a place outside. A fleet of machines alone, with no host's folder, is
+exported as one with hosts, its `machines.yml` and its vault in it and no hop's key asked (card L71); the controller's
+import reads it ([§16.11](11-control.md)), and `init --import` at a computer still refuses one (`importing.NO_HOST`),
+whose hosts it reads first. The handler holds the fleet's lock exclusively, as `init` does in every
 mode, opens the key as `vault` does, and checks the target and the fleet before it asks the passphrase. The dispatch
 hands it `init --export` (16.3's `BY_OPTION`, whose option given at all, even empty, takes its handler, and given empty
 is refused there in one sentence), so `engine/init.py` never sees it; `init.2` and `init.3` keep `--recipient` beside
