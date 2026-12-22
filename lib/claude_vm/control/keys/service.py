@@ -1030,9 +1030,16 @@ class Holder:
         grant = self._grant(peer)
         if not grant.allowed.export:
             raise Refused("grant.refused")
+        import asyncio
+
+        from claude_vm.control.keys import relay
+
         document = self._made().exported()
+        filed: dict[str, str] = {}
+        if self.agent is not None:
+            filed = await asyncio.to_thread(relay.filed_keys, self.agent.known_hosts)
         self.log(grant, EXPORT)
-        return {"store": document}
+        return {"store": document, "hosts": filed}
 
     async def _slot_add(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         import asyncio

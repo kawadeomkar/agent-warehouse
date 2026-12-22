@@ -1232,8 +1232,10 @@ host key of a VM the controller made after the hand-over: the controller files e
 (`keys/relay.py`'s `kept`), which neither the store's document (`Store.exported`) nor a controller's export
 (`fleet/export.py`'s `CONTROLLER_TOP`) carries, and this computer's proof checks a VM's key strictly against its own
 file, never taking one at first use, so such a VM is not proved and the retire stops before the record (`UNPROVED`,
-`tests/unit/test_control_retire.py`). The hand-back is to carry the keys the key holder files, public keys alone, and
-the import to file each where none is, refusing one filed that differs (cards L62's and L63's).
+`tests/unit/test_control_retire.py`). Every controller's export, so the hand-back too, now carries the keys the key
+holder files, public keys alone (`fleet/export.py`'s `vm_host_keys`, card L62: the key holder's `store.export` answers
+them beside the store, `relay.filed_keys`); the import is to file each where none is, refusing one filed that differs
+(card L63).
 `--on <machine>` (card L20c, `control/on.py`), the controller on a machine of the person's own in place of a control VM,
 is out of help and the command reference until card L20g (`until`) and refused before anything: first with any of the
 control VM's options, `--rebuild` too (`ALONE`); then by name (`refusal`: this computer, which is `localhost`,
