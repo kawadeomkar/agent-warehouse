@@ -1,8 +1,7 @@
-"""The retire's hold at the controller (card L25a, §16.11): retire.hold keeps the computer's device that asks as the
-holder (jobs.HOLD) in the transaction that reads the jobs still open, from which every job's admission but an export's
-is refused controller.held (jobs._admit); retire.drained reads the same and writes nothing. Each answers at once, never
-waiting on a job: the jobs open, each with what it locks, and the digest of the key holder's store as an export would
-carry it. Admitted to a computer's bridge alone (admission.py), no passkey asked: the retire is the person's own."""
+"""The retire's hold at the controller (card L25a, §16.11): retire.hold keeps the asking computer's device as the
+holder (jobs.HOLD) in the transaction that reads the jobs still open, from which only an export and the holder's own
+key job (jobs.KEYED) are admitted (jobs._admit); retire.drained reads the same and writes nothing. Each answers at
+once: the jobs open, each with what it locks, and the digest of the key holder's store as an export carries it."""
 
 from __future__ import annotations
 

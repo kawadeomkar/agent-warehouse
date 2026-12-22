@@ -51,6 +51,7 @@ INPUTS: Final = "inputs.json"
 HANDED_IN: Final = "handed.sqlite"
 AGENT: Final = "agent"
 HOLD: Final = "retire.held"
+KEYED: Final = names.RETIRE_KEYED
 DEPLOYS_MOST: Final = 20  # §16.11
 FOLDER_MODE: Final = 0o770
 INPUTS_MODE: Final = 0o640
@@ -934,7 +935,7 @@ def _admit(
         return _Taken(made[0], made[3], False) if made[1:3] == (method, arguments) else refused("request.reused")
     if busy is not None and busy():
         return refused(api.BUSY)
-    if method != names.EXPORT_BACKUP and holder(connection) is not None:
+    if not _held_admits(method, caller, connection):
         return refused(api.HELD)
     creates = _creates(capped, device, connection)
     if creates is None:
@@ -955,6 +956,21 @@ def _admit(
     )
     audit(connection, Act(device, role, method, job, "admitted", approval))
     return _Taken(job, "admitted", True)
+
+
+def _held_admits(method: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:
+    """Whether method, asked by caller, is admitted as the controller's hold stands: any job where none does; while
+    one does, an export (the retire's export again inside the window where the store changed) and the retire's own key
+    job (KEYED) where the holding computer asks it over its bridge, and no other job (review 673's L1)."""
+    held = holder(connection)
+    if held is None or method == names.EXPORT_BACKUP:
+        return True
+    from claude_vm.control.service.admission import Kind
+
+    if method != KEYED or caller.role is not names.Role.BRIDGE or caller.device != held:
+        return False
+    kind = connection.execute("SELECT kind FROM devices WHERE name = ?", (held,)).fetchone()
+    return kind is not None and kind[0] == Kind.COMPUTER
 
 
 def holder(connection: sqlite3.Connection) -> str | None:
