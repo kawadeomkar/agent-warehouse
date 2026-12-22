@@ -7,9 +7,11 @@ its node by whois of the connection's address and its row by root's device.first
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import io
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -258,6 +260,48 @@ def test_a_serve_that_does_not_take_and_a_key_out_of_its_form_are_refused() -> N
         handover.joined(_tailnet("tskey-api-notAKeyOfAnyKindAtAll0000"), run=Tailscale())
     no_https = handover.joined(_tailnet(https=False), run=Tailscale(status=JOINED))
     assert no_https["served"] is False
+
+
+FAKE_TAILSCALE = Path(__file__).resolve().parents[1] / "molecule" / "fake_tailscale.sh"
+
+
+def test_the_tailnet_step_against_the_scenario_s_fake_tailscale_says_its_refusals_and_serves_the_page_once(
+    tmp_path: Path,
+) -> None:
+    """The controller scenario's tailnet step runs against tests/molecule/fake_tailscale.sh (card L18l): with no key it
+    asks for one; a key Tailscale refuses is said, nothing joined; a tagged key joins and Serve refused stops the step
+    there, said; run again, the page served on the full name serve status names; and again, neither up nor serve. The
+    page served stays the name's it was served under: once the node's name is another, served again; and logged out,
+    no page is served, so the join again serves it."""
+    run = functools.partial(subprocess.run, env={**os.environ, "TS_FAKE_DIR": str(tmp_path)})
+    tailscale = ("sh", str(FAKE_TAILSCALE))
+    asked = handover.joined(_tailnet(), tailscale, run)
+    with pytest.raises(handover.Unhanded, match="tailscale up ended with exit 1: backend error: invalid key"):
+        handover.joined(_tailnet("tskey-auth-kExpiredUnitTestsOnly-0000000000"), tailscale, run)
+    (tmp_path / "serve-refused").write_text("")
+    with pytest.raises(handover.Unhanded, match="tailscale serve ended with exit 1: error: Serve is not enabled"):
+        handover.joined(_tailnet("tskey-auth-kTaggedUnitTestsOnly-00000000000"), tailscale, run)
+    (tmp_path / "serve-refused").unlink()
+    answer = handover.joined(_tailnet(), tailscale, run)
+    again = handover.joined(_tailnet(), tailscale, run)
+    calls = (tmp_path / "calls.log").read_text().splitlines()
+    assert asked == {"ok": True, "joined": False, "said": "The control VM is not on the tailnet yet."}
+    assert {key: answer[key] for key in ("joined", "served", "name", "node")} == {
+        "joined": True,
+        "served": True,
+        "name": "aw-control.tail1234.ts.net",
+        "node": "nFAKE",
+    }
+    counted = [sum(each.startswith(verb) for each in calls) for verb in ("up ", "serve --bg ")]
+    assert again == answer and counted == [2, 2]
+    assert f"serve --bg --https=443 unix:{names.PAGE_SOCKET}" in calls
+    (tmp_path / "suffix").write_text("tail5678.ts.net")
+    renamed = handover.joined(_tailnet(), tailscale, run)
+    run(["sh", str(FAKE_TAILSCALE), "logout"], check=True)
+    joined_again = handover.joined(_tailnet("tskey-auth-kTaggedUnitTestsOnly-00000000000"), tailscale, run)
+    calls = (tmp_path / "calls.log").read_text().splitlines()
+    assert (renamed["name"], renamed["served"], joined_again["served"]) == ("aw-control.tail5678.ts.net", True, True)
+    assert sum(each.startswith("serve --bg ") for each in calls) == 4
 
 
 def test_the_program_answers_one_line_and_refuses_another_step(monkeypatch, capsys) -> None:

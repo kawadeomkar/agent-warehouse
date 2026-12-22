@@ -357,7 +357,7 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     kinds += ["retire.lift"]
     kinds += [controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL, controller.SET, controller.FIRST]
     kinds += [controls.DEVICES, controls.TRAIL, controls.RUNNING, controls.MACHINES, controls.REMOVE, controls.FREE]
-    kinds += [controls.REVIEWED, controls.RELEASED]
+    kinds += [controls.REVIEWED, controls.RELEASED, controls.LISTED]
     kinds += [*names.JOB_KINDS, status_read.SHOWN, "logs", "settings", "settings.set", "vault", "host", api.TAKEN]
     kinds += [road.ROAD, "signin.read"]
     assert sorted(made.api.operations) == sorted(kinds)

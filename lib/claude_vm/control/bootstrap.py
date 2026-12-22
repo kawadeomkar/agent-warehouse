@@ -236,6 +236,13 @@ ADOPTED_STOPPED: Final = (
     "{name}: the run stopped before it, unread, so it is kept on the hand-over's list until a run again reads it."
 )
 UNREAD_NAMES: Final = "machines.yml lists"
+LISTED_SENT: Final = (
+    "machines.yml changed since the controller last took it, so this computer sent it, and the controller's copy is"
+    " it now."
+)
+LISTED_UNSENT: Final = "machines.yml changed since the controller last took it, and was not sent: {why}"
+LISTED_UNREAD: Final = "it answered in a form this aw does not read"
+LISTED_LARGE: Final = "it holds more than the controller hands a job ({most} bytes at most)"
 UNREAD_DIGEST: Final = "unread"
 UNLISTED_NOW: Final = (
     "{name}: machines.yml lists it no longer, so it is taken off the hand-over's list, nothing changed on it; its"
@@ -976,6 +983,65 @@ def _imported(folder: Path, digest: object) -> None:
         written = {**said, "imported": digest, "imported_vault": said.get("export_vault", "")}
         written["imported_machines"] = said.get("export_machines", "")
         atomic.replace(folder / RECORD, json.dumps(written, indent=2) + "\n", 0o600)
+
+
+def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], connect: Any = None) -> str:
+    """The fleet's machines.yml sent to controller (machines.listed, over this computer's session) where it is not the
+    copy the controller took last (imported_machines, the digest kept; review 682's M1), its digest then kept:
+    LISTED_SENT, or "" where nothing was sent. Refused (LISTED_UNSENT) where it was not."""
+    import hashlib
+
+    from ..fleet import export, paths
+    from . import layer
+    from .client import transport
+    from .service import controls
+
+    folder = state.folder(home)
+    taken = (recorded(folder) or {}).get("imported_machines", "")
+    if taken == _listed_digest(home):
+        return ""
+    try:
+        found = export.listed(home)
+        text = "" if found is None else found.decode()
+    except ValueError as refusal:
+        raise Refused(LISTED_UNSENT.format(why=one_line(str(refusal), 300).removeprefix("error: "))) from None
+    digest = "" if found is None else hashlib.sha256(found).hexdigest()
+    if taken == digest:
+        return ""
+    if len(text.encode()) > layer.EACH_MOST:
+        raise Refused(LISTED_UNSENT.format(why=LISTED_LARGE.format(most=layer.EACH_MOST)))
+    why = ""
+    try:
+        session = (connect or transport.connect)(state.read(folder, controller), paths.control_dir(environ))
+    except (state.Unenrolled, transport.Skewed, transport.Lost) as unreached:
+        why = str(unreached)
+    else:
+        try:
+            answer = session.call(controls.LISTED, {"text": text})
+        except transport.Answered as answered:
+            why = ": ".join([answered.code, answered.message, *answered.facts.values()])
+        except transport.Lost as lost:
+            session.end()
+            why = str(lost)
+        else:
+            held = {"digest": hashlib.sha256(text.encode()).hexdigest(), "listed": True}
+            why = "" if answer == held else LISTED_UNREAD
+        finally:
+            session.close()
+    if why:
+        raise Refused(LISTED_UNSENT.format(why=one_line(why, 600).removeprefix("error: ").rstrip(".")))
+    _listed_taken(folder, digest)
+    return LISTED_SENT
+
+
+def _listed_taken(folder: Path, digest: str) -> None:
+    """digest, of the machines.yml the controller now holds, kept in folder's record as imported_machines (card
+    L69), where there is a record."""
+    from .. import store as atomic
+
+    said = recorded(folder)
+    if said is not None:
+        atomic.replace(folder / RECORD, json.dumps({**said, "imported_machines": digest}, indent=2) + "\n", 0o600)
 
 
 def _export_kept(folder: Path, vault: str, listed: str = "") -> dict[str, Any] | None:
@@ -2138,9 +2204,10 @@ async def adopted_over(
     say: Callable[[str], None],
     pool: Callable[[], Awaitable[None]] | None = None,
 ) -> tuple[int, str]:
-    """The adopted machines machines.yml lists handed over to controller (card L20f, §16.11): each reached by the
-    person's key (client/handing.py), scanned and proved by the controller's jobs, its marker written here, a stop
-    refusing each not begun; pool (the pools' marks, a first run's) run once. The status (J6's) and what is said."""
+    """The adopted machines machines.yml lists handed over to controller (card L20f, §16.11), the file sent first where
+    the controller's copy is another (_relisted): each reached by the person's key (client/handing.py), scanned and
+    proved by the controller's jobs, its marker written here, a stop refusing each not begun; pool (the pools' marks,
+    a first run's) run once. The status (J6's) and what is said."""
     import asyncio
     import contextlib
 
@@ -2161,6 +2228,7 @@ async def adopted_over(
 
     try:
         listed = [each.name for each in await asyncio.to_thread(listed_machines.load, home, vms=())]
+        sent = await asyncio.to_thread(_relisted, home, controller, environ)
         unlisted = await asyncio.to_thread(_unlisted, home, controller, listed)
     except (listed_machines.Refused, Refused) as error:
         await named()
@@ -2169,6 +2237,7 @@ async def adopted_over(
         return EXITS["failed"], printer.said(ADOPTED_UNHANDED, filled)
     released = {each: Line("release", {"name": each}, host_flag="") for each in unlisted}
     gone = [printer.said(UNLISTED_NOW, {"name": each, "release": again}) for each, again in released.items()]
+    gone = [part for part in (sent, *gone) if part]
     if not listed:
         await named()
         return EXITS["done"], " ".join(gone)

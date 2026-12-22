@@ -313,7 +313,8 @@ writer of the current host, the literal list of `host.yml`'s fields, and the sca
 `fleet/machines.yml`, a mapping from each machine's name to its `address`, its `user`, and where wanted its `port`,
 its `repos` and `automation`, true or false (`AUTOMATION`, the account of the product's it opts the machine in to,
 card L20d, [§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)); the product reads it and
-never writes it, and `init` prints `EXAMPLE`, the block to copy. `load(home,
+never writes it but as a controller's copy, which its import and a computer's `machines.listed` write
+([§16.11](11-control.md)), and `init` prints `EXAMPLE`, the block to copy. `load(home,
 vms=...)` reads it with the overrides' one reader of literals (`overrides.literals`: no expression, anchor, alias or key
 given twice), so it is a plain mapping before any field is held, and returns the machines in the file's order, none
 where the file is not there. A machine's name is its SSH alias, which every connection of this computer's meets first,

@@ -1017,7 +1017,11 @@ a key typed before the question, as after a menu, is flushed by the question's c
 line, written or kept, and no Tailscale API credential asked for; after `up` the state is settled again, and one not
 `Running` is refused saying the key was given; a node joined with no tag is logged out again and refused; then Serve to the page's socket where `serve status` names none. Each step reads what is there before it acts, so a
 stop at either is finished by running again (`tests/unit/test_control_handover.py`,
-`tests/unit/test_control_bootstrap.py`).
+`tests/unit/test_control_bootstrap.py`). The `controller` scenario sends every step but the restore over the
+bootstrap account's SSH as `control` sends it, on a container whose `tailscale` is the stand-in
+(`tests/molecule/fake_tailscale.sh`), after the tailnet's step from the computer's own node behind the control VM's
+`tailscale0`, with a stop and a refusal at each and a run again, and the two passkeys a browser's stood in through the
+page's guard and WebAuthn (card L18l; [§11.3](../testing.md#113-the-playbook-scenario--just-test-system)).
 
 Step 7, `computer` (card L18f), enrols this computer as the controller's client, and from it on the bootstrap's `ssh`
 goes over the tailnet, directly whatever route the host's VMs take (through the host, whois would name the host's
@@ -1451,7 +1455,26 @@ locked once it came (`planned`'s `stop` and `handed`'s `lock`, `ADOPTED_STOPPED`
 J6's (`bootstrap.adopted_over`, which says a `machines.yml` out of its shape as `ADOPTED_UNHANDED`, review 671's L1), and
 a run again going on from them (the VMs' list keeps no adopted name, compared by casefold, `_vms_left`). A name the
 list still holds that `machines.yml` lists no longer is taken off it and said with the way to give the machine up
-(`UNLISTED_NOW`, review 671's L2); a list so left empty finishes the hand-over (`HANDED_WHOLE`). The run again is the client's: the record names the controller, so
+(`UNLISTED_NOW`, review 671's L2); a list so left empty finishes the hand-over (`HANDED_WHOLE`). Before any of it,
+where `machines.yml` is not the one the controller took last (`imported_machines` in the bootstrap's record, the digest
+the import or the last send kept), the computer sends it by one call over its session, `machines.listed`, with the
+file's text (`bootstrap._relisted`, review 682's M1, card L69), read once, so the digest kept is the text's: the
+controller makes it its copy only where its own reader takes it against its fleet, its hosts' names and the VMs its
+reads hold kept apart, and it is no more than a job is handed (`layer.EACH_MOST`; `Opened.relist`; `machines.refused`
+otherwise, the reader's sentence its fact `said`, the controller's path cut to `machines.yml`), never through a link
+(`machines.linked`), `machines.uncopied` where the write fails and `machines.unopened` where it holds no fleet; it
+answers its digest and records the call in the audit trail either way. The computer keeps the digest only once the
+answer names it, and says so (`LISTED_SENT`); a file past `EACH_MOST` is not sent (`LISTED_LARGE`). One refused, lost,
+past the bound or answered in another form is said as `ADOPTED_UNHANDED`, with the controller's reason, nothing handed
+over, the list and the digest as they were, so the next run again sends it again; an unchanged file sends nothing. So
+a wrong address, port, user or `automation` fixed in `machines.yml`, or a machine added, reaches the scans and proofs
+of the next run again, while the hand-over's list holds a machine: once it is empty no run again reads the file, and a
+change made after is not sent until L44b's adoption at a client sends it (review 693's M1). Admission gives
+`machines.listed` to a device of kind `computer` alone (`ROLES`, `KINDS`), as `machine.released`, and asks no passkey:
+the file is the person's own, and no verb reads the copy's entries for a deploy while `verbs.LISTED` refuses a listed
+machine. A relist that adds a machine or widens one's `user`, `automation` or `repos` gives a party what it did not
+have, as `vm_user` and `--repos` under the App do, so L44b, which lifts `verbs.LISTED`, holds it to an approval as
+`settings.set` is (review 693's M2). The run again is the client's: the record names the controller, so
 `control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
 on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
 `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take; while the list is not
