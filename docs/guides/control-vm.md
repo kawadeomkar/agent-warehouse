@@ -98,9 +98,11 @@ aw control --address 192.0.2.30/24 --gateway 192.0.2.1
 `--nameserver`, `--name` and `--no-tpm` are optional. You sign in as a Proxmox administrator once, at the start: the
 login is kept in memory for the run's last step, which names the control VM in the pool's mark, and asked again only
 where Proxmox no longer takes it (a login lasts two hours) or a run again begins at that step; the administrator's
-password reaches neither the control VM nor any file. A run keeps its plan until the control VM is made from it: run
-again with other options before that, it says both plans and asks whether to drop the kept one (`--replan` drops it
-without asking); once the control VM is made, it goes on only as it was planned. The run says its plan and asks a yes, then clones the control VM
+password reaches neither the control VM nor any file. A run keeps its plan until the hand-over begins on the control VM: run
+again with other options, it says both plans and asks whether to drop the kept one (`--replan` drops it without
+asking). Where the control VM is made already and nothing of the fleet's is on it yet, the run asks you to confirm its
+removal too, through its own host's administrator where it is on another host, and removes it only once you say yes
+to the plan, then makes it again; once its store is made, it goes on only as it was planned. The run says its plan and asks a yes, then clones the control VM
 from the base template, installs a signed release on it, and asks along the way for a Tailscale auth key
 (single-use, tagged, pre-authorised), whether to serve the page over HTTPS on your tailnet, this computer's passkey
 (a link and its comparison code), your phone as the second approver, and whether the recovery key it shows once is
@@ -224,8 +226,9 @@ only then this computer writes the marker naming the controller. A machine whose
 is never handed over, whatever the vault holds: its proof fails at every run, so give the account sudo with no
 password, or opt the machine in to `automation`, first. A machine whose proof fails has the line taken out again, its
 file as it was, and stays on the fleet's record's list with the reason said; so does each machine not begun when you
-stop the run (Ctrl-C); the run ends with status 2, and `aw control` run again at this computer, with no other
-option, goes on from them. Until the list is empty this computer keeps its vault and its key, which reach them, and
+stop the run (Ctrl-C); the run ends with status 2, and `aw control` run again at this computer, bare or with the first
+run's own options (`--address` and the rest) and no other, goes on from them; a later word, `--retire`, `--replace` or
+`--approve` is not this run. Until the list is empty this computer keeps its vault and its key, which reach them, and
 says so.
 
 Where the fleet lists any, the plan says plainly what that leaves: they are held by their markers, which their own

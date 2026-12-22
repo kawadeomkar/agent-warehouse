@@ -838,11 +838,23 @@ state folder (`bootstrap.json`, 0600, in `controller/`, 0700) with a random mark
 notes, as `create` ties a clone to its job ([§16.4](4-engine.md#164-engine--the-workflows-one-module-a-verb)), and a
 run again giving another plan, at another host too, is refused before anything is written (`prepared`'s `Differs`),
 unless the person drops the kept plan for it: asked with both plans said (`REPLAN_ASKED`), or given `--replan`, and
-refused naming `--replan` otherwise (card L46y, from X19). `replanned` lets it go only where nothing of it is made: no
-store, no VM handed, no hand-over under way (`UNDROPPED`), and no guest at its VMID that carries its mark or cannot be
-read (`MADE_FROM`); then the run plans afresh, a new VMID and a new mark, and deletes nothing before its `yes`:
-`_record` replaces the record then, carrying its `keyed_export` mark and a rebuild's digest and old control VM, so a
-run that ends before its `yes` leaves every later `--rebuild` as it was (review 664's H1 and M1).
+refused naming `--replan` otherwise (card L46y, from X19). `replanned` refuses, before any read and nothing changed,
+where its hand-over began: a store, a VM handed or a hand-over under way (`UNDROPPED`), or its store step sent to its
+control VM (`storing`, which the record takes before the store or restore step is sent: `MADE_FROM`). It reads the
+kept VMID through the administrator of the host the record names, the run's own or one signed in before the plan is
+looked at, whose rows of `REMOVE_CALLS` (configure, stop, delete) are asked there too (`CALLS_REMOVE`); where the run
+signs in to no administrator of that host, it is refused (`UNPROVEN`; review 675's H1). It lets the plan go where
+nothing of it is made there. A guest at its VMID without its mark (another's) is never touched; one with it that is
+not the record's control VM, on its node, in no pool and no template (`_unlike`, which `_judged` says it by too), and
+named as its plan, or that cannot be read, is refused (`UNPROVEN`). The record's own control VM is removed only once
+the person confirms it (`REMOVE_ASKED`; a no, or no terminal, refused: `UNREMOVED`), and only after the run's `yes`,
+whose plan says it (`REMOVES`), and its export: `removed`, through that host's administrator, turns its protection
+off, stops it where its own status (`current`) is not stopped and deletes it with its disks (`pve/outside.py`'s `stop`
+and `delete`, rows of `CONTROL_CALLS`), each call sent at a read that shows it the record's still and refused
+(`Changed`) where its configuration changed since; a read after a change that does not show it so ends it, saying what
+was done (`HALF_REMOVED`; card L54). Then the run plans afresh, a new VMID and a new mark, and deletes nothing of
+the record before its `yes`: `_record` replaces it then, carrying its `keyed_export` mark and a rebuild's digest and old
+control VM, so a run that ends before its `yes` leaves every later `--rebuild` as it was (review 664's H1 and M1).
 
 Every hand-over is exported first (card L19a; review 607's M1: a fleet with no VM too, since card L19c's controller
 imports it), so that a hand-over stopped anywhere leaves a fleet the person rebuilds. The vault's key is opened once,
@@ -863,7 +875,9 @@ guest at that VMID by its own configuration, never the listing's lagging name: a
 waited out as `create` waits, 600 s at most, the run's stop heeded and the listing's lag of 15 s waited after the
 clone's `Exists`. A VM whose notes carry the mark is the control VM, whatever its name; any guest at a VMID this run
 filed itself, a container, and a VM with neither the mark nor the plan's name are another's: nothing of it is changed,
-the record is given up and said so, and the next run plans a free VMID. One named as the plan but on another node, in
+the record is given up and said so, and the next run plans a free VMID; the record keeps what `_record` carries
+alone (`_carried`: the export's mark, and a rebuild's digest and old control VM, so a rebuild run again after the
+listing's race still knows the old VM: card L64). One named as the plan but on another node, in
 a pool, a template or unmarked, and one whose node does not give its configuration, is refused, the record kept. The
 configuration is written only where it lacks
 the plan's (the static `ipconfig0`, so no DHCP answer re-points it, `nameserver`, the bootstrap account
@@ -1266,10 +1280,11 @@ client (`Relayed`, a machine not scanned yet scanned before its proof), the reco
 machines left on its list (`bootstrap._marked`), a stop leaving each machine not yet begun as it was (`handed`'s
 `lock`, `ADOPTED_STOPPED`), its exit status J6's (`bootstrap.adopted_over`), and a run again going on from them (the
 VMs' list keeps no adopted name, `vms_handed`). The run again is the client's: the record names the controller, so
-`control` with no later word, at the computer whose record hands machines over to it (`client/remote.py`'s
-`handing_adopted`), runs `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs'
-take; while the list is not empty the computer's vault and its key stay, said (`client/taken.py`'s `LEFT_TO_HAND`),
-since its reaches open the vault. The
+`control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
+on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
+`bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take; while the list is not
+empty the computer's vault and its key stay, said (`client/taken.py`'s `LEFT_TO_HAND`), since its reaches open the
+vault. The
 scan is a job of `machine.scan` (`job/prove.py`: `ssh-keyscan` of the address and port the controller's own
 `machines.yml` gives, the service's `Opened.listed`, its keys said in one event); the proof a job of `machine.prove`:
 the host key this computer holds under the machine's name that the scan showed, filed for the fleet key under the
