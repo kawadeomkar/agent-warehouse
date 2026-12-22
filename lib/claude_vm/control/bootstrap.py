@@ -208,6 +208,7 @@ EXPORT_VAULT_CHANGED: Final = "is of the fleet's vault before it changed"
 EXPORT_HOSTS_CHANGED: Final = "is of other hosts than the fleet's now"
 EXPORT_MACHINES_CHANGED: Final = "is of the fleet's machines.yml before it changed"
 IMPORTED_FIELDS: Final = ("imported", "imported_vault", "imported_machines")
+TAILNET: Final = "tailnet"
 EXPORT_RETYPED: Final = (
     "error: the export written again needs its passphrase typed twice alike: what was made stays, and control run"
     " again asks it again"
@@ -770,6 +771,7 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and all(isinstance(each, str) for each in said.get("handed", []))
         and all(isinstance(said.get(field, ""), str) for field in (*IMPORTED_FIELDS, "export_vault", "export_machines"))
         and isinstance(said.get(KEYED, False), bool)
+        and _tailnet_of(said.get(TAILNET, {}))
         and all(isinstance(said.get(field, []), list) for field in ("taken", "gone", "unaccounted", "export_hosts"))
         and all(isinstance(each, str) for field in ("taken", "gone", "unaccounted") for each in said.get(field, []))
         and all(_kept_host(each) for each in said.get("export_hosts", []))
@@ -783,6 +785,13 @@ def recorded(folder: Path) -> dict[str, Any] | None:
     ):
         raise Refused(f"error: {folder / RECORD} is no record of control's: remove it only once no VM is at its VMID")
     return said
+
+
+def _tailnet_of(kept: object) -> bool:
+    """Whether kept is a record's TAILNET: none, or the node's ID and name, each a string."""
+    if kept == {}:
+        return True
+    return isinstance(kept, dict) and kept.keys() == {"node", "name"} and all(isinstance(v, str) for v in kept.values())
 
 
 def _carried(said: object) -> bool:
@@ -928,6 +937,21 @@ def _storing(folder: Path) -> None:
     said = recorded(folder)
     if said is not None and said.get("storing") is not True:
         atomic.replace(folder / RECORD, json.dumps({**said, "storing": True}, indent=2) + "\n", 0o600)
+
+
+def _tailnet_kept(folder: Path, answer: Mapping[str, Any]) -> None:
+    """The control VM's node on the tailnet, its stable ID and its name as the tailnet step answered them, kept in
+    folder's record (TAILNET), for the retire to delete its device by that ID (card L63); none where it names none."""
+    from .. import store as atomic
+    from .service.page.guard import STABLE_ID
+
+    node, name = answer.get("node"), answer.get("name")
+    if not (isinstance(node, str) and STABLE_ID.fullmatch(node) and isinstance(name, str) and name):
+        return
+    said = recorded(folder)
+    kept = {"node": node, "name": name}
+    if said is not None and said.get(TAILNET) != kept:
+        atomic.replace(folder / RECORD, json.dumps({**said, TAILNET: kept}, indent=2) + "\n", 0o600)
 
 
 def _keyed(folder: Path, public: object) -> str:
@@ -1281,18 +1305,26 @@ def _unlike(node: str, mark: str, entry: Any, config: Any) -> str:
     return ""
 
 
-def removed(admin: Administrator, folder: Path, kept: Mapping[str, Any], waits: _Waits) -> None:
+def removed(
+    admin: Administrator,
+    folder: Path,
+    kept: Mapping[str, Any],
+    waits: _Waits,
+    said_as: tuple[str, str, object] = (UNPROVEN, HALF_REMOVED, None),
+) -> None:
     """The control VM the kept record made removed through admin, its host's, once the person confirmed it (card L54):
     its protection turned off, stopped where its own status is not stopped, deleted, each sent at a read that shows it
-    the record's still (_removable; HALF_REMOVED where one after a change does not); the record is _record's to
-    replace. Changed, Refused or the task's failure ends it, what was done kept."""
+    the record's still (_removable; HALF_REMOVED where one after a change does not, or said_as's, the retire's, with
+    its line); the record is _record's to replace. Changed, Refused or the task's failure ends it, what was done
+    kept."""
     from ..pve import outside
 
     node, vmid = str(kept["node"]), int(kept["vmid"])
-    filled = {"record": folder / RECORD, "vmid": vmid, "name": kept["name"], "line": _line(kept)}
+    again = said_as[2] if said_as[2] is not None else _line(kept)
+    filled = {"record": folder / RECORD, "vmid": vmid, "name": kept["name"], "line": again}
 
     def read(done: str) -> Any:
-        said, unproven = ({**filled, "done": done}, HALF_REMOVED) if done else (filled, UNPROVEN)
+        said, unproven = ({**filled, "done": done}, said_as[1]) if done else (filled, said_as[0])
         found = _found(admin, _kept_plan(kept), vmid, 0.0, waits, _quiet)
         if found is None or found[1] is None:
             raise Refused(printer.said(unproven, {**said, "why": "is gone or cannot be read"}))
@@ -2904,6 +2936,7 @@ def _half(half: Half) -> Halves:
             tailnet = await joined(way)
             if tailnet is None:
                 return EXITS["refused"]
+            await asyncio.to_thread(_tailnet_kept, folder, tailnet)
             joined_said = one_line(str(tailnet["said"]), 300)
             if restoring is not None:
                 dialled, controller = await reached(tailnet)

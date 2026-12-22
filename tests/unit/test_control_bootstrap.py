@@ -1288,6 +1288,7 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
     renewed["export_machines"] = renewed["imported_machines"] = digest
     assert isinstance(vault, str) and len(vault) == 64 and vault != kept.get("export_vault")
     again = {**kept, "fleet_key": FLEET_KEY, **renewed, "export_hosts": kept["hosts"], "storing": True}
+    again[control.TAILNET] = {"node": JOINED["node"], "name": JOINED["name"]}
     assert (status, lagging) == (0, [])
     assert {key: (said.get(key), again.get(key)) for key in {*said, *again} if said.get(key) != again.get(key)} == {}
     assert isinstance(imported, str) and len(imported) == 64 and said.get("export") != kept["export"]
@@ -1892,6 +1893,7 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     out_sent, err_sent = capsys.readouterr()
     assert status == 0 and HANDED_OVER["said"] in first and _fleet(tmp_path / "first") == (named, None)
     assert f"{HANDED_OVER['said']} {control.FORGOTTEN}" in first and _halves(kept) == []
+    assert json.loads(kept.read_text())[control.TAILNET] == {"node": JOINED["node"], "name": JOINED["name"]}
     assert json.loads(name["stdin"]) == {"name": JOINED["name"], "agents": control.BRIDGE, "address": "192.0.2.65"}
     assert json.loads(sent["stdin"]) == {"name": JOINED["name"], "address": "192.0.2.65"}
     assert f"{names.BOOTSTRAP}@{TAILNET_IP}" in sent["argv"]
