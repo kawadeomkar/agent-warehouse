@@ -406,7 +406,7 @@ hand-over's list. A machine that opts in has its `aw-auto` account made without 
 the hand-over adds (and its undo takes out). A typed name's take then takes out a retired controller's lines and offers
 another fleet's, as at a computer. The run configures nothing: every listed name the walk did not stop on (each handed
 over, and each whose marker names the controller already) goes with the rest of the names, never `--adopt`, to the
-controller's `deploy` job, whose deploy of a listed machine is refused (`verbs.LISTED`) until card L44c; `--only
+controller's `deploy` job, which configures a listed machine typed by its name (card L44c, below); `--only
 ssh-config` of listed machines runs here alone, the aliases being this computer's. A cancel at the adoption asks the
 controller nothing (`UNASKED`). The exit status is the worse of the two (`tests/unit/test_control_adopting.py`,
 `tests/unit/test_aw_controller_lines.py`).
@@ -595,11 +595,20 @@ agent's job only those of them an agent may change (`mcp/confirm.py`'s `ALLOWED`
 with its reason (`REFUSED`, by verb too: a program, a file or ssh's options on the controller, where the vault sends a secret
 (`ROUTED`), the repositories, the host and its template, who reaches the VMs, what runs on them, and the guards).
 `deploy --only ssh-config` is refused: its whole effect is this computer's aliases, which a job would write into its
-own home on the controller. A machine machines.yml lists is refused before the host is opened, no secret asked:
-what a computer refuses of the names typed first (`fleet.listed_refusal`), then any listed name the deploy chose, which a
-job reaches none of, by one sentence (`verbs.LISTED`): typed, the default VM's (a `--set vm_default_name` over the
-layer's) or, for a configure naming none, with `--check` or not, every machine the file lists. The walk's `listing`
-refuses any left the same way, so the walk is handed none (`verbs._listing`; a template's stage reaches none). The
+own home on the controller. A machine machines.yml lists is configured by the job where it is typed by its name (card
+L44c): the service's plan reads its copy of machines.yml (`Fleet.listed`) as it admits the job, so the locks hold
+each typed listed machine's row (`jobs.machine` of its identity, the row its sign-ins and its scan and proof take)
+exclusive in place of a VM's, the job's inputs name its identity (`verbs.NAMED_MACHINES`), and the job's grant names
+it among its hosts (`verbs.reached`), which the key holder takes for `deploy` alone (`Allowed.listed`): a listed
+machine's key is read for a grant that names it, as a VM's is, and the walk adopts it at the controller with no
+write of its marker (`marking=False`; one whose marker names no controller is refused, `MARKED_AT_THE_COMPUTER`).
+A listed machine is never asked its sudo password: one whose sudo asks one is never handed over (`machine.prove`
+runs `sudo -n true`, review 663's M6). A listed machine the deploy chose and did not type, a lock its name would
+take never having been taken, is refused before the host is opened, no secret asked, by one sentence naming the line
+that types it (`verbs.LISTED`): the default VM's (a `--set vm_default_name` over the layer's) or, for a configure
+naming none, with `--check` or not, every machine the file lists. The walk's `listing` refuses any left the same
+way (`verbs._listing`; a template's stage reaches none). What a computer refuses of the names typed first
+(`fleet.listed_refusal`) is refused here as there. The
 job reads the text of the controller's machines.yml the service hands in place of the file its home lacks
 (`paths.Home`'s `handed`), which the service has held to the file's shape, so a malformed one is refused naming the
 controller's file; one handed none, or one or an alias file past `layer.EACH_MOST`, is refused, a deploy alone

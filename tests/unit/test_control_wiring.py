@@ -467,7 +467,11 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     # Review 695's L3: production's inputs, run in the service, read the service's own attention list.
     deploying = whole.jobs.plans[names.DEPLOY].inputs
     assert isinstance(deploying, functools.partial) and deploying.args[1].__self__ is whole.attention
+    # Card L44c: and the service fleet's own reader of its listed machines (Fleet.listed), which names none here.
+    reader = deploying.keywords["listed"]
+    assert reader.__func__ is type(reader.__self__).listed
     vms = {verbs.NAMED_VMS: [{"name": "alpha", "identity": IDENTITY, "vmid": 100}], verbs.REPAIRS: []}
+    vms[verbs.NAMED_MACHINES] = []
     assert deploys[-1] == vms, deploys
     assert set(keys.GRANTS) == set(names.JOB_KINDS)
     given = {

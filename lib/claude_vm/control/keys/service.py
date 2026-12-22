@@ -223,9 +223,9 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
 @dataclass(frozen=True)
 class Allowed:
     """What a grant of a kind may have: names to get, put and sign with, a host's own only for its target (every_host:
-    any; hosted: the hosts it was opened with), the store's ciphertext, signing with the fleet key through the relay
-    (host.key for its target, and where handed each machine it was opened with), filing a VM's host key and taking one
-    out, facts, status's names and the VMs' password keyed, never a value, settings to read (setting.get), and wrap,
+    any; hosted: the hosts it was opened with), the store's ciphertext, signing through the relay (host.key for its
+    target, and where handed each machine it was opened with, listed: a listed machine's too), filing a VM's host key
+    and taking one out, facts, status's names and the VMs' password keyed, settings to read (setting.get), and wrap,
     the identity sealed to the computer root kept (§16.11)."""
 
     get: frozenset[str]
@@ -241,6 +241,7 @@ class Allowed:
     facts: bool = False
     settings: frozenset[str] = frozenset()
     wrap: bool = False
+    listed: bool = False
 
 
 TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
@@ -298,6 +299,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
             file=True,
             handed=True,
             settings=frozenset({store.MANAGED}),
+            listed=True,
         ),
         names.DESTROY: Allowed(
             frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True, unfile=True
@@ -416,6 +418,13 @@ def group_of(pid: int, root: Path = CGROUP) -> str | None:
         if str(pid) in procs:
             return f"{jobs}/{unit.name}"
     return None
+
+
+def _handed(identity: str, listed: bool) -> bool:
+    """Whether identity is one a grant may be handed: a VM's, or where listed a listed machine's (card L44c)."""
+    from claude_vm.ssh import runner
+
+    return bool(checks.HOST_KEY_ALIAS_RE.fullmatch(identity) or (listed and runner.LISTED_IDENTITY.fullmatch(identity)))
 
 
 def instance(unit: str) -> bool:
@@ -974,8 +983,8 @@ class Holder:
 
     async def _open(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """A grant of given's kind for its target and unit, and, where the kind is handed machines (Allowed.handed),
-        the VMs' identities given's hosts names, comma-separated, HOSTS_MOST at most, or where it reads hosts
-        (Allowed.hosted), those hosts' names: the grant's ident."""
+        the VMs' identities given's hosts names (and listed machines', where it may: Allowed.listed), comma-separated,
+        HOSTS_MOST at most, or where it reads hosts (Allowed.hosted), those hosts' names: the grant's ident."""
         job_id, kind, target, unit = given["job_id"], given["kind"], given["target"], given["unit"]
         if not (api._ID.fullmatch(job_id) and patterns.full("vm_name", target) and "," not in target):
             raise Refused("arguments")
@@ -994,7 +1003,7 @@ class Holder:
         if allowed.hosted:
             named = all(patterns.full("current_host", each) for each in hosts)
         else:
-            named = all(checks.HOST_KEY_ALIAS_RE.fullmatch(each) for each in hosts)
+            named = all(_handed(each, allowed.listed) for each in hosts)
         if not named:
             raise Refused("arguments")
         grant = Grant(token_urlsafe(24), job_id, kind, target, unit, allowed, frozenset(hosts))
