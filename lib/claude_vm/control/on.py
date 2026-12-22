@@ -10,6 +10,7 @@ import socket
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
+from ..schema.printer import line
 from ..schema.words import EXITS
 from ..text import one_line
 
@@ -144,7 +145,7 @@ def control(run: Any, values: Mapping[str, object], environ: Mapping[str, str], 
     return EXITS["refused"]
 
 
-async def resolved(job: Any, machine: str, environ: Mapping[str, str], program: str = "ssh") -> Reached:
+async def resolved(job: Any, machine: str, environ: Mapping[str, str], program: str = "") -> Reached:
     """machine as the person's ssh resolves it from their own ~/.ssh/config (ssh/resolved.py's -G): its IPv4 address,
     account and port; ValueError, saying why, otherwise."""
     import asyncio
@@ -156,9 +157,9 @@ async def resolved(job: Any, machine: str, environ: Mapping[str, str], program: 
     config = Path(environ.get("HOME") or "/nonexistent") / ".ssh" / "config"
     given = config if config.is_file() else Path(os.devnull)
     ok, out, err = await resolving.resolved(job, program, given, environ, machine)
-    said = dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+    said = dict(row.split(" ", 1) for row in out.splitlines() if " " in row)
     if not ok or not {"hostname", "user", "port"} <= said.keys():
-        raise ValueError(one_line(err, 200) or "ssh -G said no host name, account and port")
+        raise ValueError(one_line(err, 200) or "its -G gave no host name, account and port")
     try:
         found = await asyncio.to_thread(socket.getaddrinfo, said["hostname"], None, socket.AF_INET, socket.SOCK_STREAM)
     except OSError as error:
@@ -176,7 +177,6 @@ def installed(run: Any, home: Home, machine: str, values: Mapping[str, object], 
     from ..fleet import paths
     from ..fleet import record as records
     from ..runs import ask, textlog
-    from ..schema.printer import line
     from ..schema.words import Line
     from . import bootstrap
 
@@ -298,9 +298,9 @@ async def _body(
         if isinstance(typed, str):
             said.append(typed)
             return EXITS["refused"]
-        where = b.Where(home, (), environ, lambda: key)
+        where = b.Where(home, (), environ, lambda: key, {})
         program = str(host.values["ssh_executable"].value or b.SSH)
-        half = b.Half(ctx, where, plan, folder, program, values, said, fleet_record, None, None, None, [sealing], [])
+        half = b.Half(ctx, where, plan, folder, program, values, said, fleet_record, None, None, None, [sealing])
         head = {"name": plan.name, "vmid": None, "address": plan.ip, "folder": folder}
         head["exported"] = " ".join([b.EXPORTED.format(target=target), *exported[2]])
         return await b._half(half).answered(roads.Way(()), typed, {}, head)

@@ -18,6 +18,7 @@ made-up name of its own, and machines.yml written by the test.
 from __future__ import annotations
 
 import asyncio
+import os
 import socket
 import types
 from pathlib import Path
@@ -250,17 +251,25 @@ def test_the_enrolment_makes_the_bootstrap_account_by_the_person_s_ssh_and_pins_
     assert said == on.UNENROLLED.format(machine="ctl", account=names.BOOTSTRAP, why="refused")
 
 
-def test_the_machine_is_reached_as_the_person_s_ssh_resolves_it(tmp_path) -> None:
-    """Card L20g: ssh -G's host name, account and port, the name's IPv4 address; ssh's refusal is a ValueError."""
-    from claude_vm.runs import job as jobs
+def test_the_machine_is_reached_as_the_person_s_ssh_resolves_it(tmp_path, monkeypatch) -> None:
+    """Card L20g: ssh -G (ssh/resolved.py) of the person's own ~/.ssh/config, where there is one: its host name's
+    IPv4 address, account and port; ssh's refusal is a ValueError saying why."""
+    from claude_vm.ssh import resolved as resolving
 
-    ssh = tmp_path / "ssh"
-    said = 'printf "user me\\nhostname 127.0.0.1\\nport 2222\\n"'
-    ssh.write_text(f'#!/bin/sh\n[ "$4" = lost ] && {{ echo "no such host" >&2; exit 255; }}\n{said}\n')
-    ssh.chmod(0o755)
-    where = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
-    job = jobs.create(paths.jobs_dir(where), "control", "control", "", [], {"kind": "terminal"}, True)
-    reached = asyncio.run(on.resolved(job, "ctl", {"HOME": str(tmp_path)}, str(ssh)))
+    given: list[tuple[str, ...]] = []
+
+    async def answered(_job, program, config, _environ, *destination):
+        given.append((program, str(config), *destination))
+        if destination == ("lost",):
+            return False, "", "no such host"
+        return True, "user me\nhostname 127.0.0.1\nport 2222\n", ""
+
+    monkeypatch.setattr(resolving, "resolved", answered)
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "config").write_text("Host ctl\n")
+    reached = asyncio.run(on.resolved(None, "ctl", {"HOME": str(tmp_path)}))
     assert reached == on.Reached("ctl", "127.0.0.1", "me", 2222)
+    assert given == [("", str(tmp_path / ".ssh" / "config"), "ctl")]
     with pytest.raises(ValueError, match="no such host"):
-        asyncio.run(on.resolved(job, "lost", {"HOME": str(tmp_path)}, str(ssh)))
+        asyncio.run(on.resolved(None, "lost", {"HOME": str(tmp_path / "none")}))
+    assert given[-1][1] == os.devnull

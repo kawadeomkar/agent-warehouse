@@ -4664,7 +4664,8 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
     tmp_path: Path, monkeypatch
 ) -> None:
     """Card L60: control's half, bound to a Where with no Proxmox host (control --on's, card L20g), sends the last step
-    alone to a controller a record hands over to: no host signed in or marked, the record naming it, the run done."""
+    alone to a controller a record hands over to: no host signed in or marked, the record naming it, the run done; a
+    name left on the record's list that machines.yml does not list refused, never dropped (card L20g)."""
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
     held = record.first(record.new_id())
     record.write(home, held)
@@ -4704,3 +4705,7 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
     assert asyncio.run(run()) == control.EXITS["done"], said
     assert asked == [(handover.HAND, {"name": full, "address": plan.ip})]
     assert marked == [(controller, False, (), MACHINE_HOST), (controller, True)] and keys == ["key"]
+    # Card L20g: with no host, a name the record hands over that machines.yml does not list is said, never dropped.
+    record.write(home, dataclasses.replace(held, handing_over=record.HandingOver(record.new_id(), ("vm-gone",))))
+    assert asyncio.run(run()) == control.EXITS["failed"]
+    assert said[-1] == control.UNHOSTED_LEFT.format(record=record.path(home), names="vm-gone")
