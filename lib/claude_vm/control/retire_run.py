@@ -145,6 +145,7 @@ class Here:
         self.ctx, self.home, self.plan, self.places, self.admin = ctx, home, plan, tuple(places), admin
         self.again, self.vault_key = again, vault_key
         self.left_whole: list[str] = []
+        self.passed: list[str] = []
         self.environ = dict(environ)
         self.stack = contextlib.ExitStack()
         self.hosts: list[Host] = []
@@ -235,19 +236,27 @@ class Here:
         except listed_machines.Refused as refused:
             raise retire.Refused(_sentence(refused)) from None
 
-    async def adopted(self) -> tuple[retire_machines.Judged, ...]:
+    async def adopted(self, taking: bool = False) -> tuple[retire_machines.Judged, ...]:
         """Each machine machines.yml lists judged before the yes by its marker, read as the person with no vault
-        (retire_machines.judged)."""
+        (retire_machines.judged, the take-over's words where taking); those left kept for step 8 to read (passed)."""
         import asyncio
 
         from . import retire_machines
 
         names = await asyncio.to_thread(self._listed_machines)
         async with retire_machines.reached(self.ctx, self.home, names, self.environ, None) as found:
-            return await retire_machines.judged(found, self.plan.fleet, self.plan.controller)
+            judged = await retire_machines.judged(found, self.plan.fleet, self.plan.controller, taking=taking)
+        self.passed[:] = [each.name for each in judged if not each.on_list]
+        return judged
 
     def _key(self) -> Secret | None:
-        return self.vault_key() if self.vault_key is not None else None
+        """The vault's key once imported; retire.Refused where it is not opened (review 729's L2)."""
+        from ..fleet import sealed
+
+        try:
+            return self.vault_key() if self.vault_key is not None else None
+        except (sealed.Refused, ValueError) as refused:
+            raise retire.Refused(_sentence(refused)) from None
 
     async def proved(self, vms: Sequence[str]) -> tuple[retire.Proof, ...]:
         import asyncio
@@ -272,7 +281,12 @@ class Here:
         from . import retire_machines
 
         adopted, pending = retire_machines.among(vms, await asyncio.to_thread(self._listed_machines))
-        told = list(await self._finished(adopted, keys, done) if adopted else ())
+        told = list(await self._finished(adopted, keys, done) if adopted or self.passed else ())
+        was = await asyncio.to_thread(self._machines_kept)
+        for name in [name for name in pending if name.casefold() in was]:
+            await asyncio.to_thread(done, name)
+            told.append(retire_machines.GONE.format(name=name))
+        pending = [name for name in pending if name.casefold() not in was]
         hosts = await self._opened()
         for host in hosts:
             here = {name.casefold() for name in await asyncio.to_thread(_listed, host, self.again)}
@@ -285,7 +299,8 @@ class Here:
     async def _finished(
         self, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
     ) -> tuple[str, ...]:
-        """Step 8 for the adopted machines names (retire_machines.finished), those left whole kept for refused."""
+        """Step 8 for the adopted machines names (retire_machines.finished), those left whole kept for refused, and the
+        machines the plan left (passed) read once."""
         import asyncio
 
         from . import retire_machines
@@ -293,22 +308,34 @@ class Here:
         key = await asyncio.to_thread(self._key)
         readers = await asyncio.to_thread(self._readers)
         named = {"fleet": self.plan.fleet, "controller": self.plan.controller, "key": keys[0], "done": done}
-        async with retire_machines.reached(self.ctx, self.home, names, self.environ, key) as reached:
-            found = await retire_machines.finished(reached, **named, readers=readers, stopping=self.ctx.stopping.is_set)
+        passed = [*self.passed]
+        self.passed.clear()
+        mine = {name.casefold() for name in names}
+        async with retire_machines.reached(self.ctx, self.home, [*names, *passed], self.environ, key) as reached:
+            listed = list(filter(lambda each: each.name.casefold() in mine, reached))
+            left = list(filter(lambda each: each.name.casefold() not in mine, reached))
+            stopping = self.ctx.stopping.is_set
+            found = await retire_machines.finished(listed, **named, readers=readers, stopping=stopping, passed=left)
         self.left_whole[:] = found.refused
         return found.said
+
+    def _machines_kept(self) -> set[str]:
+        """The machines the record's list took (retire.ADOPTED in retire.json), each in any case."""
+        kept = retire._kept(self.home, self.plan.controller).get(retire.ADOPTED)
+        return {each.casefold() for each in kept if isinstance(each, str)} if isinstance(kept, list) else set()
 
     def refused(self) -> tuple[str, ...]:
         return tuple(self.left_whole)
 
     def _readers(self) -> tuple[str, ...]:
-        """The controllers the record names, whose read job's lines step 8 takes out (review 718's M1); none where it
-        is not read."""
+        """The retired controllers the record names, whose read job's lines step 8 takes out (review 718's M1), never
+        an active one's (review 729's L8); none where it is not read."""
         try:
             found = records.read(self.home)
         except records.Refused:
             return ()
-        return tuple(each.controller for each in found.controllers) if found is not None else ()
+        named = found.controllers if found is not None else ()
+        return tuple(each.controller for each in named if each.state == records.RETIRED)
 
     async def _unkeyed(
         self, host: Host, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]

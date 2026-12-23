@@ -15,7 +15,7 @@ from ..guest import keys as ssh_keys
 from ..schema import printer
 from ..ssh import runner
 from ..text import one_line
-from .retire import RETIRE, Proof
+from .retire import RETIRE, Proof, Refused
 
 if TYPE_CHECKING:
     from ..fleet.paths import Home
@@ -32,29 +32,64 @@ WAYS: Final = (LISTED, UNREACHED, LEFT)
 PLANNED: Final = {
     LISTED: (
         "{name}: its marker names the control VM {controller}: after the record, its marker is rewritten to none, the"
-        " control VM's key lines go from every file sshd reads, its sessions end, and all is read back."
+        " control VM's key lines go from every file sshd reads, its sessions of that key on the automation account"
+        " {account} end where the machine has that account (those on your account last until they close), and all is"
+        " read back."
     ),
     UNREACHED: (
         "{name}: it cannot be reached now from this computer ({why}): it goes on the retire's list unchanged, open to"
         " the control VM {controller} until a run finishes it, and {retire} run again finishes it."
     ),
     LEFT: (
-        "{name}: its marker says {seen}, no machine of the control VM {controller}'s: the retire changes nothing on it."
+        "{name}: its marker says {seen}, no machine of the control VM {controller}'s: the retire changes nothing on it,"
+        " and after the record says where a line of that control VM's key still stands on it."
+    ),
+}
+TAKING: Final = {
+    LISTED: (
+        "{name}: its marker names the control VM {controller}: it goes on the record's list as it is, and {retire} then"
+        " rewrites its marker to none and takes that control VM's key lines out."
+    ),
+    UNREACHED: (
+        "{name}: it cannot be reached now from this computer ({why}): it goes on the record's list as it is, open to"
+        " the control VM {controller} until {retire} finishes it."
+    ),
+    LEFT: (
+        "{name}: its marker says {seen}, no machine of the control VM {controller}'s: the take-over changes nothing on"
+        " it."
     ),
 }
 NOT_REACHED: Final = (
     "{name} was not reached ({why}): it stays on the retire's list, open to the retired control VM until a run finishes"
     " it, and {retire} run again finishes it."
 )
-NOT_PROVED: Final = "this computer did not log in to it with your key ({why})"
-UNOWNED: Final = "no line of a key this computer's ssh offers stands in a file sshd reads for {account}"
 UNSHOWN: Final = (
-    "its sshd did not say which files it reads, or names an AuthorizedKeysCommand, so no file shows your key's line"
+    "this computer logged in to it with your key, but {unshown} (its sudo must let sshd -T say them, with no"
+    " AuthorizedKeysCommand)"
 )
 ANOTHER: Final = (
     "{name}: its marker says {seen}, where the retire takes back a machine of the fleet {fleet} from the control VM"
     " {controller}: it is left whole and stays on the retire's list; where it is this fleet's no more, take it out of"
     " machines.yml, and {retire} run again takes it off the list."
+)
+UNREAD: Final = (
+    "{name}: what stands at its marker's name reads as no marker ({why}), so the retire cannot tell whose it is: it"
+    " is left as it is and stays on the retire's list, and {retire} run again goes on once the marker reads."
+)
+STANDING: Final = (
+    "A line of the retired control VM's key stands on it at {lines}, which the retire leaves: take it out by hand."
+)
+LEFT_STANDING: Final = (
+    "{name}: the retire changed nothing on it, as its marker names no machine of the retired control VM {controller}'s,"
+    " though a line of that control VM's key stands on it at {lines}: take it out by hand."
+)
+UNLISTED: Final = (
+    "{name}: its key lines were not read ({why}), so whether a line of the retired control VM {controller}'s key stands"
+    " on it is not known."
+)
+GONE: Final = (
+    "{name} is no machine machines.yml lists now, so it is taken off the retire's list; nothing was read on it, so a"
+    " line of the retired control VM's key it may still hold stays there."
 )
 DIFFERS: Final = (
     "{name}: its marker changed since it was read (root sees {now}), so it was not written; it stays on the retire's"
@@ -79,6 +114,11 @@ LANDED: Final = (
     "{name}: its marker says {seen} again once the retired control VM's sessions ended, a step of its in flight landing"
     " after the rewrite: it stays on the retire's list, and {retire} run again finishes it."
 )
+AUTO_LANDED: Final = (
+    "{name}: the automation account {account}'s keys changed again once its sessions of the retired control VM's key"
+    " ended, a step of that control VM's in flight landing: they are yours alone again, it stays on the retire's list,"
+    " and {retire} run again ends those sessions and finishes it."
+)
 STANDS: Final = (
     "{name}: a line of the retired control VM's key still stands at {lines} once taken out; it stays on the retire's"
     " list, and {retire} run again goes on from it."
@@ -87,25 +127,22 @@ FINISHED: Final = (
     "{name}: taken back from the control VM {controller}: its marker names none, and its key lines are out of every"
     " file sshd reads for {account}, read back so."
 )
+OWNER: Final = "the owner's account"
+BOTH: Final = f"the owner's account and the automation account {account.ACCOUNT}"
 ENDED: Final = "{count} session(s) of its key on {account} ended."
-MIXED: Final = (
-    "{name}: a line naming the retired control VM was left at {lines}, as its key has a line of another form there too,"
-    " which may be a person's: take it out by hand where it is not."
-)
 UNOPENED: Final = "error: the machines machines.yml lists are not read ({why}): nothing was changed on any of them"
 
 
 class Machine(Protocol):
     """One adopted machine as this computer reaches it, by the person's key at the owner's account, each act as that
     account and, where it asks, its sudo: the key lines listed by a login of its own (J17), its marker read (J5) and
-    compared and written (L20), lines taken out (J17), and where it opts in the automation account's keys made the
-    person's and its sessions of some keys ended (L20d)."""
+    compared and written (L20), lines taken out (J17), and the automation account's keys made the
+    person's and its sessions of some keys ended (L20d), where the product's automation account is there (made)."""
 
     @property
     def name(self) -> str: ...
 
-    @property
-    def opted(self) -> bool: ...
+    async def made(self) -> bool: ...
 
     async def listed(self) -> keylines.Listed | keylines.NotReached: ...
 
@@ -164,42 +201,39 @@ def _filled(sentence: str, **values: object) -> str:
     return printer.said(sentence, {"retire": RETIRE, **values})
 
 
-async def judged(machines: Sequence[Machine], fleet: str, controller: str) -> tuple[Judged, ...]:
+async def judged(
+    machines: Sequence[Machine], fleet: str, controller: str, *, taking: bool = False
+) -> tuple[Judged, ...]:
     """Each machine before the yes, by its marker read as the person (J5): this fleet's naming controller, on the
-    list; not reached, on the list unchanged; any other, left. Nothing is changed on any machine."""
+    list; not reached, on the list unchanged; any other, left; said as the take-over's (TAKING) where taking. Nothing
+    is changed on any machine."""
+    planned = TAKING if taking else PLANNED
     found: list[Judged] = []
     for each in machines:
         read = await each.read()
-        values = {"name": each.name, "controller": controller}
+        values = {"name": each.name, "controller": controller, "account": account.ACCOUNT}
         if isinstance(read, marker.NotReached):
             way, values = UNREACHED, {**values, "why": one_line(read.why, 300).rstrip(".")}
         elif read == marker.Fields(fleet, controller):
             way = LISTED
         else:
             way, values = LEFT, {**values, "seen": seen(read)}
-        found.append(Judged(each.name, way, _filled(PLANNED[way], **values)))
+        found.append(Judged(each.name, way, _filled(planned[way], **values)))
     return tuple(found)
-
-
-def _unkept(listed: keylines.Listed, name: str) -> str:
-    """Why no line of a key this computer's ssh offers stands for the account listed, as machines' _kept_line asks
-    before a line is taken out; "" where one does."""
-    if listed.source != keylines.SSHD or listed.command:
-        return UNSHOWN
-    if not any(line.own for line in listed.lines):
-        unread = f" (and it could not read {'; '.join(listed.unread)})" if listed.unread else ""
-        return UNOWNED.format(account=name) + unread
-    return ""
 
 
 async def _login(each: Machine) -> keylines.Listed | Proof:
     """each's key lines by a login of its own with a line of this computer's key standing; else its Proof, unreached
     where it gave no answer, not proved where no line of the key stands."""
+    from . import machines
+
     listed = await each.listed()
     if isinstance(listed, keylines.NotReached):
         return Proof(each.name, one_line(listed.why, 300).rstrip("."), unreached=True)
-    why = _unkept(listed, "the owner's account")
-    return Proof(each.name, NOT_PROVED.format(why=why)) if why else listed
+    why = machines._kept_line(listed, OWNER)
+    if why == machines.UNSHOWN:
+        return Proof(each.name, UNSHOWN.format(unshown=why))
+    return Proof(each.name, machines.UNPROVED.format(why=why)) if why else listed
 
 
 async def proved(machines: Sequence[Machine]) -> tuple[Proof, ...]:
@@ -225,18 +259,47 @@ def _ours(
     return {key.fingerprint, *recorded} & held, keylines.read_lines(listed, fleet, {controller, *readers}), mixed
 
 
+def _at(listed: keylines.Listed, prints: Collection[str]) -> list[str]:
+    return [f"{line.file}:{line.line}" for line in listed.lines if line.fingerprint in prints]
+
+
+async def _standing(
+    each: Machine, fleet: str, controller: str, key: ssh_keys.Key, readers: Collection[str]
+) -> tuple[list[str], str]:
+    """Where a line of the retired controller's key (_ours') stands in each's files, read as the owner's account with
+    nothing changed: the file:line of each, or why they were not read."""
+    listed = await each.listed()
+    if isinstance(listed, keylines.NotReached):
+        return [], one_line(listed.why, 300).rstrip(".")
+    taking, read, _ = _ours(listed, fleet, controller, key, readers)
+    return _at(listed, taking | set(read.fingerprints)), ""
+
+
+def _passed(each: Machine, controller: str, standing: tuple[list[str], str]) -> str:
+    """What is said after the record of a machine the plan left (its marker another's): where a line of the retired
+    controller's key stands on it, or that its lines were not read; "" where none stands."""
+    lines, why = standing
+    if why:
+        return UNLISTED.format(name=each.name, controller=controller, why=why)
+    return LEFT_STANDING.format(name=each.name, controller=controller, lines=", ".join(lines)) if lines else ""
+
+
 def _unremoved(name: str, why: str) -> str:
     return _filled(UNREMOVED, name=name, why=one_line(why, 300).rstrip("."))
 
 
 async def _taken(
     each: Machine, fleet: str, controller: str, key: ssh_keys.Key, readers: Collection[str]
-) -> list[str] | str:
-    """The retired controller's lines taken out of each's files, then, where it opts in, the automation account's keys
-    made the person's and its sessions of the key ended: what is said of it, or the sentence it stopped with."""
+) -> tuple[list[str], bool] | str:
+    """The retired controller's lines taken out of each's files, then, where the product's automation account is
+    there (made, whatever machines.yml says now: review 729's H1), its keys made the person's and its sessions of the
+    key ended: what is said of it and whether that account is there, or the sentence it stopped with."""
+    from . import machines
+
     login = await _login(each)
     if isinstance(login, Proof):
         return _unremoved(each.name, login.why)
+    made = await each.made()
     taking, read, mixed = _ours(login, fleet, controller, key, readers)
     told: list[str] = []
     if taking or read.fingerprints:
@@ -251,20 +314,36 @@ async def _taken(
         unchanged = [file.said(each.name) for file in removed.files if file.state in ("refused", "failed")]
         if unchanged:
             return _unremoved(each.name, "; ".join(unchanged))
-        told.extend(removed.said(each.name) if not each.opted else ())
+        told.extend(removed.said(each.name))
     if mixed:
-        told.append(MIXED.format(name=each.name, lines=", ".join(mixed)))
-    if each.opted:
-        made = await each.exact()
-        if not isinstance(made, account.Keyed):
-            assert isinstance(made, (account.Refused, account.SudoRefused, account.NotReached))
-            return _filled(UNEXACT, name=each.name, account=account.ACCOUNT, why=account.sentence(made).rstrip("."))
+        told.append(machines.MIXED.format(name=each.name, lines=", ".join(mixed)))
+    if made:
+        keyed = await _exact(each)
+        if isinstance(keyed, str):
+            return keyed
+        told.extend(_outside(each.name, keyed.left))
         ended = await each.end((key.fingerprint,))
         if not isinstance(ended, account.Ended):
             assert isinstance(ended, (account.Refused, account.SudoRefused, account.NotReached))
             return _filled(UNENDED, name=each.name, account=account.ACCOUNT, why=account.sentence(ended).rstrip("."))
         told.append(ENDED.format(count=ended.ended, account=account.ACCOUNT))
-    return told
+    return told, made
+
+
+async def _exact(each: Machine) -> account.Keyed | str:
+    """The automation account's keys made the person's on each: the account's Keyed, or the sentence it stopped with."""
+    keyed = await each.exact()
+    if isinstance(keyed, account.Keyed):
+        return keyed
+    assert isinstance(keyed, (account.Refused, account.SudoRefused, account.NotReached))
+    return _filled(UNEXACT, name=each.name, account=account.ACCOUNT, why=account.sentence(keyed).rstrip("."))
+
+
+def _outside(name: str, left: int) -> tuple[str, ...]:
+    """deploy's words for the files outside the automation account's home its sshd also reads keys from (L1)."""
+    from ..engine import deploy
+
+    return (deploy.KEYS_OUTSIDE.format(name=name, outside=deploy.OUTSIDE.format(left=left)),) if left else ()
 
 
 async def _one(
@@ -288,19 +367,34 @@ async def _one(
             why = getattr(swapped, "reason", "") or getattr(swapped, "said", "") or getattr(swapped, "why", "")
             return _filled(UNWRITTEN, name=name, why=one_line(str(why), 300).rstrip(".")), False, False
     elif read != marker.Fields(fleet, marker.NONE):
-        filled = {"name": name, "seen": seen(read), "fleet": fleet, "controller": controller}
-        return _filled(ANOTHER, **filled), False, True
+        if isinstance(read, marker.Unreadable):
+            first, other = _filled(UNREAD, name=name, why=read.reason), False
+        else:
+            filled = {"name": name, "seen": seen(read), "fleet": fleet, "controller": controller}
+            first, other = _filled(ANOTHER, **filled), True
+        lines, why = await _standing(each, fleet, controller, key, readers)
+        stands = STANDING.format(lines=", ".join(lines)) if lines else ""
+        stands = UNLISTED.format(name=name, controller=controller, why=why) if why else stands
+        return " ".join(filter(None, (first, stands))), False, other
     taken = await _taken(each, fleet, controller, key, readers)
     if isinstance(taken, str):
         return taken, False, False
-    return await _read_back(each, fleet, controller, key, readers, taken)
+    return await _read_back(each, fleet, controller, key, readers, *taken)
 
 
 async def _read_back(
-    each: Machine, fleet: str, controller: str, key: ssh_keys.Key, readers: Collection[str], told: list[str]
+    each: Machine,
+    fleet: str,
+    controller: str,
+    key: ssh_keys.Key,
+    readers: Collection[str],
+    told: list[str],
+    made: bool,
 ) -> tuple[str, bool, bool]:
     """each read again after its sessions ended (X76: a step in flight may land after the rewrite): its marker naming
-    none of the retired controller and no line of its key standing, it leaves the list."""
+    none of the retired controller, no line of its key standing for the owner's account and, where the automation
+    account is (made), its keys the person's alone (account.exact again changing nothing: review 729's L1), it leaves
+    the list."""
     name = each.name
     again = await each.read()
     if isinstance(again, marker.NotReached):
@@ -311,11 +405,16 @@ async def _read_back(
     if isinstance(login, Proof):
         return _unremoved(name, login.why), False, False
     taking, read, _ = _ours(login, fleet, controller, key, readers)
-    taking |= set(read.fingerprints)
-    standing = [f"{line.file}:{line.line}" for line in login.lines if line.fingerprint in taking]
+    standing = _at(login, taking | set(read.fingerprints))
     if standing:
         return _filled(STANDS, name=name, lines=", ".join(standing)), False, False
-    done = FINISHED.format(name=name, controller=controller, account="the owner's account")
+    if made:
+        keyed = await _exact(each)
+        if isinstance(keyed, str):
+            return keyed, False, False
+        if keyed.changed or keyed.removed:
+            return _filled(AUTO_LANDED, name=name, account=account.ACCOUNT), False, False
+    done = FINISHED.format(name=name, controller=controller, account=BOTH if made else OWNER)
     return " ".join((done, *told)), True, False
 
 
@@ -328,25 +427,33 @@ async def finished(
     done: Callable[[str], None],
     readers: Collection[str] = (),
     stopping: Callable[[], bool] = lambda: False,
+    passed: Sequence[Machine] = (),
 ) -> Finished:
     """Step 8 for each machine, in turn (_one): done(name) once it is finished, so it leaves the retire's list; the
-    read job's lines of controller and readers (the record's controllers) taken out with the key's. A machine not
-    reached, a marker not written or a line left keeps its place, said; one whose marker another party wrote is left
-    whole and named among refused. Nothing is asked of a machine once stopping."""
+    read job's lines of controller and readers (the record's retired controllers) taken out with the key's. A machine
+    not reached, a marker not written or a line left keeps its place, said; one whose marker another party wrote is
+    left whole and named among refused. Then each of passed, the machines the plan left, read alone, a line of the key
+    standing there said (review 729's M1). Refused, machines.RETIRE_STOPPED, once stopping (review 729's L9)."""
     import asyncio
+
+    from . import machines as vms
 
     said: list[str] = []
     refused: list[str] = []
     for each in machines:
         if stopping():
-            break
+            raise Refused(vms.RETIRE_STOPPED)
         line, off, other = await _one(each, fleet, controller, key, readers)
         said.append(line)
         if other:
             refused.append(each.name)
         if off:
             await asyncio.to_thread(done, each.name)
-    return Finished(tuple(said), tuple(refused))
+    for each in passed:
+        if stopping():
+            raise Refused(vms.RETIRE_STOPPED)
+        said.append(_passed(each, controller, await _standing(each, fleet, controller, key, readers)))
+    return Finished(tuple(filter(None, said)), tuple(refused))
 
 
 def listed_names(home: Home) -> tuple[str, ...]:
@@ -370,7 +477,7 @@ def _strings(value: object) -> tuple[str, ...]:
 @dataclasses.dataclass(frozen=True)
 class Reached:
     """Machine's acts on one adopted machine over target, the owner's account on a login of its own, its sudo's
-    password where the vault holds one; keys, the person's, which the automation account is made to hold (opted)."""
+    password where the vault holds one; keys, the person's, which the automation account is made to hold."""
 
     name: str
     job: Job
@@ -378,11 +485,11 @@ class Reached:
     env: Mapping[str, str]
     password: remote.Password | None
     keys: tuple[str, ...] = ()
-    automation: bool = False
 
-    @property
-    def opted(self) -> bool:
-        return self.automation
+    async def made(self) -> bool:
+        from ..engine import release
+
+        return await release.account_made(self.job, self.target, self.env)
 
     async def listed(self) -> keylines.Listed | keylines.NotReached:
         on = {"env": self.env, "password": self.password, "python": PYTHON, "become_exe": SUDO}
@@ -475,7 +582,6 @@ async def reached(
                 env,
                 password,
                 _strings(listed),
-                bool(target.automation),
             )
             for target, one, listed in zip(found.targets, at, keys, strict=True)
         ]

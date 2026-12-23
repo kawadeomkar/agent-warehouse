@@ -936,7 +936,7 @@ context's `root` is it, so Tailscale's sign-in and the keeper's unit go as `aw-a
 went before, so that a drop that stops keeps the marker and is said as a failed step; it does so on a machine no longer
 opted in too, where its `/etc/passwd` line, read as the person, has the product's GECOS or cannot be read; where there
 is none, or an `aw-auto` the product did not make, it says nothing and leaves it, and its question names the account
-only on an opted machine or where that read finds the product's or fails (`release._account_made`,
+only on an opted machine or where that read finds the product's or fails (`release.account_made`,
 `release._automation`, `release.account_dropped`). The helper's verbs, in `lib/claude_vm/guest/helper/account.py`, run
 as root and refuse any other caller (`not-root`), and an account named `aw-auto` whose GECOS is not `agent-warehouse
 automation` is not the product's and is refused by name by every verb (`not-the-product-s`), which a release on an opted
