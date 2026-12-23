@@ -2895,7 +2895,8 @@ def _half(half: Half) -> Halves:
         return one_line(str(answer["said"]), 300)
 
     async def joined(way: routes.Way) -> dict[str, Any] | None:
-        if await ask.ask(ctx, HTTPS_ASKED.format(name=plan.name), "no", ("yes", "no")) != "yes":
+        serve = worded(HTTPS_ASKED.format(name=plan.name), half.noun, half.again)
+        if await ask.ask(ctx, serve, "no", ("yes", "no")) != "yes":
             said.append(UNSERVED)
             ctx.decline(UNSERVED)
             return None
@@ -2904,7 +2905,7 @@ def _half(half: Half) -> Halves:
         request |= {} if freed is None else {handover.FREED: freed}
         answer = await handed(ctx.job, folder, plan, handover.TAILNET, request, way, program)
         if answer.get("joined") is not True:
-            plain = await _hidden(ctx, TAILNET_KEY, "auth_key", KEY_REFUSED)
+            plain = await _hidden(ctx, worded(TAILNET_KEY, half.noun, half.again), "auth_key", KEY_REFUSED)
             if not plain:
                 said.append(UNKEYED)
                 return None

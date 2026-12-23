@@ -5006,6 +5006,13 @@ def test_control_on_at_a_fleet_with_hosts_drives_them_as_control_does_but_for_th
     assert renewed not in said.out + said.err and list((tmp_path / "person").iterdir()) == []
     assert out[-1].startswith(f"The controller runs on ctl at {ON_AT}")
     assert len(logins) == count and _all_closed(logins, closed)
+    # test: card L86 (review 722's L2), the store's passphrase and Serve's question asked of the machine, and the auth
+    # key's never of a control VM (its tailnet joined, it is not asked here: the on scenario asks it)
+    noun, line = on.spoken("ctl.example.net", {})
+    for question in (control.PASSPHRASE, control.HTTPS_ASKED.format(name="ctl"), control.TAILNET_KEY):
+        worded = control.worded(question, noun, line)
+        seen = [each for each in asked if worded in each] or question == control.TAILNET_KEY
+        assert worded != question and seen and not [each for each in asked if question in each], (worded, asked)
     # test: card L86, the machine's own words name no cloud-init, which a person's machine runs none of to write it back
     assert control.FORGOTTEN_ON in said.out and "cloud-init writes" not in said.out + said.err, said.out
 
