@@ -391,16 +391,24 @@ and hands it over in the same command, so no marker ever names a controller that
 `lib/claude_vm/control/client/adopting.py`'s `run` first (an agents' device's run is not: the controller's job refuses
 it). It sends `machines.yml` where the controller's copy is another (`bootstrap._relisted`, the call `machines.listed`),
 so the controller's record holds the machine before anything on it changes; a send that fails stops the run before any
-machine. Then `engine/deploy.py`'s own adopting runs for the listed machines named alone, with a `Handing` (`AtClient`):
-J7's `y` (its question names the hand-over), J9's typed name, `--adopt` unattended and the host key's first use are
-deploy's own ([§16.4](4-engine.md)). Before the question, the controller's scan of the machine (`machine.scan`) is
-compared with the host key this computer sees; a machine the controller does not reach, or reaches with another key, is
-named and changed by nobody. After the yes, in place of the marker's write, `adopted.one` hands that one machine over
-under the run's own run lock: the controller's key line, the controller's proof (`machine.prove`, which files the key
-held), then the marker written once by the compare-and-write, naming the controller; a proof that fails takes the line
-out again and writes no marker. The run configures nothing: the configure of the machines handed over, with the rest of
-the names and never `--adopt`, is the controller's `deploy` job, whose deploy of a listed machine is still refused
-(`verbs.LISTED`) until it is built. The exit status is the worse of the two (`tests/unit/test_control_adopting.py`,
+machine, and `--check` sends nothing. Then `engine/deploy.py`'s own adopting runs for the listed machines named alone,
+with a `Handing` (`AtClient`), the fleet opened with no vault key (`fleet.open_machines`'s `client`: the vault read only
+where its key is there, and never written, so a host key's first use files it in this computer's known-hosts file
+alone): J7's `y` (its question names the hand-over), J9's typed name (its marker to name the controller), `--adopt`
+unattended and the host key's first use are deploy's own ([§16.4](4-engine.md)), and `--check` says the hand-over a real
+run would make. Before the question, the controller's scan of the machine (`machine.scan`) is compared with the host
+key this computer sees; a machine the controller does not reach, or reaches with another key, is named (by its keys'
+fingerprints) and changed by nobody. After the yes, in place of the marker's write, `adopted.one` hands that one machine
+over under the run's own run lock: the controller's key line, the controller's proof (`machine.prove`, which files the
+key held), then the marker written once by the compare-and-write, naming the controller; a proof that fails takes the
+line out again and writes no marker, said with `aw deploy <name>` run again as the way out where the machine is on no
+hand-over's list. A machine that opts in has its `aw-auto` account made without the controller's key, whose line only
+the hand-over adds (and its undo takes out). A typed name's take then takes out a retired controller's lines and offers
+another fleet's, as at a computer. The run configures nothing: every listed name the walk did not stop on (each handed
+over, and each whose marker names the controller already) goes with the rest of the names, never `--adopt`, to the
+controller's `deploy` job, whose deploy of a listed machine is refused (`verbs.LISTED`) until card L44c; `--only
+ssh-config` of listed machines runs here alone, the aliases being this computer's. A cancel at the adoption asks the
+controller nothing (`UNASKED`). The exit status is the worse of the two (`tests/unit/test_control_adopting.py`,
 `tests/unit/test_aw_controller_lines.py`).
 
 **`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
@@ -1641,11 +1649,12 @@ past the bound or answered in another form is said as `ADOPTED_UNHANDED`, with t
 over, the list and the digest as they were, so the next run again sends it again; an unchanged file sends nothing. So
 a wrong address, port, user or `automation` fixed in `machines.yml`, or a machine added, reaches the scans and proofs
 of the next run again, while the hand-over's list holds a machine: once it is empty no run again reads the file, and a
-change made after is not sent until L44b's adoption at a client sends it (review 693's M1). Admission gives
+change made after is sent by a client's `deploy` naming a listed machine (L44b; before the other verbs, L44c;
+review 693's M1). Admission gives
 `machines.listed` to a device of kind `computer` alone (`ROLES`, `KINDS`), as `machine.released`, and asks no passkey:
 the file is the person's own, and no verb reads the copy's entries for a deploy while `verbs.LISTED` refuses a listed
 machine. A relist that adds a machine or widens one's `user`, `automation` or `repos` gives a party what it did not
-have, as `vm_user` and `--repos` under the App do, so L44b, which lifts `verbs.LISTED`, holds it to an approval as
+have, as `vm_user` and `--repos` under the App do, so L44c, which lifts `verbs.LISTED`, holds it to an approval as
 `settings.set` is (review 693's M2). The run again is the client's: the record names the controller, so
 `control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
 on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
@@ -1662,8 +1671,8 @@ exclusively. A proof that fails takes out the key it filed (`host.unfile`, which
 machine alone, shielded from the job's stop, and an unfile that fails passed by so that the proof's own why is said:
 review 682's L1 and L2), so a machine re-keyed under its name is proved afresh; a key filed already for another
 (`host.differs`, a machine handed over then re-keyed) is said with the way out that is built, `aw release` giving the
-machine up with the key filed, and that adopting it again at a fleet with a controller is not built yet (`OTHER_FILED`;
-L44b builds it), and one filed for another machine (`host.elsewhere`, two machines of one image) in its own sentence
+machine up with the key filed, and `aw deploy <name>` at the person's computer then adopting it again and handing it over
+(`OTHER_FILED`, L44b), and one filed for another machine (`host.elsewhere`, two machines of one image) in its own sentence
 (`ELSEWHERE_FILED`; review 663's M3). A machine whose sudo asks that account a password is never handed over: its proof
 fails at every run,
 whatever the vault holds (review 663's M6). Neither is a
