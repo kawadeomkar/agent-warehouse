@@ -459,12 +459,13 @@ async def _files(
     limits: runner.Limits,
     started: Callable[[Process], None] | None,
     stand_in: str | None,
+    person: str = "",
 ) -> tuple[tuple[str, ...], str, bool] | NotReached:
     on = {"limits": limits, "env": env, "python": python, "started": started}
     given = connection_outcome(await remote.helper(job, target, CONNECTION, asked={}, as_root=False, **on))
     if isinstance(given, NotReached):
         return given
-    asked: dict[str, object] = {"account": target.account}
+    asked: dict[str, object] = {"account": person or target.account}
     if given is not None:
         asked["connection"] = given
     if stand_in is not None:
@@ -495,19 +496,19 @@ async def list(
     limits: runner.Limits = LIMITS,
     started: Callable[[Process], None] | None = None,
     stand_in: str | None = None,
+    person: str = "",
 ) -> Listed | NotReached:
-    """Every key line of the files sshd reads for target's account, read by keylines-list as the account; the files
-    asked of sshd -T by keylines-files as root (password the run's) for the connection keylines-connection read, else
-    DEFAULT. stand_in, a test's alone: a stand-in sshd's path."""
+    """Every key line of the files sshd reads for target's account, or person's through its sudo where given (card
+    L46s), read by keylines-list as that account; the files asked of sshd -T by keylines-files as root (password the
+    run's) for the connection keylines-connection read, else DEFAULT. stand_in, a test's alone: a stand-in sshd."""
     own = await _offered(job, target, env)
-    found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in)
+    found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in, person)
     if isinstance(found, NotReached):
         return found
     words, source, command = found
-    asked = {"account": target.account, "files": [*words]}
-    outcome = await remote.helper(
-        job, target, LIST, asked=asked, as_root=False, limits=limits, env=env, python=python, started=started
-    )
+    asked = {"account": person or target.account, "files": [*words]}
+    on = {"limits": limits, "env": env, "python": python, "started": started, "person": person}
+    outcome = await remote.helper(job, target, LIST, asked=asked, as_root=False, **on)
     return listed_outcome(outcome, words, source, own, command)
 
 
@@ -527,12 +528,13 @@ async def remove(
     limits: runner.Limits = LIMITS,
     started: Callable[[Process], None] | None = None,
     stand_in: str | None = None,
+    person: str = "",
 ) -> Removed | NotReached:
     """Each line whose key is one of keys, or whose fingerprint typed gives with target's name typed, or given gives,
-    taken out of every file sshd reads for target's account (as list finds them, or listed's files where given, with
-    no second sshd -T) by keylines-remove as the account; name, target's in sentences. Refused before anything changes
-    where the name typed is not target's (a listed machine's identity), or a key is one this computer's ssh offers or
-    may offer."""
+    taken out of every file sshd reads for target's account, or person's (list's), as list finds them or listed's
+    where given (no second sshd -T), by keylines-remove as that account; name, target's in sentences. Refused before
+    anything changes where the name typed is not target's (a listed machine's identity), or a key is one this
+    computer's ssh offers or may offer."""
     asked = [key.fingerprint if isinstance(key, ssh_keys.Key) else None for key in keys]
     if None in asked:
         raise Refused("a key is removed by its type and base64, a Key")
@@ -567,19 +569,18 @@ async def remove(
     if listed is not None:
         found = tuple(each.file for each in listed.files), listed.source, listed.command
     else:
-        found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in)
+        found = await _files(job, target, env, password, python, become_exe, limits, started, stand_in, person)
     if isinstance(found, NotReached):
         return found
     words, source, command = found
     request = {
-        "account": target.account,
+        "account": person or target.account,
         "files": [*words],
         "remove": sorted(removing),
         "keep": sorted(own.fingerprints),
     }
-    outcome = await remote.helper(
-        job, target, REMOVE, asked=request, as_root=False, limits=limits, env=env, python=python, started=started
-    )
+    on = {"limits": limits, "env": env, "python": python, "started": started, "person": person}
+    outcome = await remote.helper(job, target, REMOVE, asked=request, as_root=False, **on)
     return removed_outcome(outcome, words, source, command)
 
 
@@ -720,9 +721,10 @@ async def holding(
     become_exe: str = remote.SUDO,
     limits: runner.Limits = LIMITS,
     started: Callable[[Process], None] | None = None,
+    person: str = "",
 ) -> Holding:
-    """The lines of the key of fingerprint in every file sshd reads for target's account (list), nothing changed:
-    ssh_keys.Refused first where listed (vm_ssh_public_keys) names it or this computer's ssh offers it
+    """The lines of the key of fingerprint in every file sshd reads for target's account, or person's (list), nothing
+    changed: ssh_keys.Refused first where listed (vm_ssh_public_keys) names it or this computer's ssh offers it
     (ssh_keys.refusal); Failed where the machine gave no answer, or a file could not be read."""
     fingerprint = ssh_keys.held(fingerprint)
     why = ssh_keys.refusal(fingerprint, listed, env, target.identity_file)
@@ -739,9 +741,10 @@ async def holding(
         become_exe=become_exe,
         limits=limits,
         started=started,
+        person=person,
     )
     if isinstance(found, NotReached):
-        raise Failed(f"the key lines of {target.account} on {name} could not be read: {found.why}")
+        raise Failed(f"the key lines of {person or target.account} on {name} could not be read: {found.why}")
     unread = [f"{each.file} ({each.why})" for each in found.files if each.state == "refused"]
     if unread:
         raise Failed(
