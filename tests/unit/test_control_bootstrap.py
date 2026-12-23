@@ -1898,7 +1898,8 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     the control VM's address, the fleet's record handing the fleet over before it is sent and naming the controller
     once it answers, this computer's bootstrap key then removed; a run again once it was sent asks nothing and sends it
     alone, at the name controller.json keeps, a refusal of the bootstrap key there taken as the key removed by an
-    earlier run, the controller named and the key removed (review 602's P8)."""
+    earlier run, the controller named and the key removed (review 602's P8); sudo's want of a password there taken as
+    the rule removed by an earlier run that stopped before the key (review 721's L1, card L83)."""
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.65/24", "gateway": "192.0.2.1", "name": "control-last"}
     status, _ = _control(host, pki, tmp_path / "first", monkeypatch, login, engine_guard, **given)
@@ -1912,6 +1913,10 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     steps = {"hand": [DENIED]}
     sent_again = _control(host, pki, tmp_path / "sent", monkeypatch, {}, engine_guard, steps=steps, **given)
     out_sent, err_sent = capsys.readouterr()
+    record_ruled = _before_the_last_step(tmp_path / "first", tmp_path / "ruled")
+    sudo = {"hand": [{"raw": {"out": None, "err": "sudo: a password is required\n", "status": 1}}]}
+    ruled = _control(host, pki, tmp_path / "ruled", monkeypatch, {}, engine_guard, steps=sudo, **given)
+    out_ruled, err_ruled = capsys.readouterr()
     assert status == 0 and HANDED_OVER["said"] in first and _fleet(tmp_path / "first") == (named, None)
     assert f"{HANDED_OVER['said']} {control.FORGOTTEN}" in first and _halves(kept) == []
     assert json.loads(kept.read_text())[control.TAILNET] == {"node": JOINED["node"], "name": JOINED["name"]}
@@ -1924,6 +1929,8 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     assert control.KEY_GONE in out_sent and _own(out_sent).startswith("The control VM control-last (VMID ")
     assert "by an earlier run of control" in out_sent and _halves(record_sent) == []
     assert handing == (record.NONE, named) and _fleet(tmp_path / "sent") == (named, None)
+    assert ruled[0] == 0 and control.RULE_GONE in out_ruled and "by an earlier run of control" in out_ruled, err_ruled
+    assert _fleet(tmp_path / "ruled") == (named, None) and _halves(record_ruled) == []
 
 
 def test_a_refused_last_step_keeps_the_hand_over_under_way_and_a_run_again_refused_alike_is_no_key_gone(

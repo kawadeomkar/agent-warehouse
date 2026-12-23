@@ -186,6 +186,13 @@ ADDED = (
 # the computer's state folder step 4's ssh reads, standing on the container for the control VM's own
 BOOTSTRAP = "/root/scenario-bootstrap"
 SUDOERS = f"/etc/sudoers.d/90-{names.BOOTSTRAP}"
+CLOUD_INIT_SUDOERS = "/etc/sudoers.d/90-cloud-init-users"
+OTHER_SUDOER = "dev ALL=(ALL) NOPASSWD:ALL"
+CLOUD_INIT_RULES = (
+    "# Created by cloud-init v. 25.1 on Mon, 21 Dec 2026 09:00:00 +0000\n\n"
+    f"# User rules for {names.BOOTSTRAP}\n{names.BOOTSTRAP} ALL=(ALL) NOPASSWD:ALL\n\n"
+    f"# User rules for dev\n{OTHER_SUDOER}\n"
+)
 SIGNING = "/root/scenario-release"
 ORIGIN = "/root/scenario-origin.git"
 WORK = "/root/scenario-work"
@@ -1769,15 +1776,17 @@ def hands(container: str, address: str, failed: list[str]) -> dict[str, object]:
 
 def _fresh(container: str) -> str:
     """The control VM as control finds one it has just made and installed, after the cases before: the service's and
-    the key holder's state never made, nothing handed over, the bootstrap account open with its sudo rule and no key
-    (cloud-init's to write), and its tailnet's node one that never joined (_seeded); the service's state then."""
+    the key holder's state never made, nothing handed over, the bootstrap account open with its sudo rule where
+    cloud-init writes it (CLOUD_INIT_SUDOERS, beside another account's: card L83) and no key (cloud-init's to write),
+    and its tailnet's node one that never joined (_seeded); the service's state then."""
     account = names.BOOTSTRAP
     sockets = (names.KEYS_SOCKET_UNIT, names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT)
     stopped = (names.SERVICE_UNIT, names.API_SOCKET_UNIT, names.PAGE_SOCKET_UNIT)
     sh(container, f"systemctl stop {' '.join(stopped)}; systemctl stop {names.KEYS_SOCKET_UNIT} {names.KEYS_UNIT}")
-    gone = (names.SERVICE_STATE, names.KEYS_STATE, names.HANDED, f"/home/{account}/.ssh/authorized_keys")
+    gone = (names.SERVICE_STATE, names.KEYS_STATE, names.HANDED, SUDOERS, f"/home/{account}/.ssh/authorized_keys")
     sh(container, f"rm -rf {' '.join(gone)}; usermod --expiredate '' {account}")
-    sh(container, f"echo '{account} ALL=(ALL) NOPASSWD:ALL' > {SUDOERS}; chmod 0440 {SUDOERS}")
+    docker(container, "sh", "-c", f"cat > {CLOUD_INIT_SUDOERS}", given=CLOUD_INIT_RULES.encode())
+    sh(container, f"chmod 0440 {CLOUD_INIT_SUDOERS}")
     _seeded(container)
     sh(container, f"systemctl start {' '.join(sockets)} {names.SERVICE_UNIT}")
     return _wait(container, f"systemctl is-active {names.SERVICE_UNIT}", "active")
@@ -1816,8 +1825,9 @@ def whole(container: str, address: str, scratch: Path, fleet: dict[str, Any], fa
     names), step 4 finding installs' newer REFUSED running and changing nothing, every question answered, the passkeys
     enrolled at the link's host, the control VM's tailnet name, and the phone added on the page; then the computer's
     fleet record naming the controller, the pool's mark at the fake naming it, the service's imported fleet this one
-    and its own ID that controller, the bootstrap key gone from the computer and closed on the control VM, two
-    approvers, and the connection moved to the tailnet: the namespace dials the LAN address from COMPUTER_LAN, which
+    and its own ID that controller, the bootstrap key gone from the computer and closed on the control VM, no sudoers
+    file naming the account and control saying it took the rule out of cloud-init's (card L83), two approvers, and
+    the connection moved to the tailnet: the namespace dials the LAN address from COMPUTER_LAN, which
     is no tailnet node, so a step after the tailnet's dialled there is refused by whois as a real one is."""
     from claude_vm.fleet import mark, paths, record
 
@@ -1908,6 +1918,16 @@ def whole(container: str, address: str, scratch: Path, fleet: dict[str, Any], fa
     }
     if closed != {"handed": "there", "key": "", "expiry": "1"}:
         failed.append(f"the control VM after aw control's last step: {closed}")
+    ruled = {
+        "named in": sh(container, f"grep -rl {account} /etc/sudoers.d"),
+        "other": sh(container, f"grep -x '{OTHER_SUDOER}' {CLOUD_INIT_SUDOERS}"),
+        "visudo": sh(container, "visudo -c >/dev/null && echo valid"),
+    }
+    if ruled != {"named in": "", "other": OTHER_SUDOER, "visudo": "valid"}:
+        failed.append(f"the sudoers files after aw control's last step (card L83): {ruled}")
+    removed = f"its sudo rule removed from {CLOUD_INIT_SUDOERS} and the account expired"
+    if removed not in str(ran_said.get("said")):
+        failed.append(f"aw control did not say where the bootstrap account's sudo rule was removed from: {ran_said}")
     rows = sh(container, f"{python} -I -c {shlex.quote(DEVICES)} {service_store.PATH}")
     if rows != json.dumps([client.get("device"), phone.get("phone device")]):
         failed.append(f"two approvers, this computer and its phone, did not reach the controller: {rows}")
