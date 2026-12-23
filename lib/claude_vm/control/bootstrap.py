@@ -2766,9 +2766,9 @@ class Halves:
 
 def worded(text: str, noun: str = VM_NOUN, again: Line | None = None, signed: bool = False, name: str = "") -> str:
     """text, one of control's sentences, as control --on says it (review 687's L2): the control VM named as noun (the
-    control VM name as the controller name on noun, review 699's L1), a run of control again as again's line, no VMID,
-    and no administrator's login but where the run signs in to a host (signed, card L20h); text where noun is
-    VM_NOUN."""
+    control VM name as the controller name on noun, review 699's L1), a run of control again as again's line
+    (adopted.py's own line too, card L20i), no VMID, and no administrator's login but where the run signs in to a host
+    (signed, card L20h); text where noun is VM_NOUN."""
     if noun == VM_NOUN or again is None:
         return text
     named = [(f"The control VM {name}", f"The controller {name} on {noun}")] if name else []
