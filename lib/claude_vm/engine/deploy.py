@@ -637,7 +637,8 @@ async def _adopted(
     from ..runs import ask
 
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
-    party = _party(host)
+    _owned(host)
+    party = adoption.party_of(host.fleet, own=controlled(host))
     route, targets, reached = walked
     failed = 0
     for target, at in zip(targets, reached, strict=True):
@@ -1056,16 +1057,12 @@ def controlled(host: fleet.Host) -> str | None:
     return None if handed is None else handed.controller
 
 
-def _party(host: fleet.Host) -> adoption.Party:
-    """adoption.party_of of host's record, decided as controlled(host); at a controller its Fault is fleet.Refused,
-    UNOWNED, the control VM's own sentence (card L46s, review 708)."""
+def _owned(host: fleet.Host) -> None:
+    """fleet.Refused, UNOWNED, where the run is a controller's job handed no own ID or one its record does not name,
+    before any party is decided (card L46s, review 708's L5); nothing at a computer."""
     own = controlled(host)
-    try:
-        return adoption.party_of(host.fleet, own=own)
-    except adoption.Fault:
-        if own is None:
-            raise
-        raise fleet.Refused(said(UNOWNED, {"control": adoption.CONTROL})) from None
+    if own is not None and (not own or host.fleet.controller != own):
+        raise fleet.Refused(said(UNOWNED, {"control": adoption.CONTROL}))
 
 
 def _acting(host: fleet.Host, target: fleet.Target) -> fleet.Target:
@@ -1259,7 +1256,8 @@ async def _checked(
             return said(CHECK_VAULT_OTHER, fields), True
         shown = "" if kept else _shown(target, at, key)
         before = said(CHECK_VAULT if same else CHECK_VAULT_TYPE, fields) + "\n" if kept else ""
-    party = _party(host)
+    _owned(host)
+    party = adoption.party_of(host.fleet, own=controlled(host))
     decision = adoption.decide_party(party, read, way, machine=target.name)
     unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
     if unfinished and asked.configuring.parts != configure.CONFIGURE_ROLES:
