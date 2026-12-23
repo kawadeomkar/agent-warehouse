@@ -1788,6 +1788,10 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
 
     assert relisted(home, named, environ, connect=unsent) == ""
     third = new.replace("me", "you")
+    # test: review 709's L1, the real reader of what a held text widens (bootstrap._wider): a user, a machine added
+    added = new + "nas:\n  address: 192.0.2.60\n  user: me\n"
+    assert control._wider(home, new, third) == ("pi",) and control._wider(home, new, added) == ("nas",)
+    assert control._wider(home, "", third) == () == control._wider(home, added, new)
     listing.write_text(third + "#" * layer.EACH_MOST + "\n")
     with pytest.raises(control.Refused, match="hands a job"):
         relisted(home, named, environ, connect=unsent)
