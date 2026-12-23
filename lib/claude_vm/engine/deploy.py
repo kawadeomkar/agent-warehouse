@@ -1517,13 +1517,20 @@ def deploy(run: Any, *, handing: Handing | None = None, **values: object) -> int
     return _deployed(run, values, handing, None)
 
 
-def repaired(run: Any, opening: Opening, **values: object) -> int:
-    """deploy --only template at a controller's client's computer (card L82), its host opened by opening in the
-    vault's place, a stage skipped where it gives none: the exit status, as deploy's."""
-    return _deployed(run, {**values, "only": template.STAGE}, None, opening)
+def repaired(run: Any, opening: Opening, layers: overrides.Layers, **values: object) -> int:
+    """deploy --only template at a controller's client's computer (card L82), its settings read from layers (the
+    controller's fleet layer under this computer's), its host opened by opening in the vault's place, the stage
+    skipped where it gives none: the exit status, as deploy's."""
+    return _deployed(run, {**values, "only": template.STAGE}, None, opening, layers)
 
 
-def _deployed(run: Any, values: Mapping[str, object], handing: Handing | None, opening: Opening | None) -> int:
+def _deployed(
+    run: Any,
+    values: Mapping[str, object],
+    handing: Handing | None,
+    opening: Opening | None,
+    layers: overrides.Layers | None = None,
+) -> int:
     refused = refusal(values)
     if refused is not None:
         return _refused(refused)
@@ -1545,7 +1552,7 @@ def _deployed(run: Any, values: Mapping[str, object], handing: Handing | None, o
             print(f"warning: {note.text}" if note.level == "warning" else note.text, file=sys.stderr)
         host_name = fleet.LISTED if reached is None else reached.host.name
         given = overrides.run_values(words, secrets=(), environ=environ)
-        settings = overrides.resolve(home, host_name, given, environ=environ)
+        settings = overrides.resolve(home, host_name, given, environ=environ, layers=layers)
     except (hosts.Refused, overrides.Refused, paths.Refused, fleet.Refused, ValueError) as error:
         return _refused(f"error: {one_line(str(error), None).removeprefix('error: ')}")
 

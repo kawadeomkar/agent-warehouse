@@ -3,7 +3,8 @@
 
 `connect(home, reached)` opens the host a run is against (hosts.py's `reach` chose it): `fleet.json`'s record, the vault
 opened with its key as vaultkey.py finds it, the host's token's secret from it, and one client (pve/client.py) pinned as
-the host keeps its anchor (pve/pin.py's `kept`), through the proxy the setting `network_proxy` gives. It sends nothing;
+the host keeps its anchor (pve/pin.py's `kept`), through the proxy the setting `network_proxy` gives; given a client (a
+controller's client's repair, the administrator's login, card L82), that one, no vault read. It sends nothing;
 a `Host` closes its client. `client_for` makes a host's client the same way: status's, and another host's for a run that
 asks the fleet's other hosts. Where the host's files say no client that can be made - its address, its anchor, the file
 of certificates `tls_ca_file` names (vendors/trust.py's `Unusable`), its proxy - it is `Refused`, in one sentence, never

@@ -6,6 +6,7 @@ and one of this computer's own here, as at a computer; --json says a change as t
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import secrets
 import sys
@@ -126,6 +127,17 @@ def _held(
     listed = stale.items() if isinstance(stale, dict) else ()
     held = {str(name): kinds for name, kinds in listed if isinstance(kinds, list)}
     return found, {name: [one_line(kind, 64) for kind in kinds] for name, kinds in held.items()}
+
+
+def layered(
+    home: paths.Home, host: str, held: Mapping[str, object], controller: str, environ: Mapping[str, str]
+) -> overrides.Layers:
+    """host's layers at this client (overrides.read's), the fleet's the settings the controller keeps (held, _held's)
+    in place of settings.yml, as Controlled reads them: a client's repair's (card L82). Refused as read and mapped
+    refuse."""
+    own = overrides.read(home, host, environ=environ)
+    named = Path(f"the controller {controller}")
+    return dataclasses.replace(own, fleet=overrides.mapped(named, dict(held), overrides.FLEET, environ))
 
 
 class Controlled(settings_verb.Read):

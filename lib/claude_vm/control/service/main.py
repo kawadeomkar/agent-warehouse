@@ -573,7 +573,11 @@ def parts(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
         ),
-        held.then(verbs.operation(made, read.hosts, machines=read.machines, repairs=listed.items, listed=read.listed)),
+        held.then(
+            verbs.operation(
+                made, read.hosts, machines=read.machines, repairs=listed.items, listed=read.listed, repaired=listed.made
+            )
+        ),
         verbs.operation(made, read.hosts, names.DESTROY, waiting.recipients),
         backed.operation(made),
         backed.handback(made),
