@@ -5,26 +5,39 @@ of a dead controller, the hosts and the plan said and the control VM's ID typed 
 listing, the record, the marks, the tokens and the rekey in that order, finished by control --retire run again; refused
 with nothing asked while the controller answers, where whether it does is unknown, and for each of the handler's other
 refusals; a stop after each step finished by the take-over run again, no kept step done twice. The export opened by the
-store's passphrase into the vault (control/client/handback.py), a wrong one refused before a byte is written. The route
-from init's words (cli/dispatch.py's BY_FLAG, rule init.5). Through tools/aw: the refusal with no terminal.
+store's passphrase into the vault (control/client/handback.py), a wrong one, or one whose fleet.json names another
+controller, refused before a byte is written. The route from init's words (cli/dispatch.py's BY_FLAG, rule init.5).
+Through tools/aw: the refusal with no terminal. Review 726's round, at the fake Proxmox with only the hello, the
+terminal and the administrator's sign-in stood in: a stop at the listing, the mark and the tokens naming the take-over's
+line, its run again making the tokens again (M1); a whole take-over over two hosts, a running control VM refused and a
+stopped one set not to start at boot, a VM off the list left unkeyed, each host's rekey line (M2, M4, L4); a host that
+does not answer left behind on its name typed (M3).
 """
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import hashlib
 import json
 import os
+import re
+import urllib.parse
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from aw_kit import run_aw
+from fleet_fixture import Template, mark_pool, recorded, refusing_ssh, whole_fleet
+from harness import ENGINE_POOL, REPO, _pve, _pve_vm, fake_fleet
+from pki import proxmox_pki
 from pyrage import x25519
 from test_control_bootstrap import _reports
 from test_control_retire import (
     CONTROLLER,
     FLEET,
     PERSON,
+    SECOND,
     Admin,
     Ctl,
     Killed,
@@ -38,17 +51,23 @@ from test_control_retire import (
 from test_control_retire_admin import ALPHA, ALPHA_KEY, AUDIT, TOKEN, _saves_key, _vault
 
 from claude_vm.cli import dispatch
-from claude_vm.control import rebuilt, retire, take_over
+from claude_vm.control import bootstrap, rebuilt, retire, retire_hosts, retire_run, take_over
 from claude_vm.control.client import handback, state, transport
 from claude_vm.control.job import backup as exporting
 from claude_vm.control.keys import store
-from claude_vm.fleet import export, mark, paths, registry
+from claude_vm.engine import fleet as engine_fleet
+from claude_vm.engine import init as engine_init
+from claude_vm.engine import init_api
+from claude_vm.fleet import export, hosts, mark, paths, registry
 from claude_vm.fleet import record as records
+from claude_vm.pve import access, outside, pin
+from claude_vm.pve.answers import ProxmoxError
 from claude_vm.runs import ask, locks
-from claude_vm.schema import rules
+from claude_vm.schema import printer, rules
 from claude_vm.schema.words import EXITS, VERBS, Line
 from claude_vm.secret import Secret
 
+EACH_WORKER = {"worker_fleet"}
 PASSPHRASE = "correct horse battery staple"
 GIVEN = (Path("/nonexistent/last.age"), Secret(PASSPHRASE), Line("init", {"import_": "last.age", "take_over": True}))
 
@@ -77,12 +96,18 @@ class Taking:
         self.world.step("planned")
         return tuple(self.world.vms)
 
-    async def rekeyed(self, vms, key: str) -> int:
+    async def reached(self) -> list[str]:
+        return []
+
+    async def kept_down(self) -> str:
+        return "The control VM is down."
+
+    async def rekeyed(self, vms, key: str) -> tuple[int, tuple[Line, ...]]:
         assert key == PERSON
         for vm in vms:
             self.world.vms[vm].add(PERSON)
         self.world.step(f"rekey {' '.join(vms)}")
-        return EXITS["done"]
+        return EXITS["done"], ()
 
 
 def _ended() -> None:
@@ -104,7 +129,7 @@ def _stood(monkeypatch, world: World, typed: list[str], answers: object = False)
         asked.append(question)
         return typed.pop(0)
 
-    def made(_ctx, _home, _plan, _environ, _say) -> take_over.Made:
+    def made(_ctx, _home, _plan, _environ, _say, _again) -> take_over.Made:
         taking = Taking(world)
         return take_over.Made(Admin(world), taking, taking.rekeyed, lambda: None)  # type: ignore[arg-type]
 
@@ -183,6 +208,19 @@ def test_the_take_over_is_refused_with_nothing_asked_of_any_machine(tmp_path, mo
     assert take_over.take_over(None, import_="x.age", take_over=True) == EXITS["refused"]
     assert capfd.readouterr().err.strip() == take_over.NOTHING.format(file=records.path(world.home))
     assert world.calls == [] and not (state.folder(world.home) / retire.FILE).exists()
+    records.write(world.home, _retiring("a"))
+    retire._keep(world.home, CONTROLLER, **{take_over.TAKING: True})
+    _stood(monkeypatch, world, [], True)
+    assert take_over.take_over(None, import_="x.age", take_over=True) == EXITS["refused"]
+    err = " ".join(capfd.readouterr().err.split())
+    assert "answers at control.example.ts.net again" in err and "aw init --import x.age --take-over run again" in err
+    plan = take_over.planned(world.home)
+    for error in (hosts.Refused("error: the hosts' files are not read"), ValueError("no host")):
+        monkeypatch.setattr(bootstrap, "places", lambda _environ, error=error: (_ for _ in ()).throw(error))
+        with pytest.raises(retire.Refused) as refused:
+            take_over._made(SimpleNamespace(stopping=None), world.home, plan, {}, print, GIVEN[2])  # type: ignore[arg-type]
+        assert refused.value.status == EXITS["refused"] and str(error) in refused.value.sentence
+    assert world.calls == []
 
 
 STEPS = ("import", "planned", "mark", "tokens", "rekey a b")
@@ -213,25 +251,25 @@ def test_a_stop_after_each_step_is_finished_by_the_take_over_run_again(tmp_path,
     assert all(PERSON in lines for lines in world.vms.values()), world.vms
 
 
-def _scheduled(target: Path, to: x25519.Identity, hosts: dict[str, str]) -> Path:
+def _scheduled(
+    target: Path, to: x25519.Identity, hosts: dict[str, str], fleet: bytes, tokens: dict[str, str] | None = None
+) -> Path:
     """A scheduled export at target as the controller's export job writes it (job/backup.py's archive with no wrap):
-    its store holding the fleet's token and the audit token, its identity behind the passphrase's slot, sealed to to."""
+    its store holding each host's fleet token (tokens, by host) and audit token, its identity behind the passphrase's
+    slot, and the fleet's folder's fleet.json, fleet; sealed to to."""
     folder = target.parent / f"{target.name}.store"
     folder.mkdir()
     kept = store.Store.create(folder, {store.PASSPHRASE: Secret(PASSPHRASE)})
-    kept.put("token@pve", Secret(TOKEN))
-    kept.put(f"{store.AUDIT_TOKEN}@pve", Secret(AUDIT))
-    plain = exporting.archive(export.packed(b"s"), kept.exported(), {}, 0.0, hosts)
+    for host, token in (tokens or {"pve": TOKEN}).items():
+        kept.put(f"token@{host}", Secret(token))
+        kept.put(f"{store.AUDIT_TOKEN}@{host}", Secret(AUDIT))
+    plain = exporting.archive(export.packed(b"s"), kept.exported(), {}, 0.0, hosts, folder={records.FILE: fleet})
     target.write_bytes(exporting.sealed(plain, (str(to.to_public()),)))
     return target
 
 
-def test_the_export_is_imported_by_the_store_s_passphrase_and_a_wrong_one_writes_nothing(
-    tmp_path: Path, aw_home: Path, engine_guard, monkeypatch
-) -> None:
-    """The last export, sealed to this computer's saves key and carrying no wrap, opens by the store's passphrase (its
-    slot wrapped by a stand-in for age's scrypt, test_control_restore.py's): its fleet token into a vault made here,
-    ALPHA's host key filed. A wrong passphrase is refused naming the take-over's line, with nothing written."""
+def _scrypt(monkeypatch) -> None:
+    """The passphrase's slot wrapped by a stand-in for age's scrypt (test_control_restore.py's)."""
 
     def wrapped(identity: object, secret: Secret) -> str:
         return json.dumps([str(identity), hashlib.sha256(secret.reveal().encode()).hexdigest()])
@@ -244,10 +282,25 @@ def test_the_export_is_imported_by_the_store_s_passphrase_and_a_wrong_one_writes
 
     monkeypatch.setattr(store, "_wrapped", wrapped)
     monkeypatch.setattr(store, "_unwrapped", unwrapped)
+
+
+def test_the_export_is_imported_by_the_store_s_passphrase_and_a_wrong_one_writes_nothing(
+    tmp_path: Path, aw_home: Path, engine_guard, monkeypatch
+) -> None:
+    """The last export, sealed to this computer's saves key and carrying no wrap, opens by the store's passphrase
+    (_scrypt): its fleet token into a vault made here, ALPHA's host key filed. A wrong passphrase, or an export whose
+    fleet.json names another controller (restore.fleet_of, review 726's L5), is refused naming the take-over's line,
+    with nothing written."""
+    _scrypt(monkeypatch)
     aw_home.mkdir()
     home = _home(tmp_path, _controlled())
     key = _saves_key(home)
-    last = _scheduled(tmp_path / "last.age", key, {ALPHA: ALPHA_KEY})
+    other = records.path(home).read_bytes().replace(CONTROLLER.encode(), SECOND.encode())
+    elsewhere = _scheduled(tmp_path / "other.age", key, {}, other)
+    with pytest.raises(retire.Refused) as refused:
+        handback.imported(home, CONTROLLER, elsewhere, os.environ, passphrase=Secret(PASSPHRASE), again=GIVEN[2])
+    assert f"no fleet's record (fleet.json) naming the controller {CONTROLLER}" in refused.value.sentence
+    last = _scheduled(tmp_path / "last.age", key, {ALPHA: ALPHA_KEY}, records.path(home).read_bytes())
     again = Line("init", {"import_": str(last), "take_over": True})
     with pytest.raises(retire.Refused) as refused:
         handback.imported(home, CONTROLLER, last, os.environ, passphrase=Secret("wrong"), again=again)
@@ -259,11 +312,15 @@ def test_the_export_is_imported_by_the_store_s_passphrase_and_a_wrong_one_writes
 
 
 def test_init_s_words_route_the_take_over_and_hold_it_to_import() -> None:
-    """--take-over beside --import runs control/take_over.py, without it init --import's; alone it is refused by
-    init.5, which names --import."""
+    """--take-over beside --import runs control/take_over.py, without it init --import's; beside an empty --import it
+    is refused before anything is asked (review 726's L1); alone it is refused by init.5, which names --import."""
     init = VERBS["init"]
     assert dispatch.by_option(init, {"import_": "x", "take_over": True}) == "control.take_over:take_over"
     assert dispatch.by_option(init, {"import_": "x", "take_over": False}) == "engine.init_import:init_import"
+    where = paths.Home(Path("/x"), Path("/x/state"), Path("/x/key"), "variable")
+    assert paths.retire_record(where) == state.folder(where) / retire.FILE
+    with pytest.raises(dispatch.Refused, match="aw init --import <"):
+        dispatch.by_option(init, {"import_": "", "take_over": True})
     alone = rules.RULES["init.5"].check({"take_over": True})
     assert alone is not None and "--take-over" in alone and "aw init --import" in alone, alone
     assert rules.RULES["init.6"].check({"import_": "x", "take_over": True}) is None
@@ -272,3 +329,242 @@ def test_init_s_words_route_the_take_over_and_hold_it_to_import() -> None:
 def test_the_take_over_refused_through_tools_aw_with_no_terminal(home) -> None:
     ran = run_aw("init", "--import", "last.age", "--take-over", home=home)
     assert ran.returncode == EXITS["refused"] and ran.stderr.strip().endswith(take_over.NO_TERMINAL), ran
+
+
+@pytest.fixture
+def pki(tmp_path):
+    return proxmox_pki(tmp_path / "pki", key_usage=True)
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    """The fleet whole_fleet copies for this module's tests on this worker (fleet_fixture.Template)."""
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
+
+
+@pytest.fixture
+def two(home, tmp_path, pki, engine_guard, worker_fleet):
+    """A whole fleet of the hosts pve and nuc, each a fake of its own whose administrator signs in."""
+    first, second = tmp_path / "fake-pve", tmp_path / "fake-nuc"
+    first.mkdir()
+    second.mkdir()
+    for first_base in fake_fleet(first, engine=True, certificate=(pki["cert"], pki["key"])):
+        pve = whole_fleet(home, first_base, first, pki, template=worker_fleet)
+        for second_base in fake_fleet(second, engine=True, certificate=(pki["cert"], pki["key"])):
+            nuc = whole_fleet(home, second_base, second, pki, host="nuc", fleet=pve.fleet)
+            engine_guard.first_on_path(refusing_ssh(home))
+            yield {"pve": pve, "nuc": nuc}
+
+
+def _taking(monkeypatch, tmp_path: Path, fleets: dict, pki, unanswered: set[str]) -> tuple[Path, list[str]]:
+    """The fleets' controller dead, with only its hello, the terminal and each administrator's sign-in stood in: the
+    record and every pool's mark naming CONTROLLER, the client folder with its saves key, the last export holding each
+    host's fleet token and this fleet.json (_scheduled), this computer's key PERSON; a host of unanswered gives no
+    connection. The export and the hosts signed in to."""
+    from test_control_machines import ADMIN, PASSWORD
+
+    where = paths.home(REPO)
+    fleet = next(iter(fleets.values())).fleet
+    records.write(where, dataclasses.replace(_controlled(), fleet=fleet))
+    for each in fleets.values():
+        _pve(each.base, "PUT", "fake/administrator", userid=ADMIN, password=PASSWORD)
+        mark_pool(each.base, fleet, controller=CONTROLLER)
+    _scrypt(monkeypatch)
+    tokens = {name: each.secret for name, each in fleets.items()}
+    export = _scheduled(tmp_path / "last.age", _saves_key(where), {}, records.path(where).read_bytes(), tokens)
+    logins: list[str] = []
+
+    async def sign_in(place) -> init_api.Login:
+        logins.append(place.host)
+        if place.host in unanswered:
+            raise engine_init.Unanswered(f"the host {place.host} gave no connection in time")
+        admin = access.login(fleets[place.host].base, pin.kept(pki["ca"]), ADMIN, Secret(PASSWORD), None)
+        return init_api.Login(admin, ADMIN, None)
+
+    monkeypatch.setattr(retire_hosts, "signing_in", lambda _ctx: sign_in)
+    monkeypatch.setattr(registry, "this_computers_key", lambda **_: [PERSON])
+    monkeypatch.setattr(rebuilt, "answering", lambda *_: False)
+    monkeypatch.setattr(take_over, "_passphrase", lambda: PASSPHRASE)
+    monkeypatch.setattr(ask, "terminal", lambda: 0)
+    return export, logins
+
+
+def _asking(monkeypatch, typed: dict[str, str]) -> list[str]:
+    """Each question answered as a person at the terminal would: the control VM's ID, typed["leave"] at a host that
+    does not answer, and each rekey's names, but "no" at the host typed["decline"] names. The questions asked."""
+    asked: list[str] = []
+
+    async def answer(_ctx, question: str, *_: object, **__: object) -> str:
+        asked.append(question)
+        if question.startswith("Type the control VM's ID"):
+            return CONTROLLER
+        if question.endswith(bootstrap.LEAVE):
+            return typed.get("leave", "")
+        named = re.search(r", on (.+?)(?: on (\S+))?, through the cloud-init keys", question)
+        assert named is not None, question
+        return "no" if typed.get("decline") and named[2] == typed["decline"] else named[1]
+
+    monkeypatch.setattr(ask, "ask", answer)
+    return asked
+
+
+def _take(export: Path) -> int:
+    status = take_over.take_over(None, import_=str(export), take_over=True)
+    _ended()
+    return status
+
+
+def _again(export: Path) -> str:
+    return printer.said("{line}", {"line": Line("init", {"import_": str(export), "take_over": True})})
+
+
+def _keys(base: str, vmid: int) -> str:
+    return urllib.parse.unquote(str(_pve(base, "GET", f"nodes/pve/qemu/{vmid}/config")["data"].get("sshkeys", "")))
+
+
+def _comment(base: str, pki) -> str:
+    from test_control_machines import ADMIN, PASSWORD
+
+    with access.login(base, pin.kept(pki["ca"]), ADMIN, Secret(PASSWORD), None) as reading:
+        return reading.pool(ENGINE_POOL).comment
+
+
+def _once(monkeypatch, module: object, name: str, error: Exception) -> None:
+    real, raised = getattr(module, name), []
+
+    def stopping(*args: object, **kwargs: object) -> object:
+        if not raised:
+            raised.append(error)
+            raise error
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(module, name, stopping)
+
+
+@pytest.mark.parametrize("stop", ["listing", "mark", "tokens"])
+def test_a_take_over_stopped_at_the_listing_the_mark_or_the_tokens_names_its_own_run_which_makes_the_tokens_again(
+    home, tmp_path: Path, pki, worker_fleet, engine_guard, monkeypatch, stop: str
+) -> None:
+    """Review 726's M1: at a whole fleet at the fake Proxmox, a pool that is not read at the listing (RELISTED's), a
+    mark Proxmox refuses (MARK_LEFT) or a token not made again (UNTOKENED) stops the take-over, naming its own line,
+    never control --retire's; run again it finishes, each host's token made again and the mark naming none."""
+    directory = tmp_path / "fake"
+    directory.mkdir()
+    for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
+        made = whole_fleet(home, base, directory, pki, template=worker_fleet)
+        export, _ = _taking(monkeypatch, tmp_path, {"pve": made}, pki, set())
+        _asking(monkeypatch, {})
+        said = _reports(monkeypatch)
+        stopped = {
+            "listing": (engine_fleet, "members", engine_fleet.Refused("the pool could not be read")),
+            "mark": (outside, "pool_marked", ProxmoxError("the pool is locked")),
+            "tokens": (outside, "token_again", ProxmoxError("the token is locked")),
+        }[stop]
+        _once(monkeypatch, *stopped)
+        first = _take(export)
+        refusal = next(text for text in said if text.startswith("error:"))
+        status = _take(export)
+        comment = _comment(base, pki)
+    where = paths.home(REPO)
+    flat = " ".join(refusal.split())
+    assert first != EXITS["done"] and f"{_again(export)} run again" in flat and "control --retire" not in flat, flat
+    assert status == EXITS["done"], said
+    assert _vault(where)[0]["token@pve"] != made.secret and mark.parse(comment) == mark.Mark(made.fleet, mark.NONE)
+    found = records.read(where)
+    assert found is not None and found.controller == records.NONE
+
+
+def test_a_take_over_runs_over_two_hosts_at_the_fake_proxmox_and_keeps_the_control_vm_down(
+    two, tmp_path: Path, pki, monkeypatch
+) -> None:
+    """Review 726's M2, M4 and L4, the real parties (_made, Here) over two fakes: a host that does not answer is left
+    behind only on its name typed (KEPT_BACK); the control VM bootstrap.json keeps is refused while it runs, then set
+    not to start at boot; the export opened by its passphrase; both pools listed, the record, both marks, both tokens;
+    the key put on a running and a stopped VM, but declined on nuc, said as nuc's own init --rekey line; a run again
+    keys nuc's VM, never delta, which joined the pool after the record. Exit 0."""
+    pve, nuc = two["pve"], two["nuc"]
+    recorded(pve.base, (9010, 9012))
+    recorded(nuc.base, (9011,))
+    unanswered = {"nuc"}
+    export, logins = _taking(monkeypatch, tmp_path, two, pki, unanswered)
+    where = paths.home(REPO)
+    plan = bootstrap.Plan(
+        "pve", "pve", 9000, ENGINE_POOL, "local-lvm", "scsi0", "control-dead", "192.0.2.20/24", "192.0.2.1",
+        "192.0.2.1", True,
+    )  # fmt: skip
+    kept = bootstrap._record(state.folder(where), plan, 9020)
+    _pve_vm(pve.base, 9020, "control-dead", running=True, onboot="1", description=f"{outside.MARK}{kept['mark']}")
+    real = retire._recorded
+
+    def joined(home: paths.Home, plan: retire.Plan) -> None:
+        real(home, plan)
+        _pve_vm(nuc.base, 9013, "delta", tags="agent-warehouse")
+        recorded(nuc.base, (9013,))
+
+    monkeypatch.setattr(retire, "_recorded", joined)
+    typed = {"decline": "nuc"}
+    asked = _asking(monkeypatch, typed)
+    said = _reports(monkeypatch)
+    statuses = [_take(export)]
+    unanswered.clear()
+    statuses.append(_take(export))
+    runs = next(text for text in reversed(said) if text.startswith("error:"))
+    _pve(pve.base, "POST", "nodes/pve/qemu/9020/status/stop")
+    statuses.append(_take(export))
+    unkeyed = next(text for text in reversed(said) if text.startswith("Your key is not on every VM"))
+    typed["decline"] = ""
+    statuses.append(_take(export))
+    text = " ".join(" ".join(said).split())
+    assert statuses == [EXITS["refused"], EXITS["refused"], EXITS["refused"], EXITS["done"]], text
+    assert "the host nuc does not answer" in text and f"{_again(export)} run again goes on once it answers" in text
+    assert sum(question.endswith(bootstrap.LEAVE) for question in asked) == 1 and logins.count("nuc") >= 2
+    assert take_over.OLD_CHECKED.format(name="control-dead", vmid=9020, host="pve") in " ".join(said)
+    assert "(VMID 9020) runs on pve of the host pve" in runs and f"{_again(export)} run again" in " ".join(runs.split())
+    config = _pve(pve.base, "GET", "nodes/pve/qemu/9020/config")["data"]
+    assert str(config["onboot"]) == "0" and "is stopped and set not to start at boot" in text
+    rekeyed = printer.said("{line}", {"line": Line("init", {"rekey": "beta", "host": "nuc"})})
+    assert rekeyed in " ".join(unkeyed.split()) and "rekey alpha" not in unkeyed, unkeyed
+    line = PERSON.split()[1]
+    assert all(line in _keys(base, vmid) for base, vmid in ((pve.base, 9010), (pve.base, 9012), (nuc.base, 9011)))
+    assert line not in _keys(nuc.base, 9013)
+    vault = _vault(where)[0]
+    assert (vault["token@pve"], vault["token@nuc"]) != (pve.secret, nuc.secret) and pve.secret not in vault.values()
+    assert nuc.secret not in vault.values()
+    for each in (pve, nuc):
+        assert mark.parse(_comment(each.base, pki)) == mark.Mark(pve.fleet, mark.NONE)
+    found = records.read(where)
+    assert found is not None and found.retiring is not None
+    assert sorted(found.retiring.machines) == ["alpha", "beta", "gamma"]
+
+
+def test_a_host_that_does_not_answer_is_left_behind_on_its_name_typed_and_the_retire_leaves_it_too(
+    two, tmp_path: Path, pki, monkeypatch
+) -> None:
+    """Review 726's M3: nuc does not answer, and its name is typed at the rebuild's LEAVE: nothing more is asked of it,
+    retire.json keeps it behind, none of its VMs is on the list, its mark and token stay as they were; pve is taken
+    back whole; control --retire's parties leave nuc out too."""
+    pve, nuc = two["pve"], two["nuc"]
+    recorded(pve.base, (9010,))
+    recorded(nuc.base, (9011,))
+    export, logins = _taking(monkeypatch, tmp_path, two, pki, {"nuc"})
+    _asking(monkeypatch, {"leave": "nuc"})
+    said = _reports(monkeypatch)
+    status = _take(export)
+    where = paths.home(REPO)
+    text = " ".join(" ".join(said).split())
+    assert status == EXITS["done"], text
+    assert logins.count("nuc") == 1 and "The hosts nuc are left behind, as you typed" in text
+    assert retire.behind(where, CONTROLLER) == ("nuc",)
+    found = records.read(where)
+    assert found is not None and found.retiring is not None and found.retiring.machines == ("alpha",)
+    assert mark.parse(_comment(pve.base, pki)) == mark.Mark(pve.fleet, mark.NONE)
+    assert mark.parse(_comment(nuc.base, pki)) == mark.Mark(pve.fleet, CONTROLLER)
+    vault = _vault(where)[0]
+    assert vault["token@nuc"] == nuc.secret and vault["token@pve"] != pve.secret
+    assert PERSON.split()[1] in _keys(pve.base, 9010) and PERSON.split()[1] not in _keys(nuc.base, 9011)
+    plan = retire.planned(where, tuple)
+    made = retire_run._made(SimpleNamespace(stopping=None), where, plan, os.environ, print)  # type: ignore[arg-type]
+    try:
+        assert [each.host for each in made.over.places] == ["pve"]  # type: ignore[attr-defined]
+    finally:
+        made.close()

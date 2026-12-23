@@ -15,15 +15,17 @@ from ..guest import bundle, keylines, remote
 from ..guest import keys as ssh_keys
 from ..pve import outside
 from ..pve.answers import ProxmoxError
+from ..schema import printer
 from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TransportError
-from .retire import Proof
+from .retire import RETIRE, Proof
 
 if TYPE_CHECKING:
     from ..fleet.opened import Host
     from ..pve.access import Administrator
     from ..runs.attached import Context
+    from ..schema.words import Line
 
 PYTHON: Final = bundle.PYTHON
 SUDO: Final = remote.SUDO
@@ -61,6 +63,7 @@ RELISTED: Final = (
     "error: {why}; the retire lists the fleet's VMs again once the controller is held, so neither the record nor the"
     " pool's mark was changed, and control --retire run again goes on"
 )
+RELISTED_TAKING: Final = "error: {why}: what was done stays, and {retire} run again goes on"
 UNOWNED: Final = "no line of a key this computer's ssh offers stands in a file sshd reads for {account}"
 UNSHOWN: Final = (
     "its sshd did not say which files it reads, or names an AuthorizedKeysCommand, so no file shows your key's line"
@@ -335,17 +338,19 @@ async def proved(ctx: Context, host: Host, names: Sequence[str]) -> tuple[Proof,
     return tuple(told)
 
 
-def listed(host: Host) -> tuple[str, ...]:
+def listed(host: Host, again: Line | None = None) -> tuple[str, ...]:
     """The name of every VM of host's pool the fleet owns now, in the pool's order (fleet.members, fleet.refusal), as
-    control --retire lists them again once the hold has drained: Refused, RELISTED, where the pool or a member of it
-    could not be read, which may be a VM made since the plan."""
+    control --retire lists them again once the hold has drained: Refused, RELISTED (RELISTED_TAKING naming again,
+    the take-over's line, card L25d), where the pool or a member of it could not be read."""
+    said = RELISTED if again is None or again == RETIRE else RELISTED_TAKING
     try:
         found = fleet.members(host)
     except fleet.Refused as refused:
-        raise Refused(RELISTED.format(why=one_line(str(refused), 300).removeprefix("error: "))) from None
+        why = one_line(str(refused), 300).removeprefix("error: ")
+        raise Refused(printer.said(said, {"why": why, "retire": again or RETIRE})) from None
     unread = [each.unread for each in found if each.unread]
     if unread:
-        raise Refused(RELISTED.format(why=one_line(unread[0], 300)))
+        raise Refused(printer.said(said, {"why": one_line(unread[0], 300), "retire": again or RETIRE}))
     return tuple(each.name for each in found if not fleet.refusal(each))
 
 

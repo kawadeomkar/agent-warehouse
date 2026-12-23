@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from ..fleet.opened import Host
     from ..fleet.paths import Home
     from ..runs.attached import Context
+    from ..schema.words import Line
     from ..secret import Secret
     from .client import bridged, state
     from .retire_hosts import Admin
@@ -121,7 +122,8 @@ class _Unreached:
 class Here:
     """retire.Over at this computer over places, each host of the fleet: the plan's VMs listed as each host's
     administrator before the import (planned), each host opened as a run opens it after it (the import's vault),
-    and machines.proved, listed and unkeyed across them, each machines.Refused a retire.Refused (review 665's M3)."""
+    and machines.proved, listed and unkeyed across them, each machines.Refused a retire.Refused (review 665's M3),
+    naming again as the run that goes on (the take-over's, card L25d)."""
 
     def __init__(
         self,
@@ -131,10 +133,12 @@ class Here:
         places: Sequence[Any],
         admin: Admin,
         environ: Mapping[str, str],
+        again: Line = retire.RETIRE,
     ) -> None:
         import contextlib
 
         self.ctx, self.home, self.plan, self.places, self.admin = ctx, home, plan, tuple(places), admin
+        self.again = again
         self.environ = dict(environ)
         self.stack = contextlib.ExitStack()
         self.hosts: list[Host] = []
@@ -157,7 +161,7 @@ class Here:
                 if name.casefold() in first:
                     named = {"name": name, "first": first[name.casefold()], "host": place.host}
                     shown = TWICE_ONE if named["first"] == place.host else TWICE
-                    said = printer.said(shown, {**named, "retire": retire.RETIRE})
+                    said = printer.said(shown, {**named, "retire": self.again})
                     raise retire.Refused(said, EXITS["refused"])
                 first[name.casefold()] = place.host
                 names.append(name)
@@ -175,7 +179,7 @@ class Here:
         except (opened.Refused, ValueError) as refused:
             raise retire.Refused(_sentence(refused)) from None
         host.client.close()
-        return _listed(dataclasses.replace(host, client=client))
+        return _listed(dataclasses.replace(host, client=client), self.again)
 
     async def _opened(self) -> list[Host]:
         import asyncio
@@ -213,7 +217,7 @@ class Here:
 
         names: list[str] = []
         for host in await self._opened():
-            names.extend(await asyncio.to_thread(_listed, host))
+            names.extend(await asyncio.to_thread(_listed, host, self.again))
         return tuple(names)
 
     async def proved(self, vms: Sequence[str]) -> tuple[retire.Proof, ...]:
@@ -235,7 +239,7 @@ class Here:
         told: list[str] = []
         pending = list(vms)
         for host in hosts:
-            here = {name.casefold() for name in await asyncio.to_thread(_listed, host)}
+            here = {name.casefold() for name in await asyncio.to_thread(_listed, host, self.again)}
             mine = [name for name in pending if name.casefold() in here]
             pending = [name for name in pending if name not in mine]
             told.extend(await self._unkeyed(host, mine, keys, done))
@@ -265,11 +269,11 @@ def _sentence(refused: Exception) -> str:
     return f"error: {one_line(str(refused), 300).removeprefix('error: ')}"
 
 
-def _listed(host: Host) -> tuple[str, ...]:
+def _listed(host: Host, again: Line = retire.RETIRE) -> tuple[str, ...]:
     from . import machines
 
     try:
-        return machines.listed(host)
+        return machines.listed(host, again)
     except machines.Refused as refused:
         raise retire.Refused(str(refused)) from None
 
@@ -298,8 +302,8 @@ def _held(
 
 
 def _made(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None]) -> Made:
-    """The real parties: Bridged, retire_hosts.Admin over every host of the fleet (bootstrap.places), signed in at the
-    run's terminal, and Here. retire.Refused where the fleet's hosts are not read."""
+    """The real parties: Bridged, retire_hosts.Admin over every host of the fleet (bootstrap.places) a take-over did not
+    leave behind (retire.behind), signed in at the run's terminal, and Here. retire.Refused where they are not read."""
     from functools import partial
 
     from ..engine import release
@@ -307,9 +311,11 @@ def _made(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str
     from . import bootstrap, retire_hosts
 
     try:
-        every = bootstrap.places(environ)
+        found = bootstrap.places(environ)
     except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
         raise retire.Refused(_sentence(error), EXITS["refused"]) from None
+    left = retire.behind(home, plan.controller)
+    every = tuple(each for each in found if each.host not in left)
     here: list[Here] = []
 
     def api() -> Any:

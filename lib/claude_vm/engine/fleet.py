@@ -164,7 +164,8 @@ CLONING = "clone"
 # §16.11
 RETIRE_LEFT = (
     "error: {names}: this computer's retire of the control VM {controller} has still to take its key out there, so"
-    " nothing changes {them} but {retire} run again at this computer, which finishes it"
+    " nothing changes {them} but {retire} run again at this computer, which finishes it (and, where a take-over made"
+    " the list, {rekey}, which puts this computer's key on {them} first)"
 )
 # Where the token reads every VM of the host, and what it needs there: init grants it beside the role on the pool.
 EVERY_VM = "/vms"
@@ -1296,8 +1297,8 @@ def listed_refusal(
 
 
 def retire_refusal(held: FleetRecord, names: Sequence[str]) -> str | None:
-    """RETIRE_LEFT where a VM of names is on held's retire's list (card L25), naming each and control --retire; None
-    where none is."""
+    """RETIRE_LEFT where a VM of names is on held's retire's list (card L25), naming each, control --retire and init
+    --rekey, which a take-over's list lets by (engine/rekey.py's taken_over, card L25d); None where none is."""
     retire = held.retiring
     if retire is None:
         return None
@@ -1306,7 +1307,9 @@ def retire_refusal(held: FleetRecord, names: Sequence[str]) -> str | None:
     if not left:
         return None
     values = {"names": ", ".join(left), "controller": retire.controller, "them": _them(left)}
-    return said(RETIRE_LEFT, {**values, "retire": Line("control", {"retire": True}, host_flag="")})
+    rekey = Line("init", {"rekey": ",".join(left)})
+    lines = {"retire": Line("control", {"retire": True}, host_flag=""), "rekey": rekey}
+    return said(RETIRE_LEFT, {**values, **lines})
 
 
 def marked(host: Host, controller: str | None = None) -> None:
@@ -1353,8 +1356,8 @@ def requested(
     (`listed`), asked of no Proxmox where every name is one; a changing read's caller holds it to the run's decision
     (adoption.kept, card J7). made: the identities of the VMs this run made, whose host keys it takes itself, which a
     controller's job never refuses as unfiled (_unfiled). past_retire: a changing run a VM on the retire's list never
-    refuses (retire_refusal): init --rekey's, which adds this computer's key and takes none (card L25d). Refused,
-    Missing or NotOwned, in one sentence, before anything is changed."""
+    refuses (retire_refusal): init --rekey's on a take-over's list, which adds a key and takes none (card L25d).
+    Refused, Missing or NotOwned, in one sentence, before anything is changed."""
     if create and not change:
         raise ValueError("a deploy that would create changes something: create is asked with change")
     if unrecorded and (create or not change):

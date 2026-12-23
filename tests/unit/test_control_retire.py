@@ -126,7 +126,8 @@ def test_a_retire_between_its_record_and_its_mark_is_said_refused_and_left_alone
     assert mode.left(_controlled()) is None and fleet.retire_refusal(_controlled(), ["alpha"]) is None
     assert fleet.retire_refusal(held, ["beta", "Alpha"]) == (
         f"error: Alpha: this computer's retire of the control VM {CONTROLLER} has still to take its key out there, so"
-        " nothing changes it but aw control --retire run again at this computer, which finishes it"
+        " nothing changes it but aw control --retire run again at this computer, which finishes it (and, where a"
+        " take-over made the list, aw init --rekey Alpha, which puts this computer's key on it first)"
     )
     assert fleet.retire_refusal(held, ["beta"]) is None
 
