@@ -862,7 +862,7 @@ def test_a_deploy_check_at_a_controller_of_a_machine_its_key_holder_files_no_key
     route = SimpleNamespace(first_use=first_use)
     for controller in (CONTROLLER, None):
         home = SimpleNamespace(handed=None if controller is None else SimpleNamespace(controller=controller))
-        host = SimpleNamespace(environ={}, fleet=SimpleNamespace(fleet=TAKEN_VM), home=home)
+        host = SimpleNamespace(environ={}, fleet=SimpleNamespace(fleet=TAKEN_VM, controller=CONTROLLER), home=home)
         checked = deploy._checked(cast("Any", None), cast("Any", host), cast("Any", route), (target, at), asked, {})
         if controller is None:
             with pytest.raises(RuntimeError):
