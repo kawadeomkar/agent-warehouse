@@ -434,11 +434,8 @@ async def given_up(home: Home, held: Held, *, say: Callable[[str], None]) -> End
     import asyncio
 
     try:
-        plan = await asyncio.to_thread(planned, home, lambda: ())
-        if plan.stage != FRESH:
-            filled = {"file": _file(home), "controller": plan.controller, "retire": RETIRE}
-            raise Refused(printer.said(PAST, filled), EXITS["refused"])
-        kept = await asyncio.to_thread(_kept, home, plan.controller)
+        controller = await asyncio.to_thread(_giving_up, home)
+        kept = await asyncio.to_thread(_kept, home, controller)
         owed = await held.given_up(kept.get(REKEY) is True)
         await asyncio.to_thread((state.folder(home) / FILE).unlink, missing_ok=True)
     except Refused as refused:
@@ -446,9 +443,24 @@ async def given_up(home: Home, held: Held, *, say: Callable[[str], None]) -> End
     except OSError as error:
         why = one_line(error.strerror or str(error), 300)
         return Ended(EXITS["failed"], (printer.said(UNWRITTEN, {"file": _file(home), "why": why, "retire": RETIRE}),))
-    line = (GIVEN_UP_OWED if owed else GIVEN_UP).format(controller=plan.controller)
+    line = (GIVEN_UP_OWED if owed else GIVEN_UP).format(controller=controller)
     say(line)
     return Ended(EXITS["done"], (line,))
+
+
+def _giving_up(home: Home) -> str:
+    """The control VM home's record names, whose retire is given up; Refused (exit 1) where there is no record, or it
+    names none (PAST where its retire is past the record, as planned says where nothing is to retire)."""
+    found = records.read(home)
+    file = _file(home)
+    if found is None:
+        raise Refused(UNRECORDED.format(file=file), EXITS["refused"])
+    if found.controller != records.NONE:
+        return found.controller
+    gone = found.retiring or _closing(home, found)
+    if gone is None:
+        raise Refused(NOTHING.format(file=file), EXITS["refused"])
+    raise Refused(printer.said(PAST, {"file": file, "controller": gone.controller, "retire": RETIRE}), EXITS["refused"])
 
 
 async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, *, say: Callable[[str], None]) -> Ended:
