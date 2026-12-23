@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 from claude_vm.control import names, restore
 from claude_vm.control.job import backup, images
 from claude_vm.control.names import Role
-from claude_vm.control.service import approvals, schedule
+from claude_vm.control.service import approvals, jobs, schedule
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.words import VERBS, Line
 from claude_vm.text import one_line
@@ -38,6 +38,7 @@ COPIED: Final = "passkey.copied"
 BROKEN: Final = "audit.broken"
 LARGE: Final = "store.large"
 REVIEW: Final = "devices.review"
+RELEASED: Final = "retire.released"
 JOBS: Final = "jobs"
 CONTROLLER: Final = "controller"
 STATUS: Final = "status"
@@ -54,6 +55,10 @@ REVIEW_SAID: Final = (
     " {reviewed}"
 )
 REVIEWED: Final = Line("control", {"word": "reviewed"}, host_flag="")
+RELEASED_SAID: Final = (
+    "the controller's store was released to {device} by a retire's hand-back: it is held, starting no job but that"
+    " retire's own and an export and taking no secret, until the store is re-keyed at a person's approval"
+)
 SEALED_SAID: Final = (
     "the controller is sealed: nothing scheduled runs and no job is given a secret until the store is unlocked"
 )
@@ -173,17 +178,20 @@ def stored(
     size: int = 0,
     review: bool = False,
     limited: bool = False,
+    released: str | None = None,
 ) -> list[Item]:
-    """The items the store and the seal say: the controller sealed, or its seal unread (None), each job of ended, one
-    that ended failed or lost, with the command that shows its log, each passkey of copied, by its audit subject and
-    its device, one not revoked whose counter did not rise, the store's size, in bytes, once it is half the bound an
-    export carries (fleet/export.py's MOST_STORE) or more, and the review of every device an import owes (card L24b); a
-    seal unread said as the key holder's start limit where limited."""
+    """The items the store and the seal say: the controller sealed, or its seal unread (None), each job of ended failed
+    or lost, with the command that shows its log, each passkey of copied (audit subject, device) not revoked whose
+    counter did not rise, the store's size in bytes from half an export's bound (MOST_STORE), the review an import owes
+    (card L24b), and the re-key owed for a release to released (card L74); a seal unread said as the key holder's start
+    limit where limited."""
     from claude_vm.fleet import export
 
     items = [Item(SEALED, CONTROLLER, line("problem", SEALED_SAID))] if sealed else []
     said = printer.said(REVIEW_SAID, {"reviewed": REVIEWED})
     items += [Item(REVIEW, CONTROLLER, line("problem", said))] if review else []
+    if released is not None:
+        items.append(Item(RELEASED, CONTROLLER, line("problem", RELEASED_SAID.format(device=released))))
     if 2 * size >= export.MOST_STORE:
         said = LARGE_SAID.format(size=size >> 20, most=export.MOST_STORE >> 20)
         items.append(Item(LARGE, CONTROLLER, line("problem", said)))
@@ -272,7 +280,9 @@ class Attention:
         said = await self.documents.read(newest[0]) if newest is not None else {}
         repaired = [item for job in built for item in repairs(await self.said(job))] if self.said is not None else []
         breaks = broken(await self.said(exported)) if self.said is not None and exported is not None else []
-        listed = [*stored(sealed, ended, copied, size, review is not None, limited), *documented(said)]
+        release = await self.store.read(jobs.release)
+        released = None if release is None else release[0]
+        listed = [*stored(sealed, ended, copied, size, review is not None, limited, released), *documented(said)]
         listed += [*repaired, *breaks]
         items = sorted(listed, key=lambda item: LEVELS.index(item.line["level"]))
         return [replace(item, dismissed_at=marks.get((item.kind, item.machine))) for item in items]

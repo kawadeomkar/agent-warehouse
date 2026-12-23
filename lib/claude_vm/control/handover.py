@@ -64,6 +64,8 @@ RESTORE_FIELDS: Final = STORE_FIELDS | {
 }
 SYSTEMCTL: Final = ("systemctl",)
 IMPORTED: Final = "imported"
+REKEYED: Final = "rekeyed"
+NAMED: Final = re.compile(r"[0-9a-f]{64}")
 SERVICE_MOST: Final = 120.0
 UNRESTORED: Final = "The restore's request is not of its form: nothing was done."
 IMPORT_FIELDS: Final = frozenset({"digest", "export", "passphrase", "controller"})
@@ -208,11 +210,11 @@ def restored(
     run: Run | None = None,
     keys_folder: Path = Path(names.KEYS_STATE),
 ) -> dict[str, object]:
-    """The rebuild's store (card L24b): the export's key holder's document loaded where it keeps none and opened by the
-    passphrase before the export's service store is read (review 609's M2); then as stored; then that store checked,
-    and the request's device and recipient against it (restore.kept_for, card L73); the service, stopped, given it
-    cleared unless it keeps it already, its own ID beside it (record.SELF_FILE, card L72); then root's computer.keep
-    of the device and recipient; the tailnet step starts it once the old name is the controller's (joined)."""
+    """The rebuild's store (card L24b): the export's key holder's document loaded where it keeps none, opened by the
+    passphrase before the export's service store is read (review 609's M2) and re-keyed (card L74); then as stored;
+    then that store checked, and the request's device and recipient against it (restore.kept_for, card L73); the
+    service, stopped, given it cleared unless it keeps it already, its own ID beside it (card L72); then root's
+    computer.keep of the device and recipient; the tailnet step starts it once the old name is the controller's."""
     import subprocess
 
     from claude_vm.control import restore
@@ -235,6 +237,7 @@ def restored(
     elif _read(marker) != digest:
         raise Unhanded(OTHER_STORE)
     _opened(ask, passphrase)
+    released = _rekeyed(ask, passphrase, keys_folder / REKEYED, digest)
     key, public = _filled(ask, make, slot, machine, secrets)
     path = service_stores.PATH
     taken = _imported(path) == digest
@@ -242,7 +245,7 @@ def restored(
     try:
         restore.checked(store, head)
         restore.kept_for(store, device, computer)
-        cleared = None if taken else restore.cleared(store, digest, int(time.time()), device)
+        cleared = None if taken else restore.cleared(store, digest, int(time.time()), device, released=released)
     except restore.Refused as refused:
         raise Unhanded(f"{one_line(str(refused), 300).removeprefix('error: ')}.") from None
     del store
@@ -577,6 +580,21 @@ def _store_request(request: Mapping[str, Any]) -> tuple[str, bool, dict[str, str
     if not all(isinstance(name, str) and isinstance(value, str) for name, value in secrets.items()):
         raise Unhanded("The store's request is not of its form: nothing was done.")
     return passphrase, machine, secrets
+
+
+def _rekeyed(ask: Ask, passphrase: str, marker: Path, digest: str) -> str | None:
+    """The export's store re-keyed by root once for the rebuild of digest, before the machine slot is made, so that no
+    wrap a hand-back made of the identity it held opens what the rebuilt controller seals (§16.11's rule 5): the name of
+    that identity, kept in marker beside digest so a rebuild run again knows it; None where unknown."""
+    kept = (_read(marker) or "").split()
+    if kept[:1] == [digest]:
+        return kept[1] if len(kept) == 2 and NAMED.fullmatch(kept[1]) else None
+    status = _asked(ask, "status", {})
+    before = status.get("identity") if isinstance(status, Mapping) else None
+    named = before if isinstance(before, str) and NAMED.fullmatch(before) else None
+    _asked(ask, "rekey", {"secret": passphrase})
+    _written(marker, f"{digest} {named or '-'}\n".encode())
+    return named
 
 
 def _opened(ask: Ask, passphrase: str) -> None:

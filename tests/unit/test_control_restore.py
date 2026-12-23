@@ -314,8 +314,10 @@ async def test_the_key_holder_s_store_opens_by_the_passphrase_before_the_service
     tmp_path: Path, exported, monkeypatch
 ) -> None:
     """A passphrase that does not open the export's document stops the step with the service's store as it was and the
-    service never stopped; the right one opens it, puts the new token, and only then replaces the service's store,
-    stopped, by the export's cleared one; a run again changes nothing, and another export's is refused."""
+    service never stopped; the right one opens it, re-keys it (review 704's M1, probe P1: so no wrap of the export's
+    identity, though handed back after the export was taken, opens what the rebuilt controller seals), puts the new
+    token, and only then replaces the service's store, stopped, by the export's cleared one, held by nothing; a run
+    again changes nothing, and another export's is refused."""
     data, key, recipient, _ = exported
     found = restore.opened(data, [Secret(str(key))])
     units = Units(_folders(tmp_path, monkeypatch))
@@ -330,10 +332,20 @@ async def test_the_key_holder_s_store_opens_by_the_passphrase_before_the_service
     assert units.calls[1:] == [("stop", names.SERVICE_UNIT)]
     assert not service_store.PATH.with_name("store.sqlite-journal").exists()
     held = units.holder.store
-    assert held is not None and held.recipient == recipient
+    assert held is not None and held.recipient not in (None, recipient)
     token, version = held.get("audit_token@lab")
     assert (token.reveal(), version) == (NEW_AUDIT, 2) and keys_store.GITHUB_LOGIN not in held.kept
+    old = keys_store.Store.load(tmp_path / "keys-old")
+    released = hashlib.sha256(recipient.encode()).hexdigest()
+    assert (units.folder / handover.REKEYED).read_text().split() == [found.digest, released]
+    _, secrets = keys_store.exported_document(held.exported().encode())
+    exported_identity = None if old is None else old.opened(keys_store.PASSPHRASE, Secret(PASSPHRASE))
+    assert exported_identity is not None
+    with pytest.raises(keys_store.Unreadable):
+        keys_store._opened(exported_identity, "audit_token@lab", secrets["audit_token@lab"])
     taken = _service_store()
+    unheld = [restore.setting(taken, each) for each in (restore.HELD, "retire.rekey", "retire.released")]
+    assert unheld == [None, None, None]
     assert restore.setting(taken, restore.IMPORTED) == found.digest
     assert restore.setting(taken, restore.REVIEW) == "laptop"
     again = await _restored(units, *_framed(found), tmp_path)

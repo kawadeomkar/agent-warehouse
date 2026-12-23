@@ -1381,26 +1381,38 @@ never resting on the computer's word alone (review 690's M1): the key holder's `
 names the identity released (`identity`, the SHA-256 of the store's recipient, `Store.named`), and its `status` answers
 the identity held and whether a line names it (`rekey`, true where the log cannot be read); and the service marks, in
 the transaction that admits a hand-back's job, that a release is under way (`jobs.RELEASED`), naming the identity once
-the key holder is read. A retire is given up by a verb of its own, `retire.given_up`, the computer's at its bridge,
+the key holder is read, and holds the controller for the asking computer there where none holds it (review 704's H1):
+from the release's record on it admits only that retire's own jobs and an export, takes no secret and runs no schedule
+(a run refused `controller.rekey` stays due), and its attention list says it is held for the re-key
+(`attention.RELEASED`), so a retire stopped between the hand-back and the hold leaves nothing driven. A retire is given up by a verb of its own, `retire.given_up`, the computer's at its bridge,
 with its `retire.json`'s word (`rekey`), refused `retire.elsewhere` where another computer holds the controller and
 `retire.finished` once it was told it is retired: where a re-key is owed by any of the three words, the controller is
 held for it (`jobs.REKEY`, the hold kept for the asking computer), and admits no job but an export (`controller.rekey`),
 `retire.hold` and `retire.told` refused the same, and no secret replaced or taken out, as under a hold; else the
-computer's hold is lifted and the records taken out; either way the computer takes out its `retire.json`, so the
-retire run again begins afresh (`retire.py`'s `given_up`). `retire.lift` is refused `controller.rekey` while the re-key
+computer's hold is lifted and the records taken out; either way each hand-back save still waiting is removed, no
+retire collecting it (review 690's M2), and the computer takes out its `retire.json`, so the retire run again begins
+afresh (`retire.py`'s `given_up`). `retire.lift` is refused `controller.rekey` while the re-key
 is owed, and lifts the hold and the records once it is not; a revoke of the computer the release went to, or of the
-holder, and a rebuild from an export taken after a release, hold the controller for the re-key where they would lift
-the hold: the service's record is in every export taken after the hand-back's admission, though the key holder's
-release log is in none, so a controller rebuilt from one, whose store holds the released identity, owes the re-key as
-the original did and is held for it by the rebuilding computer's word (`restore.cleared`, review 698 on L73). The re-key is at a person's approval: `store.rekey`, an approved act at a computer's bridge (as
+holder, hold the controller for the re-key where they would lift the hold. Every rebuild re-keys the store at its
+first unlock (review 704's M1): `handover.restored` opens the export's store by the passphrase, then has root re-key
+it (`rekey`) before the machine slot is made, so a rebuilt controller never runs on an identity a hand-back may have
+wrapped, whichever computer rebuilds and whatever its export recorded, an export taken before the hand-back too; the
+key holder's release log is in no export, so the rebuild keeps the identity it re-keyed away beside the export's
+digest (`rekeyed` in the key holder's folder, so a rebuild run again does not re-key twice) and names it in a release
+the export recorded unnamed. A rebuild from an export taken after a release lifts the hold it carried and is held for
+the re-key by the rebuilding computer's word, the hold its own (`restore.cleared`, review 698 on L73) and lifts the hold by giving up, owing nothing more, since the
+store holds a new identity. The re-key is at a person's approval: `store.rekey`, an approved act at a computer's bridge (as
 `secret.replace`, `approvals.Reason.SECRET`), whose run tells the key holder (`rekey.approved`) that this computer may
 re-key once within two minutes; the computer then sends `rekey` with the passphrase over its input channel, straight to
 the key holder (`client/bridged.py`'s `rekeyed`), which takes it only where it opens the passphrase's slot
-(`unlock.refused`, the approval spent either way), seals every secret to a new identity, keeps the machine slot by the
+(`unlock.refused`, the approval spent either way, a wrong passphrase counted against the passphrase's slot as an
+unlock's is and the re-key refused `unlock.wait` while the slot waits, review 704's M2), seals every secret to a new identity, keeps the machine slot by the
 credential systemd hands it, and logs the new identity's name; no wrap made before opens what it seals from then on.
-Root's `rekey` stays root's, refused while the machine slot exists: after the hand-over root has no road that carries a
-person's passphrase (the hand-over's steps are closed, the updater reads no secret), so the person's re-key is the
-bridge's under approval, as a put is (`tests/unit/test_control_rekey.py`). (6) The machine slot and GitHub's login stay out of it, as of
+Root's `rekey` stays root's, refused while the machine slot exists, which is why the rebuild's is made before it: after
+the hand-over root has no road that carries a person's passphrase (the hand-over's steps are closed, the updater reads
+no secret), so the person's re-key is the bridge's under approval, as a put is, and once re-keyed the computer gives the
+retire up and takes out `retire.json`, or its word that a re-key is owed where another computer holds
+(`retire.py`'s `rekeyed`, `tests/unit/test_control_rekey.py`). (6) The machine slot and GitHub's login stay out of it, as of
 every export (`UNEXPORTED`). The reading is L25a's; the wrap is card L68's, built to it. At the hand-over's saves step
 root keeps, beside the service's `saves.keep`, the computer's device and the recipient its saves are sealed to in the
 key holder's own folder (`computer.keep`, root's alone, `keys/service.py`'s `COMPUTER`, the recipient parsed by age and

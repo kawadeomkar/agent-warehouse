@@ -153,12 +153,20 @@ def checked(store: bytes | bytearray, head: tuple[int, str]) -> dict[str, object
     return found
 
 
-def cleared(store: bytes | bytearray, digest: str, at: int, device: str, account: str = names.ROOT) -> bytes:
+def cleared(
+    store: bytes | bytearray,
+    digest: str,
+    at: int,
+    device: str,
+    account: str = names.ROOT,
+    *,
+    released: str | None = None,
+) -> bytes:
     """store as a controller takes it back from the export of digest: its page sessions, enrolments, push subscriptions
-    and approvals no job consumed removed, a retire's hold lifted, with its row (review 673's M4), or held for the
-    re-key where a hand-back's release is recorded (§16.11's rule 5), a review of every device owed to device, the
-    computer that rebuilt it (REVIEW), and the export's digest kept (IMPORTED), one row of the trail saying so at at;
-    Refused where device is none of its computers."""
+    and approvals no job consumed removed, a retire's hold lifted (review 673's M4), then held for the re-key by device
+    where a release is recorded, named released, the identity the rebuild re-keyed away, where unnamed (§16.11's rule
+    5); a review of every device owed to device, which rebuilt it, and the export's digest kept, a row of the trail
+    each at at; Refused where device is none of its computers."""
     from claude_vm.control.service import audit, jobs, retiring
 
     connection = sqlite3.connect(":memory:", autocommit=False)
@@ -170,14 +178,17 @@ def cleared(store: bytes | bytearray, digest: str, at: int, device: str, account
             connection.execute(f"DELETE FROM {table}")
         connection.execute(UNCONSUMED)
         holder = connection.execute("SELECT value FROM settings WHERE name = ?", (HELD,)).fetchone()
-        if jobs.release(connection) is not None or jobs.rekeying(connection) is not None:
-            retiring.held_for_rekey(connection, device, at)
-            kept = audit.Entry(None, account, retiring.GIVEN_UP, audit.ADMITTED, subject=device, detail=RELEASED)
-            audit.append(kept, at, connection)
-        elif holder is not None:
+        if holder is not None:
             connection.execute("DELETE FROM settings WHERE name = ?", (HELD,))
             lifted = audit.Entry(None, account, retiring.LIFT, audit.ADMITTED, subject=str(holder[0]), detail=REBUILT)
             audit.append(lifted, at, connection)
+        release = jobs.release(connection)
+        if release is not None and release[1] is None and released is not None:
+            jobs.released(connection, release[0], at, released)
+        if release is not None or jobs.rekeying(connection) is not None:
+            retiring.held_for_rekey(connection, device, at)
+            kept = audit.Entry(None, account, retiring.GIVEN_UP, audit.ADMITTED, subject=device, detail=RELEASED)
+            audit.append(kept, at, connection)
         upsert = (
             "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)"
             " ON CONFLICT (name) DO UPDATE SET value = excluded.value, changed_at = excluded.changed_at"
