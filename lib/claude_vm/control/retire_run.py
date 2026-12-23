@@ -213,22 +213,27 @@ class Here:
     ) -> tuple[str, ...]:
         import asyncio
 
-        from . import machines
-
         hosts = await self._opened()
-        named = {"fleet": self.plan.fleet, "controller": self.plan.controller}
         told: list[str] = []
         pending = list(vms)
+        for host in hosts:
+            here = {name.casefold() for name in await asyncio.to_thread(_listed, host)}
+            mine = [name for name in pending if name.casefold() in here]
+            pending = [name for name in pending if name not in mine]
+            told.extend(await self._unkeyed(host, mine, keys, done))
+        told.extend(await self._unkeyed(hosts[0], pending, keys, done) if pending else ())
+        return tuple(told)
+
+    async def _unkeyed(
+        self, host: Host, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
+    ) -> tuple[str, ...]:
+        from . import machines
+
+        named = {"fleet": self.plan.fleet, "controller": self.plan.controller}
         try:
-            for host in hosts:
-                here = {name.casefold() for name in await asyncio.to_thread(_listed, host)}
-                mine = [name for name in pending if name.casefold() in here]
-                pending = [name for name in pending if name not in mine]
-                told.extend(await machines.unkeyed(self.ctx, host, mine, keys, done, **named))
-            told.extend(await machines.unkeyed(self.ctx, hosts[0], pending, keys, done, **named) if pending else ())
+            return await machines.unkeyed(self.ctx, host, names, keys, done, **named)
         except machines.Refused as refused:
             raise retire.Refused(str(refused)) from None
-        return tuple(told)
 
     async def standalone(self) -> str:
         import asyncio
