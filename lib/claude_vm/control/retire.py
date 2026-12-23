@@ -7,6 +7,7 @@ administrator's (`Admin`) and this computer's (`Over`) are handed in; nothing he
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -22,6 +23,7 @@ from .client import state
 
 if TYPE_CHECKING:
     from ..fleet.paths import Home
+    from ..secret import Secret
 
 FRESH: Final = "fresh"
 LISTED: Final = "listed"
@@ -140,6 +142,15 @@ class Imported:
 
 
 @dataclasses.dataclass(frozen=True)
+class Rekeyed:
+    """The store re-keyed at a person's approval (§16.11's rule 5): what was said, and whether the retire was then
+    given up at the controller."""
+
+    said: str
+    given_up: bool
+
+
+@dataclasses.dataclass(frozen=True)
 class Hold:
     """The controller held, its jobs drained, read again: what it said and the digest of its store as it holds it."""
 
@@ -195,6 +206,13 @@ class Held(Protocol):
     async def given_up(self, rekey: bool) -> bool:
         """The retire given up at the controller, rekey this computer's word that its hand-back was asked: whether the
         controller is held for the re-key (retiring.GIVEN_UP)."""
+        ...
+
+
+class Rekeying(Protocol):
+    async def rekeyed(self, secret: Secret) -> Rekeyed:
+        """The controller's store re-keyed with the passphrase, secret, then the retire given up; Refused where it was
+        not re-keyed."""
         ...
 
 
@@ -461,6 +479,29 @@ def _giving_up(home: Home) -> str:
     if gone is None:
         raise Refused(NOTHING.format(file=file), EXITS["refused"])
     raise Refused(printer.said(PAST, {"file": file, "controller": gone.controller, "retire": RETIRE}), EXITS["refused"])
+
+
+async def rekeyed(home: Home, held: Rekeying, secret: Secret, *, say: Callable[[str], None]) -> Ended:
+    """The controller's store re-keyed (§16.11's rule 5), then its retire given up: retire.json taken out where it
+    was, its word that a re-key is owed set false where another's retire holds, the re-key made. Ended, exit 0 once
+    re-keyed, 1 where the record names no controller, else the refusal's."""
+    import asyncio
+
+    try:
+        controller = await asyncio.to_thread(_giving_up, home)
+        done = await held.rekeyed(secret)
+        file = state.folder(home) / FILE
+        if done.given_up:
+            await asyncio.to_thread(file.unlink, missing_ok=True)
+        elif await asyncio.to_thread(file.exists):
+            await asyncio.to_thread(functools.partial(_keep, home, controller, **{REKEY: False}))
+    except Refused as refused:
+        return Ended(refused.status, (refused.sentence,))
+    except OSError as error:
+        why = one_line(error.strerror or str(error), 300)
+        return Ended(EXITS["failed"], (printer.said(UNWRITTEN, {"file": _file(home), "why": why, "retire": RETIRE}),))
+    say(done.said)
+    return Ended(EXITS["done"], (done.said,))
 
 
 async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, *, say: Callable[[str], None]) -> Ended:

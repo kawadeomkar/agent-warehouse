@@ -495,6 +495,7 @@ class Holder:
         self._lock: asyncio.Lock | None = None
         self.handling: set[asyncio.Task[None]] = set()
         self._released: set[str] | None = None
+        self._wrapped: set[str] = set()
         self._handlers: dict[str, Handler] = {
             UNLOCK: self._unlock,
             PUT: self._put,
@@ -991,7 +992,7 @@ class Holder:
                 self._released = await asyncio.to_thread(_released, self.folder / LOG)
             except (OSError, store.Unreadable):
                 return True
-        return named in self._released
+        return named in self._released or named in self._wrapped
 
     async def _lock_store(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         async with self._serial():
@@ -1136,8 +1137,8 @@ class Holder:
                 filed = await self._filed()
             named = held.named()
             self.log(grant, WRAP, into=log, device=device, recipient=fingerprint(recipient), identity=named)
-            if self._released is not None and named is not None:
-                self._released.add(named)
+            if named is not None:
+                self._wrapped.add(named)
         return {"store": document, "hosts": filed, "wrap": wrap, "recipient": recipient}
 
     def _computer(self) -> tuple[str, str]:
@@ -1439,35 +1440,51 @@ class Holder:
                 held = self._made()
                 if held.sealed:
                     raise Refused("store.sealed")
-                others = await asyncio.to_thread(self._rekeying, held, secret, peer)
+                others = await self._rekeying(held, secret, peer)
                 await asyncio.to_thread(held.rekey, secret, others)
                 self.kept(REKEY)
             self.log(None, REKEY, into=log, device=peer.device, role=peer.role, identity=held.named())
         return {}
 
-    def _rekeying(self, held: Store, secret: Secret, peer: Peer) -> dict[str, Secret]:
-        """The slots a re-key keeps beside the passphrase's, by their secrets; Refused as _rekey says."""
+    async def _rekeying(self, held: Store, secret: Secret, peer: Peer) -> dict[str, Secret]:
+        """The slots a re-key keeps beside the passphrase's, by their secrets; Refused as _rekey says, a computer's
+        refused unlock.wait while the passphrase's slot waits and its wrong passphrase counted as an unlock's."""
+        import asyncio
+
         if peer.role is not Role.BRIDGE:
             if store.MACHINE in held.slots:
                 raise Refused("slot.machine")
             return {}
+        now = self.clock()
+        failures, until = self._attempts(now).get(PASSPHRASE, (0, 0.0))
+        if now < until:
+            raise Refused("unlock.wait", seconds=str(math.ceil(until - now)))
         self._sweep()
         if self.approved.pop((str(peer.device), REKEY), None) is None:
             raise Refused("rekey.unapproved")
-        if held.opened(PASSPHRASE, secret) is None:
+        if await asyncio.to_thread(held.opened, PASSPHRASE, secret) is None:
+            now = self.clock()
+            self._count(PASSPHRASE, now, (failures + 1, now + delay(failures + 1)))
             raise Refused("unlock.refused")
+        if failures:
+            self._count(PASSPHRASE, now, None)
         if store.MACHINE not in held.slots:
             return {}
+        machine = await asyncio.to_thread(self._machine, held)
+        if machine is None:
+            raise Refused("slot.machine")
+        return {store.MACHINE: machine}
+
+    def _machine(self, held: Store) -> Secret | None:
+        """The machine slot's secret from the credential systemd hands the key holder, where it opens that slot."""
         from claude_vm.control.keys import slots
 
         try:
             found = slots.credential(self.credentials)
         except OSError:
-            found = None
+            return None
         machine = None if found is None else Secret(found)
-        if machine is None or held.opened(store.MACHINE, machine) is None:
-            raise Refused("slot.machine")
-        return {store.MACHINE: machine}
+        return machine if machine is not None and held.opened(store.MACHINE, machine) is not None else None
 
     async def _rekey_approved(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """The service's word that a person approved device's re-key, which its bridge then asks once, within

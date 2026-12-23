@@ -619,7 +619,7 @@ def parts(
         *waiting.operations(),
         *tasks.operations(),
         *told.operations(),
-        *retiring.operations(opened, trail.act, keys.digest, audit=trail.job, owed=keys.owed),
+        *retiring.operations(opened, trail.act, keys.digest, audit=trail.job, owed=keys.owed, saves=waiting),
         retiring.lift(approving, opened, keys.owed),
         retiring.rekey(approving, opened, keys.owed, keys.rekey_approved),
     )

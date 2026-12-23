@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     import sqlite3
 
     from claude_vm.control.service.holder import Owed
+    from claude_vm.control.service.saves import Saves
     from claude_vm.control.service.store import Store
 
 HOLD: Final = "retire.hold"
@@ -65,15 +66,30 @@ Reads = Callable[[], Awaitable["Owed"]]
 Approved = Callable[[str], Awaitable[None]]
 
 
+async def _handed_back(saves: Saves | None) -> list[str]:
+    """Each hand-back save waiting in saves removed, a retire given up collecting none: their names."""
+    import asyncio
+
+    from claude_vm.control.service import saves as kinds
+
+    if saves is None:
+        return []
+    waiting = await saves.waiting()
+    handed = [str(each["save"]) for each in waiting if each.get(kinds.KIND) == kinds.HANDBACK]
+    for save in handed:
+        await asyncio.to_thread(saves.removed, save)
+    return handed
+
+
 def owing(found: Owed | None, release: tuple[str, str | None] | None) -> bool:
     """Whether the re-key a hand-back's release owes stands (§16.11's rule 5): the key holder says its store's identity
     was released, or the service's own record of a release names that identity or none yet; where the key holder was
-    not read, wherever a release is recorded."""
-    if found is None:
-        return release is not None
+    not read or names no identity, wherever a release is recorded."""
+    if found is None or found.identity is None:
+        return release is not None or (found is not None and found.rekey)
     if found.rekey:
         return True
-    return release is not None and found.identity is not None and release[1] in (None, found.identity)
+    return release is not None and release[1] in (None, found.identity)
 
 
 async def _owed(owed: Reads | None) -> Owed | None:
@@ -129,9 +145,11 @@ def operations(
     clock: Callable[[], float] = time.time,
     audit: jobs.Audit | None = None,
     owed: Reads | None = None,
+    saves: Saves | None = None,
 ) -> tuple[api.Operation, ...]:
     """retire.hold, retire.drained, retire.told and retire.given_up over store, each hold audited by act and each
-    sign-in it cancels by audit, the hand-back's digest read by digest and what the key holder says is owed by owed."""
+    sign-in it cancels by audit, the hand-back's digest read by digest, what the key holder says is owed by owed, and
+    each hand-back save a give-up leaves removed from saves, audited (review 690's M2)."""
 
     async def answered(held: Mapping[str, object], code: str) -> Mapping[str, object]:
         try:
@@ -170,6 +188,8 @@ def operations(
         word = given.get(OWED) is True
         rekey = await store.write(functools.partial(_given_up, str(caller.device), word, int(clock()), found))
         await act(caller, GIVEN_UP, ADMITTED, "controller")
+        for save in await _handed_back(saves):
+            await act(caller, GIVEN_UP, ADMITTED, save)
         return {OWED: rekey}
 
     return (

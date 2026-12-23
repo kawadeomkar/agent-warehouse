@@ -319,7 +319,7 @@ def _started(row: Due, reply: Mapping[str, object], now: int, connection: sqlite
     elif isinstance(error, dict):
         data = error.get("data")
         outcome = str(data.get("code")) if isinstance(data, dict) else "internal"
-        if outcome in (api.BUSY, api.HELD):
+        if outcome in (api.BUSY, api.HELD, api.REKEYING):
             return False
     connection.execute(
         "UPDATE schedules SET job = ?, started_at = ?, ended_at = ?, outcome = ?, due_at = ? "

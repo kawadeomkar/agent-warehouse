@@ -140,6 +140,10 @@ def _second(connection: sqlite3.Connection) -> None:
     connection.execute(query, ("laptop2", "ssh-ed25519 laptop2", "SHA256:laptop2"))
 
 
+def _unheld(connection: sqlite3.Connection) -> None:
+    connection.execute("DELETE FROM settings WHERE name IN (?, ?)", (jobs.HOLD, jobs.RELEASED))
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("kind", [jobs.KEYED, names.RETIRE_HANDED])
 async def test_the_hold_admits_the_retire_s_own_key_job_from_the_holding_computer_alone(tmp_path, kind: str) -> None:
@@ -147,12 +151,14 @@ async def test_the_hold_admits_the_retire_s_own_key_job_from_the_holding_compute
     admits that job (jobs.KEYED) where the computer holding it asks over its bridge (review 673's L1: the page or root
     under its name, or a holder no longer a computer, is refused); the same job asked by another computer, and every
     other job, stay refused controller.held, each refusal audited and no row made; with no hold, any device's is
-    admitted as before. The retire's hand-back again inside the window (names.RETIRE_HANDED, card L68) alike."""
+    admitted as before. The retire's hand-back again inside the window (names.RETIRE_HANDED, card L68) alike, one
+    asked with no hold holding the controller (review 704's H1), taken out here as a giving up owing nothing would."""
     acts: list[tuple[str, str, str | None]] = []
     async with _service(tmp_path) as service:
         served = _served(service, Holder(), acts)
         await service.store.write(_second)
         before = await _ask(served, kind, OTHER, request_id="k0")
+        await service.store.write(_unheld)
         await _ask(served, retiring.HOLD)
         keyed = await _ask(served, kind, request_id="k1")
         elsewhere = await _ask(served, kind, OTHER, request_id="k2")

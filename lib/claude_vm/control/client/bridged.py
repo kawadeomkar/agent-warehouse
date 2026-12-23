@@ -53,11 +53,19 @@ UNGIVEN: Final = (
 UNREKEYED: Final = "error: the controller {controller}'s store was not re-keyed ({why}): it stays held for the re-key"
 REKEYED: Final = (
     "The controller {controller}'s store is re-keyed: a new identity seals every secret, so no copy of the hand-back's"
-    " wrap opens what it seals from now on."
+    " wrap opens what it seals from now on; the retire is given up and the hold lifted."
 )
-REKEYED_HELD: Final = (
-    "The controller {controller}'s store is re-keyed, but its hold stands ({why}): retire.lift, at a person's approval,"
-    " lifts it."
+REKEYED_OWED: Final = (
+    "The controller {controller}'s store is re-keyed, but the controller still names it released (its key holder was"
+    " not read): it stays held, and giving the retire up again lifts the hold once the key holder answers."
+)
+REKEYED_ELSEWHERE: Final = (
+    "The controller {controller}'s store is re-keyed, but another computer's retire holds it ({why}): that computer's"
+    " giving up, or retire.lift at a person's approval, lifts the hold."
+)
+REKEYED_UNGIVEN: Final = (
+    "The controller {controller}'s store is re-keyed, but the retire was not given up ({why}): giving it up again"
+    " lifts the hold."
 )
 
 
@@ -158,10 +166,10 @@ class Bridged:
 
         return await asyncio.to_thread(self._sessioned, lambda session: self._given_up(session, rekey))
 
-    async def rekeyed(self, secret: Secret) -> str:
+    async def rekeyed(self, secret: Secret) -> retire.Rekeyed:
         """The store re-keyed (§16.11's rule 5): retiring.REKEY asked through its approval, then the passphrase,
-        secret, sent once over the input channel to the key holder, then the hold this computer has lifted by its
-        giving up again: REKEYED, or REKEYED_HELD where another holds; retire.Refused where it was not re-keyed."""
+        secret, sent once over the input channel to the key holder, then the retire given up to lift the hold: what
+        was said, REKEYED where lifted, and whether it was given up; retire.Refused where it was not re-keyed."""
         import asyncio
 
         return await asyncio.to_thread(self._rekeyed, secret)
@@ -178,7 +186,7 @@ class Bridged:
             raise self._said(UNGIVEN, hold.UNREAD)
         return owed
 
-    def _rekeyed(self, secret: Secret) -> str:
+    def _rekeyed(self, secret: Secret) -> retire.Rekeyed:
         import secrets
 
         from claude_vm.control.client import control
@@ -202,13 +210,27 @@ class Bridged:
             raise self._said(UNREKEYED, lost.why) from None
         finally:
             session.close()
+        return self._lifted()
+
+    def _lifted(self) -> retire.Rekeyed:
         named = {"controller": self.controller.controller}
         try:
-            if self._sessioned(lambda session: self._given_up(session, False)):
-                return REKEYED_HELD.format(why="the key holder still names the store released", **named)
+            answer = self._sessioned(lambda session: session.call(retiring.GIVEN_UP, {retiring.OWED: False}))
+        except transport.Answered as answered:
+            words = REKEYED_ELSEWHERE if answered.code == retiring.ELSEWHERE else REKEYED_UNGIVEN
+            return self._ungiven(words, f"{answered.code}: {answered.message}")
+        except transport.Lost as lost:
+            return self._ungiven(REKEYED_UNGIVEN, lost.why)
         except retire.Refused as refused:
-            return REKEYED_HELD.format(why=one_line(refused.sentence, 300).removeprefix("error: "), **named)
-        return REKEYED.format(**named)
+            return self._ungiven(REKEYED_UNGIVEN, refused.sentence)
+        owed = answer.get(retiring.OWED) if isinstance(answer, Mapping) else None
+        if not isinstance(owed, bool):
+            return self._ungiven(REKEYED_UNGIVEN, hold.UNREAD)
+        return retire.Rekeyed((REKEYED_OWED if owed else REKEYED).format(**named), given_up=True)
+
+    def _ungiven(self, words: str, why: object) -> retire.Rekeyed:
+        said = one_line(str(why), 300).removeprefix("error: ").rstrip(".")
+        return retire.Rekeyed(printer.said(words, {"controller": self.controller.controller, "why": said}), False)
 
     def _said(self, words: str, why: object, status: int = EXITS["failed"], **more: object) -> retire.Refused:
         said = one_line(str(why), 400).removeprefix("error: ").rstrip(".")
