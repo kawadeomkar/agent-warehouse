@@ -11,7 +11,8 @@ import json
 import os
 import socket
 import sqlite3
-from collections.abc import AsyncIterator, Mapping
+import tempfile
+from collections.abc import AsyncIterator, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -310,7 +311,17 @@ def test_the_controller_s_own_route_for_a_host_and_its_hop_s_host_keys_are_hande
     assert layer.files(where, ENV)[layer.HOSTS]["lab"][layer.HOP_KEYS] == [line]
 
 
-def test_one_vm_has_one_road_from_a_controller_its_sign_in_s_ssh_line_and_its_deploy_s_the_same(tmp_path: Path) -> None:
+@pytest.fixture
+def short() -> Iterator[Path]:
+    """The test's own sockets' folder: a hop's socket past route.SOCKET_MOST is refused, and tmp_path's length is the
+    lane's (its account, xdist's worker)."""
+    with tempfile.TemporaryDirectory(prefix="l80-", dir="/tmp") as folder:
+        yield Path(folder)
+
+
+def test_one_vm_has_one_road_from_a_controller_its_sign_in_s_ssh_line_and_its_deploy_s_the_same(
+    tmp_path: Path, short: Path
+) -> None:
     """Review 695's L5: the controller's own vm_ssh_options, client.yml's for every machine and for one, are handed to
     a deploy job (own's ROWS and MACHINES) and read from that layer alone (routes.own_options); the line a deploy job
     builds for a VM and the one a sign-in builds from its place (service/opened.py's place, reach.Machines) are the
@@ -348,7 +359,7 @@ def test_one_vm_has_one_road_from_a_controller_its_sign_in_s_ssh_line_and_its_de
 
     async def line(options: Mapping[str, str]) -> list[str]:
         target = await routes.controller_target(
-            cast("Any", None), identity, address, "dev", str(tmp_path), known_hosts=str(tmp_path / "known"), ssh="ssh",
+            cast("Any", None), identity, address, "dev", str(short), known_hosts=str(tmp_path / "known"), ssh="ssh",
             settled={"route": "direct", "hop": {}, "policy": "yes"}, given=options, environ=ENV,
         )  # fmt: skip
         return runner.options(target)
@@ -359,7 +370,7 @@ def test_one_vm_has_one_road_from_a_controller_its_sign_in_s_ssh_line_and_its_de
     assert not any(each.lower().startswith("identityagent=") for each in deployed), deployed
     # Through the host, each road as its own code settles it around the hop reach.hopped makes, its agent named.
     hop_agent = str(tmp_path / "hop-agent")
-    hop = dict(route.hop_settings("ssh", "root", "192.0.2.5", 22, "", str(tmp_path), "lab", agent=hop_agent))
+    hop = dict(route.hop_settings("ssh", "root", "192.0.2.5", 22, "", str(short), "lab", agent=hop_agent))
     at_sign_in = route.vm_hop({"route": "host", "hop": hop, "policy": "yes"}, address)
     at_deploy = route.vm_hop({**routes._direct("host"), "route": "host", "hop": hop}, address)
     assert at_sign_in == at_deploy and f"IdentityAgent={hop_agent}" in at_deploy["option"], (at_sign_in, at_deploy)
