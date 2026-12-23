@@ -155,9 +155,16 @@ def _carried(where: paths.Home) -> dict[str, bytes]:
     where there, and each host's files (HOST_FILES) where there."""
     folder = paths.fleet_dir(where)
     found = {name: _file(folder / name) for name in (record.FILE, overrides.SETTINGS, machines.FILE)}
+    carried = {name: data for name, data in found.items() if data is not None}
     for host in _host_folders(where):
-        for name in HOST_FILES:
-            found[f"{overrides.HOSTS}/{host}/{name}"] = _file(folder / overrides.HOSTS / host / name)
+        carried |= host_carried(where, host)
+    return carried
+
+
+def host_carried(where: paths.Home, host: str) -> dict[str, bytes]:
+    """host's files at where (HOST_FILES) where there, as they lie, by their member names; Refused as _file."""
+    folder = paths.fleet_dir(where) / overrides.HOSTS / host
+    found = {f"{overrides.HOSTS}/{host}/{name}": _file(folder / name) for name in HOST_FILES}
     return {name: data for name, data in found.items() if data is not None}
 
 

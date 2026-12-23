@@ -159,7 +159,7 @@ def files(
 def folder(home: paths.Home | None) -> dict[str, str]:
     """The fleet's folder as the controller holds it, each file's text by the member name its export carries it under
     (fleet/export.py's folder, card L78); none at no home. Unread where it cannot be read whole, a file is no UTF-8
-    text, or it is past MOST as JSON."""
+    text or holds a value with a secret's shape (§16.11, review 714's M3), or it is past MOST as JSON."""
     from claude_vm.fleet import export
 
     if home is None:
@@ -170,6 +170,12 @@ def folder(home: paths.Home | None) -> dict[str, str]:
         raise Unread(f"the fleet's folder cannot be read ({str(refused).removeprefix('error: ')})") from None
     except UnicodeDecodeError:
         raise Unread("the fleet's folder holds a file that is no UTF-8 text") from None
+    for name, data in sorted(found.items()):
+        shaped = _shaped(name, data)
+        if shaped is not None:
+            where = f", in its setting {shaped}" if shaped else ""
+            said = f"the fleet's folder's {name} holds a value with a secret's shape{where}, which no job is handed"
+            raise Unread(said)
     if len(text(found)) > MOST:
         raise Unread(f"the fleet's folder is past {MOST} bytes, more than a job is handed")
     return found
@@ -336,6 +342,24 @@ def _taken(kept: Mapping[str, object], environ: Mapping[str, str]) -> dict[str, 
         except (overrides.Refused, TypeError, ValueError):
             continue
     return taken
+
+
+def _shaped(name: str, text: str) -> str | None:
+    """None where text, the folder's file name, holds no secret's shape (§16.11); else the setting that holds one
+    where name is a settings.yml whose rows read, "" otherwise."""
+    from claude_vm.control.service import settings
+    from claude_vm.fleet import overrides
+
+    if not settings.secret([text]) and not name.endswith(overrides.SETTINGS):
+        return None
+    try:
+        rows = overrides.literals(Path(name), text=text)[0] if name.endswith(overrides.SETTINGS) else {}
+    except overrides.Refused:
+        rows = {}
+    for key, value in rows.items():
+        if settings.secret(overrides.strings({key: value})):
+            return "" if settings.secret([str(key)]) else str(key)[:100]
+    return "" if settings.secret([text]) else None
 
 
 def _plain(values: Mapping[str, object]) -> dict[str, object]:

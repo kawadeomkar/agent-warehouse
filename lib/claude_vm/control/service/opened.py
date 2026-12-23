@@ -309,7 +309,15 @@ class Opened:
         from claude_vm.control import layer
 
         opened = await asyncio.to_thread(self._opened)
+        if not opened and (self._refused or await asyncio.to_thread(self._held)):
+            why = self._refused.removeprefix("error: ") or "it holds no fleet.json"
+            raise layer.Unread(f"the fleet's record cannot be read ({why})")
         return await asyncio.to_thread(layer.folder, self.home if opened else None)
+
+    def _held(self) -> bool:
+        from claude_vm.fleet import paths
+
+        return paths.fleet_dir(self.home).exists()
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         """The machines a request of verb names, each whole, in its order, of the host the service named for its run
