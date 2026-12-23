@@ -174,3 +174,51 @@ def test_a_client_refuses_save_without_a_job_and_says_a_refusal_or_an_answer_out
     assert got == EXITS["refused"] and "no job of that ID" in err and err.count("\n") == 1
     got, _, err = _asked(tmp_path, {"job": OLDER}, _Session({"events": "no", "at": 0}))
     assert got == EXITS["failed"] and "in a form this aw does not read" in err
+
+
+def test_at_a_client_logs_lists_its_own_runs_after_the_controller_s_jobs_and_reads_and_cancels_one_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review 700's L8 (card L44d): at a client, aw logs lists the controller's jobs, then this computer's own runs (a
+    deploy's adoption, a release) under OWN, nothing more where it has none; logs and cancel of a run of its own read it
+    here (runs/listing.py's logs, runs/stop.py's cancel), never asking the controller; another job's ID is the
+    controller's."""
+    import dataclasses
+
+    from claude_vm.control.client import logs
+    from claude_vm.fleet import record
+    from claude_vm.runs import job as jobs
+    from claude_vm.runs import stop
+
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    client = dataclasses.replace(record.first(record.new_id()), format=record.CONTROLLED, controller=CONTROLLER)
+    record.write(home, client)
+    events: list[tuple[str, object]] = []
+
+    def asked(controller, at, verb, run, values, **_):
+        events.append(("asked", values.get(remote.JOB)))
+        print("the controller's jobs")
+        return EXITS["done"]
+
+    monkeypatch.setattr(state, "switch", lambda *given: "c")
+    monkeypatch.setattr(remote, "agents_device", lambda controller: False)
+    monkeypatch.setattr(remote, "asked", asked)
+    monkeypatch.setattr(runs_listing, "logs", lambda run, **given: events.append(("here", given)) or EXITS["done"])
+    monkeypatch.setattr(stop, "cancel", lambda run, **given: events.append(("cancelled", given)) or EXITS["done"])
+
+    def client_run(verb: str, **values: object) -> int:
+        return remote.client(home, client, VERBS[verb], RUN, values, environ={})  # type: ignore[arg-type]
+
+    assert client_run("logs") == EXITS["done"]
+    assert capsys.readouterr().out == "the controller's jobs\n" and events == [("asked", None)]
+    paths.jobs_dir(home).mkdir(parents=True, exist_ok=True)
+    own = jobs.create(paths.jobs_dir(home), "deploy", "aw deploy pi", "listed", ["pi"], {"kind": "detach"}, True)
+    assert client_run("logs") == EXITS["done"]
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[:3] == ["the controller's jobs", "", logs.OWN] and printed[3].split()[0] == "JOB", printed
+    assert printed[4].split()[0] == own.id and "aw deploy pi" in printed[4], printed
+    events.clear()
+    assert client_run("logs", job=own.id, follow=True) == client_run("cancel", job=own.id) == EXITS["done"]
+    assert client_run("logs", job=OLDER) == EXITS["done"]
+    here = {"job": own.id, "follow": True, "save": False}
+    assert events == [("here", here), ("cancelled", {"job": own.id}), ("asked", OLDER)], events

@@ -303,6 +303,60 @@ def test_at_a_client_a_handed_over_machine_is_released_by_its_name_typed_and_the
     assert found is not None and found.handing_over is None and told.unfiled == [PI], said[-3000:]
 
 
+def test_at_a_client_confirm_naming_a_handed_over_machine_releases_it_unattended_and_tells_the_controller(
+    made, engine_guard, monkeypatch, tmp_path
+) -> None:
+    """Card L44d (e): pi handed over (its marker names C), with no terminal: aw release pi --confirm pi releases it in
+    place of its name typed, said so, then takes it off the hand-over list and tells C."""
+    machines = _listed(made, pi={})
+    _lined(monkeypatch, tmp_path, machines["pi"], _fleet_id())
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _adopt_stood(monkeypatch, machines)
+    _stood(monkeypatch, machines)
+    _seams(monkeypatch, machines["pi"])
+    where = paths.home(REPO)
+    _planted(machines, pi=_three("pi", _fleet_id()).replace(b"controller=none", f"controller={C}".encode()))
+    _client(where, "pi")
+    _enrolled(where)
+    told = Controller()
+    status, said = _released(monkeypatch, lambda *given: Session(told))
+    assert status == EXITS["done"] and not _marker(machines["pi"]).exists(), said[-3000:]
+    assert "Released by --confirm, which names it." in said and told.unfiled == [PI], said[-3000:]
+    found = record.read(where)
+    assert found is not None and found.handing_over is None
+
+
+def test_a_client_s_confirm_stands_for_a_handed_over_machine_s_typed_name_alone_and_a_bare_one_is_refused() -> None:
+    """Card L44d (e), in process: release.asked_by at a client of C takes --confirm as the typed name only where the
+    marker is this fleet's and C's (handed over); plain otherwise, an agent's always; a computer's never. A bare
+    --confirm is refused before any run."""
+    from claude_vm.cli import parse
+    from claude_vm.engine import adoption
+    from claude_vm.guest import marker
+
+    fleet_id = record.new_id()
+    found = record.first(fleet_id)
+    client = adoption.party_of(dataclasses.replace(found, format=record.CONTROLLED, controller=C))
+    computer = adoption.party_of(dataclasses.replace(found, format=record.CONTROLLED))
+    handed, own, theirs = marker.Fields(fleet_id, C), marker.Fields(fleet_id, "none"), marker.Fields(OTHER, C)
+    typed, plain, agent = adoption.Asked.TYPED, adoption.Asked.PLAIN, adoption.Asked.AGENT
+    for party, read, asking, way in (
+        (client, handed, release.Asking("pi", True, False, False), typed),
+        (client, handed, release.Asking("pi", True, True, False), typed),
+        (client, handed, release.Asking("pi", False, True, False), plain),
+        (client, handed, release.Asking("pi", True, False, True), agent),
+        (client, own, release.Asking("pi", True, False, False), plain),
+        (client, theirs, release.Asking("pi", True, False, False), plain),
+        (client, marker.Absent(), release.Asking("pi", True, False, False), plain),
+        (computer, handed, release.Asking("pi", True, False, False), plain),
+    ):
+        assert release.asked_by(party, read, asking) is way, (party.kind, read, asking)
+    gone = release.letting(fleet_id, handed, typed, machine="pi", confirmed=True)
+    assert gone.go and gone.sentence.endswith("Released by --confirm, which names it.")
+    with pytest.raises(parse.Refused, match="--confirm takes a value"):
+        parse.read(["release", "pi", "--confirm"])
+
+
 def test_machine_released_is_a_computer_s_alone_held_to_its_identity_and_answers_the_same_again() -> None:
     """Admitted to a computer's bridge alone, never an agent's, an editor's or the page; no passkey asked; the identity
     held to the name; the same call again answered the same; a key holder that did not answer recorded and refused."""

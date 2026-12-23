@@ -262,6 +262,14 @@ LISTED_HELD: Final = (
 LISTED_WIDER: Final = "it gives {names} a machine, user, automation or repos the controller's copy does not"
 LISTED_WIDENS: Final = "it adds a machine, or widens one's user, automation or repos"
 LISTING: Final = "listing.json"
+LISTING_TAKEN: Final = "taken"
+UNLISTED_SENT: Final = (
+    "{name} was taken off the controller {controller}'s copy of machines.yml, since it was not handed over: the next"
+    " command naming a machine sends machines.yml whole again."
+)
+UNLISTED_UNSENT: Final = (
+    "{name} stays on the controller {controller}'s copy of machines.yml, though it was not handed over ({why})."
+)
 UNREAD_DIGEST: Final = "unread"
 UNLISTED_NOW: Final = (
     "{name}: machines.yml lists it no longer, so it is taken off the hand-over's list, nothing changed on it; its"
@@ -1052,20 +1060,17 @@ def _imported(folder: Path, digest: object) -> None:
 
 def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], connect: Any = None) -> str:
     """The fleet's machines.yml sent to controller (machines.listed, over this computer's session) where it is not the
-    copy the controller took last (imported_machines, the digest kept; review 682's M1), its digest then kept:
-    LISTED_SENT, or "" where nothing was sent. Refused (LISTED_UNSENT) where it was not, one that widens a machine said
-    as waiting for its approval (LISTED_HELD), its request_id one ask's, kept in LISTING while that text waits (_ask;
-    card L44c, review 703's H1)."""
+    copy the controller took last (_taken: imported_machines, else LISTING's taken; review 682's M1, card L44d), its
+    digest then kept: LISTED_SENT, or "" where nothing was sent. Refused (LISTED_UNSENT) where it was not, one that
+    widens a machine said as waiting for its approval (LISTED_HELD), its request_id one ask's, kept in LISTING while
+    that text waits (_ask; card L44c, review 703's H1)."""
     import hashlib
 
-    from ..fleet import export, paths
+    from ..fleet import export
     from . import layer
-    from .client import transport
-    from .client.control import APPROVAL, REQUIRED
-    from .service import controls
 
     folder = state.folder(home)
-    taken = (recorded(folder) or {}).get("imported_machines", "")
+    taken = _taken(folder)
     if taken == _listed_digest(home):
         return ""
     try:
@@ -1078,41 +1083,102 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
         return ""
     if len(text.encode()) > layer.EACH_MOST:
         raise Refused(LISTED_UNSENT.format(why=LISTED_LARGE.format(most=layer.EACH_MOST)))
+    if why := _send_listed(home, controller, environ, text, digest, connect):
+        raise Refused(LISTED_UNSENT.format(why=one_line(why, 600).removeprefix("error: ").rstrip(".")))
+    _listed_taken(folder, digest)
+    return LISTED_SENT
+
+
+def _send_listed(
+    home: paths.Home, controller: str, environ: Mapping[str, str], text: str, digest: str, connect: Any
+) -> str:
+    """text, of digest, sent to controller as machines.listed: "" where the controller took it, else why not."""
+    import hashlib
+
+    from ..fleet import paths
+    from .client import transport
+    from .client.control import APPROVAL, REQUIRED
+    from .service import controls
+
+    folder = state.folder(home)
     why = ""
     try:
         session = (connect or transport.connect)(state.read(folder, controller), paths.control_dir(environ))
     except (state.Unenrolled, transport.Skewed, transport.Lost) as unreached:
-        why = str(unreached)
+        return str(unreached)
+    asking = _ask(folder, digest)
+    try:
+        answer = session.call(controls.LISTED, {"text": text, "request_id": asking.get("request", "")})
+    except transport.Answered as answered:
+        approval = answered.facts.get(APPROVAL)
+        held = answered.code == REQUIRED and isinstance(approval, str)
+        names = ", ".join(_wider(home, str(asking.get("sent", "")), text))
+        wider = LISTED_WIDER.format(names=names) if names else LISTED_WIDENS
+        named = {
+            "wider": wider,
+            "approval": approval,
+            "link": answered.facts.get("link") or "the controller's page",
+        }
+        why = LISTED_HELD.format(**named) if held else ""
+        why = why or ": ".join([answered.code, answered.message, *map(str, answered.facts.values())])
+        _asked(folder, asking if held else {**asking, "request": ""})
+    except transport.Lost as lost:
+        session.end()
+        why = str(lost)
     else:
-        asking = _ask(folder, digest)
-        try:
-            answer = session.call(controls.LISTED, {"text": text, "request_id": asking.get("request", "")})
-        except transport.Answered as answered:
-            approval = answered.facts.get(APPROVAL)
-            held = answered.code == REQUIRED and isinstance(approval, str)
-            names = ", ".join(_wider(home, str(asking.get("sent", "")), text))
-            wider = LISTED_WIDER.format(names=names) if names else LISTED_WIDENS
-            named = {
-                "wider": wider,
-                "approval": approval,
-                "link": answered.facts.get("link") or "the controller's page",
-            }
-            why = LISTED_HELD.format(**named) if held else ""
-            why = why or ": ".join([answered.code, answered.message, *map(str, answered.facts.values())])
-            _asked(folder, asking if held else {**asking, "request": ""})
-        except transport.Lost as lost:
-            session.end()
-            why = str(lost)
-        else:
-            sent = {"digest": hashlib.sha256(text.encode()).hexdigest(), "listed": True}
-            why = "" if answer == sent else LISTED_UNREAD
-            _asked(folder, {"sent": text} if answer == sent else {**asking, "request": ""})
-        finally:
-            session.close()
-    if why:
-        raise Refused(LISTED_UNSENT.format(why=one_line(why, 600).removeprefix("error: ").rstrip(".")))
-    _listed_taken(folder, digest)
-    return LISTED_SENT
+        sent = {"digest": hashlib.sha256(text.encode()).hexdigest(), "listed": True}
+        why = "" if answer == sent else LISTED_UNREAD
+        _asked(folder, {"sent": text} if answer == sent else {**asking, "request": ""})
+    finally:
+        session.close()
+    return why
+
+
+def _unlisted_here(
+    home: paths.Home, controller: str, environ: Mapping[str, str], name: str, connect: Any = None
+) -> str:
+    """The fleet's machines.yml sent to controller without name, whose proof failed at a client (card L44d), so the
+    controller's copy lists no machine it was not handed, that text's digest kept so that the next verb naming a
+    machine sends the file whole again (_relisted): UNLISTED_SENT, else UNLISTED_UNSENT with why, each said."""
+    import hashlib
+
+    from ..fleet import export, machines, overrides
+    from ..fleet import paths as fleet_paths
+
+    named = {"name": name, "controller": controller}
+    try:
+        found = export.listed(home)
+        given = "" if found is None else found.decode()
+        raw, _ = overrides.literals(fleet_paths.fleet_dir(home), machines.WHAT, text=given)
+    except (overrides.Refused, ValueError) as refusal:
+        why = one_line(str(refusal), 300).removeprefix("error: ").rstrip(".")
+        return UNLISTED_UNSENT.format(**named, why=why)
+    text = _dumped({key: value for key, value in raw.items() if str(key).casefold() != name.casefold()})
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    if why := _send_listed(home, controller, environ, text, digest, connect):
+        return UNLISTED_UNSENT.format(**named, why=one_line(why, 600).removeprefix("error: ").rstrip("."))
+    _listed_taken(state.folder(home), digest)
+    return UNLISTED_SENT.format(**named)
+
+
+def _dumped(listed: Mapping[object, object]) -> str:
+    """listed, a machines.yml's mapping, as the YAML text machines.load reads back alike: "" for none."""
+    import yaml
+
+    return yaml.safe_dump(dict(listed), sort_keys=False, default_flow_style=False) if listed else ""
+
+
+def _taken(folder: Path) -> str:
+    """The digest of the machines.yml the controller took last from here: the bootstrap record's imported_machines,
+    else LISTING's taken, a joined computer's (card L44d); "" where neither keeps one."""
+    said = recorded(folder)
+    if said is not None:
+        return str(said.get("imported_machines", ""))
+    try:
+        found: object = json.loads((folder / LISTING).read_text())
+    except (OSError, ValueError):
+        return ""
+    return str(found.get(LISTING_TAKEN, "")) if isinstance(found, dict) else ""
 
 
 def _ask(folder: Path, digest: str) -> dict[str, str]:
@@ -1132,9 +1198,13 @@ def _ask(folder: Path, digest: str) -> dict[str, str]:
 
 
 def _asked(folder: Path, kept: Mapping[str, str]) -> None:
+    """kept written as LISTING, the digest taken there (_taken's, a joined computer's) kept where kept names none."""
     from .. import store as atomic
 
-    atomic.replace(folder / LISTING, json.dumps(dict(kept), indent=2) + "\n", 0o600)
+    written = dict(kept)
+    if LISTING_TAKEN not in written and (taken := _taken(folder)) and recorded(folder) is None:
+        written[LISTING_TAKEN] = taken
+    atomic.replace(folder / LISTING, json.dumps(written, indent=2) + "\n", 0o600)
 
 
 def _wider(home: paths.Home, sent: str, text: str) -> tuple[str, ...]:
@@ -1158,12 +1228,19 @@ def _wider(home: paths.Home, sent: str, text: str) -> tuple[str, ...]:
 
 def _listed_taken(folder: Path, digest: str) -> None:
     """digest, of the machines.yml the controller now holds, kept in folder's record as imported_machines (card
-    L69), where there is a record."""
+    L69), where there is a record; else in LISTING as taken, a joined computer's (card L44d)."""
     from .. import store as atomic
 
     said = recorded(folder)
     if said is not None:
         atomic.replace(folder / RECORD, json.dumps({**said, "imported_machines": digest}, indent=2) + "\n", 0o600)
+        return
+    try:
+        found: object = json.loads((folder / LISTING).read_text())
+    except (OSError, ValueError):
+        found = None
+    kept = {str(key): str(value) for key, value in found.items()} if isinstance(found, dict) else {}
+    _asked(folder, {**kept, LISTING_TAKEN: digest})
 
 
 def _export_kept(folder: Path, vault: str, listed: str = "") -> dict[str, Any] | None:
