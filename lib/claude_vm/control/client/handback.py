@@ -113,8 +113,9 @@ def opened(
     if export.manifest_of(members).get("mode") != export.CONTROLLER:
         raise Unhanded("it is a fleet's export, which init --import reads, not a control VM's hand-back")
     if passphrase is not None:
+        folder = {name: data for name, data in members.items() if export.folder_member(name)}
         try:
-            restore.fleet_of({name: data for name, data in members.items() if export.folder_member(name)}, controller)
+            restore.fleet_of(folder, controller)
         except restore.Refused as refused:
             raise Unhanded(str(refused).removeprefix("error: ").removesuffix(f", so {restore.NOTHING}")) from None
     identity = _identity(members, key) if passphrase is None else _unlocked(members, passphrase)
