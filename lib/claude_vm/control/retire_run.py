@@ -291,14 +291,24 @@ class Here:
         from . import retire_machines
 
         key = await asyncio.to_thread(self._key)
+        readers = await asyncio.to_thread(self._readers)
         named = {"fleet": self.plan.fleet, "controller": self.plan.controller, "key": keys[0], "done": done}
         async with retire_machines.reached(self.ctx, self.home, names, self.environ, key) as reached:
-            found = await retire_machines.finished(reached, **named, stopping=self.ctx.stopping.is_set)
+            found = await retire_machines.finished(reached, **named, readers=readers, stopping=self.ctx.stopping.is_set)
         self.left_whole[:] = found.refused
         return found.said
 
     def refused(self) -> tuple[str, ...]:
         return tuple(self.left_whole)
+
+    def _readers(self) -> tuple[str, ...]:
+        """The controllers the record names, whose read job's lines step 8 takes out (review 718's M1); none where it
+        is not read."""
+        try:
+            found = records.read(self.home)
+        except records.Refused:
+            return ()
+        return tuple(each.controller for each in found.controllers) if found is not None else ()
 
     async def _unkeyed(
         self, host: Host, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]

@@ -1496,7 +1496,8 @@ is left. The person's login is proved on each before the record (`proved`; one n
 retire's `OFF`), and the one record lists VMs and machines alike. Step 8 then takes each machine in turn (`finished`):
 its marker rewritten to none by the compare-and-write (`marker.swap`, the day it was adopted kept), the retired key and
 every key whose lines all name this fleet and that controller in the product's form taken out of every file `sshd`
-reads (`keylines.remove`, `machines.by_record`, a key with a line of another form kept and said), and where the
+reads (`keylines.remove`, `machines.by_record`, a key with a line of another form kept and said) with the read job's
+lines of this fleet naming a controller the record names (L84's `keylines.read_lines`: review 718's M1), and where the
 machine opts in, `aw-auto`'s keys made the person's (`account.exact`) and its sessions of the retired key ended
 (`account.end`); then the marker and the lines read back (X76: a step in flight that lands after the rewrite keeps it
 on the list, `LANDED`), and it leaves the list. A machine whose marker another party wrote is left whole, both values
