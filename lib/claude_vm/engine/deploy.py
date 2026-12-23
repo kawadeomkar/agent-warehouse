@@ -1213,8 +1213,8 @@ async def _checked(
     target, at = machine
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
     deploy = Line("deploy", {"names": [target.name], **({"adopt": True} if asked.adopt else {})}, host_flag="")
-    first_use = asked if controlled(host) is not None else dataclasses.replace(asked, terminal=True)
-    reaching = await _first(route, at, first_use)
+    shown = asked if controlled(host) is not None else dataclasses.replace(asked, terminal=True)
+    reaching = await _first(route, at, shown)
     if reaching is None:
         return _unkeyed(host, target.name, deploy), False
     first, fresh = reaching

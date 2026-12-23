@@ -770,7 +770,9 @@ def test_an_opted_machine_s_configure_goes_as_the_account_for_the_system_the_key
     for opted, person in ((dataclasses.replace(pi, automation="aw-auto"), "me"), (pi, "me")):
         made = object.__new__(configure.Configuring)
         plan = SimpleNamespace(parts=(*configure.SYSTEM_PARTS, *configure.LAYER_2), system_parts=configure.SYSTEM_PARTS)
-        for key, value in {"target": opted, "plan": plan, "rules": object(), "late": "", "as_root": None}.items():
+        host = SimpleNamespace(home=SimpleNamespace(handed=None))
+        given = {"target": opted, "plan": plan, "rules": object(), "late": "", "as_root": None, "host": host}
+        for key, value in given.items():
             object.__setattr__(made, key, value)
         del seen[:]
         asyncio.run(made._machine())
