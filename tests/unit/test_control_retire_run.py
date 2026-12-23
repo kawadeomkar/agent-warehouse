@@ -627,7 +627,8 @@ async def test_the_page_shows_the_hold_and_its_lift(tmp_path: Path) -> None:
 
 
 def _adopted(monkeypatch, where: Path, fleet: str) -> dict[str, Any]:
-    """Machine m listed in where's machines.yml, its marker naming fleet and CONTROLLER, reached as its stand-in."""
+    """Machine m listed in where's machines.yml, its marker naming fleet and CONTROLLER, reached as its stand-in: the
+    product line and the read job's lines of CONTROLLER and of SECOND, retired before it (review 718's M1)."""
     import contextlib
 
     from test_control_retire_machines import Box
@@ -637,7 +638,11 @@ def _adopted(monkeypatch, where: Path, fleet: str) -> dict[str, Any]:
     (paths.fleet_dir(where) / "machines.yml").write_text("m:\n  address: 192.0.2.10\n  user: dev\n")
     data = marker.render("m", datetime.date(2026, 11, 19), fleet, controller=CONTROLLER)
     product = f"{FLEET_KEY} agent-warehouse:fleet={fleet}:controller={CONTROLLER}"
-    boxes = {"m": Box("m", [PERSON, product], data)}
+    reads = [
+        f'restrict,command="aw-read" {_line(seed)} agent-warehouse:fleet={fleet}:controller={controller}'
+        for seed, controller in ((160, CONTROLLER), (176, SECOND))
+    ]
+    boxes = {"m": Box("m", [PERSON, product, *reads], data)}
 
     @contextlib.asynccontextmanager
     async def reached(_ctx, _home, names, _environ, _key):
@@ -655,7 +660,7 @@ def test_a_retire_runs_over_a_whole_fleet_at_the_fake_proxmox_with_the_controlle
     whole fleet whose pool at the fake Proxmox holds no VM: the host read, its administrator signed in and the pool
     listed (Here.planned), the hand-back imported, the host opened and listed again, the pool's mark rewritten to none,
     the token made again, the client folder taken: exit 0. With a machine machines.yml lists (card L25e, its acts stood
-    in): it is named before the yes, on the one list, and finished at step 8."""
+    in): named before the yes, on the one list, finished at step 8, the read lines of the record's controllers out."""
     from fleet_fixture import mark_pool, whole_fleet
     from harness import ENGINE_POOL, ENGINE_USER, REPO, _pve, fake_fleet
     from test_control_machines import ADMIN, PASSWORD
@@ -673,7 +678,9 @@ def test_a_retire_runs_over_a_whole_fleet_at_the_fake_proxmox_with_the_controlle
         _pve(base, "PUT", "fake/administrator", userid=ADMIN, password=PASSWORD)
         made = whole_fleet(home, base, directory, pki, template=worker_fleet)
         where = paths.home(REPO)
-        records.write(where, dataclasses.replace(_controlled(), fleet=made.fleet))
+        earlier = (records.Controller(SECOND, " ".join(_line(12).split()[:2]), records.RETIRED),) if adopted else ()
+        named = (*earlier, *_controlled().controllers)
+        records.write(where, dataclasses.replace(_controlled(), fleet=made.fleet, controllers=named))
         mark_pool(base, made.fleet, controller=CONTROLLER)
         settings = paths.fleet_dir(where) / "settings.yml"
         kept = settings.read_text() if settings.exists() else ""
@@ -712,4 +719,4 @@ def test_a_retire_runs_over_a_whole_fleet_at_the_fake_proxmox_with_the_controlle
     assert not state.folder(where).exists()
     for box in boxes.values():
         assert retire_run.MACHINES in text and f"{box.name}: taken back from the control VM" in text, text
-        assert marker.parse(box.data) == marker.Fields(made.fleet, marker.NONE) and not box.holding()
+        assert marker.parse(box.data) == marker.Fields(made.fleet, marker.NONE) and box.lines == [PERSON], box.lines
