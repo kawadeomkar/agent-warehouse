@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
@@ -100,30 +100,29 @@ FINISHED: Final = (
 
 @dataclasses.dataclass
 class Made:
-    """The take-over's parties for one run, and what closes what they opened."""
+    """The take-over's parties for one run: rekeyed(vms, key), this computer's key put on vms (_rekeyed), and what
+    closes what they opened."""
 
     admin: retire.Admin
     over: Taken
+    rekeyed: Callable[[Sequence[str], str], Awaitable[int]]
     close: Callable[[], None]
 
 
 class Taken(Protocol):
-    """This computer's acts: the export imported, the VMs the pools hold listed as each host's administrator, and
-    this computer's key put on VMs through Proxmox (engine/rekey.py): each refusal a retire.Refused."""
+    """This computer's acts: the export imported and the VMs the pools hold listed as each host's administrator, each
+    refusal a retire.Refused."""
 
     async def taken_in(self, export: Path, passphrase: Secret, again: Line) -> retire.Imported: ...
 
     async def planned(self) -> tuple[str, ...]: ...
-
-    async def rekeyed(self, vms: Sequence[str], key: str) -> int: ...
 
 
 Parts = Callable[["Context", "Home", retire.Plan, Mapping[str, str], Callable[[str], None]], Made]
 
 
 class Here(retire_run.Here):
-    """retire_run.Here with the take-over's import (handback.imported by the passphrase) and the rekey on each host,
-    opened by the token the tokens step sealed."""
+    """retire_run.Here with the take-over's import: handback.imported by the passphrase."""
 
     async def taken_in(self, export: Path, passphrase: Secret, again: Line) -> retire.Imported:
         import asyncio
@@ -134,31 +133,32 @@ class Here(retire_run.Here):
         taken = functools.partial(handback.imported, passphrase=passphrase, again=again)
         return await asyncio.to_thread(taken, self.home, self.plan.controller, export, self.environ)
 
-    async def rekeyed(self, vms: Sequence[str], key: str) -> int:
-        """key put on each of vms through Proxmox's cloud-init keys at the host whose pool holds it (rekey.planned and
-        put, their names typed), one host after another: the worst exit status."""
-        import asyncio
 
-        from ..engine import fleet, rekey
-        from ..pve.client import ProxmoxError
-        from ..vendors.transport import TransportError
+async def _rekeyed(ctx: Context, here: Here, vms: Sequence[str], key: str) -> int:
+    """key put on each of vms through Proxmox's cloud-init keys at the host whose pool holds it, each host opened by
+    here with the token made again (rekey.planned and put, their names typed): the worst exit status."""
+    import asyncio
 
-        hosts = await self._opened()
-        several = len(hosts) > 1
-        statuses = [EXITS["done"]]
-        for host in hosts:
-            here = {name.casefold() for name in await asyncio.to_thread(retire_run._listed, host)}
-            mine = [name for name in vms if name.casefold() in here]
-            if not mine:
-                continue
-            flag = host.name if several else ""
-            again = Line("init", {"rekey": ",".join(mine), **({"host": flag} if flag else {})})
-            try:
-                planned = await asyncio.to_thread(rekey.planned, host, mine, key)
-            except (fleet.Refused, ValueError, ProxmoxError, TransportError) as error:
-                raise retire.Refused(f"error: {one_line(str(error), 300).removeprefix('error: ')}") from None
-            statuses.append(await rekey.put(self.ctx, host, planned, key, again, host.name if several else "", flag))
-        return max(statuses)
+    from ..engine import fleet, rekey
+    from ..pve.client import ProxmoxError
+    from ..vendors.transport import TransportError
+
+    hosts = await here._opened()
+    several = len(hosts) > 1
+    statuses = [EXITS["done"]]
+    for host in hosts:
+        held = {name.casefold() for name in await asyncio.to_thread(retire_run._listed, host)}
+        mine = [name for name in vms if name.casefold() in held]
+        if not mine:
+            continue
+        flag = host.name if several else ""
+        again = Line("init", {"rekey": ",".join(mine), **({"host": flag} if flag else {})})
+        try:
+            planned = await asyncio.to_thread(rekey.planned, host, mine, key)
+        except (fleet.Refused, ValueError, ProxmoxError, TransportError) as error:
+            raise retire.Refused(f"error: {one_line(str(error), 300).removeprefix('error: ')}") from None
+        statuses.append(await rekey.put(ctx, host, planned, key, again, flag, flag))
+    return max(statuses)
 
 
 def _made(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None]) -> Made:
@@ -186,7 +186,8 @@ def _made(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str
         here[0].close()
         admin.close()
 
-    return Made(admin, here[0], close)
+    keyed = partial(_rekeyed, ctx, here[0])
+    return Made(admin, here[0], keyed, close)
 
 
 PARTS: Parts = _made
@@ -394,7 +395,7 @@ async def taken(
         if not kept.get(retire.TOKENS):
             say(await made.admin.tokens())
             await asyncio.to_thread(retire._keep, home, plan.controller, **{retire.TOKENS: True})
-        status = await made.over.rekeyed(plan.vms, key) if plan.vms else EXITS["done"]
+        status = await made.rekeyed(plan.vms, key) if plan.vms else EXITS["done"]
     except retire.Refused as refused:
         say(refused.sentence)
         return refused.status

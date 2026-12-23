@@ -37,7 +37,8 @@ UNHANDED: Final = (
 )
 UNEXPORTED: Final = (
     "error: {file} is no export of the controller's that this computer and the passphrase open ({why}): nothing was"
-    " imported; {retire} run again with the export aw control sync collected and the store's passphrase takes it"
+    " imported; {retire} run again with the controller's last export this computer collected and the store's"
+    " passphrase takes it"
 )
 UNRECORDED: Final = "error: {record} is not there, so no fleet's home takes the hand-back: nothing was imported"
 DIFFERS: Final = (
