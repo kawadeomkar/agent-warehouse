@@ -432,9 +432,11 @@ molecule/
                                   lays a release there and checks the accounts, folders, tree, units, sockets, sshd,
                                   the updater's key files and the kick live
   on/                             aw control --on run whole from a container standing in for the computer, at a
-                                  pseudo-terminal: driver.py lays it, the controller's machine and two adopted machines
-                                  in containers that boot systemd, the release's repository and the tailnet stood in, then checks M-4's
-                                  and X72's cases, the second machine off and the run again
+                                  pseudo-terminal: driver.py lays it, the controller's machine and three adopted
+                                  machines in containers that boot systemd, the release's repository and the tailnet
+                                  stood in, then checks M-4's and X72's cases (the second machine off, the third
+                                  refusing the controller's login, the run again) and the controller's machine as the
+                                  controller scenario checks its own
 .config/molecule/config.yml       driver, shared provisioner settings, the dependency step off
 .github/                          CI, releases and the sections of their notes (release.yml), the labels
                                   pull requests get from their titles, the docs site, the composite setup

@@ -320,6 +320,16 @@ USAGE_WORDS = {
 }
 
 
+def test_the_sentences_of_until_name_the_options_marked_now() -> None:
+    # Review 722's L1: Option's docstring and the schema's page name the options marked until a later card, those alone
+    # (--on's mark went with card L20i's run in containers).
+    marked = sorted(f"--{option.long}" for verb in VERBS.values() for option in verb.options if option.until)
+    page = (REPO / "docs" / "architecture" / "engine" / "2-schema.md").read_text()
+    for text in (Option.__doc__ or "", page):
+        sentence = re.search(r"\(`?control`?'s ([^;]*?) (?:is|are) marked now;", " ".join(text.split()))
+        assert sentence is not None and sorted(re.findall(r"--[a-z-]+", sentence[1])) == marked, sentence
+
+
 def test_a_usage_line_needs_a_word_only_where_its_verb_needs_one() -> None:
     # Read from the table's Words.needed and Words.refused, never from a list of verbs or the words' name.
     assert {name: helps.usage(verb).split()[2:] for name, verb in VERBS.items()} == USAGE_WORDS

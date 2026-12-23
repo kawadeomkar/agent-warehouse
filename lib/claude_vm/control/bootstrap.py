@@ -2734,8 +2734,9 @@ class Where:
 class Half:
     """What control's half after the controller answers takes from its run (card L60): the run's context, where it
     runs, the plan, the state folder, ssh's program, the run's values and what it says, the fleet's record, a rebuild's
-    parts (restoring, rebuild_of, freed), the passphrases typed, the body's own list, which its export adds to, and how
-    its words name the machine and the run again (worded: control --on's, card L20g)."""
+    parts (restoring, rebuild_of, freed), the passphrases typed, the body's own list, which its export adds to, how its
+    words name the machine and the run again (worded: control --on's, card L20g), and closed[0], true once the last
+    step's HAND answered (control --on's OPEN, review 722's L6)."""
 
     ctx: Context
     where: Where
@@ -2751,6 +2752,7 @@ class Half:
     sealed_with: list[Secret]
     noun: str = VM_NOUN
     again: Line | None = None
+    closed: list[bool] = field(default_factory=lambda: [False])
 
 
 @dataclass(frozen=True)
@@ -2773,9 +2775,9 @@ def worded(text: str, noun: str = VM_NOUN, again: Line | None = None, signed: bo
         return text
     named = [(f"The control VM {name}", f"The controller {name} on {noun}")] if name else []
     named += [(f"the control VM {name}", f"the controller {name} on {noun}")] if name else []
-    control = printer.said("{control}", {"control": Line("control", {}, host_flag="")})
+    spoken = printer.said("{control}", {"control": Line("control", {}, host_flag="")})
     pairs = [*named, ("The control VM", noun[:1].upper() + noun[1:]), ("the control VM", noun), (" (VMID 0)", "")]
-    pairs += [(f"{control} run again", "{line} run again"), (f"{control} goes on", "{line} goes on")]
+    pairs += [(f"{spoken} run again", "{line} run again"), (f"{spoken} goes on", "{line} goes on")]
     pairs += [(" (VMID None)", ""), ("control run again", "{line} run again")]
     pairs += [("run control again", "run {line} again"), ("control's run again", "{line} run again")]
     pairs += [] if signed else [("the administrator's login or the yes", "the yes")]
@@ -3109,6 +3111,7 @@ def _half(half: Half) -> Halves:
                 if not (before and DENIED in str(refusal)):
                     raise
                 answer = {"said": KEY_GONE}
+            half.closed[0] = True
 
             async def pools_named() -> None:
                 for each, admin in zip(at_fleet.every, admins, strict=True):

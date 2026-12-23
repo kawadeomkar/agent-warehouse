@@ -2,23 +2,25 @@
 docs/architecture/testing.md §11.3, docs/architecture/engine/11-control.md §16.11), in experiment M-4's (X71's) and
 X72's style.
 
-Four containers boot systemd: the computer, the controller's machine and two adopted machines, on a LAN of the
+Five containers boot systemd: the computer, the controller's machine and three adopted machines, on a LAN of the
 scenario's own; the computer and the controller's machine are on a tailnet of their own too, the computer at its
 node's address. The computer is the person's: their account and key, a fleet with no Proxmox host whose machines.yml
-lists the two machines, and a copy of this checkout laid as an installed release (its release.json naming a
-repository of the controller's machine's own, served there over HTTPS by tests/molecule/fake_github_api.py with a tag
-signed by a key of the run's own), from which `aw control --on` runs at a pseudo-terminal (docker exec -t), every
-question answered as a person answers it.
+lists the three machines and whose vault holds the sudo password on-a's owner asks, and a copy of this checkout laid as
+an installed release (its release.json naming a repository of the controller's machine's own, served there over HTTPS
+by tests/molecule/fake_github_api.py with a tag signed by a key of the run's own), from which `aw control --on` runs at
+a pseudo-terminal (docker exec -t), every question answered as a person answers it.
 
 prepare.yml runs `driver.py prepare <state>`: the machines' sshd, the person's account on the controller's machine (its
 sudo asks a password), the owner's on each adopted machine with its marker naming this fleet and no controller and its
-key files in X72's shapes, the release's repository, the tailnet's stand-ins (tests/molecule/fake_tailscale.sh as
-tailscale, tailscaled masked) and the computer. converge.yml runs `driver.py converge <state>`: the second machine
-stopped, then the first run, whole. verify.yml runs `driver.py verify <state>`: one line of JSON, the cases that failed
-among it, exit 0 only where none did: the first run's states, the owner's edit of the controller's line, the second
-machine started and the run again, then its states. Nothing reaches a real controller, tailnet, passkey, Proxmox or
-Anthropic: the browser and its passkeys are molecule/controller/driver.py's (PAGE), the release's packages and uv
-are PyPI's and the machines' apt sources Ubuntu's, Tailscale's and GitHub CLI's, as the controller scenario's.
+key files in X72's shapes (on-c's sshd reading no key file for a login from the controller's machine, M-4's C5f's end),
+the release's repository, the tailnet's stand-ins (tests/molecule/fake_tailscale.sh as tailscale, tailscaled masked) and
+the computer. converge.yml runs `driver.py converge <state>`: the second machine stopped, then the first run, whole.
+verify.yml runs `driver.py verify <state>`: one line of JSON, the cases that failed among it, exit 0 only where none
+did: the first run's states and the controller's machine's, the owner's edit of the controller's line, the second
+machine started and the third's sshd put back, the run again, then its states. Nothing reaches a real controller,
+tailnet, passkey, Proxmox or Anthropic: the browser and its passkeys are molecule/controller/driver.py's (PAGE), the
+release's packages and uv are PyPI's and the machines' apt sources Ubuntu's, Tailscale's and GitHub CLI's, as the
+controller scenario's.
 """
 
 from __future__ import annotations
@@ -53,11 +55,16 @@ docker, sh, copied = controller.docker, controller.sh, controller.copied
 
 CONTROLLER = "agent-warehouse-on-controller"
 COMPUTER = "agent-warehouse-on-computer"
-MACHINES = {"on-a": "agent-warehouse-on-a", "on-b": "agent-warehouse-on-b"}
+MACHINES = {"on-a": "agent-warehouse-on-a", "on-b": "agent-warehouse-on-b", "on-c": "agent-warehouse-on-c"}
 STOPPED = "on-b"
-# molecule.yml's networks: the LAN's addresses, the computer at its gateway; the tailnet's, the computer at its gateway
+# the machine whose sshd refuses the controller's login in the first run (M-4's C5f); the one whose sudo asks a password
+REFUSING = "on-c"
+PASSWORDED = "on-a"
+# molecule.yml's addresses on the LAN; the tailnet's are the controller scenario's
 CONTROLLER_LAN = "198.51.100.10"
-LAN = {"on-a": "198.51.100.11", "on-b": "198.51.100.12"}
+COMPUTER_LAN = "198.51.100.20"
+TAILNET = "100.101.102.0/24"
+LAN = {"on-a": "198.51.100.11", "on-b": "198.51.100.12", "on-c": "198.51.100.13"}
 TAILNET_IP, COMPUTER_IP, PHONE_IP = controller.TAILNET_IP, controller.COMPUTER_IP, controller.PHONE_IP
 MACHINE = "on-ctl"
 YOU = "you"
@@ -69,6 +76,11 @@ COMPUTER_VENV = "/opt/on-computer-venv"
 PERSON = "person"
 PERSON_PASSWORD = "a made up sudo password of the scenario's person"
 OWNER = "owner"
+OWNER_PASSWORD = "a made up sudo password of the scenario's owner"
+# REFUSING's sshd reads no key file for a login from the controller's machine: the hand-over's line goes on the file
+# sshd reads for the computer's connection (keylines.add), and the controller's proof is refused (M-4's C5f's end)
+REFUSES = "/etc/ssh/sshd_config.d/10-on-refuses.conf"
+REFUSED = f"Match Address {CONTROLLER_LAN},{TAILNET}\n    AuthorizedKeysFile none\n"
 TAG = "0.0.0-on"
 PORT = 8443
 GIT_ROOT = "/root/on-git"
@@ -82,7 +94,7 @@ RELEASES_UNIT = "on-releases"
 CA = "/usr/local/share/ca-certificates/on-releases.crt"
 EXPORT_PASSPHRASE = "a made up passphrase of the scenario's export"
 STORE_PASSPHRASE = "a made up passphrase of the scenario's key holder"
-RUN_MOST = 3600.0
+RUN_MOST = 900.0
 # What of the machine's own its owner keeps (L20g's own): a firewall's and unattended upgrades' packages, as they were
 MACHINE_WIDE = (
     "dpkg-query -W -f '${Package} ${Status}\\n' nftables unattended-upgrades 2>/dev/null | grep 'ok installed$'"
@@ -239,14 +251,32 @@ def _account(container: str, user: str, public: str, rule: str | None = "") -> N
         sh(container, f"chown {user}:{user} {keys}/authorized_keys; chmod 0600 {keys}/authorized_keys")
 
 
+def _refuses(container: str, refusing: bool) -> None:
+    """container's sshd refusing every key of a login from the controller's machine (REFUSED), or, refusing false, as
+    Ubuntu lays it; then restarted, listening again."""
+    laid = f"cat > {REFUSES}" if refusing else f"rm -f {REFUSES}"
+    laid += " && install -d -m 0755 /run/sshd && /usr/sbin/sshd -t && systemctl restart ssh.service"
+    docker(container, "sh", "-c", laid, given=REFUSED.encode())
+    controller._wait(container, "ss -Hltn 'sport = :22' | head -n 1 | cut -c1-6", "LISTEN")
+
+
 def _owner(name: str, fleet: str, public: str, laptop: str) -> None:
-    """The owner's account on an adopted machine: sudo asking nothing (M-4's), its key files in X72's shapes, and its
-    marker naming fleet and no controller, written as the machine's console writes it."""
+    """The owner's account on an adopted machine: sudo asking nothing (M-4's) but on PASSWORDED, where it asks
+    OWNER_PASSWORD, the vault's (review 722's L9), its key files in X72's shapes, and its marker naming fleet and no
+    controller, written as the machine's console writes it; on REFUSING, sshd refusing the controller's login."""
     container = MACHINES[name]
-    _account(container, OWNER, "", f"{OWNER} ALL=(ALL) NOPASSWD:ALL")
+    rule = f"{OWNER} ALL=(ALL) ALL" if name == PASSWORDED else f"{OWNER} ALL=(ALL) NOPASSWD:ALL"
+    _account(container, OWNER, "", rule)
+    if name == PASSWORDED:
+        docker(container, "chpasswd", given=f"{OWNER}:{OWNER_PASSWORD}\n".encode())
     text = SHAPED.format(person=public, laptop=laptop, laptop_options=LAPTOP_OPTIONS)
     home = f"/home/{OWNER}"
-    if name == STOPPED:
+    if name == REFUSING:
+        sh(container, f"install -d -m 0700 -o {OWNER} -g {OWNER} {home}/.ssh")
+        docker(container, "sh", "-c", f"cat > {home}/.ssh/authorized_keys", given=f"{text}\n".encode())
+        sh(container, f"chown {OWNER}:{OWNER} {home}/.ssh/authorized_keys; chmod 0600 {home}/.ssh/authorized_keys")
+        _refuses(container, True)
+    elif name == STOPPED:
         sh(container, f"install -d -m 0755 -o {OWNER} -g {OWNER} {home}/.ssh {home}/dotfiles")
         target = f"{home}/dotfiles/authorized_keys"
         docker(container, "sh", "-c", f"cat > {target}", given=f"{text}\n".encode())
@@ -261,19 +291,21 @@ def _owner(name: str, fleet: str, public: str, laptop: str) -> None:
     docker(container, "sh", "-c", laid, given=written)
 
 
-# The computer's fleet, made by the product's own writers as the unit tests make one (test_control_on.py's
-# _hostless): its record, its vault, machines.yml and each machine's host key filed under its identity
+# The computer's fleet, made new by the product's own writers as the unit tests make one (test_control_on.py's
+# _hostless): its record, its vault with the machines' sudo password (vm_password), machines.yml and each machine's
+# host key filed under its identity
 MADE = """
 import json
 from claude_vm.fleet import machines, paths, record, sealed, vaultkey
+from claude_vm.secret import Secret
 from claude_vm.ssh import hostkeys, runner
 listed, keys = sys.argv[1], json.loads(sys.argv[2])
 home = paths.home(sys.argv[3])
 paths.fleet_dir(home).mkdir(parents=True, exist_ok=True)
-if record.read(home) is None:
-    record.write(home, record.first(record.new_id()))
-if not paths.key_file(home).exists():
-    sealed.create(home, vaultkey.make_key(paths.key_file(home)))
+record.write(home, record.first(record.new_id()))
+key = vaultkey.make_key(paths.key_file(home))
+sealed.create(home, key)
+sealed.put(home, key, "vm_password", Secret(sys.argv[5]))
 (paths.fleet_dir(home) / machines.FILE).write_text(listed)
 known = str(runner.KNOWN_HOSTS).replace("~", sys.argv[4], 1)
 for name, key in keys.items():
@@ -321,8 +353,16 @@ def _computer(signers: str, laptop: str) -> dict[str, Any]:
     docker(COMPUTER, "sh", "-c", f"cat > {PROGRAM}/{names.SIGNERS_NAME}", given=signers.encode(), user=YOU)
     machines_yml = "".join(f"{name}:\n  address: {LAN[name]}\n  user: {OWNER}\n" for name in MACHINES)
     keys = json.dumps({name: _host_key(container) for name, container in MACHINES.items()})
-    fleet = _yours(MADE, machines_yml, keys, PROGRAM, YOURS)
+    sh(COMPUTER, f"rm -rf {FLEET}")
+    fleet = _yours(MADE, machines_yml, keys, PROGRAM, YOURS, OWNER_PASSWORD)
     return {"fleet": fleet, "person": public, "laptop": laptop}
+
+
+def _person_sshd() -> str:
+    """What sshd on the controller's machine applies to the person's login from the computer: its password lines."""
+    asked = f"/usr/sbin/sshd -T -C user={PERSON},host={MACHINE},addr={COMPUTER_LAN}"
+    lines = "'^(passwordauthentication|kbdinteractiveauthentication) '"
+    return sh(CONTROLLER, f"install -d -m 0755 /run/sshd && {asked} | grep -E {lines}")
 
 
 def prepare(state: Path) -> dict[str, object]:
@@ -342,6 +382,11 @@ def prepare(state: Path) -> dict[str, object]:
     for name in MACHINES:
         _owner(name, told["fleet"], told["person"], laptop)
     told["machine wide"] = sh(CONTROLLER, MACHINE_WIDE)
+    told["person sshd"] = _person_sshd()
+    if len(told["person sshd"].splitlines()) != 2:
+        raise SystemExit(f"sshd -T on the controller's machine said no password lines: {told['person sshd']!r}")
+    told["refusing"] = {"keys": _file(MACHINES[REFUSING], _keys_file(REFUSING))}
+    told["refusing"]["marker"] = _file(MACHINES[REFUSING], marker.PATH)
     (state / "on.json").write_text(json.dumps(told))
     return {"changed": True, "fleet": told["fleet"]}
 
@@ -360,8 +405,9 @@ def _plain(raw: bytes) -> str:
 
 def _run(state: Path, label: str, questions: list[Asked]) -> dict[str, Any]:
     """aw control --on MACHINE run by the computer's person at a pseudo-terminal 1000 columns wide (docker exec's -t),
-    each question answered once it is asked, its transcript kept at state/<label>.txt: its exit status, the questions
-    asked and how it ended."""
+    each question answered once it is asked, its transcript kept at state/<label>.txt as it grows: its exit status, the
+    questions asked and how it ended. Past RUN_MOST (a question no Asked answers waits that long) it is killed, on the
+    computer too."""
     import fcntl
     import pty
     import struct
@@ -379,6 +425,7 @@ def _run(state: Path, label: str, questions: list[Asked]) -> dict[str, Any]:
     raw = bytearray()
     asked: list[str] = []
     deadline = time.monotonic() + RUN_MOST
+    kept = (state / f"{label}.txt").open("w")
     try:
         while time.monotonic() < deadline:
             ready, _, _ = select.select([fd], [], [], 0.2)
@@ -390,6 +437,8 @@ def _run(state: Path, label: str, questions: list[Asked]) -> dict[str, Any]:
                 if not chunk:
                     break
                 raw += chunk
+                kept.write(ANSI.sub("", chunk.decode(errors="replace")))
+                kept.flush()
             plain = _plain(bytes(raw))
             for question in questions:
                 if question.taken < question.most and plain.count(question.words) > question.taken:
@@ -400,9 +449,11 @@ def _run(state: Path, label: str, questions: list[Asked]) -> dict[str, Any]:
                     os.write(fd, f"{answer}\r".encode())
         else:
             os.kill(pid, 9)
+            sh(COMPUTER, f"pkill -KILL -u {YOU}")
     finally:
         _, status = os.waitpid(pid, 0)
         os.close(fd)
+        kept.close()
     text = ANSI.sub("", raw.decode(errors="replace"))
     (state / f"{label}.txt").write_text(text)
     return {"exit": os.waitstatus_to_exitcode(status), "asked": asked, "tail": " ".join(text.split())[-1500:]}
@@ -431,7 +482,7 @@ def _questions(state: Path, said: dict[str, Any]) -> list[Asked]:
     from claude_vm.control import on
 
     return [
-        Asked("Install it? (yes/no)", "yes"),
+        Asked(on.INSTALL_ASK, "yes"),
         Asked(bootstrap.EXPORT_ASK, EXPORT_PASSPHRASE),
         Asked(bootstrap.EXPORT_AGAIN, EXPORT_PASSPHRASE),
         Asked(on.SUDO_ASK.format(machine=MACHINE, account=names.BOOTSTRAP), PERSON_PASSWORD),
@@ -489,10 +540,63 @@ def _seen() -> dict[str, Any]:
 
 
 def _person_in(name: str) -> str:
-    """Whether the person's own key still logs in to name as the owner (M-4's C7, the person's key never touched)."""
+    """Whether the person's own key still logs in to name as the owner (M-4's C7, the person's key never touched), or
+    to the controller's machine as the person where name is MACHINE (review 722's M1)."""
+    at = f"{PERSON}@{CONTROLLER_LAN}" if name == MACHINE else f"{OWNER}@{LAN[name]}"
     asked = "ssh -F none -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no"
-    asked += f" -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -i ~/.ssh/id_ed25519 {OWNER}@{LAN[name]} echo in"
+    asked += f" -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -i ~/.ssh/id_ed25519 {at} echo in"
     return sh(COMPUTER, f"{asked} 2>&1 | tail -c 300", user=YOU)
+
+
+def _controller_cases(told: dict[str, Any], when: str, failed: list[str]) -> None:
+    """The controller's machine as the controller scenario checks its own (review 722's M1), under own: its accounts,
+    folders, files, unit texts and inputs install.plan names, every unit it starts active, systemd holding each text
+    as written; and the machine still the person's, their login to it as before and sshd's password lines for it as
+    prepare found them."""
+    from claude_vm.control import install
+
+    lost = len(failed)
+    controller.accounts(CONTROLLER, failed)
+    given = json.loads(docker(CONTROLLER, "cat", names.INPUTS))
+    if given.get("own") is not True:
+        failed.append(f"{names.INPUTS} holds {given}, not own")
+    for folder in install.folders():
+        found = controller._stat(CONTROLLER, folder["path"])
+        if found != f"{folder['owner']} {folder['group']} {int(folder['mode'], 8):o}":
+            failed.append(f"the folder {folder['path']}: {found}")
+    files = (*install.tree(TAG), *install.files(given["agents"], given["owner"], given["listen"], True))
+    for each in (*files, install.inputs(**given)):
+        found = controller._stat(CONTROLLER, each["path"])
+        if found != f"{names.ROOT} {names.ROOT} {int(each['mode'], 8):o}":
+            failed.append(f"the file {each['path']}: {found}")
+    if writable := sh(CONTROLLER, f"find {names.TREE} -perm /022 -o ! -user {names.ROOT}"):
+        failed.append(f"the tree's entries another account could write: {writable}")
+    systemd = int(sh(CONTROLLER, "systemctl --version").split()[1])
+    for unit, text in install.units(TAG, given["name"], systemd).items():
+        held = docker(CONTROLLER, "cat", f"{install.SYSTEM_UNITS}/{unit}", check=False)
+        if unit == names.FIREWALL_UNIT and held:
+            failed.append(f"the unit {unit} is written on a machine of the person's own")
+        elif unit != names.FIREWALL_UNIT and held != text.strip():
+            failed.append(f"the unit {unit} is not install.py's")
+    for unit in install.RESTARTED:
+        read = f"systemctl show {unit} --timestamp=unix --property=ExecMainStartTimestamp --value"
+        began = sh(CONTROLLER, read).removeprefix("@")
+        wrote = sh(CONTROLLER, f"stat -c %Y {install.SYSTEM_UNITS}/{unit}")
+        if not (began.isdigit() and wrote.isdigit() and int(began) >= int(wrote)):
+            failed.append(f"{unit} runs a process started at {began!r}, before its unit's write at {wrote}")
+    started = [unit for unit in install.STARTED if unit != names.FIREWALL_UNIT]
+    for unit in (*started, *install.RESTARTED, names.SSH_AGENT_UNIT):
+        if (active := sh(CONTROLLER, f"systemctl is-active {unit}")) != "active":
+            failed.append(f"on the controller's machine {unit} is {active}")
+    loaded = [unit for unit in names.UNITS if "@." not in unit and unit != names.FIREWALL_UNIT]
+    held = sh(CONTROLLER, f"systemctl show --property=NeedDaemonReload --value {' '.join(loaded)}").split()
+    if held != ["no"] * len(loaded):
+        failed.append(f"systemd holds an older text of one of {loaded}: {held}")
+    if (person := _person_in(MACHINE)) != "in":
+        failed.append(f"the person's own key no longer logs in to {MACHINE}: {person}")
+    if (applied := _person_sshd()) != told["person sshd"]:
+        failed.append(f"sshd's password lines for the person are {applied!r}, not {told['person sshd']!r}")
+    failed[lost:] = [f"{when}: {each}" for each in failed[lost:]]
 
 
 def _line_of(text: str, fleet: str, controller_id: str) -> list[str]:
@@ -501,17 +605,27 @@ def _line_of(text: str, fleet: str, controller_id: str) -> list[str]:
 
 
 def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[str, Any]:
-    """After the first run, the second machine off: the run ended saying so, the first machine handed over (its marker
-    naming the controller, its key file the old bytes, a newline put after the old last line and the one line, its mode
-    and owner kept), the second as it was byte for byte, the computer's record naming the controller and handing the
-    second over; the controller's machine installed and its bootstrap account closed."""
+    """After the first run, the second machine off and the third refusing the controller's login: the run ended saying
+    so, the first machine handed over (its marker naming the controller, its key file the old bytes, a newline put after
+    the old last line and the one line, its mode and owner kept), the third's proof undone (its key file the old bytes,
+    owner and mode, the undo's write its time; its marker as it was), the computer's record naming the controller and
+    handing the second and third over; the controller's machine installed as the controller scenario's, the person's
+    still, and its bootstrap account closed."""
     first = json.loads((state / "first.json").read_text())
     seen = _seen()
     controller_id = seen["record"]["controller"]
-    if first["exit"] in (0, None) or STOPPED not in first["tail"]:
-        failed.append(f"the first run, {STOPPED} off, ended {first['exit']}: {first['tail'][-600:]}")
-    if seen["record"] != {"controller": controller_id, "handing over": [STOPPED]} or controller_id in (None, "none"):
+    if first["exit"] in (0, None) or STOPPED not in first["tail"] or REFUSING not in first["tail"]:
+        ended = f"{first['exit']}: {first['tail'][-600:]}"
+        failed.append(f"the first run, {STOPPED} off and {REFUSING} refusing, ended {ended}")
+    over = seen["record"].get("handing over") or []
+    if sorted(over) != [STOPPED, REFUSING] or controller_id in (None, "none"):
         failed.append(f"the computer's record after the first run: {seen['record']}")
+    held = told["refusing"]
+    keys = seen[REFUSING]["keys"]
+    if (keys["data"], keys["link"], keys["stat"].split()[:3]) != (held["keys"]["data"], "-", [OWNER, OWNER, "600"]):
+        failed.append(f"{REFUSING}'s key file after its refused proof: {keys}, not {held['keys']}")
+    if _file(MACHINES[REFUSING], marker.PATH) != held["marker"]:
+        failed.append(f"{REFUSING}'s marker after its refused proof: {seen[REFUSING]['marker']}")
     fleet = told["fleet"]
     named = marker.render("on-a", datetime.date.today(), fleet, controller=controller_id).decode().splitlines()[1:]
     if _text(MACHINES["on-a"], marker.PATH).splitlines()[1:] != named:
@@ -528,11 +642,12 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
         failed.append(f"the first run does not say its run again as {again!r}: {first['tail'][-600:]}")
     if f"The account {names.BOOTSTRAP} stays on {MACHINE}" in first["tail"]:
         failed.append(f"the first run says {names.BOOTSTRAP} stays, which its last step closed: {first['tail'][-300:]}")
-    if _person_in("on-a") != "in":
-        failed.append(f"the person's own key no longer logs in to on-a: {_person_in('on-a')}")
-    for unit in (names.SERVICE_UNIT, names.KEYS_UNIT):
-        if (active := sh(CONTROLLER, f"systemctl is-active {unit}")) != "active":
-            failed.append(f"on the controller's machine {unit} is {active}")
+    if "password is required" not in (asks := sh(MACHINES[PASSWORDED], "sudo -n true 2>&1", user=OWNER)):
+        failed.append(f"{PASSWORDED}'s sudo asks no password, so the vault's goes untried: {asks!r}")
+    for name in ("on-a", REFUSING):
+        if (person := _person_in(name)) != "in":
+            failed.append(f"the person's own key no longer logs in to {name}: {person}")
+    _controller_cases(told, "after the first run", failed)
     expiry = sh(CONTROLLER, f"getent shadow {names.BOOTSTRAP} | cut -d: -f8")
     keys = sh(CONTROLLER, f"ls /home/{names.BOOTSTRAP}/.ssh/authorized_keys 2>&1")
     rule = sh(CONTROLLER, f"test -e {names.BOOTSTRAP_RULE} || echo gone")
@@ -546,11 +661,12 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
 
 
 def _again_cases(state: Path, told: dict[str, Any], controller_id: str, failed: list[str]) -> dict[str, Any]:
-    """The owner's edit of the controller's line on on-a (M-4's C6a and C6b), the second machine started, then control
-    --on run again: it asks nothing, finishes the second machine (its link kept and its target the old bytes and the
-    one line, its mode and its folder's kept, its marker naming the controller), finds on-a's edited line by its key
-    and writes nothing there (same bytes and time), and the computer's record names the controller with nothing left
-    to hand over."""
+    """The owner's edit of the controller's line on on-a (M-4's C6a and C6b), the second machine started and the third's
+    sshd put back, then control --on run again: it asks nothing, finishes the second machine (its link kept and its
+    target the old bytes and the one line, its mode and its folder's kept, its marker naming the controller) and the
+    third (the old bytes and the one line, its marker naming the controller), finds on-a's edited line by its key and
+    writes nothing there (same bytes and time), the computer's record names the controller with nothing left to hand
+    over, and the controller's machine is as after the first run."""
     fleet = told["fleet"]
     container = MACHINES["on-a"]
     text = _text(container, _keys_file("on-a"))
@@ -571,6 +687,7 @@ def _again_cases(state: Path, told: dict[str, Any], controller_id: str, failed: 
         failed.append(f"{STOPPED}'s marker after the first run, it off: {_text(MACHINES[STOPPED], marker.PATH)}")
     if (kept := _text(MACHINES[STOPPED], _keys_file(STOPPED))) != f"{before}\n":
         failed.append(f"{STOPPED}'s key file after the first run, it off: {kept!r}")
+    _refuses(MACHINES[REFUSING], False)
     said: dict[str, Any] = {}
     again = _run(state, "again", _questions(state, said))
     seen = _seen()
@@ -590,9 +707,16 @@ def _again_cases(state: Path, told: dict[str, Any], controller_id: str, failed: 
         failed.append(f"{STOPPED}'s link, its target's mode or its folder's after the run again: {b}")
     if b["marker"].splitlines()[1:] != [f"fleet={fleet}", f"controller={controller_id}"]:
         failed.append(f"{STOPPED}'s marker after the run again: {b['marker']}")
+    text = _text(MACHINES[REFUSING], _keys_file(REFUSING))
+    lines = _line_of(text, fleet, controller_id)
+    if len(lines) != 1 or text != f"{before}\n{lines[0]}\n":
+        failed.append(f"{REFUSING}'s key file after the run again: {text!r}")
+    if seen[REFUSING]["marker"].splitlines()[1:] != [f"fleet={fleet}", f"controller={controller_id}"]:
+        failed.append(f"{REFUSING}'s marker after the run again: {seen[REFUSING]['marker']}")
     for name in MACHINES:
         if _person_in(name) != "in":
             failed.append(f"the person's own key no longer logs in to {name} after the run again")
+    _controller_cases(told, "after the run again", failed)
     return {"again": again, "seen": seen}
 
 

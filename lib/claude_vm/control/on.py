@@ -31,6 +31,7 @@ HOST: Final = (
     "error: {machine} is {how} the fleet's Proxmox host {host}: a controller there is a control VM of its own (control"
     " --address), never the host itself, so nothing was asked"
 )
+INSTALL_ASK: Final = "Install it? (yes/no)"
 HERE: Final = (
     "error: {machine} names this computer: a controller goes on another machine that is always on, so nothing was asked"
 )
@@ -465,7 +466,7 @@ async def _body(
             hosts = HOSTS.format(hosts=", ".join(each.host for each in every))
             planned += b.handing_lines(hosts, signed.vms, signed.behind)
             adopted = signed.adopted
-        question = [*planned, *said_plainly(adopted), b.EXPORTING.format(target=target), "Install it? (yes/no)"]
+        question = [*planned, *said_plainly(adopted), b.EXPORTING.format(target=target), INSTALL_ASK]
         if await ask.ask(ctx, "\n".join(question), "no", ("yes", "no")) != "yes":
             said.append(b.LEFT)
             return EXITS["refused"]
@@ -478,7 +479,7 @@ async def _body(
         try:
             return await _made(ctx, half, (machine, target, key), (host, reached, reaching, signed), enrolling)
         except BaseException:
-            _open(said, machine, enrolling[0], EXITS["failed"])
+            _open(said, machine, enrolling[0] and not half.closed[0], EXITS["failed"])
             raise
 
 
@@ -491,9 +492,9 @@ async def _made(
 ) -> int:
     """_body's run past the yes, of the machine, the export's target and the vault's key given: the record, its hosts
     among it, the export and the bootstrap account made (enrolled), each host's audit token (_audited), then control's
-    half; OPEN said after each refusal past the enrolment while the bootstrap key is kept (the half's last step closes
-    the account, then removes it: card L20i), and enrolling[0] true from the enrolment on, for _body's OPEN where a
-    cancel ends it (review 692's L2)."""
+    half; OPEN said after each refusal past the enrolment until the half's last step closed the account (half.closed,
+    review 722's L6), and enrolling[0] true from the enrolment on, for _body's OPEN where a cancel ends it (review 692's
+    L2)."""
     import asyncio
 
     from ..engine import routes as roads
@@ -537,7 +538,7 @@ async def _made(
     head = {"name": plan.name, "vmid": None, "address": plan.ip, "folder": folder}
     head["exported"] = " ".join([b.EXPORTED.format(target=target), *exported[2]])
     status = await b._half(half).answered(roads.Way(()), typed, secrets, head)
-    return _open(said, machine, await asyncio.to_thread((folder / b.KEY).exists), status)
+    return _open(said, machine, not half.closed[0], status)
 
 
 class Signed(NamedTuple):
