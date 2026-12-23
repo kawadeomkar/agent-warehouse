@@ -509,11 +509,12 @@ def test_a_take_over_s_record_lists_the_machines_and_control_retire_finishes_the
 def test_step_8_through_the_helper_on_a_stand_in_machine_rewrites_the_marker_and_takes_the_line_out(
     tmp_path, monkeypatch, engine_guard, job
 ) -> None:
-    """Reached's acts as the helper runs them on F30's stand-in machine (keylines and the marker's compare-and-write,
-    this computer's offered key stood in for ssh -G): the product's line out, your line kept byte for byte, the
-    marker none with its adopted day, the machine off the list; run again, nothing left to take."""
+    """Reached's acts as the helper runs them on F30's stand-in machine (keylines and the marker's compare-and-write;
+    this computer's offered key stood in for ssh -G, sshd -T for a stand-in's): the product's line out, your line kept
+    byte for byte, the marker none with its adopted day, the machine off the list; run again, nothing left to take."""
     import test_control_adopted as adopted_tests
     from aw_machine import target
+    from test_aw_keylines import _sshd
 
     made = adopted_tests._reached(tmp_path, engine_guard, "m")
     one = made["m"]
@@ -530,9 +531,19 @@ def test_step_8_through_the_helper_on_a_stand_in_machine_rewrites_the_marker_and
         return offered
 
     monkeypatch.setattr(keylines, "_offered", ours)
+    sshd, _ = _sshd(tmp_path, "authorizedkeysfile .ssh/authorized_keys")
+    for verb in ("list", "remove"):
+        real = getattr(keylines, verb)
+
+        async def stood(*args, _real=real, **more):
+            return await _real(*args, **more, stand_in=str(sshd))
+
+        monkeypatch.setattr(keylines, verb, stood)
     env = {key: value for key, value in os.environ.items() if key != "SSH_AUTH_SOCK"}
     reached = retire_machines.Reached("m", job, target(one), env, None)
     fleet = adopted_tests.FLEET
+    listed = asyncio.run(reached.listed())
+    assert isinstance(listed, keylines.Listed) and (listed.source, listed.command) == (keylines.SSHD, False), listed
     for _ in range(2):
         done: list[str] = []
         named = {"fleet": fleet, "controller": CONTROLLER, "key": adopted_tests.KEY, "done": done.append}
