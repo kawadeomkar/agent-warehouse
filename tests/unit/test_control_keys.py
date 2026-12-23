@@ -281,6 +281,7 @@ GRANTS = {
         "facts": False,
         "settings": [],
         "wrap": False,
+        "listed": False,
     },
     "tailscale.start": {
         "get": ["hop_key", "token"],
