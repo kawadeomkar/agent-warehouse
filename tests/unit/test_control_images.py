@@ -581,8 +581,8 @@ def test_an_image_job_changes_nothing_on_a_pool_whose_mark_is_not_its_control_vm
     """Card L79: before anything on its host, a build and a collection judge the pool's mark as requested judges a
     changing run's at a controller (mark.at_control, by the own ID the service hands, never the record's): another
     control VM's mark, a mark of none, none at all, another fleet's, and the hand-over's mark where the job's own ID is
-    another's each fail the job in the mark's words, with no write to the host; the hand-over's mark of its own ID
-    lets the collection delete what it would have."""
+    another's each fail the job in the mark's words, the template neither read nor built (review 702's L1), no write to
+    the host; the hand-over's mark of its own ID lets the collection delete what it would have."""
     _recorded(lab)
     _no_root(monkeypatch)
     baked = _baked(monkeypatch, lab, files=BUILD_VM)
@@ -596,12 +596,19 @@ def test_an_image_job_changes_nothing_on_a_pool_whose_mark_is_not_its_control_vm
         (mark.Mark(OTHER, CONTROLLER).line, CONTROLLER, f"the pool's mark names another fleet, {OTHER}"),
         (mark.Mark(FLEET_ID, CONTROLLER).line, OTHER, f"this fleet has a control VM ({CONTROLLER}): change it there"),
     )
+
+    def read(*given: object, **named: object) -> None:
+        raise AssertionError("the template was read or built before the mark was judged")
+
     for comment, own, words in refused:
         _pve(lab.base, "PUT", "pools", poolid=ENGINE_POOL, comment=comment)
         lab.host.home = _home(own)
-        build, ended = _built(lab.host, route=SHARED)
-        collect = Ctx(COLLECT)
-        swept = asyncio.run(images.Collect(_opened(lab.host))(collect))  # type: ignore[arg-type]
+        with monkeypatch.context() as unread:
+            unread.setattr(template, "judged", read)
+            unread.setattr(template, "ensure", read)
+            build, ended = _built(lab.host, route=SHARED)
+            collect = Ctx(COLLECT)
+            swept = asyncio.run(images.Collect(_opened(lab.host))(collect))  # type: ignore[arg-type]
         assert (ended, swept) == (images.FAILED, images.FAILED), (words, build.events, collect.events)
         for ctx, unworked in ((build, images.UNBUILT), (collect, images.UNTENDED)):
             [said] = ctx.said()
