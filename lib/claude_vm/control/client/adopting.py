@@ -29,8 +29,8 @@ if TYPE_CHECKING:
     from claude_vm.ssh import hostkeys, runner
 
 UNASKED_REST: Final = (
-    "The adoption was stopped, so {command} was not asked of the controller (machines.yml was sent and its scans"
-    " asked): {command} asks it"
+    "The adoption was stopped, so {command} was not asked of the controller (machines.yml sent where it changed, and"
+    " the controller's scans asked): {command} asks it"
 )
 UNSEEN: Final = (
     "{name}: the controller {controller} cannot reach it at the address its copy of machines.yml gives ({why}), so"

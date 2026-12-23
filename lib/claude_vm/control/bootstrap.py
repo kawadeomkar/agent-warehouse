@@ -256,10 +256,11 @@ LISTED_UNSENT: Final = "machines.yml changed since the controller last took it, 
 LISTED_UNREAD: Final = "it answered in a form this aw does not read"
 LISTED_LARGE: Final = "it holds more than the controller hands a job ({most} bytes at most)"
 LISTED_HELD: Final = (
-    "it gives {names} a machine, user, automation or repos the controller's copy does not, which waits for a person's"
-    " approval ({approval}): approve it at {link}, then run this again, which sends it again"
+    "{wider}, which waits for a person's approval ({approval}): approve it at {link}, then run this again, which"
+    " sends it again"
 )
-LISTED_WIDER: Final = "a machine"
+LISTED_WIDER: Final = "it gives {names} a machine, user, automation or repos the controller's copy does not"
+LISTED_WIDENS: Final = "it adds a machine, or widens one's user, automation or repos"
 LISTING: Final = "listing.json"
 UNREAD_DIGEST: Final = "unread"
 UNLISTED_NOW: Final = (
@@ -1071,9 +1072,10 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
         except transport.Answered as answered:
             approval = answered.facts.get(APPROVAL)
             held = answered.code == REQUIRED and isinstance(approval, str)
-            wider = ", ".join(_wider(home, str(asking.get("sent", "")), text)) or LISTED_WIDER
+            names = ", ".join(_wider(home, str(asking.get("sent", "")), text))
+            wider = LISTED_WIDER.format(names=names) if names else LISTED_WIDENS
             named = {
-                "names": wider,
+                "wider": wider,
                 "approval": approval,
                 "link": answered.facts.get("link") or "the controller's page",
             }
