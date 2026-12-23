@@ -8,6 +8,13 @@
   <div class="row spread"><div class="row"><b>{{ control.health.name }}</b><span class="pill {{ control.health.pill }}">{{ control.health.words }}</span></div><span class="age">{{ control.health.age }}</span></div>
   {% for warning in control.health.warnings %}<p class="warnline">{{ warning }}</p>{% endfor %}
   {% if control.health.sealed %}<a class="btn" href="/unlock">Unlock</a>{% endif %}
+  {% if control.holder %}
+  <p class="warnline" id="hold">{{ hold_note }}</p>
+  <form method="post" class="act row end" data-method="retire.lift"><input type="hidden" name="holder" value="{{ control.holder }}">
+    <button class="btn" type="submit">Lift the hold</button>
+    <span class="cmd"><code>aw control --lift {{ control.holder }}</code><button class="copy" type="button" data-copy="aw control --lift {{ control.holder }}">Copy</button></span>
+  </form>
+  {% endif %}
   <form method="post" class="act row end" data-method="controller.reboot" data-wait="{{ restart_wait }}" data-done="The controller restarts: this page comes back once it is up.">
     <button class="btn primary" type="submit">Restart the controller</button>
     <span class="cmd"><code>aw control --reboot</code><button class="copy" type="button" data-copy="aw control --reboot">Copy</button></span>

@@ -207,7 +207,7 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
     # test_code_refuses_an_editor_it_cannot_open_before_the_playbook.
     "editor": (["vscode", "zed", ""], ["emacs", "VSCode", "vscode,zed", '"}', "$(x)", "-e"]),
     "control_word": (
-        ["unlock", "sync", "reviewed", "app", "take", ""],
+        ["unlock", "sync", "reviewed", "app", "take", "rekey", ""],
         [
             "Unlock",
             "lock",
@@ -504,7 +504,14 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "secret_name": {"github_token": "github-token"},
     "ssh_fingerprint": {EXAMPLE_SSH_FINGERPRINT: EXAMPLE_SSH_FINGERPRINT[:-1]},
     "release": {"v3.0.0": "v3.0", "3.0.0-rc.1": "3.0.0-RC.1"},
-    "control_word": {"unlock": "Unlock", "sync": "Sync", "reviewed": "Reviewed", "app": "App", "take": "Take"},
+    "control_word": {
+        "unlock": "Unlock",
+        "sync": "Sync",
+        "reviewed": "Reviewed",
+        "app": "App",
+        "take": "Take",
+        "rekey": "Rekey",
+    },
     "device_kind": {"agent": "Agent"},
     "agent_approve": {"every_change": "every-change"},
     "dependency_group": {"mcp": "dev"},

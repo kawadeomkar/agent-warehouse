@@ -112,12 +112,14 @@ ERRORS: Final[Mapping[str, Error]] = {
         LIVE,
         "the controller is held for its retire, and starts no job but its export and the retire's own key job, and"
         " takes no secret: nothing was started; control --retire run again at the computer that holds it finishes the"
-        " retire",
+        " retire, control --retire --give-up there gives it up, and control --lift with that computer's name, at any"
+        " computer and a person's approval, lifts the hold without its word",
     ),
     REKEYING: Error(
         LIVE,
         "the controller's store was released to a computer by a retire's hand-back, so it starts no job but its"
-        " export, and takes no secret, until the store is re-keyed at a person's approval: nothing was started",
+        " export, and takes no secret, until that computer runs control rekey and a person approves the re-key:"
+        " nothing was started",
     ),
     "store.sealed": Error(SEALED, "the store is sealed"),
     REVIEW: Error(

@@ -384,7 +384,9 @@ lib/claude_vm/control/            the add-on's, with a control VM only: nothing 
                                   hold.py, the retire's hold asked until the controller's jobs end (L25a);
                                   handback.py, the retire's import of the hand-back and this computer standalone
                                   again (L63); retire_hosts.py, the retire as each host's administrator: the mark,
-                                  the tokens, the control VM's removal (L25b, L63)
+                                  the tokens, the control VM's removal (L25b, L63); retire_run.py, control --retire
+                                  at the computer: the plan, the fleet's ID typed, the run over each host, the
+                                  give-up and rekey (L25c)
 lib/claude_vm/secret.py           the engine's Secret: a value shown as a mark wherever it is shown, never pickled
                                   or turned into JSON, read only by reveal() in the modules a test names (§16.1)
 

@@ -104,7 +104,12 @@ def _ask(
 
 def test_the_words_literals_are_the_key_holder_s_and_the_service_s() -> None:
     assert control.UNLOCK == keys_service.UNLOCK and control.SLOT == keys_store.PASSPHRASE
-    assert control.METHODS == {"update": acts.UPDATE, "reboot": acts.REBOOT, "add_device": acts.ADD}
+    assert control.METHODS == {
+        "update": acts.UPDATE,
+        "reboot": acts.REBOOT,
+        "add_device": acts.ADD,
+        "lift": "retire.lift",
+    }
     assert (control.ENROL, control.UNWRITTEN, control.REQUIRED) == (acts.ENROL, acts.UNWRITTEN, approvals.REQUIRED)
     assert control.KEYED < set(acts.KINDS) and set(control.WHERE) == set(acts.KINDS) - control.KEYED
     assert (control.BY_UPDATER, control.UNANSWERED) == (acts.REFUSED, acts.UNANSWERED)

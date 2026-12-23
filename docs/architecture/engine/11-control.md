@@ -1392,8 +1392,12 @@ done (`marked`), as the administrator, the pool's mark rewritten to none (`fleet
 like `named`, a mark naming none already left), and the mark it wrote copied into the record through J18's
 `mark_copied`. Step 8 is this computer's alone, asking nothing of the controller: each VM on the list is proved again as
 above and has the retired controller's key taken out of every file `sshd` reads for that account by J17's writer over
-that listing (`machines.unkeyed`), read back, and leaves the list (`Retiring.finished`); one not proved or reached, or a
-file left as it was (another's, a hard link), stays on it and is said. Then the controller is told it is retired
+that listing (`machines.unkeyed`), with every line whose comment names this fleet and that controller in the product's
+form (`keylines.PRODUCT`; `machines.by_record`, card L25c), so a probe or hop key's line is found by the record's IDs and
+never by a public half this computer holds, read back, and leaves the list (`Retiring.finished`); one not proved or
+reached, or a file left as it was (another's, a hard link), stays on it and is said. A host's forward-only line for
+the hop key, and the reader account's line on a VM, are lines nothing on this base writes yet (`guest/reader.py`'s
+`vm_line`), so step 8 takes none out at a host: their writer's card adds the removal beside it. Then the controller is told it is retired
 (`told`; `retire.told`, the holding computer's alone, keeps it as retired, after which it admits no job and nothing
 lifts its hold), once: a tell that fails is said, and the run goes on: where a VM is left, the run again tells it, and where
 none is, the control VM is removed next, so nothing needs to (`UNTOLD_REMOVED`, review 665's L1). A VM left ends the run
@@ -1413,8 +1417,16 @@ retire still to finish for each host's own VMs on it (`mode.left`), so no VM is 
 save of the kind `handback` fetched to its header's size and digest but never opened, the import opening it once), the
 administrator's (`Admin`: the mark, the tokens, the control VM's removal) and this computer's (`Over`: the import, the
 proofs, the listing, step 8, standalone) are handed in: the administrator's are `control/retire_hosts.py`'s `Admin` and
-this computer's import and standalone `control/client/handback.py`'s (card L63); until the command line (card L25c)
-lands, `aw control --retire` stays refused unasked (`tests/unit/test_control_retire.py`).
+this computer's import and standalone `control/client/handback.py`'s (card L63), and the command line
+`control/retire_run.py`'s (card L25c): from a client (`client/remote.py`) and from a record at none (`bootstrap.py`),
+it reads the plan (`retire.planned`), says it (at `FRESH` the VMs each host's administrator lists, before the import
+gives this computer a token), has the fleet's ID typed (anything else declines, exit 1, with nothing asked of any
+machine), and runs `retired` over `Bridged`, `retire_hosts.Admin` and its `Here` (the `Over`: each host opened as a
+run opens it once the import has filled the vault, `machines.Refused` turned `retire.Refused` so that none escapes as a
+traceback, review 665's M3, and step 8's names split by the host whose pool owns them). `--retire --give-up` runs
+`given_up`, `aw control rekey` reads the passphrase hidden and runs `rekeyed`, and `--lift <computer>` asks
+`retire.lift` at a person's approval, as the page's Lift on its Controller screen does (review 681's M3,
+`tests/unit/test_control_retire_run.py`).
 **The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
 computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
 keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,
@@ -1480,8 +1492,12 @@ the identity held and whether a line names it (`rekey`, true where the log canno
 the transaction that admits a hand-back's job, that a release is under way (`jobs.RELEASED`), naming the identity once
 the key holder is read, and holds the controller for the asking computer there where none holds it (review 704's H1):
 from the release's record on it admits only that retire's own jobs and an export, takes no secret and runs no schedule
-(a run refused `controller.rekey` stays due), and its attention list says it is held for the re-key
-(`attention.RELEASED`), so a retire stopped between the hand-back and the hold leaves nothing driven. A retire is given up by a verb of its own, `retire.given_up`, the computer's at its bridge,
+(a run refused `controller.rekey` stays due), and its attention list says the hold by its state (`attention.RELEASED`,
+review 710's L3): a retire under way, starting that retire's own jobs and an export until its holder finishes it or
+gives it up (`RELEASED_SAID`); a re-key owed, starting an export alone, the retire's own jobs refused, until the
+computer `jobs.REKEY` names runs `aw control rekey` at a person's approval (`REKEY_SAID`); and a controller rebuilt from
+an export after the release, whose store is re-keyed already, so that its rebuilding computer's give-up alone lifts
+the hold (the same item), so a retire stopped between the hand-back and the hold leaves nothing driven. A retire is given up by a verb of its own, `retire.given_up`, the computer's at its bridge,
 with its `retire.json`'s word (`rekey`), refused `retire.elsewhere` where another computer holds the controller and
 `retire.finished` once it was told it is retired: where a re-key is owed by any of the three words, the controller is
 held for it (`jobs.REKEY`, the hold kept for the asking computer), and admits no job but an export (`controller.rekey`),
@@ -1498,8 +1514,8 @@ key holder's release log is in no export, so the rebuild writes the identity it 
 export's digest before the re-key and marks it done after (`rekeyed` in the key holder's folder: a rebuild run again
 re-keys only where it is not done, and keeps the name the first run read, review 710's L1) and names by it a release
 the export recorded unnamed. A rebuild from an export taken after a release lifts the hold it carried and is held for
-the re-key by the rebuilding computer's word, the hold its own (`restore.cleared`, review 698 on L73) and lifts the hold by giving up, owing nothing more, since the
-store holds a new identity. The re-key is at a person's approval: `store.rekey`, an approved act at a computer's bridge (as
+the re-key by the rebuilding computer's word, the hold its own (`restore.cleared`, review 698 on L73); the rebuilding
+computer lifts the hold by giving up, owing nothing more, since the store holds a new identity. The re-key is at a person's approval: `store.rekey`, an approved act at a computer's bridge (as
 `secret.replace`, `approvals.Reason.SECRET`), whose run tells the key holder (`rekey.approved`) that this computer may
 re-key once within two minutes; the computer then sends `rekey` with the passphrase over its input channel, straight to
 the key holder (`client/bridged.py`'s `rekeyed`), which takes it only where it opens the passphrase's slot

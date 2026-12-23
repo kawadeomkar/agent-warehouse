@@ -796,7 +796,7 @@ def test_the_row_and_its_calls() -> None:
     )
     making = {"address", "gateway", "nameserver", "name", "no_tpm", "replan", "export", "on"}
     hidden = {option.field: option.until for option in check.options_of(row) if option.until is not None}
-    assert hidden == {"retire": "L25"}, "review 628's M2: --on is in help once its run in containers passes (L20i)"
+    assert hidden == {}, "review 628's M2: --on is in help once its run in containers passes (L20i), --retire (L25c)"
     assert {option.field for option in check.options_of(row) if option.until is None} == {
         *making,
         "add_device",
@@ -807,6 +807,9 @@ def test_the_row_and_its_calls() -> None:
         "replace",
         "approval",
         "rebuild",
+        "retire",
+        "give_up",
+        "lift",
     }
     assert set(later.MAKING) == making
     functions = {
@@ -862,7 +865,6 @@ def test_the_controller_s_later_words_at_a_computer_and_the_bootstrap_s_options_
     for values, said in (
         ({"address": "192.0.2.20/24", "gateway": "192.0.2.1"}, later.MADE.format(controller="c")),
         ({"no_tpm": True, "word": "unlock"}, later.MADE.format(controller="c")),
-        ({"retire": True}, later.RETIRING),
     ):
         status = later.asked(controller, Path("/nonexistent"), values, connect=connect, opened=connect, read=connect)
         assert (status, capsys.readouterr().err.strip(), asked) == (1, said, [])
@@ -896,11 +898,14 @@ def test_any_verb_at_a_client_first_removes_a_bootstrap_key_a_hand_over_left_and
     assert err[0].startswith(f"error: the bootstrap key a hand-over left in {folder} could not be removed (")
 
 
-def test_with_no_terminal_control_asks_nothing_and_retire_is_not_built(capsys) -> None:
+def test_with_no_terminal_control_asks_nothing_and_retire_goes_to_its_run(capsys, monkeypatch) -> None:
+    from claude_vm.control import retire_run
+
     status = control.control(None, address="192.0.2.20/24", gateway="192.0.2.1")
     assert (status, capsys.readouterr().err.strip()) == (1, control.NO_TERMINAL)
-    status = control.control(None, retire=True)
-    assert (status, capsys.readouterr().err.strip()) == (1, control.UNBUILT)
+    routed: list[object] = []
+    monkeypatch.setattr(retire_run, "control", lambda run, home, values, environ: routed.append(values) or 7)
+    assert control.control(None, retire=True) == 7 and routed == [{"retire": True}]
 
 
 def _released(root: Path) -> Path:
@@ -1883,6 +1888,9 @@ def test_a_run_again_goes_to_the_adopted_hand_over_with_no_option_but_the_bootst
     held = types.SimpleNamespace(controller=named, handing_over=record.HandingOver(named, ("pi",)))
     again: list[object] = []
     monkeypatch.setattr(control, "adopted_again", lambda run, where, found, environ: again.append(found) or 0)
+    from claude_vm.control import retire_run
+
+    monkeypatch.setattr(retire_run, "control", lambda *_: 1)
     making = {"address": "192.0.2.9/24", "name": "ctl", "no_tpm": True, "retire": False}
     for values in ({}, making, {"retire": True}, {"word": "sync"}, {"replace": "phone"}, {"approve": True}):
         status = remote.client(home, held, VERBS["control"], None, values, environ={})  # type: ignore[arg-type]
