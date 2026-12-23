@@ -73,7 +73,6 @@ UNRESTORED: Final = "The restore's request is not of its form: nothing was done.
 IMPORT_FIELDS: Final = frozenset({"digest", "export", "passphrase", "controller"})
 FLEET_IMPORTED: Final = "fleet-imported"
 FLEET_RESTORED: Final = "fleet-restored"
-FLEET_MOST: Final = 2 << 23
 STAGING: Final = ".fleet-importing"
 UNIMPORTED: Final = "The import's request is not of its form: nothing was done."
 UNSEALED: Final = "The controller has not imported the export yet, and no passphrase of the export's was given."
@@ -1114,7 +1113,7 @@ def _framed(given: Any) -> tuple[dict[str, Any] | None, bytes, bytes, bytes]:
     request = json.loads(line) if len(line) <= REQUEST_MOST and line.endswith(b"\n") else None
     named = ("document", "store", "fleet")
     sizes = tuple(request.get(each) for each in named) if isinstance(request, dict) else (None, None, None)
-    bounds = (store.MOST, export.MOST_PACKED, FLEET_MOST)
+    bounds = (store.MOST, export.MOST_PACKED, export.MOST_TOTAL)
     if not all(type(size) is int and 0 < size <= most for size, most in zip(sizes, bounds, strict=True)):
         return None, b"", b"", b""
     document, packed, fleet = (given.read(size) for size in sizes)

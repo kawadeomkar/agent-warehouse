@@ -234,7 +234,8 @@ async def test_the_service_hands_an_export_its_fleet_s_folder_whole_or_why_it_is
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Card L78: the export's inputs carry the fleet's folder as the controller holds it, each file's text by its
-    member's name (layer.folder over export.folder), none where no fleet is open; a file that is no UTF-8 text, or a
+    member's name (layer.folder over export.folder), none where no fleet is open; a file that is no UTF-8 text, one
+    holding a value with a secret's shape (review 714's M3, probe P1: named by file and setting, never its value), or a
     folder past what a job is handed, is said (layer.UNFOLDED), never handed in part."""
     where = paths.held(tmp_path)
     fleet = paths.fleet_dir(where)
@@ -252,8 +253,42 @@ async def test_the_service_hands_an_export_its_fleet_s_folder_whole_or_why_it_is
     (fleet / export.TAKEN).write_bytes(b"\xff")
     assert await made.inputs({}) == {layer.UNFOLDED: "the fleet's folder holds a file that is no UTF-8 text"}
     (fleet / export.TAKEN).write_text("")
+    token = "ghp_" + "a" * 36
+    shaped = "the fleet's folder's {} holds a value with a secret's shape{}, which no job is handed"
+    for name, text, setting in (
+        ("settings.yml", f"git_user_name: {token}\n", ", in its setting git_user_name"),
+        ("hosts/lab/settings.yml", f"machines:\n  pi:\n    vm_user: {token}\n", ", in its setting machines"),
+        ("machines.yml", f"pi:\n  user: {token}\n", ""),
+    ):
+        kept = (fleet / name).read_text() if (fleet / name).exists() else None
+        (fleet / name).write_text(text)
+        said = await made.inputs({})
+        assert said == {layer.UNFOLDED: shaped.format(name, setting)} and token not in json.dumps(said), name
+        (fleet / name).unlink() if kept is None else (fleet / name).write_text(kept)
     monkeypatch.setattr(layer, "MOST", 64)
     assert await made.inputs({}) == {layer.UNFOLDED: "the fleet's folder is past 64 bytes, more than a job is handed"}
+
+
+@pytest.mark.anyio
+async def test_a_controller_whose_fleet_s_record_cannot_be_read_hands_its_export_why_never_no_folder(
+    tmp_path: Path,
+) -> None:
+    """Review 714's L1, probe P2: the service's fleet hands the folder where its record reads, none where it holds no
+    fleet's folder at all, and why (layer.Unread, so the export fails UNFOLDED) where its record is refused or its
+    folder holds none."""
+    from claude_vm.control.service import opened
+
+    where = paths.held(tmp_path)
+    fleet = opened.Opened(where, None, None)  # type: ignore[arg-type]
+    made = backup.Backups(None, None, None, None, folder=fleet.folder)  # type: ignore[arg-type]
+    assert await made.inputs({}) == {layer.FOLDER: {}}
+    record.write(where, record.first("f1ee7000-0000-4000-8000-0000000000f1"))
+    assert list(await fleet.folder()) == [record.FILE]
+    record.path(where).write_text("{")
+    said = (await made.inputs({}))[layer.UNFOLDED]
+    assert said.startswith("the fleet's record cannot be read (") and "does not read as JSON" in said
+    record.path(where).unlink()
+    assert await made.inputs({}) == {layer.UNFOLDED: "the fleet's record cannot be read (it holds no fleet.json)"}
 
 
 class Handing(StandIn):

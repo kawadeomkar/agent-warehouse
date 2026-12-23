@@ -57,6 +57,7 @@ UNFLEETED: Final = (
     " under way, which a controller rebuilt from it holds: an export taken before the controller was handed the fleet,"
     " or another controller's, so " + NOTHING
 )
+NEWER_FLEET: Final = "error: the export's fleet's folder is newer than this program: {why}; so " + NOTHING
 COMPUTER: Final = (
     "SELECT 1 FROM devices WHERE name = ? AND kind = 'computer' AND revoked_at IS NULL AND public_key IS NOT NULL"
 )
@@ -122,13 +123,18 @@ def opened(source: bytes, keys: Sequence[Secret]) -> Restored:
 
 def fleet_of(folder: Mapping[str, bytes], controller: str) -> FleetRecord:
     """The fleet's record folder carries (fleet.json, card L78), where it names controller with no hand-over under way;
-    Refused otherwise, nothing read."""
+    Refused otherwise, nothing read: NEWER_FLEET where it or a store it numbers is newer than this program reads."""
     from claude_vm.fleet import record
 
     try:
         held = record.handed(folder[record.FILE].decode("utf-8"))
+        newer = record.refuse_newer(held, record.KNOWN)
+    except record.Newer as refused:
+        held, newer = None, str(refused)
     except (KeyError, UnicodeDecodeError, record.Refused):
-        held = None
+        held, newer = None, None
+    if newer is not None:
+        raise Refused(NEWER_FLEET.format(why=newer.removeprefix("error: ")))
     if held is None or held.controller != controller or held.handing_over is not None:
         raise Refused(UNFLEETED.format(controller=controller))
     return held
