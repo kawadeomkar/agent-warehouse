@@ -88,6 +88,9 @@ AUTOMATION = (
     " lists in vm_user's, which the alias, the editor and the sign-ins use."
 )
 
+# §16.11
+TAKING = "taking_over"
+
 
 @dataclasses.dataclass(frozen=True)
 class Planned:
@@ -174,11 +177,26 @@ def question(planned: Sequence[Planned], key: str, host: str = "") -> str:
     return banner(body, TITLE) + f"Type {typed} to continue:"
 
 
+def taken_over(host: fleet.Host) -> bool:
+    """Whether host's record's retire's list is a take-over's: control's record of its steps (paths.retire_record)
+    keeps TAKING for the controller the list is of (control/take_over.py, card L25d)."""
+    import json
+
+    listing = host.fleet.retiring
+    if listing is None:
+        return False
+    try:
+        said = json.loads(paths.retire_record(host.home).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(said, dict) and said.get("controller") == listing.controller and said.get(TAKING) is True
+
+
 def planned(host: fleet.Host, names: Sequence[str], key: str) -> list[Planned]:
     """Each VM of names read as a change reads it (fleet.requested; Refused before anything is changed), one still on
-    the retire's list among them (past_retire: the key is added, none taken; card L25d), with its cloud-init keys,
-    whether it runs, and, where it runs and they hold key, whether its cloud-init drive holds it."""
-    found = fleet.requested(host, tuple(names), change=True, addresses=False, past_retire=True)
+    a take-over's retire's list among them (past_retire where taken_over: the key is added, none taken; card L25d),
+    with its cloud-init keys, whether it runs, and, where it runs and they hold key, whether its drive holds it."""
+    found = fleet.requested(host, tuple(names), change=True, addresses=False, past_retire=taken_over(host))
     each = []
     for target in adoption.kept(None, found.targets):
         config = host.client.config(target.node, target.vmid)
@@ -206,11 +224,14 @@ async def put(
     again: Line,
     on: str = "",
     host_flag: str = "",
+    left: list[str] | None = None,
 ) -> int:
     """The plan said (on: the host, where the fleet has several) and the names asked for, then each VM's keys written
-    and each that runs restarted, one after another (host_flag: the --host typed): the exit status (declined: refused,
-    nothing changed; any VM not done: failed)."""
+    and each that runs restarted, one after another (host_flag: the --host typed), each VM not done added to left: the
+    exit status (declined: refused, nothing changed; any VM not done: failed)."""
     from ..runs import ask
+
+    missed = left if left is not None else []
 
     for each in planned_ones:
         if not each.acts:
@@ -224,15 +245,18 @@ async def put(
     if differs:
         _said(ctx, f"{DECLINED}: {differs}.")
         ctx.decline(f"{DECLINED}: {differs}.")
+        missed.extend(names)
         return EXITS["refused"]
     done, reached = True, list[str]()
-    for each in acting:
+    for index, each in enumerate(acting):
         if ctx.cancelled.is_set():
+            missed.extend(names[index:])
             return EXITS["cancelled"]
         if await _one(ctx, host, each, again):
             reached.append(each.target.name)
         else:
             done = False
+            missed.append(each.target.name)
     user = _automation(host)
     if user and reached:
         configure = Line("deploy", {"names": reached, "only": "configure"}, host_flag=host_flag)

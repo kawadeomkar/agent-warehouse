@@ -1,8 +1,8 @@
 """init --import --take-over at the person's computer (card L25d, §16.11): refused while the controller answers, taken
-on the control VM's ID typed (X76), then as a run under the fleet's lock: the last export imported by the store's
-passphrase, the VMs listed as each host's administrator, the record, every pool's mark, each host's token made again
-and this computer's key put on each VM through Proxmox (engine/rekey.py), each kept as done in retire.json; control
---retire then finishes it as a retire past its record."""
+on the control VM's ID typed (X76), then under the fleet's lock: each host signed in (a dead one left behind), the
+control VM refused while it runs and set not to start at boot, the last export imported by the passphrase, the VMs
+listed, the record, every pool's mark, each token made again and this computer's key put on each VM (engine/rekey.py),
+each kept as done in retire.json; control --retire then finishes it as a retire past its record."""
 
 from __future__ import annotations
 
@@ -13,9 +13,10 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
+from ..engine.rekey import TAKING
 from ..fleet import record as records
 from ..schema import printer
-from ..schema.words import EXITS, Line
+from ..schema.words import EXITS, PLACEHOLDER, Line
 from ..text import one_line
 from . import retire, retire_run
 
@@ -25,7 +26,6 @@ if TYPE_CHECKING:
     from ..secret import Secret
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
-TAKING: Final = "taking_over"
 ALONE: Final = (
     "error: --take-over asks for the control VM's ID typed at a terminal, so it takes no --confirm, --list or"
     " --no-prompt: nothing was asked"
@@ -52,6 +52,10 @@ ANSWERS: Final = (
     "error: the controller {controller} still answers at {address}: a controller that answers is retired, never taken"
     " over, so {retire} gives the fleet back with its hand-back; nothing was asked of any machine"
 )
+ANSWERS_PAST: Final = (
+    "error: the controller {controller} answers at {address} again, and the take-over is past its record: stop that"
+    " control VM for good, then {again} run again goes on; nothing was asked of any machine"
+)
 UNASKED: Final = (
     "error: whether the controller {controller} answers at {address} is not known ({why}): the fleet is taken back"
     " only from a controller that answers no more; nothing was asked of any machine"
@@ -68,12 +72,56 @@ PLAN: Final = (
     " good, and never start it, or a copy of it, again. Its hosts, as this computer's files have them:"
 )
 STEPS: Final = (
-    "In order: the export's secrets and every VM's host key into this computer's vault; the fleet's record names no"
-    " control VM, and keeps {controller} as retired; as each host's administrator, every pool's mark names none and the"
+    "In order: each host's administrator signed in, and the control VM, where this run reaches its host, refused while"
+    " it runs and set not to start at boot; the export's secrets and every VM's host key into this computer's vault;"
+    " the fleet's record names no control VM, and keeps {controller} as retired; every pool's mark names none and the"
     " token the fleet runs on is made again, so the control VM's copies open nothing; then this computer's key goes on"
     " each VM through Proxmox's cloud-init keys, each that runs restarted once, once you type their names. Lost:"
     " whatever the control VM changed since the export, its devices, passkeys, approvals, schedule, audit trail and"
     " jobs' history."
+)
+OLD_CHECKED: Final = (
+    "The control VM {name} (VMID {vmid}) is on the host {host}: read there as its administrator, the take-over is"
+    " refused while it runs, and sets it not to start at boot before anything else."
+)
+OLD_UNCHECKED: Final = (
+    "The control VM {name} (VMID {vmid}) is on the host {host}, which this run does not reach: nothing checks that it"
+    " is down but the ID you type, so stop it there for good, or delete it, first."
+)
+OLD_UNKEPT: Final = (
+    "This computer keeps no record of the control VM ({record}): nothing checks that it is down but the ID you type."
+)
+OLD_STEP: Final = "check that the control VM is down"
+OLD_RUNS: Final = (
+    "error: the control VM (VMID {vmid}) runs on {node} of the host {host}: a fleet is taken back only from a control"
+    " VM stopped for good, so stop it and keep it stopped, then {again} run again; nothing was taken over"
+)
+OLD_UNREAD: Final = (
+    "error: the control VM (VMID {vmid}) is not read on the host {host} ({why}): nothing was taken over, and {again}"
+    " run again reads it anew"
+)
+OLD_UNWRITTEN: Final = (
+    "error: the control VM (VMID {vmid}) on the host {host} was not set not to start at boot ({why}): nothing was taken"
+    " over, and {again} run again sets it"
+)
+OLD_DOWN: Final = (
+    "The control VM {name} (VMID {vmid}) on the host {host} is stopped and set not to start at boot; {retire} deletes"
+    " it once the take-over is done."
+)
+OLD_GONE: Final = "The control VM {name} (VMID {vmid}) is not on the host {host} any more: nothing of it is changed."
+OLD_OTHER: Final = "VMID {vmid} on the host {host} holds a VM the record did not make: nothing of it is changed."
+UNANSWERED: Final = (
+    "The host {host} does not answer ({why}). The take-over can go on without it: nothing is asked of it, so its pool's"
+    " mark and its token stay as they are, and the control VM's copy of that token still opens it."
+)
+KEPT_BACK: Final = (
+    "error: the host {host} does not answer ({why}), and it was not left behind: what was done stays, and {again} run"
+    " again goes on once it answers, or type its name to leave it behind"
+)
+BEHIND: Final = (
+    "The hosts {hosts} are left behind, as you typed: nothing is asked of them now or in a run again, their pools'"
+    " marks and tokens stay as they are, and none of their VMs is on the retire's list; take each out of the fleet"
+    " with {remove}, and delete its token there once it answers."
 )
 PLAN_AGAIN: Final = (
     "The take-over from the control VM {controller} is past its record: the fleet {fleet} is this computer's, and what"
@@ -89,7 +137,7 @@ RECORDED: Final = (
     " on the retire's list."
 )
 UNKEYED: Final = (
-    "Your key is not on every VM yet: {line} puts it on the VMs named, and {again} run again goes on from here."
+    "Your key is not on every VM yet: {line} puts it on the VMs it names, and {again} run again goes on from here."
 )
 FINISHED: Final = (
     "The fleet is this computer's again. Once each VM has booted with your key, {retire} takes the dead control VM's"
@@ -100,29 +148,90 @@ FINISHED: Final = (
 
 @dataclasses.dataclass
 class Made:
-    """The take-over's parties for one run: rekeyed(vms, key), this computer's key put on vms (_rekeyed), and what
-    closes what they opened."""
+    """The take-over's parties for one run: rekeyed(vms, key), this computer's key put on vms (_rekeyed: the worst exit
+    status and each host's init --rekey line for the VMs left), and what closes what they opened."""
 
     admin: retire.Admin
     over: Taken
-    rekeyed: Callable[[Sequence[str], str], Awaitable[int]]
+    rekeyed: Callable[[Sequence[str], str], Awaitable[tuple[int, tuple[Line, ...]]]]
     close: Callable[[], None]
 
 
 class Taken(Protocol):
-    """This computer's acts: the export imported and the VMs the pools hold listed as each host's administrator, each
-    refusal a retire.Refused."""
+    """This computer's acts: each host signed in, the control VM kept down, the export imported and the VMs the pools
+    hold listed as each host's administrator, each refusal a retire.Refused."""
+
+    async def reached(self) -> list[str]: ...
+
+    async def kept_down(self) -> str: ...
 
     async def taken_in(self, export: Path, passphrase: Secret, again: Line) -> retire.Imported: ...
 
     async def planned(self) -> tuple[str, ...]: ...
 
 
-Parts = Callable[["Context", "Home", retire.Plan, Mapping[str, str], Callable[[str], None]], Made]
+Parts = Callable[["Context", "Home", retire.Plan, Mapping[str, str], Callable[[str], None], Line], Made]
 
 
 class Here(retire_run.Here):
-    """retire_run.Here with the take-over's import: handback.imported by the passphrase."""
+    """retire_run.Here with the take-over's acts: each host signed in, one that does not answer left behind where its
+    name is typed (reached); the control VM kept down (kept_down); the import by the passphrase (taken_in)."""
+
+    async def reached(self) -> list[str]:
+        """Each host's administrator signed in (Admin.client), the current host's first; another that does not answer
+        left behind, and out of this run, where its name is typed (LEAVE, the rebuild's; review 726's M3): the hosts
+        left behind. retire.Refused, KEPT_BACK, where it is not, or the current host's refusal."""
+        from ..runs import ask
+        from . import bootstrap, retire_hosts
+
+        left: list[str] = []
+        for place in self.places:
+            try:
+                await self.admin.client(place, retire_run.LIST_STEP)
+            except retire_hosts.Unanswered as unanswered:
+                if place is self.places[0]:
+                    raise
+                filled = {"host": place.host, "why": unanswered.why}
+                typed = await ask.ask(self.ctx, f"{UNANSWERED.format(**filled)}\n{bootstrap.LEAVE}", "")
+                if str(typed).strip() != place.host:
+                    said = printer.said(KEPT_BACK, {**filled, "again": self.again})
+                    raise retire.Refused(said, EXITS["refused"]) from None
+                left.append(place.host)
+        self.places = tuple(each for each in self.places if each.host not in left)
+        self.admin.places = self.places
+        return left
+
+    async def kept_down(self) -> str:
+        """The control VM bootstrap.json keeps read as its host's administrator, refused while it runs, then set not to
+        start at boot (rebuilt.standing and unbooted, in the take-over's words; review 726's M4): what is said of it.
+        retire.Refused where it runs, is not read or written, or its record is not read."""
+        import asyncio
+
+        from . import bootstrap, rebuilt
+        from .client import state
+
+        folder = state.folder(self.home)
+        try:
+            kept = await asyncio.to_thread(bootstrap.recorded, folder)
+        except bootstrap.Refused as refusal:
+            raise retire.Refused(str(refusal), EXITS["refused"]) from None
+        if kept is None:
+            return OLD_UNKEPT.format(record=folder / bootstrap.RECORD)
+        old = rebuilt.Old(int(kept["vmid"]), str(kept["mark"]), str(kept["host"]))
+        filled = {"name": kept["name"], "vmid": old.vmid, "host": old.host}
+        place = next((each for each in self.places if each.host == old.host), None)
+        if place is None:
+            return OLD_UNCHECKED.format(**filled)
+        admins = {old.host: await self.admin._admin(place, OLD_STEP, bootstrap.OLD_WRITE)}
+        words = rebuilt.Words(OLD_RUNS, OLD_UNREAD, OLD_UNWRITTEN, {"again": self.again})
+        try:
+            found = await asyncio.to_thread(rebuilt.standing, admins, old, words)
+            await asyncio.to_thread(rebuilt.unbooted, admins, old, found, words)
+        except rebuilt.Refused as refused:
+            raise retire.Refused(str(refused), EXITS["refused"]) from None
+        if found is None:
+            return OLD_GONE.format(**filled)
+        return printer.said(OLD_DOWN if found.marked else OLD_OTHER, {**filled, "retire": retire.RETIRE})
 
     async def taken_in(self, export: Path, passphrase: Secret, again: Line) -> retire.Imported:
         import asyncio
@@ -134,53 +243,72 @@ class Here(retire_run.Here):
         return await asyncio.to_thread(taken, self.home, self.plan.controller, export, self.environ)
 
 
-async def _rekeyed(ctx: Context, here: Here, vms: Sequence[str], key: str) -> int:
+async def _rekeyed(ctx: Context, here: Here, vms: Sequence[str], key: str) -> tuple[int, tuple[Line, ...]]:
     """key put on each of vms through Proxmox's cloud-init keys at the host whose pool holds it, each host opened by
-    here with the token made again (rekey.planned and put, their names typed): the worst exit status."""
+    here with the token made again (rekey.planned and put, their names typed): the worst exit status, and the init
+    --rekey line of each host where VMs are left (review 726's L4). retire.Refused naming the take-over's line."""
     import asyncio
 
     from ..engine import fleet, rekey
     from ..pve.client import ProxmoxError
     from ..vendors.transport import TransportError
+    from . import retire_hosts
 
     hosts = await here._opened()
     several = len(hosts) > 1
-    statuses = [EXITS["done"]]
+    statuses, lines = [EXITS["done"]], list[Line]()
     for host in hosts:
-        held = {name.casefold() for name in await asyncio.to_thread(retire_run._listed, host)}
+        held = {name.casefold() for name in await asyncio.to_thread(retire_run._listed, host, here.again)}
         mine = [name for name in vms if name.casefold() in held]
         if not mine:
             continue
-        flag = host.name if several else ""
-        again = Line("init", {"rekey": ",".join(mine), **({"host": flag} if flag else {})})
+        flag = {"host": host.name} if several else {}
         try:
             planned = await asyncio.to_thread(rekey.planned, host, mine, key)
         except (fleet.Refused, ValueError, ProxmoxError, TransportError) as error:
-            raise retire.Refused(f"error: {one_line(str(error), 300).removeprefix('error: ')}") from None
-        statuses.append(await rekey.put(ctx, host, planned, key, again, flag, flag))
-    return max(statuses)
+            why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
+            raise retire.Refused(printer.said(retire_hosts.STOPPED, {"why": why, "retire": here.again})) from None
+        left: list[str] = []
+        again = Line("init", {"rekey": ",".join(mine), **flag})
+        on = flag.get("host", "")
+        statuses.append(await rekey.put(ctx, host, planned, key, again, on, on, left))
+        if left:
+            lines.append(Line("init", {"rekey": ",".join(left), **flag}))
+    return max(statuses), tuple(lines)
 
 
-def _made(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None]) -> Made:
-    """The real parties: retire_hosts.Admin over every host of the fleet (bootstrap.places), signed in at the run's
-    terminal, and Here. retire.Refused where the fleet's hosts are not read."""
+def _made(
+    ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None], again: Line
+) -> Made:
+    """The real parties: retire_hosts.Admin over every host of the fleet (bootstrap.places) not left behind
+    (retire.behind), signed in at the run's terminal, and Here, each refusal naming again. retire.Refused where the
+    fleet's hosts are not read."""
     from functools import partial
 
     from ..engine import release
-    from ..fleet import opened
+    from ..fleet import hosts, opened, overrides, paths
     from . import bootstrap, retire_hosts
 
     try:
-        every = bootstrap.places(environ)
-    except (opened.Refused, ValueError) as error:
+        found = bootstrap.places(environ)
+    except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
         raise retire.Refused(retire_run._sentence(error), EXITS["refused"]) from None
+    left = retire.behind(home, plan.controller)
+    every = tuple(each for each in found if each.host not in left)
     here: list[Here] = []
     key = partial(bootstrap.vault_key, every[0], environ)
     waits = bootstrap._Waits(stop=ctx.stopping)
     admin = retire_hosts.Admin(
-        home, every, retire_hosts.signing_in(ctx), key, lambda: release.api_of(here[0].first()), waits=waits, say=say
+        home,
+        every,
+        retire_hosts.signing_in(ctx),
+        key,
+        lambda: release.api_of(here[0].first()),
+        waits=waits,
+        say=say,
+        again=again,
     )
-    here.append(Here(ctx, home, plan, every, admin, environ))
+    here.append(Here(ctx, home, plan, every, admin, environ, again))
 
     def close() -> None:
         here[0].close()
@@ -222,9 +350,10 @@ def planned(home: Home) -> retire.Plan:
     return retire.Plan(found.fleet, gone, keyed[gone], vms, retire.LISTED if listing is not None else retire.CLOSING)
 
 
-def answers(home: Home, controller: str, environ: Mapping[str, str]) -> None:
+def answers(home: Home, controller: str, environ: Mapping[str, str], again: Line | None = None) -> None:
     """Nothing where the controller this computer's client folder reaches answers no hello (rebuilt.answering);
-    retire.Refused (exit 1) where it answers, whether it does is not known, or no client folder holds it."""
+    retire.Refused (exit 1) where it answers, past the record naming again (review 726's L3), where whether it does is
+    not known, or where no client folder holds it."""
     from ..fleet import paths
     from . import rebuilt
     from .client import state
@@ -241,6 +370,8 @@ def answers(home: Home, controller: str, environ: Mapping[str, str]) -> None:
     except rebuilt.Refused as unknown:
         why = getattr(unknown.__cause__, "why", "") or "the connection was lost"
         raise retire.Refused(UNASKED.format(**named, why=one_line(str(why), 300)), refused) from None
+    if answered and again is not None:
+        raise retire.Refused(printer.said(ANSWERS_PAST, {**named, "again": again}), refused)
     if answered:
         raise retire.Refused(printer.said(ANSWERS, {**named, "retire": retire.RETIRE}), refused)
 
@@ -265,10 +396,31 @@ def shown(home: Home, environ: Mapping[str, str]) -> list[str]:
     return lines
 
 
-def _passphrase() -> str | None:
+def old_planned(home: Home, environ: Mapping[str, str], controller: str) -> str:
+    """What the plan says of the control VM bootstrap.json keeps: read on its host where the run reaches that host,
+    else that the ID typed is the only check that it is down (review 726's M4). retire.Refused where its record or the
+    hosts are not read."""
+    from ..fleet import hosts
+    from . import bootstrap
+    from .client import state
+
+    folder = state.folder(home)
+    try:
+        kept = bootstrap.recorded(folder)
+        names = hosts.Layout(home, environ).folders()
+    except (bootstrap.Refused, hosts.Refused) as error:
+        raise retire.Refused(retire_run._sentence(error), EXITS["refused"]) from None
+    if kept is None:
+        return OLD_UNKEPT.format(record=folder / bootstrap.RECORD)
+    filled = {"name": kept["name"], "vmid": kept["vmid"], "host": kept["host"]}
+    reached = kept["host"] in names and kept["host"] not in retire.behind(home, controller)
+    return (OLD_CHECKED if reached else OLD_UNCHECKED).format(**filled)
+
+
+def _passphrase() -> str | int:
     from .client import control as later
 
-    return later._hidden(PROMPT)
+    return later.passphrase(lambda: later._hidden(PROMPT), sys.stderr, NO_PASSPHRASE)
 
 
 def take_over(run: Any, **values: Any) -> int:
@@ -299,14 +451,14 @@ def take_over(run: Any, **values: Any) -> int:
         if parsed(mine[0]) is None:
             return _said(rekey.NOT_A_KEY.format(file=one_line(str(file), None)))
         plan = planned(home)
-        answers(home, plan.controller, environ)
+        answers(home, plan.controller, environ, None if plan.stage == retire.FRESH else again)
     except ValueError as error:
         return _said(f"error: {one_line(str(error), 300).removeprefix('error: ')}")
     except retire.Refused as refused:
         return _said(refused.sentence, refused.status)
-    typed = (_passphrase() or "") if plan.stage == retire.FRESH else ""
-    if plan.stage == retire.FRESH and not typed:
-        return _said(NO_PASSPHRASE)
+    typed = _passphrase() if plan.stage == retire.FRESH else ""
+    if isinstance(typed, int):
+        return typed
     from ..secret import Secret
 
     export = Path(os.path.abspath(os.path.expanduser(given)))
@@ -335,12 +487,13 @@ async def _taken(
     export, _, again = given
     try:
         lines = await asyncio.to_thread(shown, home, environ)
+        old = await asyncio.to_thread(old_planned, home, environ, plan.controller)
     except retire.Refused as refused:
         say(refused.sentence)
         return refused.status
     if plan.stage == retire.FRESH:
         filled = {"fleet": plan.fleet, "controller": plan.controller, "file": export}
-        say("\n".join([PLAN.format(**filled), *lines, STEPS.format(**filled)]))
+        say("\n".join([PLAN.format(**filled), *lines, old, STEPS.format(**filled)]))
     else:
         vms = ", ".join(plan.vms) or NONE_LISTED
         say(PLAN_AGAIN.format(controller=plan.controller, fleet=plan.fleet, vms=vms))
@@ -350,7 +503,7 @@ async def _taken(
         ctx.decline(said)
         return EXITS["refused"]
     try:
-        made = PARTS(ctx, home, plan, environ, say)
+        made = PARTS(ctx, home, plan, environ, say, again)
     except retire.Refused as refused:
         say(refused.sentence)
         return refused.status
@@ -369,18 +522,26 @@ async def taken(
     *,
     say: Callable[[str], None],
 ) -> int:
-    """The take-over from plan's stage, each step kept as done: at FRESH the export imported (EXPORTED), the VMs listed
-    and the record written (retire._recorded, the record first: point 17); then unless kept the pools' marks
-    (retire.unmarked) and the tokens (Admin.tokens, H-8: after the mark); then this computer's key on the VMs still on
-    the retire's list (Taken.rekeyed). The exit status: 0 once all ran, the rekey's where it did not, 2 where a step
-    refused, what was done staying for a run again."""
+    """The take-over from plan's stage, each step kept as done: the hosts signed in where a step asks them (reached,
+    those left behind kept: BEHIND); at FRESH the control VM kept down, the export imported, the VMs listed and the
+    record written (retire._recorded: point 17); then unless kept the marks and the tokens (H-8: after the mark); then
+    this computer's key on the VMs on the list (Made.rekeyed). The exit status: 0 once all ran, the rekey's where it
+    did not, 2 or 1 where a step refused, what was done staying for a run again."""
     import asyncio
 
     export, passphrase, again = given
     file = records.path(home)
     try:
         kept = await asyncio.to_thread(retire._kept, home, plan.controller)
+        if plan.stage == retire.FRESH or not (kept.get(retire.MARKED) and kept.get(retire.TOKENS)):
+            left = await made.over.reached()
+            if left:
+                behind = [*retire.behind(home, plan.controller), *left]
+                await asyncio.to_thread(retire._keep, home, plan.controller, **{retire.BEHIND: behind})
+                remove = Line("host", {"name": PLACEHOLDER, "remove": True})
+                say(printer.said(BEHIND, {"hosts": ", ".join(left), "remove": remove}))
         if plan.stage == retire.FRESH:
+            say(await made.over.kept_down())
             await asyncio.to_thread(retire._keep, home, plan.controller, **{TAKING: True})
             if retire.EXPORTED not in kept:
                 imported = await made.over.taken_in(export, passphrase, again)
@@ -390,12 +551,12 @@ async def taken(
             await asyncio.to_thread(retire._recorded, home, plan)
             say(RECORDED.format(file=file, controller=plan.controller, count=len(plan.vms)))
         if not kept.get(retire.MARKED):
-            for line in await retire.unmarked(home, plan, made.admin, say):
+            for line in await retire.unmarked(home, plan, made.admin, say, again):
                 say(line)
         if not kept.get(retire.TOKENS):
             say(await made.admin.tokens())
             await asyncio.to_thread(retire._keep, home, plan.controller, **{retire.TOKENS: True})
-        status = await made.rekeyed(plan.vms, key) if plan.vms else EXITS["done"]
+        status, lines = await made.rekeyed(plan.vms, key) if plan.vms else (EXITS["done"], ())
     except retire.Refused as refused:
         say(refused.sentence)
         return refused.status
@@ -404,8 +565,8 @@ async def taken(
         say(printer.said(retire.UNWRITTEN, {"file": file, "why": why.removeprefix("error: "), "retire": again}))
         return EXITS["failed"]
     if status != EXITS["done"]:
-        line = Line("init", {"rekey": ",".join(plan.vms)})
-        say(printer.said(UNKEYED, {"line": line, "again": again}))
+        for line in lines or (Line("init", {"rekey": ",".join(plan.vms)}),):
+            say(printer.said(UNKEYED, {"line": line, "again": again}))
         return status
     say(printer.said(FINISHED, {"retire": retire.RETIRE}))
     return EXITS["done"]

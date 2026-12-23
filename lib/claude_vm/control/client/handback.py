@@ -94,11 +94,14 @@ def _read(path: Path) -> bytes:
         raise Unhanded(f"it cannot be read: {plain_text(error.strerror or type(error).__name__)}") from None
 
 
-def opened(data: bytes, key: Any, passphrase: Secret | None = None) -> tuple[dict[str, Secret], dict[str, str], str]:
+def opened(
+    data: bytes, key: Any, passphrase: Secret | None = None, controller: str = ""
+) -> tuple[dict[str, Secret], dict[str, str], str]:
     """The hand-back data opened with key, this computer's to the controller's saves: its store's secrets that are the
-    vault's (fleet/secrets.py), opened by its wrap or, given passphrase, its passphrase slot (card L25d), each VM's host
-    key (export.vm_host_keys) and the digest of what it opened (store.handed, ruling 694). Unhanded where it is no
-    control VM's export, or neither its wrap nor the passphrase opens its store. Writes nothing."""
+    vault's (fleet/secrets.py), opened by its wrap or, given passphrase, by its passphrase slot once its fleet.json
+    names controller (restore.fleet_of, card L25d), each VM's host key and the digest of what it opened (store.handed,
+    ruling 694). Unhanded where it is no control VM's export, or neither opens its store. Writes nothing."""
+    from claude_vm.control import restore
     from claude_vm.control.keys import store
     from claude_vm.fleet import export, secrets
     from claude_vm.secret import Secret
@@ -109,6 +112,12 @@ def opened(data: bytes, key: Any, passphrase: Secret | None = None) -> tuple[dic
         raise Unhanded(str(refused).removeprefix("error: ").partition(": nothing is read")[0]) from None
     if export.manifest_of(members).get("mode") != export.CONTROLLER:
         raise Unhanded("it is a fleet's export, which init --import reads, not a control VM's hand-back")
+    if passphrase is not None:
+        folder = {name: data for name, data in members.items() if export.folder_member(name)}
+        try:
+            restore.fleet_of(folder, controller)
+        except restore.Refused as refused:
+            raise Unhanded(str(refused).removeprefix("error: ").removesuffix(f", so {restore.NOTHING}")) from None
     identity = _identity(members, key) if passphrase is None else _unlocked(members, passphrase)
     try:
         kept = store.exported_secrets(members[export.KEYS_STORE], identity)
@@ -238,7 +247,7 @@ def imported(
         key = saves.identity(state.read(state.folder(home), controller))
         if key is None:
             raise Unhanded(f"no {saves.KEY} is in {state.folder(home)}")
-        secrets_, hosts, digest = opened(_read(path), key, passphrase)
+        secrets_, hosts, digest = opened(_read(path), key, passphrase, controller)
     except (state.Unenrolled, saves.Failed) as error:
         raise retire.Refused(printer.said(unhanded, {**named, "why": one_line(str(error), 300)})) from None
     except Unhanded as refusal:

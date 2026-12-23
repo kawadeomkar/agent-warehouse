@@ -30,6 +30,7 @@ LISTED: Final = "listed"
 CLOSING: Final = "closing"
 STAGES: Final = (FRESH, LISTED, CLOSING)
 FILE: Final = "retire.json"
+BEHIND: Final = "behind"
 TOKENS: Final = "tokens"
 REMOVED: Final = "removed"
 MARKED: Final = "marked"
@@ -505,10 +506,19 @@ async def rekeyed(home: Home, held: Rekeying, secret: Secret, *, say: Callable[[
     return Ended(EXITS["done"], (done.said,))
 
 
-async def unmarked(home: Home, plan: Plan, admin: Admin, told: Callable[[str], None]) -> list[str]:
+def behind(home: Home, controller: str) -> tuple[str, ...]:
+    """The hosts a take-over of controller left behind, as retire.json keeps them (BEHIND, card L25d): no run of the
+    retire's or the take-over's asks anything of them."""
+    left = _kept(home, controller).get(BEHIND, [])
+    return tuple(each for each in left if isinstance(each, str)) if isinstance(left, list) else ()
+
+
+async def unmarked(
+    home: Home, plan: Plan, admin: Admin, told: Callable[[str], None], again: Line = RETIRE
+) -> list[str]:
     """Step 7's mark: every pool's mark rewritten to name no control VM (Admin.unnamed), what it says told, then the
     mark written copied into the record (J18's mark_copied) and kept as done (MARKED): the copy's lines. Refused,
-    MARK_LEFT, where the mark was not rewritten; the record's writers' refusals as they raise them."""
+    MARK_LEFT naming again (the take-over's line, card L25d), where the mark was not rewritten."""
     import asyncio
 
     from ..engine import init
@@ -517,7 +527,7 @@ async def unmarked(home: Home, plan: Plan, admin: Admin, told: Callable[[str], N
         line, written = await admin.unnamed(marks.Mark(plan.fleet, plan.controller))
     except Refused as refused:
         why = one_line(refused.sentence, 300).removeprefix("error: ")
-        filled = {"why": why, "file": _file(home), "controller": plan.controller, "retire": RETIRE}
+        filled = {"why": why, "file": _file(home), "controller": plan.controller, "retire": again}
         raise Refused(printer.said(MARK_LEFT, filled)) from None
     told(line)
     copied = await asyncio.to_thread(init.mark_copied, home, written, "retire's")
