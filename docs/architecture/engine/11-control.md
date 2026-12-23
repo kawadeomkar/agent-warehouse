@@ -1496,7 +1496,8 @@ is left. The person's login is proved on each before the record (`proved`; one n
 retire's `OFF`), and the one record lists VMs and machines alike. Step 8 then takes each machine in turn (`finished`):
 its marker rewritten to none by the compare-and-write (`marker.swap`, the day it was adopted kept), the retired key and
 every key whose lines all name this fleet and that controller in the product's form taken out of every file `sshd`
-reads (`keylines.remove`, `machines.by_record`, a key with a line of another form kept and said), and where the
+reads (`keylines.remove`, `machines.by_record`, a key with a line of another form kept and said) with the read job's
+lines of this fleet naming a controller the record names (L84's `keylines.read_lines`: review 718's M1), and where the
 machine opts in, `aw-auto`'s keys made the person's (`account.exact`) and its sessions of the retired key ended
 (`account.end`); then the marker and the lines read back (X76: a step in flight that lands after the rewrite keeps it
 on the list, `LANDED`), and it leaves the list. A machine whose marker another party wrote is left whole, both values
@@ -1999,7 +2000,7 @@ client, a machine's typed name, which `decide_party` answers with an adopt carri
 machine's hand-over in the same order (`one`): its marker written once, with the decision's token (`any` after a read
 root alone may make, root's token said first), a marker of another fleet's written with the day of the write and no
 `configured` as deploy's adopt does, and the machine taken off the list where it stands there. No module of
-`control/` but `adopted.py` swaps a marker, none imports `adopted.py` but those its scan names (`bootstrap.py` and
+`control/` but `adopted.py` and the retire's `retire_machines.py` (card L25e) swaps a marker, none imports `adopted.py` but those its scan names (`bootstrap.py` and
 `client/handing.py`),
 and none writes or removes one by the base's verbs (`tests/unit/test_aw_marker_swap.py`'s scan); J6's scan
 (`tests/unit/test_aw_adoption.py`) pins each call of `_machine`, `handed` and `one` that reaches a write of

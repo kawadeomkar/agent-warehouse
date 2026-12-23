@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import datetime
 import functools
 import os
 import sqlite3
@@ -31,6 +32,7 @@ from test_control_bootstrap import _reports
 from test_control_retire import (
     CONTROLLER,
     FLEET,
+    FLEET_KEY,
     OTHER,
     PERSON,
     SECOND,
@@ -51,7 +53,7 @@ from claude_vm.control.client import remote, state
 from claude_vm.control.service import api, attention, holder, jobs, retiring
 from claude_vm.fleet import paths
 from claude_vm.fleet import record as records
-from claude_vm.guest import keylines
+from claude_vm.guest import keylines, marker
 from claude_vm.runs import ask, locks
 from claude_vm.schema.words import EXITS, VERBS
 from claude_vm.ssh import hostkeys, runner
@@ -624,14 +626,41 @@ async def test_the_page_shows_the_hold_and_its_lift(tmp_path: Path) -> None:
     assert lifted == device and left == (None, None, None, False), left
 
 
+def _adopted(monkeypatch, where: Path, fleet: str) -> dict[str, Any]:
+    """Machine m listed in where's machines.yml, its marker naming fleet and CONTROLLER, reached as its stand-in: the
+    product line and the read job's lines of CONTROLLER and of SECOND, retired before it (review 718's M1)."""
+    import contextlib
+
+    from test_control_retire_machines import Box
+
+    from claude_vm.control import retire_machines
+
+    (paths.fleet_dir(where) / "machines.yml").write_text("m:\n  address: 192.0.2.10\n  user: dev\n")
+    data = marker.render("m", datetime.date(2026, 11, 19), fleet, controller=CONTROLLER)
+    product = f"{FLEET_KEY} agent-warehouse:fleet={fleet}:controller={CONTROLLER}"
+    reads = [
+        f'restrict,command="aw-read" {_line(seed)} agent-warehouse:fleet={fleet}:controller={controller}'
+        for seed, controller in ((160, CONTROLLER), (176, SECOND))
+    ]
+    boxes = {"m": Box("m", [PERSON, product, *reads], data)}
+
+    @contextlib.asynccontextmanager
+    async def reached(_ctx, _home, names, _environ, _key):
+        yield [boxes[name] for name in names]
+
+    monkeypatch.setattr(retire_machines, "reached", reached)
+    return boxes
+
+
+@pytest.mark.parametrize("adopted", [False, True], ids=["VMs alone", "an adopted machine"])
 def test_a_retire_runs_over_a_whole_fleet_at_the_fake_proxmox_with_the_controller_alone_stood_in(
-    home, tmp_path: Path, pki, worker_fleet, engine_guard, monkeypatch
+    home, tmp_path: Path, pki, worker_fleet, engine_guard, monkeypatch, adopted: bool
 ) -> None:
     """Review 717's M5: control --retire over its own parties (_made) but the controller (Bridged, stood in), at a
-    whole fleet whose pool at the fake Proxmox holds no VM: the host read (bootstrap.places), its administrator signed
-    in (the terminal's sign-in stood in) and the pool listed through the stub vault's opening (Here.planned), the
-    hand-back imported, the host opened as a run opens it (_opened) and listed again, the pool's mark rewritten to
-    none, the fleet's token made again, the client folder taken (standalone): exit 0."""
+    whole fleet whose pool at the fake Proxmox holds no VM: the host read, its administrator signed in and the pool
+    listed (Here.planned), the hand-back imported, the host opened and listed again, the pool's mark rewritten to none,
+    the token made again, the client folder taken: exit 0. With a machine machines.yml lists (card L25e, its acts stood
+    in): named before the yes, on the one list, finished at step 8, the read lines of the record's controllers out."""
     from fleet_fixture import mark_pool, whole_fleet
     from harness import ENGINE_POOL, ENGINE_USER, REPO, _pve, fake_fleet
     from test_control_machines import ADMIN, PASSWORD
@@ -649,12 +678,15 @@ def test_a_retire_runs_over_a_whole_fleet_at_the_fake_proxmox_with_the_controlle
         _pve(base, "PUT", "fake/administrator", userid=ADMIN, password=PASSWORD)
         made = whole_fleet(home, base, directory, pki, template=worker_fleet)
         where = paths.home(REPO)
-        records.write(where, dataclasses.replace(_controlled(), fleet=made.fleet))
+        earlier = (records.Controller(SECOND, " ".join(_line(12).split()[:2]), records.RETIRED),) if adopted else ()
+        named = (*earlier, *_controlled().controllers)
+        records.write(where, dataclasses.replace(_controlled(), fleet=made.fleet, controllers=named))
         mark_pool(base, made.fleet, controller=CONTROLLER)
         settings = paths.fleet_dir(where) / "settings.yml"
         kept = settings.read_text() if settings.exists() else ""
         assert "vm_ssh_public_keys" not in kept
         settings.write_text(f"{kept}vm_ssh_public_keys: [{_line(9, 'me@desk')!r}]\n")
+        boxes = _adopted(monkeypatch, where, made.fleet) if adopted else {}
         handed = handed_back(tmp_path / "handed.age", _saves_key(where), {}, token=made.secret)
         world = World(where, vms={}, sshkeys={}, digest=HANDED[handed])
         logins: list[str] = []
@@ -685,3 +717,6 @@ def test_a_retire_runs_over_a_whole_fleet_at_the_fake_proxmox_with_the_controlle
     assert found is not None and found.controller == records.NONE and found.retiring is None
     assert mark.parse(comment) == mark.Mark(made.fleet, mark.NONE), comment
     assert not state.folder(where).exists()
+    for box in boxes.values():
+        assert retire_run.MACHINES in text and f"{box.name}: taken back from the control VM" in text, text
+        assert marker.parse(box.data) == marker.Fields(made.fleet, marker.NONE) and box.lines == [PERSON], box.lines

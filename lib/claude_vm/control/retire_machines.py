@@ -116,7 +116,11 @@ class Machine(Protocol):
     ) -> marker.Swapped: ...
 
     async def remove(
-        self, keys: Sequence[ssh_keys.Key], given: keylines.Given | None, listed: keylines.Listed
+        self,
+        keys: Sequence[ssh_keys.Key],
+        given: keylines.Given | None,
+        read: keylines.Read | None,
+        listed: keylines.Listed,
     ) -> keylines.Removed | keylines.NotReached: ...
 
     async def exact(self) -> account.Outcome: ...
@@ -208,32 +212,38 @@ async def proved(machines: Sequence[Machine]) -> tuple[Proof, ...]:
     return tuple(found)
 
 
-def _ours(listed: keylines.Listed, fleet: str, controller: str, key: ssh_keys.Key) -> tuple[set[str], tuple[str, ...]]:
+def _ours(
+    listed: keylines.Listed, fleet: str, controller: str, key: ssh_keys.Key, readers: Collection[str]
+) -> tuple[set[str], keylines.Read, tuple[str, ...]]:
     """The fingerprints to take out, the key's own and every one whose lines all name fleet and controller in the
-    product's form (machines.by_record), and the file:line of each such line left beside a line of another form."""
+    product's form (machines.by_record); the read job's lines naming fleet and controller or one of readers (L84's
+    read_lines: review 718's M1); and the file:line of each such line left beside a line of another form."""
     from . import machines
 
     recorded, mixed = machines.by_record(listed, fleet, controller, {key.fingerprint})
     held = {line.fingerprint for line in listed.lines}
-    return {key.fingerprint, *recorded} & held, mixed
+    return {key.fingerprint, *recorded} & held, keylines.read_lines(listed, fleet, {controller, *readers}), mixed
 
 
 def _unremoved(name: str, why: str) -> str:
     return _filled(UNREMOVED, name=name, why=one_line(why, 300).rstrip("."))
 
 
-async def _taken(each: Machine, fleet: str, controller: str, key: ssh_keys.Key) -> list[str] | str:
+async def _taken(
+    each: Machine, fleet: str, controller: str, key: ssh_keys.Key, readers: Collection[str]
+) -> list[str] | str:
     """The retired controller's lines taken out of each's files, then, where it opts in, the automation account's keys
     made the person's and its sessions of the key ended: what is said of it, or the sentence it stopped with."""
     login = await _login(each)
     if isinstance(login, Proof):
         return _unremoved(each.name, login.why)
-    taking, mixed = _ours(login, fleet, controller, key)
+    taking, read, mixed = _ours(login, fleet, controller, key, readers)
     told: list[str] = []
-    if taking:
-        given = keylines.Given(tuple(sorted(taking - {key.fingerprint}))) if taking - {key.fingerprint} else None
+    if taking or read.fingerprints:
+        recorded = tuple(sorted(taking - {key.fingerprint}))
+        given = keylines.Given(recorded) if recorded else None
         try:
-            removed = await each.remove((key,), given, login)
+            removed = await each.remove((key,), given, read if read.fingerprints else None, login)
         except keylines.Refused as refused:
             return _unremoved(each.name, str(refused))
         if isinstance(removed, keylines.NotReached):
@@ -257,7 +267,9 @@ async def _taken(each: Machine, fleet: str, controller: str, key: ssh_keys.Key) 
     return told
 
 
-async def _one(each: Machine, fleet: str, controller: str, key: ssh_keys.Key) -> tuple[str, bool, bool]:
+async def _one(
+    each: Machine, fleet: str, controller: str, key: ssh_keys.Key, readers: Collection[str]
+) -> tuple[str, bool, bool]:
     """One machine of step 8 in order: its marker compared and rewritten to none where it names the retired
     controller, the lines out and the sessions ended (_taken), then the marker and the lines read back: what is said,
     whether it leaves the list, and whether it stays for a marker another party wrote."""
@@ -268,7 +280,7 @@ async def _one(each: Machine, fleet: str, controller: str, key: ssh_keys.Key) ->
     if isinstance(read, marker.NotReached):
         return _filled(NOT_REACHED, name=name, why=one_line(read.why, 300).rstrip(".")), False, False
     if isinstance(read, marker.Fields) and read == marker.Fields(fleet, controller):
-        data = marker.render(name, read.adopted or datetime.date.today(), fleet, read.configured)
+        data = marker.render(name, read.adopted or datetime.datetime.now().date(), fleet, read.configured)
         swapped = await each.swap(data, marker.token(read), read)
         if isinstance(swapped, marker.Differs):
             return _filled(DIFFERS, name=name, now=marker.described(swapped.now)), False, False
@@ -278,14 +290,14 @@ async def _one(each: Machine, fleet: str, controller: str, key: ssh_keys.Key) ->
     elif read != marker.Fields(fleet, marker.NONE):
         filled = {"name": name, "seen": seen(read), "fleet": fleet, "controller": controller}
         return _filled(ANOTHER, **filled), False, True
-    taken = await _taken(each, fleet, controller, key)
+    taken = await _taken(each, fleet, controller, key, readers)
     if isinstance(taken, str):
         return taken, False, False
-    return await _read_back(each, fleet, controller, key, taken)
+    return await _read_back(each, fleet, controller, key, readers, taken)
 
 
 async def _read_back(
-    each: Machine, fleet: str, controller: str, key: ssh_keys.Key, told: list[str]
+    each: Machine, fleet: str, controller: str, key: ssh_keys.Key, readers: Collection[str], told: list[str]
 ) -> tuple[str, bool, bool]:
     """each read again after its sessions ended (X76: a step in flight may land after the rewrite): its marker naming
     none of the retired controller and no line of its key standing, it leaves the list."""
@@ -298,7 +310,8 @@ async def _read_back(
     login = await _login(each)
     if isinstance(login, Proof):
         return _unremoved(name, login.why), False, False
-    taking, _ = _ours(login, fleet, controller, key)
+    taking, read, _ = _ours(login, fleet, controller, key, readers)
+    taking |= set(read.fingerprints)
     standing = [f"{line.file}:{line.line}" for line in login.lines if line.fingerprint in taking]
     if standing:
         return _filled(STANDS, name=name, lines=", ".join(standing)), False, False
@@ -313,11 +326,13 @@ async def finished(
     controller: str,
     key: ssh_keys.Key,
     done: Callable[[str], None],
+    readers: Collection[str] = (),
     stopping: Callable[[], bool] = lambda: False,
 ) -> Finished:
-    """Step 8 for each machine, in turn (_one): done(name) once it is finished, so it leaves the retire's list. A
-    machine not reached, a marker not written or a line left keeps its place, said; one whose marker another party
-    wrote is left whole and named among refused. Nothing is asked of a machine once stopping."""
+    """Step 8 for each machine, in turn (_one): done(name) once it is finished, so it leaves the retire's list; the
+    read job's lines of controller and readers (the record's controllers) taken out with the key's. A machine not
+    reached, a marker not written or a line left keeps its place, said; one whose marker another party wrote is left
+    whole and named among refused. Nothing is asked of a machine once stopping."""
     import asyncio
 
     said: list[str] = []
@@ -325,7 +340,7 @@ async def finished(
     for each in machines:
         if stopping():
             break
-        line, off, other = await _one(each, fleet, controller, key)
+        line, off, other = await _one(each, fleet, controller, key, readers)
         said.append(line)
         if other:
             refused.append(each.name)
@@ -348,10 +363,14 @@ def among(names: Collection[str], listed: Collection[str]) -> tuple[list[str], l
     return [each for each in names if each.casefold() in held], [each for each in names if each.casefold() not in held]
 
 
+def _strings(value: object) -> tuple[str, ...]:
+    return tuple(each for each in value if isinstance(each, str)) if isinstance(value, (list, tuple)) else ()
+
+
 @dataclasses.dataclass(frozen=True)
 class Reached:
     """Machine's acts on one adopted machine over target, the owner's account on a login of its own, its sudo's
-    password where the vault holds one; keys, the person's that aw-auto is made to hold exactly where it opts in."""
+    password where the vault holds one; keys, the person's, which the automation account is made to hold (opted)."""
 
     name: str
     job: Job
@@ -382,7 +401,11 @@ class Reached:
         return await marker.swap(self.job, self.target, data, expect, shown=shown, **on)
 
     async def remove(
-        self, keys: Sequence[ssh_keys.Key], given: keylines.Given | None, listed: keylines.Listed
+        self,
+        keys: Sequence[ssh_keys.Key],
+        given: keylines.Given | None,
+        read: keylines.Read | None,
+        listed: keylines.Listed,
     ) -> keylines.Removed | keylines.NotReached:
         on = {"env": self.env, "password": self.password, "python": PYTHON, "become_exe": SUDO}
         return await keylines.remove(
@@ -391,6 +414,7 @@ class Reached:
             keys,
             name=self.name,
             given=given,
+            read=read,
             listed=listed,
             **on,
         )
@@ -414,8 +438,8 @@ async def reached(
 ) -> AsyncGenerator[list[Reached]]:
     """Each machine of names machines.yml lists, as this computer reaches it at the owner's account by the person's
     key on a login of its own (init_machines' way: the fleet opened with no Proxmox host), the vault opened by key where
-    given (after the import), else read only where its key is there (a client's); aw-auto's keys, the person's listed
-    vm_ssh_public_keys. retire.Refused, UNOPENED, where they are not read."""
+    given (after the import), else read only where its key is there (a client's); the automation account's keys, the
+    listed vm_ssh_public_keys. retire.Refused, UNOPENED, where they are not read."""
     import asyncio
 
     from ..engine import configure, init_machines
@@ -450,7 +474,7 @@ async def reached(
                 dataclasses.replace(one, alone=True),
                 env,
                 password,
-                tuple(each for each in listed if isinstance(each, str)),
+                _strings(listed),
                 bool(target.automation),
             )
             for target, one, listed in zip(found.targets, at, keys, strict=True)
