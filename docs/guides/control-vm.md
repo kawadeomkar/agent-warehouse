@@ -92,8 +92,10 @@ reaches its VMs by the control VM's own `vm_ssh_route` for the host and its `vm_
 sign-in there does, never your computer's: through the host, it logs in there with the hop's key the control VM
 keeps, checked against the host keys it holds for that host; a template that waits for a computer's repair is said with
 the command that repairs it, never offered. The VMs' password is asked only by a deploy that reaches the VMs it names,
-`--check` among them, never by `--only template` or `--only ssh-config`. A destroy at the control VM is refused for now,
-before it asks for the machines' names.
+`--check` among them, never by `--only template` or `--only ssh-config`. A destroy there deletes only the VMs you
+approved, each still the machine the approval named, and releases each from Claude Code, GitHub and Tailscale as a
+destroy at a computer does, through the same road and keys as a deploy there; the control VM's key holder then no longer
+signs for a VM it deleted.
 A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in the
 service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's setup is two
 short jobs in the same way (above), and so is a VM's Tailscale sign-in at a client: one job leaves its page for your

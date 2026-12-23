@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -26,6 +26,8 @@ LISTED: Final = "listed"
 UNLISTED: Final = "unlisted"
 ALIASES: Final = "aliases"
 TAKEN: Final = "taken"
+# §16.11
+VMS: Final = "vms"
 SELF: Final = "self"
 HOP_KEYS: Final = "hop_keys"
 OPTIONS: Final = "vm_ssh_options"
@@ -103,17 +105,22 @@ def _host(home: paths.Home, host: str, environ: Mapping[str, str]) -> dict[str, 
         return None
 
 
-def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, Any]:
+def files(
+    home: paths.Home | None,
+    environ: Mapping[str, str] = os.environ,
+    vms: Mapping[str, Sequence[str]] | None = None,
+) -> dict[str, Any]:
     """The fleet's files a job opens a host from (card L46k), none a secret: its record (fleet.json, None where none or
     unread), each host's host.yml with its anchor's certificates and its hop's key lines (HOP_KEYS, L59b), by folder, a
     host unread None; machines.yml's text (LISTED, "" for none; UNLISTED why it or the SSH config is unread, each held
     to EACH_MOST), the managed SSH config's (ALIASES), the VMs taken (TAKEN), L46q and L58, the control VM's own ID
-    (SELF, record.own_id); nothing at no home. Unread past MOST as JSON, or the VMs taken no text."""
+    (SELF), the names vms gives of each host's VMs (VMS, L46r); nothing at no home. Unread past MOST, TAKEN no text."""
     from claude_vm.fleet import hosts as layout
     from claude_vm.fleet import record, taken
     from claude_vm.hosts import model
 
     found: dict[str, Any] = {RECORD: None, HOSTS: {}, LISTED: "", UNLISTED: "", ALIASES: "", TAKEN: [], SELF: ""}
+    found[VMS] = dict[str, list[str]]()
     if home is None:
         return found
     found[SELF] = record.own_id(home)
@@ -128,6 +135,7 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
     except (layout.Refused, OSError):
         folders = list[str]()
     found[HOSTS] = {name: _fields(home, held, name) for name in folders if not model.name_refusal(name)}
+    found[VMS] = {name: sorted(set(vms[name])) for name in found[HOSTS] if vms is not None and name in vms}
     found[LISTED], found[UNLISTED] = _listed(home)
     found[ALIASES], unaliased = _aliases(held)
     found[UNLISTED] = found[UNLISTED] or unaliased

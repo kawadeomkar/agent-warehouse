@@ -280,12 +280,20 @@ class Opened:
         return await asyncio.to_thread(layer.own, self.home if opened else None, self.environ)
 
     async def files(self) -> Mapping[str, object]:
+        """layer.files at the home where a fleet is opened, with the names of each host's VMs its newest read that
+        landed found (refresh), a host none landed left out, every host where the store cannot be read (card L46r)."""
         import asyncio
 
         from claude_vm.control import layer
 
         opened = await asyncio.to_thread(self._opened)
-        return await asyncio.to_thread(layer.files, self.home if opened else None, self.environ)
+        held: Mapping[str, tuple[Found, ...]]
+        try:
+            held = await self.refresh() if opened else {}
+        except OSError:
+            held = {}
+        vms = {host: [one.name for one in found] for host, found in held.items()}
+        return await asyncio.to_thread(layer.files, self.home if opened else None, self.environ, vms)
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         """The machines a request of verb names, each whole, in its order, of the host the service named for its run
@@ -485,6 +493,12 @@ class Opened:
         from claude_vm.fleet import taken
 
         taken.keep(self.home, identity)
+
+    def untook(self, identity: str) -> None:
+        """identity kept no more as taken in the fleet's folder (fleet/taken.py): a destroy's deleted VM (card L46r)."""
+        from claude_vm.fleet import taken
+
+        taken.drop(self.home, identity)
 
     def taken_kept(self, identity: str) -> bool:
         """Whether identity is kept as taken in the fleet's folder, read from it now (fleet/taken.py)."""

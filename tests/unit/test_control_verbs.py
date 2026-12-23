@@ -741,14 +741,14 @@ def test_a_job_whose_run_s_record_lacks_a_word_of_its_clones_writes_none_of_them
         assert jobs.cloned(named) is None
 
 
-def test_with_no_reach_deploy_and_the_images_open_hosts_from_what_the_service_handed_and_destroy_refuses() -> None:
-    """Review 661's H1 and card L58: production's deploy opens its host through opening.Fleet, its name guards reading
-    what the service handed (tests/unit/test_control_opening.py), its opt-in asked of the service as it runs; destroy
-    keeps refusing (verbs.unopened) until card L46r; the images' kinds open their hosts through opening.Fleet."""
+def test_with_no_reach_deploy_destroy_and_the_images_open_hosts_from_what_the_service_handed() -> None:
+    """Review 661's H1 and cards L58, L46r: production's deploy and destroy open their host through opening.Fleet, its
+    name guards reading what the service handed (tests/unit/test_control_opening.py), a deploy's opt-in asked of the
+    service as it runs; the images' kinds open their hosts through opening.Fleet; verbs.unopened is a default alone."""
     worked = job_main.WORK[names.DESTROY]
-    assert isinstance(worked, verbs.Destroy) and worked.opened is verbs.unopened
+    assert isinstance(worked, verbs.Destroy) and isinstance(getattr(worked.opened, "__self__", None), opening.Fleet)
     with pytest.raises(verbs.Failed, match="no host is opened for a run from a job yet"):
-        asyncio.run(worked.opened(Ctx({"names": ["alpha"]}), HOST, ()))  # type: ignore[arg-type]
+        asyncio.run(verbs.unopened(Ctx({"names": ["alpha"]}), HOST, ()))  # type: ignore[arg-type]
     deploying = job_main.WORK[names.DEPLOY]
     assert isinstance(deploying, verbs.Deploy)
     assert isinstance(getattr(deploying.opened, "__self__", None), opening.Fleet)
@@ -960,7 +960,8 @@ def test_a_deploy_s_grant_is_opened_with_the_vms_it_names_as_the_service_read_th
     """Card L59: a deploy's inputs hold the VMs it names on its host as the service's newest read found them
     (Fleet.machines; a nameless deploy's default VM, as it reads it), and its grant is opened with their identities
     (verbs.reached), so host.key answers for those alone; a template's or aliases' stage reaches no VM it names and is
-    handed none, --check the VMs it reads (review 683's M2), and the plan the service serves carries both."""
+    handed none, --check the VMs it reads (review 683's M2), and the plan the service serves carries both; a destroy's
+    is opened with the machines its approval names alone (verbs.APPROVED, card L46r)."""
     asked: list[Mapping[str, object]] = []
 
     async def machines(verb: str, arguments: Mapping[str, object]) -> list[SimpleNamespace]:
@@ -1008,7 +1009,9 @@ def test_a_deploy_s_grant_is_opened_with_the_vms_it_names_as_the_service_read_th
     verbs.operation(Made(), hosts)  # type: ignore[arg-type]
     verbs.operation(Made(), hosts, names.DESTROY, machines=machines)  # type: ignore[arg-type]
     assert planned[0].reached is verbs.reached and planned[0].inputs is not None
-    assert [(plan.inputs, plan.reached) for plan in planned[1:]] == [(None, None), (None, None)]
+    assert (planned[1].inputs, planned[1].reached, planned[2].inputs) == (None, None, None)
+    approved = {verbs.APPROVED: two, verbs.NAMED_VMS: one}
+    assert planned[2].reached is not None and planned[2].reached(approved) == (_vm("beta"), _vm("gamma"))
     assert asyncio.run(planned[0].inputs({"names": ["alpha"]})) == {verbs.NAMED_VMS: one, verbs.REPAIRS: []}
 
 

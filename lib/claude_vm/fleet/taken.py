@@ -1,6 +1,7 @@
 """The VMs a controller's take job left with the fleet key alone (card L19c, docs/architecture/engine/11-control.md
-§16.11): their identities, one a line, in the fleet's folder, kept there by the service as each take ends so, and
-read by the controller's deploy (card L46d), never from job rows or a computer's record."""
+§16.11): their identities, one a line, in the fleet's folder, kept there by the service as each take ends so, dropped
+as a destroy's job that deleted one closes (card L46r), and read by the controller's deploy (card L46d), never from job
+rows or a computer's record."""
 
 from __future__ import annotations
 
@@ -40,3 +41,13 @@ def keep(where: paths.Home, identity: str) -> None:
         kept = read(where)
         if identity not in kept:
             files.write(path(where), "".join(f"{each}\n" for each in sorted(kept | {identity})))
+
+
+def drop(where: paths.Home, identity: str) -> None:
+    """identity kept no more, the file written whole where it was kept (files.write); nothing where it was not."""
+    from claude_vm.fleet import files
+
+    with _WRITING:
+        kept = read(where)
+        if identity in kept:
+            files.write(path(where), "".join(f"{each}\n" for each in sorted(kept - {identity})))

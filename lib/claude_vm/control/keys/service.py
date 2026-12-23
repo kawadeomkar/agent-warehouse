@@ -310,7 +310,10 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
             public=True,
         ),
         names.DESTROY: Allowed(
-            frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True, unfile=True
+            frozenset({store.CHANGE_TOKEN, "vm_password", "github_token", store.HOP_KEY}) | TAILSCALE_API,
+            agent=True,
+            unfile=True,
+            handed=True,
         ),
     }
 )
@@ -1316,8 +1319,9 @@ class Holder:
     async def _host_unfile(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """given's host, a VM's identity (checks.HOST_KEY_ALIAS_RE), or a listed machine's by a proof's grant for it
         alone (review 663's M3; else host.released), taken out of the hosts filed for the fleet key (relay.unfile),
-        where the grant's kind may take one out or the grant filed it itself (Grant.filed: a first use's login that
-        failed, card L59), and the agent given the key again for those left: whether it was filed."""
+        where the grant's kind may take one out, a handed grant's of its hosts alone (review 707's M1), or the grant
+        filed it itself (Grant.filed: a first use's login that failed, card L59), and the agent given the key again for
+        those left: whether it was filed."""
         import asyncio
 
         from claude_vm.control.keys import relay
@@ -1325,6 +1329,8 @@ class Holder:
 
         grant, host = self._grant(peer), given["host"]
         if not grant.allowed.unfile and host not in grant.filed:
+            raise Refused("grant.refused")
+        if grant.allowed.handed and host not in grant.hosts and host not in grant.filed:
             raise Refused("grant.refused")
         proving = grant.kind == names.PROVE_MACHINE
         if proving and host != grant.target:
