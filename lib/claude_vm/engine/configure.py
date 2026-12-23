@@ -608,7 +608,8 @@ def settings_of(
 class Configuring:
     """One VM's configure in one run: the run's context, the host, the route, what the run asks, the target as the
     run's read found it, the failures heard, the rules its alias is written by (None: none is), and the run's line on
-    it (claims.this); as_root, what layer 2's acts as root go through where not the account's own (card L20d)."""
+    it (claims.this); as_root, what layer 2's acts as root go through where not the account's own (card L20d); person,
+    the account its other acts run as through as_root's sudo where none other is reached (a controller's, card L46s)."""
 
     ctx: Context
     host: fleet.Host
@@ -631,6 +632,7 @@ class Configuring:
     after: tuple[str, str] | None = None
     cloud_init_failed: tuple[str, ...] = ()
     as_root: runner.Target | None = None
+    person: str = ""
 
     @property
     def name(self) -> str:
@@ -858,12 +860,14 @@ class Configuring:
         that start read the marker by: reached as its own account, its system layer under its profile, layer 2's parts
         Tailscale last, never sent the store's key, its home, its marker's configured line (_finished), and its alias
         (card J12); one that opts in to aw-auto (card L20d) reached as it for the system layer, the keys, the marker and
-        layer 2's acts as root, and as its own account for the rest. No record, no claim, no Proxmox (§16.4)."""
+        layer 2's acts as root, the rest as its own (by sudo at a controller, L46s). No record, no Proxmox (§16.4)."""
         if self.rules is None:
             self.step("alias", "skipped")
         automation = self.target.automation
         reached = await self._reach(automation)
-        person = await self._reach() if automation else reached
+        through = bool(automation) and self.host.home.handed is not None
+        person = await self._reach() if automation and not through else reached
+        self.person = self.target.user if through else ""
         holds = await self._holding(reached, person)
         await self._remove_key(reached, *holds, person=person)
         await self._system(reached, self.plan.system_parts)
@@ -1374,6 +1378,7 @@ class Configuring:
         cancelled, env, root = self.ctx.cancelled, dict(self.host.environ), self.as_root
         password = self.password()
         made = layer.Context(self.ctx.job, reached, self.key, self.settings, env, cancelled, STAGE, SUDO, password)
+        made = dataclasses.replace(made, person=self.person) if self.person else made
         return dataclasses.replace(made, root=root) if root is not None else made
 
     async def _steps(self, reached: runner.Target, ran: Sequence[steps.AnyStep]) -> None:

@@ -183,6 +183,11 @@ UNKEYED = (
     " fingerprint: nothing was sent to it. Run {line} at a terminal, which shows the fingerprint and files the key on"
     " your y."
 )
+UNKEYED_AT_CONTROLLER = (
+    "{name}: this control VM's key holder files no SSH host key of it, which its hand-over from a computer of the fleet"
+    " files: nothing was sent to it. At a computer of the fleet, {line} hands it over, or {control} again where"
+    " control's hand-over left it."
+)
 CHANGED = (
     "{name}: not reached, so nothing was changed on it: {said}. A shared connection to it made before its key changed"
     " hides the change from every run until that connection ends."
@@ -591,7 +596,7 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
     if why := await asyncio.to_thread(fleet_keys.taken, host, identities):
         report.say(ctx, None, "vm", why, "")
     route = await routes.settle(ctx, host, vms=len(asked.machines) < len(asked.chosen))
-    reached = await route.targets(found.targets)
+    reached = await route.targets([_acting(host, target) for target in found.targets])
     reads: dict[str, marker.Absent | marker.Fields | marker.Unreadable] = {}
     how: dict[str, adoption.Asked] = {}
     held = runlocks.Held(ctx, host)
@@ -626,15 +631,15 @@ async def _adopted(
     from ..runs import ask
 
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
-    party = adoption.party_of(host.fleet)
+    party = adoption.party_of(host.fleet, own=controlled(host))
     route, targets, reached = walked
     failed = 0
     for target, at in zip(targets, reached, strict=True):
         again = line("deploy", {"names": [target.name]}, refused=False, host_flag="")
         reaching = await _first(route, at, asked)
         if reaching is None:
-            unkeyed = {"name": target.name, "line": Line("deploy", {"names": [target.name]}, host_flag="")}
-            _stopped(ctx, target.identity, said(UNKEYED, unkeyed))
+            deploying = Line("deploy", {"names": [target.name]}, host_flag="")
+            _stopped(ctx, target.identity, _unkeyed(host, target.name, deploying))
             failed += 1
             continue
         first, fresh = reaching
@@ -1033,6 +1038,28 @@ def unreached(name: str, at: runner.Target, why: str, *, strict: bool) -> str:
     return NOT_REACHED.format(name=name, why=one_line(why, None))
 
 
+def controlled(host: fleet.Host) -> str | None:
+    """The control VM's own ID where its job runs the run on host (paths.Handed.controller, the service's, never the
+    handed record's), which a party's decision takes as own; None at a computer (card L46s)."""
+    handed = host.home.handed
+    return None if handed is None else handed.controller
+
+
+def _acting(host: fleet.Host, target: fleet.Target) -> fleet.Target:
+    """target as the run first reaches it: at a controller, one that opts in as its automation account, the one its
+    hand-over put the controller's key line on (card L46s); else as its own."""
+    if controlled(host) is None or not target.automation:
+        return target
+    return dataclasses.replace(target, user=target.automation)
+
+
+def _unkeyed(host: fleet.Host, name: str, deploy: Line) -> str:
+    """UNKEYED for name with deploy's line; at a controller, whose job files no key, its own sentence (card L46s)."""
+    if controlled(host) is None:
+        return said(UNKEYED, {"name": name, "line": deploy})
+    return said(UNKEYED_AT_CONTROLLER, {"name": name, "line": deploy, "control": adoption.CONTROL})
+
+
 async def _base(ctx: Context, at: runner.Target, name: str, env: Mapping[str, str], *, strict: bool) -> str:
     """Why configure can never run on name, read over at by base-read before a question or a marker's write
     (marker.base_refusal), with BASE_REFUSED's words; "" where it can."""
@@ -1143,14 +1170,14 @@ def _take(
 
 async def checking(ctx: Context, host: fleet.Host, asked: Asked) -> None:
     """deploy --check of the listed machines asked names, the dry run of an adoption: each reached as adopting reaches
-    it, a first use where no key is filed here (none in an agent's run), its marker and layer 1's base read, and what a
-    deploy at a terminal would ask of it said whole, the key's fingerprint in it (_checked); nothing filed, here or in
-    the vault, and nothing written on it (§16.4)."""
+    it, a first use where no key is filed here (none in an agent's run or a controller's job), its marker and layer 1's
+    base read, and what a deploy at a terminal would ask of it said whole, the key's fingerprint in it (_checked);
+    nothing filed, here or in the vault, and nothing written on it (§16.4)."""
     import asyncio
 
     found = await asyncio.to_thread(fleet.requested, host, asked.machines, change=False, addresses=False)
     route = await routes.settle(ctx, host, vms=False)
-    reached = await route.targets(found.targets)
+    reached = await route.targets([_acting(host, target) for target in found.targets])
     vault = await asyncio.to_thread(_vaulted, host)
     for target, at in zip(found.targets, reached, strict=True):
         if ctx.cancelled.is_set():
@@ -1186,9 +1213,10 @@ async def _checked(
     target, at = machine
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
     deploy = Line("deploy", {"names": [target.name], **({"adopt": True} if asked.adopt else {})}, host_flag="")
-    reaching = await _first(route, at, dataclasses.replace(asked, terminal=True))
+    first_use = asked if controlled(host) is not None else dataclasses.replace(asked, terminal=True)
+    reaching = await _first(route, at, first_use)
     if reaching is None:
-        return said(UNKEYED, {"name": target.name, "line": deploy}), False
+        return _unkeyed(host, target.name, deploy), False
     first, fresh = reaching
     read = await marker.read(ctx.job, first, env=env)
     if isinstance(read, marker.NotReached):
@@ -1208,7 +1236,8 @@ async def _checked(
             return said(CHECK_VAULT_OTHER, fields), True
         shown = "" if kept else _shown(target, at, key)
         before = said(CHECK_VAULT if same else CHECK_VAULT_TYPE, fields) + "\n" if kept else ""
-    decision = adoption.decide_party(adoption.party_of(host.fleet), read, way, machine=target.name)
+    party = adoption.party_of(host.fleet, own=controlled(host))
+    decision = adoption.decide_party(party, read, way, machine=target.name)
     unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
     if unfinished and asked.configuring.parts != configure.CONFIGURE_ROLES:
         whole = Line("deploy", {"names": [target.name]}, host_flag="")
