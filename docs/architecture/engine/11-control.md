@@ -749,11 +749,14 @@ its store's document on its grant (`store.export`, ciphertext alone), and makes 
 job's save `save-1.age` with its record, kind `export`: nothing but ciphertext reaches its folder. The folder (card
 L78) is the service's to read: the export's plan hands it in the job's inputs (`Backups.inputs`, `layer.FOLDER`), each
 file's text by its member's name (`layer.folder` over `export.folder`: `fleet.json`, `settings.yml`, `machines.yml`,
-each host's files, `hop_keys`, `taken`), within what a job is handed; one that cannot be read whole, or holds a file
-that is no UTF-8 text, is said instead (`layer.UNFOLDED`) and the job fails with it (`backup.UNFOLDED`), never an
-export with part of it. So after a hand-over the export alone rebuilds the fleet the controller holds - its listed
-machines and relists, the VMs it took, its hops' keys - which the computer that rebuilds it may hold older or not at
-all; the hand-back carries it too. A store past `MOST_STORE` writes none, in a sentence naming the
+each host's files, `hop_keys`, `taken`), within what a job is handed; one that cannot be read whole, holds a file
+that is no UTF-8 text or a value with a secret's shape (the layer's rule, so never in the job's inputs: the file and
+the setting named, never the value; review 714's M3), or beside a fleet's record the service refuses (review 714's
+L1), is said instead (`layer.UNFOLDED`) and the job fails with it (`backup.UNFOLDED`), never an export with part of it
+or none; a controller that holds no fleet's folder yet hands none. So after a hand-over the export alone rebuilds the
+fleet the controller holds - its listed machines and relists, the VMs it took, its hops' keys - which the computer that
+rebuilds it may hold older or not at all; the hand-back carries it too where it is handed, and is written without it
+where it is not (review 714's L3). A store past `MOST_STORE` writes none, in a sentence naming the
 bound. The bound was sized from review 609's growth probe, about 470 bytes a job and 384 to 1,100 scheduled jobs a day
 for none to ten minted machines: some three to eight years to the bound at the scheduled jobs' rate alone, and half that
 to the attention list's item, which names the store's size against it from half the bound (`store.large`); the store's
@@ -777,7 +780,8 @@ a plain file alone, by `restore.py`'s `opened` with the computer's `saves_key` a
 `controller`: the store unpacked within its bound and checked by `quick_check`, its schema this program's, its trail's
 last row and hash the head `audit.json` carries, and `keys.json` of its form), which this computer's device must be a
 computer of, and whose fleet's folder must hold a record naming this controller with no hand-over under way
-(`restore.fleet_of`, card L78: an export taken before the controller was handed the fleet, or another's, is refused); and asks the old controller a `hello`: one that greets, refuses or speaks another schema answers, and the
+(`restore.fleet_of`, card L78: an export taken before the controller was handed the fleet, or another's, is refused,
+and one whose record or a store it numbers is newer than this program reads in a sentence of its own, `NEWER_FLEET`); and asks the old controller a `hello`: one that greets, refuses or speaks another schema answers, and the
 rebuild is refused with nothing asked; only a connection that never reached its ssh (refused, timed out, no route, no
 name) is no answer, and any other loss refuses it with what was said. `opened` serves the rebuild and L25's take-over of
 a dead controller; L19c's hand-over reads a fleet's export by `export.read_digested`, as `init --import` does, and the
@@ -790,7 +794,7 @@ made, its release installed, as for the first; each host's token the old control
 device, passkey and recovery key are the export's (a host added since has its token from the vault, below), so there is
 no store, computer, passkey, approvers or saves step and no VM is handed over. The `restore` step (`handover.py`'s
 `restored`) takes its JSON line, then exactly the document's, the packed store's and the fleet's folder's archive's
-bytes it names (`rebuilt.framed`), the folder read back alone (`export.folder_read`) and checked by `fleet_of` against
+bytes it names (`rebuilt.framed`, the archive within `export.MOST_TOTAL`), the folder read back alone (`export.folder_read`) and checked by `fleet_of` against
 the request's controller before anything is done, and orders review 609's M2: the key holder first, its `keys.json` written where it keeps no store (a marker, `imported`, naming the
 digest; a store made from another export refused), the key holder restarted, and the store opened by the passphrase,
 whose first unlock opens every secret it keeps and makes its recipient afresh from the identity (`keys/store.py`'s
@@ -818,7 +822,14 @@ renamed in place of any folder there, then a marker naming the export's digest (
 folder), so a step stopped before the marker puts it again whole and a run again after it leaves the folder as the
 service has it since; a new control VM, which holds none, so holds the record, `machines.yml` and the rest the lost
 controller held, and its jobs open the fleet (`layer.files`, `opening.home`, never `UNHANDED`)
-(`tests/unit/test_control_restore.py`). The tailnet
+(`tests/unit/test_control_restore.py`). Each host added since the hand-over (`REBUILD_ADDED`) goes in that folder with
+this computer's files of it, which the old controller never held - its `host.yml`, `settings.yml`, anchor and its
+hop's key lines, as the hand-over's import takes them (`rebuilt.added`, folded over the export's by `rebuilt.folded`;
+review 714's M1) - so the rebuilt controller serves it; one whose `host.yml` is not there or a file of which cannot be
+read is left behind, said in the plan (`rebuilt.ADDED_UNREAD`), its token never given and its pool's mark never
+changed (`ADDED_HERE` refuses the rebuild where it is the control VM's host). Once the restore step answers, this
+computer keeps the digest of the export folder's `machines.yml` as the one the controller took (`imported_machines`,
+review 714's M2), so the next `control` sends its own list where they differ. The tailnet
 step is given the old full name (`name`): a node joined under another, the old device still holding it, is logged out
 and refused, its removal in the tailnet's console said; under it, the service is started. The controller's new host key
 is pinned again here and in each of this computer's agents' folders; every other computer copies it, as the run and the

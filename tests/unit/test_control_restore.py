@@ -10,6 +10,7 @@ answers; and the review that answers every device, the page's too, for itself al
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import dataclasses
 import functools
@@ -643,12 +644,15 @@ async def test_an_export_whose_fleet_s_folder_holds_no_record_of_the_controller_
     tmp_path: Path, exported, monkeypatch
 ) -> None:
     """Card L78: the restore's fleet's folder of no record, a record of another controller's or one handing the fleet
-    over, or holding what no folder carries, is refused with the request's form, before the key holder is asked."""
+    over, or holding what no folder carries, is refused with the request's form, before the key holder is asked; a
+    record, or a store it numbers, newer than this program reads in a sentence of its own (review 714's L2)."""
     data, key, _, _ = exported
     found = restore.opened(data, [Secret(str(key))])
     units = Units(_folders(tmp_path, monkeypatch))
     other = dataclasses.replace(HELD, controller=record.new_id())
     handing = dataclasses.replace(HELD, handing_over=record.HandingOver(OWN_ID, ("alpha",)))
+    newer = dataclasses.replace(HELD, stores={**record.KNOWN, "vault": record.KNOWN["vault"] + 1})
+    newest = "the export's fleet's folder is newer than this program: this fleet keeps its"
     unfleeted = restore.UNFLEETED.format(controller=OWN_ID).removeprefix("error: ") + "."
     for folder, said in (
         ({name: data for name, data in FOLDER.items() if name != record.FILE}, unfleeted),
@@ -656,6 +660,8 @@ async def test_an_export_whose_fleet_s_folder_holds_no_record_of_the_controller_
         ({**FOLDER, record.FILE: record.text(handing).encode()}, unfleeted),
         ({**FOLDER, record.FILE: b"\xff"}, unfleeted),
         ({**FOLDER, export.KEY: b"k\n"}, f"the fleet's folder holds {export.KEY}, which a folder never carries"),
+        ({**FOLDER, record.FILE: b'{"format": 99}'}, newest),
+        ({**FOLDER, record.FILE: record.text(newer).encode()}, newest),
     ):
         given = restore.Restored(**{**found.__dict__, "folder": folder})
         with pytest.raises(handover.Unhanded) as refused:
@@ -671,6 +677,52 @@ async def test_an_export_whose_fleet_s_folder_holds_no_record_of_the_controller_
         assert str(refused.value).startswith(said.rstrip(".")), refused.value
     assert units.calls == [] and units.holder.store is None
     assert not paths.fleet_dir(paths.held(service_store.PATH.parent)).exists()
+
+
+@pytest.mark.anyio
+async def test_a_rebuild_folds_each_added_host_s_files_into_the_export_s_folder_and_names_each_it_cannot_read(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Review 714's M1: the hosts a rebuild adds since the hand-over carry this computer's files beside the export's
+    folder - host.yml, settings.yml, the anchor and its hop's key lines - each over any of its name the folder holds,
+    so the restore puts them in the rebuilt controller's folder; a host whose host.yml is not there, or a file of which
+    cannot be read, is named with why, none of its files given."""
+    where = paths.Home(tmp_path / "at", tmp_path / "at" / "state", tmp_path / "at" / "key", "variable")
+    hosts_folder = paths.fleet_dir(where) / "hosts"
+    two = {
+        "host.yml": b"address: 192.0.2.62\napi_port: 8006\ntoken_user: aw@pve\ntoken_id: aw\n",
+        "settings.yml": b"proxmox_node: two\n",
+        "proxmox-trust.pem": b"an anchor of two's\n",
+    }
+    for host, files in (("two", two), ("linked", two), ("bare", {"settings.yml": b"proxmox_node: bare\n"})):
+        (hosts_folder / host).mkdir(parents=True)
+        for name, data in files.items():
+            (hosts_folder / host / name).write_bytes(data)
+    (hosts_folder / "linked" / "proxmox-trust.pem").unlink()
+    (hosts_folder / "linked" / "proxmox-trust.pem").symlink_to(hosts_folder / "two" / "proxmox-trust.pem")
+    blob = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"t" * 32
+    key = f"ssh-ed25519 {base64.b64encode(blob).decode()}"
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "known_hosts").write_text(f"192.0.2.62 {key}\n")
+    carried, unread = rebuilt.added(where, ["two", "linked", "bare"], {"HOME": str(tmp_path)})
+    hop = f"two {key}\n".encode()
+    assert carried == {**{f"hosts/two/{name}": data for name, data in two.items()}, export.HOP_KEYS: hop}
+    assert sorted(unread) == ["bare", "linked"] and unread["bare"] == "its host.yml is not there"
+    assert "proxmox-trust.pem" in unread["linked"] and "link" in unread["linked"]
+    stale = {"hosts/two/host.yml": b"old\n", "hosts/two/proxmox-trust.pem": b"stale\n"}
+    stale["hosts/two/.proxmox-trust.pem.new"] = b"a staged anchor this computer no longer holds\n"
+    hops = FOLDER[export.HOP_KEYS] + b"two ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldKeyOfTwo\n"
+    folder = {**FOLDER, **stale, export.HOP_KEYS: hops}
+    whole = rebuilt.folded(folder, carried)
+    assert whole == {**FOLDER, **carried, export.HOP_KEYS: FOLDER[export.HOP_KEYS] + hop}
+    assert rebuilt.folded(FOLDER, {}) == FOLDER
+    found = restore.Restored(b"", b"packed", b"{}", 0, "a" * 64, None, 0, None, "b" * 64, folder)
+    sized, tail = rebuilt.framed({}, found, carried)
+    assert export.folder_read(tail[sized["document"] + sized["store"] :]) == whole
+    asked = {**sized, "passphrase": "p", "machine": False, "secrets": {}, "device": "laptop", "controller": OWN_ID}
+    asked["computer"] = str(sealed.age().x25519.Identity.generate().to_public())
+    stored = sized["document"] + sized["store"]
+    assert handover._restore_request(asked, b"{}", b"packed", tail[stored:])[-1] == whole
 
 
 async def _handed_back(units: Units) -> dict:
@@ -779,7 +831,8 @@ def test_the_restore_s_request_is_its_line_then_exactly_the_sizes_it_names(monke
     assert handover._framed(io.BytesIO(line + b"abcdef")) == (sizes, b"abc", b"de", b"f")
     none = json.dumps({**sizes, "fleet": 0}).encode() + b"\nabcde"
     unsized = json.dumps({"document": 3, "store": 2}).encode() + b"\nabcde"
-    for given in (line + b"abcdefg", line + b"abcde", none, unsized):
+    past = json.dumps({**sizes, "fleet": export.MOST_TOTAL + 1}).encode() + b"\nabcde" + bytes(export.MOST_TOTAL + 1)
+    for given in (line + b"abcdefg", line + b"abcde", none, unsized, past):
         assert handover._framed(io.BytesIO(given))[0] is None
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(line + b"abcdefg")))
     assert handover.main(["restore"]) == 1

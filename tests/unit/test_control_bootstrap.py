@@ -4271,13 +4271,14 @@ RESTORED = {
 }
 LOGIN = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
 REBUILT_AT = {"address": "192.0.2.66/24", "gateway": "192.0.2.1"}
+OLDER_LIST = b"older:\n  address: 192.0.2.77\n  user: pi\n"
 
 
 def _lost(host, pki, tmp_path: Path, monkeypatch, engine_guard, two=None) -> tuple[Path, Path, object]:
     """A controller handed over at tmp_path/first (over host and two, where given), its control VM then stopped, its
     computer's folder, fleet and vault key copied into tmp_path/again, and an export of a controller that holds this
-    computer's device and the fleet's folder whose record names it (card L78), sealed to its key to the saves: the
-    client folder, the export and the key."""
+    computer's device and the fleet's folder whose record names it (card L78) with a list older than this computer's,
+    sealed to its key to the saves: the client folder, the export and the key."""
     from test_control_restore import _store
 
     status, _ = _control(host, pki, tmp_path / "first", monkeypatch, LOGIN, engine_guard, two=two, **REBUILT_AT)
@@ -4291,7 +4292,7 @@ def _lost(host, pki, tmp_path: Path, monkeypatch, engine_guard, two=None) -> tup
     document = '{"format": 1, "slots": {}, "secrets": {}}\n'
     held = record.read(_home(tmp_path / "again"))
     assert held is not None
-    fleet = {record.FILE: record.text(held).encode()}
+    fleet = {record.FILE: record.text(held).encode(), "machines.yml": OLDER_LIST}
     plain = exporting.archive(export.packed(store), document, exporting.head(store), 1_800_000_000.0, folder=fleet)
     sealed_to = (str(key.to_public()),)  # type: ignore[attr-defined]
     (tmp_path / "controller.age").write_bytes(exporting.sealed(plain, sealed_to))
@@ -4354,6 +4355,8 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     assert request["computer"] == recipient, "card L73: the computer that rebuilt it is kept for the hand-back"
     assert (agent / client_state.KNOWN_HOSTS).read_bytes() == (folder / client_state.KNOWN_HOSTS).read_bytes()
     assert {"rebuild", "handing", "old"} & kept.keys() == set()
+    older = hashlib.sha256(OLDER_LIST).hexdigest()
+    assert kept["imported_machines"] == older != control._listed_digest(_home(tmp_path / "again")), "review 714's M2"
     assert (tailnet[handover.FREED], tailnet["hostname"]) == (full, full.partition(".")[0])
     assert kept["vmid"] != old["vmid"] and not (folder / control.KEY).exists()
     assert _fleet(tmp_path / "again") == (controller, None)
@@ -4668,6 +4671,14 @@ def test_a_host_that_does_not_answer_is_left_behind_on_the_person_s_typed_word(
     assert _config(host[0], old["vmid"]) == before and _guests(host[0]) == guests[0]
 
 
+def _added_here(at: Path) -> Path:
+    """TWO's host.yml in at's fleet, as this computer holds a host added since the hand-over (review 714's M1)."""
+    added = paths.fleet_dir(_home(at)) / "hosts" / TWO / hosts.HOST_FILE
+    added.parent.mkdir(parents=True)
+    added.write_text("address: 192.0.2.250\napi_port: 8006\ntoken_user: aw@pve\ntoken_id: aw\n")
+    return added
+
+
 def test_a_rebuild_compares_the_fleet_s_hosts_with_those_the_old_controller_was_handed(
     host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
 ) -> None:
@@ -4682,6 +4693,7 @@ def test_a_rebuild_compares_the_fleet_s_hosts_with_those_the_old_controller_was_
     monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
     for each in ("moved", "third", "fourth"):
         _copied(tmp_path / "again", tmp_path / each)
+        _added_here(tmp_path / each)
     moved = control.recorded(tmp_path / "moved" / "state" / "controller")
     moved["hosts"] = [{"name": "pve", "at": "https://192.0.2.9:8006"}]
     (tmp_path / "moved" / "state" / "controller" / control.RECORD).write_text(json.dumps(moved))
@@ -4705,10 +4717,35 @@ def test_a_rebuild_compares_the_fleet_s_hosts_with_those_the_old_controller_was_
     assert status == 0, said.err
     assert control.REBUILD_ADDED.format(hosts=TWO) in _yes(asked)
     assert control.LEFT_BEHIND.format(hosts="pve-gone") in _yes(asked)
-    request = json.loads((tmp_path / "fourth" / "ssh" / "restore.bin").read_bytes().partition(b"\n")[0])
+    line, _, tail = (tmp_path / "fourth" / "ssh" / "restore.bin").read_bytes().partition(b"\n")
+    request = json.loads(line)
+    sent = export.folder_read(tail[request["document"] + request["store"] :])
+    added = paths.fleet_dir(_home(tmp_path / "fourth")) / "hosts" / TWO / hosts.HOST_FILE
+    assert sent[f"hosts/{TWO}/host.yml"] == added.read_bytes(), "review 714's M1: the added host's files go too"
     assert sorted(request["secrets"]) == ["audit_token@pve", f"audit_token@{TWO}", f"token@{TWO}"]
     assert request["secrets"][f"token@{TWO}"] == tokens[TWO]
     assert _marks(host, two) == (controller, controller)
+
+
+def test_a_rebuild_leaves_an_added_host_whose_files_it_cannot_read_unmarked_untokened_and_said(
+    host, two, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Review 714's M1: a host added since the hand-over whose files this computer cannot read (rebuilt.added's why,
+    stood in) is left behind: said in the plan (ADDED_UNREAD), never REBUILD_ADDED, its token never given and its
+    pool's mark as it was, while the rebuild goes on over the host the old controller was handed."""
+    _, made, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
+    controller = _fleet(tmp_path / "again")[0]
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    monkeypatch.setattr(rebuilt, "added", lambda _home, hosts, _environ: ({}, {each: "probe" for each in hosts}))
+    given = {"rebuild": str(made), "two": two, "steps": {"restore": [RESTORED]}, **REBUILT_AT}
+    status, asked = _control(host, pki, tmp_path / "again", monkeypatch, LOGIN, engine_guard, **given)
+    said = capsys.readouterr()
+    assert status == 0, said.err
+    assert rebuilt.ADDED_UNREAD.format(hosts=TWO, why=f"{TWO}: probe") in _yes(asked)
+    assert control.REBUILD_ADDED.format(hosts=TWO) not in _yes(asked)
+    request = json.loads((tmp_path / "again" / "ssh" / "restore.bin").read_bytes().partition(b"\n")[0])
+    assert sorted(request["secrets"]) == ["audit_token@pve"]
+    assert mark.parse(_comment(host[0])).controller == controller != mark.parse(_comment(two[0])).controller
 
 
 def test_a_host_that_answers_and_refuses_is_never_left_behind(

@@ -131,7 +131,8 @@ async def work(ctx: Context) -> str:
 
 async def handed_back(ctx: Context) -> str:
     """The retire's hand-back written as work writes an export, with the key holder's wrap of the store's identity
-    (KEYS_IDENTITY), sealed to the one computer the key holder wrapped it for, never a recipient the service gave."""
+    (KEYS_IDENTITY), sealed to the one computer the key holder wrapped it for, never a recipient the service gave; the
+    fleet's folder carried where it is handed, never a cause to fail (review 714's L3)."""
     return await _written(ctx, None)
 
 
@@ -141,7 +142,12 @@ async def _written(ctx: Context, recipients: tuple[str, ...] | None) -> str:
     from claude_vm.control.job import main as job_main
     from claude_vm.fleet import export
 
-    kept = folder(ctx)
+    try:
+        kept = folder(ctx)
+    except Failed:
+        if recipients is not None:
+            raise
+        kept = {}
     try:
         data = ctx.handed(export.MOST_STORE)
     except job_main.Longer:
