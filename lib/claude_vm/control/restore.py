@@ -1,20 +1,24 @@
 """A control VM's export (fleet/export.py's mode CONTROLLER) opened and checked once, by the rebuild (card L24b) and
 L25's take-over of a dead controller; a fleet's export is read by export.read_digested (§16.11). `opened` unpacks and
 checks its store against the trail's head it carries and parses the key holder's document; `cleared` is the store a
-controller takes back. Every refusal is a `Refused`, one sentence that says no secret."""
+controller takes back, and `fleet_of` the record of the fleet's folder it carries (card L78). Every refusal is a
+`Refused`, one sentence that says no secret."""
 
 from __future__ import annotations
 
 import json
 import re
 import sqlite3
-from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Final
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Final
 
 from claude_vm.control import names
 from claude_vm.secret import Secret
 from claude_vm.text import one_line
+
+if TYPE_CHECKING:
+    from claude_vm.fleet.record import FleetRecord
 
 MADE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 REVIEW: Final = "devices.review"
@@ -48,6 +52,11 @@ UNREVIEWED: Final = (
     "error: the export's store holds no computer {device} not revoked, and the review a rebuild owes is ended only at"
     " that computer: run control --rebuild at a computer of the controller's, so " + NOTHING
 )
+UNFLEETED: Final = (
+    "error: the export carries no fleet's record (fleet.json) naming the controller {controller} with no hand-over"
+    " under way, which a controller rebuilt from it holds: an export taken before the controller was handed the fleet,"
+    " or another controller's, so " + NOTHING
+)
 COMPUTER: Final = (
     "SELECT 1 FROM devices WHERE name = ? AND kind = 'computer' AND revoked_at IS NULL AND public_key IS NOT NULL"
 )
@@ -61,7 +70,8 @@ class Refused(ValueError):
 class Restored:
     """A control VM's export, opened and checked: its store unpacked and packed as carried, the key holder's document,
     the trail's last row and hash, where its chain last breaks with how many breaks, when it was made (UTC, as its
-    manifest says it), and the digest of the archive, which only a key that opens it knows."""
+    manifest says it), the digest of the archive, which only a key that opens it knows, and the fleet's folder it
+    carries by member name (card L78)."""
 
     store: bytes | bytearray
     packed: bytes
@@ -72,6 +82,7 @@ class Restored:
     breaks: int
     made: str | None
     digest: str
+    folder: Mapping[str, bytes] = field(default_factory=dict)
 
 
 def opened(source: bytes, keys: Sequence[Secret]) -> Restored:
@@ -105,7 +116,22 @@ def opened(source: bytes, keys: Sequence[Secret]) -> Restored:
         breaks=breaks if isinstance(breaks, int) else 0,
         made=made if isinstance(made, str) and MADE.fullmatch(made) else None,
         digest=digest,
+        folder={name: data for name, data in members.items() if export.folder_member(name)},
     )
+
+
+def fleet_of(folder: Mapping[str, bytes], controller: str) -> FleetRecord:
+    """The fleet's record folder carries (fleet.json, card L78), where it names controller with no hand-over under way;
+    Refused otherwise, nothing read."""
+    from claude_vm.fleet import record
+
+    try:
+        held = record.handed(folder[record.FILE].decode("utf-8"))
+    except (KeyError, UnicodeDecodeError, record.Refused):
+        held = None
+    if held is None or held.controller != controller or held.handing_over is not None:
+        raise Refused(UNFLEETED.format(controller=controller))
+    return held
 
 
 def _head(data: bytes) -> tuple[int, str]:

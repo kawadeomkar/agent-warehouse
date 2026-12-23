@@ -1,15 +1,17 @@
 """The scheduled export (card L24, docs/architecture/engine/11-control.md §16.11): the service hands a job of the kind
 backup.export its store's checked backup and the keys the saves are sealed to; the job seals the store, the key
-holder's document and the trail's head into one file of the base's export format (fleet/export.py, mode controller),
-written as a save, the store gzip packed; the base's reader opens it with either key, and nothing but ciphertext is
-written to the job's folder, the handed copy removed at its settling (test_control_saves.py) and at a start cancelled.
-The newest seven of the export jobs' saves wait; control sync collects one into control_export_dir, kept whole under a
-name of its own. A break of the trail is one attention item by its row; the store's size is health's and, past half
-the bound, the list's. In this process, against stores of the service's own.
+holder's document, the trail's head and the fleet's folder the service holds (card L78) into one file of the base's
+export format (fleet/export.py, mode controller), written as a save, the store gzip packed; the base's reader opens it
+with either key, and nothing but ciphertext is written to the job's folder, the handed copy removed at its settling
+(test_control_saves.py) and at a start cancelled. The newest seven of the export jobs' saves wait; control sync
+collects one into control_export_dir, kept whole under a name of its own. A break of the trail is one attention item by
+its row; the store's size is health's and, past half the bound, the list's. In this process, against stores of the
+service's own.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import gzip
 import hashlib
@@ -28,7 +30,7 @@ from test_control_jobs import _service as jobs_service
 from test_control_saves import _channel, _header, _trail, _waiting
 from test_control_schedule import Read
 
-from claude_vm.control import names
+from claude_vm.control import layer, names
 from claude_vm.control.client import saves as collecting
 from claude_vm.control.client import state
 from claude_vm.control.job import backup as exporting
@@ -46,6 +48,12 @@ from claude_vm.secret import Secret
 JOB = "5e1d0c2b3a4f6e7d"
 SAVE = f"{JOB}-1"
 DOCUMENT = '{"format": 1, "slots": {}, "secrets": {}}\n'
+FOLDER = {
+    record.FILE: '{"format": 2, "fleet": "a made up fleet l78"}\n',
+    "machines.yml": "machines: {}\n",
+    "hosts/lab/host.yml": "api_url: https://lab.invalid:8006\n",
+    export.TAKEN: "",
+}
 VM_A = "agent-warehouse-3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b"
 VM_B = "agent-warehouse-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 
@@ -74,9 +82,10 @@ class Ctx:
     def __init__(self, folder: Path, sealed_to: str | None) -> None:
         self.id, self.arguments, self.events = folder.name, {verbs.SEALED: sealed_to}, list[tuple[str, str]]()
         self.handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
-        self._job = SimpleNamespace(folder=self.handle, account=os.getuid() + 1)
+        self._job = SimpleNamespace(folder=self.handle, account=os.getuid() + 1, inputs={layer.FOLDER: dict(FOLDER)})
 
     created = job_main.Context.created
+    input = job_main.Context.input
     write = job_main.Context.write
     handed = job_main.Context.handed
 
@@ -111,7 +120,7 @@ async def test_the_job_seals_the_checked_store_the_document_and_the_trail_s_head
 ) -> None:
     """The service's backup is handed into the folder (0640) and its check kept for health; the job's one save opens
     by the base's reader with either key to the members of a control VM's export, the VMs' public host keys the key
-    holder files among them (card L62), the trail's head the store's
+    holder files and the fleet's folder the service handed among them (cards L62, L78), the trail's head the store's
     last row, its record kind export with the digest of what it seals; the job wrote nothing but that save and its
     record; health's record says no export ended yet, the copy's check and the store's size against the bound. A
     trail changed by hand is exported as it is, the row it breaks at said in an event."""
@@ -139,7 +148,8 @@ async def test_the_job_seals_the_checked_store_the_document_and_the_trail_s_head
     record = json.loads((folders[0] / exporting.RECORD).read_text())
     opened_by = [export.read_digested(data, [Secret(str(key))], lambda: None) for key in (laptop, recovery)]
     (members, digest), again = opened_by
-    assert again == opened_by[0] and list(members) == list(export.CONTROLLER_KEPT[:-1])
+    assert again == opened_by[0] and list(members) == [*export.CONTROLLER_KEPT[:-1], *sorted(FOLDER)]
+    assert {name: members[name].decode() for name in FOLDER} == FOLDER
     assert export.vm_host_keys(members) == HOSTS
     assert {key: record[key] for key in ("save", "kind", "opened", "size")} == {
         "save": SAVE, "kind": waiting.EXPORT, "opened": digest, "size": len(data)
@@ -188,6 +198,18 @@ async def test_no_export_is_written_without_a_key_or_from_a_copy_that_fails_its_
     folder.mkdir()
     with pytest.raises(exporting.Failed, match=exporting.UNSEALED):
         await exporting.work(Ctx(folder, None))  # type: ignore[arg-type]
+    unfolded = "the fleet's folder holds a file that is no UTF-8 text"
+    for given, why in (
+        ({layer.UNFOLDED: unfolded}, unfolded),
+        ({}, "what it handed is no folder's"),
+        ({layer.FOLDER: {export.KEY: "k"}}, "what it handed is no folder's"),
+        ({layer.FOLDER: {record.FILE: 2}}, "what it handed is no folder's"),
+    ):
+        handed = Ctx(folder, both)
+        handed._job.inputs = given
+        with pytest.raises(exporting.Failed) as failed:
+            await exporting.work(handed)  # type: ignore[arg-type]
+        assert str(failed.value) == exporting.UNFOLDED.format(why=why)
     with pytest.raises(job_main.Refused, match="handed the job nothing"):
         await exporting.work(Ctx(folder, both))  # type: ignore[arg-type]
     (folder / jobs.HANDED_IN).write_bytes(b"no store of the service's" * 100)
@@ -205,6 +227,33 @@ async def test_no_export_is_written_without_a_key_or_from_a_copy_that_fails_its_
         await exporting.work(Ctx(folder, both))  # type: ignore[arg-type]
     assert str(large.value) == exporting.LARGE.format(most=0)
     assert [path.name for path in folder.iterdir()] == [jobs.HANDED_IN]
+
+
+@pytest.mark.anyio
+async def test_the_service_hands_an_export_its_fleet_s_folder_whole_or_why_it_is_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L78: the export's inputs carry the fleet's folder as the controller holds it, each file's text by its
+    member's name (layer.folder over export.folder), none where no fleet is open; a file that is no UTF-8 text, or a
+    folder past what a job is handed, is said (layer.UNFOLDED), never handed in part."""
+    where = paths.held(tmp_path)
+    fleet = paths.fleet_dir(where)
+    (fleet / "hosts" / "lab").mkdir(parents=True)
+    for name, text in FOLDER.items():
+        (fleet / name).write_text(text)
+    assert layer.folder(where) == FOLDER and layer.folder(None) == {}
+
+    async def held() -> Mapping[str, str]:
+        return await asyncio.to_thread(layer.folder, where)
+
+    made = backup.Backups(None, None, None, None, folder=held)  # type: ignore[arg-type]
+    assert await made.inputs({}) == {layer.FOLDER: FOLDER}
+    assert await backup.Backups(None, None, None, None).inputs({}) == {layer.FOLDER: {}}  # type: ignore[arg-type]
+    (fleet / export.TAKEN).write_bytes(b"\xff")
+    assert await made.inputs({}) == {layer.UNFOLDED: "the fleet's folder holds a file that is no UTF-8 text"}
+    (fleet / export.TAKEN).write_text("")
+    monkeypatch.setattr(layer, "MOST", 64)
+    assert await made.inputs({}) == {layer.UNFOLDED: "the fleet's folder is past 64 bytes, more than a job is handed"}
 
 
 class Handing(StandIn):
@@ -250,7 +299,11 @@ async def test_the_service_asks_with_the_kept_keys_hands_the_backup_and_keeps_th
     unit = Handing()
     async with jobs_service(tmp_path, unit) as service:
         kept = waiting.Saves(service.store, _trail(rows), service.folder)
-        made = backup.Backups(service.store, kept.recipients, kept, _trail(rows))
+
+        async def folder() -> Mapping[str, str]:
+            return FOLDER
+
+        made = backup.Backups(service.store, kept.recipients, kept, _trail(rows), folder=folder)
         served = api.Api("3.1.0", (made.operation(service.jobs),))
         caller = api.Caller(frozenset({names.EXPORT_BACKUP}), role=Role.SERVICE)
         refused = await served.dispatch(api.Request(names.EXPORT_BACKUP, {jobs.REQUEST_ID: "r0"}), caller)
@@ -268,6 +321,7 @@ async def test_the_service_asks_with_the_kept_keys_hands_the_backup_and_keeps_th
         job = str(reply["result"]["id"])  # type: ignore[index]
         inputs = json.loads((service.folder / job / jobs.INPUTS).read_text())
         assert inputs["arguments"][verbs.SEALED] == both and (service.folder / job / jobs.HANDED_IN).exists()
+        assert inputs[layer.FOLDER] == FOLDER
         service.unit.end(job, "failed")
         await service.until(job, "failed")
         assert not (service.folder / job / jobs.HANDED_IN).exists()

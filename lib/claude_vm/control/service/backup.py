@@ -1,7 +1,7 @@
 """The scheduled export's side of the service (card L24, §16.11): names.EXPORT_BACKUP's row, kept each day and made due
-once keys are kept; its operation, a job of no lock given the recipients and, in its folder, the store's checked backup;
-the last export's end, the copy's check and the store's size against its bound, the health record's; and the exports
-waiting past the newest KEPT, the new one counted, removed, audited."""
+once keys are kept; its operation, a job of no lock given the recipients and the fleet's folder and, in its folder, the
+store's checked backup; the last export's end, the copy's check and the store's size against its bound, the health
+record's; and the exports waiting past the newest KEPT, the new one counted, removed, audited."""
 
 from __future__ import annotations
 
@@ -45,8 +45,9 @@ def _now() -> int:
 
 
 class Backups:
-    """The exports of store: each job handed the store's checked backup, made beside the store as BACKUP, and sealed to
-    recipients' answer; the waiting exports read and removed through saves, each removal one row written by act."""
+    """The exports of store: each job handed the store's checked backup, made beside the store as BACKUP, and the
+    fleet's folder folder reads (none where not given), and sealed to recipients' answer; the waiting exports read and
+    removed through saves, each removal one row written by act."""
 
     def __init__(
         self,
@@ -55,8 +56,10 @@ class Backups:
         saves: Saves,
         act: Act,
         clock: Callable[[], int] = _now,
+        folder: Callable[[], Awaitable[Mapping[str, str]]] | None = None,
     ) -> None:
         self.store = store
+        self.folder = folder
         self.recipients = recipients
         self.saves = saves
         self.act = act
@@ -65,8 +68,19 @@ class Backups:
 
     @property
     def plan(self) -> jobs.Plan:
-        """The job's plan: no lock, one stage, and the backup handed into its folder before it starts."""
-        return jobs.Plan(lambda arguments: {}, lambda arguments: [STAGE], self.handed)
+        """The job's plan: no lock, one stage, the backup handed into its folder before it starts, and the fleet's
+        folder in its inputs."""
+        return jobs.Plan(lambda arguments: {}, lambda arguments: [STAGE], self.handed, self.inputs)
+
+    async def inputs(self, arguments: Mapping[str, object]) -> Mapping[str, object]:
+        """The fleet's folder as the controller holds it (layer.FOLDER, card L78), or why it is not read
+        (layer.UNFOLDED), which the job fails with."""
+        from claude_vm.control import layer
+
+        try:
+            return {layer.FOLDER: {} if self.folder is None else dict(await self.folder())}
+        except layer.Unread as unread:
+            return {layer.UNFOLDED: str(unread)}
 
     async def handed(self, folder: Path) -> None:
         """The store backed up and checked beside itself (BACKUP), then that copy handed into folder (jobs.HANDED_IN);
