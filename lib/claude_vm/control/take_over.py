@@ -1,8 +1,8 @@
 """init --import --take-over at the person's computer (card L25d, §16.11): refused while the controller answers, taken
 on the control VM's ID typed (X76), then under the fleet's lock: each host signed in (a dead one left behind), the
 control VM refused while it runs and set not to start at boot, the last export imported by the passphrase, the VMs
-listed, the record, every pool's mark, each token made again and this computer's key put on each VM (engine/rekey.py),
-each kept as done in retire.json; control --retire then finishes it as a retire past its record."""
+listed with the adopted machines (card L25e), the record, every pool's mark, each token made again and this computer's
+key put on each VM (engine/rekey.py), each kept as done in retire.json; control --retire then finishes it."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from ..fleet.paths import Home
     from ..runs.attached import Context
     from ..secret import Secret
+    from . import retire_machines
 
 PROGRAM_ROOT = Path(__file__).resolve().parents[3]
 ALONE: Final = (
@@ -158,8 +159,8 @@ class Made:
 
 
 class Taken(Protocol):
-    """This computer's acts: each host signed in, the control VM kept down, the export imported and the VMs the pools
-    hold listed as each host's administrator, each refusal a retire.Refused."""
+    """This computer's acts: each host signed in, the control VM kept down, the export imported, the VMs the pools
+    hold listed as each host's administrator and the adopted machines judged, each refusal a retire.Refused."""
 
     async def reached(self) -> list[str]: ...
 
@@ -168,6 +169,8 @@ class Taken(Protocol):
     async def taken_in(self, export: Path, passphrase: Secret, again: Line) -> retire.Imported: ...
 
     async def planned(self) -> tuple[str, ...]: ...
+
+    async def adopted(self) -> tuple[retire_machines.Judged, ...]: ...
 
 
 Parts = Callable[["Context", "Home", retire.Plan, Mapping[str, str], Callable[[str], None], Line], Made]
@@ -308,7 +311,7 @@ def _made(
         say=say,
         again=again,
     )
-    here.append(Here(ctx, home, plan, every, admin, environ, again))
+    here.append(Here(ctx, home, plan, every, admin, environ, again, key))
 
     def close() -> None:
         here[0].close()
@@ -548,6 +551,10 @@ async def taken(
                 say(imported.said)
                 await asyncio.to_thread(retire._keep, home, plan.controller, **{retire.EXPORTED: imported.digest})
             plan = dataclasses.replace(plan, vms=await made.over.planned())
+            adopted = await made.over.adopted()
+            if adopted:
+                say("\n".join((retire_run.MACHINES, *(each.said for each in adopted))))
+            plan = dataclasses.replace(plan, machines=tuple(each.name for each in adopted if each.on_list))
             await asyncio.to_thread(retire._recorded, home, plan)
             say(RECORDED.format(file=file, controller=plan.controller, count=len(plan.vms)))
         if not kept.get(retire.MARKED):

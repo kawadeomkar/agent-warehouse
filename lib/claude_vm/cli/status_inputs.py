@@ -609,12 +609,15 @@ def listed(
     controller: str | None = None,
     controllers: Sequence[str] = (),
     readers: Mapping[str, list[str]] | None = None,
+    ours: fleet_record.FleetRecord | None = None,
 ) -> dict[str, Any]:
     """What aw status reads the machines machines.yml lists by (cli/status_pool.py's Listed): each one, of names alone
     where names are given (in any case), known as a VM is, reached at its own address, port and account with its host
     key checked under its identity alone, with its alias of the fleet fleet_id, if any, its marker read for that fleet
-    and the record's controller, controllers' keys and, with fleet_id, readers' (_vm's read) handed in; or
-    machines.yml's refusal in their place. No secret is held against one."""
+    and the record's controller, controllers' keys and, with fleet_id, readers' (_vm's read) handed in, ours' retire's
+    line for them (mode.left: card L25e); or machines.yml's refusal in their place. No secret is held against one."""
+    from claude_vm.fleet import mode
+
     known_hosts, control_dir = _known_hosts(environ), str(paths.control_dir(environ))
     given: dict[str, Any] = {"home": fleet, "known_hosts": known_hosts, "machines": [], "refused": ""}
     try:
@@ -624,6 +627,8 @@ def listed(
     asked = {name.lower() for name in names}
     aliased = _aliased(environ, fleet_id) if found and fleet_id else []
     rows = []
+    left = mode.left(ours, [machine.name for machine in found]) if ours is not None else None
+    given = {**given, "left": left or ""}
     for machine in found:
         if asked and machine.name.lower() not in asked:
             continue
@@ -737,6 +742,7 @@ def hostless(fleet: paths.Home, opts: Opts, *, environ: Mapping[str, str]) -> di
             controller=controller,
             controllers=held,
             readers=_readers(ours),
+            ours=ours,
         ),
     }
 
@@ -872,6 +878,7 @@ def load(
         controller=controller,
         controllers=controllers,
         readers=_readers(ours),
+        ours=ours,
     )
     machines_listed = {str(one["name"]) for one in given["machines"]}
 

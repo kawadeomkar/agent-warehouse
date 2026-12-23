@@ -1,7 +1,8 @@
 """aw control --retire at the person's computer (card L25c, §16.11), from a client (client/remote.py) and from a record
 at none (bootstrap.py): the plan said, the fleet's ID typed, then retire.py's retired over the held controller
-(client/bridged.py's Bridged), each host's administrator (retire_hosts.Admin) and this computer (Here); --give-up and
-rekey, retire.py's given_up and rekeyed over Bridged; each a run with its record and text log."""
+(client/bridged.py's Bridged), each host's administrator (retire_hosts.Admin) and this computer (Here, the adopted
+machines by retire_machines.py's acts: card L25e); --give-up and rekey, retire.py's given_up and rekeyed over Bridged;
+each a run with its record and text log."""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
     from ..runs.attached import Context
     from ..schema.words import Line
     from ..secret import Secret
+    from . import retire_machines
     from .client import bridged, state
     from .retire_hosts import Admin
 
@@ -55,6 +57,7 @@ PLAN_CLOSING: Final = (
     " token is still to be made again and the control VM deleted, with its tailnet device."
 )
 NONE_LISTED: Final = "none, as the fleet's pools hold no VM"
+MACHINES: Final = "The fleet's adopted machines, as machines.yml lists them:"
 TWICE_ONE: Final = (
     "error: the fleet's pool on {host} lists two VMs named {name}, in any case, and a retire takes each VM once by its"
     " name: rename or remove one, then run {retire} again; nothing was handed back or changed"
@@ -123,7 +126,8 @@ class Here:
     """retire.Over at this computer over places, each host of the fleet: the plan's VMs listed as each host's
     administrator before the import (planned), each host opened as a run opens it after it (the import's vault),
     and machines.proved, listed and unkeyed across them, each machines.Refused a retire.Refused (review 665's M3),
-    naming again as the run that goes on (the take-over's, card L25d)."""
+    naming again as the run that goes on (the take-over's, card L25d); the adopted machines machines.yml lists, by
+    retire_machines.py's acts, the vault opened by vault_key once imported (card L25e)."""
 
     def __init__(
         self,
@@ -134,11 +138,13 @@ class Here:
         admin: Admin,
         environ: Mapping[str, str],
         again: Line = retire.RETIRE,
+        vault_key: Callable[[], Secret] | None = None,
     ) -> None:
         import contextlib
 
         self.ctx, self.home, self.plan, self.places, self.admin = ctx, home, plan, tuple(places), admin
-        self.again = again
+        self.again, self.vault_key = again, vault_key
+        self.left_whole: list[str] = []
         self.environ = dict(environ)
         self.stack = contextlib.ExitStack()
         self.hosts: list[Host] = []
@@ -220,24 +226,54 @@ class Here:
             names.extend(await asyncio.to_thread(_listed, host, self.again))
         return tuple(names)
 
-    async def proved(self, vms: Sequence[str]) -> tuple[retire.Proof, ...]:
-        from . import machines
+    def _listed_machines(self) -> tuple[str, ...]:
+        from ..fleet import machines as listed_machines
+        from . import retire_machines
 
-        found: dict[str, retire.Proof] = {}
+        try:
+            return retire_machines.listed_names(self.home)
+        except listed_machines.Refused as refused:
+            raise retire.Refused(_sentence(refused)) from None
+
+    async def adopted(self) -> tuple[retire_machines.Judged, ...]:
+        """Each machine machines.yml lists judged before the yes by its marker, read as the person with no vault
+        (retire_machines.judged)."""
+        import asyncio
+
+        from . import retire_machines
+
+        names = await asyncio.to_thread(self._listed_machines)
+        async with retire_machines.reached(self.ctx, self.home, names, self.environ, None) as found:
+            return await retire_machines.judged(found, self.plan.fleet, self.plan.controller)
+
+    def _key(self) -> Secret | None:
+        return self.vault_key() if self.vault_key is not None else None
+
+    async def proved(self, vms: Sequence[str]) -> tuple[retire.Proof, ...]:
+        import asyncio
+
+        from . import machines, retire_machines
+
+        adopted, vms = retire_machines.among(vms, await asyncio.to_thread(self._listed_machines))
+        key = await asyncio.to_thread(self._key) if adopted else None
+        async with retire_machines.reached(self.ctx, self.home, adopted, self.environ, key) as reached:
+            found: dict[str, retire.Proof] = {each.name: each for each in await retire_machines.proved(reached)}
         for host in await self._opened():
             pending = [name for name in vms if name not in found]
             proofs = await machines.proved(self.ctx, host, pending) if pending else ()
             found |= {each.name: each for each in proofs if not each.gone}
-        return tuple(found.get(name, retire.Proof(name, gone=True)) for name in vms)
+        return tuple(found.get(name, retire.Proof(name, gone=True)) for name in (*adopted, *vms))
 
     async def unkeyed(
         self, vms: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
     ) -> tuple[str, ...]:
         import asyncio
 
+        from . import retire_machines
+
+        adopted, pending = retire_machines.among(vms, await asyncio.to_thread(self._listed_machines))
+        told = list(await self._finished(adopted, keys, done) if adopted else ())
         hosts = await self._opened()
-        told: list[str] = []
-        pending = list(vms)
         for host in hosts:
             here = {name.casefold() for name in await asyncio.to_thread(_listed, host, self.again)}
             mine = [name for name in pending if name.casefold() in here]
@@ -245,6 +281,24 @@ class Here:
             told.extend(await self._unkeyed(host, mine, keys, done))
         told.extend(await self._unkeyed(hosts[0], pending, keys, done) if pending else ())
         return tuple(told)
+
+    async def _finished(
+        self, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
+    ) -> tuple[str, ...]:
+        """Step 8 for the adopted machines names (retire_machines.finished), those left whole kept for refused."""
+        import asyncio
+
+        from . import retire_machines
+
+        key = await asyncio.to_thread(self._key)
+        named = {"fleet": self.plan.fleet, "controller": self.plan.controller, "key": keys[0], "done": done}
+        async with retire_machines.reached(self.ctx, self.home, names, self.environ, key) as reached:
+            found = await retire_machines.finished(reached, **named, stopping=self.ctx.stopping.is_set)
+        self.left_whole[:] = found.refused
+        return found.said
+
+    def refused(self) -> tuple[str, ...]:
+        return tuple(self.left_whole)
 
     async def _unkeyed(
         self, host: Host, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
@@ -324,7 +378,7 @@ def _made(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str
     key = partial(bootstrap.vault_key, every[0], environ)
     waits = bootstrap._Waits(stop=ctx.stopping)
     admin = retire_hosts.Admin(home, every, retire_hosts.signing_in(ctx), key, api, waits=waits, say=say)
-    here.append(Here(ctx, home, plan, every, admin, environ))
+    here.append(Here(ctx, home, plan, every, admin, environ, vault_key=key))
 
     def close() -> None:
         here[0].close()
@@ -377,10 +431,16 @@ async def _retired(
         say(refused.sentence)
         return refused.status
     try:
+        adopted: tuple[retire_machines.Judged, ...] = ()
         if plan.stage == retire.FRESH:
             plan = dataclasses.replace(plan, vms=await made.over.planned())
             made.over.plan = plan
+            adopted = await made.over.adopted()
+            plan = dataclasses.replace(plan, machines=tuple(each.name for each in adopted if each.on_list))
+            made.over.plan = plan
         say(_planned(plan))
+        if adopted:
+            say("\n".join((MACHINES, *(each.said for each in adopted))))
         typed = await ask.ask(ctx, ASKED.format(fleet=plan.fleet, controller=plan.controller), "")
         if str(typed).strip() != plan.fleet:
             said = DECLINED.format(fleet=plan.fleet)
