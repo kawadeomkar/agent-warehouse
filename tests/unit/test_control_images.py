@@ -360,6 +360,43 @@ async def test_each_host_s_newest_build_says_whose_template_waits_for_a_computer
     assert [item for item in unsaid if item.kind == images.REPAIR] == []
 
 
+@pytest.mark.anyio
+async def test_a_repair_a_computer_made_is_marked_made_until_a_newer_build_of_its_host_lists_it_again(
+    tmp_path: Path,
+) -> None:
+    """Card L82 (review 715's M1): Attention.made marks the repair the list holds of a host made, by the build job that
+    listed it (item.job, item.made_at), so the service offers it no computer again, forget keeping it; a newer build's
+    item of the host is not made, and forget takes the older build's mark away; a host with no repair marks nothing."""
+    line = {"kind": images.REPAIR, "machine": "lab", "text": "waits", "data": {"command": "aw y"}}
+    events = {job: [line] for job in ("0000000000000001", "0000000000000002")}
+
+    async def said(job: str) -> list[dict[str, object]]:
+        return events.get(job, [])
+
+    async with _service(tmp_path) as running:
+        await images.put(running.scheduler, 0, HOSTS)
+
+        async def built(job: str, at: int) -> None:
+            await running.store.write(
+                lambda c: c.execute(
+                    "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at, ended_at) "
+                    "VALUES (?, ?, 'succeeded', ?, '{\"host\":\"lab\"}', 0, ?)",
+                    (job, BUILD, schedule.request_id(images.build_row("lab"), at), at),
+                )
+            )
+
+        listed = attention.Attention(running.store, Read(), running.seal, clock=lambda: 7, said=said)
+        await built("0000000000000001", 900)
+        assert await listed.made("lab") and not await listed.made("nuc")
+        [item] = [item for item in await listed.items() if item.kind == images.REPAIR]
+        assert (item.job, item.made_at, item.dismissed_at) == ("0000000000000001", 7, None)
+        assert await listed.forget() == 0
+        await built("0000000000000002", 950)
+        [item] = [item for item in await listed.items() if item.kind == images.REPAIR]
+        assert (item.job, item.made_at) == ("0000000000000002", None)
+        assert await listed.forget() == 1 and await listed.forget() == 0
+
+
 def test_on_the_root_ssh_route_the_build_job_compares_by_gets_and_builds_the_golden_its_build_vm_taking_the_fleet_key(
     lab: Lab,  # noqa: F811
     monkeypatch,

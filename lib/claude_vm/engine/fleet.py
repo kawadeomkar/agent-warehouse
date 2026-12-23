@@ -1309,19 +1309,21 @@ def retire_refusal(held: FleetRecord, names: Sequence[str]) -> str | None:
     return said(RETIRE_LEFT, {**values, "retire": Line("control", {"retire": True}, host_flag="")})
 
 
-def marked(host: Host) -> None:
+def marked(host: Host, controller: str | None = None) -> None:
     """None where host's pool's mark lets a run change host's fleet, as requested judges it first; else Refused, in
-    the mark's sentence or why the pool could not be read: an image job's at a controller (card L79)."""
+    the mark's sentence or why the pool could not be read: an image job's at a controller (card L79); given controller,
+    the control VM a client's record names, a client's repair's, judged as at that control VM (card L82)."""
     try:
         comment = _pool(host).comment
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
-    _marked(host, comment)
+    _marked(host, comment, controller)
 
 
-def _marked(host: Host, comment: str) -> None:
+def _marked(host: Host, comment: str, controller: str | None = None) -> None:
     handed = host.home.handed
-    rule = mark.refusal(comment, host.fleet, None if handed is None else handed.controller)
+    own = controller if controller is not None else None if handed is None else handed.controller
+    rule = mark.refusal(comment, host.fleet, own)
     if rule is not None:
         raise Refused(sentence(rule))
 
