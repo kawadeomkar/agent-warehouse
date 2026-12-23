@@ -894,25 +894,90 @@ def test_a_deploy_check_at_a_controller_of_a_machine_its_key_holder_files_no_key
         assert ("aw release pi" in text and "at a terminal" not in text) == controller, text
 
 
-def test_a_job_whose_own_id_is_not_its_record_s_controller_refuses_in_the_control_vm_s_words() -> None:
-    """Card L46s, review 708's L5: a deploy job handed no own ID, or one its record does not name, decides nothing and
-    says so as the control VM (deploy._owned's UNOWNED, fleet.Refused, which the walk says as its refusal) before any
-    party is decided, never fleet.json's fault to restore; at a computer the same record is a client's party."""
+def test_a_job_whose_own_id_is_not_its_record_s_controller_refuses_in_the_control_vm_s_words(tmp_path: Path) -> None:
+    """Card L46s, review 708's L5 and 712's L-A: a deploy job handed no own ID, or one its record does not name, decides
+    nothing in its walk (_adopted) or its --check (_checked) and says so as the control VM (deploy._owned's UNOWNED,
+    fleet.Refused, which the walk says as its refusal) before any party is decided or marker read, never fleet.json's
+    fault to restore; at a computer the same record is a client's party."""
+    from test_aw_automation_account import PERSON
+
     from claude_vm.engine import adoption
+    from claude_vm.ssh import runner
 
     named = SimpleNamespace(
         format=adoption.CONTROLLED, fleet=FLEET_ID, controller=CONTROLLER, handing_over=None, retiring=None
     )
+    identity = runner.listed_identity("pi")
+    known = tmp_path / "known_hosts"
+    known.write_text(f"{identity} {' '.join(PERSON.split()[:2])}\n")
+    target, at = SimpleNamespace(name="pi", identity=identity), SimpleNamespace(known_hosts=known, identity=identity)
+    asked = deploy.Asked(stage=None, chosen=("pi",), plan=cast("Any", None), configuring=cast("Any", None))
+    unread = SimpleNamespace()
+    nothing: tuple[Any, ...] = (None, {}, {}, [])
     for own in ("", "d0d0d0d0-0000-4000-8000-00000000d0d0"):
-        host = SimpleNamespace(fleet=named, home=SimpleNamespace(handed=SimpleNamespace(controller=own)))
-        with pytest.raises(fleet.Refused) as refused:
+        host = SimpleNamespace(environ={}, fleet=named, home=SimpleNamespace(handed=SimpleNamespace(controller=own)))
+        with pytest.raises(fleet.Refused) as owned:
             deploy._owned(cast("Any", host))
-        assert refused.value.sentence.startswith("this control VM's copy of the fleet's record") and (
-            "aw control" in refused.value.sentence
-        ), refused.value.sentence
+        with pytest.raises(fleet.Refused) as walked:
+            asyncio.run(
+                deploy._adopted(cast("Any", unread), cast("Any", host), asked, cast("Any", (None, (), ())), *nothing)
+            )
+        with pytest.raises(fleet.Refused) as checked:
+            asyncio.run(
+                deploy._checked(cast("Any", unread), cast("Any", host), cast("Any", None), (target, at), asked, {})
+            )
+        for name, refused in (("_owned", owned), ("_adopted", walked), ("_checked", checked)):
+            sentence = refused.value.sentence
+            assert sentence.startswith("this control VM's copy of the fleet's record"), (name, sentence)
+            assert "aw control" in sentence, (name, sentence)
     computer = SimpleNamespace(fleet=named, home=SimpleNamespace(handed=None))
     deploy._owned(cast("Any", computer))
     assert adoption.party_of(cast("Any", named)).kind is adoption.Kind.CLIENT
+
+
+def test_a_configure_at_a_controller_of_a_machine_whose_key_changed_says_the_control_vm_s_way(tmp_path: Path) -> None:
+    """Card L46s, review 708's M2 and 712's L-B: configure's reach of a listed machine whose host key changed says, at a
+    controller, a release and a hand-over again from a computer of the fleet (configure.REKEY_AT_CONTROLLER), never a
+    deploy at a terminal; at a computer, the terminal's way (configure.rekey_way)."""
+    from claude_vm.engine import configure
+    from claude_vm.ssh import runner
+
+    known = tmp_path / "known_hosts"
+    known.write_text("")
+    identity = runner.listed_identity("pi")
+    pi = fleet.Target(
+        kind=fleet.MACHINE,
+        name="pi",
+        identity=identity,
+        host=fleet.LISTED,
+        node="",
+        vmid=0,
+        user="me",
+        address="192.0.2.40",
+    )
+    reached = SimpleNamespace(hop=None, known_hosts=known)
+    changed = "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed."
+
+    async def targets(found: Any) -> Any:
+        return [reached]
+
+    async def ensure(reached_: Any) -> Any:
+        return SimpleNamespace(ok=False, said=changed)
+
+    for handed, wanted in ((SimpleNamespace(controller=CONTROLLER), "aw release pi"), (None, "at a terminal")):
+        reaching = object.__new__(configure.Configuring)
+        given = {
+            "target": pi,
+            "host": SimpleNamespace(home=SimpleNamespace(handed=handed), environ={}),
+            "route": SimpleNamespace(targets=targets, ensure=ensure),
+            "ctx": SimpleNamespace(job=None),
+        }
+        for key, value in given.items():
+            object.__setattr__(reaching, key, value)
+        object.__setattr__(reaching, "step", lambda *given_, **more: None)
+        with pytest.raises(configure.Failed) as failed:
+            asyncio.run(reaching._reach())
+        assert wanted in str(failed.value), str(failed.value)
 
 
 def test_a_deploy_s_hop_is_made_from_the_hop_key_the_key_holder_keeps_asked_then_alone_and_once(

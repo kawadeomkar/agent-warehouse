@@ -1231,6 +1231,7 @@ async def _checked(
     (CHECK_ASKS), the real run's own line where it asks none, its refusal of an unfinished one beside --tags
     (CHECK_UNFINISHED), or why it was not read."""
     target, at = machine
+    _owned(host)
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
     deploy = Line("deploy", {"names": [target.name], **({"adopt": True} if asked.adopt else {})}, host_flag="")
     opening = asked if controlled(host) is not None else dataclasses.replace(asked, terminal=True)
@@ -1256,7 +1257,6 @@ async def _checked(
             return said(CHECK_VAULT_OTHER, fields), True
         shown = "" if kept else _shown(target, at, key)
         before = said(CHECK_VAULT if same else CHECK_VAULT_TYPE, fields) + "\n" if kept else ""
-    _owned(host)
     party = adoption.party_of(host.fleet, own=controlled(host))
     decision = adoption.decide_party(party, read, way, machine=target.name)
     unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)

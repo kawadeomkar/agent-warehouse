@@ -883,6 +883,48 @@ def test_a_helper_verb_as_the_person_goes_through_the_logged_in_account_s_sudo_n
     ], helped
 
 
+def test_holding_as_the_person_asks_sshd_for_the_person_s_files_and_lists_them_as_the_person(
+    monkeypatch, tmp_path
+) -> None:
+    """Card L46s, review 712's M-A: keylines.holding with person, as --remove-key reads at a controller, asks sshd -T as
+    root for the person's files (keylines-files) and reads them as the person through the login's sudo
+    (keylines-list), the connection read as the login itself: never aw-auto's files, which hold no such key."""
+    from claude_vm.guest import keylines
+
+    helped: list[tuple[str, object, str, bool]] = []
+    words = (".ssh/authorized_keys",)
+    listed = keylines.Listed(files=(keylines.File(words[0], "read"),), lines=(), source="", unread=())
+
+    async def helper(job_, target, verb_, *, asked=None, person="", as_root=True, **more):
+        account_ = asked.get("account") if isinstance(asked, dict) else None
+        helped.append((verb_, account_, person, as_root))
+        return SimpleNamespace()
+
+    async def nothing(*given, **more):
+        return {}
+
+    offered = SimpleNamespace(fingerprints=frozenset(), unread=())
+    monkeypatch.setattr(keylines.remote, "helper", helper)
+    monkeypatch.setattr(keylines, "_shown", nothing)
+    monkeypatch.setattr(keylines, "_offered", lambda *given: _settled(offered))
+    monkeypatch.setattr(keylines, "connection_outcome", lambda outcome: None)
+    monkeypatch.setattr(keylines, "files_outcome", lambda outcome: (words, "sshd", False))
+    monkeypatch.setattr(keylines, "listed_outcome", lambda *given: listed)
+    me = runner.Target(
+        identity="agent-warehouse-machine-pi",
+        address="192.0.2.40",
+        account="aw-auto",
+        control_dir=tmp_path,
+        known_hosts=tmp_path / "known_hosts",
+    )
+    held = asyncio.run(keylines.holding(None, me, "SHA256:" + "A" * 43, name="pi", env={}, person="me"))
+    assert held.lines == () and helped == [
+        (keylines.CONNECTION, None, "", False),
+        (keylines.FILES, "me", "", True),
+        (keylines.LIST, "me", "me", False),
+    ], helped
+
+
 async def _settled(value: object) -> object:
     return value
 
