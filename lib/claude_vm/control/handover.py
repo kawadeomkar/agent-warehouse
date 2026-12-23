@@ -65,6 +65,7 @@ RESTORE_FIELDS: Final = STORE_FIELDS | {
 SYSTEMCTL: Final = ("systemctl",)
 IMPORTED: Final = "imported"
 REKEYED: Final = "rekeyed"
+DONE: Final = "done"
 NAMED: Final = re.compile(r"[0-9a-f]{64}")
 SERVICE_MOST: Final = 120.0
 UNRESTORED: Final = "The restore's request is not of its form: nothing was done."
@@ -583,17 +584,21 @@ def _store_request(request: Mapping[str, Any]) -> tuple[str, bool, dict[str, str
 
 
 def _rekeyed(ask: Ask, passphrase: str, marker: Path, digest: str) -> str | None:
-    """The export's store re-keyed by root once for the rebuild of digest, before the machine slot is made, so that no
-    wrap a hand-back made of the identity it held opens what the rebuilt controller seals (§16.11's rule 5): the name of
-    that identity, kept in marker beside digest so a rebuild run again knows it; None where unknown."""
+    """The export's store re-keyed by root once for the rebuild of digest, before the machine slot is made (§16.11's
+    rule 5): the name of the identity it held, written in marker beside digest before the re-key and marked DONE after,
+    so a rebuild run again re-keys only where it is not and keeps the name the first run read; None where unknown."""
     kept = (_read(marker) or "").split()
-    if kept[:1] == [digest]:
-        return kept[1] if len(kept) == 2 and NAMED.fullmatch(kept[1]) else None
-    status = _asked(ask, "status", {})
-    before = status.get("identity") if isinstance(status, Mapping) else None
-    named = before if isinstance(before, str) and NAMED.fullmatch(before) else None
+    if kept[:1] == [digest] and len(kept) in (2, 3):
+        named = kept[1] if NAMED.fullmatch(kept[1]) else None
+        if kept[2:] == [DONE]:
+            return named
+    else:
+        status = _asked(ask, "status", {})
+        before = status.get("identity") if isinstance(status, Mapping) else None
+        named = before if isinstance(before, str) and NAMED.fullmatch(before) else None
+        _written(marker, f"{digest} {named or '-'}\n".encode())
     _asked(ask, "rekey", {"secret": passphrase})
-    _written(marker, f"{digest} {named or '-'}\n".encode())
+    _written(marker, f"{digest} {named or '-'} {DONE}\n".encode())
     return named
 
 

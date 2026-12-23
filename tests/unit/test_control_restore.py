@@ -43,7 +43,7 @@ from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
 from claude_vm.control.keys.service import Holder
 from claude_vm.control.names import Role
-from claude_vm.control.service import admission, api, attention, audit, controls
+from claude_vm.control.service import admission, api, attention, audit, controls, jobs
 from claude_vm.control.service import saves as saves_service
 from claude_vm.control.service import store as service_store
 from claude_vm.control.service.page import control as page_control
@@ -257,22 +257,20 @@ class Units:
 
 
 async def _restored(units: Units, request: dict, document: bytes, packed: bytes, folder: Path) -> dict:
-    """The restore step run with units and the key holder they restart, the service's store its own (STORE)."""
+    """The restore step run with units and the key holder they restart, the service's store its own (STORE), a machine
+    slot made where the request asks one, as test_control_handover.py's _stored makes it."""
     loop = asyncio.get_running_loop()
 
     def ask(method: str, params: Mapping[str, str]) -> object:
         return _asking(units.holder, loop)[0](method, params)
 
+    def make() -> str:
+        ask("slot.add", {"slot": keys_store.MACHINE, "secret": "a made up machine secret"})
+        (folder / "slot-key").write_text("tpm2\n")
+        return "tpm2"
+
     return await asyncio.to_thread(
-        handover.restored,
-        request,
-        document,
-        packed,
-        ask,
-        lambda: "never",
-        str(folder / "slot-key"),
-        units,
-        units.folder,
+        handover.restored, request, document, packed, ask, make, str(folder / "slot-key"), units, units.folder
     )
 
 
@@ -283,9 +281,9 @@ def _laptop() -> sealed.Identity:
 
 
 def _framed(
-    found: restore.Restored, passphrase: str = PASSPHRASE, computer: str | None = None
+    found: restore.Restored, passphrase: str = PASSPHRASE, computer: str | None = None, machine: bool = False
 ) -> tuple[dict, bytes, bytes]:
-    request = {"passphrase": passphrase, "machine": False, "secrets": {"audit_token@lab": NEW_AUDIT}}
+    request = {"passphrase": passphrase, "machine": machine, "secrets": {"audit_token@lab": NEW_AUDIT}}
     request |= {"device": "laptop", "controller": OWN_ID}
     request["computer"] = str(_laptop().to_public()) if computer is None else computer
     sized, tail = rebuilt.framed(request, found)
@@ -337,7 +335,7 @@ async def test_the_key_holder_s_store_opens_by_the_passphrase_before_the_service
     assert (token.reveal(), version) == (NEW_AUDIT, 2) and keys_store.GITHUB_LOGIN not in held.kept
     old = keys_store.Store.load(tmp_path / "keys-old")
     released = hashlib.sha256(recipient.encode()).hexdigest()
-    assert (units.folder / handover.REKEYED).read_text().split() == [found.digest, released]
+    assert (units.folder / handover.REKEYED).read_text().split() == [found.digest, released, handover.DONE]
     _, secrets = keys_store.exported_document(held.exported().encode())
     exported_identity = None if old is None else old.opened(keys_store.PASSPHRASE, Secret(PASSPHRASE))
     assert exported_identity is not None
@@ -404,22 +402,60 @@ def test_the_service_s_state_folder_is_taken_off_where_it_cannot_be_set_and_one_
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("machine", [False, True])
 @pytest.mark.parametrize("failing", ["restart", "stop"])
 async def test_a_restore_stopped_at_each_unit_s_call_is_finished_by_running_it_again(
-    tmp_path: Path, exported, failing: str, monkeypatch
+    tmp_path: Path, exported, failing: str, machine: bool, monkeypatch
 ) -> None:
     """The key holder's restart or the service's stop refused ends the step; the same request again goes on from what
     was done and leaves the export's store in place, its key holder opened, the service stopped for the tailnet's
-    step to start."""
+    step to start; with a machine slot made before the stop, the run again re-keys nothing (review 710's L2)."""
     data, key, _, _ = exported
     found = restore.opened(data, [Secret(str(key))])
     units = Units(_folders(tmp_path, monkeypatch), failing)
     with pytest.raises(handover.Unhanded, match=f"systemctl {failing} ended with exit 1"):
-        await _restored(units, *_framed(found), tmp_path)
-    answer = await _restored(units, *_framed(found), tmp_path)
+        await _restored(units, *_framed(found, machine=machine), tmp_path)
+    first = None if units.holder.store is None else units.holder.store.recipient
+    answer = await _restored(units, *_framed(found, machine=machine), tmp_path)
+    assert units.holder.store is not None and (units.holder.store.recipient == first or failing == "restart")
     assert answer["ok"] and restore.setting(_service_store(), restore.IMPORTED) == found.digest
     assert units.calls.count(("stop", names.SERVICE_UNIT)) == (2 if failing == "stop" else 1)
     assert ("start", names.SERVICE_UNIT) not in units.calls
+
+
+@pytest.mark.anyio
+async def test_a_rebuild_stopped_after_its_re_key_keeps_the_name_it_read_and_names_the_export_s_release_by_it(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Review 710's L1 and L2 (probe P1b): the rebuild writes the identity it is about to re-key away before the
+    re-key, so one stopped before its word that the re-key is done re-keys again on the run again, yet keeps that
+    first name; and an export whose service store records a release with no identity is named by it."""
+    taken = sqlite3.connect(":memory:")
+    key = _laptop()
+    taken.deserialize(await _store(tmp_path / "service-old", saves=str(key.to_public())))
+    jobs.released(taken, "laptop", 1)
+    taken.commit()
+    document, recipient = _document(tmp_path / "keys-old")
+    found = restore.opened(_sealed(taken.serialize(), document, key), [Secret(str(key))])
+    units = Units(_folders(tmp_path, monkeypatch))
+    kept = handover._written
+    stopped: list[bytes] = []
+
+    def written(path: Path, data: bytes, account: str | None = None) -> None:
+        if path.name == handover.REKEYED and data.endswith(b"done\n") and not stopped:
+            stopped.append(data)
+            raise handover.Unhanded("stopped")
+        kept(path, data, account)
+
+    monkeypatch.setattr(handover, "_written", written)
+    with pytest.raises(handover.Unhanded, match="stopped"):
+        await _restored(units, *_framed(found), tmp_path)
+    await _restored(units, *_framed(found), tmp_path)
+    released = hashlib.sha256(recipient.encode()).hexdigest()
+    assert (units.folder / handover.REKEYED).read_text().split() == [found.digest, released, handover.DONE]
+    release = restore.setting(_service_store(), jobs.RELEASED)
+    assert release is not None and json.loads(release) == {"device": "laptop", "identity": released}
+    assert restore.setting(_service_store(), jobs.REKEY) == "laptop"
 
 
 @pytest.mark.anyio

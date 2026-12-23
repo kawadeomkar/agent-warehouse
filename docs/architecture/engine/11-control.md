@@ -1397,8 +1397,9 @@ holder, hold the controller for the re-key where they would lift the hold. Every
 first unlock (review 704's M1): `handover.restored` opens the export's store by the passphrase, then has root re-key
 it (`rekey`) before the machine slot is made, so a rebuilt controller never runs on an identity a hand-back may have
 wrapped, whichever computer rebuilds and whatever its export recorded, an export taken before the hand-back too; the
-key holder's release log is in no export, so the rebuild keeps the identity it re-keyed away beside the export's
-digest (`rekeyed` in the key holder's folder, so a rebuild run again does not re-key twice) and names it in a release
+key holder's release log is in no export, so the rebuild writes the identity it is about to re-key away beside the
+export's digest before the re-key and marks it done after (`rekeyed` in the key holder's folder: a rebuild run again
+re-keys only where it is not done, and keeps the name the first run read, review 710's L1) and names by it a release
 the export recorded unnamed. A rebuild from an export taken after a release lifts the hold it carried and is held for
 the re-key by the rebuilding computer's word, the hold its own (`restore.cleared`, review 698 on L73) and lifts the hold by giving up, owing nothing more, since the
 store holds a new identity. The re-key is at a person's approval: `store.rekey`, an approved act at a computer's bridge (as
