@@ -405,10 +405,12 @@ def _asked(
     values: Mapping[str, object],
     session: Fake | BaseException | list[Fake | BaseException],
     browse: control.Browse | None = None,
+    repair: remote.Repair | None = None,
     **run: object,
 ) -> tuple[int, str, str, list[int]]:
     """verb asked through remote.asked, each connect the next of session (the one session, where not a list, again
-    and again): the exit, what it said on out and err, one 1 for each connect."""
+    and again), repair its offer of a template's repair: the exit, what it said on out and err, one 1 for each
+    connect."""
     out, err, opened = io.StringIO(), io.StringIO(), []
     given = session if isinstance(session, list) else None
 
@@ -422,7 +424,16 @@ def _asked(
     words = types.SimpleNamespace(**{**vars(RUN), **run})
     controller = _controller(tmp_path)
     status = remote.asked(
-        controller, tmp_path, VERBS[verb], words, values, connect=connect, out=out, err=err, browse=browse
+        controller,
+        tmp_path,
+        VERBS[verb],
+        words,
+        values,
+        connect=connect,
+        out=out,
+        err=err,
+        browse=browse,
+        repair=repair,
     )
     return status, out.getvalue(), err.getvalue(), opened
 
@@ -960,7 +971,8 @@ def test_hello_s_release_is_kept_to_one_short_line() -> None:
 
 def test_the_client_imports_nothing_the_add_on_s_group_brings() -> None:
     """cli/dispatch.py loads control/client/remote.py by name, so it runs in a release with no group control: its
-    imports, all the way down, take none of the group's packages (tests/unit/test_aw_guards.py's ADD_ON)."""
+    imports, all the way down, take none of the group's packages (tests/unit/test_aw_guards.py's ADD_ON), nor do those
+    a deploy's repair offer loads when it runs (client/repair.py, card L82)."""
     code = (
         "import sys\n"
         f"sys.path.insert(0, {str(REPO / 'lib')!r})\n"
@@ -968,6 +980,8 @@ def test_the_client_imports_nothing_the_add_on_s_group_brings() -> None:
         "    sys.modules[name] = None\n"
         "import claude_vm.control.client.remote, claude_vm.control.client.follow, claude_vm.control.client.status\n"
         "import claude_vm.control.client.vault, claude_vm.control.client.hosts, claude_vm.control.client.released\n"
+        "import claude_vm.control.client.repair, claude_vm.control.service.attention\n"
+        "import claude_vm.control.service.admission\n"
         "import claude_vm.status.model, claude_vm.status.hosts, claude_vm.status.engine, claude_vm.tui.status\n"
         "import claude_vm.cli.status_inputs\n"
     )

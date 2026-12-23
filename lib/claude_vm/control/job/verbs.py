@@ -39,6 +39,10 @@ NAMED_MACHINES: Final = "named_machines"
 APPROVED: Final = jobs.MACHINES
 # §16.11
 REPAIRS: Final = "repairs"
+# §16.11
+OFFERED: Final = "offered"
+REPAIR: Final = "repair"
+REPAIR_FACTS: Final = ("host", "text", "command")
 MANY: Final = "many"
 SEALED: Final = "sealed"
 RECIPIENT: Final = re.compile(r"age1[02-9ac-hj-np-z]{58}")
@@ -54,9 +58,20 @@ HOSTING: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 
+# §16.11
+WAITS: Final = (
+    "the base template of the deploy's host waits for its repair, which a computer makes with the administrator's"
+    " credential: the computer builds it first, then asks the deploy again"
+)
+
+
 def refusals(method: str) -> dict[str, api.Error]:
-    """The codes a verb's ask is refused with where the service cannot name its host, each <method>.<HOSTING's>."""
-    return {f"{method}.{code}": api.Error(api.LIVE, sentence) for code, sentence in HOSTING.items()}
+    """The codes a verb's ask is refused with where the service cannot name its host, each <method>.<HOSTING's>; a
+    deploy's too where a computer is offered its host's base template's repair first (REPAIR, card L82)."""
+    found = {f"{method}.{code}": api.Error(api.LIVE, sentence) for code, sentence in HOSTING.items()}
+    if method == names.DEPLOY:
+        found[f"{method}.{REPAIR}"] = api.Error(api.LIVE, WAITS, REPAIR_FACTS)
+    return found
 
 
 HELD: Final = (
@@ -447,6 +462,8 @@ def operation(
         inputs = functools.partial(named, machines, repairs)
         planned = dataclasses.replace(planned, inputs=inputs, reached=reached)
     own = {HOSTED: api.Own("value", _host), MANY: api.Own("flag")}
+    if method == names.DEPLOY:
+        own[OFFERED] = api.Own("flag")
     if method == names.DESTROY:
         own[SEALED] = api.Own("value", recipients_of)
     served = made.operation(method, method, planned, own)
@@ -464,7 +481,9 @@ def operation(
             host = found[0]
         else:
             raise api.Refused(f"{method}.unhosted" if found else f"{method}.unopened")
-        own = {name: value for name, value in given.items() if name not in (MANY, SEALED, NAMED_MACHINES)}
+        if method == names.DEPLOY:
+            await _offered(repairs, given, host, caller)
+        own = {name: value for name, value in given.items() if name not in (MANY, SEALED, NAMED_MACHINES, OFFERED)}
         keys = await sealed() if sealed is not None and method == names.DESTROY else None
         given = {**own, HOSTED: host, **({MANY: True} if len(found) > 1 else {}), **({SEALED: keys} if keys else {})}
         if method == names.DEPLOY and listed is not None:
@@ -477,6 +496,22 @@ def operation(
 
 def _host(value: str) -> bool:
     return patterns.full("current_host", value)
+
+
+async def _offered(repairs: Repairs | None, given: Mapping[str, object], host: str, caller: api.Caller) -> None:
+    """Refused with REPAIR and the item's line where a computer (a bridge's device that is no agent's) asks a deploy
+    whose stage builds the template, not yet offered (OFFERED), while the list holds host's repair (card L82)."""
+    from claude_vm.engine import deploy, template
+
+    if repairs is None or caller.role is not names.Role.BRIDGE or caller.agent or given.get(OFFERED) is True:
+        return
+    if given.get("check") is True or deploy.stage_of(given) not in (None, template.STAGE):
+        return
+    for item in await repairs():
+        line = item.line
+        text, command = line.get("text"), line.get("command")
+        if (item.kind, item.machine) == (images.REPAIR, host) and isinstance(text, str) and isinstance(command, str):
+            raise api.Refused(f"{names.DEPLOY}.{REPAIR}", host=host, text=text, command=command)
 
 
 @dataclasses.dataclass(frozen=True)

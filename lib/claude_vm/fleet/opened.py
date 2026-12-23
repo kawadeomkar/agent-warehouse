@@ -263,12 +263,13 @@ def connect(
     environ: Mapping[str, str] | None = None,
     vault: Mapping[str, Secret] | None = None,
     vault_key: Secret | None = None,
+    client: Proxmox | None = None,
 ) -> Host:
-    """The host reached is, opened: see the module's docstring. values is every setting's value for the run against it
-    (overrides.resolve's), vault the vault's map and vault_key its key, where the caller opened it already, so that the
-    key is asked for once; read here where no vault is given. Refused, in one sentence, where the fleet has no record,
-    the vault cannot be opened or holds no token for the host, the host names no pool, or its files say no API that can
-    be reached. Sends nothing."""
+    """The host reached is, opened (the module's docstring): values every setting's value for the run (resolve's),
+    vault the vault's map and vault_key its key where the caller opened it, else read here; client, at a client the
+    administrator's login, in the token's place, no vault read (card L82). Refused, in one sentence, where the fleet has
+    no record, the vault cannot be opened or holds no token for the host, the host names no pool, or its files say no
+    API that can be reached. Sends nothing."""
     env = os.environ if environ is None else environ
     name = reached.host.name
     layout = hosts.Layout(home, env)
@@ -284,6 +285,8 @@ def connect(
                     {"init": Line("init")},
                 )
             )
+        if vault is None and client is not None:
+            vault = {}
         if vault is None:
             key_file, key_command = overrides.vault_key(values)
             vault_key = vaultkey.open(home, key_file=key_file, key_command=key_command, environ=env)
@@ -306,7 +309,7 @@ def connect(
     assert isinstance(pool, str) and isinstance(nic, str) and isinstance(user, str) and isinstance(default_name, str)
     return Host(
         name=name,
-        client=client_for(name, reached.fields, reached.anchor, values, tokens, env),
+        client=client if client is not None else client_for(name, reached.fields, reached.anchor, values, tokens, env),
         pool=pool,
         nic=nic,
         user=user,
