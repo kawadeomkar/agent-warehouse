@@ -41,6 +41,11 @@ REVOKE_NOTE: Final = (
     " jump end with that rewrite. A computer's editor devices, enrolled at it, stay: revoke each of them too where its"
     " key went with the computer."
 )
+HOLD_NOTE: Final = (
+    "The controller is held for the retire of {holder}: it starts no job but that retire's and an export. Finish or"
+    " give it up at {holder}; where {holder} cannot go on, lift the hold here, which waits for a person's approval as a"
+    " revoke does."
+)
 HELD_NOTE: Final = (
     "A machine taken from an editor is closed to it once its key file is rewritten: the editor's forwards through the"
     " jump end with that rewrite, those to the machines it still holds too, which it can open again."
@@ -188,7 +193,7 @@ class Agents:
 class Control:
     """The page as drawn: notices of reads not answered, the health card, the devices, the passkeys, the trail with its
     count of refusals in the last day and its lines of the guard's refusals and the key files' parts left, the jobs
-    open now, the agents' cap, and the saves' recovery keys."""
+    open now, the agents' cap, the saves' recovery keys, the review owed and the computer holding it for a retire."""
 
     notices: tuple[str, ...]
     health: Health
@@ -201,6 +206,7 @@ class Control:
     agents: Agents = Agents("", (), ())
     recoveries: tuple[Recovery, ...] = ()
     review: bool = False
+    holder: str = ""
 
 
 def _text(value: object, most: int = FIELD_MOST) -> str:
@@ -346,7 +352,9 @@ def control(
     agents = _agents(listed.get("agents") if isinstance(listed, Mapping) else None)
     kept = tuple(_recovery(one, now) for one in _listed(answers.get(saves.KEPT, {}), "recoveries"))
     review = isinstance(listed, Mapping) and listed.get("review") is True
-    return Control(tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs, agents, kept, review)
+    holder = _text(listed.get("holder")) if isinstance(listed, Mapping) else ""
+    shown = (tuple(notices), card, devices, keys, trail, failed, tuple(summary), jobs, agents, kept, review, holder)
+    return Control(*shown)
 
 
 def _agents(said: object) -> Agents:
@@ -397,7 +405,7 @@ def routes(page: Page, caller_of: Caller, clock: Callable[[], float]) -> list[Ro
         context |= {"revoke_note": REVOKE_NOTE, "approve_note": APPROVE_NOTE, "held_note": HELD_NOTE}
         context |= {"review_note": printer.said(REVIEW_NOTE, {"reviewed": REVIEWED})}
         context |= {"passkey_note": PASSKEY_NOTE, "restart_wait": RESTART_WAIT, "free_note": FREE_NOTE}
-        context |= {"recovery_note": RECOVERY_NOTE}
+        context |= {"recovery_note": RECOVERY_NOTE, "hold_note": HOLD_NOTE.format(holder=drawn.holder)}
         return request.app.state.templates.TemplateResponse(request, "control.html", context)
 
     return [Route(PATH, shown, methods=["GET"])]

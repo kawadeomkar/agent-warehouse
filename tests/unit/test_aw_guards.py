@@ -285,6 +285,7 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_engine_init.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_engine_init_checks.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_control_machines.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_control_retire_run.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_fleet_import.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_rekey.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_engine_template.py::worker_fleet": "the same folder, for this module's tests, made the same way",

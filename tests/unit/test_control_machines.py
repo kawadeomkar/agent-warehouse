@@ -241,3 +241,27 @@ def test_every_host_s_vms_are_one_list_split_by_host_and_a_name_on_two_hosts_ref
 def test_what_is_missing_is_each_vm_neither_listed_nor_handed_over_by_its_identity() -> None:
     found = (_target("alpha"), _target("beta"), _target("gamma"), _target("delta", identity="id-new"))
     assert machines.missing(found, {"id-alpha", "id-delta"}, ("Beta",)) == ("gamma", "delta")
+
+
+def test_listed_names_each_vm_of_the_pool_one_made_since_among_them_and_an_unread_member_refuses(
+    home, tmp_path: Path, pki, worker_fleet
+) -> None:
+    """machines.listed, control --retire's listing once the hold has drained (review 717's M2): each VM the pool owns
+    now, one made since the first read among them; a member the token may not read refuses RELISTED, naming it, so a
+    VM made since the plan is never passed over."""
+    from test_aw_destroy import TOKEN
+
+    for fake, _ in _fleet(home, tmp_path, pki, template=worker_fleet):
+        where = paths.home(REPO)
+        with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
+            first = machines.listed(host)
+            _vm(fake, DELTA, "delta")
+            _record(fake, DELTA, name="delta")
+            since = machines.listed(host)
+            _pve(fake.base, "PUT", "access/acl", path=f"/vms/{BETA}", roles="NoAccess", tokens=TOKEN)
+            with pytest.raises(machines.Refused) as refused:
+                machines.listed(host)
+    assert {"alpha", "beta"} <= set(first) and "delta" not in first, first
+    assert set(since) == {*first, "delta"}, since
+    said = str(refused.value)
+    assert said.endswith(machines.RELISTED.format(why="").removeprefix("error: ")) and "beta" in said, said

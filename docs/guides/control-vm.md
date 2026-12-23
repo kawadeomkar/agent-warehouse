@@ -415,16 +415,18 @@ never locked out of the fleet.
 
 ## Leaving a control VM
 
-`aw control --retire` gives the fleet back to this computer and removes the control VM. Its steps are built, but the
-command is still refused until its command line is. Making a control VM again from its scheduled export is not
-refused: `aw control --rebuild`, in "Locked out, and the ways back" above, makes one, which keeps the computer that
-rebuilt it for the retire's hand-back.
-Until the retire's is, keep apart from this computer, with the recovery key, the export `aw control` wrote before its
-hand-over, which holds the fleet as it was then, and the scheduled exports `aw control sync` collects, which hold the
-control VM's own stores.
+`aw control --retire` gives the fleet back to this computer and removes the control VM, in one command. Run it at
+the computer that made the control VM, or the one that rebuilt it with `aw control --rebuild` (in "Locked out, and the
+ways back" above), which keeps that computer for the retire's hand-back. It first signs in as each host's administrator to list the
+fleet's VMs, then says its plan: what comes to this computer, each VM whose keys it gives back, what is lost with the
+control VM (its devices, passkeys, approvals, audit trail and jobs' history) and what is deleted. Then it asks you to
+type the fleet's ID; anything else stops it there, with nothing changed: the hosts were only read. The hand-back
+waits for a person's approval at the controller's page, or at this terminal where `approvals_cli` names this computer.
+Keep apart from this computer, with the recovery key, the export `aw control` wrote before its hand-over and the
+scheduled exports `aw control sync` collects, until the retire has run.
 
-When it runs, it goes in this order, each step kept as done, so that a retire stopped anywhere goes on from there when
-you run it again:
+It goes in this order, each step kept as done, so that a retire stopped anywhere goes on from there when you run it
+again (it then says what is left, and asks for the fleet's ID again):
 
 1. The control VM hands the fleet back: an export sealed to this computer's key to its saves, holding the fleet's
    secrets and the host key of every VM it made. Its secrets become the fleet's vault's: one the control VM took out
@@ -439,8 +441,12 @@ you run it again:
    VM made after the hand-over is proved too; one it cannot log in to stops the retire before anything changes.
 3. The control VM is held and its jobs drained; then the fleet's record, and every host's pool mark, say the fleet
    has no control VM.
-4. The control VM's key is taken out of every VM. A VM that is not reached stays on the retire's list, said, until a
-   run again reaches it, and nothing below runs before the list is empty.
+4. The control VM's key is taken out of every VM, and with it each key whose every line there has no options and a
+   comment naming this fleet and the control VM, found by the record's IDs. A key that also has a line of another
+   form, which may be yours, keeps all its lines, said with where they are. A line with options, such as the read
+   line a probe key is given, and the hop key's line on a host, are not among them: their writers take them out. A
+   VM that is not reached stays on the retire's list, said, until a run again reaches it, and nothing below runs
+   before the list is empty.
 5. As each host's administrator, the same one `aw control` signs in as, asked once for the run and again only where a
    login runs out: the token the fleet runs on is made again, its new secret sealed in this computer's vault, and the
    status reads' token deleted, so that nothing the control VM held opens anything.
@@ -449,3 +455,12 @@ you run it again:
    your tailnet's admin console.
 7. This computer forgets the control VM: its folder of the controller's address, keys and record goes. If you
    registered the agents' server with an agent device, `aw mcp` registers it again without one.
+
+Until the fleet's record says it has no control VM (step 3), `aw control --retire --give-up` gives the retire up: the
+controller's hold is lifted, and it runs as before. Once the hand-back has released the controller's store to this
+computer, the give-up holds it instead for a re-key, starting no job but an export: run `aw control rekey`, which reads
+the controller's passphrase hidden, and approve the re-key at the page; the retire is then given up. A controller
+rebuilt from an export after the release holds a new store key already, so its rebuilding computer's give-up alone
+lifts the hold. Where the computer that holds the controller cannot go on (lost, or revoked), `aw control --lift
+<computer>`, or Lift the hold on the page's Controller screen, lifts it at a person's approval, without that
+computer's word; it is refused while a re-key is owed.

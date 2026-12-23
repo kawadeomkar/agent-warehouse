@@ -1061,7 +1061,8 @@ _VERBS: tuple[Verb, ...] = (
             " review of every device its rebuild owes ended, once each device its page lists is yours; app: the"
             " fleet's GitHub App made at GitHub's page, which a page this computer serves posts its manifest to; take:"
             " at the computer that handed the fleet over, each VM it handed proved with the fleet key and left with"
-            " that key alone, then this computer's vault removed",
+            " that key alone, then this computer's vault removed; rekey: the controller's store re-keyed with its"
+            " passphrase, typed hidden here, once a person approves it, after a retire given up past its hand-back",
             refused(NO_TOOL_CONTROL),
         ),
         options=(
@@ -1182,9 +1183,23 @@ _VERBS: tuple[Verb, ...] = (
             ),
             _flag(
                 "retire",
-                "Give the fleet back to this computer and remove the control VM",
+                "Give the fleet back to this computer and remove the control VM, once you type the fleet's ID and a "
+                "person approves the hand-back; run again, it goes on from where it stopped",
                 refused(NO_TOOL_CONTROL),
-                "L25",
+            ),
+            _flag(
+                "give-up",
+                "With --retire: give the retire under way up before its record, the controller's hold lifted, or kept "
+                "for the re-key its hand-back owes (control rekey)",
+                refused(NO_TOOL_CONTROL),
+            ),
+            _value(
+                "lift",
+                "device_name",
+                "computer",
+                "Lift the controller's hold for the retire of the computer named, without its word, once a person "
+                "approves it (refused while a re-key is owed)",
+                refused(NO_TOOL_CONTROL),
             ),
         ),
         rules=(),

@@ -1,0 +1,521 @@
+"""aw control --retire at the person's computer (card L25c, §16.11), from a client (client/remote.py) and from a record
+at none (bootstrap.py): the plan said, the fleet's ID typed, then retire.py's retired over the held controller
+(client/bridged.py's Bridged), each host's administrator (retire_hosts.Admin) and this computer (Here); --give-up and
+rekey, retire.py's given_up and rekeyed over Bridged; each a run with its record and text log."""
+
+from __future__ import annotations
+
+import dataclasses
+import sys
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+
+from ..fleet import record as records
+from ..guest import keys as ssh_keys
+from ..schema import printer
+from ..schema.words import EXITS
+from ..text import one_line
+from . import retire
+
+if TYPE_CHECKING:
+    from ..fleet.opened import Host
+    from ..fleet.paths import Home
+    from ..runs.attached import Context
+    from ..secret import Secret
+    from .client import bridged, state
+    from .retire_hosts import Admin
+
+MATTER: Final = "vm"
+GIVE_UP: Final = "give_up"
+ALONE: Final = "error: --retire takes no other option but --give-up: nothing was asked"
+GIVE_UP_ALONE: Final = "error: --give-up gives up a retire, so it goes with --retire alone: nothing was asked"
+NO_TERMINAL: Final = (
+    "error: control --retire asks you to type the fleet's ID at a terminal, and standard input is none: nothing was"
+    " asked of any machine"
+)
+LIST_STEP: Final = "listing of the fleet's VMs"
+PLAN: Final = (
+    "The retire gives the fleet {fleet} back to this computer from the control VM {controller}. To this computer: the"
+    " fleet's secrets and every VM's host key, in a hand-back sealed to this computer's key, which waits for a person's"
+    " approval at the controller's page, or at this terminal where its approvals_cli names this computer. Each VM gets"
+    " your keys from vm_ssh_public_keys back, proved by your login, before the control VM's key is taken out: {vms}."
+    " Lost: the controller's devices, passkeys and page sessions, the approvals waiting, its GitHub login, its"
+    " schedule, its audit trail and its jobs' history. Deleted: the control VM and its tailnet device, and each host's"
+    " token made again, so that no copy of the control VM opens anything."
+)
+PLAN_LISTED: Final = (
+    "The retire of the control VM {controller} is past its record: the fleet {fleet} is this computer's, and the"
+    " control VM's key is still to be taken out of {vms}; then each host's token is made again and the control VM"
+    " deleted."
+)
+PLAN_CLOSING: Final = (
+    "The retire of the control VM {controller} has taken its key out of every VM of the fleet {fleet}: each host's"
+    " token is still to be made again and the control VM deleted, with its tailnet device."
+)
+NONE_LISTED: Final = "none, as the fleet's pools hold no VM"
+TWICE: Final = (
+    "error: a VM named {name} is in the fleet's pool on {first} and on {host}, and a retire takes each VM once by its"
+    " name: rename or remove one, then run {retire} again; nothing was handed back or changed"
+)
+ASKED: Final = "Type the fleet's ID, {fleet}, to retire the control VM {controller} (anything else stops here)"
+DECLINED: Final = "Nothing was retired: what was typed is not the fleet's ID, {fleet}."
+NO_FOLDER: Final = "this computer holds no client folder for the controller {controller} ({why})"
+PROMPT: Final = "The controller's passphrase: "
+AGENT: Final = (
+    "error: control --retire and rekey are a person's, at their own computer, never an agent's: nothing was asked"
+)
+NO_PASSPHRASE: Final = (
+    "error: control rekey reads the controller's passphrase at a terminal, and standard input is none: nothing was sent"
+)
+
+
+@dataclasses.dataclass
+class Made:
+    """The retire's parties for one run, and what closes what they opened."""
+
+    held: retire.Held
+    admin: retire.Admin
+    over: Here
+    close: Callable[[], None]
+
+
+Parts = Callable[["Context", "Home", retire.Plan, Mapping[str, str], Callable[[str], None]], Made]
+
+
+class _Unreached:
+    """retire.Held where this computer holds no client folder for the retired controller: each act refused, said."""
+
+    def __init__(self, why: str) -> None:
+        self.why = why
+
+    def _refused(self) -> retire.Refused:
+        return retire.Refused(f"error: {self.why}")
+
+    async def hold(self) -> retire.Hold:
+        raise self._refused()
+
+    async def still(self) -> None:
+        raise self._refused()
+
+    async def synced(self) -> str:
+        raise self._refused()
+
+    async def handed_back(self) -> Path:
+        raise self._refused()
+
+    async def keyed(self, vm: str) -> retire.Keyed:
+        raise self._refused()
+
+    async def told(self) -> str:
+        raise self._refused()
+
+    async def given_up(self, rekey: bool) -> bool:
+        raise self._refused()
+
+
+class Here:
+    """retire.Over at this computer over places, each host of the fleet: the plan's VMs listed as each host's
+    administrator before the import (planned), each host opened as a run opens it after it (the import's vault),
+    and machines.proved, listed and unkeyed across them, each machines.Refused a retire.Refused (review 665's M3)."""
+
+    def __init__(
+        self,
+        ctx: Context,
+        home: Home,
+        plan: retire.Plan,
+        places: Sequence[Any],
+        admin: Admin,
+        environ: Mapping[str, str],
+    ) -> None:
+        import contextlib
+
+        self.ctx, self.home, self.plan, self.places, self.admin = ctx, home, plan, tuple(places), admin
+        self.environ = dict(environ)
+        self.stack = contextlib.ExitStack()
+        self.hosts: list[Host] = []
+
+    def close(self) -> None:
+        self.stack.close()
+        self.hosts.clear()
+
+    async def planned(self) -> tuple[str, ...]:
+        """Every VM the fleet's pools own now, read as each host's administrator: what the plan retires. Refused,
+        TWICE, where two hosts' pools list one name (record.Retiring takes each once)."""
+        import asyncio
+
+        names: list[str] = []
+        first: dict[str, str] = {}
+        for place in self.places:
+            client = await self.admin.client(place, LIST_STEP)
+            for name in await asyncio.to_thread(self._listed_as, place, client):
+                if name.casefold() in first:
+                    named = {"name": name, "first": first[name.casefold()], "host": place.host}
+                    said = printer.said(TWICE, {**named, "retire": retire.RETIRE})
+                    raise retire.Refused(said, EXITS["refused"])
+                first[name.casefold()] = place.host
+                names.append(name)
+        return tuple(names)
+
+    def _listed_as(self, place: Any, client: Any) -> tuple[str, ...]:
+        from ..fleet import opened, secrets
+        from ..secret import Secret
+
+        entry = secrets.entry("token", host=place.host)
+        try:
+            host = opened.connect(
+                place.home, place.reached, place.values, environ=self.environ, vault={entry: Secret("-")}
+            )
+        except (opened.Refused, ValueError) as refused:
+            raise retire.Refused(_sentence(refused)) from None
+        host.client.close()
+        return _listed(dataclasses.replace(host, client=client))
+
+    async def _opened(self) -> list[Host]:
+        import asyncio
+        import contextlib
+
+        from ..engine import fleet
+        from ..fleet import sealed
+
+        if not self.hosts:
+            for place in self.places:
+                try:
+                    host = await asyncio.to_thread(
+                        fleet.open_for_run, self.home, place.reached, (), self.environ, aside=contextlib.nullcontext
+                    )
+                except (fleet.Refused, sealed.Refused, ValueError) as refused:
+                    raise retire.Refused(_sentence(refused)) from None
+                self.hosts.append(self.stack.enter_context(host))
+        return self.hosts
+
+    def first(self) -> Host:
+        """The current host opened, for the tailnet's API (release.api_of): the import's vault holds its keys."""
+        if not self.hosts:
+            raise retire.Refused("error: the fleet's hosts are opened after the hand-back's import alone")
+        return self.hosts[0]
+
+    async def imported(self, export: Path) -> retire.Imported:
+        import asyncio
+
+        from .client import handback
+
+        return await asyncio.to_thread(handback.imported, self.home, self.plan.controller, export, self.environ)
+
+    async def listed(self) -> tuple[str, ...]:
+        import asyncio
+
+        names: list[str] = []
+        for host in await self._opened():
+            names.extend(await asyncio.to_thread(_listed, host))
+        return tuple(names)
+
+    async def proved(self, vms: Sequence[str]) -> tuple[retire.Proof, ...]:
+        from . import machines
+
+        found: dict[str, retire.Proof] = {}
+        for host in await self._opened():
+            pending = [name for name in vms if name not in found]
+            proofs = await machines.proved(self.ctx, host, pending) if pending else ()
+            found |= {each.name: each for each in proofs if not each.gone}
+        return tuple(found.get(name, retire.Proof(name, gone=True)) for name in vms)
+
+    async def unkeyed(
+        self, vms: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
+    ) -> tuple[str, ...]:
+        import asyncio
+
+        hosts = await self._opened()
+        told: list[str] = []
+        pending = list(vms)
+        for host in hosts:
+            here = {name.casefold() for name in await asyncio.to_thread(_listed, host)}
+            mine = [name for name in pending if name.casefold() in here]
+            pending = [name for name in pending if name not in mine]
+            told.extend(await self._unkeyed(host, mine, keys, done))
+        told.extend(await self._unkeyed(hosts[0], pending, keys, done) if pending else ())
+        return tuple(told)
+
+    async def _unkeyed(
+        self, host: Host, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
+    ) -> tuple[str, ...]:
+        from . import machines
+
+        named = {"fleet": self.plan.fleet, "controller": self.plan.controller}
+        try:
+            return await machines.unkeyed(self.ctx, host, names, keys, done, **named)
+        except machines.Refused as refused:
+            raise retire.Refused(str(refused)) from None
+
+    async def standalone(self) -> str:
+        import asyncio
+
+        from .client import handback
+
+        return await asyncio.to_thread(handback.standalone, self.home)
+
+
+def _sentence(refused: Exception) -> str:
+    return f"error: {one_line(str(refused), 300).removeprefix('error: ')}"
+
+
+def _listed(host: Host) -> tuple[str, ...]:
+    from . import machines
+
+    try:
+        return machines.listed(host)
+    except machines.Refused as refused:
+        raise retire.Refused(str(refused)) from None
+
+
+def _found(home: Home, controller: str) -> state.Controller | _Unreached:
+    """The client folder this computer holds of controller, or _Unreached where it holds none."""
+    from .client import state
+
+    try:
+        return state.read(state.folder(home), controller)
+    except state.Unenrolled as unenrolled:
+        return _Unreached(NO_FOLDER.format(controller=controller, why=unenrolled.why or unenrolled))
+
+
+def _held(
+    home: Home, controller: str, environ: Mapping[str, str], say: Callable[[str], None]
+) -> bridged.Bridged | _Unreached:
+    """Bridged over the client folder this computer holds of controller (_found), or _Unreached where it holds none."""
+    from ..fleet import paths
+    from .client import bridged
+
+    found = _found(home, controller)
+    if isinstance(found, _Unreached):
+        return found
+    return bridged.Bridged(found, paths.control_dir(environ), err=sys.stderr, say=say, environ=environ)
+
+
+def _made(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None]) -> Made:
+    """The real parties: Bridged, retire_hosts.Admin over every host of the fleet (bootstrap.places), signed in at the
+    run's terminal, and Here. retire.Refused where the fleet's hosts are not read."""
+    from functools import partial
+
+    from ..engine import release
+    from ..fleet import hosts, opened, overrides, paths
+    from . import bootstrap, retire_hosts
+
+    try:
+        every = bootstrap.places(environ)
+    except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
+        raise retire.Refused(_sentence(error), EXITS["refused"]) from None
+    here: list[Here] = []
+
+    def api() -> Any:
+        return release.api_of(here[0].first())
+
+    key = partial(bootstrap.vault_key, every[0], environ)
+    waits = bootstrap._Waits(stop=ctx.stopping)
+    admin = retire_hosts.Admin(home, every, retire_hosts.signing_in(ctx), key, api, waits=waits, say=say)
+    here.append(Here(ctx, home, plan, every, admin, environ))
+
+    def close() -> None:
+        here[0].close()
+        admin.close()
+
+    return Made(_held(home, plan.controller, environ, say), admin, here[0], close)
+
+
+PARTS: Parts = _made
+
+
+def control(run: Any, home: Home, values: Mapping[str, object], environ: Mapping[str, str]) -> int:
+    """control --retire's handler, from a client or a record at none: --give-up's (given_up) where given; else the
+    plan read from the record (retire.planned), a refusal said with nothing asked, and the run: its exit status."""
+    from ..runs import ask
+    from .client import state
+
+    others = [name for name, value in values.items() if name not in ("retire", GIVE_UP) and value not in (None, False)]
+    if environ.get(state.AGENT_DEVICE):
+        return _said(AGENT, EXITS["refused"])
+    if values.get("retire") is not True:
+        return _said(GIVE_UP_ALONE, EXITS["refused"])
+    if others:
+        return _said(ALONE, EXITS["refused"])
+    if values.get(GIVE_UP) is True:
+        return given_up(run, home, environ)
+    try:
+        plan = retire.planned(home, tuple, environ=environ)
+    except retire.Refused as refused:
+        return _said(refused.sentence, refused.status)
+    except records.Refused as refused:
+        return _said(_sentence(refused), EXITS["refused"])
+    if ask.terminal() is None:
+        return _said(NO_TERMINAL, EXITS["refused"])
+
+    async def work(ctx: Context, say: Callable[[str], None]) -> int:
+        return await _retired(ctx, home, plan, environ, say)
+
+    return _run(run, home, environ, {"retire": True}, work)
+
+
+async def _retired(
+    ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str], say: Callable[[str], None]
+) -> int:
+    from ..runs import ask
+
+    try:
+        made = PARTS(ctx, home, plan, environ, say)
+    except retire.Refused as refused:
+        say(refused.sentence)
+        return refused.status
+    try:
+        if plan.stage == retire.FRESH:
+            plan = dataclasses.replace(plan, vms=await made.over.planned())
+            made.over.plan = plan
+        say(_planned(plan))
+        typed = await ask.ask(ctx, ASKED.format(fleet=plan.fleet, controller=plan.controller), "")
+        if str(typed).strip() != plan.fleet:
+            said = DECLINED.format(fleet=plan.fleet)
+            ctx.decline(said)
+            return EXITS["refused"]
+        ended = await retire.retired(home, plan, made.held, made.admin, made.over, say=say)
+    except retire.Refused as refused:
+        say(refused.sentence)
+        return refused.status
+    finally:
+        made.close()
+    return ended.status
+
+
+def _planned(plan: retire.Plan) -> str:
+    """What the plan says at its stage: what moves to this computer, what is lost and what is deleted (FRESH)."""
+    vms = ", ".join(plan.vms) or NONE_LISTED
+    filled = {"fleet": plan.fleet, "controller": plan.controller, "vms": vms}
+    shown = {retire.FRESH: PLAN, retire.LISTED: PLAN_LISTED, retire.CLOSING: PLAN_CLOSING}[plan.stage]
+    return printer.said(shown, filled)
+
+
+def given_up(run: Any, home: Home, environ: Mapping[str, str]) -> int:
+    """control --retire --give-up: retire.py's given_up over Bridged, said, once the record names the controller and
+    this computer holds its client folder (_ready), else refused before the run; its exit status."""
+    values = {"retire": True, GIVE_UP: True}
+    ready = _ready(home)
+    if isinstance(ready, int):
+        return ready
+    controller: str = ready
+
+    async def work(_ctx: Context, say: Callable[[str], None]) -> int:
+        return await _given_up(home, environ, controller, say)
+
+    return _run(run, home, environ, values, work)
+
+
+async def _given_up(home: Home, environ: Mapping[str, str], controller: str, say: Callable[[str], None]) -> int:
+    ended = await retire.given_up(home, _held(home, controller, environ, say), say=say)
+    for each in ended.said if ended.status else ():
+        say(each)
+    return ended.status
+
+
+def rekey(run: Any, home: Home, environ: Mapping[str, str], read: Callable[[], str | None] | None = None) -> int:
+    """control rekey: the record and client folder read (_ready), then the controller's passphrase read hidden at this
+    terminal as unlock reads it (client/control.py's passphrase), then retire.py's rekeyed over Bridged (the store
+    re-keyed at a person's approval, the retire given up); its exit status."""
+    from ..secret import Secret
+    from .client import control as later
+    from .client import state
+
+    if environ.get(state.AGENT_DEVICE):
+        return _said(AGENT, EXITS["refused"])
+    ready = _ready(home)
+    if isinstance(ready, int):
+        return ready
+    controller: str = ready
+    typed = later.passphrase(read or (lambda: later._hidden(PROMPT)), sys.stderr, NO_PASSPHRASE)
+    if isinstance(typed, int):
+        return typed
+    secret = Secret(typed)
+
+    async def work(_ctx: Context, say: Callable[[str], None]) -> int:
+        return await _rekeyed(home, environ, controller, secret, say)
+
+    return _run(run, home, environ, {"word": "rekey"}, work)
+
+
+async def _rekeyed(
+    home: Home, environ: Mapping[str, str], controller: str, secret: Secret, say: Callable[[str], None]
+) -> int:
+    held = _held(home, controller, environ, say)
+    if isinstance(held, _Unreached):
+        say(f"error: {held.why}")
+        return EXITS["refused"]
+    ended = await retire.rekeyed(home, held, secret, say=say)
+    for each in ended.said if ended.status else ():
+        say(each)
+    return ended.status
+
+
+def _ready(home: Home) -> str | int:
+    """The controller the record names (_controller) and the client folder this computer holds of it (_found), read
+    before a run's record and log are made: the exit status, said, where either is not."""
+    try:
+        controller = _controller(home)
+    except retire.Refused as refused:
+        return _said(refused.sentence, refused.status)
+    found = _found(home, controller)
+    if isinstance(found, _Unreached):
+        return _said(found.why, EXITS["refused"])
+    return controller
+
+
+def _controller(home: Home) -> str:
+    """The controller whose retire is given up (retire.py's _giving_up), a record not read a retire.Refused."""
+    try:
+        return retire._giving_up(home)
+    except records.Refused as refused:
+        raise retire.Refused(_sentence(refused), EXITS["refused"]) from None
+
+
+def _said(sentence: str, status: int) -> int:
+    print(f"error: {one_line(sentence, None).removeprefix('error: ')}", file=sys.stderr)
+    return status
+
+
+def _run(
+    run: Any,
+    home: Home,
+    environ: Mapping[str, str],
+    values: Mapping[str, object],
+    work: Callable[[Context, Callable[[str], None]], Awaitable[int]],
+) -> int:
+    """work(ctx, say) as a run of control's with values, its record and text log under the fleet's jobs, under the
+    fleet's lock: its exit status."""
+    from .. import runs
+    from ..fleet import paths
+    from ..runs import textlog
+
+    async def body(ctx: Context) -> int:
+        import asyncio
+        import threading
+
+        from ..engine import report
+
+        loop, own = asyncio.get_running_loop(), threading.get_ident()
+
+        def say(text: str) -> None:
+            if threading.get_ident() == own:
+                report.say(ctx, None, MATTER, text, "")
+            else:
+                loop.call_soon_threadsafe(report.say, ctx, None, MATTER, text, "")
+
+        return await work(ctx, say)
+
+    command = printer.line("control", values, refused=True, host_flag="")
+    draft = runs.Draft(
+        paths.jobs_dir(home),
+        "control",
+        command,
+        None,
+        [],
+        {"kind": "terminal"},
+        True,
+        values=dict(values),
+        logs=textlog.logs(home, run),
+    )
+    return runs.run(draft, body)

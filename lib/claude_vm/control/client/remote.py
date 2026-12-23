@@ -130,10 +130,10 @@ def client(
     environ: Mapping[str, str],
 ) -> int:
     """The verb run at the client of the controller record names, as its state folder in where says to reach it, a
-    bootstrap key a hand-over left there removed first; control's --join and --rebuild run here, on this computer, and
-    control with no option but the bootstrap's (MAKING) where the record still hands adopted machines over
-    (handing_adopted); logs and cancel of a run of this computer's own here (own_job), and a deploy --detach that
-    adopts here started detached (card L44d)."""
+    bootstrap key a hand-over left there removed first; control's --join, --rebuild, --retire and rekey run here, on
+    this computer (retire_run.py, card L25c), and control with no option but the bootstrap's (MAKING) where the record
+    still hands adopted machines over (handing_adopted); logs and cancel of a run of this computer's own here (own_job),
+    and a deploy --detach that adopts here started detached (card L44d)."""
     from claude_vm.fleet import paths
 
     if verb.name == CONTROL and values.get(control.JOIN) is True:
@@ -150,6 +150,14 @@ def client(
         if verb.name == CANCEL:
             return stop.cancel(run, job=job)
         return listing.logs(run, job=job, follow=values.get("follow") is True, save=values.get("save") is True)
+    if verb.name == CONTROL and (values.get("retire") is True or values.get("give_up") is True):
+        from claude_vm.control import retire_run
+
+        return retire_run.control(run, where, values, environ)
+    if verb.name == CONTROL and values.get(control.WORD) == control.REKEY:
+        from claude_vm.control import retire_run
+
+        return retire_run.rekey(run, where, environ)
     if verb.name == CONTROL and handing_adopted(record) and all(name in control.MAKING for name in _named(values)):
         from claude_vm.control import bootstrap
 

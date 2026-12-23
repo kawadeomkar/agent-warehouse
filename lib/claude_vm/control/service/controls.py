@@ -287,12 +287,14 @@ class Controls:
     async def _devices(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         devices, held, keys = await self.store.read(_listed)
         review = await self.store.read(restore.reviewing) is not None
+        holder = await self.store.read(_liftable)
         shown = [
             {**one, **({"machines": list(held.get(str(one["name"]), ()))} if one["kind"] == "editor" else {})}
             for one in devices
         ]
         counted = {} if self.counted is None else {"agents": await self.counted()}
-        return {"device": caller.device, "devices": shown, "passkeys": keys, "review": review, **counted}
+        listed = {"device": caller.device, "devices": shown, "passkeys": keys, "review": review, "holder": holder}
+        return {**listed, **counted}
 
     async def _trail(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
         trail = await self.store.read(functools.partial(_trail, self.clock() - DAY))
@@ -362,6 +364,14 @@ def _holding(given: Mapping[str, object], connection: sqlite3.Connection) -> str
         [(row[0], machine) for machine in names(str(given["machines"])) or ()],
     )
     return None
+
+
+def _liftable(connection: sqlite3.Connection) -> str | None:
+    """The computer whose retire holds the controller while a person may lift that hold (retire.lift): None while a
+    re-key is owed or once the controller was told it is retired, when no lift is asked (card L25c)."""
+    if jobs.rekeying(connection) is not None or jobs.retired(connection):
+        return None
+    return jobs.holder(connection)
 
 
 def _listed(

@@ -59,9 +59,27 @@ REVIEW_SAID: Final = (
 )
 REVIEWED: Final = Line("control", {"word": "reviewed"}, host_flag="")
 RELEASED_SAID: Final = (
-    "the controller's store was released to {device} by a retire's hand-back: it is held, starting no job but that"
-    " retire's own and an export and taking no secret, until the store is re-keyed at a person's approval"
+    "the controller's store was released to {device} by the hand-back of {holder}'s retire, which is under way: it"
+    " starts no job but that retire's own and an export, and takes no secret, until {holder} finishes the retire, or"
+    " gives it up with {give_up}, which holds it for the re-key the release owes"
 )
+REKEY_SAID: Final = (
+    "the controller's store was released to {device} by a retire's hand-back, and the retire was given up: it is held"
+    " for its re-key by {rekey}, starting no job but an export (the retire's own jobs among those refused) and taking"
+    " no secret, until {rekey} runs {rekeyed} and a person approves it; a controller rebuilt from an export after the"
+    " release is re-keyed already, and {rekey}'s {give_up} alone lifts its hold"
+)
+REVOKED_SAID: Final = (
+    "the controller's store was released to {device} by a retire's hand-back, and {rekey}, which held it for the"
+    " re-key the release owes, was revoked: it starts no job but an export and takes no secret until another computer"
+    " of the fleet runs {rekeyed} and a person approves it"
+)
+UNHELD_SAID: Final = (
+    "the controller's store was released to {device} by a retire's hand-back, and no computer holds it now for that"
+    " retire or a re-key"
+)
+GIVE_UP: Final = Line("control", {"retire": True, "give_up": True}, host_flag="")
+REKEYED: Final = Line("control", {"word": "rekey"}, host_flag="")
 SEALED_SAID: Final = (
     "the controller is sealed: nothing scheduled runs and no job is given a secret until the store is unlocked"
 )
@@ -178,6 +196,24 @@ def documented(documents: Mapping[str, object]) -> list[Item]:
     return items
 
 
+def _released(device: str, holder: str | None, rekey: str | None, revoked: bool = False) -> str:
+    """The release's item by state (review 710's L3): a re-key owed (or a rebuilt controller's hold), by a computer
+    since revoked (review 717's L3), a retire under way, or neither."""
+    filled = {"device": device, "holder": holder, "rekey": rekey, "give_up": GIVE_UP, "rekeyed": REKEYED}
+    owed = REVOKED_SAID if revoked else REKEY_SAID
+    shown = owed if rekey is not None else RELEASED_SAID if holder is not None else UNHELD_SAID
+    return printer.said(shown, filled)
+
+
+def _holds(
+    connection: sqlite3.Connection,
+) -> tuple[tuple[str, str | None] | None, str | None, str | None, bool]:
+    rekey = jobs.rekeying(connection)
+    query = "SELECT 1 FROM devices WHERE name = ? AND revoked_at IS NOT NULL"
+    revoked = rekey is not None and connection.execute(query, (rekey,)).fetchone() is not None
+    return jobs.release(connection), jobs.holder(connection), rekey, revoked
+
+
 def stored(
     sealed: bool | None,
     ended: Sequence[tuple[str, str, str]],
@@ -185,20 +221,20 @@ def stored(
     size: int = 0,
     review: bool = False,
     limited: bool = False,
-    released: str | None = None,
+    released: tuple[str, str | None, str | None, bool] | None = None,
 ) -> list[Item]:
     """The items the store and the seal say: the controller sealed, or its seal unread (None), each job of ended failed
     or lost, with the command that shows its log, each passkey of copied (audit subject, device) not revoked whose
     counter did not rise, the store's size in bytes from half an export's bound (MOST_STORE), the review an import owes
-    (card L24b), and the re-key owed for a release to released (card L74); a seal unread said as the key holder's start
-    limit where limited."""
+    (card L24b), a release (device, holder, re-key's computer, whether that is revoked) by its state (card L25c); a
+    seal unread said as the key holder's start limit where limited."""
     from claude_vm.fleet import export
 
     items = [Item(SEALED, CONTROLLER, line("problem", SEALED_SAID))] if sealed else []
     said = printer.said(REVIEW_SAID, {"reviewed": REVIEWED})
     items += [Item(REVIEW, CONTROLLER, line("problem", said))] if review else []
     if released is not None:
-        items.append(Item(RELEASED, CONTROLLER, line("problem", RELEASED_SAID.format(device=released))))
+        items.append(Item(RELEASED, CONTROLLER, line("problem", _released(*released))))
     if 2 * size >= export.MOST_STORE:
         said = LARGE_SAID.format(size=size >> 20, most=export.MOST_STORE >> 20)
         items.append(Item(LARGE, CONTROLLER, line("problem", said)))
@@ -291,8 +327,8 @@ class Attention:
         events = self.said
         repaired = [replace(item, job=job) for job in built for item in repairs(await events(job))] if events else []
         breaks = broken(await self.said(exported)) if self.said is not None and exported is not None else []
-        release = await self.store.read(jobs.release)
-        released = None if release is None else release[0]
+        release, holder, rekey, revoked = await self.store.read(_holds)
+        released = None if release is None else (release[0], holder, rekey, revoked)
         listed = [*stored(sealed, ended, copied, size, review is not None, limited, released), *documented(said)]
         listed += [*repaired, *breaks]
         items = sorted(listed, key=lambda item: LEVELS.index(item.line["level"]))

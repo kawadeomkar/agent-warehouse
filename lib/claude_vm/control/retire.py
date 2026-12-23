@@ -227,7 +227,8 @@ class Admin(Protocol):
 
 
 class Over(Protocol):
-    """This computer's acts on its own folders and on the fleet's VMs (machines.proved and machines.unkeyed)."""
+    """This computer's acts on its own folders and on the fleet's VMs (machines.proved, listed and unkeyed; at the
+    command line retire_run.py's Here): each refusal a Refused, machines.Refused never escaping (review 665's M3)."""
 
     async def imported(self, export: Path) -> Imported: ...
 
@@ -570,11 +571,11 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
             await asyncio.to_thread(_keep, home, plan.controller, **{REMOVED: True})
         told(await over.standalone())
     except Refused as refused:
-        said.append(refused.sentence)
+        told(refused.sentence)
         return Ended(refused.status, tuple(said))
     except (ValueError, OSError) as error:
         why = one_line(str(error) if isinstance(error, ValueError) else error.strerror or str(error), 300)
-        said.append(printer.said(UNWRITTEN, {"file": file, "why": why.removeprefix("error: "), "retire": RETIRE}))
+        told(printer.said(UNWRITTEN, {"file": file, "why": why.removeprefix("error: "), "retire": RETIRE}))
         return Ended(EXITS["failed"], tuple(said))
     told(DONE.format(controller=plan.controller))
     return Ended(EXITS["done"], tuple(said))

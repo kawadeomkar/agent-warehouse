@@ -70,6 +70,10 @@ UNREMOVED: Final = (
     " --retire run again goes on from it."
 )
 REMOVED: Final = "{name}: the retired controller's key is out of every file sshd reads for {account}, read back so."
+MIXED: Final = (
+    "{name}: a line naming the retired controller was left at {lines}, as its key has a line of another form there too,"
+    " which may be a person's: take it out by hand where it is not."
+)
 RETIRE_STOPPED: Final = (
     "error: the run stopped: the retire's list keeps the VMs left, and control --retire run again goes on"
 )
@@ -345,13 +349,42 @@ def listed(host: Host) -> tuple[str, ...]:
     return tuple(each.name for each in found if not fleet.refusal(each))
 
 
+def by_record(
+    listed: keylines.Listed, fleet: str, controller: str, keys: Collection[str] = ()
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The fingerprints whose every line listed has no options and a comment naming fleet and controller in the
+    product's form (keylines.PRODUCT), found by the record's IDs, never by a public half this computer holds or one its
+    ssh offers (card L25c); and the file:line of each such line left, its key not of keys (taken whole) and with a line
+    of another form (review 717's L8). A reader's line has options, its writer's to take out. None where either is "".
+    """
+    if not fleet or not controller:
+        return (), ()
+    ids = (fleet, controller)
+    named = [each.form and not each.own and (each.fleet, each.controller) == ids for each in listed.lines]
+    kinds: dict[str, set[bool]] = {}
+    for each, held in zip(listed.lines, named, strict=True):
+        kinds.setdefault(each.fingerprint, set()).add(held)
+    taken = tuple(sorted(found for found, held in kinds.items() if held == {True}))
+    mixed = {found for found, held in kinds.items() if held == {True, False} and found not in keys}
+    left = [each for each, held in zip(listed.lines, named, strict=True) if held and each.fingerprint in mixed]
+    return taken, tuple(f"{each.file}:{each.line}" for each in left)
+
+
 async def unkeyed(
-    ctx: Context, host: Host, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
+    ctx: Context,
+    host: Host,
+    names: Sequence[str],
+    keys: Sequence[ssh_keys.Key],
+    done: Callable[[str], None],
+    *,
+    fleet: str = "",
+    controller: str = "",
 ) -> tuple[str, ...]:
-    """Each VM of names, in turn, its keys taken out of every file sshd reads for the fleet key's account by this
-    computer, once its login is proved as proved proves it (keylines.remove over that listing), done(name) called once
-    its files read back without them or no VM of the pool is name now (step 8): what each says. Refused, RETIRE_STOPPED,
-    where the run stops before a VM; one not proved or reached, or a file left, keeps its place on the list, said."""
+    """Each VM of names, in turn, keys and each key whose every line names fleet and controller in the product's form
+    (by_record) taken out of every file sshd reads for the fleet key's account by this computer, once its login is
+    proved as proved proves it, done(name) once its files read back without them or no VM of the pool is name now
+    (step 8): what each says. Refused, RETIRE_STOPPED, where the run stops before a VM; one not proved or reached, or a
+    file left, keeps its place on the list, said."""
     import asyncio
 
     if not names:
@@ -373,12 +406,14 @@ async def unkeyed(
         if isinstance(found, str):
             told.append(UNREMOVED.format(name=name, why=found))
             continue
+        recorded, mixed = by_record(found[1], fleet, controller, {each.fingerprint for each in keys})
         try:
             removed = await keylines.remove(
                 ctx.job,
                 found[0],
                 keys,
                 name=name,
+                given=keylines.Given(recorded) if recorded else None,
                 listed=found[1],
                 env=dict(host.environ),
                 password=remote.Password(lambda: host.password),
@@ -395,6 +430,7 @@ async def unkeyed(
         if left:
             told.append(UNREMOVED.format(name=name, why="; ".join(left)))
             continue
-        told.append(" ".join((REMOVED.format(name=name, account=found[0].account), *removed.said(name))))
+        kept = (MIXED.format(name=name, lines=", ".join(mixed)),) if mixed else ()
+        told.append(" ".join((REMOVED.format(name=name, account=found[0].account), *removed.said(name), *kept)))
         await asyncio.to_thread(done, name)
     return tuple(told)

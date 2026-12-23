@@ -246,6 +246,10 @@ class Admin:
             raise retire.Refused(printer.said(LACKING, lacked))
         return login.admin
 
+    async def client(self, place: Any, step: str) -> Administrator:
+        """place's administrator signed in for the run (_admin), for a read of its pool's VMs (card L25c)."""
+        return await self._admin(place, step, ({"pool_marked"},))
+
     async def unnamed(self, mark: marks.Mark) -> tuple[str, marks.Mark]:
         """retire.Admin's unnamed: every host signed in, then unnamed over their pools."""
         import asyncio

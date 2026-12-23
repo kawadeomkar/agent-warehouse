@@ -992,14 +992,18 @@ def test_holding_fails_where_ssh_g_or_the_machine_gives_no_answer_or_a_file_coul
 
 def test_only_configure_gives_a_fingerprint_as_given_and_only_the_command_line_s() -> None:
     """Review 497, L7: Given passes a fingerprint without a typed name, so only engine/configure.py makes one, from
-    Plan.remove_key, the fingerprint the person typed on deploy's command line."""
+    Plan.remove_key, the fingerprint the person typed on deploy's command line; and the retire's step 8 (card L25c),
+    from the lines that VM's own listing shows naming the fleet and the retired controller (machines.by_record)."""
     made = []
     for path in sorted((REPO / "lib" / "claude_vm").rglob("*.py")):
         text = path.read_text()
         for node in ast.walk(ast.parse(text)) if "keylines" in text else ():
             if isinstance(node, ast.Call) and ast.unparse(node.func).split(".")[-1] == "Given":
                 made.append((path.relative_to(REPO).as_posix(), ast.unparse(node)))
-    assert made == [("lib/claude_vm/engine/configure.py", "keylines.Given((self.plan.remove_key,))")], made
+    assert made == [
+        ("lib/claude_vm/control/machines.py", "keylines.Given(recorded)"),
+        ("lib/claude_vm/engine/configure.py", "keylines.Given((self.plan.remove_key,))"),
+    ], made
 
 
 def test_a_removal_is_refused_before_anything_changes(monkeypatch, job) -> None:

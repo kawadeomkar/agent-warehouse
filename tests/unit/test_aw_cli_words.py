@@ -309,6 +309,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--rebuild": "secret_file",
         "--export": "secret_file",
         "--on": "machine_address",
+        "--lift": "device_name",
     },
     "mcp": {
         "--approve": "agent_approve",
@@ -392,6 +393,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--rebuild": "~/controller.age",
         "--export": "~/fleet.age",
         "--on": "ctl.example.net",
+        "--lift": "computer3f9a0c1e",
     },
     "mcp": {
         "--approve": None,
