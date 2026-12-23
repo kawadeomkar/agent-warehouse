@@ -84,7 +84,9 @@ EXPORT_PASSPHRASE = "a made up passphrase of the scenario's export"
 STORE_PASSPHRASE = "a made up passphrase of the scenario's key holder"
 RUN_MOST = 3600.0
 # What of the machine's own its owner keeps (L20g's own): a firewall's and unattended upgrades' packages, as they were
-MACHINE_WIDE = "dpkg-query -W -f '${Package} ${Status}\\n' nftables unattended-upgrades 2>&1 | sort"
+MACHINE_WIDE = (
+    "dpkg-query -W -f '${Package} ${Status}\\n' nftables unattended-upgrades 2>/dev/null | grep 'ok installed$'"
+)
 PACKAGES = ("openssh-server", "sudo", "iproute2", "ca-certificates")
 # X72's shapes of the owner's files: a comment, the person's key, a blank line, a laptop's key with options, a closing
 # comment; on-a's last line without its newline (M-4's C6h), on-b's file a link into ~/dotfiles, 0644 in a ~/.ssh of
