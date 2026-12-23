@@ -306,7 +306,7 @@ def unroaded(answered: transport.Answered, name: str, controller: str) -> str:
         start = Line("deploy", {"names": [name], "start": True}, host_flag="")
         again = Line("code", {"name": name}, host_flag="")
         return printer.said(STOPPED_SAID, {"name": name, "start": start, "again": again})
-    filled = {"controller": controller, "name": name, "why": answered.message, "status": status}
+    filled = {"controller": controller, "name": name, "why": transport.told(answered), "status": status}
     return printer.said(UNROADED, filled)
 
 

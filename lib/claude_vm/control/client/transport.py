@@ -36,9 +36,12 @@ SOCKET: Final = "c-"
 TAKEN: Final = "already exists, disabling multiplexing"
 UNREACHABLE: Final = "error: the controller {controller} cannot be reached at {address}: {why}. Nothing was asked of it"
 REBUILDING: Final = (
-    ": its rebuild stopped after the restore step, and its service, which writes the key file its bridge lets this"
-    " computer in by, starts only at the tailnet step: run {again} again with the same export to go on from there"
+    ": the controller's rebuild here has not reached its tailnet step, and this computer reaches the rebuilt"
+    " controller only once that step gives it the old name and pins its host key here: run {again} again with the"
+    " same export, which goes on from where it stopped"
 )
+REVIEWING: Final = "{message}; that computer ends it with {reviewed}"
+REVIEWED: Final = Line("control", {"word": "reviewed"}, host_flag="")
 SKEWED: Final = (
     "error: the controller {controller} runs release {release}, whose API is schema {schema}; this aw speaks schema"
     " {own}: bring the two to one release"
@@ -195,8 +198,8 @@ def _opened(controller: Controller, control_dir: Path, shared: Path, run: Run, o
 
 
 def unreachable(controller: Controller, why: str) -> str:
-    """UNREACHABLE for controller, why ssh's last words; with REBUILDING where ssh refused this computer's key and the
-    record here names a rebuild whose restore step was answered and whose tailnet step was not (card L90)."""
+    """UNREACHABLE for controller, why ssh's last words; with REBUILDING, whatever the loss, where the record here
+    names a rebuild whose tailnet step was not answered (card L90)."""
     from claude_vm.control import bootstrap
 
     said = UNREACHABLE.format(controller=controller.controller, address=controller.address, why=why)
@@ -204,9 +207,16 @@ def unreachable(controller: Controller, why: str) -> str:
         kept: Mapping[str, Any] = bootstrap.recorded(controller.folder) or {}
     except bootstrap.Refused:
         kept = {}
-    if bootstrap.DENIED not in why or not (kept.get("rebuild") and kept.get("fleet_key")) or bootstrap.TAILNET in kept:
+    if not kept.get("rebuild") or bootstrap.TAILNET in kept:
         return said
     return said + printer.said(REBUILDING, {"again": Line("control", {"rebuild": printer.PLACEHOLDER}, host_flag="")})
+
+
+def told(answered: Answered) -> str:
+    """What the controller said in refusing, REVIEWING's where it refused for a rebuild's review owed (card L90)."""
+    if answered.code != api.REVIEW:
+        return answered.message
+    return printer.said(REVIEWING, {"message": answered.message, "reviewed": REVIEWED})
 
 
 def _last(said: str) -> str:

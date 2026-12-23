@@ -484,6 +484,10 @@ UNTAILED: Final = (
     " again goes on"
 )
 HANDOVER_REFUSED: Final = "error: the control VM's hand-over stopped: {said} What was made stays"
+OVERSIZED: Final = (
+    "error: the control VM's hand-over stopped: its {step} step's request is {size} bytes, past the {most} the step"
+    " reads{hosts}, so it was not sent. What was made stays"
+)
 AUDIT_TAKEN: Final = (
     "error: the host {host}'s token is {token}, the name control gives the status reads' read-only token, which"
     " it deletes and makes again: give the fleet's token another ID (init's --token-id), and run control again;"
@@ -2162,13 +2166,19 @@ async def handed(
     """One step of the hand-over (handover.py) run as root on the control VM by the release current names, over the
     bootstrap account's SSH by way, or at the tailnet's address at, request on its standard input, with tail after
     its line where given (the restore's): its answer; Refused, saying what was made stays, where it refused or did
-    not answer in most (lost). The computer's step is given the address its connection came from (handover.PEER)."""
+    not answer in most (lost), or, unsent, where its line is past the step's bound (OVERSIZED, card L90). The
+    computer's step is given the address its connection came from (handover.PEER)."""
     import shlex
 
     from . import handover, rebuilt
 
     remote = shlex.join([*HANDOVER, step]) + (f" {handover.PEER}" if step == handover.COMPUTER else "")
     given = rebuilt.line(request, tail)
+    size = len(given.partition(b"\n")[0]) + (1 if tail else 0)
+    if size > handover.REQUEST_MOST:
+        held = request.get("hosts")
+        hosts = f", {len(held)} VMs' host keys among them" if isinstance(held, Mapping) and held else ""
+        raise Refused(OVERSIZED.format(step=step, size=size, most=handover.REQUEST_MOST, hosts=hosts))
     found = await _sent(job, argv(folder, plan.ip, way, ssh, remote, at, plan.port), given, most, lost)
     if not found["ok"]:
         raise Refused(HANDOVER_REFUSED.format(said=one_line(found["said"], 600)))
