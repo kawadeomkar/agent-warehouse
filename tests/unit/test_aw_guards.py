@@ -2341,10 +2341,11 @@ def test_the_engine_needs_each_package_the_product_depends_on_and_the_two_k25_re
 # ---------------------------------------------------------------- the add-on's group ----
 
 CONTROL = "lib/claude_vm/control/"
-# The add-on's own tests, which may import its packages: tests/unit/test_control_*.py, the job's and controller's
-# scenarios (L13, L17), and the controller's role's lookup, which reads the install from control/ (L17).
+# The add-on's own tests, which may import its packages: tests/unit/test_control_*.py, the job's, controller's and
+# control --on's scenarios (L13, L17, L20i), and the controller's role's lookup, which reads the install from control/
+# (L17).
 CONTROL_TESTS = re.compile(
-    r"tests/unit/test_control_\w+\.py|tests/browser/\w+\.py|molecule/(?:job|controller)/\w+\.py"
+    r"tests/unit/test_control_\w+\.py|tests/browser/\w+\.py|molecule/(?:job|controller|on)/\w+\.py"
     r"|roles/controller/lookup_plugins/\w+\.py"
 )
 # The add-on's packages of today: the group grows with the add-on, and a package whose import name is not its
