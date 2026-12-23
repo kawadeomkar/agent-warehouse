@@ -104,6 +104,25 @@ def _handed(at_client: adopting.AtClient, ctx: SimpleNamespace, box: Box, at: ru
     return asyncio.run(at_client.handed(ctx, host, _target(box), at, read, _decided(read)))  # type: ignore[arg-type]
 
 
+def test_a_detached_run_s_finished_asks_nothing_after_a_cancel_and_hands_its_ask_the_run_s_stopping(
+    tmp_path, capsys
+) -> None:
+    """Review 720's L2 and L1 (card L44d): a detached walk that ended cancelled asks the controller's job nothing and
+    says the line that asks it; one that did not asks it of the rest, handing the run's stopping on, which ends its
+    approval's wait at the cancel (remote.asked's stopping)."""
+    import threading
+
+    at_client, _, _ = _client(tmp_path, _boxes(_new("pi")))
+    asked: list[tuple[object, ...]] = []
+    at_client.ask = lambda rest, stopping: asked.append((rest, stopping)) or EXITS["done"]
+    at_client.others = ["vm1"]
+    ctx = SimpleNamespace(stopping=threading.Event())
+    assert asyncio.run(at_client.finished(ctx, EXITS["cancelled"])) == EXITS["cancelled"]  # type: ignore[arg-type]
+    assert asked == [] and "aw deploy vm1 was not asked of the controller" in capsys.readouterr().err
+    assert asyncio.run(at_client.finished(ctx, EXITS["done"])) == EXITS["done"]  # type: ignore[arg-type]
+    assert asked == [(["vm1"], ctx.stopping)], asked
+
+
 def _decided(read: marker.Absent | marker.Fields | marker.Unreadable) -> adoption.PartyDecision:
     return adoption.decide_party(adoption.party_of(CLIENT), read, adoption.Asked.YES, machine="pi")
 
@@ -483,25 +502,40 @@ def test_end_to_end_at_a_client_with_no_vault_a_deploy_sends_adopts_hands_over_a
     assert status == EXITS["failed"]
     assert not where.key_file.exists() and not sealed.path(where).exists()
     assert _let_go(before) == []
-    # test: review 716's M2, a detached run asks the controller's job of the rest inside its own running job, no page
+    # test: reviews 716's M2 and 720's H1, a detached run (begin's flag) with no vault key adopts shut as its own job
+    # and asks the controller's job of the rest inside it, no page; one refused before its walk asks nothing (720's M1)
+    from claude_vm.engine import fleet as fleets
     from claude_vm.runs import detached
     from claude_vm.runs import job as jobs
 
     inside: list[tuple[object, ...]] = []
 
-    def asked_inside(controller, control_dir, verb, run, values, *, browse=None) -> int:
+    def asked_inside(controller, control_dir, verb, run, values, *, browse=None, stopping=None) -> int:
         running = [jobs.state(each) for each in jobs.listed(paths.jobs_dir(where))][:1]
-        inside.append((tuple(values["names"]), browse, running))
+        inside.append((tuple(values["names"]), browse, running, stopping is not None))
         return EXITS["failed"]
 
+    monkeypatch.setattr(detached, "_RUNNING", True)
     monkeypatch.setattr(detached, "under_way", lambda job: None)
     monkeypatch.setattr(remote, "asked", asked_inside)
+    shut.shut = ""
     away = RunWords(verbosity=1, detached_run=True)
-    values = {"names": ["vm1", "new"]}
+    values = {"names": ["vm1", "new", "shut"]}
     assert remote.client(where, client, VERBS["deploy"], away, values, environ=dict(os.environ)) == EXITS["failed"]
-    assert inside == [(("vm1", "new"), None, ["running"])], inside
+    assert [(names[0], sorted(names), *rest) for names, *rest in inside] == [
+        ("vm1", ["new", "shut", "vm1"], None, ["running"], True)
+    ], inside
+    assert shut.acts[2:] == ["add", "prove", "swap"] and shut.read() == marker.Fields(fleet_id, CONTROLLER), shut
     newest = jobs.listed(paths.jobs_dir(where))[0]
     assert newest.read().get("exit") == EXITS["failed"] and jobs.state(newest) == "failed", newest.read()
+    assert _let_go(before) == []
+
+    def unopened(*_, **__):
+        raise fleets.Refused("error: the fleet could not be opened")
+
+    monkeypatch.setattr(fleets, "open_machines", unopened)
+    assert remote.client(where, client, VERBS["deploy"], away, values, environ=dict(os.environ)) == EXITS["refused"]
+    assert len(inside) == 1, inside
 
 
 def test_end_to_end_at_a_client_auto_not_let_in_s_deploy_and_other_filed_s_release_then_deploy_each_work(
@@ -552,7 +586,7 @@ def test_end_to_end_at_a_client_auto_not_let_in_s_deploy_and_other_filed_s_relea
                 return adopted.Proof(False, prove.filed_said(name, "host.differs"))
             return await super().proved(name)
 
-    def asked(controller, control_dir, verb, run, values, *, browse=None) -> int:
+    def asked(controller, control_dir, verb, run, values, *, browse=None, repair=None) -> int:
         acts.append(("asked", verb.name, tuple(values["names"]), values.get("adopt")))
         return EXITS["done"]
 

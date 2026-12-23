@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import sys
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
@@ -75,14 +76,14 @@ class AtClient:
     key: ssh_keys.Key
     held: dict[str, tuple[str, ...]]
     went: list[str] = field(default_factory=list)
-    ask: Callable[[list[str]], int] | None = None
+    ask: Callable[[list[str], threading.Event], int] | None = None
     others: list[str] = field(default_factory=list)
     asked: bool = False
 
     def going(self, names: tuple[str, ...]) -> None:
         self.went[:] = names
 
-    async def finished(self, status: int) -> int:
+    async def finished(self, ctx: Context, status: int) -> int:
         import asyncio
 
         from claude_vm.control.client import remote
@@ -97,7 +98,7 @@ class AtClient:
             command = Line("deploy", {"names": rest}, host_flag="")
             print(printer.said(UNASKED_REST, {"command": command}), file=sys.stderr)
             return status
-        return remote._worse(status, await asyncio.to_thread(self.ask, rest))
+        return remote._worse(status, await asyncio.to_thread(self.ask, rest, ctx.stopping))
 
     async def seen(self, target: fleets.Target, at: runner.Target, key: hostkeys.Key | None) -> str:
         import asyncio
@@ -188,8 +189,8 @@ def run(
     """A deploy's listed machines adopted here, as the module says: None where it names none (or is an agents' device's
     run, which the controller's job refuses); else its exit status and the values the controller's job is asked with
     after it (the rest of the names, with those the walk did not stop on), None where nothing is left to ask: none
-    after a cancel (UNASKED), or where a detached run asked it inside its own job (AtClient.finished). machines.yml is
-    sent before it, by remote.client (remote.relisted, card L44c)."""
+    after a cancel (UNASKED), or in a detached run, which asks it inside its own job (AtClient.finished) or says the
+    line that asks it (review 720's M1). machines.yml is sent before it, by remote.client (remote.relisted)."""
     from claude_vm.control.client import remote
     from claude_vm.engine import deploy
     from claude_vm.engine import fleet as fleets
@@ -221,7 +222,7 @@ def run(
     if not rest or at_client.asked:
         return status, None
     there = {**values, "names": rest, "adopt": None}
-    if status == EXITS["cancelled"]:
+    if status == EXITS["cancelled"] or run.detached_run:
         print(printer.said(UNASKED_REST, {"command": Line("deploy", there, host_flag="")}), file=sys.stderr)
         return status, None
     return status, there
@@ -229,18 +230,19 @@ def run(
 
 def _asking(
     controller: state.Controller, run: Any, values: Mapping[str, object], environ: Mapping[str, str]
-) -> Callable[[list[str]], int]:
+) -> Callable[[list[str], threading.Event], int]:
     """A detached run's ask of the controller's deploy job of rest, its approval's page opened only where the run is
-    attended (review 716's M2)."""
+    attended (review 716's M2), its approval's wait stopped once stopping is set (review 720's L1)."""
     from claude_vm.control.client import control, remote
     from claude_vm.fleet import paths
     from claude_vm.schema.words import VERBS
 
     browse = control.browse if run.attended else None
 
-    def ask(rest: list[str]) -> int:
+    def ask(rest: list[str], stopping: threading.Event) -> int:
         there = {**values, "names": rest, "adopt": None}
-        return remote.asked(controller, paths.control_dir(environ), VERBS["deploy"], run, there, browse=browse)
+        at = paths.control_dir(environ)
+        return remote.asked(controller, at, VERBS["deploy"], run, there, browse=browse, stopping=stopping)
 
     return ask
 

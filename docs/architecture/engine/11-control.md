@@ -428,7 +428,10 @@ starts the same command detached (`runs/detached.py`'s `start`, `adopting.adopts
 this computer's whose log holds the adoption; that run (`cli/dispatch.py` begins it before the client's handler) asks
 the controller's job of the rest detached inside its own job (`Handing.finished`, `AtClient.ask`; review 716's M2):
 the job's ID, a refusal and an approval's wait are in its log, its exit status the worse of the two, an unattended run
-opens no approval's page but says its line, and `aw cancel` stops it while it waits. A `--detach` naming no listed
+opens no approval's page but says its line, and `aw cancel` ends the wait at once, saying the approval still waits
+(`remote.asked`'s `stopping`, `UNWAITED`; review 720's L1). A client's detached run asks no vault key before its job
+(the draft's `ready` is None where a `Handing` is given; review 720's H1), as its opening needs none; one refused before
+its walk, or cancelled in it, asks the controller nothing and says the line that asks it (`UNASKED_REST`; 720's M1). A `--detach` naming no listed
 machine asks the controller's job detached at once. A machine whose marker names the controller already is never adopted here, so its configure is the
 controller's job's alone.
 
