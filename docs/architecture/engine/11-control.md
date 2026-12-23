@@ -1429,10 +1429,12 @@ traceback, review 665's M3, and step 8's names split by the host whose pool owns
 `given_up`, `aw control rekey` reads the passphrase hidden and runs `rekeyed`, and `--lift <computer>` asks
 `retire.lift` at a person's approval, as the page's Lift on its Controller screen does (review 681's M3,
 `tests/unit/test_control_retire_run.py`), which shows the hold and its Lift only while a lift can be asked: no re-key
-owed and the controller not told it is retired (review 717's L4). `--give-up` and `rekey` read the record and this
+owed by a computer not revoked and the controller not told it is retired (review 717's L4); a revoked computer's
+re-key, done at another computer, leaves the lift (review 723's L4). `--give-up` and `rekey` read the record and this
 computer's client folder before their run, and `rekey` reads the passphrase as `unlock` does (`client/control.py`'s
 `passphrase`: no core dump, a Ctrl-C or text not UTF-8 said); a refusal that stops `retired` is said at the terminal
-and in the run's log (review 717's H1), and so is a VM name two hosts' pools list, before the plan (`TWICE`).
+and in the run's log (review 717's H1), and so is a VM name two hosts' pools list, before the plan (`TWICE`), or one
+pool lists twice (`TWICE_ONE`).
 **The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
 computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
 keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,
@@ -1502,8 +1504,8 @@ from the release's record on it admits only that retire's own jobs and an export
 review 710's L3): a retire under way, starting that retire's own jobs and an export until its holder finishes it or
 gives it up (`RELEASED_SAID`); a re-key owed, starting an export alone, the retire's own jobs refused, until the
 computer `jobs.REKEY` names runs `aw control rekey` at a person's approval (`REKEY_SAID`), or, where that computer was
-revoked, until another computer of the fleet runs it (`REVOKED_SAID`, review 717's L3); and a controller rebuilt from
-an export after the release, whose store is re-keyed already, so that its rebuilding computer's give-up alone lifts
+revoked, until another computer of the fleet runs it, and then the lift (`REVOKED_SAID`, review 717's L3, 723's
+L4); and a controller rebuilt from an export after the release, whose store is re-keyed already, so that its rebuilding computer's give-up alone lifts
 the hold (the same item), so a retire stopped between the hand-back and the hold leaves nothing driven. A retire is given up by a verb of its own, `retire.given_up`, the computer's at its bridge,
 with its `retire.json`'s word (`rekey`), refused `retire.elsewhere` where another computer holds the controller and
 `retire.finished` once it was told it is retired: where a re-key is owed by any of the three words, the controller is
