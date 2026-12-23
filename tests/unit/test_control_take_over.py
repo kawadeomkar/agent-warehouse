@@ -12,6 +12,8 @@ from init's words (cli/dispatch.py's BY_FLAG, rule init.5). Through tools/aw: th
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import os
 from pathlib import Path
 
@@ -60,7 +62,8 @@ class Dead(Ctl):
 
 
 class Taking:
-    """take_over.Taken over world: the export imported, the pools' VMs listed and this computer's key put on each VM."""
+    """take_over.Taken over world, the export imported and the pools' VMs listed, and Made's rekeyed: this computer's
+    key put on each VM."""
 
     def __init__(self, world: World) -> None:
         self.world = world
@@ -102,7 +105,8 @@ def _stood(monkeypatch, world: World, typed: list[str], answers: object = False)
         return typed.pop(0)
 
     def made(_ctx, _home, _plan, _environ, _say) -> take_over.Made:
-        return take_over.Made(Admin(world), Taking(world), lambda: None)  # type: ignore[arg-type]
+        taking = Taking(world)
+        return take_over.Made(Admin(world), taking, taking.rekeyed, lambda: None)  # type: ignore[arg-type]
 
     monkeypatch.setattr(paths, "home", lambda *_, **__: world.home)
     monkeypatch.setattr(registry, "this_computers_key", lambda **_: [PERSON])
@@ -188,7 +192,8 @@ def test_a_stop_after_each_step_is_finished_by_the_take_over_run_again(tmp_path,
     again and what is left, never a step kept as done: the record once written is past (LISTED)."""
     world = World(_home(tmp_path, _controlled()), stop=stop)
     _client(world.home)
-    made = take_over.Made(Admin(world), Taking(world), lambda: None)  # type: ignore[arg-type]
+    taking = Taking(world)
+    made = take_over.Made(Admin(world), taking, taking.rekeyed, lambda: None)  # type: ignore[arg-type]
 
     def run() -> int:
         plan = take_over.planned(world.home)
@@ -220,11 +225,23 @@ def _scheduled(target: Path, to: x25519.Identity, hosts: dict[str, str]) -> Path
 
 
 def test_the_export_is_imported_by_the_store_s_passphrase_and_a_wrong_one_writes_nothing(
-    tmp_path: Path, aw_home: Path, engine_guard
+    tmp_path: Path, aw_home: Path, engine_guard, monkeypatch
 ) -> None:
-    """The last export, sealed to this computer's saves key and carrying no wrap, opens by the store's passphrase: its
-    fleet token into a vault made here, ALPHA's host key filed and kept, the digest keys/store.py's handed. A wrong
-    passphrase is refused naming the take-over's line, with nothing written."""
+    """The last export, sealed to this computer's saves key and carrying no wrap, opens by the store's passphrase (its
+    slot wrapped by a stand-in for age's scrypt, test_control_restore.py's): its fleet token into a vault made here,
+    ALPHA's host key filed. A wrong passphrase is refused naming the take-over's line, with nothing written."""
+
+    def wrapped(identity: object, secret: Secret) -> str:
+        return json.dumps([str(identity), hashlib.sha256(secret.reveal().encode()).hexdigest()])
+
+    def unwrapped(wrapped: str, secret: Secret) -> object:
+        identity, digest = json.loads(wrapped)
+        if digest != hashlib.sha256(secret.reveal().encode()).hexdigest():
+            return None
+        return x25519.Identity.from_str(identity)
+
+    monkeypatch.setattr(store, "_wrapped", wrapped)
+    monkeypatch.setattr(store, "_unwrapped", unwrapped)
     aw_home.mkdir()
     home = _home(tmp_path, _controlled())
     key = _saves_key(home)
