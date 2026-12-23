@@ -409,7 +409,7 @@ jobs:
           # The add-on's controller role, converged in a container that boots systemd, its units and sshd checked live.
           - name: controller role
             type: controller
-          # aw control --on run whole, the controller installed on a container and two adopted machines handed over.
+          # aw control --on run whole, the controller installed on a container and three adopted machines handed over.
           - name: controller on a machine of your own
             type: 'on'
     steps:
