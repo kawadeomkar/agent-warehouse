@@ -754,7 +754,8 @@ no store, computer, passkey, approvers or saves step and no VM is handed over. T
 609's M2: the key holder first, its `keys.json` written where it keeps no store (a marker, `imported`, naming the
 digest; a store made from another export refused), the key holder restarted, and the store opened by the passphrase,
 whose first unlock opens every secret it keeps and makes its recipient afresh from the identity (`keys/store.py`'s
-`hold`: an export's document carries none, nor the machine slot or GitHub's login); then the machine slot, the keys and
+`hold`: an export's document carries none, nor the machine slot or GitHub's login), then re-keyed by root before the
+machine slot is made (`_rekeyed`, §16.11's rule 5, card L74); then the machine slot, the keys and
 the status reads' new token as the store step's; only then the service's store, unpacked, checked against the head again
 and cleared (`restore.cleared`: page sessions, enrolments, push subscriptions and approvals no job spent removed, the
 setting `devices.review` owed to this computer's device, the digest kept as `import.digest`, a trail row
