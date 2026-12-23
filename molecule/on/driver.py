@@ -255,7 +255,7 @@ def _refuses(container: str, refusing: bool) -> None:
     """container's sshd refusing every key of a login from the controller's machine (REFUSED), or, refusing false, as
     Ubuntu lays it; then restarted, listening again."""
     laid = f"cat > {REFUSES}" if refusing else f"rm -f {REFUSES}"
-    laid += " && /usr/sbin/sshd -t && systemctl restart ssh.service"
+    laid += " && install -d -m 0755 /run/sshd && /usr/sbin/sshd -t && systemctl restart ssh.service"
     docker(container, "sh", "-c", laid, given=REFUSED.encode())
     controller._wait(container, "ss -Hltn 'sport = :22' | head -n 1 | cut -c1-6", "LISTEN")
 
@@ -361,7 +361,8 @@ def _computer(signers: str, laptop: str) -> dict[str, Any]:
 def _person_sshd() -> str:
     """What sshd on the controller's machine applies to the person's login from the computer: its password lines."""
     asked = f"/usr/sbin/sshd -T -C user={PERSON},host={MACHINE},addr={COMPUTER_LAN}"
-    return sh(CONTROLLER, f"{asked} | grep -E '^(passwordauthentication|kbdinteractiveauthentication) '")
+    lines = "'^(passwordauthentication|kbdinteractiveauthentication) '"
+    return sh(CONTROLLER, f"install -d -m 0755 /run/sshd && {asked} | grep -E {lines}")
 
 
 def prepare(state: Path) -> dict[str, object]:
@@ -382,6 +383,8 @@ def prepare(state: Path) -> dict[str, object]:
         _owner(name, told["fleet"], told["person"], laptop)
     told["machine wide"] = sh(CONTROLLER, MACHINE_WIDE)
     told["person sshd"] = _person_sshd()
+    if len(told["person sshd"].splitlines()) != 2:
+        raise SystemExit(f"sshd -T on the controller's machine said no password lines: {told['person sshd']!r}")
     told["refusing"] = {"keys": _file(MACHINES[REFUSING], _keys_file(REFUSING))}
     told["refusing"]["marker"] = _file(MACHINES[REFUSING], marker.PATH)
     (state / "on.json").write_text(json.dumps(told))
