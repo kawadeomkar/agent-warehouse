@@ -601,8 +601,7 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
                 told(printer.said(UNTOLD, {**filled, "retire": RETIRE}) if left else UNTOLD_REMOVED.format(**filled))
         if left:
             told(printer.said(LEFT, {"names": ", ".join(left), "retire": RETIRE}))
-            refused = {name.casefold() for name in over.refused()}
-            whole = all(name.casefold() in refused for name in left)
+            whole = set(map(str.casefold, left)) <= set(map(str.casefold, over.refused()))
             return Ended(EXITS["machine_refused" if whole else "failed"], tuple(said))
         if not kept.get(TOKENS):
             told(await admin.tokens())

@@ -268,7 +268,7 @@ async def _one(each: Machine, fleet: str, controller: str, key: ssh_keys.Key) ->
     if isinstance(read, marker.NotReached):
         return _filled(NOT_REACHED, name=name, why=one_line(read.why, 300).rstrip(".")), False, False
     if isinstance(read, marker.Fields) and read == marker.Fields(fleet, controller):
-        data = marker.render(name, read.adopted or datetime.date.today(), fleet, read.configured)
+        data = marker.render(name, read.adopted or datetime.datetime.now().date(), fleet, read.configured)
         swapped = await each.swap(data, marker.token(read), read)
         if isinstance(swapped, marker.Differs):
             return _filled(DIFFERS, name=name, now=marker.described(swapped.now)), False, False
@@ -348,10 +348,14 @@ def among(names: Collection[str], listed: Collection[str]) -> tuple[list[str], l
     return [each for each in names if each.casefold() in held], [each for each in names if each.casefold() not in held]
 
 
+def _strings(value: object) -> tuple[str, ...]:
+    return tuple(each for each in value if isinstance(each, str)) if isinstance(value, (list, tuple)) else ()
+
+
 @dataclasses.dataclass(frozen=True)
 class Reached:
     """Machine's acts on one adopted machine over target, the owner's account on a login of its own, its sudo's
-    password where the vault holds one; keys, the person's that aw-auto is made to hold exactly where it opts in."""
+    password where the vault holds one; keys, the person's, which the automation account is made to hold (opted)."""
 
     name: str
     job: Job
@@ -414,8 +418,8 @@ async def reached(
 ) -> AsyncGenerator[list[Reached]]:
     """Each machine of names machines.yml lists, as this computer reaches it at the owner's account by the person's
     key on a login of its own (init_machines' way: the fleet opened with no Proxmox host), the vault opened by key where
-    given (after the import), else read only where its key is there (a client's); aw-auto's keys, the person's listed
-    vm_ssh_public_keys. retire.Refused, UNOPENED, where they are not read."""
+    given (after the import), else read only where its key is there (a client's); the automation account's keys, the
+    listed vm_ssh_public_keys. retire.Refused, UNOPENED, where they are not read."""
     import asyncio
 
     from ..engine import configure, init_machines
@@ -450,7 +454,7 @@ async def reached(
                 dataclasses.replace(one, alone=True),
                 env,
                 password,
-                tuple(each for each in listed if isinstance(each, str)),
+                _strings(listed),
                 bool(target.automation),
             )
             for target, one, listed in zip(found.targets, at, keys, strict=True)
