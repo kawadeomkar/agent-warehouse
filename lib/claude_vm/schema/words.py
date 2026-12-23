@@ -1195,7 +1195,7 @@ _VERBS: tuple[Verb, ...] = (
             ),
             _value(
                 "lift",
-                "text",
+                "device_name",
                 "computer",
                 "Lift the controller's hold for the retire of the computer named, without its word, once a person "
                 "approves it (refused while a re-key is owed)",

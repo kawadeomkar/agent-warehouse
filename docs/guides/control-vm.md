@@ -417,11 +417,11 @@ never locked out of the fleet.
 
 `aw control --retire` gives the fleet back to this computer and removes the control VM, in one command. Run it at
 the computer that made the control VM, or the one that rebuilt it with `aw control --rebuild` (in "Locked out, and the
-ways back" above), which keeps that computer for the retire's hand-back. It first says its plan: what comes to this
-computer, each VM whose keys it gives back, what is lost with the control VM (its devices, passkeys, approvals, audit
-trail and jobs' history) and what is deleted. It signs in as each host's administrator to list the VMs. Then it asks
-you to type the fleet's ID; anything else stops it with nothing asked of any machine. The hand-back waits for a
-person's approval at the controller's page, or at this terminal where `approvals_cli` names this computer.
+ways back" above), which keeps that computer for the retire's hand-back. It first signs in as each host's administrator to list the
+fleet's VMs, then says its plan: what comes to this computer, each VM whose keys it gives back, what is lost with the
+control VM (its devices, passkeys, approvals, audit trail and jobs' history) and what is deleted. Then it asks you to
+type the fleet's ID; anything else stops it there, with nothing changed: the hosts were only read. The hand-back
+waits for a person's approval at the controller's page, or at this terminal where `approvals_cli` names this computer.
 Keep apart from this computer, with the recovery key, the export `aw control` wrote before its hand-over and the
 scheduled exports `aw control sync` collects, until the retire has run.
 
@@ -441,9 +441,12 @@ again (it then says what is left, and asks for the fleet's ID again):
    VM made after the hand-over is proved too; one it cannot log in to stops the retire before anything changes.
 3. The control VM is held and its jobs drained; then the fleet's record, and every host's pool mark, say the fleet
    has no control VM.
-4. The control VM's key is taken out of every VM, and with it every line whose comment names this fleet and the
-   control VM (its probe and hop keys' among them), found by the record's IDs. A VM that is not reached stays on the
-   retire's list, said, until a run again reaches it, and nothing below runs before the list is empty.
+4. The control VM's key is taken out of every VM, and with it each key whose every line there has no options and a
+   comment naming this fleet and the control VM, found by the record's IDs. A key that also has a line of another
+   form, which may be yours, keeps all its lines, said with where they are. A line with options, such as the read
+   line a probe key is given, and the hop key's line on a host, are not among them: their writers take them out. A
+   VM that is not reached stays on the retire's list, said, until a run again reaches it, and nothing below runs
+   before the list is empty.
 5. As each host's administrator, the same one `aw control` signs in as, asked once for the run and again only where a
    login runs out: the token the fleet runs on is made again, its new secret sealed in this computer's vault, and the
    status reads' token deleted, so that nothing the control VM held opens anything.

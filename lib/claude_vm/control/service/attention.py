@@ -69,6 +69,11 @@ REKEY_SAID: Final = (
     " no secret, until {rekey} runs {rekeyed} and a person approves it; a controller rebuilt from an export after the"
     " release is re-keyed already, and {rekey}'s {give_up} alone lifts its hold"
 )
+REVOKED_SAID: Final = (
+    "the controller's store was released to {device} by a retire's hand-back, and {rekey}, which held it for the"
+    " re-key the release owes, was revoked: it starts no job but an export and takes no secret until another computer"
+    " of the fleet runs {rekeyed} and a person approves it"
+)
 UNHELD_SAID: Final = (
     "the controller's store was released to {device} by a retire's hand-back, and no computer holds it now for that"
     " retire or a re-key"
@@ -191,16 +196,22 @@ def documented(documents: Mapping[str, object]) -> list[Item]:
     return items
 
 
-def _released(device: str, holder: str | None, rekey: str | None) -> str:
-    """The release's item by state (review 710's L3): a re-key owed (or a rebuilt controller's hold), a retire under
-    way, or neither."""
+def _released(device: str, holder: str | None, rekey: str | None, revoked: bool = False) -> str:
+    """The release's item by state (review 710's L3): a re-key owed (or a rebuilt controller's hold), by a computer
+    since revoked (review 717's L3), a retire under way, or neither."""
     filled = {"device": device, "holder": holder, "rekey": rekey, "give_up": GIVE_UP, "rekeyed": REKEYED}
-    shown = REKEY_SAID if rekey is not None else RELEASED_SAID if holder is not None else UNHELD_SAID
+    owed = REVOKED_SAID if revoked else REKEY_SAID
+    shown = owed if rekey is not None else RELEASED_SAID if holder is not None else UNHELD_SAID
     return printer.said(shown, filled)
 
 
-def _holds(connection: sqlite3.Connection) -> tuple[tuple[str, str | None] | None, str | None, str | None]:
-    return jobs.release(connection), jobs.holder(connection), jobs.rekeying(connection)
+def _holds(
+    connection: sqlite3.Connection,
+) -> tuple[tuple[str, str | None] | None, str | None, str | None, bool]:
+    rekey = jobs.rekeying(connection)
+    query = "SELECT 1 FROM devices WHERE name = ? AND revoked_at IS NOT NULL"
+    revoked = rekey is not None and connection.execute(query, (rekey,)).fetchone() is not None
+    return jobs.release(connection), jobs.holder(connection), rekey, revoked
 
 
 def stored(
@@ -210,13 +221,13 @@ def stored(
     size: int = 0,
     review: bool = False,
     limited: bool = False,
-    released: tuple[str, str | None, str | None] | None = None,
+    released: tuple[str, str | None, str | None, bool] | None = None,
 ) -> list[Item]:
     """The items the store and the seal say: the controller sealed, or its seal unread (None), each job of ended failed
     or lost, with the command that shows its log, each passkey of copied (audit subject, device) not revoked whose
     counter did not rise, the store's size in bytes from half an export's bound (MOST_STORE), the review an import owes
-    (card L24b), and a release (device, the retire's holder, the re-key's computer) by its state (card L25c); a seal
-    unread said as the key holder's start limit where limited."""
+    (card L24b), a release (device, holder, re-key's computer, whether that is revoked) by its state (card L25c); a
+    seal unread said as the key holder's start limit where limited."""
     from claude_vm.fleet import export
 
     items = [Item(SEALED, CONTROLLER, line("problem", SEALED_SAID))] if sealed else []
@@ -316,8 +327,8 @@ class Attention:
         events = self.said
         repaired = [replace(item, job=job) for job in built for item in repairs(await events(job))] if events else []
         breaks = broken(await self.said(exported)) if self.said is not None and exported is not None else []
-        release, holder, rekey = await self.store.read(_holds)
-        released = None if release is None else (release[0], holder, rekey)
+        release, holder, rekey, revoked = await self.store.read(_holds)
+        released = None if release is None else (release[0], holder, rekey, revoked)
         listed = [*stored(sealed, ended, copied, size, review is not None, limited, released), *documented(said)]
         listed += [*repaired, *breaks]
         items = sorted(listed, key=lambda item: LEVELS.index(item.line["level"]))
