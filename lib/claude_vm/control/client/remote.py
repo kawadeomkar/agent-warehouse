@@ -180,7 +180,8 @@ def relisted(where: Home, record: FleetRecord, values: Mapping[str, object], env
 
     given = values.get("names")
     named = [str(each) for each in given] if isinstance(given, (list, tuple)) else []
-    named += [values["name"]] if isinstance(values.get("name"), str) and values["name"] else []
+    name = values.get("name")
+    named += [name] if isinstance(name, str) and name else []
     try:
         if not named or not fleets.listed_names(where, tuple(named)):
             return None
