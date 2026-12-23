@@ -150,7 +150,7 @@ def _hostless(monkeypatch, tmp_path: Path, answer: str) -> tuple[paths.Home, lis
 
     async def passphrase(_ctx, *given):
         met.append(("passphrase",))
-        if monkeypatch.store_untyped and not given:
+        if monkeypatch.store_untyped and given[:1] != (bootstrap.EXPORT_ASK,):
             return monkeypatch.store_untyped
         return Secret("a long passphrase for the export")
 

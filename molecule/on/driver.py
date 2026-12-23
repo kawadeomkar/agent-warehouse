@@ -486,15 +486,16 @@ def _questions(state: Path, said: dict[str, Any]) -> list[Asked]:
     """Every question a first run of control --on asks, with the person's answers."""
     from claude_vm.control import on
 
+    noun, line = on.spoken(MACHINE, {"on": MACHINE})
     return [
         Asked(on.INSTALL_ASK, "yes"),
         Asked(bootstrap.EXPORT_ASK, EXPORT_PASSPHRASE),
         Asked(bootstrap.EXPORT_AGAIN, EXPORT_PASSPHRASE),
         Asked(on.SUDO_ASK.format(machine=MACHINE, account=names.BOOTSTRAP), PERSON_PASSWORD),
-        Asked(bootstrap.PASSPHRASE, STORE_PASSPHRASE),
+        Asked(bootstrap.worded(bootstrap.PASSPHRASE, noun, line), STORE_PASSPHRASE),
         Asked(bootstrap.AGAIN, STORE_PASSPHRASE),
-        Asked(bootstrap.HTTPS_ASKED.format(name=MACHINE), "yes"),
-        Asked(bootstrap.TAILNET_KEY, controller.TAGGED_KEY),
+        Asked(bootstrap.worded(bootstrap.HTTPS_ASKED.format(name=MACHINE), noun, line), "yes"),
+        Asked(bootstrap.worded(bootstrap.TAILNET_KEY, noun, line), controller.TAGGED_KEY),
         Asked(bootstrap.LINK_ASKED, lambda plain: _paged(state, plain, said)),
         Asked(bootstrap.RECOVERY_ASKED, "yes"),
     ]

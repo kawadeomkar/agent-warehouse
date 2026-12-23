@@ -528,7 +528,7 @@ async def _made(
     if refused:
         said.append(refused)
         return _open(said, machine, made, EXITS["failed"])
-    typed = await b._passphrase(ctx)
+    typed = await b._passphrase(ctx, b.worded(b.PASSPHRASE, half.noun, half.again))
     if isinstance(typed, str):
         said.append(typed)
         return _open(said, machine, True, EXITS["refused"])
