@@ -24,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import harness
 import pytest
 from aw_machine import SSH_FOLDER, Machine, offered
 from fleet_fixture import Template, mark_pool
@@ -497,18 +498,18 @@ def test_a_deploy_job_at_a_controller_configures_a_listed_machine_handed_over_by
     engine_guard: Any,
 ) -> None:
     """Card L44c (review 663's M5): production's deploy job configures pi, a machine the controller's machines.yml
-    lists and a client handed over (its marker names this fleet and the control VM), by its name typed: the service's
-    inputs name its listed identity (verbs.named, NAMED_MACHINES), the grant is opened with it (verbs.reached) and its
-    lock is the machine's own (jobs.machine), as a sign-in's and a proof's; the job takes its host key from the key
-    holder alone, straight to its address, its marker read and written by nobody, every part of layer 1 run on it (the
-    play swapped, test_aw_configure's). A grant that does not name it (the fault the inputs' identity catches) leaves it
-    unkeyed and the job fails."""
+    lists and a client handed over (its marker names this fleet and the control VM), by its name typed: the service
+    fixes its listed identity at the ask (NAMED_MACHINES, review 703's L2), its inputs and locks read from it, the
+    grant opened with it (verbs.reached), its lock the machine's own (jobs.machine); the job takes its host key from
+    the key holder alone, no vm_password asked, its marker read and written by nobody, every part of layer 1 run (the
+    play swapped). A grant that does not name it fails, as does a sudo that asks: none is sent (LISTED_ASKS, M2)."""
     import datetime
+    import hashlib
 
     from test_aw_adopt import _listed, _marker, _planted, _stood, _writes
     from test_aw_configure import TOUCHED, Swapped
 
-    from claude_vm.engine import configure
+    from claude_vm.engine import configure, runlocks
     from claude_vm.guest import system
     from claude_vm.ssh import runner
 
@@ -533,14 +534,25 @@ def test_a_deploy_job_at_a_controller_configures_a_listed_machine_handed_over_by
     async def vms(verb: str, given: Mapping[str, object]) -> list[Any]:
         return []
 
-    inputs = asyncio.run(verbs.named(vms, None, arguments, listed=listed))
+    arguments[verbs.NAMED_MACHINES] = verbs.listed_of(listed, arguments)
+    inputs = asyncio.run(verbs.named(vms, None, arguments))
     assert inputs[verbs.NAMED_MACHINES] == [identity] and verbs.reached(inputs) == (identity,), inputs
-    locks = verbs.plan(listed).locks(arguments)
+    locks = verbs.plan().locks(arguments)
     assert locks[f"machine:{identity}"] is verbs.jobs.Mode.EXCLUSIVE
     assert verbs.VM.format(host=host, name="pi") not in locks
-    for hosts_given, end_wanted in (((), "failed"), (verbs.reached(inputs), "succeeded")):
+    asks = runlocks.LISTED_ASKS.split("{line}")[0].format(name="pi", account=pi.account)
+    reach = verbs.reached(inputs)
+    for hosts_given, end_wanted in (((), "failed"), (reach, "succeeded"), (reach, asks)):
+        if end_wanted == asks:
+            record_of = json.loads((pi.directory / "machine.json").read_text())
+            record_of["sudo"] = hashlib.sha256(b"a password the machine asks").hexdigest()
+            (pi.directory / "machine.json").write_text(json.dumps(record_of))
+            monkeypatch.setattr(configure, "SUDO", "sudo")
+            logs = (pi.directory / "sudo.log", pi.directory / "lock-sudo.log")
+            before = [len(harness._json_lines(log)) if log.exists() else 0 for log in logs]
         keys = Granted(names.DEPLOY, host, vault, hosts_given, {identity: pi.key})
-        ctx, job = _ctx(tmp_path / f"listed-{end_wanted}", names.DEPLOY, arguments, keys, _handed_at(tmp_path / "me"))
+        folder = tmp_path / f"listed-{len(keys.hosts)}-{end_wanted == asks}"
+        ctx, job = _ctx(folder, names.DEPLOY, arguments, keys, _handed_at(tmp_path / "me"))
         job.approved, job.agent, job.machines, job.shielded, job.outlasting = (), False, (), 0, []
         job.inputs = dict(inputs)
         short = Path(tempfile.mkdtemp(prefix="held", dir="/tmp"))
@@ -555,9 +567,21 @@ def test_a_deploy_job_at_a_controller_configures_a_listed_machine_handed_over_by
         finally:
             shutil.rmtree(short)
         said = [str(event["text"]) for event in job.events.said]
+        assert not any("vm_password" in entry for entry in keys.asked), keys.asked
+        if end_wanted == asks:
+            assert end == "failed" and any(asks in line for line in said), "\n".join(said)
+            calls = [
+                call
+                for log, n in zip(logs, before, strict=True)
+                if log.exists()
+                for call in harness._json_lines(log)[n:]
+            ]
+            assert calls and not any(call["S"] for call in calls), calls
+            continue
         assert end == end_wanted and keys.keyed == [identity], (end_wanted, keys.keyed, "\n".join(said))
-    ran = [part for part in system.PARTS if (pi.home / TOUCHED.format(part=part)).exists()]
-    assert ran == list(configure.SYSTEM_PARTS) and _writes(pi) == 0, ran
+        if end_wanted == "succeeded":
+            ran = [part for part in system.PARTS if (pi.home / TOUCHED.format(part=part)).exists()]
+            assert ran == list(configure.SYSTEM_PARTS) and _writes(pi) == 0, ran
     assert _marker(pi).read_text() == handed
 
 
