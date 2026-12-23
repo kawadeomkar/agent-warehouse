@@ -669,6 +669,13 @@ that no build started.
 K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
 carry what they held.
 
+A scenario of `molecule/` leaves no volume behind. The image declares `/run`, `/tmp` and `/sys/fs/cgroup` as volumes,
+so each container a scenario makes has an anonymous volume at each that no tmpfs or bind mount there replaces, and
+the docker driver's destroy keeps them unless the platform sets `keep_volumes: false`: each run left them dangling on
+its lane. Every platform of every scenario here sets it, and destroy removes them with their containers, and nothing
+else: a volume no run of the scenario made is never touched. `tests/unit/test_aw_guards.py` holds each
+`molecule/*/molecule.yml` to it. The role scenarios of §11.2 do not set it.
+
 The `system` scenario runs no play of Molecule's own on its container. Its `converge.yml` is one task on this machine,
 `molecule/system/converge.py`, which makes a job and its run's directory in a fleet home of the scenario's own,
 writes the play's variables through `lib/claude_vm/guest/system.py`, files a made-up key under the machine's identity
