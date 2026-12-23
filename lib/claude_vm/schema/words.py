@@ -501,6 +501,13 @@ _VERBS: tuple[Verb, ...] = (
                 "Print what --import's file holds, its fleet's ID with its hosts and machines, and write nothing",
                 refused(IMPORT_REFUSED),
             ),
+            _flag(
+                "take-over",
+                "With --import, take the fleet back from a dead control VM's last export, opened with the store's "
+                "passphrase, once you type the control VM's ID: no control VM in the record and the pools' marks, "
+                "each host's token made again, and this computer's key on each VM",
+                refused(IMPORT_REFUSED),
+            ),
             _value(
                 "rekey",
                 "vm_names",

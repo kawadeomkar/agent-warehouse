@@ -1338,6 +1338,7 @@ def requested(
     whole: bool = False,
     addresses: bool = True,
     made: Sequence[str] = (),
+    past_retire: bool = False,
 ) -> Requested:
     """The targets a run against host asks for by names, each with its address where it runs: see the module's
     docstring. create: a deploy that may create (names default to the default VM's; a name no member carries is one to
@@ -1351,8 +1352,9 @@ def requested(
     addresses=False, no guest agent asked, for a run that reaches no VM. A name machines.yml lists is that machine
     (`listed`), asked of no Proxmox where every name is one; a changing read's caller holds it to the run's decision
     (adoption.kept, card J7). made: the identities of the VMs this run made, whose host keys it takes itself, which a
-    controller's job never refuses as unfiled (_unfiled). Refused, Missing or NotOwned, in one sentence, before anything
-    is changed."""
+    controller's job never refuses as unfiled (_unfiled). past_retire: a changing run a VM on the retire's list never
+    refuses (retire_refusal): init --rekey's, which adds this computer's key and takes none (card L25d). Refused,
+    Missing or NotOwned, in one sentence, before anything is changed."""
     if create and not change:
         raise ValueError("a deploy that would create changes something: create is asked with change")
     if unrecorded and (create or not change):
@@ -1381,7 +1383,7 @@ def requested(
             targets, new = _by_name(host, everyone, vms, create)
         else:
             targets, lines, left = _every(host, everyone, change, unrecorded)
-        if change and (retire := retire_refusal(host.fleet, [target.name for target in targets])):
+        if change and not past_retire and (retire := retire_refusal(host.fleet, [target.name for target in targets])):
             raise Refused(retire)
         if change:
             targets = [

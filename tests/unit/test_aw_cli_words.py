@@ -205,13 +205,11 @@ def test_the_table_has_no_word_for_a_migration_and_init_s_host_is_a_host_s_name(
 
 # The words the trims took out of the base, by the verb ("" for every verb and before any, but the verbs ADD_ON_HOME
 # gives the add-on's word on base-next) and the option as a person would type it, each with the ruling that took it
-# out: none is a word of the table there. Only init's --take-over is keyed to its verb, since deploy takes a
-# --take-over rightly.
+# out: none is a word of the table there.
 TAKEN_OUT = {
     ("", "--export"): "the owner's word 3: export, import and rekey are the add-on's",
     ("", "--rekey"): "the owner's word 3: export, import and rekey are the add-on's",
     ("", "--recipient"): "the owner's word 3: an export's recipient is the add-on's",
-    ("init", "--take-over"): "the owner's word 3: the take-over of an import is the add-on's",
     ("", "--vault-key"): "the owner's word 2: the vault's key comes from a file or a command, chosen by a setting",
     ("", "--audit-token-id"): "T2: one token, kept to the pool, and no audit token",
     ("", "--audit-token-secret-file"): "T2: one token, kept to the pool, and no audit token",
@@ -664,6 +662,8 @@ def test_every_fate_is_a_property_but_those_ruled() -> None:
                     why = refused[option.long]
                     if option.long == "take-over" and name in ("destroy", "code", "login"):
                         why = words.TAKE_OVER_PAST_REFUSED
+                    if option.long == "take-over" and name == "init":
+                        why = words.IMPORT_REFUSED
                     assert given == words.refused(why), (name, option.long)
                 if option.short == "v":
                     assert given == words.refused(words.VERBOSE_REFUSED), name

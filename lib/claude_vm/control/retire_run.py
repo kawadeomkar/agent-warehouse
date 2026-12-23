@@ -489,9 +489,10 @@ def _run(
     environ: Mapping[str, str],
     values: Mapping[str, object],
     work: Callable[[Context, Callable[[str], None]], Awaitable[int]],
+    verb: str = "control",
 ) -> int:
-    """work(ctx, say) as a run of control's with values, its record and text log under the fleet's jobs, under the
-    fleet's lock: its exit status."""
+    """work(ctx, say) as a run of verb's (control's, or init's for the take-over, card L25d) with values, its record and
+    text log under the fleet's jobs, under the fleet's lock: its exit status."""
     from .. import runs
     from ..fleet import paths
     from ..runs import textlog
@@ -512,10 +513,10 @@ def _run(
 
         return await work(ctx, say)
 
-    command = printer.line("control", values, refused=True, host_flag="")
+    command = printer.line(verb, values, refused=True, host_flag="")
     draft = runs.Draft(
         paths.jobs_dir(home),
-        "control",
+        verb,
         command,
         None,
         [],

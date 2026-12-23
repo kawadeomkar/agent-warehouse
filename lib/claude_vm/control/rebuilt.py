@@ -220,7 +220,7 @@ def answering(
         if UNREACHED.fullmatch(lost.why):
             return False
         named = {"controller": controller.controller, "address": controller.address}
-        raise Refused(UNASKED.format(**named, why=lost.why)) from None
+        raise Refused(UNASKED.format(**named, why=lost.why)) from lost
     except transport.Skewed:
         return True
     session.end()
