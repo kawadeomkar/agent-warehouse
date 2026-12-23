@@ -310,7 +310,10 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
             public=True,
         ),
         names.DESTROY: Allowed(
-            frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True, unfile=True
+            frozenset({store.CHANGE_TOKEN, "vm_password", "github_token", store.HOP_KEY}) | TAILSCALE_API,
+            agent=True,
+            unfile=True,
+            handed=True,
         ),
     }
 )

@@ -39,8 +39,9 @@ refused), as a prompt's default.
    managed SSH config (engine/aliases.py's forget), unless the block records another host of the fleet, whose VM of the
    name it is: kept, and said. A removal that fails is said with the run that prunes it, and fails nothing.
 
-The VM's line in the product's known-hosts file stays, as the tombstone of its identity; nothing here writes a
-record. Exits 0 where every VM was deleted, 2 (EXITS' failed) where one was not, the
+The VM's line in the product's known-hosts file stays, as the tombstone of its identity (in a controller's job its key
+is taken out of the key holder's, fleet_keys.unheld); nothing here writes a record. Exits 0 where every VM was
+deleted, 2 (EXITS' failed) where one was not, the
 others gone on, 1 for a refusal, and 130 for a run a person stopped; a lock another run holds is refused by cli/main.py,
 in runs/locks.py's Held's sentence. Blocking calls of the client run in threads; asyncio is imported where it is used.
 """
@@ -66,7 +67,7 @@ from ..schema.words import EXITS, Line
 from ..ssh import runner
 from ..text import banner, one_line
 from ..vendors.transport import TransportError, Unknown
-from . import adoption, aliases, claims, confirm, fleet, release, report, routes
+from . import adoption, aliases, claims, confirm, fleet, fleet_keys, release, report, routes
 
 if TYPE_CHECKING:
     from ..guest.export import Saved, Sealed
@@ -828,6 +829,7 @@ async def _one(
                 )
             # Gone, so its alias would point at nothing, or at whatever takes its address next.
             forgotten = await aliases.forget(ctx, host, target, MATTER)
+            unheld = await _call(fleet_keys.unheld, host, key)
         step(DELETE_STEP, "done")
     except asyncio.CancelledError:
         await _as_found_at_once(ctx, host, target, reached, paused, started, password)
@@ -849,6 +851,8 @@ async def _one(
     ctx.emit("stage", key, DELETE, outcome="done")
     ctx.emit("stage", key, aliases.STAGE)
     ctx.emit("stage", key, aliases.STAGE, outcome=forgotten)
+    if unheld:
+        report.say(ctx, key, MATTER, unheld, "")
     if not how.release:
         left_line = OFF_RELEASED.format(left=release.left(release.api_of(host), release.hostname_of(host, name)))
         report.say(ctx, key, MATTER, left_line, "")
@@ -1206,14 +1210,20 @@ async def _release(
 
 
 def _elsewhere(host: fleet.Host) -> list[str]:
-    """The names of the VMs whose aliases record another of the checkout's hosts (aliases.Rules' others)."""
-    path = host.layout.alias_file()
-    try:
-        content = aliases.read(path) if path is not None else None
-    except aliases.Refused:
-        return []
+    """The names of the VMs whose aliases record another of the checkout's hosts (aliases.Rules' others); in a
+    controller's job (paths.Handed), of the managed SSH config's text the service handed, a host whose files it could
+    not hand one of the others (card L46r)."""
+    handed = host.layout.home.handed
+    content: str | None = None if handed is None else handed.aliases
+    if handed is None:
+        path = host.layout.alias_file()
+        try:
+            content = aliases.read(path) if path is not None else None
+        except aliases.Refused:
+            return []
     rules = aliases.Rules.of(host, ())
-    found = proxmox.ssh_config_elsewhere(proxmox.ssh_config_blocks(content), rules.origin, list(rules.others))
+    others = [*rules.others, *(() if handed is None else handed.unread)]
+    found = proxmox.ssh_config_elsewhere(proxmox.ssh_config_blocks(content), rules.origin, others)
     return [each["name"] for each in found]
 
 
