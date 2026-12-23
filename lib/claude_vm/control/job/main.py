@@ -43,7 +43,7 @@ from claude_vm.control.job import (
 from claude_vm.control.job import take as taking
 from claude_vm.control.job.opening import Fleet
 from claude_vm.control.job.reach import Machines
-from claude_vm.control.service.jobs import AGENT, CLONING, EVENTS, HANDED_IN, INPUTS, RECORD_MOST, SENT
+from claude_vm.control.service.jobs import AGENT, CLONING, EVENTS, HANDED_IN, INPUTS, MACHINES, RECORD_MOST, SENT
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
@@ -635,7 +635,7 @@ class Job:
         if not isinstance(method, str) or not isinstance(arguments, dict):
             raise Refused(f"Job {job}'s inputs name no method and its arguments.")
         self.id, self.method, self.arguments, self.inputs = job, method, arguments, inputs
-        machines = inputs.get(names.APPROVED_MACHINES)
+        machines = inputs.get(MACHINES)
         listed = machines if isinstance(machines, list) else []
         self.approved = tuple(str(one["name"]) for one in listed if isinstance(one, dict) and "name" in one)
         self.machines = _whole(listed)
@@ -1124,7 +1124,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.EXPORT_BACKUP: backup.work,
                 names.RETIRE_HANDED: backup.handed_back,
                 names.DEPLOY: verbs.Deploy(opened=fleet.opened, opted=github.opted_now, homed=opening.home),
-                names.DESTROY: verbs.Destroy(opened=fleet.opened, homed=opening.home),
+                names.DESTROY: verbs.Destroy(opened=fleet.opened, homed=fleet.home),
                 names.TAKE_MACHINE: taking.Take(machine=found.machine),
                 names.RETIRE_KEYED: keyed.Keyed(machine=found.machine, opened=fleet.opened),
                 names.SCAN_MACHINE: prove.scan,

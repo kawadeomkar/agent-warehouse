@@ -54,6 +54,8 @@ EVENTS: Final = "events.jsonl"
 INPUTS: Final = "inputs.json"
 HANDED_IN: Final = "handed.sqlite"
 AGENT: Final = "agent"
+# §16.11
+MACHINES: Final = "machines"
 HOLD: Final = restore.HELD
 RETIRED: Final = "retire.retired"  # §16.11
 RELEASED: Final = "retire.released"  # §16.11

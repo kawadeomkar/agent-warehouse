@@ -46,7 +46,11 @@ SKIPPED: Final = frozenset({"host.unfiled", "grant.refused"})
 
 @dataclasses.dataclass(frozen=True)
 class Fleet:
-    """The hosts a job opens (main.Reach's opened and hosts): a verb's run's, and the images' kinds'."""
+    """The hosts a job opens (main.Reach's opened, hosts and home): a verb's run's, and the images' kinds'."""
+
+    def home(self, ctx: Context) -> paths.Home:
+        """The fleet's home of the job's own (the module's home), whose machines.yml a destroy is held to first."""
+        return home(ctx)
 
     async def opened(self, ctx: Context, host: str, words: Sequence[str]) -> Opened:
         """host opened for one run with its --set words, and the engine's run it works under: see the module's
