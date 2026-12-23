@@ -33,6 +33,7 @@ from claude_vm.cli import status_inputs
 from claude_vm.editors.registry import editor_servers
 from claude_vm.guest import bundle, reader
 from claude_vm.guest import keys as guest_keys
+from claude_vm.guest.helper import keylines_read
 from claude_vm.guest.layer2 import remote_control
 from claude_vm.status import found, model, reach
 
@@ -77,6 +78,7 @@ def test_the_held_probe_s_fixed_table_is_status_s_own() -> None:
     assert (held.LIMIT, held.ROOT) == (status_inputs.ASKED_LIMIT, status_inputs.SYSTEM_ROOT)
     assert held.UNIT == remote_control.OPTIONS[remote_control.SERVICE]
     assert held.TAKEN == frozenset(reader.TAKEN)
+    assert held.UUID.pattern == keylines_read.UUID
     assert (held.KEY_TYPE, held.KEY_DATA) == (guest_keys._TYPE, guest_keys._DATA)
     # The whole run's bound is past the probe's longest read, apt's upgrades at four times the longest timeout.
     assert held.RUN_MOST > held.TIMEOUT[1] * 4 + 1
@@ -85,6 +87,7 @@ def test_the_held_probe_s_fixed_table_is_status_s_own() -> None:
     assert 0 < bundle.INSTALLED_SECONDS == reader.SECONDS == held.SECONDS
 
 
+READ_FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 REFUSALS = [
     ({"user": "root"}, ["alice", FOLDER], "it takes no user"),
     ({"tailscale": {"joined": "/etc/shadow"}}, ["alice", FOLDER], "it takes no tailscale"),
@@ -105,10 +108,15 @@ REFUSALS = [
     ({}, ["alice"], "its words are an account and a projects folder"),
     ({}, ["alice", FOLDER, "more"], "its words are an account and a projects folder"),
     ([], ["alice", FOLDER], "its input is a JSON object"),
+    ({"read": {"fleet": READ_FLEET}}, ["alice", FOLDER], "read is the fleet's ID and its controllers'"),
+    ({"read": {"fleet": "x", "controllers": []}}, ["alice", FOLDER], "read is the fleet's ID"),
+    ({"read": {"fleet": READ_FLEET, "controllers": ["../x"]}}, ["alice", FOLDER], "read is the fleet's ID"),
+    ({"read": {"fleet": READ_FLEET, "controllers": [READ_FLEET] * 65}}, ["alice", FOLDER], "read is the fleet's ID"),
 ]
+READ = {"fleet": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "controllers": ["1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"]}
 
 
-def test_the_held_probe_takes_its_seven_inputs_alone_and_makes_every_path_itself() -> None:
+def test_the_held_probe_takes_its_eight_inputs_alone_and_makes_every_path_itself() -> None:
     held = _held()
     for given, words, said in REFUSALS:
         with pytest.raises(held.Refused, match=said.replace("'", ".")):
@@ -134,6 +142,12 @@ def test_the_held_probe_takes_its_seven_inputs_alone_and_makes_every_path_itself
     }
     taken = held.hold(reader.held(status_asked), ["alice", FOLDER])
     assert taken["keys"] == {"listed": every} and taken["claude"] == {"unit": "my-remote.control"}
+    # The IDs naming the read job's lines (card L84), which status names no line of, come through whole.
+    read = held.hold(reader.held({**status_asked, "keys": {"listed": every, "read": READ}}), ["alice", FOLDER])
+    assert read["keys"] == {"listed": every, "read": READ}
+    # The keys are read where status asks them alone (its access section), as every other read of them (card L84).
+    unasked = {key: value for key, value in status_asked.items() if key != "keys"}
+    assert "listed" not in reader.held(unasked) and "keys" not in held.hold(reader.held(unasked), ["alice", FOLDER])
 
 
 # ----------------------------------------------------------------------------------------------- the gate ----

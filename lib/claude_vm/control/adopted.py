@@ -96,6 +96,7 @@ UNDONE: Final = "the key line this hand-over added was taken out again, the file
 EDITED: Final = "a line of the controller's key the owner edited was kept as it is"
 UNLINED: Final = "no line of the controller's key stands there"
 NOT_UNDONE: Final = "the controller's key line could not be taken out again ({why})"
+NOT_UNREAD: Final = "; the read job's line its proof put on {person} could not be taken out again ({why})"
 KEPT: Final = "its key line stays, as its marker names the controller already"
 DIFFERS: Final = (
     "{name}: its marker changed since it was read (root sees {now}), so it was not written: {undone}; {control} run"
@@ -611,7 +612,7 @@ class Over:
     """One adopted machine as this computer reaches it by the person's key (target), Reach's acts: its marker read by
     J5's read and compared and written as root by L20's swap (password, the run's for sudo); the controller's key line,
     key in the product's form naming fleet and controller, added by J17's keylines-add and taken out again only where
-    every line of the key stands in that form."""
+    every line of the key stands in that form, the read job's line its proof put on person's account with it."""
 
     name: str
     job: Job
@@ -621,6 +622,7 @@ class Over:
     controller: str
     env: Mapping[str, str]
     password: remote.Password | None
+    person: str = ""
 
     @property
     def held(self) -> tuple[str, ...]:
@@ -656,6 +658,39 @@ class Over:
         listed = await keylines.list(self.job, self.target, env=env, password=password, python=PYTHON, become_exe=SUDO)
         if isinstance(listed, keylines.NotReached):
             return NOT_UNDONE.format(why=one_line(listed.why, 300))
+        unread = await self._unread(listed)
+        said = await self._unkeyed(listed, added)
+        person = self.person or self.target.account
+        return said + (NOT_UNREAD.format(person=person, why=unread) if unread else "")
+
+    async def _unread(self, listed: keylines.Listed) -> str:
+        """The read job's lines of this fleet and controller (card L84) taken out of the person's account, through the
+        target's sudo where it is another: why not, where they were not; "" where none stood or they were."""
+        env, password = self.env, self.password
+        person = self.person if self.person not in ("", self.target.account) else ""
+        if person:
+            theirs = await keylines.list(
+                self.job, self.target, env=env, password=password, python=PYTHON, become_exe=SUDO, person=person
+            )
+            if isinstance(theirs, keylines.NotReached):
+                return one_line(theirs.why, 300)
+            listed = theirs
+        read = keylines.read_lines(listed, self.fleet, [self.controller])
+        if not read.fingerprints:
+            return ""
+        try:
+            removed = await keylines.remove(
+                self.job, self.target, name=self.name, read=read, listed=listed, env=env, password=password,
+                python=PYTHON, become_exe=SUDO, person=person,
+            )  # fmt: skip
+        except keylines.Refused as refused:
+            return one_line(str(refused), 300)
+        if isinstance(removed, keylines.NotReached):
+            return one_line(removed.why, 300)
+        return "; ".join(each.said(self.name) for each in removed.files if each.state in ("refused", "failed"))
+
+    async def _unkeyed(self, listed: keylines.Listed, added: keylines.Added) -> str:
+        env, password = self.env, self.password
         lines = [each for each in listed.lines if each.fingerprint == self.key.fingerprint]
         if not lines:
             return UNLINED

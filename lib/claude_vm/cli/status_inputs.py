@@ -333,6 +333,15 @@ def _controllers(ours: fleet_record.FleetRecord | None) -> list[str]:
     return [each.key for each in ours.controllers if each.state == fleet_record.ACTIVE]
 
 
+def _readers(ours: fleet_record.FleetRecord | None) -> list[str]:
+    """The IDs of the fleet's controller and the active controllers its record names, whose read job's lines (card
+    L84) status names none of."""
+    if ours is None:
+        return []
+    active = [each.controller for each in ours.controllers if each.state == fleet_record.ACTIVE]
+    return list(dict.fromkeys([ours.controller, *active] if ours.controller != fleet_record.NONE else active))
+
+
 def _count(value: object) -> int:
     assert isinstance(value, int)
     return int(value)
@@ -349,12 +358,13 @@ def _vm(
     alias: str = "",
     controller: str | None = None,
     controllers: Sequence[str] = (),
+    read: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     """What is known of the VM called name, whose tailnet name is hostname: status's VM block, from the settings and
     what is held (None: its inputs kept under UNFILLED for filled), never a secret; its lines end --host <host> where
     host is not ""; listed, of a machine machines.yml lists, which no Tailscale key joins (§16.10), alias its alias
     (§16.3); controller, the one the fleet's record names (None: no record), on which the GitHub App's opt-in waits;
-    controllers, the record's controllers' keys (J13a)."""
+    controllers, the record's controllers' keys (J13a); read, the IDs that name the read job's lines (card L84)."""
     value = {key: one.value for key, one in values.items()}
     lines = _commands(name, host, listed=listed)
     vpn = str(value["vpn"])
@@ -442,6 +452,7 @@ def _vm(
             "keys": {
                 "listed": _keys(value["vm_ssh_public_keys"]),
                 **({"controllers": list(controllers)} if controllers else {}),
+                **({"read": dict(read)} if read else {}),
             },
             "tailscale": {
                 "wanted": tailscale,
@@ -595,12 +606,13 @@ def listed(
     fleet_id: str = "",
     controller: str | None = None,
     controllers: Sequence[str] = (),
+    readers: Sequence[str] = (),
 ) -> dict[str, Any]:
     """What aw status reads the machines machines.yml lists by (cli/status_pool.py's Listed): each one, of names alone
     where names are given (in any case), known as a VM is, reached at its own address, port and account with its host
     key checked under its identity alone, with its alias of the fleet fleet_id, if any, its marker read for that fleet
-    and the record's controller and controllers' keys (_vm's) handed in; or machines.yml's refusal in their place. No
-    secret is held against one."""
+    and the record's controller, controllers' keys and, with fleet_id, readers' IDs (_vm's read) handed in; or
+    machines.yml's refusal in their place. No secret is held against one."""
     known_hosts, control_dir = _known_hosts(environ), str(paths.control_dir(environ))
     given: dict[str, Any] = {"home": fleet, "known_hosts": known_hosts, "machines": [], "refused": ""}
     try:
@@ -634,6 +646,7 @@ def listed(
             alias=named,
             controller=controller,
             controllers=controllers,
+            read={"fleet": fleet_id, "controllers": list(readers)} if fleet_id and readers else None,
         )
         vm = {**vm, "fleet_id": fleet_id}
         rows.append(
@@ -721,6 +734,7 @@ def hostless(fleet: paths.Home, opts: Opts, *, environ: Mapping[str, str]) -> di
             fleet_id=ours.fleet if ours else "",
             controller=controller,
             controllers=held,
+            readers=_readers(ours),
         ),
     }
 
@@ -855,6 +869,7 @@ def load(
         fleet_id=ours.fleet if ours else "",
         controller=controller,
         controllers=controllers,
+        readers=_readers(ours),
     )
     machines_listed = {str(one["name"]) for one in given["machines"]}
 

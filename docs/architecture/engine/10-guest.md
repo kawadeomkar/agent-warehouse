@@ -134,9 +134,14 @@ an alarm of `INSTALLED_SECONDS`. `status/reach.py` sends a reader's machine `ssh
 `reader.sent(...)`: the pinned script framed by its length then the seven inputs, or the installed program's frame of
 them. A controller writes an adopted machine's line on the person's account at its proof in the hand-over, and again
 at each configure it runs (card L84, [§16.11](11-control.md)): `keylines.add_reader` sends `keylines-add` with `reader`
-true, which takes only the line `adopted_line` writes for the account asked, the product's comment after the key, holds
-it where it stands as it is, replaces a line of its key pinning another probe in place, and takes a copy commented out
-as the owner's no; a release takes it out by its comment (`keylines.read_lines`). Until a machine's next deploy at the
+true, which takes only the line `adopted_line` writes for the account asked: the gate's own text (its digest held
+with the pins taken out, `GATE`), the product's comment after the key. It holds the line where it is the first of its
+key's lines sshd reads; else it takes the key's other lines out of the first file and appends it there, saying how many
+of those were no read job's line (`narrowed`, an owner's change, which the proof and configure say); a copy commented
+out is the owner's no. A release, and a hand-over undone after the proof (`adopted.Over.undo`), take it out by its
+comment (`keylines.read_lines`); status names no such line of the fleet and an active controller among the keys no list
+names (the held probe's `read`, the IDs alone). An account or folder the gate's words refuse (root, a word not plain)
+is no machine to read: the proof and configure say so and hand it over, or leave it, unread. Until a machine's next deploy at the
 controller the gate refuses a newer probe, and status says one line, `not read: the read job's key on
 <name> pins another release's probe`, naming `aw deploy <name>` (`status/model.py`'s `UNPINNED`). `tests/unit/test_aw_guest_reader.py` holds the gate's exit paths, the held
 probe's refusals, the lines and the reach; `test_aw_guest_helper.py` the installed program's bound and limit;

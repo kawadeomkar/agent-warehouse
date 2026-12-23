@@ -33,7 +33,7 @@ from claude_vm.control.job import prove
 from claude_vm.control.keys import store
 from claude_vm.control.service import jobs, opened
 from claude_vm.control.service.api import Refused as Answered
-from claude_vm.fleet import machines, paths, record
+from claude_vm.fleet import machines, overrides, paths, record
 from claude_vm.guest import keylines, marker
 from claude_vm.guest import keys as ssh_keys
 from claude_vm.ssh import runner
@@ -42,7 +42,7 @@ PI = runner.listed_identity("pi")
 VM = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
 HOST = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDiN4f9MRQK2rmbAW1oyWLUf6tfX5oTqwuPykg0QlybF"
 OTHER = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAbd2Y0g5vZGxm0EdR8n2T2p8mGb3iT2q0g2y3Rj8Xq1"
-PLACE = {"name": "pi", "address": "192.0.2.30", "user": "dev", "port": 2222}
+PLACE = {"name": "pi", "address": "192.0.2.30", "user": "dev", "port": 2222, "person": "dev"}
 PROBE = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZha2UtcmVhZGVyLWtleS1mb3ItdGhlLXRlc3Rz"
 FLEET = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 CONTROLLER = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
@@ -225,6 +225,41 @@ async def test_the_proof_puts_the_read_job_s_line_on_the_person_s_account_and_on
 
 
 @pytest.mark.anyio
+async def test_a_person_or_folder_the_gate_cannot_take_is_handed_over_unread_and_an_owner_s_change_said(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review 718's H2, L2, L3: a person the reader's words refuse (root, a dot, a capital) or a folder they refuse
+    puts no line on and is handed over unread, said (UNREAD), never a failed proof; a line put on where the owner had
+    changed one of its key says so (NARROWED); a place with no person is refused UNPLACED, never read as the login."""
+    added: list[str] = []
+
+    async def add_reader(job: object, target: object, key: ssh_keys.Key, **given: object) -> object:
+        added.append(str(given["person"]))
+        return keylines.Added(".ssh/authorized_keys", "added", keylines.SSHD, narrowed=2)
+
+    async def run(job: object, target: object, words: list[str], *_: object) -> object:
+        home = "/root" if words[2] == "root" else f"/home/{words[2]}"
+        return runner.Done(0, (f"{words[2]}:x:1000:1000::{home}:/bin/bash",), "")
+
+    monkeypatch.setattr(keylines, "add_reader", add_reader)
+    monkeypatch.setattr(runner, "run", run)
+    ctx, place = _Ctx({}), prove.Listed("pi", "192.0.2.30", machines.AUTOMATION, 22, "dev", "")
+    account, folder = "a reader's account is one plain word, never root", "a reader's projects folder is an absolute"
+    for person, projects, why in (("root", "", account), ("john.doe", "", account), ("Pi", "", account),
+                                  ("dev", "/srv/my work", folder)):  # fmt: skip
+        given = dataclasses.replace(place, person=person, projects=projects)
+        said = await prove.lined(ctx, None, SimpleNamespace(account=place.user), {}, given)  # type: ignore[arg-type]
+        assert said.startswith(prove.UNREAD.format(person=person, name="pi", why=why)), said
+    assert added == []
+    own, nobody = dataclasses.replace(place, user="dev"), dataclasses.replace(place, person="")
+    said = await prove.lined(ctx, None, SimpleNamespace(account="dev"), {}, own)  # type: ignore[arg-type]
+    narrowed = prove.LINED.format(state="added", file=".ssh/authorized_keys", person="dev")
+    assert said == narrowed + prove.NARROWED.format(count=2) and added == [""]
+    with pytest.raises(job_main.Refused, match=prove.UNPLACED):
+        await prove.lined(ctx, None, SimpleNamespace(account="dev"), {}, nobody)  # type: ignore[arg-type]
+
+
+@pytest.mark.anyio
 async def test_a_proof_cancelled_takes_its_key_out_and_an_unfile_that_fails_leaves_the_proof_s_own_why(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -273,12 +308,15 @@ def test_a_scan_and_a_proof_name_a_listed_machine_alone_a_proof_its_host_key_and
             prove.keyed({prove.KEY: key})
     for plan in (prove.SCAN_PLAN, prove.PROVE_PLAN):
         assert plan.locks({prove.MACHINE: PI}) == {jobs.machine(PI): jobs.Mode.EXCLUSIVE}
-    for place in ({**PLACE, "port": "22"}, {**PLACE, "user": ""}, None):
-        with pytest.raises(job_main.Refused):
+    no_person = {key: value for key, value in PLACE.items() if key != "person"}
+    for place in ({**PLACE, "port": "22"}, {**PLACE, "user": ""}, None, no_person, {**PLACE, "unresolved": 1}):
+        with pytest.raises(job_main.Refused, match=prove.UNPLACED):
             prove.placed(place)
 
 
-def test_the_service_places_a_listed_machine_by_the_controller_s_own_machines_yml(tmp_path: Path) -> None:
+def test_the_service_places_a_listed_machine_by_the_controller_s_own_machines_yml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
     folder = paths.fleet_dir(home)
     folder.mkdir(parents=True)
@@ -289,13 +327,22 @@ def test_the_service_places_a_listed_machine_by_the_controller_s_own_machines_ym
     fleet = SimpleNamespace(home=home, held={}, environ={})
     listed = opened.Opened.listed
     # the person's account and vm_projects_dir beside, the read job's line's words (card L84)
-    assert listed(fleet, PI) == {**PLACE, "person": "dev", "projects": ""}  # type: ignore[arg-type]
+    assert listed(fleet, PI) == {**PLACE, "projects": ""}  # type: ignore[arg-type]
     box = {"name": "box", "address": "box.example", "user": "owner", "port": 22, "person": "owner", "projects": ""}
     assert listed(fleet, runner.listed_identity("box")) == box  # type: ignore[arg-type]
     assert listed(fleet, runner.listed_identity("gone")) is None  # type: ignore[arg-type]
     # one that opts in is proved as its automation account (card L20d; review 663)
     cat = {**box, "name": "cat", "address": "192.0.2.31", "user": machines.AUTOMATION}
     assert listed(fleet, runner.listed_identity("cat")) == cat  # type: ignore[arg-type]
+
+    # settings that cannot be resolved are said as such, never as no place (review 718's L4)
+    def unread(*_: object, **__: object) -> object:
+        raise overrides.Refused("the fleet's settings.yml is not YAML")
+
+    monkeypatch.setattr(overrides, "resolve", unread)
+    unresolved = listed(fleet, PI)  # type: ignore[arg-type]
+    assert unresolved == {**PLACE, "unresolved": "the fleet's settings.yml is not YAML"}
+    assert prove.placed(unresolved).unresolved == "the fleet's settings.yml is not YAML"
     (folder / "machines.yml").write_text("pi: [\n")
     assert listed(fleet, PI) is None  # type: ignore[arg-type]
 

@@ -156,13 +156,16 @@ class Removed:
 class Added:
     """A key's line put on an account (add): the file, as AuthorizedKeysFile names it, that holds it now; its state
     there, added or held (a line of the key stood there already); where the files came from (SSHD or DEFAULTED);
-    whether sshd -T named an AuthorizedKeysCommand; and whether the add gave the file's last line a newline first."""
+    whether sshd -T named an AuthorizedKeysCommand; whether the add gave the file's last line a newline first; and, of
+    the read job's line, how many other lines of its key it took out that were no read job's line, an owner's narrowing
+    of it (card L84)."""
 
     file: str
     state: str
     source: str
     command: bool = False
     newline: bool = False
+    narrowed: int = 0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -356,8 +359,10 @@ def added_outcome(
         return NotReached(BAD_ANSWER)
     if set(line) == {"file", "state"} and state in ("added", "held"):
         return Added(word, str(state), source, command)
-    if set(line) == {"file", "state", "newline"} and state == "added" and line["newline"] is True:
-        return Added(word, str(state), source, command, newline=True)
+    extra, narrowed = set(line) - {"file", "state"}, line.get("narrowed", 1)
+    if state == "added" and extra and extra <= {"newline", "narrowed"} and line.get("newline", True) is True:
+        if type(narrowed) is int and narrowed > 0:
+            return Added(word, str(state), source, command, "newline" in line, line.get("narrowed", 0))
     if set(line) == {"file", "state"} and state in ("absent", "declined"):
         return File(word, str(state))
     found = _file(word, line, frozenset({"refused", "failed"}))
@@ -708,9 +713,9 @@ async def add_reader(
 ) -> Added | File | NotReached:
     """The read job's line of key on target's account, or person's through its sudo (card L84): guest/reader.py's
     adopted_line, the account and folder its words, the product's comment naming fleet and controller after the key;
-    by keylines-add as the account into the first file sshd reads for it, any other line of the key there replaced;
-    held where it stands as it is, declined where a copy commented out does. Refused before anything is asked where a
-    word or an ID is not one."""
+    by keylines-add as the account, appended to the first file sshd reads for it, the key's other lines there taken
+    out; held where it is the first of the key's lines sshd reads, declined where a copy commented out stands. Refused
+    before anything is asked where a word or an ID is not one."""
     from claude_vm.guest import reader
 
     if not (isinstance(key, ssh_keys.Key) and _id(fleet) and _id(controller)):

@@ -36,9 +36,11 @@ import asyncio
 import base64
 import dataclasses
 import errno
+import hashlib
 import json
 import os
 import pwd
+import re
 import shlex
 import shutil
 import socket
@@ -408,15 +410,20 @@ def _read(account: str = ACCOUNT, comment: str = PRODUCT, pins: tuple[str, ...] 
     return gate.adopted_line(_key(PROBE), account, PROJECTS, pins, comment=comment)
 
 
-def test_add_takes_the_read_job_s_line_as_it_stands_its_key_s_other_lines_replaced_and_no_other_shape(tmp_path) -> None:
-    """Card L84: reader true takes guest/reader.py's line for the account asked, the product's comment after the key:
-    added, held only where it stands as it is, a line of its key pinning another probe or under no gate replaced in
-    place, a copy commented out the owner's no; another account, comment, option or folder, or person beside it,
-    refused."""
+def test_add_takes_the_read_job_s_line_as_it_stands_its_key_s_other_lines_out_and_no_other_shape(tmp_path) -> None:
+    """Card L84: reader true takes guest/reader.py's line for the account asked, its gate's own text with one or two
+    pins, the product's comment after the key: held where it stands as it is, else appended, the key's other lines in
+    the file taken out and those no read job's line (an owner's change) counted; a copy commented out the owner's no;
+    another account, comment, option, folder or program, or person beside it, refused (review 718's M2, L2)."""
     line = _read()
     good = {"account": ACCOUNT, "files": [WORD], "line": line, "reader": True}
     assert verb.adding(good) == (ACCOUNT, [WORD], line)
+    text = gate.code(["a" * 64]).replace('"', '\\"')
+    assert hashlib.sha256(verb.PINS.sub("[]", text).encode()).hexdigest() == verb.GATE
+    assert verb.adding({**good, "line": _read(pins=("1" * 64, "2" * 64))}) is not None
     for bad in (
+        {**good, "line": re.sub(r"-c '[^']*'", "-c 'exec(input())'", line)},
+        {**good, "line": _read(pins=("1" * 64, "2" * 64, "3" * 64))},
         {**good, "reader": False},
         {**good, "person": True},
         {**good, "line": C},
@@ -429,15 +436,36 @@ def test_add_takes_the_read_job_s_line_as_it_stands_its_key_s_other_lines_replac
     ):
         assert verb.adding(bad) is None, bad
     stale = _read(pins=("0" * 64,))
-    for before, after, state in (
-        (f"{P}\n", f"{P}\n{line}\n", "added"),
-        (f"{P}\n{line}\n", None, "held"),
-        (f"{stale}\n{P}\n{_key(PROBE, 'bare')}\n", f"{P}\n{line}\n", "added"),
-        (f"#{line}\n{P}\n", None, "declined"),
+    for before, after, state, narrowed in (
+        (f"{P}\n", f"{P}\n{line}\n", "added", 0),
+        (f"{P}\n{line}\n", None, "held", 0),
+        (f"{stale}\n{P}\n", f"{P}\n{line}\n", "added", 0),
+        (f"{stale}\n{P}\n{_key(PROBE, 'bare')}\n", f"{P}\n{line}\n", "added", 1),
+        (f'from="192.0.2.1",{line}\n{P}\n', f"{P}\n{line}\n", "added", 1),
+        (f"{stale}\n{line}\n{P}\n", f"{line}\n{P}\n", "added", 0),
+        (f"#{line}\n{P}\n", None, "declined", 0),
     ):
         home, path = _home(tmp_path / state / str(len(before)), before.encode())
-        assert verb.added([WORD], str(home), ACCOUNT, line, True) == {"file": WORD, "state": state}
+        answer = {"file": WORD, "state": state, **({"narrowed": narrowed} if narrowed else {})}
+        assert verb.added([WORD], str(home), ACCOUNT, line, True) == answer, before
         assert path.read_text() == (before if after is None else after)
+
+
+def test_the_read_job_s_line_is_held_only_where_sshd_reads_it_before_any_other_line_of_its_key(tmp_path) -> None:
+    """Review 718's L1: sshd takes the first line of a key in its files' order, so the read job's line is held only
+    where it is that line: where a stale one stands in the first file before it in the second, the line goes on the
+    first, the stale one taken out, the second left as it is."""
+    line, stale, second = _read(), _read(pins=("0" * 64,)), ".ssh/authorized_keys2"
+    for first, then, state, after in (
+        (f"{P}\n", f"{line}\n", "held", f"{P}\n"),
+        (f"{line}\n", f"{stale}\n", "held", f"{line}\n"),
+        (f"{stale}\n{P}\n", f"{line}\n", "added", f"{P}\n{line}\n"),
+    ):
+        home, path = _home(tmp_path / str(len(first + then)) / state, first.encode())
+        (home / ".ssh" / "authorized_keys2").write_text(then)
+        answered = verb.added([WORD, second], str(home), ACCOUNT, line, True)
+        assert answered == {"file": second if (state, first) == ("held", f"{P}\n") else WORD, "state": state}
+        assert (path.read_text(), (home / ".ssh" / "authorized_keys2").read_text()) == (after, then)
 
 
 def test_only_leaves_the_kept_key_s_lines_alone_and_changes_nothing_where_no_file_holds_one(tmp_path) -> None:

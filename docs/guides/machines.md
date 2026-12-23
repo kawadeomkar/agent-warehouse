@@ -138,7 +138,8 @@ VM. That line, in `user`'s `~/.ssh/authorized_keys` under a comment naming the f
 control VM's `aw status` run the product's pinned probe as `user` and nothing else: no shell, no command, no
 forwarding, never as `aw-auto`. Each deploy at the control VM writes it again, and `aw release pi` takes it out with
 the control VM's key. Comment it out (`#` in front) to keep the control VM from reading the machine: it is left so, and
-said. The control VM's deploy job then configures
+said. A machine listed with `user: root`, or with an account or projects folder that is not plain words, gets no such
+line and is handed over unread, said. The control VM's deploy job then configures
 it, as every later `aw deploy pi` does, from any computer of the fleet. The job reaches a machine you name alone: `aw
 deploy --only configure` with no name is refused while `machines.yml` lists one, and says the line that names them. A
 machine that takes `aw-auto` (below) the job reaches as that account alone, and sets up `user`'s tools through

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import errno
 import fcntl
+import hashlib
 import ipaddress
 import json
 import os
@@ -47,9 +48,11 @@ ACCOUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
 FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
 LINE_MOST = 16384
 READER = re.compile(
-    r'restrict,command="exec /usr/bin/python3 -I -B -c \'(?:\\"|\\(?!")|[^\'"\n\\]){1,8192}\''
+    r'restrict,command="exec /usr/bin/python3 -I -B -c \'([^\'\n]{1,8192})\''
     r' ([a-z_][a-z0-9_-]{0,31}) (/[A-Za-z0-9._/-]{0,255})"'
 )
+PINS = re.compile(r'\[\\"[0-9a-f]{64}\\"(?:,\\"[0-9a-f]{64}\\")?\]')
+GATE = "f83e51b0c15af78d7d07696a43fbe4ce9859f617d3567efe8e0d9b467ee74d28"
 ADDRESS = re.compile(r"[0-9A-Fa-f:.]{2,45}")
 PORT = re.compile(r"[1-9][0-9]{0,4}")
 # §16.10
@@ -178,18 +181,26 @@ def _holds(line: bytes, printed: str, exact: str | None = None) -> str | None:
 
 
 def _found(word: str, home: str, account: str, printed: str, exact: str | None = None) -> str | None:
-    """held or declined where a line of the file a word names is (_holds), None where none is or it is not read."""
+    """held or declined where a line of the file a word names is (_holds), stale where the first of its key's lines
+    there sshd would read is another than exact, None where none is or it is not read."""
 
     def scan(folder: int, base: str) -> dict[str, object]:
         found = read(folder, base)
         if isinstance(found, str):
             return {}
-        states = [_holds(line, printed, exact) for line in lines_of(found[1])]
-        held = "held" if "held" in states else "declined" if "declined" in states else None
-        return {"held": held}
+        return {"held": _first([_holds(line, printed, exact) for line in lines_of(found[1])])}
 
     held = opened(word, home, account, scan).get("held")
     return held if isinstance(held, str) else None
+
+
+def _first(states: list[str | None]) -> str | None:
+    """Of a file's lines' states (_holds), what it holds as sshd reads it: held where the first of the key's lines is
+    the one asked, else declined where a copy commented out stands, else stale where another line of the key does."""
+    keyed = [each for each in states if each in ("held", "stale")]
+    if keyed and keyed[0] == "held":
+        return "held"
+    return "declined" if "declined" in states else keyed[0] if keyed else None
 
 
 def _made(folder: int, base: str, data: bytes) -> dict[str, object]:
@@ -212,16 +223,18 @@ def _made(folder: int, base: str, data: bytes) -> dict[str, object]:
 def added(words: list[str], home: str, account: str, line: str, reader: bool = False) -> dict[str, object]:
     """line, a key's line as adding takes it, put on the account: held, or declined (its owner's no), where a file a
     word names holds a line of its key, or a copy commented out; else added at the end of the first word's file under a
-    lock on its folder, a newline given to its last line first (newline), the file 0600 and ~/.ssh 0700 where missing;
-    reader, held only as it is, its key's other lines there replaced (§16.10). The answer: the file and its state
-    (absent where its folder is missing), refused and why, or failed and the errno's name."""
+    lock on its folder, a newline given its last line first (newline), the file 0600, ~/.ssh 0700 where missing; reader,
+    held where sshd reads it first, else its key's other lines out, those no read job's line counted (narrowed, §16.10).
+    The answer: the file and its state (absent where its folder is missing), refused and why, or failed and errno's."""
     blob = parsed(line)
     assert blob is not None
     printed, data, exact = fingerprint(blob[0]), line.encode("utf-8") + b"\n", line if reader else None
+    stale = False
     for word in words:
         held = _found(word, home, account, printed, exact)
-        if held is not None:
+        if held == "declined" or (held == "held" and not stale):
             return {"file": word, "state": held}
+        stale = stale or held == "stale"
     first = words[0]
     path = expanded(first, home, account, os.getuid())
     if path is not None and os.path.dirname(path) == os.path.join(home, ".ssh"):
@@ -240,17 +253,24 @@ def added(words: list[str], home: str, account: str, line: str, reader: bool = F
         if isinstance(found, str):
             return {"state": "refused", "why": found}
         seen, now = found
-        states = [_holds(each, printed, exact) for each in lines_of(now)]
-        if "held" in states or "declined" in states:
-            return {"state": "held" if "held" in states else "declined"}
-        now = b"".join(each for each, state in zip(lines_of(now), states, strict=True) if state != "stale")
+        lines = lines_of(now)
+        states = [_holds(each, printed, exact) for each in lines]
+        first = _first(states)
+        if first in ("held", "declined"):
+            return {"state": first}
+        texts = (each.decode("utf-8", "surrogateescape").rstrip("\r\n") for each in lines)
+        stale = [text for text, state in zip(texts, states, strict=True) if state == "stale"]
+        narrowed = sum(not _read_line(each, account, parsed(each)) for each in stale)
+        now = b"".join(each for each, state in zip(lines, states, strict=True) if state != "stale")
         if seen.st_uid != os.getuid():
             return {"state": "refused", "why": NOT_THE_ACCOUNTS}
         if seen.st_nlink > 1:
             return {"state": "refused", "why": "hard-links"}
         ending = b"\n" if now and not now.endswith(b"\n") else b""
-        given = {"newline": True} if ending else {}
-        return _written(folder, base, seen, now + ending + data) or {"state": "added", **given}
+        adding = data if "held" not in states else b""
+        given = {"newline": True} if ending and adding else {}
+        given |= {"narrowed": narrowed} if narrowed else {}
+        return _written(folder, base, seen, now + (ending if adding else b"") + adding) or {"state": "added", **given}
 
     return opened(first, home, account, put, hold=_locked)
 
@@ -299,15 +319,19 @@ def adding(asked: object) -> tuple[str, list[str], str] | None:
 
 
 def _read_line(line: str, account: str, key: tuple[bytes, bool, str] | None) -> bool:
-    """Whether line is the read job's on account (card L84): restrict and the gate forced (READER) with account and an
-    absolute folder as its words, then one key and the product's comment, spaced as guest/reader.py writes it."""
+    """Whether line is the read job's on account (card L84): restrict and the gate forced (READER), its text
+    guest/reader.py's own (GATE, its digest with its one or two pins, PINS, taken out), with account and an absolute
+    folder as its words, then one key and the product's comment, spaced as guest/reader.py writes it."""
     parts = line.split(" ")
     head, kind, data, comment = " ".join(parts[:-3]), *parts[-3:]
     found = READER.fullmatch(head) if len(parts) > 3 else None
     bare = parsed(f"{kind} {data}") if found is not None else None
     if found is None or bare is None or key is None or not key[1] or bare[0] != key[0]:
         return False
-    return found.group(1) == account and ".." not in found.group(2).split("/") and bool(COMMENT.fullmatch(comment))
+    gate, words = found.group(1), (found.group(2), found.group(3))
+    if len(PINS.findall(gate)) != 1 or hashlib.sha256(PINS.sub("[]", gate).encode()).hexdigest() != GATE:
+        return False
+    return words[0] == account and ".." not in words[1].split("/") and bool(COMMENT.fullmatch(comment))
 
 
 def address(given: object) -> str | None:

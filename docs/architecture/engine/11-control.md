@@ -1904,13 +1904,17 @@ writes it, its comment the product's naming the handed record's fleet and the co
 person's account (`machines.yml`'s `user`, which the service's `Opened.listed` gives beside the account proved, with
 the machine's `vm_projects_dir`) by `keylines.add_reader` through the proof's login, by `aw-auto`'s sudo where the
 proof logged in as it (keylines' `person`, card L46s); its folder `vm_projects_dir`, else `~/projects` of the person's
-home as `getent` gives it. It is held where it stands as it is, a line of its key pinning another probe replaced in
-place, and a copy commented out is the owner's no, said in the proof's event, the machine handed over unread; one not
-put on fails the proof, saying why. A configure at a controller (`configure.Configuring._reader`, the probe key's line
+home as `getent` gives it. It is held where it is the first of its key's lines sshd reads, else appended to the first
+file with the key's other lines there taken out (an owner's change of it said); a copy commented out is the owner's
+no, said in the proof's event, the machine handed over unread, and so is a person or folder the gate's words refuse
+(`reader.unreadable`: root, a word not plain), which nothing reads; one not put on fails the proof, saying why. A
+machine whose settings the service cannot resolve is refused its proof with why (`unresolved`), never as one with no
+address. A hand-over undone after its proof takes the line out with the fleet key's (`adopted.Over.undo`). A configure at a controller (`configure.Configuring._reader`, the probe key's line
 the opened host carries, `fleet.Host.reader`) puts it on again, so a release's new probe is pinned at the machine's
 next deploy there; a release of the machine (`release.own_lines`, at a computer or a client) takes out every line
 whose comment names the fleet and a controller the record names, as it takes the controllers' own
-(`keylines.read_lines`). The read logs in by that line alone: as the person's account, never `aw-auto`, the job's
+(`keylines.read_lines`); status names no such line among the keys no list names (`keys.read`, the fleet's and the
+active controllers' IDs, which the held probe takes). The read logs in by that line alone: as the person's account, never `aw-auto`, the job's
 agent holding the probe key and the hop's key held to the hops (above), the line's gate run with no command. A proof that fails takes out the key it filed (`host.unfile`, which a proof's grant may ask for its own
 machine alone, shielded from the job's stop, and an unfile that fails passed by so that the proof's own why is said:
 review 682's L1 and L2), so a machine re-keyed under its name is proved afresh; a key filed already for another
