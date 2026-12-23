@@ -1312,7 +1312,7 @@ holds, as sudo's refuses its rule, and cloud-init, which makes a user only where
 is (to be seen on a real Proxmox by L43's run). sshd's own configuration was weighed and not taken: the role writes
 its drop-in inside `bridged`, before `names.HANDED`, so an account closed there would be closed by a run that may yet
 fail, and its refusal of the key read as `KEY_GONE` by a run again with nothing marked; the key's removal and the
-expiry come after the mark. The computer's copy is removed, both halves (`FORGOTTEN`), once the fleet's record names the controller and
+expiry come after the mark. The computer's copy is removed, both halves (`FORGOTTEN`; `FORGOTTEN_ON` under `--on`, which names no cloud-init, since a person's machine runs none to write the key back: card L86), once the fleet's record names the controller and
 never before, so that no road leaves the hand-over with the key gone and the record not saying so.
 
 The fleet's record carries the hand-over (card L18j, format 2, `CONTROLLED`, which `raised` writes at every
@@ -1715,7 +1715,7 @@ over a direct way: the release, the store, the tailnet, this computer enrolled, 
 passkey, the saves and the last step as a control VM's, said as `HANDED_ON`, each of its words said of the machine and
 of `control --on`'s line (`bootstrap.worded`, through `Half`'s `noun` and `again`; a login left named as one
 where the run signs in to a host, `signed`; the control VM and its name said as the controller of that name on the
-machine, `name`), the refusals of the fleet's hosts before the plan (`places`, `AUDIT_TAKEN`) worded the same. Each refusal once the account may
+machine, `name`), the refusals of the fleet's hosts before the plan (`places`, `AUDIT_TAKEN`) worded the same. At a fleet with no host the last step says no host's sign-in and hands the adopted machines' hand-over no `pool`, so the record's line names the hand-over, never a pool's mark (card L86). Each refusal once the account may
 be made, and a cancel or an interrupt there, says it stays until its expiry and the command that removes it now
 (`OPEN`, `removal`). What `--on` changes on the machine is the controller's accounts, folders, packages and units; the
 apt sources of Tailscale and GitHub's CLI, each added only where the machine has no source of its own for its URI,
@@ -1799,7 +1799,7 @@ the file removed where it holds nothing else), so the service's fleet folder kee
 (`host.file`, which root may ask too), never writing the vault there. It keeps each host's hop keys of the export's
 `hop_keys` member ([§16.9](9-fleet.md)) by `hopkeys.keep(home, host, keys)`, in the staged fleet folder, so that they
 come in with it, owned by the service (`handover._hops_kept`, review 649's M1): a hop the export carries no key for
-stays refused at the controller. The staged record names the control VM the request names (`controller`, the ID
+stays refused at the controller. The step's line names the files, then each count of secrets, VMs' host keys and hosts' hop keys that is not nought, singular for one (`handover.imported_said`, card L86). The staged record names the control VM the request names (`controller`, the ID
 `controller.json` keeps), with no hand-over under way (`handover._named`, card L66): the control VM's own record names
 it, as `adoption.party_of` holds a controller's record to. It then renames the export's other files into the service's
 state folder's `fleet` folder, which L46a's `Fleet` reads, keeps that control VM's ID beside it (`record.SELF_FILE`,
@@ -1833,7 +1833,7 @@ again from the first VM not settled and never fails the hand-over. Only once eve
 computer's `vault.age` removed, and only where its digest is the one the export the controller imported was written of
 (`imported_vault`); its vault key goes with it only where nothing kept is opened by it: no `vault_key_file` or
 `vault_key_command` names it, no `init --export --recipient` sealed an export to it (`keyed_export` in the bootstrap's
-record, never its path, which a record given up keeps alone: review 649's L2), and the export kept is sealed with a passphrase (`client/taken.py`'s `unvaulted`). F23's H3 is
+record, never its path, which a record given up keeps alone: review 649's L2), and the export kept is sealed with a passphrase (`client/taken.py`'s `unvaulted`, whose line names the VMs only where the hand-over handed one, `UNVAULTED_ALONE` and `VAULT_CHANGED_ALONE` where it handed none: card L86). F23's H3 is
 lifted for the controller's configure (`wiring.automation`'s `taken`): an automation account is taken where
 `common_user_passwordless_sudo` is off, as the fleet key alone then reaches it.
 From then on the computer's engine refuses every change to the fleet by the mark (`fleet/mark.py`'s `may_change`): one
@@ -1890,7 +1890,7 @@ against the text the controller took last, the approval's ID and its page's link
 `control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
 on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
 `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take; while the list is not
-empty the computer's vault and its key stay, said (`client/taken.py`'s `LEFT_TO_HAND`), since its reaches open the
+empty the computer's vault and its key stay, said (`client/taken.py`'s `LEFT_TO_HAND`, `LEFT_TO_HAND_ONE` for one machine, as `adopted.py`'s `STILL` and `STILL_ONE`), since its reaches open the
 vault. The
 scan is a job of `machine.scan` (`job/prove.py`: `ssh-keyscan` of the address and port the controller's own
 `machines.yml` gives, the service's `Opened.listed`, its keys said in one event); the proof a job of `machine.prove`:
@@ -1907,14 +1907,18 @@ proof logged in as it (keylines' `person`, card L46s); its folder `vm_projects_d
 home as `getent` gives it. It is held where it is the first of its key's lines sshd reads, else appended to the first
 file with the key's other lines there taken out (an owner's change of it said); a copy commented out is the owner's
 no, said in the proof's event, the machine handed over unread, and so is a person or folder the gate's words refuse
-(`reader.unreadable`: root, a word not plain), which nothing reads; one not put on fails the proof, saying why. A
+(`reader.unreadable`: root, a word not plain), which nothing reads: the controller's status says it so and never
+dials it (`status_pool.UNREADER`); one not put on fails the proof, saying why. A
 machine whose settings the service cannot resolve is refused its proof with why (`unresolved`), never as one with no
 address. A hand-over undone after its proof takes the line out with the fleet key's (`adopted.Over.undo`). A configure at a controller (`configure.Configuring._reader`, the probe key's line
 the opened host carries, `fleet.Host.reader`) puts it on again, so a release's new probe is pinned at the machine's
 next deploy there; a release of the machine (`release.own_lines`, at a computer or a client) takes out every line
 whose comment names the fleet and a controller the record names, as it takes the controllers' own
-(`keylines.read_lines`); status names no such line among the keys no list names (`keys.read`, the fleet's and the
-active controllers' IDs, which the held probe takes). The read logs in by that line alone: as the person's account, never `aw-auto`, the job's
+(`keylines.read_lines`); status names no such line among the keys no list names where its key is a probe key the
+record keeps of its controller or an active one and its shape the helper's (`keys.read`: the fleet's ID, those
+controllers' and their probe keys, which the held probe takes, beside the controllers' keys, J13a;
+[§16.10](10-guest.md)), never by
+its comment alone. The read logs in by that line alone: as the person's account, never `aw-auto`, the job's
 agent holding the probe key and the hop's key held to the hops (above), the line's gate run with no command. A proof that fails takes out the key it filed (`host.unfile`, which a proof's grant may ask for its own
 machine alone, shielded from the job's stop, and an unfile that fails passed by so that the proof's own why is said:
 review 682's L1 and L2), so a machine re-keyed under its name is proved afresh; a key filed already for another
@@ -1952,7 +1956,7 @@ takes the hand-over's own line out again (`Over.undo`: only where every line of 
 for this fleet and controller, so an owner's edited line stays) and leaves the marker; a checked machine keeps its
 line. A marker changed since the plan (`Differs`) is left unwritten and said, and the line taken out the same way,
 unless the marker, read again, names the controller now or cannot be read. Last, where a machine names the
-controller, or the record does, or a mixed fleet's pool's mark was named first (`pool`), the record names the
+controller, or the record does, or a mixed fleet's pool's mark was named first (`pool`, which the last step hands over only where the fleet has a Proxmox host), the record names the
 controller by J18's `mark_copied` alone, which keeps the list while a machine is on it (its line says the controller
 is the adopted machines' hand-over's where there is no pool); else a hand-over left with no list on a record naming no
 controller is dropped (`bootstrap._dropped`), so a run that handed nothing over leaves no hand-over to anyone. The exit

@@ -44,7 +44,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "lib"))
 
-from claude_vm.control import bootstrap, names
+from claude_vm.control import adopted, bootstrap, names
+from claude_vm.control.client import taken
+from claude_vm.engine import init
 from claude_vm.guest import keylines, marker
 
 _SPEC = importlib.util.spec_from_file_location("controller_driver", REPO / "molecule" / "controller" / "driver.py")
@@ -607,6 +609,26 @@ def _line_of(text: str, fleet: str, controller_id: str) -> list[str]:
     return [row for row in text.splitlines() if row.endswith(comment)]
 
 
+NOT_THERE = (
+    init.POOL_S,
+    "Signing in as the host's administrator",
+    "cloud-init writes back",
+    " 0 VMs'",
+    " 0 hosts'",
+    f"The adopted machines {STOPPED} are",
+    "Every VM the hand-over handed",
+)
+
+
+def _words(state: Path, label: str, wanted: list[str], failed: list[str]) -> None:
+    """The run label's transcript, its whitespace one space: each of wanted said, and none of NOT_THERE, the words a
+    run at a fleet with no Proxmox host never says (card L86): a pool, a host's sign-in, a cloud-init of the
+    controller's machine, a count of nought, one machine as many, a VM."""
+    plain = " ".join((state / f"{label}.txt").read_text().split())
+    failed += [f"the {label} run says {each!r}, which is not there" for each in NOT_THERE if each in plain]
+    failed += [f"the {label} run does not say {each!r}" for each in wanted if each not in plain]
+
+
 def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[str, Any]:
     """After the first run, the second machine off and the third refusing the controller's login: the run ended saying
     so, the first machine handed over (its marker naming the controller, its key file the old bytes, a newline put after
@@ -623,7 +645,6 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
     over = seen["record"].get("handing over") or []
     if sorted(over) != [STOPPED, REFUSING] or controller_id in (None, "none"):
         failed.append(f"the computer's record after the first run: {seen['record']}")
-    from claude_vm.control import adopted
 
     # the refused proof and its undo said: the computer's reads as root on REFUSING took the vault's password first
     whole = " ".join((state / "first.txt").read_text().split())
@@ -666,6 +687,9 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
         failed.append("control --on installed a machine-wide firewall or unattended-upgrades on the person's machine")
     if (page := first.get("page", {})).get("code said") != page.get("computer", {}).get("code"):
         failed.append(f"the passkey's page showed another code than the run said: {page}")
+    left = f"The adopted machine {STOPPED} is still to hand over"
+    wanted = [left, f"(its controller, {controller_id}, {adopted.WHENCE})", bootstrap.FORGOTTEN_ON, "goes on from it."]
+    _words(state, "first", wanted, failed)
     return {"first": first, "seen": seen}
 
 
@@ -726,6 +750,7 @@ def _again_cases(state: Path, told: dict[str, Any], controller_id: str, failed: 
         if _person_in(name) != "in":
             failed.append(f"the person's own key no longer logs in to {name} after the run again")
     _controller_cases(told, "after the run again", failed)
+    _words(state, "again", [taken.UNVAULTED_ALONE.split("{")[0].rstrip()], failed)
     return {"again": again, "seen": seen}
 
 

@@ -362,7 +362,7 @@ def added_outcome(
     extra, narrowed = set(line) - {"file", "state"}, line.get("narrowed", 1)
     if state == "added" and extra and extra <= {"newline", "narrowed"} and line.get("newline", True) is True:
         if type(narrowed) is int and narrowed > 0:
-            return Added(word, str(state), source, command, "newline" in line, line.get("narrowed", 0))
+            return Added(word, str(state), source, command, "newline" in line, narrowed if "narrowed" in line else 0)
     if set(line) == {"file", "state"} and state in ("absent", "declined"):
         return File(word, str(state))
     found = _file(word, line, frozenset({"refused", "failed"}))
@@ -523,6 +523,7 @@ async def list(
     words, source, command = found
     asked = {"account": person or target.account, "files": [*words]}
     on = {"limits": limits, "env": env, "python": python, "started": started, "person": person}
+    on["become_exe"] = become_exe
     outcome = await remote.helper(job, target, LIST, asked=asked, as_root=False, **on)
     return listed_outcome(outcome, words, source, own, command)
 
@@ -605,6 +606,7 @@ async def remove(
         **({"newline": newline} if newline in words else {}),
     }
     on = {"limits": limits, "env": env, "python": python, "started": started, "person": person}
+    on["become_exe"] = become_exe
     outcome = await remote.helper(job, target, REMOVE, asked=request, as_root=False, **on)
     return removed_outcome(outcome, words, source, command)
 

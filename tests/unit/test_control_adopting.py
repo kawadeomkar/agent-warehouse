@@ -94,7 +94,7 @@ def _client(tmp_path: Path, boxes: dict[str, Box]) -> tuple[adopting.AtClient, l
 
 
 def _target(box: Box) -> fleets.Target:
-    found = SimpleNamespace(name=box.name, identity=runner.listed_identity(box.name), automation=None)
+    found = SimpleNamespace(name=box.name, identity=runner.listed_identity(box.name), automation=None, user="dev")
     return found  # type: ignore[return-value]
 
 
@@ -202,7 +202,7 @@ def test_at_a_client_a_failed_proof_leaves_the_machine_unproved_on_the_controlle
             async def reach(ctx, identity, place, key):
                 return None, SimpleNamespace(identity=identity), {}
 
-            place = {"name": name, "address": "192.0.2.30", "user": "dev", "port": 22}
+            place = {"name": name, "address": "192.0.2.30", "user": "dev", "port": 22, "person": "dev"}
             job = _Ctx({prove.MACHINE: runner.listed_identity(name), prove.KEY: HOST, prove.PLACE: place})
             try:
                 await prove.Prove(reach=reach)(job)  # type: ignore[arg-type]

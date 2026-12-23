@@ -125,6 +125,7 @@ DIFFERS_HERE: Final = (
 )
 UNWRITTEN_HERE: Final = "{name}: its marker was not written ({why}); {deploy} run again finishes it."
 STILL: Final = "Still to hand over, on this computer's record's list: {names}. {control} run again goes on from them."
+STILL_ONE: Final = "Still to hand over, on this computer's record's list: {names}. {control} run again goes on from it."
 ROOT_SEES: Final = "{name}: root sees {now} at its marker's name, which this computer's typed name replaces."
 UNTYPED: Final = "a machine's typed name at a client is handed over when its decision is an adopt by that controller"
 WHENCE: Final = "the adopted machines' hand-over's"
@@ -319,6 +320,11 @@ def _said(sentence: str, **filled: object) -> str:
     return printer.said(sentence, {"control": CONTROL, **filled})
 
 
+def _still(left: Sequence[str]) -> str:
+    """STILL of the machines left, STILL_ONE where one is."""
+    return _said(STILL if len(left) > 1 else STILL_ONE, names=", ".join(left))
+
+
 async def _judged(party: adoption.Party, controller: Controller, reach: Reach, listing: bool) -> Judged:
     from ..engine import adoption
 
@@ -498,12 +504,13 @@ async def handed(
     say: Callable[[str], None],
     pool: Callable[[], Awaitable[object]] | None = None,
     lock: Lock | None = None,
+    reader: str = "",
 ) -> Ended:
     """After the yes (points 11, 12 and 14): the record listing every machine still to hand over and the controller's
-    key, then each machine handed over (or checked) under its run lock (lock, locked by default), then, where one names
-    the controller or the record does, or the pool's mark was named (pool, a mixed fleet's, run first), the record
-    naming it by J18's copy alone, and else a hand-over left with no list dropped. Each machine said as it ends; the
-    status J6's, done only once the list is empty. Refused as planned."""
+    key (its probe key's, reader, L84), then each machine handed over (or checked) under its run lock (lock, locked by
+    default), then, where one names the controller or the record does, or the pool's mark was named (pool, a mixed
+    fleet's, run first), the record naming it by J18's copy alone, and else a hand-over left with no list dropped. Each
+    machine said as it ends; the status J6's, done only once the list is empty. Refused as planned."""
     import asyncio
 
     from ..engine import init
@@ -518,7 +525,8 @@ async def handed(
     touched = any(each.way in (HAND, CHECK) for each in plan.judged)
     if names or touched or pool is not None or record.controller == plan.controller or record.handing_over is not None:
         try:
-            await asyncio.to_thread(bootstrap._marked, home, plan.controller, False, names, f"{key.type} {key.data}")
+            line = f"{key.type} {key.data}"
+            await asyncio.to_thread(bootstrap._marked, home, plan.controller, False, names, line, reader)
         except bootstrap.Refused as refusal:
             raise Refused(str(refusal)) from None
     outcomes: list[_Outcome] = []
@@ -557,7 +565,7 @@ async def handed(
     held = await asyncio.to_thread(records.read, home)
     left = held.handing_over.machines if held is not None and held.handing_over is not None else ()
     if left:
-        said.append(_said(STILL, names=", ".join(left)))
+        said.append(_still(left))
         if _status(statuses) == EXITS["done"]:
             statuses.append(EXITS["failed"])
     return Ended(_status(statuses), tuple(said))
@@ -603,7 +611,7 @@ async def one(
     say(found.said)
     left = await asyncio.to_thread(records.read, home)
     still = left.handing_over.machines if left is not None and left.handing_over is not None else ()
-    said = [found.said, *((_said(STILL, names=", ".join(still)),) if still else ())]
+    said = [found.said, *((_still(still),) if still else ())]
     return Ended(found.status, tuple(said))
 
 

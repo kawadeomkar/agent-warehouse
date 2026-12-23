@@ -48,7 +48,12 @@ VAULT_CHANGED: Final = (
     "Every VM the hand-over handed answers to the fleet key alone, but this computer's vault {vault} is not the one the"
     " controller imported, so it stays: set what changed since on the controller, then remove it."
 )
+VAULT_CHANGED_ALONE: Final = (
+    "This computer's vault {vault} is not the one the controller imported, so it stays: set what changed since on the"
+    " controller, then remove it."
+)
 UNVAULTED: Final = "Every VM the hand-over handed answers to the fleet key alone: this computer's vault {vault} is gone"
+UNVAULTED_ALONE: Final = "The controller holds the vault it imported: this computer's vault {vault} is gone"
 KEY_GONE: Final = ", and its vault key {key}, which opens nothing kept here."
 KEY_KEPT: Final = "; its vault key {key} stays, since {why}."
 KEY_UNREAD: Final = "; its vault key stays, since where it lies is not read ({why})."
@@ -56,6 +61,10 @@ KEY_SET: Final = "vault_key_file or vault_key_command names it"
 LEFT_TO_HAND: Final = (
     "The adopted machines {names} are still to hand over, so this computer's vault {vault} and its key stay until the"
     " run that hands the last of them over: {control} goes on from them."
+)
+LEFT_TO_HAND_ONE: Final = (
+    "The adopted machine {names} is still to hand over, so this computer's vault {vault} and its key stay until the"
+    " run that hands it over: {control} goes on from it."
 )
 EXPORT_KEYED: Final = "the export {export} may be opened by it"
 KEYED_EXPORT: Final = "an export init --export --recipient wrote was sealed to it, and opens with it alone"
@@ -117,7 +126,7 @@ def take(
         from claude_vm.fleet import sealed
 
         filled = {"names": ", ".join(left_to_hand), "vault": sealed.path(home), "control": Line("control", {})}
-        return True, [*lines, printer.said(LEFT_TO_HAND, filled)]
+        return True, [*lines, printer.said(LEFT_TO_HAND if len(left_to_hand) > 1 else LEFT_TO_HAND_ONE, filled)]
     return True, [*lines, unvaulted(home, kept, environ)]
 
 
@@ -253,19 +262,22 @@ def _kept_as(folder: Path, field: str, machine: str) -> None:
 def unvaulted(home: Any, kept: Mapping[str, Any], environ: Mapping[str, str]) -> str:
     """The fleet's vault at home removed where it is the one the controller imported (kept's imported_vault), then its
     vault key where it lies at the fleet's own place, no export was sealed to it (keyed_export) and the export kept is
-    sealed with a passphrase, so opened by nothing of the key's (Q4 of card L19c): the line."""
+    sealed with a passphrase, so opened by nothing of the key's (Q4 of card L19c): the line, which names the VMs only
+    where kept's handed holds one."""
+    from claude_vm import checks
     from claude_vm.control import bootstrap
     from claude_vm.fleet import overrides, paths, sealed, vaultkey
 
     vault = sealed.path(home)
+    vms = any(checks.HOST_KEY_ALIAS_RE.fullmatch(str(each)) for each in kept.get("handed", []))
     try:
         with sealed.held(home):
             if vault.exists() and sealed.digest(home) != kept.get("imported_vault"):
-                return VAULT_CHANGED.format(vault=vault)
+                return (VAULT_CHANGED if vms else VAULT_CHANGED_ALONE).format(vault=vault)
             vault.unlink(missing_ok=True)
     except (sealed.Refused, OSError) as error:
         return UNREMOVED.format(file=vault, why=getattr(error, "strerror", None) or str(error))
-    said = UNVAULTED.format(vault=vault)
+    said = (UNVAULTED if vms else UNVAULTED_ALONE).format(vault=vault)
     try:
         values = overrides.resolve(home, None, environ=environ)
         key_file, key_command = overrides.vault_key(values)

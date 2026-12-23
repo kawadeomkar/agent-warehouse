@@ -533,8 +533,8 @@ def authorized(asked: dict[str, Any], home: str) -> dict[str, Any]:
     """The keys of asked's list, "<type> <base64>" each, that no line of the user's authorized_keys lets in as sshd
     reads it (_key_of), by their SHA256 fingerprints, compared by type and base64 alone: a file that is not there holds
     none; and each key line of the files asked's sshd names (key_files') whose key neither the list nor asked's
-    controllers (card J13a) hold, nor is a read job's line asked's read names (L84), by file and fingerprint,
-    UNLISTED_MOST at most, with how many more (unlisted_more), and defaults and sshd_said as key_files gives them."""
+    controllers (card J13a) hold, nor is the read job's line (L84) by asked's read's keys and IDs, by file and
+    fingerprint, UNLISTED_MOST at most, more (unlisted_more), and defaults and sshd_said as key_files gives them."""
     try:
         with open(os.path.join(home, ".ssh", "authorized_keys"), "rb") as handle:
             text = handle.read(1 << 20).decode("utf-8", "replace")
@@ -554,13 +554,15 @@ def authorized(asked: dict[str, Any], home: str) -> dict[str, Any]:
     named.update(printed for printed in map(_fingerprint, asked.get("controllers") or ()) if printed)
     read = asked.get("read") or {}
     fleet, readers = read.get("fleet"), frozenset(read.get("controllers") or ())
+    probes = {printed for printed in map(_fingerprint, read.get("keys") or ()) if printed}
     account = pwd.getpwuid(os.getuid()).pw_name
     sshd = asked.get("sshd") or {"files": list(KEY_FILES), "defaults": True}
     unlisted: dict[tuple[str, str], None] = {}
     for word in sshd["files"]:
-        found = key_lines(word, home, account)
+        found = key_lines(word, home, account, True)
         for line in found.get("lines", []) if found.get("state") == "read" else []:
-            ours = line.get("options") and fleet and line.get("fleet") == fleet and line.get("controller") in readers
+            ours = line.get("read") and line["fingerprint"] in probes and line.get("fleet") == fleet
+            ours = ours and line.get("controller") in readers
             if line["fingerprint"] not in named and not ours:
                 unlisted[(word, line["fingerprint"])] = None
     entries = [{"file": word, "fingerprint": printed} for word, printed in unlisted]

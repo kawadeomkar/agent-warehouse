@@ -43,7 +43,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from aw_machine import Machine, filed, machine, ssh_stand_in, target
+from aw_machine import Machine, also_takes, filed, machine, ssh_stand_in, target
 from test_aw_marker import OWNER
 from test_aw_marker import job as job
 from test_aw_run_lock import FreeLease, stood_lock
@@ -849,6 +849,40 @@ def test_a_hand_over_undone_after_its_proof_takes_the_read_job_s_line_out_with_t
     plan, ended = _run(home, ctl, [_over(one, job)])
     assert ended.status == EXITS["failed"] and adopted.UNDONE in ended.said[0], ended
     assert "read job" not in ended.said[0] and path.read_text() == before, ended
+
+
+@pytest.mark.parametrize("refused", [False, True])
+def test_a_hand_over_undone_as_aw_auto_takes_the_read_job_s_line_off_the_person_by_its_sudo_or_says_why_not(
+    tmp_path, monkeypatch, engine_guard, job, refused
+) -> None:
+    """Review 727's M1: a machine that opts in is reached as aw-auto, and its hand-over undone after the proof lists
+    the person's account through aw-auto's sudo (keylines' person) and takes the read job's line off it there, the
+    file as it was; where that listing is refused, the line stays and is said (NOT_UNREAD), the fleet key's taken."""
+    made = _reached(tmp_path, engine_guard, "shut")
+    one = made["shut"]
+    also_takes(tmp_path / "machines", one, "aw-auto")
+    path = _keys(one, f"{PERSON}\n")
+    _slashed(one, _marked("shut"))
+    _on_stand_ins(monkeypatch, made)
+    persons: list[str] = []
+    listing = keylines.list
+
+    async def listed(*given, person: str = "", **more) -> keylines.Listed | keylines.NotReached:
+        persons.append(person)
+        if person and refused:
+            return keylines.NotReached("sudo: a password is required")
+        return await listing(*given, person=person, **more)
+
+    monkeypatch.setattr(keylines, "list", listed)
+    over = dataclasses.replace(_over(one, job), target=target(dataclasses.replace(one, account="aw-auto")))
+    home, ctl = _home(tmp_path), Lining(made)
+    plan, ended = _run(home, ctl, [dataclasses.replace(over, person=one.account)])
+    assert ended.status == EXITS["failed"] and adopted.UNDONE in ended.said[0], ended
+    assert one.account in persons, persons
+    line = reader.adopted_line(_line(6), one.account, f"{one.home}/projects", comment=PRODUCT)
+    unread = adopted.NOT_UNREAD.format(person=one.account, why="sudo: a password is required")
+    assert (unread in ended.said[0]) is refused, ended
+    assert path.read_text() == f"{PERSON}\n" + (f"{line}\n" if refused else ""), ended
 
 
 @pytest.mark.parametrize("ending", ["\n", ""], ids=["a last newline", "none"])
