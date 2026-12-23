@@ -840,7 +840,8 @@ def test_a_deploy_check_at_a_controller_of_a_machine_its_key_holder_files_no_key
     """Card L46s, ruling (5): deploy --check of a listed machine the controller's key holder files no key of makes no
     first use (deploy._checked's, which at a computer shows the question a terminal would ask) and says the control VM's
     way, a hand-over at a computer of the fleet; at a computer the same machine is a first use, the route's. One whose
-    key is filed and whose marker names no controller is refused as the control VM refuses it (review 708's L2)."""
+    key is filed and whose marker names no controller is refused as the control VM refuses it (review 708's L2), and
+    one whose key changed is said with a release and a hand-over again from a computer (review 708's M2)."""
     from test_aw_automation_account import PERSON
 
     from claude_vm.engine import adoption
@@ -887,6 +888,10 @@ def test_a_deploy_check_at_a_controller_of_a_machine_its_key_holder_files_no_key
     checked = deploy._checked(cast("Any", checking), cast("Any", host), cast("Any", route), (target, at), asked, {})
     text, read_ = asyncio.run(checked)
     assert read_ and "controller none: it was not handed over to this control VM" in text, text
+    changed = "WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nHost key verification failed."
+    for controller in (True, False):
+        text = deploy.unreached("pi", cast("Any", at), changed, strict=True, controller=controller)
+        assert ("aw release pi" in text and "at a terminal" not in text) == controller, text
 
 
 def test_a_job_whose_own_id_is_not_its_record_s_controller_refuses_in_the_control_vm_s_words() -> None:
