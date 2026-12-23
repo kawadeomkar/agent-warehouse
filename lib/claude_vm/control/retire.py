@@ -1,8 +1,8 @@
 """control --retire at the person's computer (card L25, §16.11): where this computer's record stands (`planned`), then
 in order the hand-back and the import, each VM's keys put back and proved, the controller held, its saves collected, the
 record then the pool's mark, each VM's fleet key taken out, the tokens and the control VM (`retired`), a stop finished
-by a run again; before the record, the retire given up (`given_up`, card L74). The controller's acts (`Held`), the
-administrator's (`Admin`) and this computer's (`Over`) are handed in; nothing here reads the terminal or a marker."""
+by a run again, adopted machines on the one list (card L25e); before the record, the retire given up (`given_up`, L74).
+The controller's (`Held`), the administrator's (`Admin`) and this computer's acts (`Over`) are handed in."""
 
 from __future__ import annotations
 
@@ -69,8 +69,13 @@ UNREACHED: Final = (
     "{name} was not reached: {said} It stays on the retire's list, and no aw run starts it: start it in Proxmox itself,"
     " and {retire} run again then finishes it."
 )
+OFF: Final = (
+    "{name} was not reached ({why}): it goes on the retire's list unchanged, open to the control VM until a run"
+    " finishes it, and {retire} run again finishes it."
+)
 RECORDED: Final = (
-    "{file} names no control VM now, and keeps {controller} as retired, with {count} VM(s) of the fleet on its list."
+    "{file} names no control VM now, and keeps {controller} as retired, with {count} VM(s) and machine(s) of the fleet"
+    " on its list."
 )
 MARK_LEFT: Final = (
     "error: the pool's mark was not rewritten ({why}): it still names the control VM {controller}, which {file} keeps"
@@ -123,14 +128,15 @@ class Refused(Exception):
 @dataclasses.dataclass(frozen=True)
 class Plan:
     """Where the retire stands: the fleet's and the retired controller's IDs, the public key of its key line (J13a), the
-    VMs to finish (the listing's, else the record's list) and the stage: FRESH, LISTED (the record written) or CLOSING
-    (the list empty, the tokens and the control VM left)."""
+    VMs to finish (the listing's, else the record's whole list), the stage: FRESH, LISTED (the record written) or
+    CLOSING (the list empty, the tokens and the control VM left), and at FRESH the adopted machines to finish."""
 
     fleet: str
     controller: str
     key: str
     vms: tuple[str, ...]
     stage: str
+    machines: tuple[str, ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -170,11 +176,13 @@ class Keyed:
 
 @dataclasses.dataclass(frozen=True)
 class Proof:
-    """This computer's login to a VM proved (why ""), not proved (why said), or the VM gone from the pools (gone)."""
+    """This computer's login to a VM or machine proved (why ""), not proved (why said), the VM gone from the pools
+    (gone), or the machine not reached (unreached, why said: card L25e)."""
 
     name: str
     why: str = ""
     gone: bool = False
+    unreached: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -228,8 +236,9 @@ class Admin(Protocol):
 
 
 class Over(Protocol):
-    """This computer's acts on its own folders and on the fleet's VMs (machines.proved, listed and unkeyed; at the
-    command line retire_run.py's Here): each refusal a Refused, machines.Refused never escaping (review 665's M3)."""
+    """This computer's acts on its own folders and on the fleet's VMs and machines (machines.py's and
+    retire_machines.py's; at the command line retire_run.py's Here): each refusal a Refused, machines.Refused never
+    escaping (review 665's M3); refused, the machines step 8 left for a marker another party wrote."""
 
     async def imported(self, export: Path) -> Imported: ...
 
@@ -242,6 +251,8 @@ class Over(Protocol):
     ) -> tuple[str, ...]: ...
 
     async def standalone(self) -> str: ...
+
+    def refused(self) -> tuple[str, ...]: ...
 
 
 def _file(home: Home) -> Path:
@@ -343,7 +354,8 @@ def _recorded(home: Home, plan: Plan) -> records.FleetRecord:
         dataclasses.replace(each, state=records.RETIRED) if each.controller == plan.controller else each
         for each in found.controllers
     )
-    listing = records.Retiring(plan.controller, plan.vms) if plan.vms else None
+    names = (*plan.vms, *plan.machines)
+    listing = records.Retiring(plan.controller, names) if names else None
     changed = dataclasses.replace(found, controller=records.NONE, controllers=named, retiring=listing)
     records.write(home, changed)
     return changed
@@ -367,12 +379,15 @@ def _left(home: Home, controller: str) -> tuple[str, ...]:
 
 
 async def _proved(over: Over, vms: Sequence[str], say: Callable[[str], None]) -> tuple[str, ...]:
-    """vms each proved (Over.proved), a VM gone from the pools said and left out: those left; Refused, UNPROVED, at the
-    first not proved."""
+    """vms each proved (Over.proved), a VM gone from the pools said and left out, a machine not reached said and kept:
+    those left; Refused, UNPROVED, at the first not proved."""
     kept: list[str] = []
     for proof in await over.proved(vms):
         if proof.gone:
             say(GONE.format(name=proof.name))
+        elif proof.unreached:
+            say(printer.said(OFF, {"name": proof.name, "why": proof.why, "retire": RETIRE}))
+            kept.append(proof.name)
         elif proof.why:
             raise Refused(printer.said(UNPROVED, {"name": proof.name, "why": proof.why, "retire": RETIRE}))
         else:
@@ -414,9 +429,9 @@ async def _keyed(
 async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[[str], None]) -> Plan:
     """Steps 4 to 6 before the hold (X76's order), each kept as done, none of them before it again once held; then the
     hold, the import again where the hand-back's digest changed, the saves, step 6 for a VM of the plan a drained job
-    made (the retire's own job: the card's step 2), the VMs listed again and each login proved again: the plan the
-    record takes, every VM of it keyed. Refused where a login is not proved or a VM appeared since the plan
-    (APPEARED)."""
+    made (the retire's own job: the card's step 2), the VMs listed again and each login proved again, the machines'
+    with them (card L25e): the plan the record takes, every VM of it keyed. Refused where a login is not proved or a
+    VM appeared since the plan (APPEARED)."""
     import asyncio
 
     kept = await asyncio.to_thread(_kept, home, plan.controller)
@@ -426,6 +441,8 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
         if EXPORTED not in kept:
             await _imported(home, plan, held, over, say)
         await _keyed(home, plan, held, over, done, say)
+        if plan.machines:
+            await _proved(over, plan.machines, lambda _: None)
     hold = await held.hold()
     say(hold.said)
     await asyncio.to_thread(_keep, home, plan.controller, **{HELD: True})
@@ -436,7 +453,8 @@ async def _before(home: Home, plan: Plan, held: Held, over: Over, say: Callable[
     await _unappeared(plan, over)
     proved = set(await _proved(over, [vm for vm in plan.vms if done.get(vm) == PROVED], say))
     kept_vms = [vm for vm in plan.vms if vm in proved or done.get(vm) == UNREACHED_]
-    return dataclasses.replace(plan, vms=tuple(kept_vms))
+    machines = await _proved(over, plan.machines, say) if plan.machines else ()
+    return dataclasses.replace(plan, vms=tuple(kept_vms), machines=machines)
 
 
 async def _unappeared(plan: Plan, over: Over) -> None:
@@ -539,7 +557,8 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
     """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; every stage then the
     mark and its copy (J18) unless kept, each after the hold is read again (still), or run again the VMs listed; step 8
     for each VM on the list, the controller told (a failure said), and once the list is empty the tokens (9), the
-    control VM (10) and standalone. Ended, its status J6's: 0 once all ran, 2 where a VM is left or a step refused."""
+    control VM (10) and standalone. Ended, its status J6's: 0 once all ran, 3 where only machines whose marker another
+    party wrote are left (Over.refused), 2 where a VM or machine is left otherwise or a step refused."""
     import asyncio
 
     said: list[str] = []
@@ -582,7 +601,9 @@ async def retired(home: Home, plan: Plan, held: Held, admin: Admin, over: Over, 
                 told(printer.said(UNTOLD, {**filled, "retire": RETIRE}) if left else UNTOLD_REMOVED.format(**filled))
         if left:
             told(printer.said(LEFT, {"names": ", ".join(left), "retire": RETIRE}))
-            return Ended(EXITS["failed"], tuple(said))
+            refused = {name.casefold() for name in over.refused()}
+            whole = all(name.casefold() in refused for name in left)
+            return Ended(EXITS["machine_refused" if whole else "failed"], tuple(said))
         if not kept.get(TOKENS):
             told(await admin.tokens())
             await asyncio.to_thread(_keep, home, plan.controller, **{TOKENS: True})

@@ -99,6 +99,9 @@ class Taking:
     async def reached(self) -> list[str]:
         return []
 
+    async def adopted(self) -> tuple:
+        return ()
+
     async def kept_down(self) -> str:
         return "The control VM is down."
 

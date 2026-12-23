@@ -360,12 +360,14 @@ have, as the client holds it; or, where it keeps none, this computer's certifica
 `tls_ca_file` names added, handed to the probe as their certificates' text, so that `trust.py`'s own idea of a store,
 which reads `REQUESTS_CA_BUNDLE`, is never asked. Where that verifies, nothing changes: a host the computer's
 certificates verify keeps no anchor, and one its CA renews verifies still. A `--certificate` given is compared there
-too, with the kept anchor's own fingerprint or, where the host keeps none, with what the address presents: a match is
-said and keeps no anchor where there was none, and a mismatch is a refusal that names both. Otherwise the host's
-certificate files read over root SSH (`read_over_root_ssh`: one command, each file looked at before it is read, none
-larger than a certificate file is): its CA where what it presents chains to it with the name checked (`trust_kind: ca`,
-no fingerprint, so the CA's renewals verify), else the node's own certificate without its chain (`node`), its
-fingerprint recorded beside it; where neither verifies and what it presents is the host's own under another name (the
+too, with the kept anchor's own fingerprint (a CA's, or that of what the address presents, which verifies against it)
+or, where the host keeps none, with what the address presents: a match is said and keeps no anchor where there was
+none, and a mismatch is a refusal that names both. Otherwise the host's certificate files read over root SSH
+(`read_over_root_ssh`: one command, each file looked at before it is read, none larger than a certificate file is): its
+CA where what it presents chains to it with the name checked (`trust_kind: ca`, no fingerprint, so the CA's renewals
+verify), else the node's own certificate without its chain (`node`), its fingerprint recorded beside it; a
+`--certificate` given is held to what is kept, a CA's taking the fingerprint of what the address presents too, the
+node's own that verifies against it. Where neither verifies and what it presents is the host's own under another name (the
 node's own certificate, byte for byte, or one the host's CA signed, and nothing else), that certificate as the node's
 own, held to its fingerprint and not to a name, which the client then reaches at any address. The node's file is read
 for its first certificate alone: a custom certificate is served with its chain, and an intermediate of it taken for an
@@ -374,7 +376,9 @@ nothing, a refusal marked `impostor`. Where root SSH does not answer, is not tri
 the host vouches for what the address presents: its fingerprint is shown, and it is kept, as the node's own, only on the
 person's yes or where it is `--certificate`'s; with nobody there (`ask` None) and none given, a refusal that names
 `--certificate`. An anchor that no longer verifies is put in place of the one kept only on a yes that shows both
-fingerprints, or where the new one was given. No sentence says to check less. What is kept is made through
+fingerprints, or where the new one was given, or, for a new CA, where the node's own fingerprint was given, unasked
+and said so. The node's fingerprint is held in the one handshake that verifies it against the CA (`_node_given`: a GET
+with no credential through `pin.kept` of the CA held to that fingerprint), never read apart from it. No sentence says to check less. What is kept is made through
 `pve/pin.py`'s `kept` once before it is returned, the one way a context is made here; the probes' contexts are
 `trust.py`'s, and its probe that checks no name (`check_hostname=False`), which carries no credential, is handed only an
 anchor held to a fingerprint, the certificate the address presents, or, inside `proxmox_trust_presented`, the host's CA
@@ -520,7 +524,10 @@ offer render the same ID, and a by-hand run again after a partial one is never r
 the fix after a colon; it exits 1 exactly where it said a `!!` line, and `aw init --check` runs the same checks under
 the same lock, takes no value but `--host` (it refuses `--set` too), and writes nothing. The host is opened as every
 workflow opens it (`fleet/opened.py`'s `connect`, lenient as `settings` and `vault` are, from the fleet's files alone,
-but a further host's (below): never a `--set` value of the run), through the anchor `init` kept, so no check runs before
+but a further host's (below): never a `--set` value of the run, which a plain `init`'s checks say first in a `note`
+line, read by none and written by none, naming those `init`'s own steps before them took (`TAKEN_BEFORE`: the
+certificate's `tls_ca_file`, the access script's node, pool and audit scope), with the line that writes one, its
+`--host` where the fleet has several), through the anchor `init` kept, so no check runs before
 the certificate is settled. In this order: the API answers, is Proxmox VE 9 or later and takes the token; the pool is
 there and its mark names this fleet with `controller=none` (`fleet/mark.py`'s sentence for any other); the node, settled
 where the host's own `settings.yml` sets none (the one node online, else the node root SSH's `hostname -s` names); the

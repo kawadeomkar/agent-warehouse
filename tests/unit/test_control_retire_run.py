@@ -82,6 +82,9 @@ class Planned(Over):
         self.world.step("planned")
         return tuple(self.world.vms)
 
+    async def adopted(self) -> tuple:
+        return ()
+
     async def unkeyed(self, vms: Sequence[str], found: Sequence[Any], done: Callable[[str], None]) -> tuple[str, ...]:
         told = tuple(f"{vm} was not reached." for vm in vms if vm in self.unreached)
         return told + await super().unkeyed([vm for vm in vms if vm not in self.unreached], found, done)

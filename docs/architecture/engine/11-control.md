@@ -772,8 +772,10 @@ settling removes; a start cancelled there, as the scheduler's deadline does, is 
 it in memory alone (`quick_check`, then `audit.breaks` and the trail's last sequence and hash), asks the key holder for
 its store's document on its grant (`store.export`, ciphertext alone), and makes one archive of the base's export format
 ([§16.9](9-fleet.md), mode `controller`: `manifest.json`, `service.sqlite.gz`, the store gzip packed, `keys.json`,
-`audit.json`, and the fleet's folder as the controller holds it), sealed in memory to the recipients and written as the
-job's save `save-1.age` with its record, kind `export`: nothing but ciphertext reaches its folder. The folder (card
+`audit.json`, `vm_host_keys`, the public host key the key holder files under each VM's identity, never an adopted
+machine's (`keys/relay.py`'s `filed_keys`, card L99), and the fleet's folder as the controller holds it), sealed in
+memory to the recipients and written as the job's save `save-1.age` with its record, kind `export`: nothing but
+ciphertext reaches its folder. The folder (card
 L78) is the service's to read: the export's plan hands it in the job's inputs (`Backups.inputs`, `layer.FOLDER`), each
 file's text by its member's name (`layer.folder` over `export.folder`: `fleet.json`, `settings.yml`, `machines.yml`,
 each host's files, `hop_keys`, `taken`), within what a job is handed; one that cannot be read whole, holds a file
@@ -1485,6 +1487,25 @@ it for a take-over's list. `aw control --retire` then finishes it as a retire pa
 record: proves the login, takes the dead control VM's key out, says it was not told, keeps the tokens done, deletes the
 control VM and makes the computer standalone (`tests/unit/test_control_take_over.py`, and the rekey of a VM on the
 retire's list in `tests/unit/test_aw_rekey.py`), leaving the hosts left behind as they are. The fleet's own folder is this computer's, not the export's.
+**The adopted machines in a retire and a take-over** (card L25e, L26's Build; N-23 points 17 to 21, X73, X76).
+`control/retire_machines.py` gives `retire_run.Here` the machines `machines.yml` lists, each reached as the owner's
+account on a login of its own with the person's key and that account's sudo (`Reached`, L20d's road). Before the yes
+the plan says each (`judged`, its marker read with no vault): one naming the retired controller goes on the retire's
+list, one not reached goes on it unchanged, said open to that controller until a run finishes it, and any other marker
+is left. The person's login is proved on each before the record (`proved`; one not reached is said and kept, the
+retire's `OFF`), and the one record lists VMs and machines alike. Step 8 then takes each machine in turn (`finished`):
+its marker rewritten to none by the compare-and-write (`marker.swap`, the day it was adopted kept), the retired key and
+every key whose lines all name this fleet and that controller in the product's form taken out of every file `sshd`
+reads (`keylines.remove`, `machines.by_record`, a key with a line of another form kept and said), and where the
+machine opts in, `aw-auto`'s keys made the person's (`account.exact`) and its sessions of the retired key ended
+(`account.end`); then the marker and the lines read back (X76: a step in flight that lands after the rewrite keeps it
+on the list, `LANDED`), and it leaves the list. A machine whose marker another party wrote is left whole, both values
+said, and stays on the list; a run left with such machines alone ends with J6's refusal, exit 3, until it is taken out
+of `machines.yml`, when the retire again takes it off the list as a name no pool holds (J16's open point; so is a
+machine a typed name finished, its marker none and no line of the key left). `aw status` says the machines still on the
+list (`status_pool.Listed`, `mode.left`). The take-over judges the machines after the typed ID and lists them in its
+record with no rekey (`take_over.Taken.adopted`), and `aw control --retire` finishes them as above
+(`tests/unit/test_control_retire_machines.py`).
 **The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
 computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
 keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,
@@ -1634,9 +1655,11 @@ retire stopped between two hosts finishes run again (`tests/unit/test_control_re
 the host key of a VM it made after the hand-over in its key holder's known-hosts file (`keys/relay.py`'s `kept`), and
 this computer's proof checks a VM's key strictly against its own file, never taking one at first use, so such a VM is
 not proved until the import files it (`UNPROVED`). Every controller's export, so the hand-back too, carries the keys the
-key holder files, public keys alone (`fleet/export.py`'s `vm_host_keys`, card L62: the key holder's `store.export`
-answers them beside the store, `relay.filed_keys`), and the import files each where none is (below), so such a VM is
-proved once the hand-back is imported (`tests/unit/test_control_retire.py`).
+key holder files under a VM's identity, public keys alone (`fleet/export.py`'s `vm_host_keys`, card L62: the key
+holder's `store.export` answers them beside the store, `relay.filed_keys`); an adopted machine's, which its proof files
+there too (card L20f), it leaves out, so that a controller holding one makes its exports and hand-back as any other
+(card L99, `tests/unit/test_control_keys.py`). The import files each where none is (below), so such a VM is proved once
+the hand-back is imported (`tests/unit/test_control_retire.py`).
 **The retire's last acts** (card L63, `control/retire_hosts.py`'s `Admin`, `control/client/handback.py`). Each host's
 administrator is signed in once for the run at the run's terminal (`signing_in`: `init_api.signed_in`, as the
 bootstrap's), its login renewed before each step and asked again where it ran out (`EXPIRED`), and its privileges read

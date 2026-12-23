@@ -233,7 +233,9 @@ credential, it works out what that is, with requests that carry none:
 2. Otherwise the host's own certificate files, read over root SSH: Proxmox's CA, `/etc/pve/pve-root-ca.pem`, where
    what the host presents chains to it with its name checked, so that the CA's renewals verify; else the node's own
    certificate (`/etc/pve/local/pveproxy-ssl.pem` where you installed one, else `/etc/pve/local/pve-ssl.pem`),
-   without its chain, its SHA-256 fingerprint recorded with it.
+   without its chain, its SHA-256 fingerprint recorded with it. Root SSH vouches for either, so no `--certificate` is
+   needed; one given is held to it: where the CA is kept, the CA's fingerprint or the node's own certificate's that
+   it presents, which chains to it, both match.
 3. Where what the address presents is none of the host's own, or nothing, as root SSH read them: a refusal, and
    nothing that carries the token is sent, since something else answers at that address.
 4. Where root SSH does not answer, nothing on the host vouches for what the address presents: `aw init` shows its
@@ -250,7 +252,7 @@ node's own certificate is then the anchor.
 **When the certificate changes.** Proxmox renews the node's certificate within two years, and a reinstalled host has
 a new CA. A run then fails, saying the host presents a certificate that does not verify. Run `aw init`: it reads the
 host's certificates again, and shows the one kept and the one that verifies now, each by its SHA-256 fingerprint; it
-puts the new one in place on a `y`, or for `aw init --certificate <the new fingerprint>`, and otherwise keeps the old
-one and sends no token. A certificate that stopped verifying is also what someone answering in the host's place
+puts the new one in place on a `y`, or for `aw init --certificate <the new fingerprint>` - for a new CA, its own or
+the node's certificate it presents and verifies - and otherwise keeps the old one and sends no token. A certificate that stopped verifying is also what someone answering in the host's place
 presents, so compare the fingerprint with what the host prints before you say yes. Nothing ever retries without
 checking, and nothing turns checking off.

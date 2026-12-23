@@ -435,7 +435,7 @@ _VERBS: tuple[Verb, ...] = (
                 "fingerprint",
                 "The SHA-256 fingerprint of the certificate to check the API against, as the host prints it (openssl "
                 "x509 -noout -fingerprint -sha256): kept, or put in place of one that changed, only when it is that "
-                "one",
+                "one or, for the host's CA, the node's own it presents, which that CA verifies",
             ),
             _flag("no-prompt", "Ask nothing, even at a terminal", fixed(True)),
             _flag("check", "Run init's checks again and print their ok and !! lines, as the end of a first init does"),
