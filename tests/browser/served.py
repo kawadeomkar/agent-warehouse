@@ -17,10 +17,11 @@ import socket
 import tempfile
 import threading
 import time
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeVar
+from types import MappingProxyType
+from typing import Any, Final, NoReturn, TypeVar
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -28,7 +29,8 @@ from test_control_approvals import Unit
 from test_control_screens import Standing, _document, _fleet, _item
 
 from claude_vm.control import names
-from claude_vm.control.job import status_read
+from claude_vm.control.job import main as job_main
+from claude_vm.control.job import status_read, verbs
 from claude_vm.control.service import (
     admission,
     api,
@@ -56,6 +58,15 @@ HANDLE = "9e1f" * 8
 MARKUP = '<img src="/x"> said <b>bold</b>'
 WAIT = 20.0
 T = TypeVar("T")
+
+
+async def _no_host(ctx: object, host: str, words: Sequence[str]) -> NoReturn:
+    """A host opened for a destroy, which the browser job never reaches: the units it starts run no step."""
+    raise AssertionError(f"the browser job opens no host, {host} least of all")
+
+
+WORK: Final = MappingProxyType({**job_main.WORK, names.DESTROY: verbs.Destroy(opened=_no_host)})
+"""The job's table, its destroy opening a host as card L46r's will, so the page's delete asks its approval (L85)."""
 
 
 @dataclass
@@ -375,6 +386,7 @@ def served() -> Iterator[Served]:
                 "3.1.0",
                 Standing(),
                 lambda grants: Unit(),
+                WORK,
                 folder=jobs,
                 send=sent,
                 key=key,
