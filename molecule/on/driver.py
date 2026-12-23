@@ -3,12 +3,12 @@ docs/architecture/testing.md §11.3, docs/architecture/engine/11-control.md §16
 X72's style.
 
 Five containers boot systemd: the computer, the controller's machine and three adopted machines, on a LAN of the
-scenario's own; the computer and the controller's machine are on a tailnet of their own too, the computer at its
-node's address. The computer is the person's: their account and key, a fleet with no Proxmox host whose machines.yml
-lists the three machines and whose vault holds the sudo password on-a's owner asks, and a copy of this checkout laid as
-an installed release (its release.json naming a repository of the controller's machine's own, served there over HTTPS
-by tests/molecule/fake_github_api.py with a tag signed by a key of the run's own), from which `aw control --on` runs at
-a pseudo-terminal (docker exec -t), every question answered as a person answers it.
+scenario's own; the computer and the controller's machine are on a tailnet of their own too, the computer at its node's
+address. The computer is the person's: their account and key, a fleet with no Proxmox host whose machines.yml lists the
+three machines and whose vault holds the sudo password on-c's owner asks, and a copy of this checkout laid as an
+installed release (its release.json naming a repository of the controller's machine's own, served there over HTTPS by
+tests/molecule/fake_github_api.py with a tag signed by a key of the run's own), from which `aw control --on` runs at a
+pseudo-terminal (docker exec -t), every question answered as a person answers it.
 
 prepare.yml runs `driver.py prepare <state>`: the machines' sshd, the person's account on the controller's machine (its
 sudo asks a password), the owner's on each adopted machine with its marker naming this fleet and no controller and its
@@ -17,10 +17,10 @@ the release's repository, the tailnet's stand-ins (tests/molecule/fake_tailscale
 the computer. converge.yml runs `driver.py converge <state>`: the second machine stopped, then the first run, whole.
 verify.yml runs `driver.py verify <state>`: one line of JSON, the cases that failed among it, exit 0 only where none
 did: the first run's states and the controller's machine's, the owner's edit of the controller's line, the second
-machine started and the third's sshd put back, the run again, then its states. Nothing reaches a real controller,
-tailnet, passkey, Proxmox or Anthropic: the browser and its passkeys are molecule/controller/driver.py's (PAGE), the
-release's packages and uv are PyPI's and the machines' apt sources Ubuntu's, Tailscale's and GitHub CLI's, as the
-controller scenario's.
+machine started and the third's sshd and sudo put back, the run again, then its states. Nothing reaches a real
+controller, tailnet, passkey, Proxmox or Anthropic: the browser and its passkeys are molecule/controller/driver.py's
+(PAGE), the release's packages and uv are PyPI's and the machines' apt sources Ubuntu's, Tailscale's and GitHub CLI's,
+as the controller scenario's.
 """
 
 from __future__ import annotations
@@ -57,9 +57,11 @@ CONTROLLER = "agent-warehouse-on-controller"
 COMPUTER = "agent-warehouse-on-computer"
 MACHINES = {"on-a": "agent-warehouse-on-a", "on-b": "agent-warehouse-on-b", "on-c": "agent-warehouse-on-c"}
 STOPPED = "on-b"
-# the machine whose sshd refuses the controller's login in the first run (M-4's C5f); the one whose sudo asks a password
+# the machine whose sshd refuses the controller's login in the first run (M-4's C5f's end) and whose sudo asks the
+# vault's password then, so that the computer's reads and undo as root on it take that password (review 722's L9); a
+# machine whose sudo asks one is never handed over (machine.prove's sudo -n true, review 663's M6), so both are put back
+# before the run again
 REFUSING = "on-c"
-PASSWORDED = "on-a"
 # molecule.yml's addresses on the LAN; the tailnet's are the controller scenario's
 CONTROLLER_LAN = "198.51.100.10"
 COMPUTER_LAN = "198.51.100.20"
@@ -252,8 +254,10 @@ def _account(container: str, user: str, public: str, rule: str | None = "") -> N
 
 
 def _refuses(container: str, refusing: bool) -> None:
-    """container's sshd refusing every key of a login from the controller's machine (REFUSED), or, refusing false, as
-    Ubuntu lays it; then restarted, listening again."""
+    """container's sudo asking the owner's password and its sshd refusing every key of a login from the controller's
+    machine (REFUSED), or, refusing false, its sudo asking none and its sshd as Ubuntu lays it; sshd restarted."""
+    rule = f"{OWNER} ALL=(ALL) ALL" if refusing else f"{OWNER} ALL=(ALL) NOPASSWD:ALL"
+    _account(container, OWNER, "", rule)
     laid = f"cat > {REFUSES}" if refusing else f"rm -f {REFUSES}"
     laid += " && install -d -m 0755 /run/sshd && /usr/sbin/sshd -t && systemctl restart ssh.service"
     docker(container, "sh", "-c", laid, given=REFUSED.encode())
@@ -261,13 +265,12 @@ def _refuses(container: str, refusing: bool) -> None:
 
 
 def _owner(name: str, fleet: str, public: str, laptop: str) -> None:
-    """The owner's account on an adopted machine: sudo asking nothing (M-4's) but on PASSWORDED, where it asks
-    OWNER_PASSWORD, the vault's (review 722's L9), its key files in X72's shapes, and its marker naming fleet and no
-    controller, written as the machine's console writes it; on REFUSING, sshd refusing the controller's login."""
+    """The owner's account on an adopted machine: sudo asking nothing (M-4's), its key files in X72's shapes, and its
+    marker naming fleet and no controller, written as the machine's console writes it; on REFUSING, its password
+    OWNER_PASSWORD, the vault's, which its sudo asks, and sshd refusing the controller's login (_refuses)."""
     container = MACHINES[name]
-    rule = f"{OWNER} ALL=(ALL) ALL" if name == PASSWORDED else f"{OWNER} ALL=(ALL) NOPASSWD:ALL"
-    _account(container, OWNER, "", rule)
-    if name == PASSWORDED:
+    _account(container, OWNER, "", f"{OWNER} ALL=(ALL) NOPASSWD:ALL")
+    if name == REFUSING:
         docker(container, "chpasswd", given=f"{OWNER}:{OWNER_PASSWORD}\n".encode())
     text = SHAPED.format(person=public, laptop=laptop, laptop_options=LAPTOP_OPTIONS)
     home = f"/home/{OWNER}"
@@ -642,8 +645,8 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
         failed.append(f"the first run does not say its run again as {again!r}: {first['tail'][-600:]}")
     if f"The account {names.BOOTSTRAP} stays on {MACHINE}" in first["tail"]:
         failed.append(f"the first run says {names.BOOTSTRAP} stays, which its last step closed: {first['tail'][-300:]}")
-    if "password is required" not in (asks := sh(MACHINES[PASSWORDED], "sudo -n true 2>&1", user=OWNER)):
-        failed.append(f"{PASSWORDED}'s sudo asks no password, so the vault's goes untried: {asks!r}")
+    if "password is required" not in (asks := sh(MACHINES[REFUSING], "sudo -n true 2>&1", user=OWNER)):
+        failed.append(f"{REFUSING}'s sudo asks no password, so the vault's goes untried: {asks!r}")
     for name in ("on-a", REFUSING):
         if (person := _person_in(name)) != "in":
             failed.append(f"the person's own key no longer logs in to {name}: {person}")
@@ -662,11 +665,11 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
 
 def _again_cases(state: Path, told: dict[str, Any], controller_id: str, failed: list[str]) -> dict[str, Any]:
     """The owner's edit of the controller's line on on-a (M-4's C6a and C6b), the second machine started and the third's
-    sshd put back, then control --on run again: it asks nothing, finishes the second machine (its link kept and its
-    target the old bytes and the one line, its mode and its folder's kept, its marker naming the controller) and the
-    third (the old bytes and the one line, its marker naming the controller), finds on-a's edited line by its key and
-    writes nothing there (same bytes and time), the computer's record names the controller with nothing left to hand
-    over, and the controller's machine is as after the first run."""
+    sshd and sudo put back, then control --on run again: it asks nothing, finishes the second machine (its link kept
+    and its target the old bytes and the one line, its mode and its folder's kept, its marker naming the controller)
+    and the third (the old bytes and the one line, its marker naming the controller), finds on-a's edited line by its
+    key and writes nothing there (same bytes and time), the computer's record names the controller with nothing left
+    to hand over, and the controller's machine is as after the first run."""
     fleet = told["fleet"]
     container = MACHINES["on-a"]
     text = _text(container, _keys_file("on-a"))
