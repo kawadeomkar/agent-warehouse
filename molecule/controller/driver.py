@@ -17,9 +17,10 @@ for the computer and a phone), the saves, the import of a fleet this computer ma
 fake Proxmox in the container, then the last step, after which the LAN's SSH is closed; between the import and the
 last step the controller's own status read job runs on that fleet, under its unit as installed, and a computer's device
 asks status of it through the bridge. Then aw control itself runs whole on that fleet at a pseudo-terminal in the
-computer's namespace, against the control VM made as new, and ends with the computer's fleet record and the pool's
-mark naming the controller. Its rebuild case restores an export onto the control VM with the service's state folder
-never made, and the service starts on the store.
+computer's namespace, against the control VM as a new one but for its release (step 4 finds 0.0.3-scenario running
+and changes nothing), and ends with the computer's fleet record and the pool's mark naming the controller. Its
+rebuild case restores an export onto the control VM with the service's state folder never made, and the service
+starts on the store.
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -1016,6 +1018,8 @@ IMAGE = "3f9a0c1e7b2d4a58" * 4
 CHECKOUT = "/root/scenario-checkout"
 REPOSITORY = "https://releases.scenario.invalid/agent-warehouse.git"
 PAGE_FILE = "/root/scenario-page.py"
+# the computer's own address on the LAN, no tailnet node's: its namespace dials the control VM's LAN address from it
+COMPUTER_LAN = "203.0.113.10"
 BOOTED = "12.34 - Tue, 22 Dec 2026 12:00:00 +0000 - v. 25.1\n"
 # the questions control asks, in its order: (the words that end each, its name, the answer typed, how often at most)
 ANSWERS = (
@@ -1048,7 +1052,7 @@ if pid == 0:
 escapes = re.compile(r'\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78]')
 answers = [(' '.join(marker.split()), name, answer, most) for marker, name, answer, most in given['answers']]
 decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
-raw, flat, at, asked, pages, counted, phone, pending = '', '', 0, [], {}, {}, None, None
+raw, flat, at, asked, pages, counted, phone, pending, host = '', '', 0, [], {}, {}, None, None, None
 deadline, timed = time.monotonic() + given['most'], False
 
 
@@ -1088,7 +1092,7 @@ while True:
     _, name, answer = found
     if name == 'link':
         link = re.search(r'https://([A-Za-z0-9.-]+)/enrol#([A-Za-z0-9_-]+)', tail)
-        given['page_given']['name'] = link.group(1) if link else given['page_given']['name']
+        given['page_given']['name'] = host = link.group(1) if link else given['page_given']['name']
         paged('computer', link.group(2) if link else '')
         if not pages['computer'].get('computer enrolled'):
             os.kill(pid, signal.SIGTERM)
@@ -1101,7 +1105,7 @@ _, status = os.waitpid(pid, 0)
 if phone is not None:
     phone.join(timeout=600)
 code = re.search(r'shows the code (.+?), and enrol', flat)
-said = {'exit': os.waitstatus_to_exitcode(status), 'timed out': timed, 'asked': asked, 'pages': pages}
+said = {'exit': os.waitstatus_to_exitcode(status), 'timed out': timed, 'asked': asked, 'pages': pages, 'host': host}
 print(json.dumps({**said, 'code': code.group(1) if code else None, 'said': flat[-3000:]}))
 """
 
@@ -1774,14 +1778,13 @@ def _fresh(container: str) -> str:
     return _wait(container, f"systemctl is-active {names.SERVICE_UNIT}", "active")
 
 
-def _cloud_init(container: str, base: str, vmid: int, stop: threading.Event) -> None:
-    """cloud-init's part in the control VM control makes at vmid: once its configuration at the fake holds the bootstrap
-    key (sshkeys), that key the bootstrap account's alone, then BOOT_FINISHED there for its agent to read."""
+def _cloud_init(container: str, base: str, vmid: int, stop: threading.Event, seen: dict[str, str]) -> None:
+    """cloud-init's part in the control VM control makes at vmid: once its configuration at the fake holds a key
+    (sshkeys), that key the one of the account its ciuser names (seen's user), written where that account is one of
+    this machine's, then BOOT_FINISHED there for its agent to read."""
     import urllib.error
     import urllib.parse
 
-    account = names.BOOTSTRAP
-    keys = f"/home/{account}/.ssh/authorized_keys"
     while not stop.wait(0.5):
         try:
             config = _pve(base, "GET", f"nodes/{NODE}/qemu/{vmid}/config")["data"]
@@ -1790,20 +1793,27 @@ def _cloud_init(container: str, base: str, vmid: int, stop: threading.Event) -> 
         public = urllib.parse.unquote(str(config.get("sshkeys") or "")).strip()
         if not public:
             continue
-        sh(container, f"install -d -m 0700 -o {account} -g {account} /home/{account}/.ssh")
-        docker(container, "sh", "-c", f"cat > {keys}", given=f"{public}\n".encode())
-        sh(container, f"chown {account}:{account} {keys}; chmod 0600 {keys}")
+        account = seen["user"] = str(config.get("ciuser") or "")
+        keys = f"/home/{account}/.ssh/authorized_keys"
+        if re.fullmatch(r"[a-z_][a-z0-9_-]*", account) and sh(container, f"id -u {account} || true").isdigit():
+            sh(container, f"install -d -m 0700 -o {account} -g {account} /home/{account}/.ssh")
+            docker(container, "sh", "-c", f"cat > {keys}", given=f"{public}\n".encode())
+            sh(container, f"chown {account}:{account} {keys}; chmod 0600 {keys}")
         _pve(base, "PUT", "fake/agent-file", vmid=vmid, file=bootstrap.BOOT_FINISHED, content=BOOTED)
         return
 
 
 def whole(container: str, address: str, scratch: Path, fleet: dict[str, Any], failed: list[str]) -> dict[str, Any]:
     """L18m: aw control itself, at a pseudo-terminal in the computer's namespace (WHOLE), on the fleet the cases before
-    made, from a checkout of this one laid as an installed release, against the control VM as control finds a new one
-    (_fresh): its template stage finding the fake's template usable, its clone made and booted at the fake (cloud-init's
-    part stood in), every question answered, the passkeys enrolled and the phone added on the page; then the
-    computer's fleet record naming the controller, the pool's mark at the fake naming it, the bootstrap key gone from
-    the computer and closed on the control VM, two approvers, and the connection moved to the tailnet."""
+    made, from a checkout of this one laid as an installed release (its https repository checked for its form alone),
+    against the control VM as control finds a new one but for its release (_fresh): its template stage finding the
+    fake's template usable, its clone made and booted at the fake (cloud-init's part stood in, for the account ciuser
+    names), step 4 finding installs' newer REFUSED running and changing nothing, every question answered, the passkeys
+    enrolled at the link's host, the control VM's tailnet name, and the phone added on the page; then the computer's
+    fleet record naming the controller, the pool's mark at the fake naming it, the service's imported fleet this one
+    and its own ID that controller, the bootstrap key gone from the computer and closed on the control VM, two
+    approvers, and the connection moved to the tailnet: the namespace dials the LAN address from COMPUTER_LAN, which
+    is no tailnet node, so a step after the tailnet's dialled there is refused by whois as a real one is."""
     from claude_vm.fleet import mark, paths, record
 
     base = f"https://{address}:{PVE_PORT}"
@@ -1825,7 +1835,10 @@ def whole(container: str, address: str, scratch: Path, fleet: dict[str, Any], fa
     host_key = docker(container, "cat", bootstrap.HOST_KEY) + "\n"
     _pve(base, "PUT", "fake/agent-file", vmid=vmid, file=bootstrap.HOST_KEY, content=host_key)
     _pve(base, "PUT", "fake/agent-file", vmid=vmid, file=bootstrap.BOOT_FINISHED, gone=1)
+    lan = f"ip addr replace {COMPUTER_LAN}/32 dev ts1"
+    lan += f" && ip route replace {address}/32 via {TAILNET_IP} src {COMPUTER_LAN}"
     sh(container, f"ip netns exec {COMPUTER_NS} sh -c 'ip link set lo up && ip route replace default via {TAILNET_IP}'")
+    sh(container, f"ip netns exec {COMPUTER_NS} sh -c '{lan}' && ip route replace {COMPUTER_LAN}/32 dev tailscale0")
     network = sh(container, "ip -o -4 address show dev eth0 | awk '{print $4}'")
     gateway = sh(container, "ip route show default | awk '{print $3}'")
     python = _current_python()
@@ -1836,8 +1849,8 @@ def whole(container: str, address: str, scratch: Path, fleet: dict[str, Any], fa
     given = {"argv": argv, "env": {**environ, **plain}, "cwd": homes["HOME"], "python": python, "most": 1500}
     given |= {"page": PAGE_FILE, "page_given": {**page, "kept": PAGE_KEPT}, "answers": ANSWERS}
     given |= {"second": " ".join(bootstrap.SECOND.split())}
-    stop = threading.Event()
-    booting = threading.Thread(target=_cloud_init, args=(container, base, vmid, stop), daemon=True)
+    stop, booted = threading.Event(), {"user": ""}
+    booting = threading.Thread(target=_cloud_init, args=(container, base, vmid, stop, booted), daemon=True)
     booting.start()
     try:
         ran = ("ip", "netns", "exec", COMPUTER_NS, python, "-I", "-c", WHOLE, json.dumps(given))
@@ -1853,8 +1866,13 @@ def whole(container: str, address: str, scratch: Path, fleet: dict[str, Any], fa
         failed.append(f"aw control run whole at a terminal: {ran_said}")
     pages = ran_said.get("pages") or {}
     enrolled = pages.get("computer") or {}
-    if not enrolled.get("computer enrolled") or enrolled.get("code") != ran_said.get("code"):
-        failed.append(f"aw control's passkey link and the code its page showed: {ran_said.get('code')} {enrolled}")
+    if booted["user"] != names.BOOTSTRAP:
+        failed.append(f"the clone's cloud-init user is not the bootstrap account: {booted}")
+    code = ran_said.get("code")
+    if not code or not enrolled.get("computer enrolled") or enrolled.get("code") != code:
+        failed.append(f"aw control's passkey link and the code its page showed: {code} {enrolled}")
+    if ran_said.get("host") != f"{names.CONTROL_VM}.{SUFFIX}":
+        failed.append(f"aw control's passkey link is not at the control VM's tailnet name: {ran_said.get('host')}")
     phone = pages.get("phone") or {}
     if phone.get("approved") != "approved" or not phone.get("phone enrolled"):
         failed.append(f"the phone added on the page while aw control waited for its second approver: {phone}")
@@ -1864,6 +1882,11 @@ def whole(container: str, address: str, scratch: Path, fleet: dict[str, Any], fa
     said["record"] = held
     if not controller or held.get("controller") != controller or held.get("handing_over") is not None:
         failed.append(f"the computer's fleet record does not name the controller {controller}: {held}")
+    imported = _json(docker(container, "cat", str(record.path(paths.held(Path(names.SERVICE_STATE)))), check=False))
+    own = sh(container, f"cat {names.SERVICE_STATE}/{record.SELF_FILE} 2>&1")
+    said["imported"] = {"fleet": imported.get("fleet"), "controller": imported.get("controller"), "own": own}
+    if said["imported"] != {"fleet": fleet["fleet"], "controller": controller, "own": controller}:
+        failed.append(f"the service's imported fleet and own ID are not this fleet's controller's: {said['imported']}")
     listed = _pve(base, "GET", f"pools?poolid={POOL}")["data"]
     comment = str((listed[0] if isinstance(listed, list) else listed).get("comment") or "")
     named_in = mark.parse(comment)
