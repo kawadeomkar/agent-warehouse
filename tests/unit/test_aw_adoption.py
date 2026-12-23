@@ -1124,12 +1124,12 @@ HANDING_OVER = {
     ],
     "claude_vm.control.bootstrap._half": [
         "adopted_over(ctx, home, controller, environ, opened, say=say, pool=pool)",
-        "asyncio.to_thread(_marked, home, controller, False, left, f'{key.type} {key.data}')",
+        "asyncio.to_thread(_marked, home, controller, False, left, f'{key.type} {key.data}', probe)",
         "asyncio.to_thread(_marked, home, controller, True)",
         "partial(_handed, folder, home, controller)",
     ],
     "claude_vm.control.bootstrap.adopted_over": [
-        "adopted.handed(home, plan, key, relayed, overs, say=say, pool=hook, lock=lock)",
+        "adopted.handed(home, plan, key, relayed, overs, say=say, pool=hook, lock=lock, reader=reader)",
         "asyncio.to_thread(_unlisted, home, controller, listed)",
     ],
     "claude_vm.control.client.adopting.AtClient.handed": [
@@ -1152,7 +1152,7 @@ HANDING_OVER = {
     "claude_vm.control.adopted.handed": [
         "_machine(home, plan.fleet, controller, reach, read, marker.token(read), checking=checking)",
         "asyncio.to_thread(bootstrap._dropped, home, plan.controller)",
-        "asyncio.to_thread(bootstrap._marked, home, plan.controller, False, names, f'{key.type} {key.data}')",
+        "asyncio.to_thread(bootstrap._marked, home, plan.controller, False, names, line, reader)",
         "asyncio.to_thread(init.mark_copied, home, marks.Mark(plan.fleet, plan.controller), whence)",
     ],
     "claude_vm.control.adopted.one": [

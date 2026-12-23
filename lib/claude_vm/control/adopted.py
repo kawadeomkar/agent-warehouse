@@ -498,12 +498,13 @@ async def handed(
     say: Callable[[str], None],
     pool: Callable[[], Awaitable[object]] | None = None,
     lock: Lock | None = None,
+    reader: str = "",
 ) -> Ended:
     """After the yes (points 11, 12 and 14): the record listing every machine still to hand over and the controller's
-    key, then each machine handed over (or checked) under its run lock (lock, locked by default), then, where one names
-    the controller or the record does, or the pool's mark was named (pool, a mixed fleet's, run first), the record
-    naming it by J18's copy alone, and else a hand-over left with no list dropped. Each machine said as it ends; the
-    status J6's, done only once the list is empty. Refused as planned."""
+    key (its probe key's, reader, L84), then each machine handed over (or checked) under its run lock (lock, locked by
+    default), then, where one names the controller or the record does, or the pool's mark was named (pool, a mixed
+    fleet's, run first), the record naming it by J18's copy alone, and else a hand-over left with no list dropped. Each
+    machine said as it ends; the status J6's, done only once the list is empty. Refused as planned."""
     import asyncio
 
     from ..engine import init
@@ -518,7 +519,8 @@ async def handed(
     touched = any(each.way in (HAND, CHECK) for each in plan.judged)
     if names or touched or pool is not None or record.controller == plan.controller or record.handing_over is not None:
         try:
-            await asyncio.to_thread(bootstrap._marked, home, plan.controller, False, names, f"{key.type} {key.data}")
+            line = f"{key.type} {key.data}"
+            await asyncio.to_thread(bootstrap._marked, home, plan.controller, False, names, line, reader)
         except bootstrap.Refused as refusal:
             raise Refused(str(refusal)) from None
     outcomes: list[_Outcome] = []

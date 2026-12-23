@@ -132,11 +132,15 @@ STAND_IN = (
 FLEET_KEY = "ssh-ed25519 " + base64.b64encode(
     struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes(range(64, 96))
 ).decode("ascii")
+# The probe key's (card L84), which the record keeps with the controller beside the fleet key's.
+PROBE_KEY = "ssh-ed25519 " + base64.b64encode(
+    struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes(range(96, 128))
+).decode("ascii")
 STORED = {
     "ok": True,
     "said": "The key holder's store is made with its passphrase, with no machine slot.",
     "made": True,
-    "public": {"probe_key": None, "fleet_ssh_key": FLEET_KEY},
+    "public": {"probe_key": PROBE_KEY, "fleet_ssh_key": FLEET_KEY},
 }
 TAILNET_IP = "100.64.0.9"
 JOINED = {
@@ -1296,7 +1300,8 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
     # test: review 682's L6, the export written again records machines.yml's digest as it is, and the import its own
     renewed["export_machines"] = renewed["imported_machines"] = digest
     assert isinstance(vault, str) and len(vault) == 64 and vault != kept.get("export_vault")
-    again = {**kept, "fleet_key": FLEET_KEY, **renewed, "export_hosts": kept["hosts"], "storing": True}
+    again = {**kept, "fleet_key": FLEET_KEY, control.PROBE_LINE: PROBE_KEY, **renewed, "export_hosts": kept["hosts"]}
+    again["storing"] = True
     again[control.TAILNET] = {"node": JOINED["node"], "name": JOINED["name"]}
     assert (status, lagging) == (0, [])
     assert {key: (said.get(key), again.get(key)) for key in {*said, *again} if said.get(key) != again.get(key)} == {}
@@ -1453,10 +1458,12 @@ def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_control
     assert (stop in ("alpha", "beta")) is (machines.STOPPED in err), err
     found = record.read(_home(first))
     assert found is not None and found.handing_over == record.HandingOver(named, left)
-    assert (found.controller, found.controllers) == (record.NONE, (record.Controller(named, FLEET_KEY),))
+    probed = record.Controller(named, FLEET_KEY, reader=PROBE_KEY)
+    assert (found.controller, found.controllers) == (record.NONE, (probed,))
     assert mark.parse(_comment(base)).controller == mark.NONE
     kept = control.recorded(folder)
     assert (kept["fleet_key"], kept.get("handed", [])) == (FLEET_KEY, [f"id-{name}" for name in handed])
+    assert control.probe_line(kept) == PROBE_KEY  # test: review 727's H1, the probe key kept for the record
     # test: card L67, each VM's name kept beside its identity, which the take says (X25a's F5)
     assert kept.get(control.HANDED_NAMES, {}) == {f"id-{name}": name for name in handed}
     _copied(first, again)
@@ -1467,7 +1474,7 @@ def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_control
     assert all(f"{name} is handed over." in out for name in (*left, "gamma")), out
     found = record.read(_home(again))
     assert found is not None and (found.controller, found.handing_over) == (named, None)
-    assert found.controllers == (record.Controller(named, FLEET_KEY),)
+    assert found.controllers == (record.Controller(named, FLEET_KEY, reader=PROBE_KEY),)
     assert mark.parse(_comment(base)) == mark.Mark(fleet_id, named)
 
 
@@ -4898,7 +4905,7 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
 
     assert asyncio.run(run()) == control.EXITS["done"], said
     assert asked == [(handover.HAND, {"name": full, "address": plan.ip})]
-    assert marked == [(controller, False, (), MACHINE_HOST), (controller, True)] and keys == ["key"]
+    assert marked == [(controller, False, (), MACHINE_HOST, ""), (controller, True)] and keys == ["key"]
     # Card L20g: with no host, a name the record hands over that machines.yml does not list is said, never dropped.
     record.write(home, dataclasses.replace(held, handing_over=record.HandingOver(record.new_id(), ("vm-gone",))))
     assert asyncio.run(run()) == control.EXITS["failed"]

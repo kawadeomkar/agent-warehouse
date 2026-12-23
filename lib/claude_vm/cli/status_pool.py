@@ -121,6 +121,7 @@ KINDS: Final = ("vm", "machine")
 UNKEYED: Final = "no host key of {name} is filed here and status takes none, so its SSH sections are not read"
 # §16.11
 UNFILED: Final = "the controller's key holder files no host key of {name}, so its SSH sections are not read"
+UNREADER: Final = "the controller does not read {user} on {name} ({why}), so it was handed over unread"
 
 
 @dataclass
@@ -228,6 +229,13 @@ class Listed:
         return found
 
     def _unkeyed(self, one: Mapping[str, Any]) -> tuple[str, str]:
+        if self.own:
+            from claude_vm.guest import reader
+
+            folder = str((((one.get("vm") or {}).get("asked") or {}).get("work") or {}).get("dir") or "")
+            why = reader.unreadable(str(one["user"]), folder if folder.startswith("/") else "/")
+            if why:
+                return UNREADER.format(user=_plain(str(one["user"])), name=_plain(one["name"]), why=why), ""
         try:
             filed = bool(hostkeys.kept(self.known_hosts, str(one["identity"])))
         except hostkeys.Refused as refused:

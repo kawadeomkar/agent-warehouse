@@ -108,15 +108,22 @@ REFUSALS = [
     ({}, ["alice"], "its words are an account and a projects folder"),
     ({}, ["alice", FOLDER, "more"], "its words are an account and a projects folder"),
     ([], ["alice", FOLDER], "its input is a JSON object"),
-    ({"read": {"fleet": READ_FLEET}}, ["alice", FOLDER], "read is the fleet's ID and its controllers'"),
-    ({"read": {"fleet": "x", "controllers": []}}, ["alice", FOLDER], "read is the fleet's ID"),
-    ({"read": {"fleet": READ_FLEET, "controllers": ["../x"]}}, ["alice", FOLDER], "read is the fleet's ID"),
-    ({"read": {"fleet": READ_FLEET, "controllers": [READ_FLEET] * 65}}, ["alice", FOLDER], "read is the fleet's ID"),
+    ({"read": {"fleet": READ_FLEET, "controllers": []}}, ["alice", FOLDER], "read is the fleet's ID, its controllers'"),
+    ({"read": {"fleet": "x", "controllers": [], "keys": []}}, ["alice", FOLDER], "read is the fleet's ID"),
+    ({"read": {"fleet": READ_FLEET, "controllers": ["../x"], "keys": []}}, ["alice", FOLDER], "read is the fleet's ID"),
+    ({"read": {"fleet": READ_FLEET, "controllers": [READ_FLEET] * 65, "keys": []}}, ["alice", FOLDER], "read is the"),
+    ({"read": {"fleet": READ_FLEET, "controllers": [], "keys": ["x"]}}, ["alice", FOLDER], "a read key is no public"),
+    ({"controllers": ["/etc/ssh/ssh_host_ed25519_key"]}, ["alice", FOLDER], "a controllers key is no public key\\Z"),
+    ({"controllers": [PUBLIC.rsplit(" ", 1)[0]] * 65}, ["alice", FOLDER], "controllers is at most 64 public keys"),
 ]
-READ = {"fleet": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", "controllers": ["1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"]}
+READ = {
+    "fleet": "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+    "controllers": ["1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"],
+    "keys": [PUBLIC.rsplit(" ", 1)[0]],
+}
 
 
-def test_the_held_probe_takes_its_eight_inputs_alone_and_makes_every_path_itself() -> None:
+def test_the_held_probe_takes_its_nine_inputs_alone_and_makes_every_path_itself() -> None:
     held = _held()
     for given, words, said in REFUSALS:
         with pytest.raises(held.Refused, match=said.replace("'", ".")):
@@ -142,9 +149,10 @@ def test_the_held_probe_takes_its_eight_inputs_alone_and_makes_every_path_itself
     }
     taken = held.hold(reader.held(status_asked), ["alice", FOLDER])
     assert taken["keys"] == {"listed": every} and taken["claude"] == {"unit": "my-remote.control"}
-    # The IDs naming the read job's lines (card L84), which status names no line of, come through whole.
-    read = held.hold(reader.held({**status_asked, "keys": {"listed": every, "read": READ}}), ["alice", FOLDER])
-    assert read["keys"] == {"listed": every, "read": READ}
+    # The read job's keys and IDs (card L84), and the controllers' keys (J13a), which status names no line of, come
+    # through whole: at the controller's read, its own fleet key's line is never named (review 727's H2).
+    keys = {"listed": every, "controllers": every[:1], "read": READ}
+    assert held.hold(reader.held({**status_asked, "keys": keys}), ["alice", FOLDER])["keys"] == keys
     # The keys are read where status asks them alone (its access section), as every other read of them (card L84).
     unasked = {key: value for key, value in status_asked.items() if key != "keys"}
     assert "listed" not in reader.held(unasked) and "keys" not in held.hold(reader.held(unasked), ["alice", FOLDER])

@@ -31,6 +31,7 @@ import asyncio
 import dataclasses
 import json
 import os
+import pwd
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -73,6 +74,8 @@ C3 = "3c3c3c3c-0000-4000-8000-000000000003"
 ACTIVE, RETIRED, THEIRS, OWNERS, OWNERS_TOO, PERSON, LONE = 21, 22, 23, 24, 25, 26, 27
 # The read job's keys (card L84): this fleet's, on a line naming its active controller, and another fleet's.
 READ, READ_THEIRS = 28, 29
+# Probe Q1's keys (review 727's H1): lines that copy the read job's comment, each in another shape.
+FORGED = (30, 31, 32, 33)
 NAMED = (record.Controller(C1, _key(ACTIVE)), record.Controller(C2, _key(RETIRED), record.RETIRED))
 SSHD = "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2"
 
@@ -195,26 +198,43 @@ def test_status_names_no_line_of_an_active_controller_and_hands_their_keys_to_it
     # The line no list names (status/lines.py's unlisted_keys) leaves the record's active controllers' lines out, none
     # of them "missing" (J19's note, 2026-12-15); a retired one's line left is named, with --remove-key's form (the
     # coordinator's ruling on review 530's L4). Both of status's roads hand the keys: a host's VMs (load) and the
-    # machines machines.yml lists (hostless), from the record each caller holds (L2). The read job's line of this
-    # fleet and an active controller is no line no list names either; another fleet's, or a retired one's, is (review
-    # 718's H1): the listed machines' road hands the IDs that name it.
+    # machines machines.yml lists (hostless), from the record each caller holds (L2). The read job's line is passed over
+    # by its key, a probe key the record keeps of its controller or an active one, and its shape (read_line), never by
+    # its comment: another fleet's, a retired one's, the probe key in another shape and probe Q1's four lines (another
+    # key, any option, the read job's comment) are each named (review 718's H1, review 727's H1).
     account = tmp_path / "account"
     (account / ".ssh").mkdir(parents=True)
+    me, ours = pwd.getpwuid(os.getuid()).pw_name, _product(C3, C1)
     listed, theirs = _key(OWNERS), _key(THEIRS)
-    reads = [reader.adopted_line(_key(each), "dev", "/home/dev/projects", comment=_product(fleet_id, controller))
+    reads = [reader.adopted_line(_key(each), me, "/home/dev/projects", comment=_product(fleet_id, controller))
              for each, fleet_id, controller in ((READ, C3, C1), (READ_THEIRS, OTHER, C1), (LONE, C3, C2))]  # fmt: skip
-    lines = (listed, _key(ACTIVE, _product(OTHER, C1)), _key(RETIRED, "edited"), theirs, *reads)
+    table = [  # each line beside the probe's own, and whether status names it
+        (reads[0], False),
+        (_key(FORGED[0], ours, 'from="*"'), True),
+        (_key(FORGED[1], ours, 'command="/bin/sh"'), True),
+        (_key(FORGED[2], ours, "no-pty"), True),
+        (_key(FORGED[3], ours, 'environment="A=b"'), True),
+        (reads[1], True),
+        (reads[2], True),
+    ]
+    lines = (listed, _key(ACTIVE, _product(OTHER, C1)), _key(RETIRED, "edited"), theirs, *(line for line, _ in table))
     (account / ".ssh" / "authorized_keys").write_text("".join(line + "\n" for line in lines))
     (account / ".ssh" / "authorized_keys").chmod(0o600)
     asked = {"listed": [listed], "sshd": {"files": [".ssh/authorized_keys"]}}
-    read = {"read": {"fleet": C3, "controllers": [C1]}}
+    read = {"read": {"fleet": C3, "controllers": [C1], "keys": [_key(READ)]}}
     named = status_probe.authorized({**asked, "controllers": [_key(ACTIVE)], **read}, str(account))
     alone = status_probe.authorized(asked, str(account))
-    found = [_fp(RETIRED), _fp(THEIRS), _fp(READ_THEIRS), _fp(LONE)]
+    seeds = [READ, *FORGED, READ_THEIRS, LONE]
+    found = [_fp(RETIRED), _fp(THEIRS), *(_fp(seed) for seed, (_, said) in zip(seeds, table, strict=True) if said)]
     assert [each["fingerprint"] for each in named["unlisted"]] == found and named["missing"] == []
-    assert [each["fingerprint"] for each in alone["unlisted"]] == [_fp(ACTIVE), *found[:2], _fp(READ), *found[2:]]
+    assert [each["fingerprint"] for each in alone["unlisted"]] == [_fp(ACTIVE), *found[:2], *map(_fp, seeds)]
     remove = "aw deploy pi --only configure --remove-key <fingerprint>"
     assert f"{_fp(RETIRED)} in .ssh/authorized_keys" in status_lines.unlisted_keys(named["unlisted"], remove)
+    shaped = reads[0].replace("restrict,command=", 'restrict,from="*",command=', 1)
+    (account / ".ssh" / "authorized_keys").write_text(shaped + "\n")
+    assert [each["fingerprint"] for each in status_probe.authorized({**asked, **read}, str(account))["unlisted"]] == [
+        _fp(READ)
+    ]
     where = paths.home(REPO)
     (paths.fleet_dir(where) / "machines.yml").write_text("pi:\n  address: 192.0.2.9\n  user: dev\n")
     layers = overrides.read(where, HOST)
@@ -232,8 +252,13 @@ def test_status_names_no_line_of_an_active_controller_and_hands_their_keys_to_it
     held = record.read(where)
     assert held is not None
     record.write(where, dataclasses.replace(held, format=record.CONTROLLED, controllers=NAMED))
-    ours = {"fleet": held.fleet, "controllers": [*([held.controller] if held.controller != record.NONE else []), C1]}
-    assert handed() == [([_key(ACTIVE)], None), ([_key(ACTIVE)], None), ([_key(ACTIVE)], ours)]
+    assert handed() == [([_key(ACTIVE)], None)] * 3
+    probed = (dataclasses.replace(NAMED[0], reader=_key(READ)), dataclasses.replace(NAMED[1], reader=_key(LONE)))
+    record.write(where, dataclasses.replace(held, format=record.CONTROLLED, controllers=probed))
+    ids = [*([held.controller] if held.controller != record.NONE else []), C1]
+    ours_read = {"fleet": held.fleet, "controllers": ids, "keys": [_key(READ)]}
+    assert handed() == [([_key(ACTIVE)], None), ([_key(ACTIVE)], None), ([_key(ACTIVE)], ours_read)]
+    assert record.read(where) == dataclasses.replace(held, format=record.CONTROLLED, controllers=probed)
 
 
 def _released(

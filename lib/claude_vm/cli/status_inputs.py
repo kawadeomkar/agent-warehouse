@@ -333,13 +333,15 @@ def _controllers(ours: fleet_record.FleetRecord | None) -> list[str]:
     return [each.key for each in ours.controllers if each.state == fleet_record.ACTIVE]
 
 
-def _readers(ours: fleet_record.FleetRecord | None) -> list[str]:
-    """The IDs of the fleet's controller and the active controllers its record names, whose read job's lines (card
-    L84) status names none of."""
+def _readers(ours: fleet_record.FleetRecord | None) -> dict[str, list[str]]:
+    """The IDs of the fleet's controller and the active controllers its record names, and the probe keys it keeps of
+    them, whose read job's lines (card L84) status names none of: {} where it keeps none."""
     if ours is None:
-        return []
+        return {}
     active = [each.controller for each in ours.controllers if each.state == fleet_record.ACTIVE]
-    return list(dict.fromkeys([ours.controller, *active] if ours.controller != fleet_record.NONE else active))
+    ids = list(dict.fromkeys([ours.controller, *active] if ours.controller != fleet_record.NONE else active))
+    keys = list(dict.fromkeys(each.reader for each in ours.controllers if each.reader and each.controller in ids))
+    return {"controllers": ids, "keys": keys} if keys else {}
 
 
 def _count(value: object) -> int:
@@ -606,12 +608,12 @@ def listed(
     fleet_id: str = "",
     controller: str | None = None,
     controllers: Sequence[str] = (),
-    readers: Sequence[str] = (),
+    readers: Mapping[str, list[str]] | None = None,
 ) -> dict[str, Any]:
     """What aw status reads the machines machines.yml lists by (cli/status_pool.py's Listed): each one, of names alone
     where names are given (in any case), known as a VM is, reached at its own address, port and account with its host
     key checked under its identity alone, with its alias of the fleet fleet_id, if any, its marker read for that fleet
-    and the record's controller, controllers' keys and, with fleet_id, readers' IDs (_vm's read) handed in; or
+    and the record's controller, controllers' keys and, with fleet_id, readers' (_vm's read) handed in; or
     machines.yml's refusal in their place. No secret is held against one."""
     known_hosts, control_dir = _known_hosts(environ), str(paths.control_dir(environ))
     given: dict[str, Any] = {"home": fleet, "known_hosts": known_hosts, "machines": [], "refused": ""}
@@ -646,7 +648,7 @@ def listed(
             alias=named,
             controller=controller,
             controllers=controllers,
-            read={"fleet": fleet_id, "controllers": list(readers)} if fleet_id and readers else None,
+            read={"fleet": fleet_id, **readers} if fleet_id and readers else None,
         )
         vm = {**vm, "fleet_id": fleet_id}
         rows.append(
