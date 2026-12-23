@@ -48,6 +48,7 @@ from claude_vm.control import adopted, bootstrap, names
 from claude_vm.control.client import taken
 from claude_vm.engine import init
 from claude_vm.guest import keylines, marker
+from claude_vm.guest.helper import keylines_read
 
 _SPEC = importlib.util.spec_from_file_location("controller_driver", REPO / "molecule" / "controller" / "driver.py")
 assert _SPEC is not None and _SPEC.loader is not None
@@ -605,9 +606,32 @@ def _controller_cases(told: dict[str, Any], when: str, failed: list[str]) -> Non
     failed[lost:] = [f"{when}: {each}" for each in failed[lost:]]
 
 
-def _line_of(text: str, fleet: str, controller_id: str) -> list[str]:
+def _lines_of(text: str, fleet: str, controller_id: str) -> tuple[list[str], list[str]]:
+    """text's lines naming fleet and controller_id (keylines.PRODUCT): the controller's, its key bare, and the read
+    job's (card L84), keylines_read.read_line's shape on OWNER's account with ~/projects as its folder."""
     comment = keylines.PRODUCT.format(fleet=fleet, controller=controller_id)
-    return [row for row in text.splitlines() if row.endswith(comment)]
+    ours: list[str] = []
+    read: list[str] = []
+    for row in text.splitlines():
+        found = keylines_read.parsed(row)
+        if found is None or found[2] != comment:
+            continue
+        if not found[1] and row == " ".join([*row.split()[:2], comment]):
+            ours.append(row)
+        gate = keylines_read.READER.fullmatch(" ".join(row.split(" ")[:-3]))
+        if keylines_read.read_line(row, OWNER, found) and gate and gate[3] == f"/home/{OWNER}/projects":
+            read.append(row)
+    return ours, read
+
+
+def _taken(text: str, before: str, fleet: str, controller_id: str) -> tuple[str, str] | None:
+    """The controller's line and the read job's where text is before byte for byte, a newline, then each once in that
+    order, their keys two; else None."""
+    ours, read = _lines_of(text, fleet, controller_id)
+    if len(ours) != 1 or len(read) != 1 or text != f"{before}\n{ours[0]}\n{read[0]}\n":
+        return None
+    keys = [keylines_read.parsed(each) for each in (*ours, *read)]
+    return (ours[0], read[0]) if keys[0] and keys[1] and keys[0][0] != keys[1][0] else None
 
 
 NOT_THERE = (
@@ -635,10 +659,10 @@ def _words(state: Path, label: str, wanted: list[str], failed: list[str], unsaid
 def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[str, Any]:
     """After the first run, the second machine off and the third refusing the controller's login: the run ended saying
     so, the first machine handed over (its marker naming the controller, its key file the old bytes, a newline put after
-    the old last line and the one line, its mode and owner kept), the third's proof undone (its key file the old bytes,
-    owner and mode, the undo's write its time; its marker as it was), the computer's record naming the controller and
-    handing the second and third over; the controller's machine installed as the controller scenario's, the person's
-    still, and its bootstrap account closed."""
+    the old last line, the controller's line and the read job's, its mode and owner kept), the third's proof undone (its
+    key file the old bytes, owner and mode, the undo's write its time; its marker as it was), the computer's record
+    naming the controller and handing the second and third over; the controller's machine installed as the controller
+    scenario's, the person's still, and its bootstrap account closed."""
     first = json.loads((state / "first.json").read_text())
     seen = _seen()
     controller_id = seen["record"]["controller"]
@@ -664,9 +688,8 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
         failed.append(f"on-a's marker after the first run: {seen['on-a']['marker']}")
     before = SHAPED.format(person=told["person"], laptop=told["laptop"], laptop_options=LAPTOP_OPTIONS)
     text = _text(MACHINES["on-a"], _keys_file("on-a"))
-    lines = _line_of(text, fleet, controller_id)
-    if len(lines) != 1 or text != f"{before}\n{lines[0]}\n":
-        failed.append(f"on-a's key file is not the old bytes, a newline and the one line: {text!r}")
+    if _taken(text, before, fleet, controller_id) is None:
+        failed.append(f"on-a's key file is not the old bytes, a newline, the controller's and the read job's: {text!r}")
     if seen["on-a"]["keys"]["stat"].split()[:3] != [OWNER, OWNER, "600"]:
         failed.append(f"on-a's key file's owner and mode: {seen['on-a']['keys']}")
     again = f"aw control --on {MACHINE} run again"
@@ -705,14 +728,14 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
 def _again_cases(state: Path, told: dict[str, Any], controller_id: str, failed: list[str]) -> dict[str, Any]:
     """The owner's edit of the controller's line on on-a (M-4's C6a and C6b), the second machine started and the third's
     sshd and sudo put back, then control --on run again: it asks nothing, finishes the second machine (its link kept
-    and its target the old bytes and the one line, its mode and its folder's kept, its marker naming the controller)
-    and the third (the old bytes and the one line, its marker naming the controller), finds on-a's edited line by its
+    and its target the old bytes and the two lines, its mode and its folder's kept, its marker naming the controller)
+    and the third (the old bytes and the two lines, its marker naming the controller), finds on-a's edited line by its
     key and writes nothing there (same bytes and time), the computer's record names the controller with nothing left
     to hand over, and the controller's machine is as after the first run."""
     fleet = told["fleet"]
     container = MACHINES["on-a"]
     text = _text(container, _keys_file("on-a"))
-    found = _line_of(text, fleet, controller_id)
+    found = _lines_of(text, fleet, controller_id)[0]
     if len(found) != 1:
         failed.append(f"on-a holds no one line of the controller's to edit: {text!r}")
         return {}
@@ -740,8 +763,7 @@ def _again_cases(state: Path, told: dict[str, Any], controller_id: str, failed: 
     if _file(container, _keys_file("on-a")) != a_before or _file(container, marker.PATH) != a_marker:
         failed.append(f"the run again wrote on-a, whose line the owner edited: {seen['on-a']}")
     text = _text(MACHINES[STOPPED], _keys_file(STOPPED))
-    lines = _line_of(text, fleet, controller_id)
-    if len(lines) != 1 or text != f"{before}\n{lines[0]}\n":
+    if _taken(text, before, fleet, controller_id) is None:
         failed.append(f"{STOPPED}'s key file after the run again: {text!r}")
     b = seen[STOPPED]
     kept = b["link"] == "../dotfiles/authorized_keys" and b["ssh"] == "755"
@@ -750,8 +772,7 @@ def _again_cases(state: Path, told: dict[str, Any], controller_id: str, failed: 
     if b["marker"].splitlines()[1:] != [f"fleet={fleet}", f"controller={controller_id}"]:
         failed.append(f"{STOPPED}'s marker after the run again: {b['marker']}")
     text = _text(MACHINES[REFUSING], _keys_file(REFUSING))
-    lines = _line_of(text, fleet, controller_id)
-    if len(lines) != 1 or text != f"{before}\n{lines[0]}\n":
+    if _taken(text, before, fleet, controller_id) is None:
         failed.append(f"{REFUSING}'s key file after the run again: {text!r}")
     if seen[REFUSING]["marker"].splitlines()[1:] != [f"fleet={fleet}", f"controller={controller_id}"]:
         failed.append(f"{REFUSING}'s marker after the run again: {seen[REFUSING]['marker']}")
