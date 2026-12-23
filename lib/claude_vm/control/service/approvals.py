@@ -485,7 +485,7 @@ def canonical(method: str, verb: str, arguments: Mapping[str, object], machines:
     """The operation as its digest is taken: the method, the verb, the arguments, every machine's name, identity and
     VMID, and the device that asked, as canonical JSON."""
     reached = [{"name": one.name, "identity": one.identity, "vmid": one.vmid} for one in machines]
-    given = {"arguments": dict(arguments), names.APPROVED_MACHINES: reached, "device": device}
+    given = {"arguments": dict(arguments), jobs.MACHINES: reached, "device": device}
     operation = {"method": method, "verb": verb, **given}
     return json.dumps(operation, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
 
@@ -1002,7 +1002,7 @@ class Approvals:
         connection.execute("UPDATE approvals SET state = ?, consumed_at = ? WHERE id = ?", (CONSUMED, now, approval))
         self.audit(connection, dataclasses.replace(by_typed, job=job))
         reached = [{"name": one.name, "identity": one.identity, "vmid": one.vmid} for one in asked.machines]
-        approved = {APPROVAL: approval, names.APPROVED_MACHINES: reached}
+        approved = {APPROVAL: approval, jobs.MACHINES: reached}
         admitted = _Admitted(method, _confirmed(asked.verb, own, reached), approved, asked.given, caller)
         return _Typed(made, job, admitted)
 
@@ -1104,8 +1104,8 @@ class Approvals:
         )
         made_job = None if act is not None else job
         self.audit(connection, jobs.Act(device, role, APPROVE, made_job, APPROVED, approval, subject(passkey), detail))
-        machines, agent = kept[names.APPROVED_MACHINES], {jobs.AGENT: True} if kind == "agent" else {}
-        approved = {APPROVAL: approval, names.APPROVED_MACHINES: machines, **agent}
+        machines, agent = kept[jobs.MACHINES], {jobs.AGENT: True} if kind == "agent" else {}
+        approved = {APPROVAL: approval, jobs.MACHINES: machines, **agent}
         return _Admitted(kept["method"], _confirmed(kept["verb"], own, machines), approved, kept["arguments"], asking)
 
 
@@ -1131,7 +1131,7 @@ def _typed(kept: Mapping[str, Any], typed: str | None) -> str | None:
     confirmed = typed if stated is None else stated
     if confirmed is None:
         return "confirm.needed"
-    machines = kept[names.APPROVED_MACHINES]
+    machines = kept[jobs.MACHINES]
     return None if differs(confirmed, [one["name"] for one in machines]) is None else "confirm.differs"
 
 

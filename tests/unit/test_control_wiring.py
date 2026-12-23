@@ -834,7 +834,7 @@ async def test_a_closed_destroy_s_drop_of_the_vms_taken_is_made_again_at_the_nex
     folder = tmp_path / "jobs" / "2026121612000002"
     folder.mkdir(parents=True)
     machines = [{"name": "alpha", "identity": gone, "vmid": 100}]
-    (folder / jobs.INPUTS).write_text(json.dumps({"method": names.DESTROY, names.APPROVED_MACHINES: machines}))
+    (folder / jobs.INPUTS).write_text(json.dumps({"method": names.DESTROY, jobs.MACHINES: machines}))
     end = {"seq": 1, "kind": "end", "machine": gone, "text": "", "data": {"outcome": "succeeded"}}
     (folder / jobs.EVENTS).write_text(json.dumps(end) + "\n")
     async with _service(tmp_path, short, Units(short, Keyholder(), job.WORK), fleet, monkeypatch) as made:
