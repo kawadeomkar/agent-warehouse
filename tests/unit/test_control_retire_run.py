@@ -271,7 +271,7 @@ def test_a_listing_refused_is_a_retire_refusal_never_a_traceback(tmp_path, monke
     here = retire_run.Here(SimpleNamespace(), world.home, plan, (), None, {})  # type: ignore[arg-type]
     here.hosts = [SimpleNamespace(name="pve")]  # type: ignore[list-item]
 
-    def refused(_host) -> tuple[str, ...]:
+    def refused(_host, _again) -> tuple[str, ...]:
         raise machines.Refused(machines.RELISTED.format(why="the pool could not be read"))
 
     async def stopped(*_: object, **__: object) -> tuple[str, ...]:
@@ -289,7 +289,7 @@ def test_a_listing_refused_is_a_retire_refusal_never_a_traceback(tmp_path, monke
     ended = asyncio.run(retire.retired(world.home, plan, Ctl(world), Admin(world), Listing(world), say=lambda _: None))
     assert ended.status == EXITS["failed"] and ended.said[-1] == listing.value.sentence, ended
     assert records.read(world.home) == _controlled()
-    monkeypatch.setattr(machines, "listed", lambda _host: ("a",))
+    monkeypatch.setattr(machines, "listed", lambda _host, _again: ("a",))
     monkeypatch.setattr(machines, "unkeyed", stopped)
     with pytest.raises(retire.Refused) as unkeyed:
         asyncio.run(here.unkeyed(("a",), (), lambda _: None))
@@ -394,7 +394,7 @@ def test_the_proofs_and_step_8_go_to_the_host_whose_pool_owns_each_vm(tmp_path, 
         calls.append(("unkeyed", host.name, tuple(names), fleet, controller))
         return tuple(names)
 
-    monkeypatch.setattr(machines, "listed", lambda host: pools[host.name])
+    monkeypatch.setattr(machines, "listed", lambda host, _again: pools[host.name])
     monkeypatch.setattr(machines, "proved", proved)
     monkeypatch.setattr(machines, "unkeyed", unkeyed)
     assert asyncio.run(here.proved(("a", "b", "ghost"))) == (

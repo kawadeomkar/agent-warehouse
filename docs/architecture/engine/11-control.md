@@ -1437,28 +1437,43 @@ and in the run's log (review 717's H1), and so is a VM name two hosts' pools lis
 pool lists twice (`TWICE_ONE`).
 **The take-over** (card L25d, X76; N-23 point 20). A dead controller cannot hold its fleet for a retire, so the
 retire stops and names `aw init --import <export> --take-over`, `control/take_over.py`'s, which `cli/dispatch.py`'s
-`BY_FLAG` routes to beside `--import` alone (rule `init.5` refuses it without). At the computer, never an agent's
+`BY_FLAG` routes to beside `--import` alone (rule `init.5` refuses it without; an empty `--import` beside it is
+refused by `by_option` before anything is asked, review 726's L1). At the computer, never an agent's
 device, at a terminal and with no `--confirm`, `--list` or `--no-prompt`, it reads the plan from the record as the
 retire does (`take_over.planned`: `FRESH` where it names the controller, past its record where `retire.json` keeps
 `taking_over`), and asks the controller a `hello` (`rebuilt.answering`): one that answers is refused, its line the
 retire's, and one whether it answers is not known (any loss but a connection that never reached its ssh) is refused,
-each with nothing asked of any machine. It reads the store's passphrase hidden, says each host's address and the
-certificate its API is pinned to, what it does and what is lost, and has the control VM's ID typed (X76: a person's
+each with nothing asked of any machine; past its record, one that answers again names the take-over's own line
+(`ANSWERS_PAST`, review 726's L3). It reads the store's passphrase hidden, says each host's address and the
+certificate its API is pinned to, where the control VM is (`old_planned`: read on its host where the run reaches that
+host, else the ID typed the only check that it is down), what it does and what is lost, and has the control VM's ID typed (X76: a person's
 word that it is dead or its machine's owner stopped it for good, never its silence). Then, as a run of init's under
 the fleet's lock, each step kept as done in `retire.json` so that a take-over stopped anywhere goes on when run again:
-the last scheduled export `aw control sync` collected, sealed to this computer's saves key and carrying no wrap, is
-imported (`handback.imported` with the passphrase, its store's identity opened by the passphrase's slot,
+each host's administrator is signed in (`Here.reached`), and one that does not answer (`retire_hosts.Unanswered`) is
+left behind where its name is typed at the rebuild's `LEAVE`, kept as `retire.json`'s `behind`, which every later run
+of the take-over's or the retire's leaves out (`retire.behind`; its mark and token stay as they are, and the person
+takes it out with `aw host <name> --remove`: review 726's M3); the control VM `bootstrap.json` keeps is read as its
+host's administrator, refused while it runs and set not to start at boot before anything is imported
+(`Here.kept_down`: `rebuilt.standing` and `unbooted` in the take-over's `Words`, review 726's M4); the last scheduled
+export `aw control sync` collected, sealed to this computer's saves key and carrying no wrap, is
+imported (`handback.imported` with the passphrase, the export's own `fleet.json` held to the controller first by
+`restore.fleet_of`, review 726's L5, its store's identity opened by the passphrase's slot,
 `keys/store.py`'s `exported_identity`, the vault and the VMs' host keys filled as the retire's import fills them); the
 VMs are listed as each host's administrator; the record is written first, as the retire's step 7 writes it
 (`retire._recorded`: no control VM, the controller kept retired and not told, every VM on the retire's list); every
 pool's mark names none (`retire.unmarked`, J18's copy into the record); each host's token is made again
 (`retire_hosts.Admin.tokens`), so that the dead control VM's copies open nothing; and this computer's key goes on each
 VM through Proxmox's cloud-init keys with the token made again (`engine/rekey.py`, the names typed, each VM that runs
-restarted once). `init --rekey` passes the retire's list (`fleet.requested`'s `past_retire`, since it adds a key and
-takes none), so a VM the take-over left is keyed by it. `aw control --retire` then finishes it as a retire past its
+restarted once), each host's own `init --rekey` line naming the VMs left there where one is not keyed (`--host`
+where the fleet has several, review 726's L4). Every refusal of the take-over names its own line, never the retire's:
+`retire.unmarked`, `retire_hosts.Admin`, `TWICE`, `TWICE_ONE` and `machines.listed` (`RELISTED_TAKING`) are given it
+as `again` (review 726's M1). `init --rekey` passes a take-over's list alone (`fleet.requested`'s `past_retire`, where
+`retire.json`, read as `paths.retire_record`, keeps `taking_over` for the list's controller: `rekey.taken_over`, review
+726's L6), since it adds a key and takes none; a retire's list refuses it as every changing run, `RETIRE_LEFT` naming
+it for a take-over's list. `aw control --retire` then finishes it as a retire past its
 record: proves the login, takes the dead control VM's key out, says it was not told, keeps the tokens done, deletes the
 control VM and makes the computer standalone (`tests/unit/test_control_take_over.py`, and the rekey of a VM on the
-retire's list in `tests/unit/test_aw_rekey.py`). The fleet's own folder is this computer's, not the export's.
+retire's list in `tests/unit/test_aw_rekey.py`), leaving the hosts left behind as they are. The fleet's own folder is this computer's, not the export's.
 **The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
 computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
 keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,

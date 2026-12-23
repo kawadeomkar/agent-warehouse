@@ -22,6 +22,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import dataclasses
+import json
 import os
 import struct
 import subprocess
@@ -233,7 +234,11 @@ def test_at_a_terminal_the_names_typed_put_the_key_on_a_running_and_a_stopped_vm
     assert (fake.status(ALPHA), fake.status(GAMMA)) == ("running", "stopped")
 
 
-def test_a_vm_on_the_retire_s_list_takes_the_key_running_and_stopped_and_nothing_else(fake, monkeypatch) -> None:
+def test_a_vm_on_a_take_over_s_list_takes_the_key_running_and_stopped_and_a_retire_s_list_refuses_it(
+    fake, monkeypatch
+) -> None:
+    """Card L25d and review 726's L6: a retire's list refuses init --rekey as every changing run, naming it for a
+    take-over; once retire.json keeps the list a take-over's (rekey.taken_over), the key goes on both VMs."""
     where = paths.home(REPO)
     found = records.read(where)
     assert found is not None
@@ -245,6 +250,10 @@ def test_a_vm_on_the_retire_s_list_takes_the_key_running_and_stopped_and_nothing
     with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as host:
         with pytest.raises(fleet.Refused, match="alpha: this computer's retire .* control --retire run again"):
             fleet.requested(host, ("alpha",), change=True, addresses=False)
+        with pytest.raises(fleet.Refused, match="where a take-over made the list, aw init --rekey alpha,gamma"):
+            rekey.planned(host, ["alpha", "gamma"], KEY)
+    paths.retire_record(where).parent.mkdir(parents=True, exist_ok=True)
+    paths.retire_record(where).write_text(json.dumps({"controller": gone, rekey.TAKING: True}))
     status, said = _put(monkeypatch, ["alpha", "gamma"], "alpha,gamma")
     assert status == EXITS["done"], said
     assert KEY in fake.keys(ALPHA).splitlines() and KEY in fake.keys(GAMMA).splitlines()

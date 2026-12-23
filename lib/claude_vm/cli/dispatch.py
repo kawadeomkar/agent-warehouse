@@ -106,14 +106,15 @@ PAST_THE_RECORD = {
 def by_option(verb: Verb, values: Mapping[str, object]) -> str | None:
     """The handler BY_FLAG names for a flag of verb's given, else BY_OPTION's for an option of verb's given at all, even
     empty; None where none is given. Refused where it is given empty, so that no empty value ever runs the verb's own
-    handler in its stead."""
+    handler in its stead, nor a BY_FLAG flag's beside it (review 726's L1)."""
+    for name, field in BY_OPTION:
+        if name == verb.name and values.get(field) == "":
+            raise Refused(printer.said(EMPTY, {"line": Line(verb.name, {field: PLACEHOLDER})}))
     for (name, field), handler in BY_FLAG.items():
         if name == verb.name and values.get(field) is True:
             return handler
     for (name, field), handler in BY_OPTION.items():
         if name == verb.name and values.get(field) is not None:
-            if values[field] == "":
-                raise Refused(printer.said(EMPTY, {"line": Line(verb.name, {field: PLACEHOLDER})}))
             return handler
     return None
 
