@@ -866,13 +866,17 @@ and refused, its removal in the tailnet's console said; under it, the service is
 is pinned again here and in each of this computer's agents' folders; every other computer copies it, as the run and the
 guide say. The record is marked (`handing`) before the last step, so that one sent and not answered is sent alone by a
 run again, and once that step is answered `rebuild`, `handing` and `old` are dropped, so that a later rebuild asks the
-controller again. A rebuild stopped after its restore step and before its tailnet step leaves the service stopped, and
-the bridge's key file it writes unwritten, so ssh refuses this computer's key: where the record names such a rebuild
-(its `rebuild` and `fleet_key` kept, no `tailnet`), every client command that meets that refusal says so and names
-`control --rebuild` to run again (`transport.unreachable`, card L90). While `devices.review` is owed, every caller, the page and the bridge alike, is answered only for the
+controller again. Until the tailnet step answers, this computer still dials the controller's old name and checks the
+old host key under its ID, so a rebuild stopped before it leaves a controller this computer does not reach (a name that
+resolves no more, a host key that fails, no answer): where the record names a rebuild (`rebuild`) and no `tailnet`,
+every client command that loses the controller says so, whatever ssh said, and names `control --rebuild` to run again
+(`transport.unreachable`, card L90, review 734's M1). The restore's request, its VMs' host keys among them, is one JSON
+line within the step's bound (`handover.REQUEST_MOST`, some 460 VMs' ed25519 keys); a longer one is refused at this
+computer, its size and the VMs said, never sent (`bootstrap.OVERSIZED`). While `devices.review` is owed, every caller, the page and the bridge alike, is answered only for the
 review (`admission.REVIEWING`: the devices' list, a revoke, a passkey's removal and their approvals, `devices.reviewed`,
 and `status`, which reads the attention list), every other request refused `devices.review` and given to audit, the
-client naming `aw control reviewed` in its refusal (`remote.REVIEWING`, card L90); the attention list and the page say so, and the page asks nothing else meanwhile, so that a load writes no refusal.
+client naming `aw control reviewed` in its refusal of a verb, of `code`'s road and of `control`'s later words alike
+(`transport.told`, card L90); the attention list and the page say so, and the page asks nothing else meanwhile, so that a load writes no refusal.
 `devices.reviewed` is the bridge's, and ends the review only for the computer the setting names, by its own key (`aw
 control reviewed`), never at the page by a restored passkey; that computer is not revoked while the review is owed
 (`device.reviewer`), so that the review can always end. The old control VM is looked for on the host the record keeps it

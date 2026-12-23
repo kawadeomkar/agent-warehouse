@@ -453,7 +453,7 @@ def _refused(answered: transport.Answered, named: Mapping[str, str], err: IO[str
     if answered.code == UNANSWERED:
         print(UPDATER_LOST.format(**named), file=err)
         return EXITS["failed"]
-    print(REFUSED.format(message=answered.message, **named), file=err)
+    print(REFUSED.format(message=transport.told(answered), **named), file=err)
     return EXITS["refused"]
 
 
