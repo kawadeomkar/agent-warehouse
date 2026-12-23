@@ -36,7 +36,7 @@ NAMED_VMS: Final = "named_vms"
 # §16.11
 NAMED_MACHINES: Final = "named_machines"
 # §16.11
-APPROVED: Final = names.APPROVED_MACHINES
+APPROVED: Final = jobs.MACHINES
 # §16.11
 REPAIRS: Final = "repairs"
 MANY: Final = "many"

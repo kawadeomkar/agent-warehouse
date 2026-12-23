@@ -263,12 +263,21 @@ def _at_a_computer(fake: Fake, monkeypatch: pytest.MonkeyPatch, values: Mapping[
     return status, out.getvalue(), err.getvalue()
 
 
+def _alias_elsewhere() -> str:
+    """What a controller's aliases stage says of alpha (aliases.ELSEWHERE_ALIAS), its aw code line the printer's."""
+    from claude_vm.schema.printer import said
+    from claude_vm.schema.words import Line
+
+    return said(aliases.ELSEWHERE_ALIAS, {"name": "alpha", "line": Line("code", {"name": "alpha"}, host_flag="")})
+
+
 def _as_at_a_computer(there: tuple[int, str, str]) -> tuple[int, str, str]:
     """there with the controller's aliases stage said as a computer's: done, and its sentence that the person's next aw
-    code takes the alias out (aliases.ELSEWHERE_ALIAS, review 707's L1) taken out, which must be said."""
+    code takes the alias out (aliases.ELSEWHERE_ALIAS, review 707's L1) taken out, which must be said (whole in the
+    run's lines, cut short in its summary)."""
     status, out, err = there
     said = " ".join(out.split())
-    assert said.count(aliases.ELSEWHERE_ALIAS.format(name="alpha")) == 2, out
+    assert _alias_elsewhere() in said and said.count(_alias_elsewhere()[:80]) == 2, out
     out = re.sub(r"(?m)^( ?|  alpha  )The SSH alias of alpha on your computer.*\n( {9}\S.*\n)?", "", out)
     out = re.sub(r"(?m)^(\s*)– SSH aliases(.*?)skipped", lambda found: f"{found[1]}✓ SSH aliases{found[2]}       ", out)
     return status, out.replace(" – SSH aliases 0.0 s", " ✓ SSH aliases 0.0 s"), err
@@ -648,7 +657,7 @@ def test_production_s_destroy_job_holds_to_what_the_service_handed_and_takes_out
     # test: review 707's L6 and L1, with the release and the save off only the host's token is asked; the aliases
     # stage, a controller keeping none, says the person's next aw code takes the alias out
     assert asked == [store.CHANGE_TOKEN], asked
-    assert any(aliases.ELSEWHERE_ALIAS.format(name="alpha") == each["text"] for each in said), said
+    assert any(_alias_elsewhere() == each["text"] for each in said), said
 
 
 def test_production_s_destroy_job_unfiles_a_vm_only_once_it_is_gone_and_says_an_unfile_refused_failing_nothing(
