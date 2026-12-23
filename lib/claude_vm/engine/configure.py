@@ -1467,8 +1467,8 @@ class Configuring:
         reached's sudo where it logs in as another, its folder the workspace: said where a copy commented out stands
         (the owner's no); Failed, the machine's own, where it was not put on. Nothing at a computer."""
         handed, person = self.host.home.handed, self.target.user
-        key = keys.parsed(self.host.reader) if handed is not None else None
-        if key is None:
+        key = keys.parsed(self.host.reader)
+        if handed is None or key is None:
             return
         on = {"env": dict(self.host.environ), "password": self.password(), "become_exe": SUDO}
         other = "" if reached.account == person else person
