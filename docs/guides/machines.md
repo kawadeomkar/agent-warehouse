@@ -136,10 +136,12 @@ your computer hands the machine over: it adds the control VM's key to the accoun
 and run `sudo -n true`, and the marker is written naming the control VM. The control VM's deploy job then configures
 it, as every later `aw deploy pi` does, from any computer of the fleet. The job reaches a machine you name alone: `aw
 deploy --only configure` with no name is refused while `machines.yml` lists one, and says the line that names them. A
-machine whose sudo asks for a password is never handed over, and the control VM never sends one the fleet's sudo
-password: one whose sudo starts asking later fails its deploy, which names it, and with `common_user_passwordless_sudo`
-false its configure is not started. Give the account sudo with no password, or keep the machine in a fleet with no
-control VM.
+machine that takes `aw-auto` (below) the job reaches as that account alone, and sets up `user`'s tools through
+`aw-auto`'s sudo. A machine never handed over, or whose host key the control VM does not hold, is left as it is, and
+the job says the line that hands it over at your computer. A machine whose sudo asks for a password is never handed
+over, and the control VM never sends one the fleet's sudo password: one whose sudo starts asking later fails its
+deploy, which names it, and with `common_user_passwordless_sudo` false its configure is not started. Give the account
+sudo with no password, or keep the machine in a fleet with no control VM.
 
 Your computer keeps `machines.yml`, and sends it to the control VM before a command that names a VM or a machine
 (`aw deploy pi`, `aw login pi`, and the rest, but not `aw status` or a `--check`) where it changed since the control
