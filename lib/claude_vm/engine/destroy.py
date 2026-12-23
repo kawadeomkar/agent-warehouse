@@ -1212,8 +1212,8 @@ async def _release(
 
 def _elsewhere(host: fleet.Host) -> tuple[list[str], list[str]]:
     """The names of the VMs of the checkout's other hosts (aliases.Rules' others), from the aliases recording them, and
-    the hosts unseen: none. In a controller's job (paths.Handed), from the service's newest reads it handed of each,
-    a host it read none of, or whose files it could not hand, unseen (card L46r; review 707's H1)."""
+    the hosts unseen: none. In a controller's job (paths.Handed), from the VMs the service handed of each (its reads),
+    and each of the others or of Handed.unread whose VMs it handed none of, unseen (card L46r; review 707's H1)."""
     rules = aliases.Rules.of(host, ())
     handed = host.layout.home.handed
     if handed is not None:
