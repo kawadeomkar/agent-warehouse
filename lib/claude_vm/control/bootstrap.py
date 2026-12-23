@@ -1038,7 +1038,8 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
 
     from ..fleet import export, paths
     from . import layer
-    from .client import control, transport
+    from .client import transport
+    from .client.control import APPROVAL, REQUIRED
     from .service import controls
 
     folder = state.folder(home)
@@ -1065,8 +1066,8 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
             sent = hashlib.sha256(text.encode()).hexdigest()
             answer = session.call(controls.LISTED, {"text": text, "request_id": sent[:32]})
         except transport.Answered as answered:
-            approval = answered.facts.get(control.APPROVAL)
-            held = answered.code == control.REQUIRED and isinstance(approval, str)
+            approval = answered.facts.get(APPROVAL)
+            held = answered.code == REQUIRED and isinstance(approval, str)
             why = LISTED_HELD.format(approval=approval) if held else ""
             why = why or ": ".join([answered.code, answered.message, *map(str, answered.facts.values())])
         except transport.Lost as lost:

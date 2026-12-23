@@ -217,7 +217,8 @@ def listed(
         if not isinstance(given.get(jobs.REQUEST_ID), str):
             raise api.Refused(f"{LISTED}.{jobs.REQUEST_ID}:type")
         answer = await held.handler(given, caller)
-        return {key: value for key, value in dict(answer).items() if key != approvals.APPROVAL}
+        kept = answer if isinstance(answer, Mapping) else {}
+        return {key: value for key, value in kept.items() if key != approvals.APPROVAL}
 
     return api.Operation(LISTED, None, checked, held.refusals, own)
 

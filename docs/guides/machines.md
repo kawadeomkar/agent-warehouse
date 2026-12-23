@@ -135,7 +135,7 @@ sees beside yours; a machine whose key differs, or that the control VM does not 
 your computer hands the machine over: it adds the control VM's key to the account, the control VM proves it can log in
 and run `sudo -n true`, and the marker is written naming the control VM. The control VM's deploy job then configures
 it, as every later `aw deploy pi` does, from any computer of the fleet. The job reaches a machine you name alone: `aw
-deploy --only configure` with no name configures the VMs, and says `aw deploy pi --only configure` for a machine. A
+deploy --only configure` with no name is refused while `machines.yml` lists one, and says the line that names them. A
 machine whose sudo asks for a password is never handed over: give the account sudo with no password, or keep the
 machine in a fleet with no control VM.
 

@@ -303,7 +303,8 @@ async def named(
     host = arguments.get(HOSTED)
     kept: Sequence[Any] = [] if repairs is None else await repairs()
     waiting = [dict(item.line) for item in kept if (item.kind, item.machine) == (images.REPAIR, host)]
-    mine = {} if listed is None else {NAMED_MACHINES: [] if reaches_none(arguments) else listed_of(listed, arguments)}
+    typed: list[str] = [] if listed is None or reaches_none(arguments) else listed_of(listed, arguments)
+    mine = {} if listed is None else {NAMED_MACHINES: typed}
     if reaches_none(arguments):
         return {NAMED_VMS: [], REPAIRS: waiting, **mine}
     found = await machines(names.DEPLOY, arguments)
@@ -378,7 +379,7 @@ def plan(listed: Listed | None = None) -> jobs.Plan:
         stage = deploy.stage_of(arguments)
         named = arguments.get("names")
         typed = [str(name) for name in named] if isinstance(named, list) and stage != template.STAGE else []
-        mine = [] if listed is None else listed_of(listed, {"names": typed})
+        mine: list[str] = [] if listed is None else listed_of(listed, {"names": typed})
         vms = [_taken(name) for name in typed if _listed_identity(name) not in mine]
         exclusive, shared = jobs.Mode.EXCLUSIVE, jobs.Mode.SHARED
         held = {
@@ -816,11 +817,10 @@ def _listed(values: Mapping[str, object], home: Any, read: Any, chosen: Sequence
 
 def _listed_said(found: Sequence[str], stage: str | None) -> str:
     from claude_vm.engine import configure
-    from claude_vm.schema.printer import Line
 
     one = len(found) == 1
     only = {"only": stage} if stage == configure.STAGE else {}
-    line = Line("deploy", {"names": list(found), **only}, host_flag="")
+    line = printer.Line("deploy", {"names": list(found), **only}, host_flag="")
     return printer.said(LISTED, {"names": ", ".join(found), "be": "is" if one else "are", "line": line,
                                  "them": "it" if one else "them"})  # fmt: skip
 
