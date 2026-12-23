@@ -36,6 +36,7 @@ UNGIVEN: Final = "the key holder gave the job no {entry} ({code}), so {host} is 
 # §16.11
 PASSWORD: Final = "vm_password"
 PUBLIC: Final = "fleet key's public line"
+READER: Final = "probe key's public line"
 HELD_SECONDS: Final = 60.0
 ON_LOOP: Final = "the key holder was asked on the job's own loop, which would wait on itself, or once it had ended"
 UNKEYED: Final = "the key holder did not answer {verb} for {identity} ({code})"
@@ -73,10 +74,10 @@ class Fleet:
         except overrides.Refused as refused:
             raise Refused(sentence(refused)) from None
         values = {**values, **await managed(ctx, host)}
-        lines = await public(ctx, host, where)
+        lines, read = await public(ctx, host, where), await reader(ctx, host)
         opened = await asyncio.to_thread(connect, where, reached, values, environ=os.environ, vault=vault)
         keys = _held(ctx, asyncio.get_running_loop(), functools.partial(_hop, ctx, host, opened.fields), ctx.shared)
-        held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx), held=keys, keys=lines)
+        held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx), held=keys, keys=lines, reader=read)
         return images.Opened(held, _run(ctx, where, host), None, lines)
 
     async def hosts(self, ctx: Context, host: str | None) -> Sequence[Opened | Unopened]:
@@ -301,6 +302,27 @@ async def public(ctx: Context, host: str, where: paths.Home) -> tuple[str, ...]:
     if held is None or key is None:
         raise Refused(UNHANDED)
     return (keylines.product_line(key, held.fleet, held.controller),)
+
+
+async def reader(ctx: Context, host: str) -> str:
+    """The probe key's public line, "<type> <base64>", which configure puts on a listed machine as the read job's
+    (keylines.add_reader), asked of the key holder where the grant's kind writes it (Allowed.reader); "" for another
+    kind; fleet.Refused, naming it, where it is not given (card L84)."""
+    from claude_vm.control.job.main import Refused as Unanswered
+    from claude_vm.control.keys import store
+    from claude_vm.control.keys.service import GRANTS
+    from claude_vm.control.service.api import Refused as Answered
+    from claude_vm.fleet.opened import Refused
+
+    allowed = GRANTS.get(ctx.method)
+    if allowed is None or not allowed.reader:
+        return ""
+    try:
+        return await ctx.public(store.PROBE_KEY)
+    except Answered as refused:
+        raise Refused(UNGIVEN.format(entry=READER, code=refused.code, host=host)) from None
+    except Unanswered as refused:
+        raise Refused(f"{host} is not opened: {refused}") from None
 
 
 def _values(ctx: Context, host: str, run: Mapping[str, object]) -> Mapping[str, Any]:

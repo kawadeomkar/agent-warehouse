@@ -803,21 +803,22 @@ def over_tailnet(connection: str) -> bool:
     return found is not None and any(found in network for network in TAILNETS)
 
 
-async def own_lines(machine: Machine, controllers: Sequence[record.Controller]) -> Released:
+async def own_lines(machine: Machine, controllers: Sequence[record.Controller], fleet_id: str = "") -> Released:
     """The key lines of the controllers this fleet's record names (active and retired) taken out of every file sshd
-    reads for the account (keylines.remove, card J17), whatever its marker says (point 22): each file's count said.
-    Failed where the machine gave no answer, the removal was refused, or a file was left holding one."""
+    reads for the account (keylines.remove, card J17), whatever its marker says (point 22), with the read job's lines
+    naming fleet_id and one of them (keylines.read_lines, card L84): each file's count said. Failed where the machine
+    gave no answer, the removal was refused, or a file was left holding one."""
     keys = [key for key in (ssh_keys.parsed(each.key) for each in controllers) if key is not None]
+    on = {"env": machine.env, "password": machine.password, "become_exe": machine.become_exe}
     try:
-        removed = await keylines.remove(
-            machine.job,
-            machine.target,
-            keys,
-            name=machine.name,
-            env=machine.env,
-            password=machine.password,
-            become_exe=machine.become_exe,
-        )
+        listed = await keylines.list(machine.job, machine.target, **on) if fleet_id and controllers else None
+        if isinstance(listed, keylines.NotReached):
+            removed: keylines.Removed | keylines.NotReached = listed
+        else:
+            read = keylines.read_lines(listed, fleet_id, [each.controller for each in controllers]) if listed else None
+            removed = await keylines.remove(
+                machine.job, machine.target, keys, name=machine.name, read=read, listed=listed, **on
+            )
     except keylines.Refused as refused:
         return Released(CONTROLLERS, f"not taken out ({text.one_line(str(refused), 300).rstrip('.')})", True, True)
     if isinstance(removed, keylines.NotReached):
@@ -1034,7 +1035,7 @@ async def _released(ctx: Context, host: fleet.Host, asking: Asking, held: runloc
         report.say(ctx, key, MATTER, decided.sentence, "" if decided.go else _typed(again))
     password = remote.Password(lambda: host.password)
     machine = Machine(ctx.job, at, env, name, hostname_of(host, name), password, SUDO, "machine")
-    lines_step = (LINES_STEP, CONTROLLERS, lambda: own_lines(machine, mine))
+    lines_step = (LINES_STEP, CONTROLLERS, lambda: own_lines(machine, mine, fleet_id))
     waits = asking.terminal and not asking.agent
     if not decided.go:
         _step(ctx, key, MARKER_READ, "failed", decided.sentence)

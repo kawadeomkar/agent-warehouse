@@ -276,6 +276,13 @@ def test_an_adopted_machine_s_line_is_the_gate_with_its_words_and_a_vm_s_the_hel
             reader.vm_line(PUBLIC, *refused)
     with pytest.raises(ValueError):
         reader.adopted_line(PUBLIC + "\nssh-ed25519 AAAA other", "alice", FOLDER)
+    # The comment after the key, one plain word: the product's, naming the fleet and the controller (card L84).
+    named = "agent-warehouse:fleet=f:controller=c"
+    bare = " ".join(PUBLIC.split()[:2])
+    assert reader.adopted_line(PUBLIC, "alice", FOLDER, comment=named).endswith(f'{FOLDER}" {bare} {named}')
+    for comment in ("two words", 'a"quote', "x" * 201):
+        with pytest.raises(ValueError):
+            reader.adopted_line(PUBLIC, "alice", FOLDER, comment=comment)
     with pytest.raises(ValueError):
         reader.code(["not-a-digest"])
     # The line's shell refuses a command after the host before anything runs.

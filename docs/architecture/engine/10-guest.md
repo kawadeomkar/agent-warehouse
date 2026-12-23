@@ -132,10 +132,15 @@ under one of `RUN_MOST`, past its longest read. The installed program takes the 
 probe (`HELD_ARGV`), and reads what comes before its frame within `BEFORE_MOST` and the frame within `ENTRY_MOST`, under
 an alarm of `INSTALLED_SECONDS`. `status/reach.py` sends a reader's machine `ssh -T` with no command, its input
 `reader.sent(...)`: the pinned script framed by its length then the seven inputs, or the installed program's frame of
-them. Writing a release's new digest into an adopted machine's line at that machine's first deploy after it is L20's,
-not built yet; until then the gate refuses the newer probe, and status says one line, `not read: the read job's key on
+them. A controller writes an adopted machine's line on the person's account at its proof in the hand-over, and again
+at each configure it runs (card L84, [§16.11](11-control.md)): `keylines.add_reader` sends `keylines-add` with `reader`
+true, which takes only the line `adopted_line` writes for the account asked, the product's comment after the key, holds
+it where it stands as it is, replaces a line of its key pinning another probe in place, and takes a copy commented out
+as the owner's no; a release takes it out by its comment (`keylines.read_lines`). Until a machine's next deploy at the
+controller the gate refuses a newer probe, and status says one line, `not read: the read job's key on
 <name> pins another release's probe`, naming `aw deploy <name>` (`status/model.py`'s `UNPINNED`). `tests/unit/test_aw_guest_reader.py` holds the gate's exit paths, the held
-probe's refusals, the lines and the reach; `test_aw_guest_helper.py` the installed program's bound and limit.
+probe's refusals, the lines and the reach; `test_aw_guest_helper.py` the installed program's bound and limit;
+`test_aw_keylines.py` the line's add and its finding for a release.
 
 **A helper verb run on a machine.** `lib/claude_vm/guest/remote.py`'s `helper(job, target, verb, words, ...)` is the one
 way the engine sends a program to a machine: it sends the script, or, where the run's `Installed` is usable, runs

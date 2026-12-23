@@ -296,12 +296,13 @@ class Context:
         said = await self._job.granted().ask("host.key", {"host": host})
         return str(said.get("key"))
 
-    async def public(self) -> str:
+    async def public(self, name: str = "") -> str:
         """The fleet key's public line, "<type> <base64>", where the grant's kind makes VMs (key.public, card L81): the
-        line a VM it makes takes in its first boot's keys. Refused where the key holder answers no such line."""
+        line a VM it makes takes in its first boot's keys; name's, the probe key's, where the kind writes the read job's
+        line (card L84). Refused where the key holder answers no such line."""
         from claude_vm.ssh import hostkeys
 
-        said = await self._job.granted().ask("key.public", {})
+        said = await self._job.granted().ask("key.public", {"name": name} if name else {})
         key = said.get("key")
         try:
             return hostkeys.parse(key if isinstance(key, str) else "").text

@@ -26,6 +26,7 @@ WORD: Final = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 FOLDER: Final = re.compile(r"/[A-Za-z0-9._/-]{0,255}")
 DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 KEY: Final = re.compile(r"[a-z0-9@.-]{1,64} [A-Za-z0-9+/]{16,8192}={0,2}")
+COMMENT: Final = re.compile(r"[A-Za-z0-9:=._@-]{1,200}")
 _CODE: Final = (
     'hashlib,os,re,signal,sys=map(__import__,("hashlib","os","re","signal","sys"));'
     "signal.alarm({seconds});"
@@ -91,12 +92,16 @@ def _key(public_key: str) -> str:
     return key
 
 
-def adopted_line(public_key: str, account: str, folder: str, pins: Sequence[str] = ()) -> str:
+def adopted_line(public_key: str, account: str, folder: str, pins: Sequence[str] = (), comment: str = "") -> str:
     """The reader's line in an adopted machine's account: restrict, and the gate forced, pinning pins (this release's
-    probe where none are given); both of two digests where the next release's is known when it is written."""
+    probe where none are given); both of two digests where the next release's is known when it is written; comment,
+    one plain word (COMMENT), after the key's type and base64 in place of its own."""
+    if comment and not COMMENT.fullmatch(comment):
+        raise ValueError("a reader's line's comment is one plain word")
     run = argv(account, folder, list(pins) or [bundle.pinned_digest()])
     command = f"exec {run[0]} {run[1]} {run[2]} {run[3]} '{run[4]}' {run[5]} {run[6]}"
-    return f"restrict,command={_option(command)} {_key(public_key)}"
+    key = " ".join([*_key(public_key).split()[:2], comment]) if comment else _key(public_key)
+    return f"restrict,command={_option(command)} {key}"
 
 
 def installed_run(account: str, folder: str) -> list[str]:

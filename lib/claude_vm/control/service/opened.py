@@ -419,10 +419,11 @@ class Opened:
 
     def listed(self, identity: str) -> dict[str, object] | None:
         """identity's machine as the fleet's machines.yml lists it (card L20f): its name, address, the account a proof
-        logs in as (its automation account where it opts in, else its user) and port (the SSH port where it gives
-        none); None where it lists none of that identity, or cannot be read."""
+        logs in as (its automation account where it opts in, else its user), port (the SSH port where it gives none),
+        and the person's account and vm_projects_dir, the read job's line's words (card L84); None where it lists none
+        of that identity, or it or the machine's settings cannot be read."""
         from claude_vm.control.job.reach import SSH_PORT
-        from claude_vm.fleet import machines
+        from claude_vm.fleet import machines, overrides, paths
         from claude_vm.ssh import runner
 
         vms = [one.name for host in sorted(self.held) for one in self.held[host]]
@@ -434,8 +435,13 @@ class Opened:
         if len(found) != 1:
             return None
         one = found[0]
+        try:
+            values = overrides.resolve(self.home, overrides.ADOPTED, machine=one.name, environ=self.environ)
+        except (overrides.Refused, paths.Refused, ValueError, OSError):
+            return None
         user = machines.AUTOMATION if one.automation else one.user
-        return {"name": one.name, "address": one.address, "user": user, "port": one.port or SSH_PORT}
+        place = {"name": one.name, "address": one.address, "user": user, "port": one.port or SSH_PORT}
+        return {**place, "person": one.user, "projects": str(values["vm_projects_dir"].value or "")}
 
     async def relist(self, text: str) -> str:
         """text, a computer's machines.yml (card L69), made the fleet's copy here: _relist's."""

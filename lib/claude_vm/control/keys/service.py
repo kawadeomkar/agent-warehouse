@@ -143,7 +143,9 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         COMPUTER_KEEP: frozenset({"device", "recipient"}),
     }
 )
-OPTIONAL: Final[Mapping[str, frozenset[str]]] = MappingProxyType({OPEN: frozenset({"hosts"})})
+OPTIONAL: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
+    {OPEN: frozenset({"hosts"}), KEY_PUBLIC: frozenset({"name"})}
+)
 MADE_KEYS: Final = (store.FLEET_KEY, store.PROBE_KEY, store.HOP_KEY)
 DEVICE_MEMBERS: Final = frozenset({"device", "kind", "revoked"})
 KEY_CHANNELS: Final = frozenset({"input"})
@@ -232,7 +234,7 @@ class Allowed:
     any; hosted: the hosts it was opened with), the store's ciphertext, signing through the relay (host.key for its
     target, and where handed each machine it was opened with, listed: a listed machine's too), filing a VM's host key
     and taking one out, facts, status's names and the VMs' password keyed, settings (setting.get), wrap (the identity
-    sealed to the computer root kept) and public (key.public, the fleet key's line, a VM-making kind's; §16.11)."""
+    sealed to the computer root kept), public and reader (key.public's fleet key's and probe key's lines; §16.11)."""
 
     get: frozenset[str]
     put: frozenset[str] = frozenset()
@@ -249,6 +251,7 @@ class Allowed:
     wrap: bool = False
     listed: bool = False
     public: bool = False
+    reader: bool = False
 
 
 TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
@@ -271,7 +274,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.CHECK_TAILSCALE: Allowed(frozenset({store.HOP_KEY, store.CHANGE_TOKEN}), agent=True, hosted=True),
         names.CANCEL_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.SCAN_MACHINE: Allowed(frozenset()),
-        names.PROVE_MACHINE: Allowed(frozenset(), agent=True, file=True, unfile=True),
+        names.PROVE_MACHINE: Allowed(frozenset(), agent=True, file=True, unfile=True, reader=True),
         names.RENEW_GITHUB: Allowed(
             frozenset(
                 {store.GITHUB_LOGIN, store.GITHUB_ACCESS, store.GITHUB_REFUSED, store.GITHUB_DELIVERED, store.HOP_KEY}
@@ -308,6 +311,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
             settings=frozenset({store.MANAGED}),
             listed=True,
             public=True,
+            reader=True,
         ),
         names.DESTROY: Allowed(
             frozenset({store.CHANGE_TOKEN, "vm_password", "github_token", store.HOP_KEY}) | TAILSCALE_API,
@@ -1100,13 +1104,15 @@ class Holder:
 
     async def _key_public(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """The fleet key's public line, "<type> <base64>", where the grant's kind makes VMs (Allowed.public), whose
-        first boot's keys take it (card L81): a line of the release log by its name and version, never a value."""
-        grant = self._grant(peer)
-        if not grant.allowed.public:
+        first boot's keys take it (card L81), or the probe key's where given its name and the kind writes the read
+        job's line (Allowed.reader, card L84): a line of the release log by its name and version, never a value."""
+        grant, entry = self._grant(peer), given.get("name", store.FLEET_KEY)
+        allowed = {store.FLEET_KEY: grant.allowed.public, store.PROBE_KEY: grant.allowed.reader}
+        if not allowed.get(entry, False):
             raise Refused("grant.refused")
-        key, version = self._made().get(store.FLEET_KEY)
+        key, version = self._made().get(entry)
         line = store.public(key)
-        self.log(grant, KEY_PUBLIC, store.FLEET_KEY, version)
+        self.log(grant, KEY_PUBLIC, entry, version)
         return {"key": line, "version": version}
 
     async def _input_take(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
