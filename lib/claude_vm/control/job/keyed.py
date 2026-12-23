@@ -1,8 +1,8 @@
 """The kind names.RETIRE_KEYED, the retire's step 6 at the held controller (card L68b, §16.11 of
 docs/architecture/engine/11-control.md): one VM the retire names, read by a changing read of its host, its cloud-init
-keys in Proxmox set to the person's (vm_ssh_public_keys), the fleet key's line out by its key; where it runs, each of
-the person's keys put on the account its fleet key is on, as that account through the relay; a stopped one is not
-started, and takes the keys at its next start."""
+keys in Proxmox given the person's (vm_ssh_public_keys) beside every other key they held, the fleet key's line out by
+its key; where it runs, each of the person's keys put on the account its fleet key is on, as that account through the
+relay; a stopped one is not started, and is left to a start in Proxmox itself."""
 
 from __future__ import annotations
 
@@ -29,7 +29,10 @@ if TYPE_CHECKING:
 KEYS: Final = "vm_ssh_public_keys"
 KEYED: Final = "keys.put"
 UNREACHED: Final = "keys.unreached"
-UNKEYED: Final = "{name}: vm_ssh_public_keys lists no key of the person's an account takes, so no key was put on it"
+UNKEYED: Final = (
+    "{name}: vm_ssh_public_keys lists no key of the person's an account takes, the fleet key's aside, so no key was put"
+    " on it: {line} lists yours"
+)
 ELSEWHERE: Final = "the VM read is not the one the job names, so no key was put on it"
 UNWRITTEN: Final = "{name}'s cloud-init keys in Proxmox were not written ({why}), so no key was put on it"
 NOT_PUT: Final = "{name}: your keys were not put on {account} ({why}); its cloud-init keys in Proxmox are yours now"
@@ -37,8 +40,8 @@ SAID: Final = (
     "{name}: {account} holds your keys beside the fleet's ({file}), and Proxmox's cloud-init keys for it are yours."
 )
 STOPPED: Final = (
-    "{name} is stopped, so your keys were not put on {account}: Proxmox's cloud-init keys for it are yours now, which"
-    " its next start puts there"
+    "{name} is stopped, so your keys were not put on {account}: Proxmox's cloud-init keys for it are yours now; no aw"
+    " run starts a VM on the retire's list, so start it in Proxmox itself, and the retire's run again puts them there"
 )
 
 
@@ -56,15 +59,16 @@ def _hosted(asked: Mapping[str, object]) -> tuple[str, ...]:
 PLAN: Final = jobs.Plan(take._locks, lambda arguments: ["keyed"], reached=_hosted)
 
 
-def persons(values: Mapping[str, object]) -> tuple[str, ...]:
-    """The person's key lines vm_ssh_public_keys lists (keylines.person_line each), each key once, in its order."""
+def persons(values: Mapping[str, object], fleet_key: ssh_keys.Key) -> tuple[str, ...]:
+    """The person's key lines vm_ssh_public_keys lists (keylines.person_line each), each key once, in its order, the
+    fleet key under any comment left out (review 697 M2)."""
     from claude_vm.guest import keylines
     from claude_vm.guest import keys as ssh_keys
 
     found = values.get(KEYS)
     listed = getattr(found, "value", found)
     lines: list[str] = []
-    seen: set[str] = set()
+    seen = {fleet_key.fingerprint}
     for each in listed if isinstance(listed, (list, tuple)) else ():
         line = keylines.person_line(each)
         key = ssh_keys.parsed(line) if line is not None else None
@@ -77,9 +81,10 @@ def persons(values: Mapping[str, object]) -> tuple[str, ...]:
 def cloud_keys(held: str, lines: Sequence[str], fleet_key: ssh_keys.Key) -> str:
     """The cloud-init keys a VM keeps after step 6 (review 656: the fleet's line out by its key, never its text):
     held's lines (sshkeys as Proxmox gives them, percent-encoded) of a key neither the fleet's nor listed, then
-    lines."""
+    lines but the fleet key's."""
     from claude_vm.guest import keys as ssh_keys
 
+    lines = [each for each in lines if getattr(ssh_keys.parsed(each), "fingerprint", None) != fleet_key.fingerprint]
     listed = {key.fingerprint for key in map(ssh_keys.parsed, lines) if key is not None}
     kept = []
     for each in urllib.parse.unquote(held).splitlines():
@@ -106,13 +111,16 @@ class Keyed:
         from claude_vm.control.machines import fleet_account
         from claude_vm.fleet.opened import Refused as Unopened
         from claude_vm.fleet.opened import sentence
+        from claude_vm.schema.printer import said
+        from claude_vm.schema.words import PLACEHOLDER, Line
 
         identity = take.asked(ctx.arguments)
         place = reach.placed(ctx.arguments.get(PLACE))
-        lines = persons(ctx.values(place.host, place.name))
-        if not lines:
-            raise Refused(UNKEYED.format(name=place.name))
         fleet_key = await self.key(ctx)
+        lines = persons(ctx.values(place.host, place.name), fleet_key)
+        if not lines:
+            line = Line("settings", {"name": KEYS, "value": PLACEHOLDER}, host_flag="")
+            raise Refused(said(UNKEYED, {"name": place.name, "line": line}))
         try:
             opened = await self.opened(ctx, place.host, ())
         except Unopened as refused:

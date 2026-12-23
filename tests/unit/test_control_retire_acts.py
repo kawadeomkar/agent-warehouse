@@ -27,10 +27,12 @@ from claude_vm.control.job import main as job_main
 from claude_vm.control.service import retiring, signins
 from claude_vm.control.service.signins import PLACE
 from claude_vm.engine import fleet
+from claude_vm.fleet import export
 from claude_vm.guest import keylines
 from claude_vm.guest import keys as ssh_keys
 from claude_vm.pve.answers import ProxmoxError
-from claude_vm.schema.words import EXITS
+from claude_vm.schema import printer
+from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 
 VM = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
 OTHER_VM = "agent-warehouse-4567abcd-0123-4567-89ab-0123456789ab"
@@ -52,6 +54,7 @@ def _line(seed: int, comment: str = "") -> str:
 FLEET_LINE = _line(1, f"agent-warehouse:fleet={FLEET}:controller={CONTROLLER}")
 MINE, LAPTOP, ROTATED = _line(2, "me@desk"), _line(3, "me@laptop"), _line(4, "someone-else")
 FLEET_KEY = ssh_keys.parsed(FLEET_LINE)
+FLEET_AS_MINE = _line(1, "me@laptop2")
 
 
 class _Ctx:
@@ -122,7 +125,11 @@ async def test_the_key_job_makes_the_cloud_init_keys_the_person_s_and_puts_each_
     """Step 6 at the held controller (§16.11, review 656: the fleet's line out by its key, never its text): sshkeys
     keep another's key, lose the fleet's whatever its comment, gain each listed key once; a running VM takes each line
     on the account its fleet key is on, said; a stopped one takes none and is said as such, its sshkeys written all
-    the same; a VM the read finds as already keyed is written nothing."""
+    the same; a VM the read finds as already keyed is written nothing. The fleet key listed under a person's comment
+    (review 697's M2, its probe P1) is no person's: not kept, not written back into sshkeys, never put."""
+    assert FLEET_KEY is not None
+    assert keyed.persons({keyed.KEYS: [FLEET_AS_MINE, MINE]}, FLEET_KEY) == (MINE,)
+    assert keyed.cloud_keys(FLEET_LINE, [FLEET_AS_MINE, MINE], FLEET_KEY) == MINE
     targets = [_target(True)]
     monkeypatch.setattr(fleet, "requested", lambda host, names, **_: SimpleNamespace(targets=targets))
     put: list[tuple[str, str]] = []
@@ -134,7 +141,7 @@ async def test_the_key_job_makes_the_cloud_init_keys_the_person_s_and_puts_each_
     monkeypatch.setattr(keylines, "add_person", add_person)
     held = "\n".join([_line(1, "renamed by hand"), ROTATED, MINE])
     client, reached = _Client(held), []
-    ctx = _Ctx([MINE, LAPTOP, MINE, "not a key", FLEET_LINE])
+    ctx = _Ctx([MINE, FLEET_AS_MINE, LAPTOP, MINE, "not a key", FLEET_LINE])
     assert await _work(_opened(client), _step(), reached)(ctx) == "succeeded"  # type: ignore[arg-type]
     assert client.written == [{"sshkeys": "\n".join([ROTATED, MINE, LAPTOP])}] and reached == [VM]
     assert put == [("aw", MINE), ("aw", LAPTOP)]
@@ -156,7 +163,9 @@ async def test_the_key_job_refuses_a_vm_of_no_listed_key_read_elsewhere_a_write_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No key listed refuses before Proxmox is asked; a read or a reach of another VM, a write Proxmox refuses, and a
-    line the account did not take each refuse the job, saying why, the host closed whatever ends it."""
+    line the account did not take each refuse the job, saying why, the host closed whatever ends it. No key but the
+    fleet's under any comment is no key listed, and its refusal names the line that lists them (review 697's M1); a VM
+    the read finds of no owner's is read elsewhere (L3)."""
     targets = [_target(True)]
     monkeypatch.setattr(fleet, "requested", lambda host, names, **_: SimpleNamespace(targets=targets))
     answers: list[object] = []
@@ -166,7 +175,7 @@ async def test_the_key_job_refuses_a_vm_of_no_listed_key_read_elsewhere_a_write_
 
     monkeypatch.setattr(keylines, "add_person", add_person)
     cases: list[tuple[list[object], Any, SimpleNamespace, str]] = [
-        ([FLEET_LINE, "x"], _Client(""), _step(), keyed.UNKEYED.format(name="alpha")),
+        ([FLEET_LINE, "x", FLEET_AS_MINE], _Client(""), _step(), UNKEYED),
         ([MINE], _Client("", failing=True), _step(), "alpha's cloud-init keys in Proxmox were not written"),
         ([MINE], _Client(""), _step(OTHER_VM), keyed.ELSEWHERE),
     ]
@@ -176,16 +185,26 @@ async def test_the_key_job_refuses_a_vm_of_no_listed_key_read_elsewhere_a_write_
             await _work(opened, step, [])(_Ctx(listed))  # type: ignore[arg-type]
         assert sentence in str(refused.value)
         assert opened.host.closed or listed[0] == FLEET_LINE
-    targets[:] = [_target(True, OTHER_VM)]
-    with pytest.raises(job_main.Refused) as refused:
-        await _work(_opened(_Client("")), _step(), [])(_Ctx([MINE]))  # type: ignore[arg-type]
-    assert str(refused.value) == keyed.ELSEWHERE
+    unowned = _target(True)
+    unowned.owned = None
+    for target in (_target(True, OTHER_VM), unowned):
+        targets[:] = [target]
+        client = _Client("")
+        with pytest.raises(job_main.Refused) as refused:
+            await _work(_opened(client), _step(), [])(_Ctx([MINE]))  # type: ignore[arg-type]
+        assert str(refused.value) == keyed.ELSEWHERE and client.written == []
     targets[:] = [_target(True)]
     answers.extend([keylines.NotReached("timeout"), keylines.File(".ssh/authorized_keys", "declined")])
     for why in ("timeout", "commented out"):
         with pytest.raises(job_main.Refused) as refused:
             await _work(_opened(_Client("")), _step(), [])(_Ctx([MINE]))  # type: ignore[arg-type]
         assert str(refused.value).startswith("alpha: your keys were not put on aw (") and why in str(refused.value)
+
+
+UNKEYED = printer.said(
+    keyed.UNKEYED,
+    {"name": "alpha", "line": Line("settings", {"name": keyed.KEYS, "value": PLACEHOLDER}, host_flag="")},
+)
 
 
 def test_the_key_job_is_granted_for_the_machine_it_names_and_locks_its_place() -> None:
@@ -315,9 +334,10 @@ def _followed(monkeypatch, *events: Mapping[str, object], ended: str = "succeede
 
 
 @pytest.mark.anyio
-async def test_bridged_holds_and_reads_the_hold_on_sessions_of_its_own_closed_each_time(tmp_path) -> None:
-    """The hold asked as hold.py asks it, in a thread, its Hold the controller's digest; still reads retire.drained
-    once; every session closed; a controller not reached stops the retire, saying so, nothing asked."""
+async def test_bridged_holds_and_reads_the_hold_on_sessions_of_its_own_closed_each_time(tmp_path, monkeypatch) -> None:
+    """The hold asked as hold.py asks it, in a thread, its Hold the controller's digest, its poll on Bridged's own sleep
+    and clock (review 697's L5); still reads retire.drained once; every session closed; a controller not reached stops
+    the retire, saying so, nothing asked."""
     bridge = _Bridge({retiring.HOLD: HELD, retiring.DRAINED: HELD})
     held: retire.Held = _bridged(tmp_path, bridge)
     found = await held.hold()
@@ -332,6 +352,25 @@ async def test_bridged_holds_and_reads_the_hold_on_sessions_of_its_own_closed_ea
     with pytest.raises(retire.Refused) as untold:
         await _bridged(tmp_path, unreached).told()
     assert untold.value.sentence == "ssh: connect to host ctl: Connection refused"
+    given: dict[str, object] = {}
+
+    def held_(session: object, controller: str, **on: object) -> retire.Hold:
+        given.update(on)
+        return retire.Hold("held", DIGEST)
+
+    def sleep(seconds: float) -> None:
+        raise AssertionError(seconds)
+
+    def clock() -> float:
+        return 0.0
+
+    monkeypatch.setattr(hold, "held", held_)
+    timed = bridged.Bridged(
+        state.Controller("ctl", "127.0.0.1", "laptop1", tmp_path / "controller"), tmp_path, err=io.StringIO(),
+        say=lambda _: None, connect=_Bridge({}).connect, sleep=sleep, clock=clock,
+    )  # fmt: skip
+    assert await timed.hold() == retire.Hold("held", DIGEST)
+    assert given["sleep"] is sleep and given["clock"] is clock
 
 
 @pytest.mark.anyio
@@ -427,9 +466,13 @@ async def test_bridged_keys_each_vm_by_its_job_and_says_what_it_said_reached_or_
         assert why in refused.value.sentence
 
 
-def test_the_hand_back_is_fetched_whole_to_its_header_into_the_client_folder_and_never_opened(tmp_path) -> None:
+def test_the_hand_back_is_fetched_whole_to_its_header_into_the_client_folder_and_never_opened(
+    tmp_path, monkeypatch
+) -> None:
     """saves.handed_back: the bytes the header says, of its digest, kept under a name of its own in the controller's
-    client folder, the part removed; one short of its header's, or another's digest, is Failed with nothing left."""
+    client folder, the part removed; one short of its header's, or another's digest, is Failed with nothing left; a
+    name of no save's form is Failed before anything is fetched, and a header over the export's bound before any of
+    its bytes are kept (review 697's L2)."""
     controller = state.Controller("ctl", "127.0.0.1", "laptop1", tmp_path / "controller")
     sealed = b"age-encryption.org/v1 not opened here"
     kept = saves.handed_back(controller, tmp_path, SAVE, _channel(_header(sealed), tmp_path))
@@ -441,3 +484,16 @@ def test_the_hand_back_is_fetched_whole_to_its_header_into_the_client_folder_and
         assert sorted(each.name for each in controller.folder.iterdir()) == [kept.name]
     with pytest.raises(saves.Failed):
         saves.handed_back(controller, tmp_path, "not-a-save", _channel(_header(sealed), tmp_path))
+    opened: list[str] = []
+
+    def channel(save: str) -> Any:
+        opened.append(save)
+        return _channel(_header(sealed, save=save), tmp_path)(save)
+
+    with pytest.raises(saves.Failed) as unnamed:
+        saves.handed_back(controller, tmp_path, f"../{SAVE}", channel)
+    assert "no save of a save's form" in str(unnamed.value) and opened == []
+    monkeypatch.setattr(export, "MOST_SOURCE", len(sealed) - 1)
+    with pytest.raises(saves.Failed, match=f"its header says {len(sealed)} bytes, more than"):
+        saves.handed_back(controller, tmp_path, SAVE, _channel(_header(sealed), tmp_path))
+    assert sorted(each.name for each in controller.folder.iterdir()) == [kept.name]

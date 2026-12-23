@@ -262,14 +262,14 @@ def keeping(asked: object) -> tuple[str, list[str], str] | None:
 def adding(asked: object) -> tuple[str, list[str], str] | None:
     """What keylines-add was asked, held to its shape: the account, the files (one at least) and the line, one key's
     with no options and the product's comment, or with person true a person's key with a comment of its own that is
-    never the product's; None for anything else."""
+    never the product's, every character printable or a tab; None for anything else."""
     if not isinstance(asked, dict) or set(asked) - {"person"} != {"account", "files", "line"}:
         return None
     account, line, person = asked["account"], asked["line"], asked.get("person", False)
     words = _held(asked["files"], file_word, FILES_MOST)
     if not isinstance(account, str) or not ACCOUNT.fullmatch(account) or not words or not isinstance(person, bool):
         return None
-    if not isinstance(line, str) or len(line) > LINE_MOST or "\n" in line or "\r" in line:
+    if not isinstance(line, str) or len(line) > LINE_MOST or not line.replace("\t", " ").isprintable():
         return None
     key = parsed(line)
     if key is None or key[1] or line != line.strip(" \t") or "person" in asked and not person:

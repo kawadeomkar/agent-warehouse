@@ -1215,14 +1215,18 @@ order). `planned` reads where this computer's record stands: a record naming a c
 the VMs listed as the hand-over lists them); `controller: none` with the record's retire under way (J16's `retiring`)
 goes on from the mark (`LISTED`); one with no list and the retired controller's client folder still there has the last
 steps left (`CLOSING`); no record, a hand-over under way, an earlier retire's list still standing beside a control VM
-(`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a) and nothing to retire are
-refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
+(`EARLIER`, which that retire finishes first), no key line kept for the controller (J13a), a fresh retire whose fleet
+`settings.yml` leaves `vm_ssh_public_keys` at its default (`KEYLESS`, review 697: the default is the computer's own
+`~/.ssh/id_ed25519.pub`, which a job at the controller cannot read, so the line that lists the person's keys is named)
+and nothing to retire are refused, exit 1, nothing asked. `retired` then runs, each step reading before it acts, and each step before the record
 kept as done in the client folder's `retire.json` (the digest of what the import opened, ruling 694; each VM keyed; the
 hold): the hand-back (an export of the controller's store sealed to this computer's key) and its import; for each VM a
-job of the controller's (`retire.keyed`, `control/job/keyed.py`, card L68b) makes its `sshkeys` the person's
-(`vm_ssh_public_keys`), the fleet key's line taken out by its key (review 656), and where the VM runs puts each of them
-on the account its fleet key is on (the helper's `keylines-add` given a person's own line, never one of the product's
-comment); a stopped VM is not started, and takes them at its next start. This computer then proves its login to it, one
+job of the controller's (`retire.keyed`, `control/job/keyed.py`, card L68b) gives its `sshkeys` the person's keys
+(`vm_ssh_public_keys`) beside every other key they held, the fleet key's line taken out by its key (review 656) and the
+fleet key left out of the person's under any comment (review 697), and where the VM runs puts each of them on the
+account its fleet key is on (the helper's `keylines-add` given a person's own line, every character printable, never
+one of the product's comment); a stopped VM is not started, and since no `aw` run starts a VM on the retire's list, the
+person starts it in Proxmox itself and runs the retire again. This computer then proves its login to it, one
 not reached named and left
 with its new `sshkeys`, one no longer in the pools said and left out (`GONE`). Then
 the hold, which answers at once and is polled until the jobs drain (both acts passed in); from the hold on, none of

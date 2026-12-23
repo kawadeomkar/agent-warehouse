@@ -347,7 +347,9 @@ def test_add_takes_one_key_s_line_in_the_product_s_form_and_nothing_else() -> No
 def test_add_takes_a_person_s_line_by_its_own_comment_never_the_product_s_or_options() -> None:
     """The retire's step 6 puts the person's own lines on (card L68b): person true takes a key with no options and its
     own comment; the product's comment under person, person false or not a flag, and options in front are refused, at
-    the verb and before anything is asked at the engine (keylines.person_line)."""
+    the verb and before anything is asked at the engine (keylines.person_line); so is a line of a character neither
+    printable nor a tab, which sshd reads as one line where Python and YAML split it (review 697's L4), and the
+    product's own line asked with person false (L3), which the verb takes with no person named."""
     good = {"account": ACCOUNT, "files": [WORD], "line": P, "person": True}
     assert verb.adding(good) == (ACCOUNT, [WORD], P) and keylines.person_line(P) == P
     bare = _key(PERSON)
@@ -356,6 +358,13 @@ def test_add_takes_a_person_s_line_by_its_own_comment_never_the_product_s_or_opt
         assert verb.adding({**good, "line": line}) is None and keylines.person_line(line) is None, line
     for flag in (False, "yes", 1):
         assert verb.adding({**good, "person": flag}) is None, flag
+    product = {"account": ACCOUNT, "files": [WORD], "line": C}
+    assert verb.adding(product) == (ACCOUNT, [WORD], C) and verb.adding({**product, "person": False}) is None
+    tabbed = f"{bare}\tme@desk"
+    assert verb.adding({**good, "line": tabbed}) is not None and keylines.person_line(tabbed) == tabbed
+    for split in ("\v", "\f", "\0", "\x85", "\u2028", "\u2029", "\x1b"):
+        line = f"{P}{split}{C}"
+        assert verb.adding({**good, "line": line}) is None and keylines.person_line(line) is None, repr(split)
     with pytest.raises(keylines.Refused):
         asyncio.run(keylines.add_person(None, None, C, env={}))  # type: ignore[arg-type]
 
