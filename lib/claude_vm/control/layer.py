@@ -355,7 +355,7 @@ def _shaped(name: str, text: str) -> str | None:
     try:
         rows = overrides.literals(Path(name), text=text)[0] if name.endswith(overrides.SETTINGS) else {}
     except overrides.Refused:
-        rows = {}
+        rows = dict[object, object]()
     for key, value in rows.items():
         if settings.secret(overrides.strings({key: value})):
             return "" if settings.secret([str(key)]) else str(key)[:100]

@@ -147,7 +147,7 @@ async def _written(ctx: Context, recipients: tuple[str, ...] | None) -> str:
     except Failed:
         if recipients is not None:
             raise
-        kept = {}
+        kept = dict[str, bytes]()
     try:
         data = ctx.handed(export.MOST_STORE)
     except job_main.Longer:
