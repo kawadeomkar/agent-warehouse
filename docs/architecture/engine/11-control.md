@@ -606,6 +606,19 @@ of a VM's, the job's inputs name the same identities, and the job's grant names
 it among its hosts (`verbs.reached`), which the key holder takes for `deploy` alone (`Allowed.listed`): a listed
 machine's key is read for a grant that names it, as a VM's is, and the walk adopts it at the controller with no
 write of its marker (`marking=False`; one whose marker names no controller is refused, `MARKED_AT_THE_COMPUTER`).
+The walk decides as the control VM, never as a client: each `adoption.party_of` it reaches (the adopting walk's and
+`--check`'s) takes as its own the control VM's ID the service handed (`deploy.controlled`, `paths.Handed.controller`),
+never the handed record's alone, so a machine handed over goes on (`EQUAL`) and any other is refused in the control
+VM's words, asked nothing and handed nothing (card L46s, its ruling (3)). A machine that opts in to `aw-auto` is
+reached as that account from the first read (`deploy._acting`), the one its hand-over put the controller's key line
+on (`machine.prove` logs in as it, `Opened.listed`): its marker, its account made whole as itself with the active
+controllers' lines kept (`deploy._handing`), its system layer and layer 2's acts as root, and layer 2's other acts as
+the machine's own account through `aw-auto`'s sudo (`Configuring.person`, `remote.person_command`), never a login as
+that account, which takes no key of the controller's. A machine the key holder files no key of is never a first use
+here, `--check`'s neither: it is refused with the way a computer of the fleet hands it over
+(`deploy.UNKEYED_AT_CONTROLLER`, its ruling (5)). The job signs no listed machine in (`deploy.signing`, with no
+terminal and no `--attended`): its sign-ins are the sign-in jobs' (its ruling (6);
+`tests/unit/test_control_opening.py`).
 A listed machine is never sent the fleet's sudo password: one whose sudo asks one is never handed over (`machine.prove`
 runs `sudo -n true`, review 663's M6); the job asks no `vm_password` where every name typed is listed
 (`opening._left`), sends a listed machine's sudo none (`configure.sudo_password`), and one whose sudo starts asking
@@ -754,7 +767,8 @@ no store, computer, passkey, approvers or saves step and no VM is handed over. T
 609's M2: the key holder first, its `keys.json` written where it keeps no store (a marker, `imported`, naming the
 digest; a store made from another export refused), the key holder restarted, and the store opened by the passphrase,
 whose first unlock opens every secret it keeps and makes its recipient afresh from the identity (`keys/store.py`'s
-`hold`: an export's document carries none, nor the machine slot or GitHub's login); then the machine slot, the keys and
+`hold`: an export's document carries none, nor the machine slot or GitHub's login), then re-keyed by root before the
+machine slot is made (`_rekeyed`, §16.11's rule 5, card L74); then the machine slot, the keys and
 the status reads' new token as the store step's; only then the service's store, unpacked, checked against the head again
 and cleared (`restore.cleared`: page sessions, enrolments, push subscriptions and approvals no job spent removed, the
 setting `devices.review` owed to this computer's device, the digest kept as `import.digest`, a trail row
@@ -1381,26 +1395,39 @@ never resting on the computer's word alone (review 690's M1): the key holder's `
 names the identity released (`identity`, the SHA-256 of the store's recipient, `Store.named`), and its `status` answers
 the identity held and whether a line names it (`rekey`, true where the log cannot be read); and the service marks, in
 the transaction that admits a hand-back's job, that a release is under way (`jobs.RELEASED`), naming the identity once
-the key holder is read. A retire is given up by a verb of its own, `retire.given_up`, the computer's at its bridge,
+the key holder is read, and holds the controller for the asking computer there where none holds it (review 704's H1):
+from the release's record on it admits only that retire's own jobs and an export, takes no secret and runs no schedule
+(a run refused `controller.rekey` stays due), and its attention list says it is held for the re-key
+(`attention.RELEASED`), so a retire stopped between the hand-back and the hold leaves nothing driven. A retire is given up by a verb of its own, `retire.given_up`, the computer's at its bridge,
 with its `retire.json`'s word (`rekey`), refused `retire.elsewhere` where another computer holds the controller and
 `retire.finished` once it was told it is retired: where a re-key is owed by any of the three words, the controller is
 held for it (`jobs.REKEY`, the hold kept for the asking computer), and admits no job but an export (`controller.rekey`),
 `retire.hold` and `retire.told` refused the same, and no secret replaced or taken out, as under a hold; else the
-computer's hold is lifted and the records taken out; either way the computer takes out its `retire.json`, so the
-retire run again begins afresh (`retire.py`'s `given_up`). `retire.lift` is refused `controller.rekey` while the re-key
+computer's hold is lifted and the records taken out; either way each hand-back save still waiting is removed, no
+retire collecting it (review 690's M2), and the computer takes out its `retire.json`, so the retire run again begins
+afresh (`retire.py`'s `given_up`). `retire.lift` is refused `controller.rekey` while the re-key
 is owed, and lifts the hold and the records once it is not; a revoke of the computer the release went to, or of the
-holder, and a rebuild from an export taken after a release, hold the controller for the re-key where they would lift
-the hold: the service's record is in every export taken after the hand-back's admission, though the key holder's
-release log is in none, so a controller rebuilt from one, whose store holds the released identity, owes the re-key as
-the original did and is held for it by the rebuilding computer's word (`restore.cleared`, review 698 on L73). The re-key is at a person's approval: `store.rekey`, an approved act at a computer's bridge (as
+holder, hold the controller for the re-key where they would lift the hold. Every rebuild re-keys the store at its
+first unlock (review 704's M1): `handover.restored` opens the export's store by the passphrase, then has root re-key
+it (`rekey`) before the machine slot is made, so a rebuilt controller never runs on an identity a hand-back may have
+wrapped, whichever computer rebuilds and whatever its export recorded, an export taken before the hand-back too; the
+key holder's release log is in no export, so the rebuild writes the identity it is about to re-key away beside the
+export's digest before the re-key and marks it done after (`rekeyed` in the key holder's folder: a rebuild run again
+re-keys only where it is not done, and keeps the name the first run read, review 710's L1) and names by it a release
+the export recorded unnamed. A rebuild from an export taken after a release lifts the hold it carried and is held for
+the re-key by the rebuilding computer's word, the hold its own (`restore.cleared`, review 698 on L73) and lifts the hold by giving up, owing nothing more, since the
+store holds a new identity. The re-key is at a person's approval: `store.rekey`, an approved act at a computer's bridge (as
 `secret.replace`, `approvals.Reason.SECRET`), whose run tells the key holder (`rekey.approved`) that this computer may
 re-key once within two minutes; the computer then sends `rekey` with the passphrase over its input channel, straight to
 the key holder (`client/bridged.py`'s `rekeyed`), which takes it only where it opens the passphrase's slot
-(`unlock.refused`, the approval spent either way), seals every secret to a new identity, keeps the machine slot by the
+(`unlock.refused`, the approval spent either way, a wrong passphrase counted against the passphrase's slot as an
+unlock's is and the re-key refused `unlock.wait` while the slot waits, review 704's M2), seals every secret to a new identity, keeps the machine slot by the
 credential systemd hands it, and logs the new identity's name; no wrap made before opens what it seals from then on.
-Root's `rekey` stays root's, refused while the machine slot exists: after the hand-over root has no road that carries a
-person's passphrase (the hand-over's steps are closed, the updater reads no secret), so the person's re-key is the
-bridge's under approval, as a put is (`tests/unit/test_control_rekey.py`). (6) The machine slot and GitHub's login stay out of it, as of
+Root's `rekey` stays root's, refused while the machine slot exists, which is why the rebuild's is made before it: after
+the hand-over root has no road that carries a person's passphrase (the hand-over's steps are closed, the updater reads
+no secret), so the person's re-key is the bridge's under approval, as a put is, and once re-keyed the computer gives the
+retire up and takes out `retire.json`, or its word that a re-key is owed where another computer holds
+(`retire.py`'s `rekeyed`, `tests/unit/test_control_rekey.py`). (6) The machine slot and GitHub's login stay out of it, as of
 every export (`UNEXPORTED`). The reading is L25a's; the wrap is card L68's, built to it. At the hand-over's saves step
 root keeps, beside the service's `saves.keep`, the computer's device and the recipient its saves are sealed to in the
 key holder's own folder (`computer.keep`, root's alone, `keys/service.py`'s `COMPUTER`, the recipient parsed by age and
@@ -1970,7 +1997,11 @@ or another host is refused `grant.refused` (`tests/unit/test_control_keys.py`). 
 known-hosts file of its own for the host (`status_read.KNOWN_FILE` in the job's home), which the child checks each VM's
 host key in (`status_given.JOB_KNOWN`, `readers`), never the service home's file, which nothing at a controller writes;
 a VM filed there is read over SSH, and one it files no key for is `status_pool.UNFILED`, with no command, since no verb
-the controller runs files one (X25a's F7, `test_control_status_read.py`); a VM whose key is not the one filed is
+the controller runs files one (X25a's F7, `test_control_status_read.py`); the listed machines' read (`LISTED`), which
+is asked no facts, checks each machine's key in a host's file of them (`status_read._listed_known`: the fleet key's
+file holds the listed machines' with the VMs'), the gate's line given that file in place of the service home's, and
+one filed nowhere is `UNFILED` alike, never `aw deploy <name>` (`status_pool.Listed`'s `own`; card L46s, review 684's
+D2); a VM whose key is not the one filed is
 `model.FILED_CHANGED`, the key holder's, with no command alike, never the service home's file to edit, and the read
 judges no alias (`readers`: aliases are each computer's, and `deploy --only ssh-config` is refused here, review 684's
 D3, D4). The child takes the controller's own record of the fleet whole (`record.text`, `record.handed`), which names
@@ -2196,7 +2227,8 @@ the scheduler's `keep` and `drop`: `names.BUILD_IMAGES` each day for each host, 
 hour for every host, each a job of its own, granted the change token and nothing else, a build its own host's alone and
 a collection every host's, so the controller never holds root on the hypervisor; a put that is given no hosts changes
 no row, so a fleet that could not be read is never taken for every host gone. A build alone may sign through the relay
-(`Allowed.agent`), its bake's SSH to its build VM, which takes the fleet key beside the person's keys; its route
+(`Allowed.agent`), its bake's SSH to its build VM, which takes the fleet key's public line beside the person's keys
+(`images.Opened.keys`, from `key.public`, below); its route
 (`routes.Filing`) files the build VM's host key, taken at its first login into the run's scratch file, through the key
 holder's `host.file` and logs in again, so the fleet key, held to the hosts filed, signs for it; once the build
 has ended, its build VM deleted or made the template, which no login reaches, each VM it filed is taken out again
@@ -2548,7 +2580,15 @@ its own (`fleet.Host`'s `unvaulted`): `engine/fleet_keys.py`'s `replace` (a list
 where no key holder is given; `deploy.py`'s and `init_machines.py`'s `_vaulted` find none. A deploy's host carries
 its key holder in the vault's place (`Host.held`, card L59, built by `opening._held`, which asks it from the run's
 worker threads): `fleet_keys.taken` files the keys it hands of the VMs the run reaches, and `keep` files a new VM's
-key with it. The host is the one the job's grant names (the verbs' `hosted`, a build's
+key with it. A VM the job makes is reached by the fleet key alone, so the host of a kind that makes VMs (a deploy, an
+image build: `Allowed.public`) carries the fleet key's public line in `Host.keys` (and `images.Opened.keys`), which the
+job asks the key holder for as it opens the host (`key.public`, `opening.public`, card L81), never the key, and writes
+in the product's form naming the record's fleet and controller, as the hand-over does (`keylines.product_line`, review
+711's L2): create's settings call puts it into a new VM's first boot's keys after `vm_ssh_public_keys`, a key they
+hold already skipped by its fingerprint (`guest.keys.besides`), and so does a repair's, and a golden image's build VM,
+a deploy's own or an image build's, takes it as well; `create.reachable` counts it, so a VM is made there with no
+console password in the vault. Another kind's host carries none and never asks; a refusal fails the
+opening, naming the line and its code. The host is the one the job's grant names (the verbs' `hosted`, a build's
 `host`), any of the fleet's for a grant of every host's (a collection, which opens each); another is refused before
 anything is asked. The engine's run it works under is a base run of the job's own in its fleet home's `jobs/`, beside
 the locks it takes there (`runs/attached.py`'s `held`: a run's `Context` whose end is the job's ladder's), registered
@@ -3211,7 +3251,9 @@ peer is the account that connected; the service ends one never redeemed. On that
 kind and target allow (the status read job's kind: the audit token of any host, the probe key and the hop's key, a table of
 data in the module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
 ciphertext, or reads a fleet's setting the store keeps (`setting.get`, `claude_code_settings` for a deploy: card
-L59c), or files a VM's host key or takes one out (`host.file` and `host.unfile`, below), or reads the one filed
+L59c), or reads the fleet key's public line (`key.public`, a kind's that makes VMs alone, `Allowed.public`: a deploy's
+and an image build's, a line of the release log by the key's name and version, card L81), or files a VM's host
+key or takes one out (`host.file` and `host.unfile`, below), or reads the one filed
 under its target or one of the machines its grant was opened with (`host.key`, below). The grant ends with the
 connection, and what is left on the input shelf for its job (held in memory, each input with a life of ten minutes) is
 dropped. Every release, every refusal on a grant (an unknown verb too, logged without its name), each grant's open,

@@ -381,10 +381,16 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     VMs' host keys filed by the key holder, the record and the controller's own ID naming the control VM, the mark too;
     the read dials alpha and beta by the keys the key holder files (beta's filed key another's), says no line of the
     mark and no alias, beta's changed key as the key holder's, and gamma, running and filed nowhere, never dialled;
-    every line with no command or one the controller takes."""
+    every line with no command or one the controller takes. Card L46s (review 684's D2): pi and nas, machines its
+    machines.yml lists, read beside them (LISTED), pi's key filed by the key holder, nas's nowhere: pi dialled by that
+    file alone, the job's own (status_read._listed_known), nas never, said as the key holder's (status_pool.UNFILED),
+    with no deploy line."""
+    from claude_vm.ssh import runner
+
     where = paths.home(REPO)
     key = vaultkey.open(where, key_file="", key_command=())
     made = {vmid: machine(tmp_path / "machines", name) for vmid, name in FLEET_VMS.items()}
+    listed = {name: machine(tmp_path / "machines", name) for name in ("pi", "nas")}
     _pve(held.base, "PUT", "fake/agent-ready-after", polls=0)
     _pve(held.base, "POST", "nodes/pve/qemu/9012/status/start")
     for vmid, vm in made.items():
@@ -393,7 +399,7 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     sealed.keep_host_keys(where, key, made[9010].identity, [made[9010].key])
     sealed.keep_host_keys(where, key, made[9011].identity, [made[9012].key])
     recorded(held.base, list(made))
-    engine_guard.first_on_path(ssh_stand_in(tmp_path / "ssh", made.values()))
+    engine_guard.first_on_path(ssh_stand_in(tmp_path / "ssh", [*made.values(), *listed.values()]))
     target = tmp_path / "fleet.age"
     export.write(where, key, target, passphrase=Secret(EXPORT_PASSPHRASE), environ={"HOME": str(home)})
     data = target.read_bytes()
@@ -412,18 +418,29 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     named = record.read(ours)
     assert named is not None and named.controller == CONTROLLER and named.handing_over is None
     assert record.own_id(ours) == CONTROLLER
+    lines = "".join(f"{one.name}:\n  address: {one.address}\n  user: {one.account}\n" for one in listed.values())
+    (paths.fleet_dir(ours) / "machines.yml").write_text(lines)
+    assert relay.file(known, runner.listed_identity("pi"), listed["pi"].key)
     mark_pool(held.base, named.fleet, controller=CONTROLLER)
     settings = status_given.settings(ours, held.host, environ=os.environ)
     settings["fleet"]["route"] = "direct"
     settings["opts"] = status_given.opts(str(tmp_path / "cache"), only="vms,system")
     holder = _holder(short, held.host, _audited(held, pki))
     holder.facts = {**holder.facts, "filed": list(relay.filed(known)), "known": list(relay.known(known))}
-    given = status_read.arguments({held.host: settings})
+    adopted = status_given.settings(ours, status_read.LISTED, environ=os.environ)
+    adopted["opts"] = status_given.opts(str(tmp_path / "cache"), only="vms,system")
+    given = status_read.arguments({held.host: settings, status_read.LISTED: adopted})
     job, ctx = _context(tmp_path / "jobs", short, given, holder, "o", _layered(ours))
     assert await status_read.work(_child(short))(ctx) == "succeeded"
     _ended(job, short)
-    report = (await status_read.Documents(tmp_path / "jobs").read(JOB))[held.host]
-    assert isinstance(report, dict)
+    documents = await status_read.Documents(tmp_path / "jobs").read(JOB)
+    report, machines_read = documents[held.host], documents[status_read.LISTED]
+    assert isinstance(report, dict) and isinstance(machines_read, dict), machines_read
+    nas = [(item["text"], item["command"]) for item in machines_read["attention"] if item["vm"] == "nas"]
+    assert (f"not read: {status_pool.UNFILED.format(name='nas')}", "") in nas and not listed["nas"].calls(), nas
+    assert all(_taken(command) for _, command in nas), nas
+    checked = {option for call in listed["pi"].calls() for option in _options(call["argv"]) if "KnownHosts" in option}
+    assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, (checked, machines_read["attention"])
     said = [(item["vm"], item["text"], item["command"]) for item in report["attention"]]
     assert [vm.name for vm in made.values() if vm.calls()] == ["alpha", "beta"], said
     assert not [item for item in said if item[0] == "proxmox" and "control VM" in item[1]], said

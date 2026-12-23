@@ -963,6 +963,9 @@ def _admit(
         return refused("lock.held", holder=held[0][0], resource=held[0][1], kind=held[0][2])
     if method == names.RETIRE_HANDED:
         released(connection, caller.device, now)
+        if holder(connection) is None:
+            held = "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)"
+            connection.execute(held, (HOLD, caller.device, now))
     connection.execute(
         "INSERT INTO jobs (id, kind, state, device, request_id, arguments, approval, creates, created_at) "
         "VALUES (?, ?, 'admitted', ?, ?, ?, ?, ?, ?)",
@@ -995,8 +998,8 @@ def _held_admits(method: str, caller: api.Caller, connection: sqlite3.Connection
 
 
 def rekeying(connection: sqlite3.Connection) -> str | None:
-    """Why the controller is held for the re-key a hand-back's release owes (REKEY, §16.11's rule 5): the device
-    that gave its retire up, or the act that held it; None where it is not."""
+    """The computer the controller is held for the re-key a hand-back's release owes by (REKEY, §16.11's rule 5): the
+    one that gave its retire up, was revoked, or rebuilt it; None where it is not."""
     found = connection.execute("SELECT value FROM settings WHERE name = ?", (REKEY,)).fetchone()
     return None if found is None else str(found[0])
 

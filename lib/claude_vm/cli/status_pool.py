@@ -194,6 +194,7 @@ class Listed:
         self.known_hosts = str(given["known_hosts"])
         self.machines: list[Mapping[str, Any]] = list(given["machines"])
         self.refused = str(given["refused"])
+        self.own = given.get("own") is True
 
     def against(self, vms: Sequence[str]) -> None:
         """The machines held to the names of the VMs a pool lists: machines.yml's refusal in their place where one
@@ -233,6 +234,8 @@ class Listed:
             return f"{one_line(str(refused), None)}, so its SSH sections are not read", ""
         if filed:
             return "", ""
+        if self.own:
+            return UNFILED.format(name=_plain(one["name"])), ""
         files = printer.line("deploy", {"names": [str(one["name"])]}, refused=False, host_flag="")
         return UNKEYED.format(name=_plain(one["name"])), files
 

@@ -74,6 +74,7 @@ HOST_KEY: Final = "host.key"
 STATUS_FACTS: Final = "status.facts"
 STATUS_KEYED: Final = "status.keyed"
 SETTING_GET: Final = "setting.get"
+KEY_PUBLIC: Final = "key.public"
 COMPUTER_KEEP: Final = "computer.keep"
 WRAP: Final = "store.wrap"
 REKEY_APPROVED: Final = "rekey.approved"
@@ -103,6 +104,7 @@ DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
 )
 GRANTED: Final = frozenset(
     {GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE, HOST_KEY, STATUS_FACTS, STATUS_KEYED, SETTING_GET}
+    | {KEY_PUBLIC}
 )
 REMOVABLE: Final = frozenset({"anthropic_api_key"})
 WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE, COMPUTER_KEEP, REKEY})
@@ -137,6 +139,7 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         STATUS_FACTS: frozenset({"host"}),
         STATUS_KEYED: frozenset({"host"}),
         SETTING_GET: frozenset({"name"}),
+        KEY_PUBLIC: frozenset(),
         COMPUTER_KEEP: frozenset({"device", "recipient"}),
     }
 )
@@ -228,8 +231,8 @@ class Allowed:
     """What a grant of a kind may have: names to get, put and sign with, a host's own only for its target (every_host:
     any; hosted: the hosts it was opened with), the store's ciphertext, signing through the relay (host.key for its
     target, and where handed each machine it was opened with, listed: a listed machine's too), filing a VM's host key
-    and taking one out, facts, status's names and the VMs' password keyed, settings to read (setting.get), and wrap,
-    the identity sealed to the computer root kept (§16.11)."""
+    and taking one out, facts, status's names and the VMs' password keyed, settings (setting.get), wrap (the identity
+    sealed to the computer root kept) and public (key.public, the fleet key's line, a VM-making kind's; §16.11)."""
 
     get: frozenset[str]
     put: frozenset[str] = frozenset()
@@ -245,6 +248,7 @@ class Allowed:
     settings: frozenset[str] = frozenset()
     wrap: bool = False
     listed: bool = False
+    public: bool = False
 
 
 TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
@@ -292,7 +296,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
             frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_STARTED}),
             put=frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_KEY, store.GITHUB_APP_STARTED}),
         ),
-        names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True),
+        names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True, public=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
         names.EXPORT_BACKUP: Allowed(frozenset(), export=True),
         names.RETIRE_HANDED: Allowed(frozenset(), export=True, wrap=True),
@@ -303,6 +307,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
             handed=True,
             settings=frozenset({store.MANAGED}),
             listed=True,
+            public=True,
         ),
         names.DESTROY: Allowed(
             frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True, unfile=True
@@ -495,6 +500,7 @@ class Holder:
         self._lock: asyncio.Lock | None = None
         self.handling: set[asyncio.Task[None]] = set()
         self._released: set[str] | None = None
+        self._wrapped: set[str] = set()
         self._handlers: dict[str, Handler] = {
             UNLOCK: self._unlock,
             PUT: self._put,
@@ -524,6 +530,7 @@ class Holder:
             STATUS_FACTS: self._status_facts,
             STATUS_KEYED: self._status_keyed,
             SETTING_GET: self._setting_get,
+            KEY_PUBLIC: self._key_public,
             COMPUTER_KEEP: self._computer_keep,
             REKEY_APPROVED: self._rekey_approved,
         }
@@ -991,7 +998,7 @@ class Holder:
                 self._released = await asyncio.to_thread(_released, self.folder / LOG)
             except (OSError, store.Unreadable):
                 return True
-        return named in self._released
+        return named in self._released or named in self._wrapped
 
     async def _lock_store(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         async with self._serial():
@@ -1086,6 +1093,17 @@ class Holder:
         self.log(grant, SETTING_GET, entry, version)
         return {"value": json.loads(value.reveal()), "version": version}
 
+    async def _key_public(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """The fleet key's public line, "<type> <base64>", where the grant's kind makes VMs (Allowed.public), whose
+        first boot's keys take it (card L81): a line of the release log by its name and version, never a value."""
+        grant = self._grant(peer)
+        if not grant.allowed.public:
+            raise Refused("grant.refused")
+        key, version = self._made().get(store.FLEET_KEY)
+        line = store.public(key)
+        self.log(grant, KEY_PUBLIC, store.FLEET_KEY, version)
+        return {"key": line, "version": version}
+
     async def _input_take(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         grant, name = self._grant(peer), given["name"]
         self._sweep()
@@ -1136,8 +1154,8 @@ class Holder:
                 filed = await self._filed()
             named = held.named()
             self.log(grant, WRAP, into=log, device=device, recipient=fingerprint(recipient), identity=named)
-            if self._released is not None and named is not None:
-                self._released.add(named)
+            if named is not None:
+                self._wrapped.add(named)
         return {"store": document, "hosts": filed, "wrap": wrap, "recipient": recipient}
 
     def _computer(self) -> tuple[str, str]:
@@ -1439,35 +1457,51 @@ class Holder:
                 held = self._made()
                 if held.sealed:
                     raise Refused("store.sealed")
-                others = await asyncio.to_thread(self._rekeying, held, secret, peer)
+                others = await self._rekeying(held, secret, peer)
                 await asyncio.to_thread(held.rekey, secret, others)
                 self.kept(REKEY)
             self.log(None, REKEY, into=log, device=peer.device, role=peer.role, identity=held.named())
         return {}
 
-    def _rekeying(self, held: Store, secret: Secret, peer: Peer) -> dict[str, Secret]:
-        """The slots a re-key keeps beside the passphrase's, by their secrets; Refused as _rekey says."""
+    async def _rekeying(self, held: Store, secret: Secret, peer: Peer) -> dict[str, Secret]:
+        """The slots a re-key keeps beside the passphrase's, by their secrets; Refused as _rekey says, a computer's
+        refused unlock.wait while the passphrase's slot waits and its wrong passphrase counted as an unlock's."""
+        import asyncio
+
         if peer.role is not Role.BRIDGE:
             if store.MACHINE in held.slots:
                 raise Refused("slot.machine")
             return {}
+        now = self.clock()
+        failures, until = self._attempts(now).get(PASSPHRASE, (0, 0.0))
+        if now < until:
+            raise Refused("unlock.wait", seconds=str(math.ceil(until - now)))
         self._sweep()
         if self.approved.pop((str(peer.device), REKEY), None) is None:
             raise Refused("rekey.unapproved")
-        if held.opened(PASSPHRASE, secret) is None:
+        if await asyncio.to_thread(held.opened, PASSPHRASE, secret) is None:
+            now = self.clock()
+            self._count(PASSPHRASE, now, (failures + 1, now + delay(failures + 1)))
             raise Refused("unlock.refused")
+        if failures:
+            self._count(PASSPHRASE, now, None)
         if store.MACHINE not in held.slots:
             return {}
+        machine = await asyncio.to_thread(self._machine, held)
+        if machine is None:
+            raise Refused("slot.machine")
+        return {store.MACHINE: machine}
+
+    def _machine(self, held: Store) -> Secret | None:
+        """The machine slot's secret from the credential systemd hands the key holder, where it opens that slot."""
         from claude_vm.control.keys import slots
 
         try:
             found = slots.credential(self.credentials)
         except OSError:
-            found = None
+            return None
         machine = None if found is None else Secret(found)
-        if machine is None or held.opened(store.MACHINE, machine) is None:
-            raise Refused("slot.machine")
-        return {store.MACHINE: machine}
+        return machine if machine is not None and held.opened(store.MACHINE, machine) is not None else None
 
     async def _rekey_approved(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """The service's word that a person approved device's re-key, which its bridge then asks once, within
