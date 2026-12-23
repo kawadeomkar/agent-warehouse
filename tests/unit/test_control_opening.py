@@ -701,10 +701,154 @@ def test_a_deploy_job_at_a_controller_configures_a_listed_machine_handed_over_by
             assert calls and not any(call["S"] for call in calls), calls
             continue
         assert end == end_wanted and keys.keyed == [identity], (end_wanted, keys.keyed, "\n".join(said))
+        unkeyed = "pi: this control VM's key holder files no SSH host key of it"
+        assert (end == "failed") == any(unkeyed in each for each in said), said
+        assert not any("at a terminal, which shows the fingerprint" in each for each in said), said
         if end_wanted == "succeeded":
             ran = [part for part in system.PARTS if (pi.home / TOUCHED.format(part=part)).exists()]
             assert ran == list(configure.SYSTEM_PARTS) and _writes(pi) == 0, ran
     assert _marker(pi).read_text() == handed
+
+
+def test_a_deploy_job_decides_as_the_control_vm_and_reaches_an_opted_machine_as_its_automation_account_alone(
+    made: Any,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    engine_guard: Any,
+) -> None:
+    """Card L46s: production's deploy job of pi, which opts in to aw-auto and was handed over (its marker names this
+    fleet and the control VM), and nas, whose marker says controller none. The job decides as the control VM, its own
+    ID the service handed (layer.SELF; deploy.controlled), so nas is refused in the control VM's words, never a client's
+    question and hand-over. pi is reached as aw-auto alone, the account the hand-over put the controller's key line on:
+    its marker read, its account made whole as itself with the controller's line kept (deploy._handing) and never
+    through the person's sudo, its system layer as it, and layer 2's acts as the person through its sudo (configure's
+    person); no sign-in is run (signing, at no terminal)."""
+    import datetime
+
+    from test_aw_adopt import _listed, _marker, _planted, _stood
+    from test_aw_automation_account import CONTROLLER as CONTROLLER_KEY
+    from test_aw_automation_account import PERSON, _opted
+    from test_aw_configure import Swapped
+
+    from claude_vm.engine import adoption, configure, login
+    from claude_vm.guest import account, marker
+    from claude_vm.guest.layer2 import step
+    from claude_vm.ssh import runner
+
+    host, vault = _host(), _vault()
+    _unvaulted(monkeypatch)
+    machines_ = _listed(made, "pi", "nas", unkeyed=("pi", "nas"))
+    _opted(made, {"pi": machines_["pi"]})
+    pi, nas = machines_["pi"], machines_["nas"]
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _stood(monkeypatch, machines_)
+    kept = record.read(_where())
+    assert kept is not None
+    today = datetime.date.today().isoformat()
+    handed = f"adopted as pi on {today}\nfleet={kept.fleet}\ncontroller={CONTROLLER}\nconfigured={today}\n"
+    _planted(
+        machines_, pi=handed.encode(), nas=f"adopted as nas on {today}\nfleet={kept.fleet}\ncontroller=none\n".encode()
+    )
+    swapped = Swapped(monkeypatch, tmp_path / "play", True)
+    ids = {name: runner.listed_identity(name) for name in machines_}
+    swapped.machines.update({ids[name]: one for name, one in machines_.items()})
+    read_as: list[tuple[str, str]] = []
+    made_as: list[tuple[str, list[str], bool]] = []
+    stepped: list[tuple[str, str, list[str]]] = []
+    reached: list[str] = []
+    stood_read, stood_reach = marker.read, configure.Configuring._reach
+
+    async def read(job: Any, target: Any, *args: Any, **more: Any) -> Any:
+        read_as.append((str(target.identity), target.account))
+        return await stood_read(job, target, *args, **more)
+
+    async def make(job: Any, target: Any, keys: Sequence[str], *, env: Any, password: Any) -> Any:
+        made_as.append((target.account, [str(each) for each in keys], password is not None))
+        return account.Made(False, (), 0, 0)
+
+    async def run_steps(context: Any, ran: Any) -> Any:
+        stepped.append((context.target.account, context.account, context.command(["true"])))
+        return SimpleNamespace(outcome="succeeded", why="")
+
+    async def reach(self: Any, account_: str = "") -> Any:
+        reached.append(account_)
+        return await stood_reach(self, account_)
+
+    monkeypatch.setattr(marker, "read", read)
+    monkeypatch.setattr(account, "make", make)
+    monkeypatch.setattr(configure, "layer_2", lambda part: (SimpleNamespace(name=part, seen={}),))
+    monkeypatch.setattr(step, "run_steps", run_steps)
+    monkeypatch.setattr(configure.Configuring, "_reach", reach)
+    arguments = {verbs.HOSTED: host, "names": ["pi", "nas"], "only": "configure"}
+    inputs = {verbs.NAMED_VMS: [], verbs.REPAIRS: [], verbs.NAMED_MACHINES: [ids["pi"], ids["nas"]]}
+    line = " ".join(CONTROLLER_KEY.split()[:2])
+    given = _handed_at(tmp_path / "me")
+    files = cast("dict[str, Any]", given[layer.FILES])
+    named = dataclasses.replace(record.handed(files[layer.RECORD]), controllers=(record.Controller(CONTROLLER, line),))
+    given = {**given, layer.FILES: {**files, layer.RECORD: record.text(named)}}
+    keys = Granted(names.DEPLOY, host, vault, verbs.reached(inputs), {ids["pi"]: pi.key, ids["nas"]: nas.key})
+    ctx, job = _ctx(tmp_path / "opted", names.DEPLOY, arguments, keys, given)
+    job.approved, job.agent, job.machines, job.shielded, job.outlasting = (), False, (), 0, []
+    job.inputs = inputs
+    short = Path(tempfile.mkdtemp(prefix="held", dir="/tmp"))
+    job.control = str(short / "cp")
+
+    async def run() -> str:
+        job.stopping = asyncio.Event()
+        return await job_main.works()[names.DEPLOY](ctx)
+
+    try:
+        end = asyncio.run(run())
+    finally:
+        shutil.rmtree(short)
+    said = "\n".join(str(event["text"]) for event in job.events.said)
+    assert end == "failed" and sorted(keys.keyed) == sorted(ids.values()), (keys.keyed, said)
+    refused = f"nas: its marker says fleet {kept.fleet}, controller none: it was not handed over to this control VM"
+    assert refused in said and adoption.HANDOVER.strip()[:20] not in said, said
+    assert (ids["pi"], machines.AUTOMATION) in read_as and (ids["nas"], nas.account) in read_as, read_as
+    assert all(account_ == machines.AUTOMATION for identity, account_ in read_as if identity == ids["pi"]), read_as
+    assert [(each[0], each[2]) for each in made_as] == [(machines.AUTOMATION, False)], made_as
+    assert PERSON.split()[1] in " ".join(made_as[0][1]) and line.split()[1] in " ".join(made_as[0][1]), made_as
+    assert reached and set(reached) == {machines.AUTOMATION}, reached
+    assert {call["target"].account for call in swapped.calls} == {machines.AUTOMATION}, swapped.calls
+    assert stepped and all(each[:2] == (machines.AUTOMATION, pi.account) for each in stepped), stepped
+    assert stepped[0][2][2:4] == ["-u", pi.account], stepped
+    assert not [event for event in job.events.said if event["kind"] == "stage" and event["text"] == login.STAGE]
+    assert _marker(pi).read_text() == handed
+
+
+def test_a_deploy_check_at_a_controller_of_a_machine_its_key_holder_files_no_key_of_makes_no_first_use(
+    tmp_path: Path,
+) -> None:
+    """Card L46s, ruling (5): deploy --check of a listed machine the controller's key holder files no key of makes no
+    first use (deploy._checked's, which at a computer shows the question a terminal would ask) and says the control VM's
+    way, a hand-over at a computer of the fleet; at a computer the same machine is a first use, the route's."""
+    from claude_vm.ssh import runner
+
+    known = tmp_path / "known_hosts"
+    known.write_text("")
+    identity = runner.listed_identity("pi")
+    target, at = SimpleNamespace(name="pi", identity=identity), SimpleNamespace(known_hosts=known, identity=identity)
+    asked = deploy.Asked(stage=None, chosen=("pi",), plan=cast("Any", None), configuring=cast("Any", None))
+    first: list[object] = []
+
+    async def first_use(at_: Any, again: bool = False) -> Any:
+        first.append(at_)
+        raise RuntimeError("first used")
+
+    route = SimpleNamespace(first_use=first_use)
+    for controller in (CONTROLLER, None):
+        home = SimpleNamespace(handed=None if controller is None else SimpleNamespace(controller=controller))
+        host = SimpleNamespace(environ={}, fleet=SimpleNamespace(fleet=TAKEN_VM), home=home)
+        checked = deploy._checked(cast("Any", None), cast("Any", host), cast("Any", route), (target, at), asked, {})
+        if controller is None:
+            with pytest.raises(RuntimeError):
+                asyncio.run(checked)
+            continue
+        text, read = asyncio.run(checked)
+        assert text.startswith("pi: this control VM's key holder files no SSH host key of it") and not read, text
+        assert "aw deploy pi" in text and "aw control" in text and "at a terminal" not in text and first == [], text
+    assert first == [at]
 
 
 def test_a_deploy_s_hop_is_made_from_the_hop_key_the_key_holder_keeps_asked_then_alone_and_once(

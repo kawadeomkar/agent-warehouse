@@ -202,7 +202,9 @@ def readers(config: dict[str, Any], home: str, known: str = "") -> None:
     """Every reach of config made the read job's: the VMs' as the reader's account to the installed helper's held probe,
     each host key checked in known, the job's file of those the key holder files, where given, and said as its (card
     L66), the listed machines' to their account's gate, no password, no key file, the job's own control folder, no ssh
-    configuration but the job's and no alias judged, since aliases are each computer's (review 684's D3, D4)."""
+    configuration but the job's and no alias judged, since aliases are each computer's (review 684's D3, D4); the
+    listed machines' host keys checked in known too, and one it lacks said as the controller's (card L46s, D2)."""
+    from claude_vm import checks
     from claude_vm.guest import reader
 
     control = os.path.join(home, CONTROL)
@@ -216,18 +218,26 @@ def readers(config: dict[str, Any], home: str, known: str = "") -> None:
 
     def made(how: Mapping[str, Any], gate: bool) -> dict[str, Any]:
         own = {"reader": "gate" if gate else "installed", "key": "", "become": False, "control_dir": control}
-        own |= {"known_hosts": known} if known and not gate else {}
+        own |= {"known_hosts": known} if known else {}
+        args = str(how["ssh_args"])
+        if known and gate:
+            kept, job = (f"UserKnownHostsFile={checks.vm_ssh_word(each)}" for each in (how.get("known_hosts"), known))
+            args = args.replace(kept, job) if kept in args else f"-o {job} {args}"
         return {
             **how,
             **own,
             **({} if gate else {"user": reader.ACCOUNT}),
-            "ssh_args": f"{NO_CONFIG} {how['ssh_args']}",
+            "ssh_args": f"{NO_CONFIG} {args}",
         }
 
     config["reach"] = made(config["reach"], gate=False)
     for one in config["per_vm"].values():
         one["reach"] = made(one["reach"], gate=False)
-    for one in config["listed"]["machines"]:
+    listed = config["listed"]
+    listed["own"] = True
+    if known:
+        listed["known_hosts"] = known
+    for one in listed["machines"]:
         one["reach"] = made(one["reach"], gate=True)
 
 

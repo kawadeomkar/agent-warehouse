@@ -606,6 +606,19 @@ of a VM's, the job's inputs name the same identities, and the job's grant names
 it among its hosts (`verbs.reached`), which the key holder takes for `deploy` alone (`Allowed.listed`): a listed
 machine's key is read for a grant that names it, as a VM's is, and the walk adopts it at the controller with no
 write of its marker (`marking=False`; one whose marker names no controller is refused, `MARKED_AT_THE_COMPUTER`).
+The walk decides as the control VM, never as a client: each `adoption.party_of` it reaches (the adopting walk's and
+`--check`'s) takes as its own the control VM's ID the service handed (`deploy.controlled`, `paths.Handed.controller`),
+never the handed record's alone, so a machine handed over goes on (`EQUAL`) and any other is refused in the control
+VM's words, asked nothing and handed nothing (card L46s, its ruling (3)). A machine that opts in to `aw-auto` is
+reached as that account from the first read (`deploy._acting`), the one its hand-over put the controller's key line
+on (`machine.prove` logs in as it, `Opened.listed`): its marker, its account made whole as itself with the active
+controllers' lines kept (`deploy._handing`), its system layer and layer 2's acts as root, and layer 2's other acts as
+the machine's own account through `aw-auto`'s sudo (`Configuring.person`, `remote.person_command`), never a login as
+that account, which takes no key of the controller's. A machine the key holder files no key of is never a first use
+here, `--check`'s neither: it is refused with the way a computer of the fleet hands it over
+(`deploy.UNKEYED_AT_CONTROLLER`, its ruling (5)). The job signs no listed machine in (`deploy.signing`, with no
+terminal and no `--attended`): its sign-ins are the sign-in jobs' (its ruling (6);
+`tests/unit/test_control_opening.py`).
 A listed machine is never sent the fleet's sudo password: one whose sudo asks one is never handed over (`machine.prove`
 runs `sudo -n true`, review 663's M6); the job asks no `vm_password` where every name typed is listed
 (`opening._left`), sends a listed machine's sudo none (`configure.sudo_password`), and one whose sudo starts asking
@@ -1984,7 +1997,11 @@ or another host is refused `grant.refused` (`tests/unit/test_control_keys.py`). 
 known-hosts file of its own for the host (`status_read.KNOWN_FILE` in the job's home), which the child checks each VM's
 host key in (`status_given.JOB_KNOWN`, `readers`), never the service home's file, which nothing at a controller writes;
 a VM filed there is read over SSH, and one it files no key for is `status_pool.UNFILED`, with no command, since no verb
-the controller runs files one (X25a's F7, `test_control_status_read.py`); a VM whose key is not the one filed is
+the controller runs files one (X25a's F7, `test_control_status_read.py`); the listed machines' read (`LISTED`), which
+is asked no facts, checks each machine's key in a host's file of them (`status_read._listed_known`: the fleet key's
+file holds the listed machines' with the VMs'), the gate's line given that file in place of the service home's, and
+one filed nowhere is `UNFILED` alike, never `aw deploy <name>` (`status_pool.Listed`'s `own`; card L46s, review 684's
+D2); a VM whose key is not the one filed is
 `model.FILED_CHANGED`, the key holder's, with no command alike, never the service home's file to edit, and the read
 judges no alias (`readers`: aliases are each computer's, and `deploy --only ssh-config` is refused here, review 684's
 D3, D4). The child takes the controller's own record of the fleet whole (`record.text`, `record.handed`), which names
