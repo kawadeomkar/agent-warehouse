@@ -274,13 +274,10 @@ def folded(folder: Mapping[str, bytes], given: Mapping[str, bytes]) -> dict[str,
 
 
 def listed(folder: Mapping[str, bytes]) -> str:
-    """The SHA-256 of the machines.yml folder holds, in hex; "" where it holds none (export.listed_digest's)."""
-    import hashlib
+    """The SHA-256 of the machines.yml folder holds, in hex; "" where it holds none (export.folder_listed)."""
+    from claude_vm.fleet import export
 
-    from claude_vm.fleet import machines
-
-    found = folder.get(machines.FILE)
-    return "" if found is None else hashlib.sha256(found).hexdigest()
+    return export.folder_listed(folder)
 
 
 def framed(

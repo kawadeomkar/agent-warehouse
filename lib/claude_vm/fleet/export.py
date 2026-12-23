@@ -200,6 +200,12 @@ def listed(where: paths.Home) -> bytes | None:
     return _file(paths.fleet_dir(where) / machines.FILE)
 
 
+def folder_listed(folder: Mapping[str, bytes]) -> str:
+    """The SHA-256 of the machines.yml a fleet's folder (folder's) holds, in hex; "" where it holds none."""
+    found = folder.get(machines.FILE)
+    return "" if found is None else hashlib.sha256(found).hexdigest()
+
+
 def listed_digest(where: paths.Home) -> str:
     """The SHA-256 of the fleet's machines.yml as an export carries it (listed), in hex; "" where there is none, Refused
     where an export would refuse it (review 663's M7)."""

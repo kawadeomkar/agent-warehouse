@@ -928,6 +928,20 @@ def _added(changed: Mapping[str, str], out: Collection[str] = ()) -> list[str]:
     return [name for name, how in changed.items() if how == HOST_ADDED and name not in out]
 
 
+def _but(hosts: Sequence[str], out: Collection[str]) -> list[str]:
+    """hosts but those of out, in their order: a function of its own, its loop out of control's try (§16.8)."""
+    return [name for name in hosts if name not in out]
+
+
+def _signed_but(
+    others: Sequence[_Place], admins: Sequence[Administrator], out: Collection[str]
+) -> tuple[tuple[_Place, ...], list[Administrator]]:
+    """others and their administrators admins, each pair whose host out names left out (review 714's M1): a function of
+    its own, its loop out of control's try (§16.8)."""
+    kept = [(each, admin) for each, admin in zip(others, admins, strict=True) if each.host not in out]
+    return tuple(each for each, _ in kept), [admin for _, admin in kept]
+
+
 def _left_behind(changed: Mapping[str, str]) -> str:
     """LEFT_BEHIND naming each host changed gives as gone; "" where it gives none."""
     gone = [name for name, how in changed.items() if how == HOST_GONE]
@@ -3489,11 +3503,10 @@ def control(run: Any, **values: object) -> int:
                     said.append(rebuilt.ADDED_HERE.format(host=place.host, why=unread[place.host]))
                     return EXITS["refused"]
                 left_out += list(unread)
-                signed = [(each, one) for each, one in zip(others, elsewhere, strict=True) if each.host not in unread]
-                others, elsewhere[:] = tuple(each for each, _ in signed), [one for _, one in signed]
+                others, elsewhere[:] = _signed_but(others, elsewhere, unread)
                 every = (place, *others)
                 at_fleet.every, at_fleet.added = every, carried
-                added = [each for each in added if each not in unread]
+                added = _but(added, unread)
             tokened = {each.host for each in every} if restoring is None else set(added)
             try:
                 fresh_rebuild = restoring is not None and not again_run
@@ -3560,7 +3573,7 @@ def control(run: Any, **values: object) -> int:
                 vmid = await asyncio.to_thread(login.admin.next_id)
             hosts, since_said = [each.host for each in others], ""
             if rebuild_of is not None:
-                typed_out = [each for each in left_out if each not in unread]
+                typed_out = _but(left_out, unread)
                 behind_said = BEHIND.format(hosts=", ".join(typed_out)) if typed_out else ""
                 added_said = REBUILD_ADDED.format(hosts=", ".join(added)) if added else ""
                 why = "; ".join(f"{host}: {each}" for host, each in unread.items())
