@@ -203,6 +203,10 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
         ["0123456789abcdef0123456789abcdef"],
         ["0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef", "0123456789abcdef0123456789abcdef0", ""],
     ),
+    "device_name": (
+        ["computer3f9a0c1e", "editor", "a", "a" * 40],
+        ["Computer3f9a0c1e", "computer-3f9a0c1e", "a" * 41, "../a", "a b", ""],
+    ),
     # test_code_passes_an_editor_as_its_own_json_extra_var;
     # test_code_refuses_an_editor_it_cannot_open_before_the_playbook.
     "editor": (["vscode", "zed", ""], ["emacs", "VSCode", "vscode,zed", '"}', "$(x)", "-e"]),
@@ -486,6 +490,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "setting_name": {"vm_cores": "vm-cores"},
     "job_id": {"3f9a0c1e7b2d4a58": "3f9a0c1e7b2d4a5"},
     "approval_id": {"3f9a0c1e7b2d4a583f9a0c1e7b2d4a58": "3f9a0c1e7b2d4a583f9a0c1e7b2d4a5"},
+    "device_name": {"computer3f9a0c1e": "computer-3f9a0c1e"},
     "editor": {"zed": "Zed"},
     "verb": {"deploy": "Deploy"},
     "text": {"two words": "two\nlines"},

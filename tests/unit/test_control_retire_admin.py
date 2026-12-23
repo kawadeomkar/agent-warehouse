@@ -71,14 +71,16 @@ def _saves_key(home: paths.Home) -> x25519.Identity:
 HANDED: dict[Path, str] = {}
 
 
-def handed_back(target: Path, to: x25519.Identity, hosts: dict[str, str], wrapped: bool = True) -> Path:
+def handed_back(
+    target: Path, to: x25519.Identity, hosts: dict[str, str], wrapped: bool = True, token: str = TOKEN
+) -> Path:
     """A hand-back at target as the retire's export job writes it (job/backup.py's archive and sealed, L68's): its
-    store holding the fleet's token and the store's own audit token, the store's identity wrapped for to (Store.wrapped,
-    armored), each VM's host key, sealed to to."""
+    store holding the fleet's token (token's secret) and the store's own audit token, the store's identity wrapped for
+    to (Store.wrapped, armored), each VM's host key, sealed to to."""
     folder = target.parent / f"{target.name}.store"
     folder.mkdir()
     kept = store.Store.create(folder, {})
-    kept.put("token@pve", Secret(TOKEN))
+    kept.put("token@pve", Secret(token))
     kept.put(f"{store.AUDIT_TOKEN}@pve", Secret(AUDIT))
     assert kept.identity is not None
     wrap = kept.wrapped(str(to.to_public())) if wrapped else None

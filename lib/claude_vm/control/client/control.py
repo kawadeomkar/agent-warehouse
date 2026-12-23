@@ -78,7 +78,6 @@ METHODS: Final = {
 HOLDER: Final = "holder"
 LIFTED: Final = "The controller {controller}'s hold for the retire of {holder} is lifted: it starts jobs again."
 UNLIFTED: Final = "The controller {controller} is not held for a retire of {holder}: nothing was lifted."
-NOT_A_DEVICE: Final = "error: --lift names a computer by its device's name, {form}: nothing was asked"
 ENROL: Final = "device.enrol"
 KEYED: Final = frozenset({"agent", "editor"})
 POLL: Final = 3.0
@@ -345,9 +344,6 @@ def asked(
     if word == ADD_DEVICE and values[word] == "editor" and _taken(controller.folder / state.EDITOR_KEY):
         print(HELD.format(path=controller.folder / state.EDITOR_KEY), file=err)
         return EXITS["refused"]
-    if word == LIFT and not re.fullmatch(r"[a-z0-9_]{1,40}", str(values[word])):
-        print(NOT_A_DEVICE.format(form="1 to 40 lower-case letters, digits or _"), file=err)
-        return EXITS["refused"]
     params: dict[str, object] = {REQUEST_ID: secrets.token_hex(16)}
     if word == LIFT:
         params[HOLDER] = values[word]
@@ -464,28 +460,10 @@ def _refused(answered: transport.Answered, named: Mapping[str, str], err: IO[str
 def _unlock(
     controller: state.Controller, control_dir: Path, opened: Opened, read: Read, out: IO[str], err: IO[str]
 ) -> int:
-    from claude_vm.fleet import vaultkey
-
     named = {"controller": controller.controller}
-    try:
-        vaultkey.undumpable()
-    except vaultkey.Failed as failed:
-        print(failed, file=err)
-        return EXITS["refused"]
-    try:
-        secret = read()
-    except UnicodeDecodeError:
-        print(NOT_TEXT, file=err)
-        return EXITS["refused"]
-    except KeyboardInterrupt:
-        print(UNASKED, file=err)
-        return EXITS["cancelled"]
-    if secret is None:
-        print(NO_TERMINAL, file=err)
-        return EXITS["refused"]
-    if not secret:
-        print(EMPTY, file=err)
-        return EXITS["refused"]
+    secret = passphrase(read, err)
+    if isinstance(secret, int):
+        return secret
     try:
         session = opened(controller, control_dir)
     except KeyboardInterrupt:
@@ -549,6 +527,34 @@ def _input(controller: state.Controller, control_dir: Path) -> transport.Session
     """A session on the bridge's input channel, the key holder's, on the master made sure of: no hello there."""
     transport.master(controller, control_dir)
     return transport.Session.open(controller, control_dir, channel=INPUT)
+
+
+def passphrase(read: Read, err: IO[str], none: str = NO_TERMINAL) -> str | int:
+    """The controller's passphrase read by read once this process dumps no core (vaultkey.undumpable): the text, or the
+    exit status where it is not, said to err (not UTF-8, a Ctrl-C, none where standard input is none, nothing typed);
+    unlock's and control rekey's (card L25c)."""
+    from claude_vm.fleet import vaultkey
+
+    try:
+        vaultkey.undumpable()
+    except vaultkey.Failed as failed:
+        print(failed, file=err)
+        return EXITS["refused"]
+    try:
+        secret = read()
+    except UnicodeDecodeError:
+        print(NOT_TEXT, file=err)
+        return EXITS["refused"]
+    except KeyboardInterrupt:
+        print(UNASKED, file=err)
+        return EXITS["cancelled"]
+    if secret is None:
+        print(none, file=err)
+        return EXITS["refused"]
+    if not secret:
+        print(EMPTY, file=err)
+        return EXITS["refused"]
+    return secret
 
 
 def _hidden(prompt: str = PROMPT) -> str | None:

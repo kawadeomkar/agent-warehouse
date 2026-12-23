@@ -153,6 +153,9 @@ PATTERNS: dict[str, Pattern] = {
     "approval_id": Pattern(
         "[0-9a-f]{32}", "an approval's ID: thirty-two lower-case hex digits", ("3f9a0c1e7b2d4a583f9a0c1e7b2d4a58",)
     ),
+    "device_name": Pattern(
+        "[a-z0-9_]{1,40}", "a device's name: 1 to 40 lower-case letters, digits or underscores", ("computer3f9a0c1e",)
+    ),
     # code's --editor: the editors it can open.
     "editor": Pattern("(vscode|zed)?", "vscode or zed", ("zed",), shown=False),
     # help's word: a verb.

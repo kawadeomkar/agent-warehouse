@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from ..fleet.paths import Home
     from ..runs.attached import Context
     from ..secret import Secret
-    from .client import bridged
+    from .client import bridged, state
     from .retire_hosts import Admin
 
 MATTER: Final = "vm"
@@ -54,6 +54,10 @@ PLAN_CLOSING: Final = (
     " token is still to be made again and the control VM deleted, with its tailnet device."
 )
 NONE_LISTED: Final = "none, as the fleet's pools hold no VM"
+TWICE: Final = (
+    "error: a VM named {name} is in the fleet's pool on {first} and on {host}, and a retire takes each VM once by its"
+    " name: rename or remove one, then run {retire} again; nothing was handed back or changed"
+)
 ASKED: Final = "Type the fleet's ID, {fleet}, to retire the control VM {controller} (anything else stops here)"
 DECLINED: Final = "Nothing was retired: what was typed is not the fleet's ID, {fleet}."
 NO_FOLDER: Final = "this computer holds no client folder for the controller {controller} ({why})"
@@ -62,7 +66,7 @@ AGENT: Final = (
     "error: control --retire and rekey are a person's, at their own computer, never an agent's: nothing was asked"
 )
 NO_PASSPHRASE: Final = (
-    "error: rekey reads the controller's passphrase at a terminal, and none was typed: nothing was sent"
+    "error: control rekey reads the controller's passphrase at a terminal, and standard input is none: nothing was sent"
 )
 
 
@@ -136,13 +140,21 @@ class Here:
         self.hosts.clear()
 
     async def planned(self) -> tuple[str, ...]:
-        """Every VM the fleet's pools own now, read as each host's administrator: what the plan retires."""
+        """Every VM the fleet's pools own now, read as each host's administrator: what the plan retires. Refused,
+        TWICE, where two hosts' pools list one name (record.Retiring takes each once)."""
         import asyncio
 
         names: list[str] = []
+        first: dict[str, str] = {}
         for place in self.places:
             client = await self.admin.client(place, LIST_STEP)
-            names.extend(await asyncio.to_thread(self._listed_as, place, client))
+            for name in await asyncio.to_thread(self._listed_as, place, client):
+                if name.casefold() in first:
+                    named = {"name": name, "first": first[name.casefold()], "host": place.host}
+                    said = printer.said(TWICE, {**named, "retire": retire.RETIRE})
+                    raise retire.Refused(said, EXITS["refused"])
+                first[name.casefold()] = place.host
+                names.append(name)
         return tuple(names)
 
     def _listed_as(self, place: Any, client: Any) -> tuple[str, ...]:
@@ -256,17 +268,26 @@ def _listed(host: Host) -> tuple[str, ...]:
         raise retire.Refused(str(refused)) from None
 
 
+def _found(home: Home, controller: str) -> state.Controller | _Unreached:
+    """The client folder this computer holds of controller, or _Unreached where it holds none."""
+    from .client import state
+
+    try:
+        return state.read(state.folder(home), controller)
+    except state.Unenrolled as unenrolled:
+        return _Unreached(NO_FOLDER.format(controller=controller, why=unenrolled.why or unenrolled))
+
+
 def _held(
     home: Home, controller: str, environ: Mapping[str, str], say: Callable[[str], None]
 ) -> bridged.Bridged | _Unreached:
-    """Bridged over the client folder this computer holds of controller, or _Unreached where it holds none."""
+    """Bridged over the client folder this computer holds of controller (_found), or _Unreached where it holds none."""
     from ..fleet import paths
-    from .client import bridged, state
+    from .client import bridged
 
-    try:
-        found = state.read(state.folder(home), controller)
-    except state.Unenrolled as unenrolled:
-        return _Unreached(NO_FOLDER.format(controller=controller, why=unenrolled.why or unenrolled))
+    found = _found(home, controller)
+    if isinstance(found, _Unreached):
+        return found
     return bridged.Bridged(found, paths.control_dir(environ), err=sys.stderr, say=say, environ=environ)
 
 
@@ -276,12 +297,12 @@ def _made(ctx: Context, home: Home, plan: retire.Plan, environ: Mapping[str, str
     from functools import partial
 
     from ..engine import release
-    from ..fleet import opened
+    from ..fleet import hosts, opened, overrides, paths
     from . import bootstrap, retire_hosts
 
     try:
         every = bootstrap.places(environ)
-    except (opened.Refused, ValueError) as error:
+    except (paths.Refused, hosts.Refused, overrides.Refused, opened.Refused, ValueError) as error:
         raise retire.Refused(_sentence(error), EXITS["refused"]) from None
     here: list[Here] = []
 
@@ -371,23 +392,21 @@ def _planned(plan: retire.Plan) -> str:
 
 
 def given_up(run: Any, home: Home, environ: Mapping[str, str]) -> int:
-    """control --retire --give-up: retire.py's given_up over Bridged, said; its exit status."""
+    """control --retire --give-up: retire.py's given_up over Bridged, said, once the record names the controller and
+    this computer holds its client folder (_ready), else refused before the run; its exit status."""
     values = {"retire": True, GIVE_UP: True}
+    ready = _ready(home)
+    if isinstance(ready, int):
+        return ready
+    controller: str = ready
 
     async def work(_ctx: Context, say: Callable[[str], None]) -> int:
-        return await _given_up(home, environ, say)
+        return await _given_up(home, environ, controller, say)
 
     return _run(run, home, environ, values, work)
 
 
-async def _given_up(home: Home, environ: Mapping[str, str], say: Callable[[str], None]) -> int:
-    import asyncio
-
-    try:
-        controller = await asyncio.to_thread(_controller, home)
-    except retire.Refused as refused:
-        say(refused.sentence)
-        return refused.status
+async def _given_up(home: Home, environ: Mapping[str, str], controller: str, say: Callable[[str], None]) -> int:
     ended = await retire.given_up(home, _held(home, controller, environ, say), say=say)
     for each in ended.said if ended.status else ():
         say(each)
@@ -395,33 +414,33 @@ async def _given_up(home: Home, environ: Mapping[str, str], say: Callable[[str],
 
 
 def rekey(run: Any, home: Home, environ: Mapping[str, str], read: Callable[[], str | None] | None = None) -> int:
-    """control rekey: the controller's passphrase read hidden at this terminal (client/control.py's _hidden), then
-    retire.py's rekeyed over Bridged (the store re-keyed at a person's approval, the retire given up); its status."""
+    """control rekey: the record and client folder read (_ready), then the controller's passphrase read hidden at this
+    terminal as unlock reads it (client/control.py's passphrase), then retire.py's rekeyed over Bridged (the store
+    re-keyed at a person's approval, the retire given up); its exit status."""
     from ..secret import Secret
     from .client import control as later
     from .client import state
 
     if environ.get(state.AGENT_DEVICE):
         return _said(AGENT, EXITS["refused"])
-    typed = (read or (lambda: later._hidden(PROMPT)))()
-    if not typed:
-        return _said(NO_PASSPHRASE, EXITS["refused"])
+    ready = _ready(home)
+    if isinstance(ready, int):
+        return ready
+    controller: str = ready
+    typed = later.passphrase(read or (lambda: later._hidden(PROMPT)), sys.stderr, NO_PASSPHRASE)
+    if isinstance(typed, int):
+        return typed
     secret = Secret(typed)
 
     async def work(_ctx: Context, say: Callable[[str], None]) -> int:
-        return await _rekeyed(home, environ, secret, say)
+        return await _rekeyed(home, environ, controller, secret, say)
 
     return _run(run, home, environ, {"word": "rekey"}, work)
 
 
-async def _rekeyed(home: Home, environ: Mapping[str, str], secret: Secret, say: Callable[[str], None]) -> int:
-    import asyncio
-
-    try:
-        controller = await asyncio.to_thread(_controller, home)
-    except retire.Refused as refused:
-        say(refused.sentence)
-        return refused.status
+async def _rekeyed(
+    home: Home, environ: Mapping[str, str], controller: str, secret: Secret, say: Callable[[str], None]
+) -> int:
     held = _held(home, controller, environ, say)
     if isinstance(held, _Unreached):
         say(f"error: {held.why}")
@@ -430,6 +449,19 @@ async def _rekeyed(home: Home, environ: Mapping[str, str], secret: Secret, say: 
     for each in ended.said if ended.status else ():
         say(each)
     return ended.status
+
+
+def _ready(home: Home) -> str | int:
+    """The controller the record names (_controller) and the client folder this computer holds of it (_found), read
+    before a run's record and log are made: the exit status, said, where either is not."""
+    try:
+        controller = _controller(home)
+    except retire.Refused as refused:
+        return _said(refused.sentence, refused.status)
+    found = _found(home, controller)
+    if isinstance(found, _Unreached):
+        return _said(found.why, EXITS["refused"])
+    return controller
 
 
 def _controller(home: Home) -> str:
