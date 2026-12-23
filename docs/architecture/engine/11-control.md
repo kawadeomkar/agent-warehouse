@@ -1461,9 +1461,12 @@ that controller in the product's form (`keylines.PRODUCT`; `machines.by_record`,
 and never by a public half this computer holds, read back, and leaves the list (`Retiring.finished`); a key with a line
 of another form beside such a line keeps every line, said with each one's place (`machines.MIXED`), as
 `adopted.Over.undo` refuses an edited line. One not proved or reached, or a file left as it was (another's, a hard
-link), stays on it and is said. No line with options is such a line, so neither the reader account's line a probe key
-is given (`guest/reader.py`, `restrict,command=` first) nor the hop key's forward-only line, which is on the host, is
-taken here: each is its writer's to take out. Then the controller is told it is retired
+link), stays on it and is said. No line with options is such a line, so neither the read job's line a probe key is
+given (`guest/reader.py`, `restrict,command=` first) nor the hop key's forward-only line, which is on the host, is taken
+by that listing. The read job's account `aw-reader` a controller made on the VM, with its rule and its one line, is
+removed next by its writer's verb (`machines._reader_dropped`: the helper's `reader-drop`, read back, refusing an
+`aw-reader` agent-warehouse did not make; card L93, [§16.10](10-guest.md)), and a VM where it is not removed stays on the list, said;
+the hop key's line is its writer's to take out. Then the controller is told it is retired
 (`told`; `retire.told`, the holding computer's alone, keeps it as retired, after which it admits no job and nothing
 lifts its hold), once: a tell that fails is said, and the run goes on: where a VM is left, the run again tells it, and where
 none is, the control VM is removed next, so nothing needs to (`UNTOLD_REMOVED`, review 665's L1). A VM left ends the run

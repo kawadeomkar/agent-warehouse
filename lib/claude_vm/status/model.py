@@ -891,8 +891,16 @@ UNPINNED = "aw-gate: refused: not the pinned script"
 READ_DENIED = "not read: it refused the controller's read job's key as {account}"
 READ_DENIED_WAY = {
     "vm": "{configure} makes the read job's account {account} on {name} with its key, as each configure there does",
-    "machine": "{configure} puts the read job's line on {account} at {name} again, as each configure there does",
+    "machine": (
+        "{configure} puts the read job's line on {account} at {name} again, as each configure there does, unless a copy"
+        " of it commented out stands in that account's keys, the owner's no, which it leaves: look there first"
+    ),
 }
+# Where the gate's words refuse the VM user or the workspace, no configure makes the account (review 730's L2).
+READ_UNTAKEN = (
+    "not read: the controller's status does not read {user} on {name} ({why}), so no configure makes its read job's"
+    " account there"
+)
 FILED_CHANGED = (
     "not read: the SSH host key at {address} is not the one the controller's key holder files for {name} ({alias}):"
     " {name} was made again or renamed, another machine answers at that address, or another VM has its identity; find"
@@ -1136,6 +1144,10 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
         from ..guest import reader
 
         account = user if machine else reader.ACCOUNT
+        folder = str(settings.get("vm_projects_dir") or "")
+        why = "" if machine else reader.unreadable(user, folder if folder.startswith("/") else "/")
+        if why:
+            return READ_UNTAKEN.format(user=user, name=name, why=why), ""
         way = READ_DENIED_WAY["machine" if machine else "vm"]
         return READ_DENIED.format(account=account), way.format(configure=configure, account=account, name=name)
     if kind == "denied":

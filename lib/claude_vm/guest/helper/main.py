@@ -29,6 +29,8 @@ it is imported by, so a verb's module is taken from sys.modules, never from the 
   (account.py, card L96): one JSON line, and the verb's own exit status.
 - reader-make: a VM's read job's account aw-reader made as account-make makes aw-auto, its rule the held probe's alone
   and its one key line the probe key's (account.py, card L93): one JSON line, and the verb's own exit status.
+- reader-drop: aw-reader removed whole as account-drop removes aw-auto (account.py, card L93): one JSON line, and the
+  verb's own exit status.
 - base-read: what layer 1's raw base check reads of the machine, its os-release's family, uname's machine and its
   userland's bits, as the account (marker.py): one JSON line.
 - keylines-connection, keylines-files, keylines-list, keylines-remove, keylines-add, keylines-only: the account's
@@ -92,6 +94,7 @@ STEPS = {
     "bootstrap-make": ("account", "bootstrap"),
     "sessions-end": ("account", "sessions"),
     "reader-make": ("account", "reader"),
+    "reader-drop": ("account", "reader-drop"),
 }
 VERBS.update({verb: module for verb, (module, _) in STEPS.items()})
 BASIC = "ansible.module_utils.basic"

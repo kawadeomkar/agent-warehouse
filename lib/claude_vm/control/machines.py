@@ -1,8 +1,8 @@
 """control's hand-over of the fleet's VMs on every host (cards L19, L19b, §16.11): every VM of each host's pool the
 fleet owns listed (engine/fleet.py's members and refusal), each running and of a name the record can list, then, one at
-a time, the fleet's key put on the account a run logs in as beside the person's, over this computer's SSH, and the VM's
-sshkeys set to that same line as its host's administrator; and control --retire's acts on a VM (card L25): the
-person's login proved (proved) and the retired controller's keys taken out of every file sshd reads (unkeyed)."""
+a time, the fleet's key put on the account a run logs in as beside the person's, the VM's sshkeys set to that line and
+aw-reader made (L93); and control --retire's acts on a VM (card L25): the person's login proved (proved), the retired
+controller's keys taken out of every file sshd reads and aw-reader removed whole (unkeyed)."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 PYTHON: Final = bundle.PYTHON
 SUDO: Final = remote.SUDO
+QUICK: Final = runner.Limits(seconds=30.0, silent=None)
 UNLISTED: Final = "error: {why}; control hands every VM of the fleet over, so it lists them all first: {tail}"
 UNNAMED: Final = (
     "error: the fleet's VM {name} cannot be on the hand-over's list, since {why}: rename it in Proxmox and run control"
@@ -54,6 +55,16 @@ UNKEYED: Final = (
     " run again goes on from it"
 )
 STOPPED: Final = "error: the run stopped: the hand-over's list keeps the VMs left, and control run again goes on"
+# §16.11
+UNREAD: Final = (
+    "error: {name} took the fleet's key, but the controller's read job's account aw-reader was not made there ({why}):"
+    " the hand-over's list keeps it, and control run again goes on from it"
+)
+READ_MADE: Final = "The controller's read job's account aw-reader is made on {name}, its rule the held probe's alone."
+READ_UNTAKEN: Final = (
+    "The controller's status does not read {person} on {name} ({why}), so no read account is made there."
+)
+READER_GONE: Final = "The read job's account aw-reader, its rule and its key line are removed, read back so."
 RETIRE_GONE: Final = (
     "{name} is no VM of the fleet's pools now (the pool {pool} on the host {host} read last), so it is taken off the"
     " retire's list."
@@ -180,10 +191,12 @@ async def _one(
     name: str,
     key: ssh_keys.Key,
     ids: tuple[str, str],
+    reader: str = "",
 ) -> tuple[str, str]:
     """name handed over: the fleet's key put on its account (the record's automation account, else vm_user's) over its
-    master, then its cloud-init keys set to it as the administrator; what it says, and the VM's identity ("" where no
-    VM of the pool is name now, GONE)."""
+    master, then its cloud-init keys set to it as the administrator, then, given reader, the probe key's public line,
+    the read job's account made there (_reader_made); what it says, and the VM's identity ("" where no VM of the pool
+    is name now, GONE)."""
     import asyncio
 
     try:
@@ -228,7 +241,45 @@ async def _one(
     keyed = KEYED.format(name=name, account=reached.account, file=added.file)
     unsaid = (UNSAID.format(name=name, file=added.file),) if added.source == keylines.DEFAULTED else ()
     sources = (*unsaid, *((keylines.COMMAND.format(name=name),) if added.command else ()))
-    return (ELSEWHERE.format(keyed=keyed, sources="; ".join(sources)) if sources else keyed), target.identity
+    said = ELSEWHERE.format(keyed=keyed, sources="; ".join(sources)) if sources else keyed
+    read = await _reader_made(ctx, host, reached, target.user, name, reader) if reader else ""
+    return " ".join(each for each in (said, read) if each), target.identity
+
+
+async def _reader_made(ctx: Context, host: Host, reached: runner.Target, person: str, name: str, reader: str) -> str:
+    """The read job's account made on name as a controller's configure makes it (account.reader, card L93): its rule
+    the held probe's of person and the workspace configure reads (vm_projects_dir, else projects in person's home),
+    its key reader's line; what it says, said where the gate's words refuse them; Refused, UNREAD, where not made."""
+    from .. import sessions
+    from ..engine.configure import home_of
+    from ..guest import account
+    from ..guest import reader as read
+
+    key = ssh_keys.parsed(reader)
+    if key is None:
+        return ""
+    env = dict(host.environ)
+    found = await runner.run(ctx.job, reached, ["getent", "passwd", person], None, QUICK, env)
+    try:
+        if not isinstance(found, runner.Done) or found.status != 0:
+            raise ValueError(getattr(found, "said", "") or "getent did not answer")
+        home = home_of(found.lines, person)
+    except ValueError as error:
+        why = f"the home of {person} could not be read: {one_line(str(error), 300)}"
+        raise Refused(UNREAD.format(name=name, why=why)) from None
+    given = host.values.get("vm_projects_dir")
+    folder = sessions.projects_dir(given.value if given is not None else None, home)
+    why = read.unreadable(person, folder)
+    if why:
+        return READ_UNTAKEN.format(person=person, name=name, why=why)
+    password = remote.Password(lambda: host.password)
+    made = await account.reader(
+        ctx.job, reached, key, person, folder, env=env, password=password, python=PYTHON, become_exe=SUDO
+    )
+    if not isinstance(made, account.Made):
+        assert isinstance(made, (account.Refused, account.SudoRefused, account.NotReached))
+        raise Refused(UNREAD.format(name=name, why=one_line(account.sentence(made, read.ACCOUNT), 300)))
+    return READ_MADE.format(name=name)
 
 
 async def handed(
@@ -241,10 +292,12 @@ async def handed(
     fleet_id: str,
     controller: str,
     done: Callable[[str, str], None],
+    reader: str = "",
 ) -> tuple[str, ...]:
-    """Each VM of names handed over in turn, its line in the product's form naming fleet_id and controller, done(name,
-    its identity) called once it is: what each says. Refused, in one sentence, at the first VM refused or where the run
-    stops before a VM or after the last, the rest left."""
+    """Each VM of names handed over in turn, its line in the product's form naming fleet_id and controller, the read
+    job's account made with reader, the probe key's public line, where given, done(name, its identity) called once it
+    is: what each says. Refused, in one sentence, at the first VM refused or where the run stops before a VM or after
+    the last, the rest left."""
     import asyncio
 
     if not names:
@@ -257,7 +310,7 @@ async def handed(
     for name in names:
         if ctx.stopping.is_set():
             raise Refused(STOPPED)
-        said, identity = await _one(ctx, host, route, admin, name, key, (fleet_id, controller))
+        said, identity = await _one(ctx, host, route, admin, name, key, (fleet_id, controller), reader=reader)
         told.append(said)
         await asyncio.to_thread(done, name, identity)
     if ctx.stopping.is_set():
@@ -435,7 +488,33 @@ async def unkeyed(
         if left:
             told.append(UNREMOVED.format(name=name, why="; ".join(left)))
             continue
+        unread, gone = await _reader_dropped(ctx, host, found[0])
+        if unread:
+            told.append(UNREMOVED.format(name=name, why=unread))
+            continue
         kept = (MIXED.format(name=name, lines=", ".join(mixed)),) if mixed else ()
-        told.append(" ".join((REMOVED.format(name=name, account=found[0].account), *removed.said(name), *kept)))
+        said = (REMOVED.format(name=name, account=found[0].account), *removed.said(name), *kept, *gone)
+        told.append(" ".join(said))
         await asyncio.to_thread(done, name)
     return tuple(told)
+
+
+async def _reader_dropped(ctx: Context, host: Host, reached: runner.Target) -> tuple[str, tuple[str, ...]]:
+    """Step 8's last act on a VM (card L93): the read job's account aw-reader removed whole through reached's sudo,
+    its rule and key line first, then read back (account.reader_drop): why it was not ("" where it was), and what is
+    said where one was removed."""
+    from ..guest import account
+    from ..guest import reader as read
+
+    password = remote.Password(lambda: host.password)
+    try:
+        dropped = await account.reader_drop(
+            ctx.job, reached, env=dict(host.environ), password=password, python=PYTHON, become_exe=SUDO
+        )
+    except runner.Refused as refused:
+        return one_line(str(refused), 300), ()
+    if isinstance(dropped, account.Dropped):
+        return "", (READER_GONE,) if dropped.dropped else ()
+    assert isinstance(dropped, (account.Refused, account.SudoRefused, account.NotReached))
+    why = one_line(account.sentence(dropped, read.ACCOUNT), 300)
+    return f"its read job's account {read.ACCOUNT} was not removed: {why}", ()

@@ -1,8 +1,8 @@
 """The automation account of an adopted machine, aw-auto, by the helper's verbs as root through guest/remote.py's
 helper (card L20d, X73; docs/architecture/engine/10-guest.md §16.10): made with its rule and keys (`make`), its keys
 made exact (`exact`), its sessions of some keys ended (`end`), removed whole (`drop`); each outcome held to its fixed
-words and counts (`outcome`), said by `sentence`; aw-bootstrap (`bootstrap`, L20g) and aw-reader (`reader`, L93) made
-alike; the retire ends some keys' sessions on the person's own account alike (`sessions`, L96)."""
+words and counts (`outcome`), said by `sentence`; aw-bootstrap (`bootstrap`, L20g) and aw-reader (`reader`,
+`reader_drop`, L93) alike; the retire ends some keys' sessions on the person's own account alike (`sessions`, L96)."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ COMMENT = "agent-warehouse automation"
 MAKE, KEYS, END, DROP = "account-make", "account-keys", "account-end", "account-drop"
 BOOTSTRAP, BOOTSTRAP_MAKE = "aw-bootstrap", "bootstrap-make"
 SESSIONS = "sessions-end"
-READER_MAKE = "reader-make"
+READER_MAKE, READER_DROP = "reader-make", "reader-drop"
 LIMITS = runner.Limits(seconds=60)
 KEYS_MOST = 64
 LOGINS_MOST = 8
@@ -175,13 +175,14 @@ def _done(verb: str, line: Mapping[str, object]) -> Outcome:
         END: {"ended"},
         SESSIONS: {"ended"},
         DROP: {"dropped", "swept"} if "swept" in line else {"dropped"},
+        READER_DROP: {"dropped", "swept"} if "swept" in line else {"dropped"},
     }
     if set(line) != shapes[verb]:
         return NotReached(BAD_ANSWER)
     if verb in (END, SESSIONS):
         ended = _count(line["ended"])
         return Ended(ended) if ended is not None else NotReached(BAD_ANSWER)
-    if verb == DROP:
+    if verb in (DROP, READER_DROP):
         swept, dropped = _count(line.get("swept", 0)), line["dropped"]
         return Dropped(dropped, swept) if isinstance(dropped, bool) and swept is not None else NotReached(BAD_ANSWER)
     removed, left, changed = _count(line["removed"]), _count(line["left"]), line["changed"]
@@ -407,6 +408,25 @@ async def sessions(
     if not prints or len(prints) > KEYS_MOST or not held:
         raise runner.Refused(f"sessions-end is given 1 to {KEYS_MOST} fingerprints, as ssh-keygen -l prints them")
     return await _verb(SESSIONS, job, target, {"keys": prints}, env, password, python, become_exe, limits, started)
+
+
+async def reader_drop(
+    job: Job,
+    target: runner.Target,
+    *,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+) -> Outcome:
+    """A VM's read job's account removed whole as drop removes the automation account, through target's sudo (card
+    L93); runner's Refused, nothing asked, where target logs in as it."""
+    from claude_vm.guest import reader as read
+
+    if target.account == read.ACCOUNT:
+        raise runner.Refused("the read job's account is removed through another account, never its own session")
+    return await _verb(READER_DROP, job, target, {}, env, password, python, become_exe, limits, None)
 
 
 async def drop(

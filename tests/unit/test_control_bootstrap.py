@@ -1388,17 +1388,20 @@ def _unhanded(first: Path, into: Path) -> Path:
     return _before_the_last_step(first, into, handing=False)
 
 
-def _handing(monkeypatch, base: str, at: Path, refused: dict[str, str], urls: dict | None = None) -> list[tuple]:
+def _handing(
+    monkeypatch, base: str, at: Path, refused: dict[str, str], urls: dict | None = None, readers: list | None = None
+) -> list[tuple]:
     """Each VM's hand-over (machines._one) stood in, its route too: each one met, with the list of the record at at
     and the controller it and the pool POOL's mark at base name then, what it was given, its host's name and the URL
-    its administrator signed in at (urls', _signing); refused["name"]'s refused, and the run stopped (ctx.stopping) once
-    refused["after"]'s is handed over."""
+    its administrator signed in at (urls', _signing), the probe line it was given in readers; refused["name"]'s
+    refused, and the run stopped (ctx.stopping) once refused["after"]'s is handed over."""
     met: list[tuple] = []
 
     async def settle(_ctx, _host) -> object:
         return types.SimpleNamespace()
 
-    async def one(_ctx, _host, _route, _admin, name, key, ids) -> tuple[str, str]:
+    async def one(_ctx, _host, _route, _admin, name, key, ids, reader="") -> tuple[str, str]:
+        (readers if readers is not None else []).append(reader)
         found = record.read(_home(at))
         assert found is not None and found.handing_over is not None
         named = mark.parse(_comment(base)).controller
@@ -1439,7 +1442,8 @@ def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_control
     base, _ = host
     refused, left, handed = STOPS[stop]
     first, again = tmp_path / "first", tmp_path / "again"
-    met = _handing(monkeypatch, base, first, dict(refused))
+    readers: list[str] = []
+    met = _handing(monkeypatch, base, first, dict(refused), readers=readers)
     login = {"Administrator:": ADMIN, "Password:": Secret(PASSWORD), "(yes/no)": "yes"}
     given = {"address": "192.0.2.60/24", "gateway": "192.0.2.1"}
     steps = {"hand": [LOST]} if stop == "hand" else {}
@@ -1466,6 +1470,7 @@ def test_the_vms_are_handed_over_before_the_mark_and_the_record_name_the_control
     kept = control.recorded(folder)
     assert (kept["fleet_key"], kept.get("handed", [])) == (FLEET_KEY, [f"id-{name}" for name in handed])
     assert control.probe_line(kept) == PROBE_KEY  # test: review 727's H1, the probe key kept for the record
+    assert readers == [PROBE_KEY] * len(met)  # test: review 730's M1, each VM's hand-over given the probe key's line
     # test: card L67, each VM's name kept beside its identity, which the take says (X25a's F5)
     assert kept.get(control.HANDED_NAMES, {}) == {f"id-{name}": name for name in handed}
     _copied(first, again)
@@ -2896,8 +2901,8 @@ def _keying(monkeypatch, two) -> None:
     _pve(two[0], "PUT", f"nodes/{NODE}/qemu/{KEYED_ON_TWO}/config", description=notes)
     stood = machines._one
 
-    async def one(ctx, on, route, admin, name, key, ids):
-        said = await stood(ctx, on, route, admin, name, key, ids)
+    async def one(ctx, on, route, admin, name, key, ids, reader=""):
+        said = await stood(ctx, on, route, admin, name, key, ids, reader=reader)
         if on.name == TWO:
             member = ownership.Member.read(admin.config(NODE, KEYED_ON_TWO), twins=())
             outside.machine_keys(admin, ownership.owned(member), keylines.product_line(key, *ids))

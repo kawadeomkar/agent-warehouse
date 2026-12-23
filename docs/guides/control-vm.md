@@ -451,10 +451,11 @@ again (it then says what is left, and asks for the fleet's ID again):
    has no control VM.
 4. The control VM's key is taken out of every VM, and with it each key whose every line there has no options and a
    comment naming this fleet and the control VM, found by the record's IDs. A key that also has a line of another
-   form, which may be yours, keeps all its lines, said with where they are. A line with options, such as the read
-   line a probe key is given, and the hop key's line on a host, are not among them: their writers take them out. A
-   VM that is not reached stays on the retire's list, said, until a run again reaches it, and nothing below runs
-   before the list is empty.
+   form, which may be yours, keeps all its lines, said with where they are. The control VM's read account on each VM,
+   `aw-reader`, is removed whole with its sudo rule and its key line, and one that agent-warehouse did not make is
+   refused and left to you. The hop key's line on a host is not among them: its writer takes it out. A VM that is not
+   reached, or whose read account is not removed, stays on the retire's list, said, until a run again goes on, and
+   nothing below runs before the list is empty.
 5. As each host's administrator, the same one `aw control` signs in as, asked once for the run and again only where a
    login runs out: the token the fleet runs on is made again, its new secret sealed in this computer's vault, and the
    status reads' token deleted, so that nothing the control VM held opens anything.

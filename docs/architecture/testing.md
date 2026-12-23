@@ -950,7 +950,9 @@ approval, which the computer's passkey kept from the passkeys step gives on the 
 (review 713's M-b): the VM gone from the fake, its host key unfiled from the key holder, its release logging out the
 VM's own Tailscale node (a mount namespace of the stand-in's own gives it that node, its sudo rule and no `tailscaled`
 unit) and never the control VM's, its device left to delete by hand as the fleet holds no API credential, and the
-person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`). Last, the hand step, its updater waiting
+person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`); then the helper's `reader-drop`, which the
+retire's step 8 runs on each VM, run as root removes `aw-reader`, its home and its rule, read back so, and run again
+finds none (review 730's H1). Last, the hand step, its updater waiting
 first for the status read the destroy's end and the service's restart make due (card L88a; the driver waits for no
 job, its checks of an update's and an install's words taking off the sentence such a wait says first, `_unwaited`),
 is refused at an address no interface holds, the updater refusing it with the mark, the key and the account as

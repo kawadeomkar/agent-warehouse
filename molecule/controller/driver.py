@@ -18,11 +18,11 @@ fake Proxmox in the container, then the last step, after which the LAN's SSH is 
 last step the controller's own status read job runs on that fleet, under its unit as installed, and a computer's device
 asks status of it through the bridge, then deploys a VM there, which its job makes at the fake and reaches by
 the fleet key, its read job's account made there as a controller's configure makes it and read inside by the
-controller's status, and destroys it. Then aw control itself runs whole on that fleet at a pseudo-terminal in the
-computer's namespace, against the control VM as a new one but for its release (step 4 finds 0.0.3-scenario running
-and changes nothing), and ends with the computer's fleet record and the pool's mark naming the controller. Its
-rebuild case restores an export onto the control VM with the service's state folder never made, and the service
-starts on the store.
+controller's status, destroys it, and removes that account as the retire does. Then aw control itself runs whole on
+that fleet at a pseudo-terminal in the computer's namespace, against the control VM as a new one but for its release
+(step 4 finds 0.0.3-scenario running and changes nothing), and ends with the computer's fleet record and the pool's
+mark naming the controller. Its rebuild case restores an export onto the control VM with the service's state folder
+never made, and the service starts on the store.
 """
 
 from __future__ import annotations
@@ -1707,6 +1707,27 @@ def _reader_made(container: str, seen: dict[str, Any], publics: object, failed: 
     return said | {"held": held}
 
 
+def _reader_dropped(container: str, failed: list[str]) -> dict[str, object]:
+    """Card L93, review 730's H1: the helper's reader-drop, which the retire's step 8 runs on each VM, run as root
+    where reader-make made aw-reader: the account, its home and its rule gone, read back so; run again, none there."""
+    from claude_vm.guest import account, bundle, remote
+
+    said: dict[str, object] = {}
+    for run in ("dropped", "again"):
+        script = bundle.script([account.READER_DROP], {}).encode()
+        ran = subprocess.run(["docker", "exec", "-i", container, *bundle.command()], input=script, capture_output=True,
+                             timeout=120, check=False)  # fmt: skip
+        lines = ran.stdout.decode(errors="replace").splitlines()
+        answered = remote.Answer(ran.returncode, tuple(json.loads(line) for line in lines[1:]), "")
+        said[run] = account.outcome(account.READER_DROP, answered)
+    left = sh(container, f"getent passwd {READER}; ls -d /home/{READER} {READER_RULE} 2>/dev/null")
+    dropped, again = said["dropped"], said["again"]
+    whole = isinstance(dropped, account.Dropped) and dropped.dropped
+    if not whole or again != account.Dropped(False) or left:
+        failed.append(f"reader-drop did not remove the read job's account whole: {said} {left!r}")
+    return {run: repr(each) for run, each in said.items()}
+
+
 def _made(container: str, base: str, seen: dict[str, Any], failed: list[str]) -> dict[str, object]:
     """The VM the deploy made, at the fake and at the key holder: a running member of the pool, its record provisioned
     and keyed, no console password in its configuration, and its host key filed in the key holder's known-hosts file
@@ -1891,6 +1912,7 @@ def deploys(
         if said.get("identity"):
             said["reader"] = _reader_made(container, seen, publics, failed)
             said["destroy"] = _destroyed(container, base, str(said["identity"]), failed)
+            said["unread"] = _reader_dropped(container, failed)
     finally:
         stop.set()
         booting.join(timeout=30)
