@@ -16,7 +16,8 @@ control VM's tailscale0, the computer, the name, the passkeys and approvers (a b
 for the computer and a phone), the saves, the import of a fleet this computer made with aw init and exported against a
 fake Proxmox in the container, then the last step, after which the LAN's SSH is closed; between the import and the
 last step the controller's own status read job runs on that fleet, under its unit as installed, and a computer's device
-asks status of it through the bridge. Then aw control itself runs whole on that fleet at a pseudo-terminal in the
+asks status of it through the bridge, then deploys a VM there, which its job makes at the fake and reaches by
+the fleet key, and destroys it. Then aw control itself runs whole on that fleet at a pseudo-terminal in the
 computer's namespace, against the control VM as a new one but for its release (step 4 finds 0.0.3-scenario running
 and changes nothing), and ends with the computer's fleet record and the pool's mark naming the controller. Its
 rebuild case restores an export onto the control VM with the service's state folder never made, and the service
@@ -908,7 +909,8 @@ DEVICES = (
 # a browser and its passkey stood in, behind Serve: each request at the page's socket with the headers Serve forwards
 # and a browser sends, the passkeys P-256 keys of their own (test_control_approvals.py's Soft); the computer's part
 # enrols its passkey by the first link, its key and session kept in PAGE_KEPT for the phone's part, which adds a phone
-# on the page, approves it with that passkey, and joins and enrols it from the phone's node
+# on the page, approves it with that passkey, and joins and enrols it from the phone's node; the approve part signs an
+# approval with that passkey (L59d's destroy)
 PAGE_KEPT = "/root/scenario-page.json"
 PAGE = (
     "import base64, hashlib, http.client, json, os, re, socket, sys\n"
@@ -989,6 +991,20 @@ PAGE = (
     "        kept = {'key': pem, 'credential': b64(computer.credential), 'cookie': cookies.get(given['computer'])}\n"
     "        with open(os.open(given['kept'], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as file:\n"
     "            json.dump(kept, file)\n"
+    "    elif part == 'approve':\n"
+    "        with open(given['kept']) as file:\n"
+    "            kept = json.load(file)\n"
+    "        cookies[given['computer']] = kept['cookie']\n"
+    "        key = serialization.load_pem_private_key(kept['key'].encode(), None)\n"
+    "        computer = Soft(key, base64.urlsafe_b64decode(kept['credential'] + '=='))\n"
+    "        approval = given['approval']\n"
+    "        shown = asked('/call/approval.get', given['computer'], {'approval': approval})[1].get('result') or {}\n"
+    "        response = computer.asserted(shown['publicKey']['challenge'], 2)\n"
+    "        approve = {'approval': approval, 'response': response}\n"
+    "        signed = asked('/call/approval.approve', given['computer'], approve)\n"
+    "        said['approved'] = (signed[1].get('result') or {}).get('state')\n"
+    "        said['job'] = (signed[1].get('result') or {}).get('id')\n"
+    "        said['approve said'] = [shown.get('reason'), signed]\n"
     "    else:\n"
     "        with open(given['kept']) as file:\n"
     "            kept = json.load(file)\n"
@@ -1499,6 +1515,332 @@ def job(container: str, failed: list[str]) -> dict[str, object]:
     return said
 
 
+# L59d: a VM a computer's device asks the controller to deploy through the bridge, cloned at the fake from its usable
+# template (_templated) and booted as a machine of the jump case's NAMESPACE: its sshd at the address the fake's guest
+# agent gives its VMID (fake_pve_api.agent_interfaces), its account's keys the lines its settings call sent (_booted);
+# a mount namespace of its own (MADE_START) gives it what cloud-init and its own node would: its account's sudo rule,
+# a Tailscale node that has joined (fake_tailscale.sh's state in MADE_ROOT, not the control VM's TAILNET_STATE), and
+# no tailscaled unit, so that a release never starts the container's own daemon
+MADE = "scenario-made"
+DEPLOYER = "scenario_deployer"
+DEPLOYER_KEY = "/root/scenario-deployer"
+MADE_CONF = "/etc/ssh/scenario-made.conf"
+MADE_HOST = "/etc/ssh/scenario-made-host"
+MADE_KEYS = "/etc/ssh/scenario-made-keys"
+MADE_PID = "/run/scenario-made.pid"
+MADE_SSHD = (
+    "ListenAddress {address}:22\n"
+    f"HostKey {MADE_HOST}\nPidFile {MADE_PID}\nAuthorizedKeysFile {MADE_KEYS}/%u\n"
+    "PasswordAuthentication no\nKbdInteractiveAuthentication no\n"
+)
+ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+MADE_ROOT = "/var/lib/scenario-made"
+MADE_NODE = "nScenarioMade1"
+MADE_START = (
+    "set -e\n"
+    f"mount --bind {MADE_ROOT}/sudoers.d /etc/sudoers.d\n"
+    f"mount --bind {MADE_ROOT}/tailscale {TAILNET_STATE}\n"
+    "mount -t tmpfs scenario-made /lib/systemd/system\n"
+    f"exec /usr/sbin/sshd -f {MADE_CONF}\n"
+)
+# the read job's row due now, as the scheduler's next tick finds it
+DUE = (
+    "import sqlite3, sys, time\n"
+    "from claude_vm.control.service import store\n"
+    "with sqlite3.connect(store.PATH, timeout=30) as connection:\n"
+    "    due = (int(time.time()), sys.argv[1])\n"
+    "    found = connection.execute('UPDATE schedules SET due_at = ? WHERE name = ?', due)\n"
+    "print(found.rowcount)\n"
+)
+ASKING = (
+    "import json, secrets, subprocess, sys, time\n"
+    "key, account, seconds, mode, given = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]\n"
+    "argv = ['timeout', seconds, 'ssh', '-T', '-i', key, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',\n"
+    "        '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null', '-o', 'LogLevel=ERROR',\n"
+    "        f'{account}@127.0.0.1', 'api']\n"
+    "child = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)\n"
+    "said, texts, job = {}, [], None\n\n\n"
+    "def sent(ident, method, params):\n"
+    "    child.stdin.write(json.dumps({'jsonrpc': '2.0', 'id': ident, 'method': method, 'params': params}) + '\\n')\n"
+    "    child.stdin.flush()\n\n\n"
+    "def answer(ident):\n"
+    "    for line in child.stdout:\n"
+    "        found = json.loads(line)\n"
+    "        if found.get('id') == ident:\n"
+    "            return found\n"
+    "    return {}\n\n\n"
+    "sent(1, 'hello', {})\n"
+    "said['hello'] = answer(1)\n"
+    "if mode == 'ask':\n"
+    "    asked = json.loads(given)\n"
+    "    sent(2, asked['method'], {**asked['params'], 'request_id': secrets.token_hex(16)})\n"
+    "    said['asked'] = answer(2)\n"
+    "    job = (said['asked'].get('result') or {}).get('id')\n"
+    "elif mode == 'follow':\n"
+    "    job = given\n"
+    "elif mode == 'status':\n"
+    "    for ident in range(2, 602):\n"
+    "        sent(ident, 'status', {})\n"
+    "        said['shown'] = answer(ident)\n"
+    "        read = (said['shown'].get('result') or {}).get('read_job')\n"
+    "        if read and read != given:\n"
+    "            said['read'] = read\n"
+    "            break\n"
+    "        time.sleep(1)\n"
+    "else:\n"
+    "    for ident in range(2, 122):\n"
+    "        sent(ident, 'approval.read', {'approval': given})\n"
+    "        said['read'] = answer(ident)\n"
+    "        read = said['read'].get('result') or {}\n"
+    "        if read.get('state') == 'approved':\n"
+    "            job = read.get('job_id')\n"
+    "            break\n"
+    "        time.sleep(1)\n"
+    "if isinstance(job, str):\n"
+    "    said['job'] = job\n"
+    "    sent(200, 'job.follow', {'id': job, 'after': 0})\n"
+    "    for line in child.stdout:\n"
+    "        found = json.loads(line)\n"
+    "        params = found.get('params') or {}\n"
+    "        if found.get('id') == 200:\n"
+    "            said['follow'] = found\n"
+    "        elif params.get('id') == job and found.get('method') == 'job.ended':\n"
+    "            said['ended'] = params.get('state')\n"
+    "            break\n"
+    "        elif params.get('id') == job:\n"
+    "            texts.append(str((params.get('event') or {}).get('text') or ''))\n"
+    "said['said'] = [text for text in texts if text]\n"
+    "child.stdin.close()\n"
+    "child.wait(timeout=30)\n"
+    "print(json.dumps(said))\n"
+)
+
+
+def _booted(container: str, base: str, stop: threading.Event, seen: dict[str, Any]) -> None:
+    """cloud-init's part in the VM a deploy clones as MADE (card L81): once the fake lists it and its cloud-init drive,
+    which a start writes from the configuration as it then stood (GET .../cloudinit's values, as Proxmox answers it),
+    holds keys (sshkeys), those lines written as the keys of the account the drive's ciuser names, made where the
+    machine has none, then its sshd started in NAMESPACE at the address the fake's guest agent gives its VMID; what it
+    found, in seen. Keys the configuration gained after the start are pending, never the drive's, so a VM booted
+    without them stays so (review 725's L1)."""
+    import urllib.error
+    import urllib.parse
+
+    while not stop.wait(0.5):
+        try:
+            listed = _pve(base, "GET", "cluster/resources")["data"]
+            vm = next((each for each in listed if each.get("name") == MADE and each.get("type") == "qemu"), None)
+            items = [] if vm is None else _pve(base, "GET", f"nodes/{vm['node']}/qemu/{vm['vmid']}/cloudinit")["data"]
+            drive = {str(each["key"]): each["value"] for each in items if "value" in each}
+        except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError):
+            continue
+        public = urllib.parse.unquote(str(drive.get("sshkeys") or "")).strip()
+        if vm is None or not public:
+            continue
+        vmid, account = int(vm["vmid"]), str(drive.get("ciuser") or "")
+        address = f"192.0.2.{vmid % 200 + 50}"
+        seen |= {"vmid": vmid, "node": vm["node"], "user": account, "address": address, "keys": public.splitlines()}
+        if not ACCOUNT.fullmatch(account):
+            return
+        try:
+            sh(container, f"id {account} >/dev/null 2>&1 || useradd -m -p '*' -s /bin/bash {account}")
+            keys = f"{MADE_KEYS}/{account}"
+            sh(container, f"install -d -m 0755 {MADE_KEYS}")
+            docker(container, "sh", "-c", f"cat > {keys} && chmod 0644 {keys}", given=f"{public}\n".encode())
+            held = ("ip", "addr", "replace", f"{address}/24", "dev", "mach1")
+            docker(container, "ip", "netns", "exec", NAMESPACE, *held)
+            docker(container, "sh", "-c", f"cat > {MADE_CONF}", given=MADE_SSHD.format(address=address).encode())
+            sh(container, f"[ -e {MADE_HOST} ] || ssh-keygen -q -t ed25519 -N '' -f {MADE_HOST}")
+            node = f"{MADE_ROOT}/tailscale"
+            sh(container, f"rm -rf {MADE_ROOT}; install -d -m 0755 {MADE_ROOT}/sudoers.d {node}; touch {node}/joined")
+            sh(container, f"printf %s {MADE_NODE} > {node}/node-id; printf %s {MADE} > {node}/prefs-hostname")
+            rule = f"{MADE_ROOT}/sudoers.d/{MADE}"
+            sh(container, f"echo '{account} ALL=(ALL) NOPASSWD:ALL' > {rule}; chmod 0440 {rule}")
+            started = ("unshare", "-m", "--propagation", "private", "sh", "-c", MADE_START)
+            docker(container, "ip", "netns", "exec", NAMESPACE, *started)
+            seen["sshd"] = "started"
+        except SystemExit as error:
+            seen["sshd"] = str(error)
+        return
+
+
+def _made(container: str, base: str, seen: dict[str, Any], failed: list[str]) -> dict[str, object]:
+    """The VM the deploy made, at the fake and at the key holder: a running member of the pool, its record provisioned
+    and keyed, no console password in its configuration, and its host key filed in the key holder's known-hosts file
+    under its identity, the key its sshd holds."""
+    from claude_vm import proxmox
+    from claude_vm.control.keys import relay
+    from claude_vm.pve import record as block
+
+    vmid, node = seen.get("vmid"), seen.get("node")
+    if vmid is None or seen.get("sshd") != "started":
+        failed.append(f"the deploy's clone was never booted at the fake: {seen}")
+        return {}
+    members = (_pve(base, "GET", f"pools/{POOL}")["data"] or {}).get("members") or []
+    config = _pve(base, "GET", f"nodes/{node}/qemu/{vmid}/config")["data"]
+    fields = block.parse(config.get("description")) or {}
+    vm = {
+        "pooled": any(member.get("vmid") == vmid for member in members),
+        "status": _pve(base, "GET", f"nodes/{node}/qemu/{vmid}/status/current")["data"].get("status"),
+        "provisioned": fields.get("provisioned"),
+        "keyed": fields.get("keyed"),
+        "password": "cipassword" in config,
+    }
+    wanted = {"pooled": True, "status": "running", "provisioned": block.YES, "keyed": block.YES, "password": False}
+    if vm != wanted:
+        failed.append(f"the VM the deploy made, at the fake: {vm}, not {wanted}")
+    identity = proxmox.ssh_host_key_alias(config)
+    host_key = " ".join(docker(container, "cat", f"{MADE_HOST}.pub").split()[:2])
+    known = sh(container, f"cat {relay.KNOWN_HOSTS}").splitlines()
+    filed = [" ".join(line.split()[:3]) for line in known if identity and line.split()[:1] == [identity]]
+    if filed != [f"{identity} {host_key}"]:
+        failed.append(f"the key holder filed {filed} for the VM the deploy made, not its host key under {identity!r}")
+    return {"vm": vm, "identity": identity, "filed": filed}
+
+
+def _asked(container: str, mode: str, given: str) -> dict[str, Any]:
+    """DEPLOYER's session over the bridge (ASKING): a method asked (mode ask, given its JSON), an approval's job read
+    (mode approved, given its ID) or a job's ID given (mode follow), then the job followed to its end; or status asked
+    till it names a read job other than given (mode status)."""
+    session = ("python3", "-I", "-c", ASKING, DEPLOYER_KEY, names.BRIDGE, "900", mode, given)
+    return _json(docker(container, *session, check=False, seconds=1000))
+
+
+def _gone(base: str, seen: dict[str, Any]) -> None:
+    """The VM a deploy made, where a destroy left it at the fake, stopped and deleted there, so that the cases after
+    find the fleet as they made it."""
+    import urllib.error
+
+    if "vmid" not in seen:
+        return
+    held = f"nodes/{seen['node']}/qemu/{seen['vmid']}"
+    try:
+        if any(each.get("vmid") == seen["vmid"] for each in _pve(base, "GET", "cluster/resources")["data"]):
+            _pve(base, "POST", f"{held}/status/stop")
+            _pve(base, "DELETE", held)
+    except (OSError, ValueError, KeyError, urllib.error.URLError):
+        return
+
+
+def _ended(said: dict[str, Any], container: str, verb: str, failed: list[str]) -> str:
+    """The job said's session followed, ended succeeded with its exit record so, else said in failed: its ID."""
+    job = str(said.get("job") or "")
+    record = _json(docker(container, "cat", f"{names.JOBS_STATE}/{job}/{runs.RECORD}", check=False)) if job else {}
+    said["record"] = record
+    if not job or said.get("ended") != "succeeded" or record.get("outcome") != "succeeded":
+        shown = {key: value for key, value in said.items() if key != "said"} | {"said": (said.get("said") or [])[-20:]}
+        failed.append(f"the {verb} asked through the bridge did not end succeeded: {shown}")
+    return job
+
+
+def _destroyed(container: str, base: str, identity: str, failed: list[str]) -> dict[str, Any]:
+    """Review 713's M-b (L46r's Tests): the destroy of MADE asked through the bridge with its name typed, waiting for
+    its approval, which the computer's passkey gives on the page (PAGE's approve part), then followed to its end: the
+    VM gone from the fake; its host key unfiled from the key holder once gone; its release logging out the VM's own
+    Tailscale node, never the control VM's, its device left to delete by hand (the fleet holds no API credential); and
+    the person's alias left for their next aw code. The service knows the VM a request names from its newest status
+    read, so the read job is made due first and a read after the deploy waited for, as its schedule would run one."""
+    from claude_vm.control.keys import relay
+    from claude_vm.engine import aliases
+
+    before = str(_asked(container, "status", "").get("read") or "")
+    due = docker(container, _current_python(), "-I", "-c", DUE, names.READ_STATUS, user=names.SERVICE, check=False)
+    read = _asked(container, "status", before)
+    if due != "1" or not read.get("read"):
+        failed.append(f"no status read of the controller's landed after the deploy: {due} {before} {read}")
+        return {"read": read}
+
+    logouts = f"cat {TAILNET_STATE}/calls.log 2>/dev/null | grep -c '^logout'"
+    before = sh(container, logouts)
+    asked = _asked(container, "ask", json.dumps({"method": "destroy", "params": {"names": [MADE], "confirm": MADE}}))
+    data = ((asked.get("asked") or {}).get("error") or {}).get("data") or {}
+    approval = str(data.get("approval") or "")
+    said: dict[str, Any] = {"asked": asked}
+    if data.get("code") != "approval.required" or not approval:
+        failed.append(f"the destroy asked through the bridge did not wait for a person's approval: {asked}")
+        return said
+    given = {"socket": names.PAGE_SOCKET, "name": FULL, "computer": COMPUTER_IP, "kept": PAGE_KEPT}
+    given["approval"] = approval
+    said["page"] = _json(docker(container, _current_python(), "-I", "-c", PAGE, "approve", json.dumps(given)))
+    if said["page"].get("approved") not in ("approved", "running"):
+        failed.append(f"the destroy's approval was not given by the computer's passkey on the page: {said['page']}")
+        return said
+    job = said["page"].get("job")
+    started = ("follow", job) if isinstance(job, str) and job else ("approved", approval)
+    said |= _asked(container, *started)
+    _ended(said, container, "destroy", failed)
+    texts = [str(text) for text in said.get("said") or ()]
+    listed = _pve(base, "GET", "cluster/resources")["data"]
+    gone: dict[str, Any] = {"listed": [each.get("vmid") for each in listed if each.get("name") == MADE]}
+    known = sh(container, f"cat {relay.KNOWN_HOSTS}").splitlines()
+    gone["filed"] = [line for line in known if line.split()[:1] == [identity]]
+    if gone != {"listed": [], "filed": []}:
+        failed.append(f"the VM the destroy named is still at the fake, or its host key still filed: {gone}")
+    node = f"{MADE_ROOT}/tailscale"
+    gone["node"] = sh(container, f"cat {node}/state; echo; cat {node}/calls.log | grep -c '^logout'").split()
+    gone["control's node"] = [before, sh(container, logouts)]
+    released = [text for text in texts if "Tailscale: logged out; its device stays in your tailnet" in text]
+    if gone["node"] != ["NeedsLogin", "1"] or gone["control's node"] != [before, before] or not released:
+        failed.append(f"the destroy's release did not log out the VM's own Tailscale node alone: {gone} {texts[-20:]}")
+    alias = aliases.ELSEWHERE_ALIAS.partition("{line}")[0].format(name=MADE)
+    if not any(text.startswith(alias) for text in texts):
+        failed.append(f"the destroy at the controller did not leave the person's alias for their next aw code: {texts}")
+    return said | {"gone": gone}
+
+
+def deploys(
+    container: str, address: str, fleet: dict[str, Any], stored: dict[str, object], failed: list[str]
+) -> dict[str, object]:
+    """L59d (L59's Q11; review 679's L2): a computer's device asks the controller through the bridge to deploy MADE
+    with --only provision, which waits for no approval, and follows its job to its end: the clone made from the fake's
+    usable template, started, its address read from its guest agent, its first boot given the fleet key's line alone
+    in the product's form (the scenario's fleet has no person's key and no console password), its first use's host key
+    filed with the key holder and its login made with the fleet key through the relay (_made); then its destroy
+    (_destroyed)."""
+    from claude_vm.control.keys import store as keys_store
+    from claude_vm.guest import keylines, keys
+
+    base = f"https://{address}:{PVE_PORT}"
+    python = _current_python()
+    again = stored.get("again")
+    publics = again.get("public") if isinstance(again, dict) else None
+    given = publics.get(keys_store.FLEET_KEY) if isinstance(publics, dict) else None
+    found = keys.parsed(given) if isinstance(given, str) else None
+    line = keylines.product_line(found, fleet["fleet"], fleet["controller"]) if found is not None else None
+    sh(container, f"[ -e {DEPLOYER_KEY} ] || ssh-keygen -q -t ed25519 -N '' -f {DEPLOYER_KEY}")
+    public = " ".join(docker(container, "cat", f"{DEPLOYER_KEY}.pub").split()[:2])
+    docker(container, python, "-I", "-c", DEVICE_ROW, DEPLOYER, public, "put", "", user=names.SERVICE)
+    stop, seen = threading.Event(), dict[str, Any]()
+    booting = threading.Thread(target=_booted, args=(container, base, stop, seen), daemon=True)
+    said: dict[str, Any] = {}
+    try:
+        if (active := _restarted(container)) != "active":
+            failed.append(f"the service, before the deploy: {active}")
+        booting.start()
+        asked = {"method": "deploy", "params": {"names": [MADE], "only": "provision"}}
+        said = _asked(container, "ask", json.dumps(asked))
+        said["job"] = said.get("job") or ((said.get("asked") or {}).get("result") or {}).get("id")
+        _ended(said, container, "deploy", failed)
+        stop.set()
+        booting.join(timeout=30)
+        if line is None or seen.get("keys") != [line]:
+            failed.append(f"the VM's first boot was not given the fleet key's line alone: {seen}, not {line}")
+        said |= {"booted": dict(seen), **_made(container, base, seen, failed)}
+        if said.get("identity"):
+            said["destroy"] = _destroyed(container, base, str(said["identity"]), failed)
+    finally:
+        stop.set()
+        booting.join(timeout=30)
+        docker(container, python, "-I", "-c", DEVICE_ROW, DEPLOYER, public, "gone", "", user=names.SERVICE, check=False)
+        sh(container, f"[ -e {MADE_PID} ] && kill $(cat {MADE_PID}); rm -rf {MADE_PID} {PAGE_KEPT} {MADE_ROOT}")
+        if "address" in seen:
+            sh(container, f"ip netns exec {NAMESPACE} ip addr del {seen['address']}/24 dev mach1")
+        _gone(base, seen)
+        if (active := _restarted(container)) != "active":
+            failed.append(f"the service, after the deploy: {active}")
+    return said
+
+
 def _tailnetted(container: str) -> None:
     """The tailnet's stand-ins: fake_tailscale.sh as tailscale (TAILSCALE_RUN), its state in TAILNET_STATE seeded with
     the control VM's node, its tailnet's suffix and the computer's and phone's nodes for whois; Tailscale's own daemon
@@ -1676,10 +2018,7 @@ def passkeys(container: str, address: str, failed: list[str]) -> dict[str, Any]:
     said["one"] = _step(container, address, handover.APPROVERS, wait, at=TAILNET_IP)
     if not page.get("computer enrolled") or (said["one"].get("done"), said["one"].get("signers")) != (False, 1):
         failed.append(f"the computer's passkey enrolled, and the wait stopped with it alone: {page} {said['one']}")
-    try:
-        page = _json(docker(container, _current_python(), "-I", "-c", PAGE, "phone", json.dumps(given), check=False))
-    finally:
-        sh(container, f"rm -f {PAGE_KEPT}")
+    page = _json(docker(container, _current_python(), "-I", "-c", PAGE, "phone", json.dumps(given), check=False))
     said["phone"] = page
     if page.get("approved") != "approved" or not page.get("phone device"):
         failed.append(f"the phone added on the page, approved by the computer's passkey: {page}")
@@ -1941,7 +2280,8 @@ def handed_over(container: str, failed: list[str]) -> dict[str, object]:
     """L18k and L18l: control's hand-over steps in its order (installs is step 4), each stopped or refused and run
     again: the store and the tailnet over the LAN, then over the tailnet from the computer's own node the computer,
     the name, the passkeys and approvers, the saves, the import of a fleet made and exported at a fake Proxmox here,
-    the controller's own read job on it, and the last step; then (L18m) aw control run whole on that fleet, against the
+    the controller's own read job on it, a deploy and a destroy a computer's device asks of it (L59d), and the
+    last step; then (L18m) aw control run whole on that fleet, against the
     control VM made fresh; the stand-ins taken off after."""
     import tempfile
 
@@ -1952,7 +2292,7 @@ def handed_over(container: str, failed: list[str]) -> dict[str, object]:
         sh(container, f"[ -e {COMPUTER_KEY} ] || ssh-keygen -q -t ed25519 -N '' -f {COMPUTER_KEY}")
         with tempfile.TemporaryDirectory(prefix="scenario-fleet-") as scratch:
             fleet = _fleet(container, address, Path(scratch))
-            said["store"] = stores(container, address, fleet, failed)
+            said["store"] = stored = stores(container, address, fleet, failed)
             said["tailnet"] = tailnet(container, address, failed)
             said["computer"] = computer(container, address, failed)
             said["name"] = named(container, address, failed)
@@ -1960,6 +2300,7 @@ def handed_over(container: str, failed: list[str]) -> dict[str, object]:
             said["saves"] = saves(container, address, failed)
             said["import"] = imports(container, address, TAILNET_IP, fleet, failed)
             said["job"] = job(container, failed)
+            said["deploy"] = deploys(container, address, fleet, stored, failed)
             said["hand"] = hands(container, address, failed)
             said["whole"] = whole(container, address, Path(scratch), fleet, failed)
             sh(container, f"rm -rf {scratch}")
