@@ -391,7 +391,7 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     file alone, the job's own (status_read._listed_known), nas never, said as the key holder's (status_pool.UNFILED),
     with no deploy line. Card L84: pi, which opts in to aw-auto, holds the read job's line the hand-over writes on its
     person's account (reader.adopted_line), and the read logs in as that account with no command, its line's gate run
-    alone, and reads it: never as aw-auto."""
+    alone, and reads it: never as aw-auto, and never naming that line as one no list names (review 718's H1)."""
     from claude_vm.ssh import runner
 
     where = paths.home(REPO)
@@ -442,7 +442,7 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     holder = _holder(short, held.host, _audited(held, pki))
     holder.facts = {**holder.facts, "filed": list(relay.filed(known)), "known": list(relay.known(known))}
     adopted = status_given.settings(ours, status_read.LISTED, environ=os.environ)
-    adopted["opts"] = status_given.opts(str(tmp_path / "cache"), only="vms,system")
+    adopted["opts"] = status_given.opts(str(tmp_path / "cache"), only="vms,system,access")
     given = status_read.arguments({held.host: settings, status_read.LISTED: adopted})
     job, ctx = _context(tmp_path / "jobs", short, given, holder, "o", _layered(ours))
     assert await status_read.work(_child(short))(ctx) == "succeeded"
@@ -457,6 +457,7 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, (checked, machines_read["attention"])
     pi = [(item["text"], item["command"]) for item in machines_read["attention"] if item["vm"] == "pi"]
     assert not [text for text, _ in pi if text.startswith("not read")], pi
+    assert not [text for text, _ in pi if "no list names" in text], pi
     logins = [(_login(call["argv"]), call.get("outcome")) for call in listed["pi"].calls()]
     assert {each for each, _ in logins} == {listed["pi"].account} and ("forced" in [each for _, each in logins]), logins
     said = [(item["vm"], item["text"], item["command"]) for item in report["attention"]]

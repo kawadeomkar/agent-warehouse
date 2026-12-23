@@ -59,6 +59,11 @@ DECLINED: Final = (
     "; {file} of {person} holds a copy of the read job's line commented out, which is taken as the owner's no, so the"
     " controller's status does not read it"
 )
+UNREAD: Final = "; the controller's status does not read {person} on {name}, so no read job's line is put on: {why}"
+NARROWED: Final = (
+    "; {count} other line(s) of its key there, not as the read job writes it (an owner's change), taken out"
+)
+UNRESOLVED: Final = "the controller could not read {name}'s settings, so its proof was not begun: {why}"
 UNLINED: Final = "the read job's line was not put on {person} on {name} ({why})"
 UNHANDED: Final = "the job was handed no record of the fleet or no own ID"
 NO_HOME: Final = "getent gave no home of {person}"
@@ -68,7 +73,8 @@ READ_STATES: Final = {"added": "added", "held": "found as it stands"}
 @dataclass(frozen=True)
 class Listed:
     """A listed machine as the controller's machines.yml gives it (opened.Opened.listed): name, address, user, port,
-    and the person's account and vm_projects_dir, the read job's line's words (user's, and "", where none given)."""
+    and the person's account and vm_projects_dir ("" where none given), the read job's line's words; why the
+    machine's settings could not be read, where they could not (unresolved)."""
 
     name: str
     address: str
@@ -76,6 +82,7 @@ class Listed:
     port: int
     person: str = ""
     projects: str = ""
+    unresolved: str = ""
 
 
 def asked(arguments: Mapping[str, object], fields: tuple[str, ...] = SCAN_ASKED) -> str:
@@ -113,13 +120,14 @@ def placed(given: object) -> Listed:
 
     held = given if isinstance(given, Mapping) else {}
     words = [held.get(each) for each in PLACE_FIELDS[:3]]
-    port, person, projects = held.get("port"), held.get("person", words[2]), held.get("projects", "")
+    port, person, projects = held.get("port"), held.get("person"), held.get("projects", "")
     if not all(isinstance(each, str) and each for each in [*words, person]) or type(port) is not int:
         raise Refused(UNPLACED)
-    if not isinstance(projects, str):
+    unresolved = held.get("unresolved", "")
+    if not isinstance(projects, str) or not isinstance(unresolved, str):
         raise Refused(UNPLACED)
     name, address, user = map(str, words)
-    return Listed(name, address, user, int(str(port)), str(person), projects)
+    return Listed(name, address, user, int(str(port)), str(person), projects, unresolved)
 
 
 def _locks(arguments: Mapping[str, object]) -> jobs.Locks:
@@ -202,7 +210,8 @@ async def reached(ctx: Context, identity: str, place: Listed, key: str) -> tuple
 async def lined(ctx: Context, run: Job, target: runner.Target, env: Mapping[str, str], place: Listed) -> str:
     """The read job's line (keylines.add_reader, the probe key's) put on place's person's account, through the account
     proved's sudo where it is another (card L84), its folder vm_projects_dir else ~/projects of the person's home:
-    what the proof says of it; Refused, UNLINED, where it was not put on, but the owner's no (DECLINED)."""
+    what the proof says of it; UNREAD where the gate cannot take the person or folder as its words (root among them);
+    Refused, UNLINED, where it was not put on, but the owner's no (DECLINED)."""
     from claude_vm import sessions
     from claude_vm.control import layer
     from claude_vm.control.job.main import Refused
@@ -210,12 +219,14 @@ async def lined(ctx: Context, run: Job, target: runner.Target, env: Mapping[str,
     from claude_vm.control.service.api import Refused as Answered
     from claude_vm.engine import configure
     from claude_vm.fleet import record
-    from claude_vm.guest import keylines
+    from claude_vm.guest import keylines, reader
     from claude_vm.guest import keys as ssh_keys
     from claude_vm.ssh import runner
     from claude_vm.text import one_line
 
-    person = place.person or place.user
+    person = place.person
+    if not person:
+        raise Refused(UNPLACED)
     files = ctx.files or {}
     own, text = files.get(layer.SELF), files.get(layer.RECORD)
     try:
@@ -237,6 +248,9 @@ async def lined(ctx: Context, run: Job, target: runner.Target, env: Mapping[str,
     except ValueError:
         raise Refused(UNLINED.format(person=person, name=place.name, why=NO_HOME.format(person=person))) from None
     folder = sessions.projects_dir(place.projects, home)
+    why = reader.unreadable(person, folder)
+    if why:
+        return UNREAD.format(person=person, name=place.name, why=why)
     other = "" if person == place.user else person
     try:
         added = await keylines.add_reader(
@@ -245,7 +259,8 @@ async def lined(ctx: Context, run: Job, target: runner.Target, env: Mapping[str,
     except keylines.Refused as refused:
         raise Refused(UNLINED.format(person=person, name=place.name, why=one_line(str(refused), 300))) from None
     if isinstance(added, keylines.Added):
-        return LINED.format(state=READ_STATES[added.state], file=added.file, person=person)
+        said = LINED.format(state=READ_STATES[added.state], file=added.file, person=person)
+        return said + (NARROWED.format(count=added.narrowed) if added.narrowed else "")
     if isinstance(added, keylines.File) and added.state == "declined":
         return DECLINED.format(file=added.file, person=person)
     why = added.why if isinstance(added, keylines.NotReached) else keylines.unadded(added)
@@ -268,6 +283,8 @@ class Prove:
 
         identity, key = asked(ctx.arguments, PROVE_ASKED), keyed(ctx.arguments)
         place = placed(ctx.arguments.get(PLACE))
+        if place.unresolved:
+            raise Refused(UNRESOLVED.format(name=place.name, why=place.unresolved))
         try:
             filed = await ctx.file(identity, key)
         except Answered as refused:

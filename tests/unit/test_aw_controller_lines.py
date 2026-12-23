@@ -195,18 +195,24 @@ def test_status_names_no_line_of_an_active_controller_and_hands_their_keys_to_it
     # The line no list names (status/lines.py's unlisted_keys) leaves the record's active controllers' lines out, none
     # of them "missing" (J19's note, 2026-12-15); a retired one's line left is named, with --remove-key's form (the
     # coordinator's ruling on review 530's L4). Both of status's roads hand the keys: a host's VMs (load) and the
-    # machines machines.yml lists (hostless), from the record each caller holds (L2).
+    # machines machines.yml lists (hostless), from the record each caller holds (L2). The read job's line of this
+    # fleet and an active controller is no line no list names either; another fleet's, or a retired one's, is (review
+    # 718's H1): the listed machines' road hands the IDs that name it.
     account = tmp_path / "account"
     (account / ".ssh").mkdir(parents=True)
     listed, theirs = _key(OWNERS), _key(THEIRS)
-    lines = (listed, _key(ACTIVE, _product(OTHER, C1)), _key(RETIRED, "edited"), theirs)
+    reads = [reader.adopted_line(_key(each), "dev", "/home/dev/projects", comment=_product(fleet_id, controller))
+             for each, fleet_id, controller in ((READ, C3, C1), (READ_THEIRS, OTHER, C1), (LONE, C3, C2))]  # fmt: skip
+    lines = (listed, _key(ACTIVE, _product(OTHER, C1)), _key(RETIRED, "edited"), theirs, *reads)
     (account / ".ssh" / "authorized_keys").write_text("".join(line + "\n" for line in lines))
     (account / ".ssh" / "authorized_keys").chmod(0o600)
     asked = {"listed": [listed], "sshd": {"files": [".ssh/authorized_keys"]}}
-    named = status_probe.authorized({**asked, "controllers": [_key(ACTIVE)]}, str(account))
+    read = {"read": {"fleet": C3, "controllers": [C1]}}
+    named = status_probe.authorized({**asked, "controllers": [_key(ACTIVE)], **read}, str(account))
     alone = status_probe.authorized(asked, str(account))
-    assert [each["fingerprint"] for each in named["unlisted"]] == [_fp(RETIRED), _fp(THEIRS)] and named["missing"] == []
-    assert [each["fingerprint"] for each in alone["unlisted"]] == [_fp(ACTIVE), _fp(RETIRED), _fp(THEIRS)]
+    found = [_fp(RETIRED), _fp(THEIRS), _fp(READ_THEIRS), _fp(LONE)]
+    assert [each["fingerprint"] for each in named["unlisted"]] == found and named["missing"] == []
+    assert [each["fingerprint"] for each in alone["unlisted"]] == [_fp(ACTIVE), *found[:2], _fp(READ), *found[2:]]
     remove = "aw deploy pi --only configure --remove-key <fingerprint>"
     assert f"{_fp(RETIRED)} in .ssh/authorized_keys" in status_lines.unlisted_keys(named["unlisted"], remove)
     where = paths.home(REPO)
@@ -219,14 +225,15 @@ def test_status_names_no_line_of_an_active_controller_and_hands_their_keys_to_it
         vms = status_inputs.load(where, None, status_inputs.Opts(), environ=os.environ)
         [row] = status_inputs.hostless(where, status_inputs.Opts(), environ=os.environ)["listed"]["machines"]
         keys = (vms["per_vm"]["alpha"]["vm"]["asked"]["keys"], vms["vm"]["asked"]["keys"], row["vm"]["asked"]["keys"])
-        return [each.get("controllers") for each in keys]
+        return [(each.get("controllers"), each.get("read")) for each in keys]
 
-    assert handed() == [None, None, None]
+    assert handed() == [(None, None)] * 3
     monkeypatch.setattr(record, "FORMAT", record.CONTROLLED)
     held = record.read(where)
     assert held is not None
     record.write(where, dataclasses.replace(held, format=record.CONTROLLED, controllers=NAMED))
-    assert handed() == [[_key(ACTIVE)]] * 3
+    ours = {"fleet": held.fleet, "controllers": [*([held.controller] if held.controller != record.NONE else []), C1]}
+    assert handed() == [([_key(ACTIVE)], None), ([_key(ACTIVE)], None), ([_key(ACTIVE)], ours)]
 
 
 def _released(

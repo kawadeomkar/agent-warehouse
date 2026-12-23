@@ -62,8 +62,9 @@
   answers and the person's agent never signs.
 - `offered(machine, line)` lets a login of its own (ControlPath none) in only where a line of line's key stands in the
   account's authorized_keys or authorized_keys2, as sshd would; one riding a socket, a master the stand-in keeps live,
-  is asked nothing. A login that gives no command runs the command= of that key's line, as sshd runs a forced command
-  (the read job's line, card L84), and is refused where the line has none.
+  is asked nothing. A login runs the command= of that key's line where it has one, as sshd runs a forced command (the
+  read job's line, card L84), the command it gave, if any, in SSH_ORIGINAL_COMMAND; one that gives none is refused
+  where the line has none.
 - `filed(machine, path)` files the machine's key under its identity in the known-hosts file at path, as B5 files one;
   `target(machine)` is the machine as B3's runner reaches it, its key checked strictly in the file `filed` writes by
   default, marked as a route marks one (runner.Target.routed_as, with what it was decided from): straight at it, or
@@ -999,10 +1000,14 @@ if hop is None and os.path.exists(os.path.join(machine["directory"], "says")):
     with open(os.path.join(machine["directory"], "says")) as words:
         log(calls, "said")
         said(words.read().rstrip("\n"), 255)
-if not command and os.path.exists(offered):
+original = None
+if os.path.exists(offered):
     with open(offered) as held:
-        command = forced(machine["home"], held.read().strip())
-    log(calls, "forced" if command else "no forced command")
+        made = forced(machine["home"], held.read().strip())
+    if made:
+        original, command = (" ".join(command) if command else None), made
+    if made or not command:
+        log(calls, "forced" if made else "no forced command")
 if not command:
     log(calls, "refused: no command")
     said("stand-in ssh: no command given: a stand-in machine runs a command, never a shell", 255)
@@ -1060,6 +1065,8 @@ line = re.sub(
     rf"(?<![^\s'\"]){re.escape(PYTHON)}(?![^\s'\"])", os.path.join(machine["directory"], "bin", "python3"), line
 )
 env = {"HOME": machine["home"], "PATH": machine["path"], "STAND_IN": machine["home"], "GIT_CONFIG_NOSYSTEM": "1"}
+if original is not None:
+    env["SSH_ORIGINAL_COMMAND"] = original
 if os.path.exists(os.path.join(machine["directory"], "connection")):
     with open(os.path.join(machine["directory"], "connection")) as reached:
         env["SSH_CONNECTION"] = reached.read().strip()

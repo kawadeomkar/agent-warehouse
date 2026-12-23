@@ -21,7 +21,7 @@ NOT_PINNED: Final = "not the pinned script"
 AFTER_HOST: Final = "a command was given after the host"
 ACCOUNT: Final = "aw-reader"
 SUDO: Final = "/usr/bin/sudo"
-TAKEN: Final = ("upgrades", "timeout", "npm", "wanted", "listed", "known", "unit")
+TAKEN: Final = ("upgrades", "timeout", "npm", "wanted", "listed", "known", "unit", "read")
 WORD: Final = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 FOLDER: Final = re.compile(r"/[A-Za-z0-9._/-]{0,255}")
 DIGEST: Final = re.compile(r"[0-9a-f]{64}")
@@ -58,6 +58,16 @@ def _words(account: str, folder: str) -> tuple[str, str]:
     if not FOLDER.fullmatch(folder) or ".." in folder.split("/"):
         raise ValueError("a reader's projects folder is an absolute path of plain words")
     return account, folder
+
+
+def unreadable(account: str, folder: str) -> str:
+    """Why a gate cannot be given account and folder as its words (root, a word not plain, a folder not absolute and
+    plain), in one clause; "" where it can (card L84: such a machine is handed over unread)."""
+    try:
+        _words(account, folder)
+    except ValueError as error:
+        return str(error)
+    return ""
 
 
 def code(pins: Sequence[str], seconds: int = SECONDS, bound: int = BOUND) -> str:
@@ -128,18 +138,21 @@ def _part(asked: Mapping[str, object], name: str) -> Mapping[str, object]:
 
 
 def held(asked: Mapping[str, object]) -> dict[str, object]:
-    """Of status's ask of a VM (the probe's asked, apt's known in its system), what a held probe takes: TAKEN alone."""
+    """Of status's ask of a VM (the probe's asked, apt's known in its system), what a held probe takes: TAKEN alone,
+    the keys' (listed, read) only where it asks them (card L84)."""
     system, listed, claude = _part(asked, "system"), _part(asked, "keys").get("listed"), _part(asked, "claude")
     found: dict[str, object] = {
         "upgrades": system.get("upgrades", True) is True,
         "timeout": system.get("timeout", 5),
         "npm": claude.get("npm") is True,
         "wanted": _part(asked, "tailscale").get("wanted") is True,
-        "listed": list(listed) if isinstance(listed, list) else [],
+        **({"listed": list(listed) if isinstance(listed, list) else []} if "keys" in asked else {}),
     }
-    known, unit = system.get("known"), claude.get("unit")
+    known, unit, read = system.get("known"), claude.get("unit"), _part(asked, "keys").get("read")
     if isinstance(known, Mapping) and set(known) == {"key", "upgrades", "security"}:
         found["known"] = dict(known)
+    if isinstance(read, Mapping):
+        found["read"] = dict(read)
     if isinstance(unit, str):
         found["unit"] = unit
     return found

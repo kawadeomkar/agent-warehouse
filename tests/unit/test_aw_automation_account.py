@@ -49,7 +49,7 @@ from test_aw_release_machine import _stood as _release_stood
 
 from claude_vm.engine import adoption, aliases, configure, fleet, release
 from claude_vm.fleet import machines, overrides, paths
-from claude_vm.guest import account, bundle, marker, remote
+from claude_vm.guest import account, bundle, marker, reader, remote
 from claude_vm.guest.helper import account as verb
 from claude_vm.guest.layer2 import step
 from claude_vm.runs import ask
@@ -843,16 +843,17 @@ def test_configure_at_a_controller_puts_the_read_job_s_line_on_the_person_throug
 ) -> None:
     """Card L84: a configure at a controller puts the read job's line (keylines.add_reader, the probe key's the host
     carries) on the person's account, through aw-auto's sudo where the run logs in as it, in the workspace, naming the
-    fleet and the control VM's own ID; a copy commented out is said, a line not put on fails the machine; at a
-    computer nothing is asked."""
+    fleet and the control VM's own ID; a copy commented out is said, and an owner's change taken out (review 718's
+    L2), a line not put on fails the machine; a person or folder the gate's words refuse is said, nothing asked and
+    nothing failed (H2); at a computer nothing is asked."""
     from claude_vm.guest import keylines
 
     pi = fleet.Target(kind=fleet.MACHINE, name="pi", identity="", host=fleet.LISTED, node="", vmid=0, user="me")
     probe = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZha2UtcmVhZGVyLWtleS1mb3ItdGhlLXRlc3Rz"
     asked: list[tuple[str, ...]] = []
     said: list[str] = []
-    answers = [keylines.Added(".ssh/authorized_keys", "added", keylines.SSHD), keylines.File("k", "declined"),
-               keylines.NotReached("Connection closed")]  # fmt: skip
+    answers = [keylines.Added(".ssh/authorized_keys", "added", keylines.SSHD, narrowed=1),
+               keylines.File("k", "declined"), keylines.NotReached("Connection closed")]  # fmt: skip
 
     async def add_reader(job_, target, key, *, person="", **given):
         asked.append((target.account, person, given["fleet"], given["controller"], given["folder"], key.data))
@@ -861,12 +862,16 @@ def test_configure_at_a_controller_puts_the_read_job_s_line_on_the_person_throug
     monkeypatch.setattr(configure.keylines, "add_reader", add_reader)
     monkeypatch.setattr(configure.report, "say", lambda ctx, key, stage, text, how: said.append(text))
     monkeypatch.setattr(configure.Configuring, "password", lambda self: None)
-    for handed, reached in ((SimpleNamespace(controller="c"), "aw-auto"), (SimpleNamespace(controller="c"), "me"),
-                            (SimpleNamespace(controller="c"), "me"), (None, "me")):  # fmt: skip
+    ours, at = SimpleNamespace(controller="c"), "/home/me/projects"
+    root = dataclasses.replace(pi, user="root")
+    for handed, reached, target, workspace in (
+        (ours, "aw-auto", pi, at), (ours, "me", pi, at), (ours, "me", pi, at), (None, "me", pi, at),
+        (ours, "root", root, "/root/projects"), (ours, "me", pi, "/home/me/my work"),
+    ):  # fmt: skip
         made = object.__new__(configure.Configuring)
         host = SimpleNamespace(home=SimpleNamespace(handed=handed), environ={}, reader=probe)
         host.fleet = SimpleNamespace(fleet="f")
-        given = {"target": pi, "host": host, "workspace": "/home/me/projects", "ctx": SimpleNamespace(job=None)}
+        given = {"target": target, "host": host, "workspace": workspace, "ctx": SimpleNamespace(job=None)}
         for key, value in given.items():
             object.__setattr__(made, key, value)
         try:
@@ -876,7 +881,11 @@ def test_configure_at_a_controller_puts_the_read_job_s_line_on_the_person_throug
     words = ("c", "/home/me/projects", probe.split()[1])
     assert asked == [("aw-auto", "me", "f", *words), ("me", "", "f", *words), ("me", "", "f", *words)], asked
     unread = configure.UNREAD_LINE.format(name="pi", person="me", why="Connection closed")
-    assert said == [configure.READ_DECLINED.format(name="pi", file="k", person="me"), unread], said
+    narrowed = configure.READ_NARROWED.format(name="pi", count=1, file=".ssh/authorized_keys", person="me")
+    words = {"root": reader.unreadable("root", "/"), "me": reader.unreadable("me", "/home/me/my work")}
+    untaken = [configure.READ_UNTAKEN.format(name="pi", person=one, why=why) for one, why in words.items()]
+    declined = configure.READ_DECLINED.format(name="pi", file="k", person="me")
+    assert all(words.values()) and said == [narrowed, declined, unread, *untaken], said
 
 
 def test_a_helper_verb_as_the_person_goes_through_the_logged_in_account_s_sudo_never_as_root(
