@@ -623,6 +623,12 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
     over = seen["record"].get("handing over") or []
     if sorted(over) != [STOPPED, REFUSING] or controller_id in (None, "none"):
         failed.append(f"the computer's record after the first run: {seen['record']}")
+    from claude_vm.control import adopted
+
+    # the refused proof and its undo said: the computer's reads as root on REFUSING took the vault's password first
+    whole = " ".join((state / "first.txt").read_text().split())
+    if f"{REFUSING}: the controller's login was not proved" not in whole or adopted.UNDONE not in whole:
+        failed.append(f"the first run does not say {REFUSING}'s proof was refused and its line taken out again")
     held = told["refusing"]
     keys = seen[REFUSING]["keys"]
     if (keys["data"], keys["link"], keys["stat"].split()[:3]) != (held["keys"]["data"], "-", [OWNER, OWNER, "600"]):
