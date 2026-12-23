@@ -29,6 +29,7 @@ JOB_OWN: Final = "job."
 DECLARING: Final = frozenset({"deploy", "destroy"})
 JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
 JOBS: Final = frozenset({"deploy", "destroy"})
+READS: Final = frozenset({"status"})
 DEPLOY: Final = "deploy"
 CONTROL: Final = "control"
 MCP: Final = "mcp"
@@ -142,7 +143,7 @@ def client(
         print(unenrolled, file=sys.stderr)
         return EXITS["refused"]
     assert controller is not None
-    unsent = None if agents_device(controller) else relisted(where, record, values, environ)
+    unsent = None if agents_device(controller) else relisted(where, record, verb, values, environ)
     if unsent is not None:
         return unsent
     if verb.name == CONTROL and values.get(control.WORD) == control.TAKE:
@@ -170,24 +171,24 @@ def client(
     return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
 
 
-def relisted(where: Home, record: FleetRecord, values: Mapping[str, object], environ: Mapping[str, str]) -> int | None:
-    """Before a verb at the controller whose values name a machine machines.yml lists (names, or name), the file sent
-    where the controller's copy is another (bootstrap._relisted, card L44c), its sentence said: None to go on; the exit
-    status where it was not sent. A file the reader refuses is left to the verb's own refusal."""
+def relisted(
+    where: Home, record: FleetRecord, verb: Verb, values: Mapping[str, object], environ: Mapping[str, str]
+) -> int | None:
+    """Before verb at the controller, where its words name a machine (vm_name) and it is no read (--check, READS),
+    the fleet's machines.yml sent where it differs from what the controller took (bootstrap._relisted; card L44c,
+    review 703's M1, M3, L7): None to go on; the exit status where it was not sent, its why said."""
     from claude_vm.control import bootstrap
-    from claude_vm.engine import fleet as fleets
     from claude_vm.text import one_line
 
-    given = values.get("names")
-    named = [str(each) for each in given] if isinstance(given, (list, tuple)) else []
-    name = values.get("name")
-    named += [name] if isinstance(name, str) and name else []
-    try:
-        if not named or not fleets.listed_names(where, tuple(named)):
-            return None
-        sent = bootstrap._relisted(where, record.controller, environ)
-    except fleets.Refused:
+    words = verb.words
+    if words is None or words.pattern != "vm_name" or values.get("check") is True or verb.name in READS:
         return None
+    given = values.get(words.field)
+    named = [given] if isinstance(given, str) else list(given) if isinstance(given, (list, tuple)) else []
+    if not any(isinstance(each, str) and each for each in named):
+        return None
+    try:
+        sent = bootstrap._relisted(where, record.controller, environ)
     except bootstrap.Refused as refused:
         print(f"error: {one_line(str(refused), None)}", file=sys.stderr)
         return EXITS["failed"]

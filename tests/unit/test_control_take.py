@@ -552,7 +552,10 @@ def test_the_vault_key_goes_only_from_the_home_s_own_place_and_control_take_runs
     words: list[tuple[object, ...]] = []
     monkeypatch.setattr(state, "switch", lambda *given: controller)
     monkeypatch.setattr(taken, "word", lambda *given: words.append(given) or 0)
-    verb, kept = SimpleNamespace(name=remote.CONTROL), SimpleNamespace(controller=CONTROLLER, handing_over=None)
+    verb, kept = (
+        SimpleNamespace(name=remote.CONTROL, words=None),
+        SimpleNamespace(controller=CONTROLLER, handing_over=None),
+    )
     assert remote.client(where, kept, verb, None, {"word": "take"}, environ={}) == 0  # type: ignore[arg-type]
     assert [given[0] for given in words] == [controller] and words[0][2] is where
 
