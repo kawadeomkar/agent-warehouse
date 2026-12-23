@@ -892,11 +892,13 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
     keys = tmp_path / "home" / ".ssh" / "authorized_keys"
     keys.parent.mkdir(parents=True)
     keys.write_text("ssh-ed25519 AAAA aw-bootstrap\n")
-    second, rule = keys.with_name("authorized_keys2"), tmp_path / "90-aw-bootstrap"
+    second, rule = keys.with_name("authorized_keys2"), tmp_path / "sudoers.d" / "90-aw-bootstrap"
     written, outside = keys.with_name("keys-aw-bootstrap"), tmp_path / "outside" / "aw-bootstrap"
     outside.parent.mkdir()
-    for each in (second, rule, written, outside):
+    rule.parent.mkdir()
+    for each in (second, written, outside):
         each.write_text("kept\n")
+    rule.write_text(f"{names.BOOTSTRAP} ALL=(ALL) NOPASSWD:ALL\n")
     sshd_said = f"authorizedkeysfile %h/.ssh/keys-%u {outside.parent}/%u .ssh/%U\nport 22\n"
     asked: list[tuple[str, ...]] = []
     expired: list[tuple[list[str], bool]] = []
@@ -911,7 +913,7 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
         return subprocess.CompletedProcess(words, 1 if failed else 0, b"", b"usermod: cannot lock /etc/passwd" * failed)
 
     request = {"name": "control.tail0123.ts.net", "address": "192.0.2.30"}
-    hands = {"place": place, "home": tmp_path / "home", "run": run, "rule": rule, "sshd": lambda: sshd_said}
+    hands = {"place": place, "home": tmp_path / "home", "run": run, "rules": [rule], "sshd": lambda: sshd_said}
     with pytest.raises(handover.Unhanded) as refused:
         handover.hand(request, bridge=bridge, **hands)
     kept = keys.exists()
@@ -926,7 +928,7 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
     with pytest.raises(handover.Unhanded) as out_of_form:
         handover.hand({**request, "agents": "eth0"}, bridge=bridge, **hands)
     said = "The controller control.tail0123.ts.net is handed over: the agents' bridge named, the bootstrap account's"
-    said += " keys and sudo rule removed and the account expired."
+    said += " keys removed, no sudo rule of its left and the account expired."
     assert made == dropped == again == {"ok": True, "said": said, "handed": True}
     assert str(refused.value) == "The updater did not hand the controller over: A job runs (x): nothing is installed."
     assert str(unexpired.value) == "usermod ended with exit 1: usermod: cannot lock /etc/passwd."
@@ -935,3 +937,67 @@ def test_the_last_step_hands_over_once_removes_the_bootstrap_key_and_keeps_it_wh
     words = ["usermod", "--expiredate", "1", names.BOOTSTRAP]
     assert expired == [(words, False)] * 4
     assert str(out_of_form.value) == "The hand-over's request is not of its form: nothing was done."
+
+
+CLOUD_INIT_HEADER = "# Created by cloud-init v. 25.1 on Mon, 21 Dec 2026 09:00:00 +0000\n"
+BOOTSTRAP_RULES = f"\n# User rules for {names.BOOTSTRAP}\n{names.BOOTSTRAP} ALL=(ALL) NOPASSWD:ALL\n"
+OTHER_RULES = "\n# User rules for dev\ndev ALL=(ALL) NOPASSWD:ALL\n"
+LEFT = f"{CLOUD_INIT_HEADER}\n{OTHER_RULES}"
+
+
+def test_the_last_step_takes_the_bootstrap_account_s_rule_out_of_cloud_init_s_file_and_no_other_account_s(
+    tmp_path: Path,
+) -> None:
+    """Card L83 (review 701's M2): a control VM Proxmox made has the bootstrap account's rule in cloud-init's
+    90-cloud-init-users, beside any other account's. The hand-over takes out that account's lines alone, through a copy
+    visudo -cf passed, the file's mode kept, and says where it removed the rule from (control --on's file too); where
+    visudo refuses the copy, the file stays as it was, nothing of the account is closed and that is said; a file left
+    with no rule is removed whole."""
+    place = types.SimpleNamespace(handed=tmp_path / "handed.json")
+    place.handed.write_text("{}\n")
+    keys = tmp_path / "home" / ".ssh" / "authorized_keys"
+    keys.parent.mkdir(parents=True)
+    keys.write_text("ssh-ed25519 AAAA aw-bootstrap\n")
+    sudoers = tmp_path / "sudoers.d"
+    sudoers.mkdir()
+    cloud, own = sudoers / "90-cloud-init-users", sudoers / "90-aw-bootstrap"
+    before = CLOUD_INIT_HEADER + BOOTSTRAP_RULES + OTHER_RULES
+    cloud.write_text(before)
+    cloud.chmod(0o440)
+    asked: list[tuple[list[str], str]] = []
+    refusing = [True]
+
+    def run(words: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        asked.append((words, Path(words[-1]).read_text() if words[0] == "visudo" else ""))
+        failed = words[0] == "visudo" and refusing[0]
+        return subprocess.CompletedProcess(words, int(failed), b"", b"parse error in line 4" * failed)
+
+    request = {"name": "control.tail0123.ts.net", "address": "192.0.2.30"}
+    hands = {"place": place, "home": tmp_path / "home", "run": run, "rules": (own, cloud), "sshd": lambda: ""}
+    with pytest.raises(handover.Unhanded) as refused:
+        handover.hand(request, bridge=_unasked, **hands)
+    left, tried = (cloud.read_text(), keys.exists(), [each.name for each in sudoers.iterdir()]), asked[:]
+    refusing[0] = False
+    own.write_text(f"{names.BOOTSTRAP} ALL=(ALL) NOPASSWD:ALL\n")
+    asked.clear()
+    made = handover.hand(request, bridge=_unasked, **hands)
+    checked, after, kept_as = asked[:], cloud.read_text(), (cloud.stat().st_mode & 0o777, cloud.stat().st_uid)
+    cloud.chmod(0o640)
+    cloud.write_text(CLOUD_INIT_HEADER + BOOTSTRAP_RULES)
+    asked.clear()
+    emptied = handover.hand(request, bridge=_unasked, **hands)
+    said = "The controller control.tail0123.ts.net is handed over: the agents' bridge named, the bootstrap account's"
+    said += f" keys removed, its sudo rule removed from {own} and {cloud} and the account expired."
+    usermod = (["usermod", "--expiredate", "1", names.BOOTSTRAP], "")
+    assert str(refused.value) == (
+        f"The bootstrap account's sudo rule was left in {cloud}: visudo ended with exit 1: parse error in line 4."
+    )
+    assert left == (before, True, [cloud.name]) and [kept for _, kept in tried] == [LEFT]
+    assert made == {"ok": True, "said": said, "handed": True} and not keys.exists()
+    assert after == LEFT and checked[1:] == [usermod]
+    copy, kept = checked[0]
+    assert copy[:2] == list(handover.VISUDO) and Path(copy[2]).parent == sudoers and Path(copy[2]).name[0] == "."
+    assert kept == after and kept_as == (0o440, os.getuid())
+    assert emptied["said"] == said.replace(f"{own} and ", "") and asked == [usermod]
+    assert list(sudoers.iterdir()) == []
+    assert handover.RULES == (Path(names.BOOTSTRAP_RULE), Path("/etc/sudoers.d/90-cloud-init-users"))

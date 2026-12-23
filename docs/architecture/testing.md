@@ -925,15 +925,17 @@ after it. Then `aw control` itself runs whole on that fleet (card L18m), from a 
 installed release (its https repository checked for its form alone), in the computer's network namespace at a
 pseudo-terminal that answers every question (the administrator's login, making the control VM, the export's and the
 store's passphrases, HTTPS, the tailnet key, the passkey's link, the recovery key), against the control VM as a new
-one but for its release (its service's and key holder's state, its hand-over and its bootstrap key gone, its tailnet
-node never joined): step 4 finds the newer `0.0.3-scenario` the install case left running and changes nothing. The
+one but for its release (its service's and key holder's state, its hand-over and its bootstrap key gone, its sudo
+rule where cloud-init writes it, beside another account's, its tailnet node never joined): step 4 finds the newer `0.0.3-scenario` the install case left running and changes nothing. The
 fake's template is seeded usable, so the template stage clones it; cloud-init's part (the key in the
 `authorized_keys` of the account the clone's `ciuser` names, which must be `aw-bootstrap`, then BOOT_FINISHED for the
 guest agent to read) is stood in once the clone's configuration holds the key. The page's stand-in enrols the
 computer's passkey by the link shown, whose host must be the control VM's tailnet name, and adds the phone while
 `control` waits for its second approver. The run must end with the computer's fleet record and the pool's mark at the
 fake naming the controller, the service's imported fleet this one and its own ID that controller, two approvers, the
-bootstrap key gone from the computer and closed on the control VM, and the LAN's SSH closed; a fault in the record's
+bootstrap key gone from the computer and closed on the control VM, no sudoers file naming `aw-bootstrap` (the other
+account's rule kept, `visudo -c` passing, and `control` saying it removed the rule from cloud-init's file), and the
+LAN's SSH closed; a fault in the record's
 write or in the pool's mark is caught. The computer's paths to the control VM there are the namespace's veth, as a
 namespace reaches the container's own address no other way; it dials the LAN address from an address of its own
 outside the tailnet, so a step after the tailnet's dialled at the LAN address is refused by whois as a real one is.
