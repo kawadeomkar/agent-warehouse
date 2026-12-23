@@ -313,7 +313,7 @@ def test_a_hand_over_s_line_to_run_again_is_control_on_s_once() -> None:
     kept = on.printer.said(taken.LEFT_TO_HAND, filled)
     assert bootstrap.worded(left, noun, line).endswith(f" {again} run again goes on from them.")
     assert bootstrap.worded(kept, noun, line).endswith(f": {again} goes on from them.")
-    assert again.startswith("aw control --on ") and again.count("aw") == 1
+    assert again.startswith("aw control --on ctl.example.net") and again.count("aw") == 1
 
 
 def test_a_run_whose_last_step_closed_the_bootstrap_account_never_says_it_stays(monkeypatch, tmp_path, capsys) -> None:

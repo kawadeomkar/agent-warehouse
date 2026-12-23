@@ -182,7 +182,7 @@ def _releases(state: Path) -> str:
         docker(container, "sh", "-c", f"cat > {FAKE}/{name}", given=data)
     docker(container, "sh", "-c", f"cat > {CA} && update-ca-certificates >/dev/null", given=pki["ca"].encode())
     copied(container, controller.standalone(), PYTHON, ["."])
-    served = (f"{FAKE}/fake_github_api.py", str(PORT), "--tls", f"{FAKE}/cert.pem", f"{FAKE}/key.pem")
+    served = (f"{FAKE}/fake_github_api.py", str(PORT), "--tls", f"{FAKE}/cert.pem", f"{FAKE}/key.pem", "--public-read")
     served += ("scenario", GIT_ROOT, "agent-warehouse")
     sh(container, f"systemctl stop {RELEASES_UNIT} 2>/dev/null")
     docker(container, "systemd-run", f"--unit={RELEASES_UNIT}", "--collect", f"{PYTHON}/bin/python3", "-I", *served)
