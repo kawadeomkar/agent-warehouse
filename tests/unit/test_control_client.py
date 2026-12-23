@@ -451,6 +451,9 @@ def test_a_job_s_verb_is_asked_with_a_fresh_request_id_and_exits_as_the_run_woul
     got, out, _, _ = _asked(tmp_path, "deploy", {}, detached, detach=True)
     assert got == EXITS["done"] and [m for m, _ in detached.calls] == ["deploy"]
     assert out == f"Job {JOB} runs on the controller {CONTROLLER}. Follow it: aw logs {JOB} --follow\n"
+    _, again, _, _ = _asked(tmp_path, "deploy", {}, Fake([], answers={"deploy": {"id": JOB, "state": "running"}}),
+                            detached_run=True)  # fmt: skip
+    assert again == out
 
 
 def test_a_destroy_collects_each_save_its_job_said_once_it_ends_and_a_deploy_collects_none(

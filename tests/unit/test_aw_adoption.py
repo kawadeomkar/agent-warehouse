@@ -1129,7 +1129,7 @@ HANDING_OVER = {
         "asyncio.to_thread(_unlisted, home, controller, listed)",
     ],
     "claude_vm.control.client.adopting.AtClient.handed": [
-        "adopted.one(self.home, decision, read, self.relayed, over, say=say, lock=unlocked)",
+        "adopted.one(self.home, decision, read, proving, over, say=say, lock=unlocked)",
     ],
     "claude_vm.control.client.adopting.run": [
         "AtClient(where, record, relayed, key, held)",

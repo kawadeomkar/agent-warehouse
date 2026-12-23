@@ -197,6 +197,11 @@ def controlled(found: FleetRecord | None, verb: Verb) -> bool:
     return found is not None and found.controller != record.NONE and verb.name not in AT_THE_COMPUTER
 
 
+def started(program_root: Path) -> str:
+    """The program a run --detach starts again: its path as main was handed it, else program_root's tools/aw."""
+    return str(program_root / "tools" / "aw") if _STARTED_FROM is None else _STARTED_FROM
+
+
 def started_from(program: str) -> None:
     """The program's path as main was handed it, which a run --detach starts again (dispatch)."""
     global _STARTED_FROM
@@ -230,13 +235,16 @@ def dispatch(
         _fleet(home, program_root, verb, env, err or sys.stderr, say=not run.detached_run)
     found = None if home is None else _held(home, verb)
     if home is not None and found is not None and controlled(found, verb):
+        if run.detached_run:
+            from claude_vm.runs import detached
+
+            detached.begin()
         asked = _load(CLIENT)(home, found, verb, run, values, environ=env)
         return EXITS["done"] if asked is None else asked
     if run.detach and not run.detached_run:
         from claude_vm.runs import detached
 
-        started = str(program_root / "tools" / "aw") if _STARTED_FROM is None else _STARTED_FROM
-        return detached.start(started, verb.name, run, values, env)
+        return detached.start(started(program_root), verb.name, run, values, env)
     if run.detached_run:
         from claude_vm.runs import detached
 
