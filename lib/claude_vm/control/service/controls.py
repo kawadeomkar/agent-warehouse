@@ -185,13 +185,11 @@ def widened(old: Sequence[Any], new: Sequence[Any]) -> tuple[str, ...]:
     return tuple(found)
 
 
-def listed(
-    act: Act, relist: Relist, approving: approvals.Approvals | None = None, widens: Widens | None = None
-) -> api.Operation:
+def listed(act: Act, relist: Relist, approving: approvals.Approvals, widens: Widens) -> api.Operation:
     """machines.listed (card L69): a computer's machines.yml made the controller's copy by relist where its reader
     takes it (UNLISTED, LINKED, UNOPENED otherwise; UNCOPIED where the write fails), its digest answered, recorded
-    either way; one that widens a machine (widens) waits, with approving, for a person's approval as settings.set of
-    vm_user does, run at its asker's repeat once approved (card L44c). Admitted to a computer's bridge alone."""
+    either way; one that widens a machine (widens) waits for a person's approval as settings.set of vm_user does,
+    run at its asker's repeat once approved (card L44c). Admitted to a computer's bridge alone."""
 
     async def recorded(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
         try:
@@ -207,8 +205,6 @@ def listed(
 
     text = {"text": api.Own("value", None, True)}
     own = {**text, jobs.REQUEST_ID: api.Own("value", api._ID.fullmatch)}
-    if approving is None or widens is None:
-        return api.Operation(LISTED, None, functools.partial(_text, recorded), LISTING, own)
     held = approving.act(LISTED, approvals.Act(_unrelisted, recorded, approvals.Reason.SETTING), text, LISTING)
 
     async def checked(given: Mapping[str, object], caller: api.Caller) -> Mapping[str, object]:
@@ -221,10 +217,6 @@ def listed(
         return {key: value for key, value in kept.items() if key != approvals.APPROVAL}
 
     return api.Operation(LISTED, None, checked, held.refusals, own)
-
-
-async def _text(recorded: api.Handler, given: Mapping[str, object], caller: api.Caller) -> object:
-    return await recorded({"text": given["text"]}, caller)
 
 
 def _unrelisted(given: Mapping[str, object], connection: sqlite3.Connection) -> str | None:

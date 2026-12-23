@@ -14,6 +14,7 @@ import functools
 import hashlib
 import json
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -569,6 +570,20 @@ def test_the_hops_keys_are_kept_by_host_in_the_fleet_s_folder_and_read_back_for_
     assert hopkeys.path(where).read_text() == f"lab {HOP_KEY}\nfar {HOP_KEY}\n"
 
 
+class Passing:
+    """approvals.Approvals' act as an act its list names no reason for runs: at once, the text alone given it."""
+
+    def act(self, method: str, kept: approvals.Act, own: Any, refusals: Any) -> api.Operation:
+        async def run(given: Mapping[str, object], caller: api.Caller) -> object:
+            return await kept.run({"text": given["text"]}, caller)
+
+        return api.Operation(method, None, run, dict(refusals), dict(own))
+
+
+async def unwidened(text: str) -> tuple[str, ...]:
+    return ()
+
+
 @pytest.mark.anyio
 async def test_a_computer_s_machines_yml_is_the_controller_s_copy_once_its_reader_takes_it_and_each_call_recorded(
     tmp_path: Path,
@@ -597,7 +612,7 @@ async def test_a_computer_s_machines_yml_is_the_controller_s_copy_once_its_reade
         acts.append((method, outcome, subject))
 
     async def ask(fleet: main.Fleet, seat: tuple[names.Role, Kind | None], text: str) -> dict[str, object]:
-        served = api.Api("3.1.0", (controls.listed(act, fleet.relist),))
+        served = api.Api("3.1.0", (controls.listed(act, fleet.relist, Passing(), unwidened),))  # type: ignore[arg-type]
         role, kind = seat
         caller = api.Caller(admission.table(served.operations)[seat], 0, role, "laptop1", agent=kind is Kind.AGENT)
         return await served.dispatch(api.Request(controls.LISTED, {"text": text}), caller)
