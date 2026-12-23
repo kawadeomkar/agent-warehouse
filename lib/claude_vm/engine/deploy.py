@@ -183,6 +183,11 @@ UNKEYED = (
     " fingerprint: nothing was sent to it. Run {line} at a terminal, which shows the fingerprint and files the key on"
     " your y."
 )
+UNOWNED = (
+    "this control VM's copy of the fleet's record does not name it as the fleet's controller, or it holds no ID of its"
+    " own, so its job decides nothing of any listed machine, and nothing was changed on one. At a computer of the"
+    " fleet, {control} hands the fleet over to it again."
+)
 UNKEYED_AT_CONTROLLER = (
     "{name}: this control VM's key holder files no SSH host key of it, which its hand-over from a computer of the fleet"
     " files: nothing was sent to it. At a computer of the fleet, {line} hands it over, or {control} again where"
@@ -611,7 +616,8 @@ async def adopting(ctx: Context, host: fleet.Host, asked: Asked) -> Adopting | N
         raise
     decisions = [one for target in found.targets for one in each[target.identity]]
     reads = {target.name: reads[target.name] for target in found.targets if target.name in reads}
-    return Adopting(adoption.Decided(host.fleet, reads, how), tuple(decisions), failed, route, held)
+    decided = adoption.Decided(host.fleet, reads, how, own=controlled(host))
+    return Adopting(decided, tuple(decisions), failed, route, held)
 
 
 async def _adopted(
@@ -631,7 +637,7 @@ async def _adopted(
     from ..runs import ask
 
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
-    party = adoption.party_of(host.fleet, own=controlled(host))
+    party = _party(host)
     route, targets, reached = walked
     failed = 0
     for target, at in zip(targets, reached, strict=True):
@@ -651,7 +657,9 @@ async def _adopted(
                 continue
             read = await marker.read(ctx.job, at, env=env)
         if isinstance(read, marker.NotReached):
-            _stopped(ctx, target.identity, unreached(target.name, first, read.why, strict=not fresh))
+            at_controller = controlled(host) is not None
+            gone = unreached(target.name, first, read.why, strict=not fresh, controller=at_controller)
+            _stopped(ctx, target.identity, gone)
             failed += 1
             continue
         key: hostkeys.Key | None = None
@@ -712,7 +720,8 @@ async def _adopted(
         if answered:
             now = await marker.read(ctx.job, at, env=env)
             if isinstance(now, marker.NotReached):
-                _stopped(ctx, target.identity, unreached(target.name, at, now.why, strict=True))
+                gone = unreached(target.name, at, now.why, strict=True, controller=controlled(host) is not None)
+                _stopped(ctx, target.identity, gone)
                 failed += 1
                 continue
             if adoption.token_of(now) != token:
@@ -802,8 +811,9 @@ async def _automated(
 ) -> tuple[runner.Target | None, str]:
     """A machine that opts in (machines.yml's automation): its account made whole (account.make, the keys
     vm_ssh_public_keys lists and, with controllers, the active controllers', _handing) as itself where it answers, else
-    through the person's account at and its sudo, the plan and the take-over said where it was made; the account's
-    Target, which the run's acts then go through, or None and why not (NO_ACCOUNT). Card L20d; at a client, L44b."""
+    through at's account and its sudo where at is the person's (at a controller at is aw-auto: no second try, card
+    L46s), the take-over said where it was made; the account's Target, which the run's acts go through, or None and why
+    not (NO_ACCOUNT). Card L20d; at a client, L44b."""
     from ..guest import account
 
     name, env = target.name, dict(host.environ)
@@ -815,7 +825,7 @@ async def _automated(
         return None, said(NO_ACCOUNT, {"name": name, "why": one_line(str(error), None).rstrip(".")})
     [own] = await route.targets([dataclasses.replace(target, user=account.ACCOUNT)])
     found = await account.make(ctx.job, own, lines, env=env, password=None)
-    if isinstance(found, (account.NotReached, account.SudoRefused)):
+    if isinstance(found, (account.NotReached, account.SudoRefused)) and at.account != account.ACCOUNT:
         password = configure.sudo_password(host, target)
         found = await account.make(ctx.job, at, lines, env=env, password=password)
     if not isinstance(found, account.Made):
@@ -995,7 +1005,7 @@ async def _rekeyed(
     target, at = machine
     reaching = await _first(route, at, asked, again=True)
     if reaching is None:
-        return unreached(target.name, at, why, strict=True)
+        return unreached(target.name, at, why, strict=True, controller=controlled(host) is not None)
     first = reaching[0]
     read = await marker.read(ctx.job, first, env=dict(host.environ))
     if isinstance(read, marker.NotReached):
@@ -1029,11 +1039,12 @@ async def _rekeyed(
     return ""
 
 
-def unreached(name: str, at: runner.Target, why: str, *, strict: bool) -> str:
+def unreached(name: str, at: runner.Target, why: str, *, strict: bool, controller: bool = False) -> str:
     """NOT_REACHED's line for name, reached as at; CHANGED's, hostkeys.met's sentence, where ssh refused over a
-    strict connection another key than the one filed (runner.key_changed)."""
+    strict connection another key than the one filed (runner.key_changed), with a controller's way where the run is
+    its job (configure.rekey_way, card L46s)."""
     if runner.key_changed(why) and at.known_hosts is not None and strict:
-        way = configure.rekey_way(name)
+        way = configure.rekey_way(name, controller)
         return CHANGED.format(name=name, said=hostkeys.met(at.known_hosts, str(at.identity), why, way))
     return NOT_REACHED.format(name=name, why=one_line(why, None))
 
@@ -1043,6 +1054,18 @@ def controlled(host: fleet.Host) -> str | None:
     handed record's), which a party's decision takes as own; None at a computer (card L46s)."""
     handed = host.home.handed
     return None if handed is None else handed.controller
+
+
+def _party(host: fleet.Host) -> adoption.Party:
+    """adoption.party_of of host's record, decided as controlled(host); at a controller its Fault is fleet.Refused,
+    UNOWNED, the control VM's own sentence (card L46s, review 708)."""
+    own = controlled(host)
+    try:
+        return adoption.party_of(host.fleet, own=own)
+    except adoption.Fault:
+        if own is None:
+            raise
+        raise fleet.Refused(said(UNOWNED, {"control": adoption.CONTROL})) from None
 
 
 def _acting(host: fleet.Host, target: fleet.Target) -> fleet.Target:
@@ -1213,14 +1236,14 @@ async def _checked(
     target, at = machine
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
     deploy = Line("deploy", {"names": [target.name], **({"adopt": True} if asked.adopt else {})}, host_flag="")
-    shown = asked if controlled(host) is not None else dataclasses.replace(asked, terminal=True)
-    reaching = await _first(route, at, shown)
+    opening = asked if controlled(host) is not None else dataclasses.replace(asked, terminal=True)
+    reaching = await _first(route, at, opening)
     if reaching is None:
         return _unkeyed(host, target.name, deploy), False
     first, fresh = reaching
     read = await marker.read(ctx.job, first, env=env)
     if isinstance(read, marker.NotReached):
-        return unreached(target.name, first, read.why, strict=not fresh), False
+        return unreached(target.name, first, read.why, strict=not fresh, controller=controlled(host) is not None), False
     shown, before = "", ""
     if fresh:
         assert first.known_hosts is not None
@@ -1236,7 +1259,7 @@ async def _checked(
             return said(CHECK_VAULT_OTHER, fields), True
         shown = "" if kept else _shown(target, at, key)
         before = said(CHECK_VAULT if same else CHECK_VAULT_TYPE, fields) + "\n" if kept else ""
-    party = adoption.party_of(host.fleet, own=controlled(host))
+    party = _party(host)
     decision = adoption.decide_party(party, read, way, machine=target.name)
     unfinished = decision.outcome is adoption.Outcome.CHANGE and marker.unfinished(fleet_id, read)
     if unfinished and asked.configuring.parts != configure.CONFIGURE_ROLES:

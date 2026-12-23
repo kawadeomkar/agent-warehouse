@@ -51,6 +51,7 @@ EACH_WORKER = {"worker_fleet"}
 TAKEN_VM = "agent-warehouse-0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3"
 # The control VM a hand-over names in the pool's mark, the record it imports and the ID it keeps (review 684's D1).
 CONTROLLER = "c0c0c0c0-0000-4000-8000-00000000c0c0"
+FLEET_ID = "f1ee7000-0000-4000-8000-0000000000f1"
 REPAIR = "aw deploy --only template"
 STEP = 0.02
 OVERLAP = 0.5
@@ -722,7 +723,8 @@ def test_a_deploy_job_decides_as_the_control_vm_and_reaches_an_opted_machine_as_
     question and hand-over. pi is reached as aw-auto alone, the account the hand-over put the controller's key line on:
     its marker read, its account made whole as itself with the controller's line kept (deploy._handing) and never
     through the person's sudo, its system layer as it, and layer 2's acts as the person through its sudo (configure's
-    person); no sign-in is run (signing, at no terminal)."""
+    person). Every party decided is the control VM's, kept's too (review 708's M1); the job's asked signs nothing in,
+    deploy_sign_in on or not (signing: no terminal, not attended; review 708's L1)."""
     import datetime
 
     from test_aw_adopt import _listed, _marker, _planted, _stood
@@ -757,6 +759,17 @@ def test_a_deploy_job_decides_as_the_control_vm_and_reaches_an_opted_machine_as_
     stepped: list[tuple[str, str, list[str]]] = []
     reached: list[str] = []
     stood_read, stood_reach = marker.read, configure.Configuring._reach
+    stood_party, stood_adopting = adoption.party_of, deploy.adopting
+    owns: list[str | None] = []
+    asked_as: list[Any] = []
+
+    def party_of(found: Any, *, own: str | None = None) -> Any:
+        owns.append(own)
+        return stood_party(found, own=own)
+
+    async def adopting(ctx_: Any, host_: Any, asked_: Any) -> Any:
+        asked_as.append(asked_)
+        return await stood_adopting(ctx_, host_, asked_)
 
     async def read(job: Any, target: Any, *args: Any, **more: Any) -> Any:
         read_as.append((str(target.identity), target.account))
@@ -779,6 +792,8 @@ def test_a_deploy_job_decides_as_the_control_vm_and_reaches_an_opted_machine_as_
     monkeypatch.setattr(configure, "layer_2", lambda part: (SimpleNamespace(name=part, seen={}),))
     monkeypatch.setattr(step, "run_steps", run_steps)
     monkeypatch.setattr(configure.Configuring, "_reach", reach)
+    monkeypatch.setattr(adoption, "party_of", party_of)
+    monkeypatch.setattr(deploy, "adopting", adopting)
     arguments = {verbs.HOSTED: host, "names": ["pi", "nas"], "only": "configure"}
     inputs = {verbs.NAMED_VMS: [], verbs.REPAIRS: [], verbs.NAMED_MACHINES: [ids["pi"], ids["nas"]]}
     line = " ".join(CONTROLLER_KEY.split()[:2])
@@ -814,15 +829,22 @@ def test_a_deploy_job_decides_as_the_control_vm_and_reaches_an_opted_machine_as_
     assert stepped and all(each[:2] == (machines.AUTOMATION, pi.account) for each in stepped), stepped
     assert stepped[0][2][2:4] == ["-u", pi.account], stepped
     assert not [event for event in job.events.said if event["kind"] == "stage" and event["text"] == login.STAGE]
+    assert len(owns) >= 2 and set(owns) == {CONTROLLER}, owns
+    assert asked_as and not deploy.signing({"deploy_sign_in": True}, asked_as[0]), asked_as
     assert _marker(pi).read_text() == handed
 
 
 def test_a_deploy_check_at_a_controller_of_a_machine_its_key_holder_files_no_key_of_makes_no_first_use(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Card L46s, ruling (5): deploy --check of a listed machine the controller's key holder files no key of makes no
     first use (deploy._checked's, which at a computer shows the question a terminal would ask) and says the control VM's
-    way, a hand-over at a computer of the fleet; at a computer the same machine is a first use, the route's."""
+    way, a hand-over at a computer of the fleet; at a computer the same machine is a first use, the route's. One whose
+    key is filed and whose marker names no controller is refused as the control VM refuses it (review 708's L2)."""
+    from test_aw_automation_account import PERSON
+
+    from claude_vm.engine import adoption
+    from claude_vm.guest import marker
     from claude_vm.ssh import runner
 
     known = tmp_path / "known_hosts"
@@ -849,6 +871,42 @@ def test_a_deploy_check_at_a_controller_of_a_machine_its_key_holder_files_no_key
         assert text.startswith("pi: this control VM's key holder files no SSH host key of it") and not read, text
         assert "aw deploy pi" in text and "aw control" in text and "at a terminal" not in text and first == [], text
     assert first == [at]
+    known.write_text(f"{identity} {' '.join(PERSON.split()[:2])}\n")
+    unhanded = marker.parse(f"adopted as pi on 2026-12-01\nfleet={FLEET_ID}\ncontroller=none\n".encode())
+
+    async def read(*given: Any, **more: Any) -> Any:
+        return unhanded
+
+    monkeypatch.setattr(deploy.marker, "read", read)
+    named = SimpleNamespace(
+        format=adoption.CONTROLLED, fleet=FLEET_ID, controller=CONTROLLER, handing_over=None, retiring=None
+    )
+    home = SimpleNamespace(handed=SimpleNamespace(controller=CONTROLLER))
+    host = SimpleNamespace(environ={}, fleet=named, home=home)
+    checking = SimpleNamespace(job=None)
+    checked = deploy._checked(cast("Any", checking), cast("Any", host), cast("Any", route), (target, at), asked, {})
+    text, read_ = asyncio.run(checked)
+    assert read_ and "controller none: it was not handed over to this control VM" in text, text
+
+
+def test_a_job_whose_own_id_is_not_its_record_s_controller_refuses_in_the_control_vm_s_words() -> None:
+    """Card L46s, review 708's L5: a deploy job handed no own ID, or one its record does not name, decides nothing and
+    says so as the control VM (deploy.UNOWNED, fleet.Refused, which the walk says as its refusal), never fleet.json's
+    fault to restore; at a computer the same record is a client's party."""
+    from claude_vm.engine import adoption
+
+    named = SimpleNamespace(
+        format=adoption.CONTROLLED, fleet=FLEET_ID, controller=CONTROLLER, handing_over=None, retiring=None
+    )
+    for own in ("", "d0d0d0d0-0000-4000-8000-00000000d0d0"):
+        host = SimpleNamespace(fleet=named, home=SimpleNamespace(handed=SimpleNamespace(controller=own)))
+        with pytest.raises(fleet.Refused) as refused:
+            deploy._party(cast("Any", host))
+        assert refused.value.sentence.startswith("this control VM's copy of the fleet's record") and (
+            "aw control" in refused.value.sentence
+        ), refused.value.sentence
+    computer = SimpleNamespace(fleet=named, home=SimpleNamespace(handed=None))
+    assert deploy._party(cast("Any", computer)).kind is adoption.Kind.CLIENT
 
 
 def test_a_deploy_s_hop_is_made_from_the_hop_key_the_key_holder_keeps_asked_then_alone_and_once(

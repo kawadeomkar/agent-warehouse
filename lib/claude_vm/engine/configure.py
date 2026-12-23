@@ -218,6 +218,10 @@ UNREAD = (
     " until {line} runs whole again: {why}"
 )
 KEY_TAKEN_OFF = "{name}: the key {fingerprint} was taken off its account{s} ({taken})."
+REKEY_AT_CONTROLLER = (
+    "run {release} at a computer of the fleet, which gives the machine up and the key this control VM files with it,"
+    " then {deploy} there, which adopts it again and hands it over"
+)
 KEY_NOT_HELD = "{name}: no line of {files} holds the key {fingerprint}: there was nothing to take off."
 KEY_STAYED = "{name}: the key {fingerprint} was not taken out of every file sshd reads: {left}; {line} tries it again."
 KEY_UNREAD = "{name}: {why}; {line} tries it again."
@@ -497,12 +501,16 @@ class Failures:
 # ---------------------------------------------------------------- one VM ----
 
 
-def rekey_way(name: str) -> str:
+def rekey_way(name: str, controller: bool = False) -> str:
     """status/lines.py's REKEY_WAY for the listed machine name: the one road by which its changed host key is put in
-    place of the old, here and in the fleet's vault (deploy.py's _rekeyed; §16.4)."""
+    place of the old, here and in the fleet's vault (deploy.py's _rekeyed; §16.4); at a controller, which replaces no
+    machine's key, REKEY_AT_CONTROLLER (card L46s)."""
     from ..status import lines
 
-    return said(lines.REKEY_WAY, {"deploy": Line("deploy", {"names": [name]}, host_flag="")})
+    deploy = Line("deploy", {"names": [name]}, host_flag="")
+    if controller:
+        return said(REKEY_AT_CONTROLLER, {"release": Line("release", {"name": name}, host_flag=""), "deploy": deploy})
+    return said(lines.REKEY_WAY, {"deploy": deploy})
 
 
 def listed_settings(host: fleet.Host, target: fleet.Target) -> Mapping[str, overrides.Value]:
@@ -1028,7 +1036,8 @@ class Configuring:
                     break
                 why = getattr(result, "said", "") or "it did not answer"
             held = (reached.known_hosts or runner.KNOWN_HOSTS, self.key)
-            way = rekey_way(self.name) if runner.LISTED_IDENTITY.fullmatch(str(self.key)) else ""
+            listed = runner.LISTED_IDENTITY.fullmatch(str(self.key))
+            way = rekey_way(self.name, self.host.home.handed is not None) if listed else ""
             if told := runner.ended_at_once(self.name, self.target.address, why, held, way):
                 raise Failed(told + ".")
             if time.monotonic() > end:
@@ -1139,17 +1148,23 @@ class Configuring:
 
     # ------------------------------------------------------------ step 4: a key taken off ----
 
+    def _accounts(self, reached: runner.Target, person: runner.Target | None) -> list[tuple[runner.Target, str]]:
+        """--remove-key's accounts, each the Target reached and the account acted as through its sudo ("" its own): the
+        person's first where layer 1's account, reached, is another (card F23); at a controller, the person's through
+        reached's sudo (Configuring.person, card L46s)."""
+        if self.person:
+            return [(reached, self.person), (reached, "")]
+        return [(reached, "")] if person is None or person is reached else [(person, ""), (reached, "")]
+
     async def _holding(self, reached: runner.Target, person: runner.Target | None = None) -> list[keylines.Holding]:
-        """--remove-key's key's lines on each of the VM's accounts, read before layer 1 is decided on
-        (keylines.holding): the person's first where layer 1's account, reached, is another (person, card F23), then
-        reached's; none without the flag."""
+        """--remove-key's key's lines on each of the VM's accounts (_accounts), read before layer 1 is decided on
+        (keylines.holding); none without the flag."""
         if not self.plan.remove_key:
             return []
         self.step("key")
         listed = self.values.get("vm_ssh_public_keys") or ()
         assert isinstance(listed, (list, tuple))
         env = dict(self.host.environ)
-        accounts = [reached] if person is None or person is reached else [person, reached]
         return [
             await keylines.holding(
                 self.ctx.job,
@@ -1160,8 +1175,9 @@ class Configuring:
                 listed=listed,
                 password=self.password(),
                 become_exe=SUDO,
+                person=acting,
             )
-            for account in accounts
+            for account, acting in self._accounts(reached, person)
         ]
 
     async def _remove_key(
@@ -1174,12 +1190,13 @@ class Configuring:
         lines stay or an account's removal was refused."""
         if not holds:
             return
-        accounts = [reached] if person is None or person is reached else [person, reached]
+        accounts = self._accounts(reached, person)
         fingerprint, many = holds[0].fingerprint, len(accounts) > 1
         taken: list[str] = []
         said: list[str] = []
         left: list[str] = []
-        for account, held in zip(accounts, holds, strict=True):
+        for (account, acting), held in zip(accounts, holds, strict=True):
+            named = acting or account.account
             said += held.listed.said(self.name)
             if not held.lines:
                 continue
@@ -1193,17 +1210,18 @@ class Configuring:
                     env=dict(self.host.environ),
                     password=self.password(),
                     become_exe=SUDO,
+                    person=acting,
                 )
             except keylines.Refused as refused:
-                left.append(f"the key lines of {account.account} were not changed ({one_line(str(refused), None)})")
+                left.append(f"the key lines of {named} were not changed ({one_line(str(refused), None)})")
                 continue
             if isinstance(removed, keylines.NotReached):
-                left.append(f"the key lines of {account.account} were not changed as asked ({removed.why})")
+                left.append(f"the key lines of {named} were not changed as asked ({removed.why})")
                 continue
             stayed: list[str] = []
             for each in removed.files:
                 if each.state == "removed":
-                    where = _keys_file(each.file, account.account, many)
+                    where = _keys_file(each.file, named, many)
                     taken.append(f"{each.count} {'line' if each.count == 1 else 'lines'} of {where}")
                 elif each.state in ("refused", "failed"):
                     stayed.append(each.said(self.name))
@@ -1215,8 +1233,8 @@ class Configuring:
             report.say(self.ctx, self.key, "configure", text, "")
         elif not any(held.lines for held in holds):
             places = [
-                _keys_file(each.file, account.account, many)
-                for account, held in zip(accounts, holds, strict=True)
+                _keys_file(each.file, acting or account.account, many)
+                for (account, acting), held in zip(accounts, holds, strict=True)
                 for each in held.listed.files
             ]
             text = KEY_NOT_HELD.format(**filled, files=" or ".join(dict.fromkeys(places)))
