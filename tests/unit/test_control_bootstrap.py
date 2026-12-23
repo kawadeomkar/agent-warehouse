@@ -1823,6 +1823,58 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
     assert found is not None and found.handing_over == over
 
 
+def test_a_joined_computer_sends_machines_yml_where_it_changed_and_a_failed_proof_takes_the_machine_off_the_copy(
+    tmp_path, monkeypatch
+) -> None:
+    """Card L44d: a computer joined to the controller keeps no bootstrap record, so the digest of what the controller
+    took last is kept in LISTING (taken) and machines.yml sent only where it differs. A failed proof at a client sends
+    the file without that machine (_unlisted_here): the controller's reader reads the rest as the file gives them, and
+    the next verb naming a machine sends the file whole again; a send that fails says the machine stays on the copy."""
+    from claude_vm.control.client import transport
+
+    home, named = _home(tmp_path), record.new_id()
+    listing = paths.fleet_dir(home) / fleet_machines.FILE
+    listing.parent.mkdir(parents=True, exist_ok=True)
+    whole = "pi:\n  address: 192.0.2.40\n  user: me\nnas:\n  address: 192.0.2.60\n  user: me\n  port: 2222\n"
+    listing.write_text(whole + "  repos: [a, b]\n  automation: true\n")
+    folder = client_state.folder(home)
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(client_state, "read", lambda at, controller: controller)
+    sent: list[str] = []
+
+    class Session:
+        def call(self, method: str, params: dict[str, object]) -> object:
+            sent.append(str(params["text"]))
+            return {"digest": hashlib.sha256(str(params["text"]).encode()).hexdigest(), "listed": True}
+
+        def end(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    class Lost(Session):
+        def call(self, method: str, params: dict[str, object]) -> object:
+            raise transport.Lost("the controller did not answer")
+
+    environ = {"HOME": str(tmp_path)}
+    assert control.recorded(folder) is None
+    assert control._relisted(home, named, environ, connect=lambda *_: Session()) == control.LISTED_SENT
+    assert control._relisted(home, named, environ, connect=lambda *_: Lost()) == "" and len(sent) == 1
+    file = listing.read_text()
+    assert sent == [file] and json.loads((folder / control.LISTING).read_text())["sent"] == file
+    said = control._unlisted_here(home, named, environ, "PI", connect=lambda *_: Session())
+    assert said == control.UNLISTED_SENT.format(name="PI", controller=named), said
+    handed = paths.Handed(sent[-1], "", "", lambda host: overrides.read(home, host))
+    rest = fleet_machines.load(dataclasses.replace(home, handed=handed), vms=())
+    assert rest == [one for one in fleet_machines.load(home, vms=()) if one.name != "pi"] and len(rest) == 1
+    assert control._relisted(home, named, environ, connect=lambda *_: Session()) == control.LISTED_SENT
+    assert sent[-1] == file and len(sent) == 3
+    unsent = control._unlisted_here(home, named, environ, "pi", connect=lambda *_: Lost())
+    assert unsent.startswith(f"pi stays on the controller {named}'s copy") and "did not answer" in unsent, unsent
+    assert control._relisted(home, named, environ, connect=lambda *_: Lost()) == "" and control._dumped({}) == ""
+
+
 def test_a_run_again_goes_to_the_adopted_hand_over_with_no_option_but_the_bootstrap_s(tmp_path, monkeypatch, capsys):
     """Review 671's M1: control at a client whose record hands adopted machines over goes to adopted_again bare or with
     the bootstrap's own options alone; a later word, --retire, --replace or --approve goes on as it would."""

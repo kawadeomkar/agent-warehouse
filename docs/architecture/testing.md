@@ -669,6 +669,13 @@ that no build started.
 K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
 carry what they held.
 
+A scenario of `molecule/` leaves no volume behind. The image declares `/run`, `/tmp` and `/sys/fs/cgroup` as volumes,
+so each container a scenario makes has an anonymous volume at each that no tmpfs or bind mount there replaces, and
+the docker driver's destroy keeps them unless the platform sets `keep_volumes: false`: each run left them dangling on
+its lane. Every platform of every scenario here sets it, and destroy removes them with their containers, and nothing
+else: a volume no run of the scenario made is never touched. `tests/unit/test_aw_guards.py` holds each
+`molecule/*/molecule.yml` to it. The role scenarios of §11.2 do not set it.
+
 The `system` scenario runs no play of Molecule's own on its container. Its `converge.yml` is one task on this machine,
 `molecule/system/converge.py`, which makes a job and its run's directory in a fleet home of the scenario's own,
 writes the play's variables through `lib/claude_vm/guest/system.py`, files a made-up key under the machine's identity
@@ -914,20 +921,36 @@ group's at 1770 with its inputs, its record `succeeded`, and `status`, asked by 
 answered from that job's document with the host read through the fake: its report's Proxmox read with no reason unread
 and its version the one the driver set, since a read that never reached Proxmox succeeds too, saying why (X30's B0,
 which lost every job to the service's setgid chmod; the container has a cgroup namespace of its own, without which the
-key holder refuses the job's grant). Last, the hand step is refused at an address no interface holds, the updater
-refusing it with the mark, the key and the account as they were; stopped by `usermod` refusing the expiry, the
-controller marked handed over and the key file removed; run again, its ssh is refused by the key, `KEY_GONE`'s road, and
-the updater's next start expires the account. Review 605's M1, the PAM order: the key a new cloud-init instance writes
-back to the expired account is taken by `sshd` and the session ended by PAM's account step, `ssh` exiting 255 with no
-"Permission denied" and the step not run, and the updater's next start removes the key (`updater.closed`). Port 22
-answers the lane's machine on the LAN before the last step and not after it, and the computer's node on the tailnet
-after it. Then `aw control` itself runs whole on that fleet (card L18m), from a copy of the checkout laid as an
-installed release (its https repository checked for its form alone), in the computer's network namespace at a
-pseudo-terminal that answers every question (the administrator's login, making the control VM, the export's and the
-store's passphrases, HTTPS, the tailnet key, the passkey's link, the recovery key), against the control VM as a new
-one but for its release (its service's and key holder's state, its hand-over and its bootstrap key gone, its sudo
-rule where cloud-init writes it, beside another account's, its tailnet node never joined): step 4 finds the newer `0.0.3-scenario` the install case left running and changes nothing. The
-fake's template is seeded usable, so the template stage clones it; cloud-init's part (the key in the
+key holder refuses the job's grant). Then a computer's device asks the controller through the bridge to deploy a VM with
+`--only provision`, which waits for no approval, and follows its job to its end (card L59d): the clone is made from the
+fake's template, which the driver leaves as this engine's build does, started, and its address read from the fake's
+guest agent; a stand-in of cloud-init writes the keys the clone's cloud-init drive held when the fake answered its start
+(its `cloudinit` values, never keys the configuration gained after) as its account's and starts an `sshd` at that
+address in the jump case's network namespace; the job's first use files the VM's host key with the key holder and logs
+in with the fleet key through the relay. The job ends `succeeded`; the VM is a running member of the pool, its record
+`provisioned` and `keyed`, with no console password; its first boot's keys are the fleet key's line alone, in the
+product's form naming the fleet and the controller, as the scenario's fleet has no person's key and no `vm_password`;
+and the key holder's known-hosts file holds the VM's host key under its identity. Once a status read made due after the
+deploy has landed (the service knows the machines a request names from its newest read), a destroy of that VM asked the
+same way, its name typed, waits for an approval, which the computer's passkey kept from the passkeys step gives on the
+page; its job then ends `succeeded` (review 713's M-b): the VM gone from the fake, its host key unfiled from the key
+holder, its release logging out the VM's own Tailscale node (a mount namespace of the stand-in's own gives it that node,
+its sudo rule and no `tailscaled` unit) and never the control VM's, its device left to delete by hand as the fleet holds
+no API credential, and the person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`). Last, the hand step
+is refused at an address no interface holds, the updater refusing it with the mark, the key and the account as they
+were; stopped by `usermod` refusing the expiry, the controller marked handed over and the key file removed; run again,
+its ssh is refused by the key, `KEY_GONE`'s road, and the updater's next start expires the account. Review 605's M1, the
+PAM order: the key a new cloud-init instance writes back to the expired account is taken by `sshd` and the session ended
+by PAM's account step, `ssh` exiting 255 with no "Permission denied" and the step not run, and the updater's next start
+removes the key (`updater.closed`). Port 22 answers the lane's machine on the LAN before the last step and not after it,
+and the computer's node on the tailnet after it. Then `aw control` itself runs whole on that fleet (card L18m), from a
+copy of the checkout laid as an installed release (its https repository checked for its form alone), in the computer's
+network namespace at a pseudo-terminal that answers every question (the administrator's login, making the control VM,
+the export's and the store's passphrases, HTTPS, the tailnet key, the passkey's link, the recovery key), against the
+control VM as a new one but for its release (its service's and key holder's state, its hand-over and its bootstrap key
+gone, its sudo rule where cloud-init writes it, beside another account's, its tailnet node never joined): step 4 finds
+the newer `0.0.3-scenario` the install case left running and changes nothing. The fake's template is seeded usable, so
+the template stage clones it; cloud-init's part (the key in the
 `authorized_keys` of the account the clone's `ciuser` names, which must be `aw-bootstrap`, then BOOT_FINISHED for the
 guest agent to read) is stood in once the clone's configuration holds the key. The page's stand-in enrols the
 computer's passkey by the link shown, whose host must be the control VM's tailnet name, and adds the phone while

@@ -383,7 +383,10 @@ an agents' server's run, whose agent device is not admitted) with `release <name
 ever undoes the release. `--tell` (`told_alone`) tells the controller alone, reaching no machine and reading no
 `machines.yml`, so a machine that no longer answers, or one taken out of `machines.yml`, is still reported; it is taken
 only where this computer's record names a controller and lists the machine on neither its hand-over nor its retire's
-list, and refused otherwise (`tests/unit/test_control_released.py`).
+list, and refused otherwise. A machine handed over (its marker this fleet's and the record's controller's) is released
+only by its name typed, the marker naming a controller; at a client `--confirm=<name>` naming it stands for the typed
+name, as destroy's does (`release.asked_by`, `CONFIRMED_GO`; card L44d), never an agent's, and a bare `--confirm` is
+refused before any run (`tests/unit/test_control_released.py`).
 
 **`deploy` at a client naming a listed machine (card L44b).** The person's computer adopts a machine new to the fleet
 and hands it over in the same command, so no marker ever names a controller that cannot log in to it.
@@ -405,14 +408,25 @@ fingerprints) and changed by nobody. After the yes, in place of the marker's wri
 over under the run's own run lock: the controller's key line, the controller's proof (`machine.prove`, which files the
 key held), then the marker written once by the compare-and-write, naming the controller; a proof that fails takes the
 line out again and writes no marker, said with `aw deploy <name>` run again as the way out where the machine is on no
-hand-over's list. A machine that opts in has its `aw-auto` account made without the controller's key, whose line only
+hand-over's list, and takes the machine off the controller's copy of `machines.yml` as well as its key
+(`bootstrap._unlisted_here`, card L44d): the file without that machine sent by `machines.listed` (a narrowing, never
+waiting for an approval), its digest kept, so the next command naming a machine sends the file whole again; a send that
+fails says the machine stays on the copy. A machine whose sudo asks a password fails the proof there (`sudo -n true`,
+`prove.UNSUDO`), its line taken out. The proof's ways out are a computer's: `aw deploy <name>` where the marker names
+the controller already (login's `AUTO_NOT_LET_IN`), and `aw release <name>`, then `aw deploy <name>`, where the
+controller files another host key (`prove.OTHER_FILED`). A machine that opts in has its `aw-auto` account made without the controller's key, whose line only
 the hand-over adds to `aw-auto`'s file, the account the controller proves (and its undo takes out; review 706's M3). A typed name's take then takes out a retired controller's lines and offers
 another fleet's, as at a computer. The run configures nothing: every listed name the walk did not stop on (each handed
 over, and each whose marker names the controller already, never one declined: review 706's M2) goes with the rest of the names, never `--adopt`, to the
 controller's `deploy` job, which configures a listed machine typed by its name (card L44c, below); `--only
 ssh-config` of listed machines runs here alone, the aliases being this computer's. A cancel at the adoption asks the
 controller's job nothing, said with the line that asks it (`adopting.UNASKED_REST`, review 706's L2). The exit status is the worse of the two (`tests/unit/test_control_adopting.py`,
-`tests/unit/test_aw_controller_lines.py`).
+`tests/unit/test_aw_controller_lines.py`). `--detach` there (review 700's L7, card L44d) sends `machines.yml`, then
+starts the same command detached (`runs/detached.py`'s `start`, `adopting.adopts`) as a computer's run is, a job of
+this computer's whose log holds the adoption; that run (`cli/dispatch.py` begins it before the client's handler) asks
+the controller's job detached, its ID said in the log. A `--detach` naming no listed machine asks the controller's job
+detached at once. A machine whose marker names the controller already is never adopted here, so its configure is the
+controller's job's alone.
 
 **`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
 controller's `logs` (`lib/claude_vm/control/service/listing.py`), which starts and writes nothing: with no job, the jobs
@@ -423,7 +437,10 @@ lines alone, with the next offset, a line longer than a page passed over, and a 
 follow is `logs.unknown`, as `job.follow` refuses it. `client/logs.py` draws the list in `aw logs`' columns with who asked,
 and a job's events as its run said them (a line said on a stream as it is, any other as `-v` says it), page by page to
 the file's end (`--follow` and `--save` together are refused, nothing asked); with `--save` it keeps that copy in this computer's logs folder (`runs/textlog.py`'s, a new file
-`<start>-job-<id>.log`, 0600, never through a link) and says where. `settings` reads and changes the fleet-wide settings
+`<start>-job-<id>.log`, 0600, never through a link) and says where. Below the controller's list, `aw logs` lists this
+computer's own runs, a detached deploy's adoption among them (`client/logs.py`'s `own`, review 700's L8, card L44d),
+and `logs <job>` or `cancel <job>` of one of them reads or stops it here (`remote.own_job`, `runs/listing.py`'s `logs`,
+`runs/stop.py`'s `cancel`), never asking the controller. `settings` reads and changes the fleet-wide settings
 the controller keeps in its store's `settings` table (`lib/claude_vm/control/service/settings.py`): `settings` answers
 every one kept of the names `settings.set` takes (another row of the table, the saves' recipients, is never read
 as one), and to a computer's ask (a bridge's device that is no agent's) that names a host in `layer` the layer its jobs
@@ -2672,28 +2689,27 @@ in the product's form naming the record's fleet and controller, as the hand-over
 711's L2): create's settings call puts it into a new VM's first boot's keys after `vm_ssh_public_keys`, a key they
 hold already skipped by its fingerprint (`guest.keys.besides`), and so does a repair's, and a golden image's build VM,
 a deploy's own or an image build's, takes it as well; `create.reachable` counts it, so a VM is made there with no
-console password in the vault. Another kind's host carries none and never asks; a refusal fails the
-opening, naming the line and its code. The host is the one the job's grant names (the verbs' `hosted`, a build's
-`host`), any of the fleet's for a grant of every host's (a collection, which opens each); another is refused before
-anything is asked. The engine's run it works under is a base run of the job's own in its fleet home's `jobs/`, beside
-the locks it takes there (`runs/attached.py`'s `held`: a run's `Context` whose end is the job's ladder's), registered
-by the kind, with its run directory (`rundir.make`, in the unit's runtime folder, removed at the job's end, card L59b).
-Its route to the VMs is the one `routes.settle` settles for the host (`Host.held`, card L59b): `vm_ssh_route` the
-controller's own for that host (client.yml's `hosts` map, `layer.own`'s `hosts`; refused as a job's `--set`), by
-route.py's rule on `host.yml`'s address as written, no ssh configuration read (`routes._at_controller`); direct takes
-no hop and asks no hop's key; through the host, the hop the key holder makes (`Held.hop`, `opening._hop`): the deploy's
-grant gets the hop's key (`store.HOP_KEY`, Q7), asked only then, once a control directory, and only once a VM of the
-run takes the hop: none for a run of listed machines alone, nor while its VMs bring a jump of their own (`Route.unmade`,
-review 696's M-A), put in an `ssh-agent -D`
-of the job's own held to the hop's host key (`reach.hopped`, as a sign-in's), its host keys the lines the service hands
-with `host.yml` (`layer.HOP_KEYS`, `fleet/hopkeys.py`), at `host.yml`'s address, port and jump (else `ssh_user`); every
-line of the hop's reads no ssh configuration (`-F none`), offers its key alone and signs by that agent
-(`route.hop_settings`' `agent`, `IdentityAgent`), while a VM's own line signs through the relay, as a sign-in's. An
-agent whose
-`ssh-add` failed, or whose ask was cancelled first, is ended and its socket removed, so a later ask starts another and
-is never handed one that holds no key. Its shared connections are in the job's own control directory (`Held.control`,
-`units.CONTROL`, `/tmp/cp`), where `Job._masters` closes each at the job's end. The image build's route
-stays none (`images.Opened.route`). A deploy job at a controller makes a VM through to its provision's end
+console password in the vault (the `controller` scenario's deploy, card L59d). Another kind's host carries none and
+never asks; a refusal fails the opening, naming the line and its code. The host is the one the job's grant names (the
+verbs' `hosted`, a build's `host`), any of the fleet's for a grant of every host's (a collection, which opens each);
+another is refused before anything is asked. The engine's run it works under is a base run of the job's own in its fleet
+home's `jobs/`, beside the locks it takes there (`runs/attached.py`'s `held`: a run's `Context` whose end is the job's
+ladder's), registered by the kind, with its run directory (`rundir.make`, in the unit's runtime folder, removed at the
+job's end, card L59b). Its route to the VMs is the one `routes.settle` settles for the host (`Host.held`, card L59b):
+`vm_ssh_route` the controller's own for that host (client.yml's `hosts` map, `layer.own`'s `hosts`; refused as a job's
+`--set`), by route.py's rule on `host.yml`'s address as written, no ssh configuration read (`routes._at_controller`);
+direct takes no hop and asks no hop's key; through the host, the hop the key holder makes (`Held.hop`, `opening._hop`):
+the deploy's grant gets the hop's key (`store.HOP_KEY`, Q7), asked only then, once a control directory, and only once a
+VM of the run takes the hop: none for a run of listed machines alone, nor while its VMs bring a jump of their own
+(`Route.unmade`, review 696's M-A), put in an `ssh-agent -D` of the job's own held to the hop's host key
+(`reach.hopped`, as a sign-in's), its host keys the lines the service hands with `host.yml` (`layer.HOP_KEYS`,
+`fleet/hopkeys.py`), at `host.yml`'s address, port and jump (else `ssh_user`); every line of the hop's reads no ssh
+configuration (`-F none`), offers its key alone and signs by that agent (`route.hop_settings`' `agent`,
+`IdentityAgent`), while a VM's own line signs through the relay, as a sign-in's. An agent whose `ssh-add` failed, or
+whose ask was cancelled first, is ended and its socket removed, so a later ask starts another and is never handed one
+that holds no key. Its shared connections are in the job's own control directory (`Held.control`, `units.CONTROL`,
+`/tmp/cp`), where `Job._masters` closes each at the job's end. The image build's route stays none
+(`images.Opened.route`). A deploy job at a controller makes a VM through to its provision's end
 (`tests/unit/test_control_opening.py`, `tests/unit/test_aw_routes.py`). An unopened host of a collection is that
 host's line (`images.Unopened`), the
 hosts opened before an opening that raises closed. Production opens the images' kinds', a deploy's and a destroy's hosts

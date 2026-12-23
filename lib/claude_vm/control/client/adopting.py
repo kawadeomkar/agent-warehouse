@@ -63,9 +63,31 @@ def _fingerprints(texts: tuple[str, ...]) -> str:
 
 
 @dataclass
+class _Proving:
+    """relayed, as adopted.one asks it, each machine whose proof failed kept in failed."""
+
+    relayed: adopted.Controller
+    failed: list[str] = field(default_factory=list)
+
+    @property
+    def id(self) -> str:
+        return self.relayed.id
+
+    async def scanned(self, name: str) -> tuple[str, ...] | adopted.Unseen:
+        return await self.relayed.scanned(name)
+
+    async def proved(self, name: str) -> adopted.Proof:
+        proof = await self.relayed.proved(name)
+        if not proof.proved:
+            self.failed.append(name)
+        return proof
+
+
+@dataclass
 class AtClient:
     """engine/deploy.py's Handing at a client: the controller relayed's scan compared with the host key this computer
-    sees (seen), then the machine handed over by adopted.one under the run's own run lock (handed); the names the walk
+    sees (seen), then the machine handed over by adopted.one under the run's own run lock (handed), one whose proof
+    failed taken off the controller's copy of machines.yml (bootstrap._unlisted_here, card L44d); the names the walk
     did not stop on (going: handed over, or the controller's already), whose configure is the controller's."""
 
     home: Home
@@ -109,6 +131,9 @@ class AtClient:
         read: marker.Absent | marker.Fields | marker.Unreadable,
         decision: adoption.PartyDecision,
     ) -> int:
+        import asyncio
+
+        from claude_vm.control import bootstrap
         from claude_vm.engine import report
         from claude_vm.guest import remote
 
@@ -122,11 +147,15 @@ class AtClient:
         def unlocked(_name: str) -> contextlib.AbstractAsyncContextManager[object]:
             return contextlib.nullcontext()
 
+        proving = _Proving(self.relayed)
         try:
-            ended = await adopted.one(self.home, decision, read, self.relayed, over, say=say, lock=unlocked)
+            ended = await adopted.one(self.home, decision, read, proving, over, say=say, lock=unlocked)
         except adopted.Refused as refused:
             say(str(refused))
             return refused.status
+        if target.name in proving.failed:
+            environ = dict(host.environ)
+            say(await asyncio.to_thread(bootstrap._unlisted_here, self.home, controller, environ, target.name))
         return ended.status
 
 
@@ -138,6 +167,22 @@ def _key_of(record: FleetRecord) -> ssh_keys.Key | None:
         if each.controller == record.controller and each.state == records.ACTIVE:
             return keys.parsed(each.key)
     return None
+
+
+def adopts(where: Home, controller: state.Controller, values: Mapping[str, object]) -> bool:
+    """Whether a deploy with values adopts a listed machine here (run): it names one, and is no agents' device's run;
+    a run --detach then starts detached as a computer's (remote.client, review 700's L7)."""
+    from claude_vm.control.client import remote
+    from claude_vm.engine import fleet as fleets
+
+    given = values.get("names")
+    names = [str(each) for each in given] if isinstance(given, (list, tuple)) else []
+    if not names or remote.agents_device(controller):
+        return False
+    try:
+        return bool(fleets.listed_names(where, tuple(names)))
+    except fleets.Refused:
+        return False
 
 
 def run(

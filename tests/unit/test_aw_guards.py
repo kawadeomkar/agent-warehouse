@@ -21,7 +21,8 @@ folder of its own (--basetemp) and no cache, so that no other pytest's clean-up 
 another's. An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its
 class or maker is named or imported by name. A log a stand-in or a fake may still be writing is read to its last whole
 line, and the fake Proxmox leaves no file open at its fixture's end. No test puts a descriptor at a number it picked,
-nor closes or wraps one (BY_HAND names the exceptions): it copies them with harness.placed.
+nor closes or wraps one (BY_HAND names the exceptions): it copies them with harness.placed. And every scenario of
+molecule/ removes its containers' anonymous volumes with them.
 """
 
 from __future__ import annotations
@@ -2476,6 +2477,34 @@ def test_every_other_new_subpackage_imports_in_an_environment_synced_without_the
     result = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr[-2000:]
     assert json.loads(result.stdout.splitlines()[-1]) == {}
+
+
+# ---------------------------------------------------------------- the scenarios' volumes ----
+
+
+def _volumes_kept(scenarios: Iterable[Path]) -> list[str]:
+    """Each platform of these molecule.yml files that does not set `keep_volumes: false`, as `<scenario>:<platform>`."""
+    return [
+        f"{path.parent.name}:{platform.get('name')}"
+        for path in scenarios
+        for platform in yaml.safe_load(path.read_text())["platforms"]
+        if platform.get("keep_volumes") is not False
+    ]
+
+
+def test_every_scenario_of_molecule_removes_its_containers_anonymous_volumes(tmp_path) -> None:
+    """The docker driver's destroy keeps a container's anonymous volumes unless its platform sets `keep_volumes: false`,
+    and the image declares /tmp and /sys/fs/cgroup: each run left them dangling on its lane (review 722's L7). Every
+    scenario of molecule/, found by its molecule.yml, sets it on each platform; the scan misses no other spelling."""
+    found = sorted(REPO.glob("molecule/*/molecule.yml"))
+    assert {"system", "controller"} <= {path.parent.name for path in found}
+    assert _volumes_kept(found) == []
+    platforms = {"a": "", "b": "keep_volumes: true", "c": "keep_volumes: 'false'", "d": "keep_volumes: false"}
+    (tmp_path / "s").mkdir()
+    (tmp_path / "s" / "molecule.yml").write_text(
+        "platforms:\n" + "".join(f"  - name: {name}\n    {line}\n" for name, line in platforms.items())
+    )
+    assert _volumes_kept([tmp_path / "s" / "molecule.yml"]) == ["s:a", "s:b", "s:c"]
 
 
 # ---------------------------------------------------------------- the seed's writer ----
