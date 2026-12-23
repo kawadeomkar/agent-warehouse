@@ -70,6 +70,7 @@ from claude_vm.control.client import taken
 from claude_vm.control.job import backup as exporting
 from claude_vm.control.updater import updater
 from claude_vm.engine import fleet, init_api, report, routes, template
+from claude_vm.engine import init as engine_init
 from claude_vm.fleet import export, hosts, mark, overrides, paths, record, registry, sealed, vaultkey
 from claude_vm.fleet import machines as fleet_machines
 from claude_vm.guest import keylines, signin
@@ -1161,8 +1162,9 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     imported = _calls(tmp_path / "yes" / "ssh", "import")
     assert [json.loads(each["stdin"].partition("\n")[0])["passphrase"] for each in imported] == [SEALED_WITH]
     handed = [INSTALLED, STORED, JOINED, COMPUTED, RENAMED, SIGNED, APPROVED, KEPT, IMPORTED, HANDED_OVER]
-    # test: card L19c, the export imported before the last ssh, and with no VM to take the vault gone at once
-    unvaulted = "Every VM the hand-over handed answers to the fleet key alone: this computer's vault"
+    # test: card L19c, the export imported before the last ssh, and with no VM to take the vault gone at once, said
+    # naming no VM (card L86)
+    unvaulted = taken.UNVAULTED_ALONE.split("{")[0].rstrip()
     assert f"{' '.join(each['said'] for each in handed)} {control.FORGOTTEN} {unvaulted}" in out
     # Step 4's ssh takes the words way gave, a jump of the person's own read with their
     # configuration (review 563's M1).
@@ -1623,6 +1625,8 @@ def test_the_adopted_machines_are_handed_over_at_the_last_step_and_one_whose_pro
     left = record.HandingOver(named, ("box", "cat"))
     assert found is not None and (found.controller, found.handing_over) == (named, left)
     assert mark.parse(_comment(base)) == mark.Mark(fleet_id, named)
+    # test: card L86, at a fleet with a host the record's controller is said as the pool's mark's
+    assert f"(its controller, {named}, {engine_init.POOL_S})" in err, err
     # Review 663's H2: the vault and its key stay while machines are left, said.
     assert sealed.path(home).exists() and "box, cat are still to hand over" in err
     made["box"].shut = made["box"].stops = False
@@ -1637,7 +1641,7 @@ def test_the_adopted_machines_are_handed_over_at_the_last_step_and_one_whose_pro
     assert asked[5:] == [(kind, name) for kind in (names.SCAN_MACHINE, names.PROVE_MACHINE) for name in every]
     found = record.read(_home(again))
     assert found is not None and (found.controller, found.handing_over) == (named, None)
-    assert not sealed.path(_home(again)).exists() and taken.UNVAULTED.split(":")[0] in out, out
+    assert not sealed.path(_home(again)).exists() and taken.UNVAULTED_ALONE.split(":")[0] in out, out
     # test: review 671's L2, the list emptied finishes the take and says so
     assert control.HANDED_WHOLE in out, out
 
@@ -1976,8 +1980,11 @@ def test_a_run_again_after_the_last_step_was_sent_goes_to_it_alone_and_takes_the
     record_sent = _before_the_last_step(tmp_path / "first", tmp_path / "sent")
     handing = _fleet(tmp_path / "sent")
     steps = {"hand": [DENIED]}
+    spoken = _reports(monkeypatch)
     sent_again = _control(host, pki, tmp_path / "sent", monkeypatch, {}, engine_guard, steps=steps, **given)
     out_sent, err_sent = capsys.readouterr()
+    # test: card L86, a run again at a fleet with a host signs in there, said; with none it is never said
+    assert [each for each in spoken if each.startswith("Signing in as the host's administrator")], spoken
     record_ruled = _before_the_last_step(tmp_path / "first", tmp_path / "ruled")
     sudo = {"hand": [{"raw": {"out": None, "err": "sudo: a password is required\n", "status": 1}}]}
     ruled = _control(host, pki, tmp_path / "ruled", monkeypatch, {}, engine_guard, steps=sudo, **given)
@@ -4866,7 +4873,8 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
 ) -> None:
     """Card L60: control's half, bound to a Where with no Proxmox host (control --on's, card L20g), sends the last step
     alone to a controller a record hands over to: no host signed in or marked, the record naming it, the run done; a
-    name left on the record's list that machines.yml does not list refused, never dropped (card L20g)."""
+    name left on the record's list that machines.yml does not list refused, never dropped (card L20g). Card L86: no
+    host's sign-in said and no pool handed to the adopted machines' hand-over; cloud-init named for a VM alone."""
     home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
     held = record.first(record.new_id())
     record.write(home, held)
@@ -4881,9 +4889,11 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
 
     async def adopted_over(ctx, at, named, environ, opened, *, pool, **__) -> tuple[int, str]:
         keys.append(opened().reveal())
-        await pool()
+        pools.append(pool)
         return control.EXITS["done"], ""
 
+    pools: list[object] = []
+    spoken: list[str] = []
     monkeypatch.setattr(control, "prepared", lambda *_: {"vmid": 7})
     monkeypatch.setattr(control, "client_kept", lambda _: (controller, full))
     monkeypatch.setattr(control, "client_name", lambda _: full)
@@ -4893,19 +4903,24 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
     monkeypatch.setattr(control, "handed", handed)
     monkeypatch.setattr(control, "adopted_over", adopted_over)
     monkeypatch.setattr(control, "_marked", lambda *given: marked.append(given[1:]))
-    monkeypatch.setattr(report, "say", lambda *_: None)
+    monkeypatch.setattr(report, "say", lambda run, machine, matter, text, *_, **__: spoken.append(text))
     plan = control.Plan("", "", 0, "", "", "", "ctl", "192.0.2.9/24", "192.0.2.1", "192.0.2.1", False)
     said: list[str] = []
 
-    async def run() -> int:
+    async def run(noun: str = control.VM_NOUN) -> int:
         where = control.Where(home, (), {}, lambda: Secret("key"), {})
         ctx = types.SimpleNamespace(job=None, emit=lambda *_, **__: None)
-        half = control.Half(ctx, where, plan, folder, "ssh", {}, said, held, None, None, None, [])
+        again = on.spoken("ctl", {"on": "ctl"})[1]
+        half = control.Half(ctx, where, plan, folder, "ssh", {}, said, held, None, None, None, [], noun, again)
         return await control._half(half).rehanded(controller)
 
     assert asyncio.run(run()) == control.EXITS["done"], said
     assert asked == [(handover.HAND, {"name": full, "address": plan.ip})]
     assert marked == [(controller, False, (), MACHINE_HOST, ""), (controller, True)] and keys == ["key"]
+    assert pools == [None] and not [each for each in spoken if "administrator" in each], spoken
+    assert f"Handed. {control.FORGOTTEN}" in said[-1], said
+    assert asyncio.run(run(on.spoken("ctl", {})[0])) == control.EXITS["done"], said
+    assert f"Handed. {control.FORGOTTEN_ON}" in said[-1] and "cloud-init" not in said[-1], said
     # Card L20g: with no host, a name the record hands over that machines.yml does not list is said, never dropped.
     record.write(home, dataclasses.replace(held, handing_over=record.HandingOver(record.new_id(), ("vm-gone",))))
     assert asyncio.run(run()) == control.EXITS["failed"]
@@ -4991,6 +5006,8 @@ def test_control_on_at_a_fleet_with_hosts_drives_them_as_control_does_but_for_th
     assert renewed not in said.out + said.err and list((tmp_path / "person").iterdir()) == []
     assert out[-1].startswith(f"The controller runs on ctl at {ON_AT}")
     assert len(logins) == count and _all_closed(logins, closed)
+    # test: card L86, the machine's own words name no cloud-init, which a person's machine runs none of to write it back
+    assert control.FORGOTTEN_ON in said.out and "cloud-init writes" not in said.out + said.err, said.out
 
 
 @pytest.mark.parametrize("case", ["no", "left", "audit"])

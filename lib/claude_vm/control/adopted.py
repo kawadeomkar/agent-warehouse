@@ -125,6 +125,7 @@ DIFFERS_HERE: Final = (
 )
 UNWRITTEN_HERE: Final = "{name}: its marker was not written ({why}); {deploy} run again finishes it."
 STILL: Final = "Still to hand over, on this computer's record's list: {names}. {control} run again goes on from them."
+STILL_ONE: Final = "Still to hand over, on this computer's record's list: {names}. {control} run again goes on from it."
 ROOT_SEES: Final = "{name}: root sees {now} at its marker's name, which this computer's typed name replaces."
 UNTYPED: Final = "a machine's typed name at a client is handed over when its decision is an adopt by that controller"
 WHENCE: Final = "the adopted machines' hand-over's"
@@ -317,6 +318,11 @@ async def _recorded(home: Home, controller: str) -> FleetRecord:
 
 def _said(sentence: str, **filled: object) -> str:
     return printer.said(sentence, {"control": CONTROL, **filled})
+
+
+def _still(left: Sequence[str]) -> str:
+    """STILL of the machines left, STILL_ONE where one is."""
+    return _said(STILL if len(left) > 1 else STILL_ONE, names=", ".join(left))
 
 
 async def _judged(party: adoption.Party, controller: Controller, reach: Reach, listing: bool) -> Judged:
@@ -559,7 +565,7 @@ async def handed(
     held = await asyncio.to_thread(records.read, home)
     left = held.handing_over.machines if held is not None and held.handing_over is not None else ()
     if left:
-        said.append(_said(STILL, names=", ".join(left)))
+        said.append(_still(left))
         if _status(statuses) == EXITS["done"]:
             statuses.append(EXITS["failed"])
     return Ended(_status(statuses), tuple(said))
@@ -605,7 +611,7 @@ async def one(
     say(found.said)
     left = await asyncio.to_thread(records.read, home)
     still = left.handing_over.machines if left is not None and left.handing_over is not None else ()
-    said = [found.said, *((_said(STILL, names=", ".join(still)),) if still else ())]
+    said = [found.said, *((_still(still),) if still else ())]
     return Ended(found.status, tuple(said))
 
 
