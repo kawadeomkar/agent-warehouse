@@ -623,7 +623,6 @@ async def _adopted(
     how and decisions, each to be changed under its run lock (held): how many failed."""
     import datetime
 
-    from ..guest import remote
     from ..runs import ask
 
     env, fleet_id, way = dict(host.environ), host.fleet.fleet, _asked(asked)
@@ -763,7 +762,7 @@ async def _adopted(
             report.say(ctx, target.identity, "vm", decision.sentence, "")
         elif decision.outcome is ADOPTED:
             data = marker.render(target.name, datetime.datetime.now().date(), fleet_id)
-            password = remote.Password(lambda: host.password)
+            password = configure.sudo_password(host, target)
             written = await marker.write(ctx.job, acting, data, env=env, password=password)
             if not isinstance(written, marker.Done):
                 why = getattr(written, "reason", "") or getattr(written, "said", "") or getattr(written, "why", "")
@@ -800,7 +799,7 @@ async def _automated(
     vm_ssh_public_keys lists and, with controllers, the active controllers', _handing) as itself where it answers, else
     through the person's account at and its sudo, the plan and the take-over said where it was made; the account's
     Target, which the run's acts then go through, or None and why not (NO_ACCOUNT). Card L20d; at a client, L44b."""
-    from ..guest import account, remote
+    from ..guest import account
 
     name, env = target.name, dict(host.environ)
     try:
@@ -812,7 +811,7 @@ async def _automated(
     [own] = await route.targets([dataclasses.replace(target, user=account.ACCOUNT)])
     found = await account.make(ctx.job, own, lines, env=env, password=None)
     if isinstance(found, (account.NotReached, account.SudoRefused)):
-        password = remote.Password(lambda: host.password)
+        password = configure.sudo_password(host, target)
         found = await account.make(ctx.job, at, lines, env=env, password=password)
     if not isinstance(found, account.Made):
         assert isinstance(found, (account.Refused, account.SudoRefused, account.NotReached))
@@ -869,10 +868,10 @@ async def _strangers(ctx: Context, host: fleet.Host, target: fleet.Target, at: r
     product's form naming a controller this fleet's record does not (adoption.strangers of keylines.list), never one
     vm_ssh_public_keys lists or a named controller's (keys.refusal's rule); every line of those keys listed, as a y
     takes them all (keylines.remove, by key with the name typed), default no; kept and said otherwise (point 22)."""
-    from ..guest import keylines, remote
+    from ..guest import keylines
     from ..runs import ask
 
-    env, password, name = dict(host.environ), remote.Password(lambda: host.password), target.name
+    env, password, name = dict(host.environ), configure.sudo_password(host, target), target.name
     way = {"line": Line("deploy", {"names": [name], "only": "configure", "remove_key": PLACEHOLDER}, host_flag="")}
     try:
         settings = configure.listed_settings(host, target)
@@ -939,7 +938,7 @@ async def _retired(ctx: Context, host: fleet.Host, target: fleet.Target, at: run
     taken out of every file sshd reads for the account (keylines.remove), unasked, each file's count said; 1 where a
     line was left, else 0."""
     from ..fleet import record
-    from ..guest import keylines, remote
+    from ..guest import keylines
 
     name, retire = target.name, host.fleet.retiring
     ids = {read.controller} if isinstance(read, marker.Fields) else set()
@@ -949,7 +948,7 @@ async def _retired(ctx: Context, host: fleet.Host, target: fleet.Target, at: run
     found = [key for key in map(keys.parsed, (each.key for each in held)) if key is not None]
     if not found:
         return 0
-    env, password = dict(host.environ), remote.Password(lambda: host.password)
+    env, password = dict(host.environ), configure.sudo_password(host, target)
     way = Line("deploy", {"names": [name], "only": "configure", "remove_key": PLACEHOLDER}, host_flag="")
     named = {"name": name, "controllers": ", ".join(each.controller for each in held), "line": way}
     removing = keylines.remove(ctx.job, at, found, name=name, env=env, password=password)
@@ -1222,7 +1221,7 @@ async def _checked(
     if (question or adopts) and (why := await _base(ctx, first, target.name, env, strict=not fresh)):
         return before + why, False
     writes = adoption.party_of(host.fleet).controller if asked.handing is not None else marker.NONE
-    if asked.handing is not None and (question or adopts):
+    if asked.handing is not None and (question or adopts and shown):
         shown += said(adoption.HANDOVER.strip(), {"rc": writes}) + "\n"
     if question:
         listed = configure.changes(host, target, configure.SYSTEM_PARTS)

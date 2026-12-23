@@ -136,14 +136,18 @@ your computer hands the machine over: it adds the control VM's key to the accoun
 and run `sudo -n true`, and the marker is written naming the control VM. The control VM's deploy job then configures
 it, as every later `aw deploy pi` does, from any computer of the fleet. The job reaches a machine you name alone: `aw
 deploy --only configure` with no name is refused while `machines.yml` lists one, and says the line that names them. A
-machine whose sudo asks for a password is never handed over: give the account sudo with no password, or keep the
-machine in a fleet with no control VM.
+machine whose sudo asks for a password is never handed over, and the control VM never sends one the fleet's sudo
+password: one whose sudo starts asking later fails its deploy, which names it, and with `common_user_passwordless_sudo`
+false its configure is not started. Give the account sudo with no password, or keep the machine in a fleet with no
+control VM.
 
-Your computer keeps `machines.yml`, and sends it to the control VM before a command that names a machine it lists
-(`aw deploy pi`, `aw login pi`, and the rest) where it changed since the control VM last took it. A change that adds
-a machine, or gives one another `user`, turns `automation` on or reaches more `repos`, waits for a person's approval
-on the control VM's page; the command says the approval's ID, and once it is approved, the same command run again
-sends it. A change that only takes a machine out or narrows one goes through at once.
+Your computer keeps `machines.yml`, and sends it to the control VM before a command that names a VM or a machine
+(`aw deploy pi`, `aw login pi`, and the rest, but not `aw status` or a `--check`) where it changed since the control
+VM last took it, so a machine taken out or renamed is taken out there too. A file that cannot be read or sent stops
+the command, which says why. A change that adds a machine, or gives one another `user`, turns `automation` on or
+reaches more `repos`, waits for a person's approval on the control VM's page; the command says which machines, the
+approval's ID and its page, and once it is approved, the same command run again sends it. A change that only takes a
+machine out or narrows one goes through at once.
 
 Where the control VM files another host key for the machine (it was installed again), the run says so: `aw release
 pi` gives it up, then `aw deploy pi` at your computer adopts it again and hands it over.

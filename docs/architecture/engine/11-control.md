@@ -389,26 +389,29 @@ list, and refused otherwise (`tests/unit/test_control_released.py`).
 and hands it over in the same command, so no marker ever names a controller that cannot log in to it.
 `lib/claude_vm/control/client/remote.py` hands a `deploy` that names a machine `machines.yml` lists to
 `lib/claude_vm/control/client/adopting.py`'s `run` first (an agents' device's run is not: the controller's job refuses
-it). It sends `machines.yml` where the controller's copy is another (`bootstrap._relisted`, the call `machines.listed`),
-so the controller's record holds the machine before anything on it changes; a send that fails stops the run before any
-machine, and `--check` sends nothing. Then `engine/deploy.py`'s own adopting runs for the listed machines named alone,
+it). `machines.yml` is sent before it, where the controller's copy is another, by `remote.client`'s one send for every
+verb naming a machine (`remote.relisted`, `bootstrap._relisted`, the call `machines.listed`; card L44c, review 703's
+M1), so the controller's record holds the machine before anything on it changes; a send that fails stops the run
+before any machine, and `--check` sends nothing. Then `engine/deploy.py`'s own adopting runs for the listed machines named alone,
 with a `Handing` (`AtClient`), the fleet opened with no vault key (`fleet.open_machines`'s `client`: the vault read only
 where its key is there, and never written, so a host key's first use files it in this computer's known-hosts file
 alone): J7's `y` (its question names the hand-over), J9's typed name (its marker to name the controller), `--adopt`
 unattended and the host key's first use are deploy's own ([§16.4](4-engine.md)), and `--check` says the hand-over a real
-run would make. Before the question, the controller's scan of the machine (`machine.scan`) is compared with the host
+run would make, a question only where it would ask one (review 706's L1). What a computer refuses of the command
+before its run (`deploy.refusal`, `fleet.listed_refusal`: `--cores` beside a listed machine, and the rest) is refused
+whole before the send, nothing asked (`adopting.refused`, review 706's M1). Before the question, the controller's scan of the machine (`machine.scan`) is compared with the host
 key this computer sees; a machine the controller does not reach, or reaches with another key, is named (by its keys'
 fingerprints) and changed by nobody. After the yes, in place of the marker's write, `adopted.one` hands that one machine
 over under the run's own run lock: the controller's key line, the controller's proof (`machine.prove`, which files the
 key held), then the marker written once by the compare-and-write, naming the controller; a proof that fails takes the
 line out again and writes no marker, said with `aw deploy <name>` run again as the way out where the machine is on no
 hand-over's list. A machine that opts in has its `aw-auto` account made without the controller's key, whose line only
-the hand-over adds (and its undo takes out). A typed name's take then takes out a retired controller's lines and offers
+the hand-over adds to `aw-auto`'s file, the account the controller proves (and its undo takes out; review 706's M3). A typed name's take then takes out a retired controller's lines and offers
 another fleet's, as at a computer. The run configures nothing: every listed name the walk did not stop on (each handed
-over, and each whose marker names the controller already) goes with the rest of the names, never `--adopt`, to the
+over, and each whose marker names the controller already, never one declined: review 706's M2) goes with the rest of the names, never `--adopt`, to the
 controller's `deploy` job, which configures a listed machine typed by its name (card L44c, below); `--only
 ssh-config` of listed machines runs here alone, the aliases being this computer's. A cancel at the adoption asks the
-controller nothing (`UNASKED`). The exit status is the worse of the two (`tests/unit/test_control_adopting.py`,
+controller's job nothing, said with the line that asks it (`adopting.UNASKED_REST`, review 706's L2). The exit status is the worse of the two (`tests/unit/test_control_adopting.py`,
 `tests/unit/test_aw_controller_lines.py`).
 
 **`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
@@ -596,14 +599,20 @@ with its reason (`REFUSED`, by verb too: a program, a file or ssh's options on t
 (`ROUTED`), the repositories, the host and its template, who reaches the VMs, what runs on them, and the guards).
 `deploy --only ssh-config` is refused: its whole effect is this computer's aliases, which a job would write into its
 own home on the controller. A machine machines.yml lists is configured by the job where it is typed by its name (card
-L44c): the service's plan reads its copy of machines.yml (`Fleet.listed`) as it admits the job, so the locks hold
-each typed listed machine's row (`jobs.machine` of its identity, the row its sign-ins and its scan and proof take)
-exclusive in place of a VM's, the job's inputs name its identity (`verbs.NAMED_MACHINES`), and the job's grant names
+L44c): the service reads its copy of machines.yml (`Fleet.listed`) once as it admits the job and fixes the typed
+listed machines' identities in the job's arguments (`verbs.NAMED_MACHINES`, review 703's L2), so the locks hold
+each one's row (`jobs.machine` of its identity, the row its sign-ins and its scan and proof take) exclusive in place
+of a VM's, the job's inputs name the same identities, and the job's grant names
 it among its hosts (`verbs.reached`), which the key holder takes for `deploy` alone (`Allowed.listed`): a listed
 machine's key is read for a grant that names it, as a VM's is, and the walk adopts it at the controller with no
 write of its marker (`marking=False`; one whose marker names no controller is refused, `MARKED_AT_THE_COMPUTER`).
-A listed machine is never asked its sudo password: one whose sudo asks one is never handed over (`machine.prove`
-runs `sudo -n true`, review 663's M6). A listed machine the deploy chose and did not type, a lock its name would
+A listed machine is never sent the fleet's sudo password: one whose sudo asks one is never handed over (`machine.prove`
+runs `sudo -n true`, review 663's M6); the job asks no `vm_password` where every name typed is listed
+(`opening._left`), sends a listed machine's sudo none (`configure.sudo_password`), and one whose sudo starts asking
+fails at its run lock, which sends none either, naming it and the way out (`runlocks.LISTED_ASKS`, `runlocks.Held`;
+review 703's M2, 709's L2); its layer 1 is given no become password, so no `common_user_password` either, and one with
+passwordless sudo off is never started, said (`configure.LISTED_SUDO_OFF`, review 709's H1). A listed machine the
+deploy chose and did not type, a lock its name would
 take never having been taken, is refused before the host is opened, no secret asked, by one sentence naming the line
 that types it (`verbs.LISTED`): the default VM's (a `--set vm_default_name` over the layer's) or, for a configure
 naming none, with `--check` or not, every machine the file lists. The walk's `listing` refuses any left the same
@@ -1663,15 +1672,19 @@ one the controller took, whatever it lists now, so a machine taken out or rename
 (`remote.relisted`, once, before the verb's own call, so `aw login pi` and `aw deploy pi` alike, a deploy's adoption at
 a client (L44b) after it; never under `--check`, nor for `status` or an agents' device; a send that fails or a file the
 reader refuses stops the verb, said, exit 2; reviews 693's M1 and 703's M1, M3, L4 and L7, card L44c). Admission gives
-`machines.listed` to a device of kind `computer` alone (`ROLES`, `KINDS`), as `machine.released`, and asks no passkey:
-the file is the person's own. But a relist that adds a machine or widens one's `user`, `automation` or `repos` gives a
+`machines.listed` to a device of kind `computer` alone (`ROLES`, `KINDS`), as `machine.released`, and asks no passkey
+where it widens nothing: the file is the person's own. But a relist that adds a machine or widens one's `user`,
+`automation` or `repos` gives a
 party what it did not have, as `vm_user` and `--repos` under the App do, so it waits for a person's approval as
 `settings.set` of `vm_user` does (review 693's M2, card L44c): `Opened.widens` reads the text and the copy with the
 same reader and names each machine `controls.widened` finds wider (one the copy lists not by casefold, another user,
 `automation` turned on, `repos` past the copy's or to or from the fleet's own); a text with none is the copy at once,
-and one with any is asked of the approvals' list (`Reason.SETTING`, run at its asker's repeat), its `request_id` the
-first half of the text's digest, so the same text sent again spends the approval and another text asks again
-(`LISTED_HELD` says the approval's ID; `tests/unit/test_control_opened.py`). The run again is the client's: the record names the controller, so
+and one with any is asked of the approvals' list (`Reason.SETTING`, run at its asker's repeat). Its `request_id`
+names one ask, never the text alone: the computer keeps it (`bootstrap.LISTING`) while that text waits, so the run
+again spends the approval, and draws a new one for any other outcome or text, so a text approved once, narrowed and
+sent again is asked again, never `request.reused` (review 703's H1; `LISTED_HELD` says the machines that widen
+against the text the controller took last, the approval's ID and its page's link; `tests/unit/test_control_opened.py`,
+`test_control_approvals.py`). The run again is the client's: the record names the controller, so
 `control` with no option but the bootstrap's own (`MAKING`; a later word, `--retire`, `--replace` or `--approve` goes
 on as it would), at the computer whose record hands machines over to it (`client/remote.py`'s `handing_adopted`), runs
 `bootstrap.adopted_again`, the hand-over of those alone and then, the list empty, the VMs' take; while the list is not
@@ -1681,7 +1694,7 @@ scan is a job of `machine.scan` (`job/prove.py`: `ssh-keyscan` of the address an
 `machines.yml` gives, the service's `Opened.listed`, its keys said in one event); the proof a job of `machine.prove`:
 the host key this computer holds under the machine's name that the scan showed, filed for the fleet key under the
 machine's listed identity (`host.file`, its grant's `Allowed.file`, that grant's target alone, and a listed identity
-by no other grant than one that names it), then a login through the relay as the account listed, `aw-auto` where
+by no other grant than a proof's, as `host.unfile`; review 703's L5), then a login through the relay as the account listed, `aw-auto` where
 `machines.yml` opts the machine in, J5's read of its marker and `sudo -n true`, nothing else; each locks the machine
 exclusively. A proof that fails takes out the key it filed (`host.unfile`, which a proof's grant may ask for its own
 machine alone, shielded from the job's stop, and an unfile that fails passed by so that the proof's own why is said:

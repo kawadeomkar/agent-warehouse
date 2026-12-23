@@ -1697,7 +1697,7 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
     nothing; an answer lost or in another form, or a file past what a job is handed, keeps no digest, so the next run
     sends again, and the digest kept is of the text sent (review 693's M3, L1, L3); one the controller's reader refuses
     (one of its hosts' names) is said, with its reason, as not handed over, the list and the digest as they were."""
-    from test_control_opened import LAB
+    from test_control_opened import LAB, Passing, unwidened
 
     from claude_vm.control import layer
     from claude_vm.control.client import transport
@@ -1734,7 +1734,8 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
         acts.append((method, outcome))
 
     fleet_read = service_opened.Opened(where, None, status_read.Documents(tmp_path / "jobs"))  # type: ignore[arg-type]
-    served = api.Api("3.1.0", (controls.listed(act, fleet_read.relist),))
+    relisting = controls.listed(act, fleet_read.relist, Passing(), unwidened)  # type: ignore[arg-type]
+    served = api.Api("3.1.0", (relisting,))
     seat = (names.Role.BRIDGE, Kind.COMPUTER)
     caller = api.Caller(admission.table(served.operations)[seat], 0, names.Role.BRIDGE, "laptop1")
 
@@ -1796,7 +1797,9 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
             relisted(home, named, environ, connect=lambda *_, made=session: made())
         assert control.recorded(folder)["imported_machines"] == taken_now
     assert copy.read_text() == third
-    assert sent == [{"text": third, "request_id": hashlib.sha256(third.encode()).hexdigest()[:32]}]
+    [one] = sent
+    kept = json.loads((folder / control.LISTING).read_text())
+    assert one["text"] == third and kept["request"] == one["request_id"] and len(str(one["request_id"])) == 32, kept
     listed_digest = control._listed_digest
     monkeypatch.setattr(control, "_listed_digest", lambda where: "e" * 64)
     assert relisted(home, named, environ, connect=lambda *_: Session()) == control.LISTED_SENT

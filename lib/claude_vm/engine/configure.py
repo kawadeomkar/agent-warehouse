@@ -95,7 +95,7 @@ from ..ssh import runner
 from ..status.lines import github_app_on
 from ..text import one_line
 from ..vendors.transport import TransportError
-from . import adoption, aliases, claims, fleet, record, report, routes
+from . import adoption, aliases, claims, fleet, record, report, routes, runlocks
 
 if TYPE_CHECKING:
     import asyncio
@@ -196,6 +196,11 @@ ENDED = "{name}: layer 1 ended with exit status {status} before any task failed:
 BECOME_REFUSED = (
     "{name}: sudo on it did not take {account}'s password, the vault's vm_password, in this run, so layer 1 was not"
     " started"
+)
+LISTED_SUDO_OFF = (
+    "{name}: common_user_passwordless_sudo is false, so its sudo would ask {account} the fleet's VM password and"
+    " layer 1 would set it there, and a control VM sends that password to no machine machines.yml lists, so layer 1"
+    " was not started: set common_user_passwordless_sudo true, or keep it in a fleet with no control VM"
 )
 TRUE = ("true",)
 NO_RECAP = (
@@ -443,6 +448,16 @@ def home_of(lines: Sequence[str], user: str) -> str:
         if len(fields) >= 7 and fields[0] == user and fields[5].startswith("/"):
             return fields[5]
     raise ValueError("getent gave no line for it with an absolute home")
+
+
+def unsent(host: fleet.Host, target: fleet.Target) -> bool:
+    """Whether target's sudo is sent no password in host's run (runlocks.unsent, review 703's M2)."""
+    return runlocks.unsent(host, target.identity)
+
+
+def sudo_password(host: fleet.Host, target: fleet.Target) -> remote.Password:
+    """target's remote.Password for one run: the vault's vm_password, none where unsent."""
+    return remote.Password((lambda: None) if unsent(host, target) else (lambda: host.password))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1080,7 +1095,8 @@ class Configuring:
 
         key = self.host.tokens.get(self.host.name)
         values = self._settings()
-        chosen = desired.choices(self.name, values, password=self.host.password, key=key)
+        password = None if unsent(self.host, self.target) else self.host.password
+        chosen = desired.choices(self.name, values, password=password, key=key)
         return desired.digest(values, chosen, desired.version(), self._profile(), self._taken())
 
     def _ask(self) -> desired.Ask:
@@ -1224,7 +1240,12 @@ class Configuring:
 
         document = self._variables(parts, wait=wait)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
-        become = self.host.password
+        listed = unsent(self.host, self.target)
+        if listed and document.get(system.PASSWORDLESS) is False:
+            sentence = said(LISTED_SUDO_OFF, {"name": self.name, "account": reached.account})
+            self.step(key.removesuffix("-again"), "failed", sentence)
+            raise Failed(sentence, own=True)
+        become = None if listed else self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)
         if reached.hop is not None:
             await self.route.ready()
@@ -1293,7 +1314,8 @@ class Configuring:
         password = self.password()
         if not (password.taken or password.refused or self.become_proved):
             env = dict(self.host.environ)
-            await remote.run_as_root(self.ctx.job, reached, TRUE, None, QUICK, env, password=password, become_exe=SUDO)
+            job = self.ctx.job
+            await remote.run_as_root(job, reached, TRUE, None, QUICK, env, password=password, become_exe=SUDO)
             self.become_proved = True
         if password.refused:
             sentence = BECOME_REFUSED.format(name=self.name, account=reached.account)
@@ -1343,7 +1365,7 @@ class Configuring:
     def password(self) -> remote.Password:
         """The VM's own remote.Password, the vault's vm_password, made once for the run."""
         if self.sudo_password is None:
-            self.sudo_password = remote.Password(lambda: self.host.password)
+            self.sudo_password = sudo_password(self.host, self.target)
         return self.sudo_password
 
     def context(self, reached: runner.Target) -> steps.Context:
