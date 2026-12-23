@@ -15,6 +15,8 @@ from claude_vm.control import names
 from claude_vm.control.job import take
 from claude_vm.control.service import jobs
 from claude_vm.control.service.signins import PLACE
+from claude_vm.schema.printer import said
+from claude_vm.schema.words import PLACEHOLDER, Line
 
 if TYPE_CHECKING:
     from claude_vm.control.job.images import Opened
@@ -111,8 +113,6 @@ class Keyed:
         from claude_vm.control.machines import fleet_account
         from claude_vm.fleet.opened import Refused as Unopened
         from claude_vm.fleet.opened import sentence
-        from claude_vm.schema.printer import said
-        from claude_vm.schema.words import PLACEHOLDER, Line
 
         identity = take.asked(ctx.arguments)
         place = reach.placed(ctx.arguments.get(PLACE))
