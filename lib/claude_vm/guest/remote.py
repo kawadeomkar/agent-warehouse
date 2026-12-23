@@ -921,7 +921,9 @@ async def held(
         raise
     forms = () if password is None else password.forms()
     if not (_wants_a_password(result) and password is not None and password.secret() is not None):
-        return _outcome(result, limits, True, until, forms)
+        outcome = _outcome(result, limits, True, until, forms)
+        wants = _wants_a_password(result) and isinstance(outcome, NotRun)
+        return dataclasses.replace(outcome, asked=True) if wants else outcome
     try:
         first_send = await password._turn(until)
     except TimeoutError:

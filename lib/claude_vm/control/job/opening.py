@@ -268,12 +268,17 @@ def _values(ctx: Context, host: str, run: Mapping[str, object]) -> Mapping[str, 
 
 
 def _left(ctx: Context) -> frozenset[str]:
-    """The rows a deploy that reaches no VM it names (verbs.reaches_none) never asks: vm_password, which only the VMs a
-    run names take, at configure's sudo and in create's cloud-init (card L59)."""
+    """The rows a deploy that reaches no VM it names (verbs.reaches_none), or names listed machines alone
+    (verbs.NAMED_MACHINES, review 703's M2), never asks: vm_password, which only the VMs a run names take, at
+    configure's sudo and in create's cloud-init (card L59)."""
     from claude_vm.control import names
     from claude_vm.control.job import verbs
 
-    return frozenset({PASSWORD}) if ctx.method == names.DEPLOY and verbs.reaches_none(ctx.arguments) else frozenset()
+    if ctx.method != names.DEPLOY:
+        return frozenset()
+    typed, listed = ctx.arguments.get("names"), ctx.arguments.get(verbs.NAMED_MACHINES)
+    every = isinstance(typed, list) and isinstance(listed, list) and len(typed) == len(listed) > 0
+    return frozenset({PASSWORD}) if verbs.reaches_none(ctx.arguments) or every else frozenset()
 
 
 def _held(

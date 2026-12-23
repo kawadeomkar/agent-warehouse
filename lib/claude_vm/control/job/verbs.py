@@ -292,19 +292,17 @@ Repairs = Callable[[], Awaitable[Sequence[Any]]]
 Listed = Callable[[str], Mapping[str, object] | None]
 
 
-async def named(
-    machines: Machines, repairs: Repairs | None, arguments: Mapping[str, object], listed: Listed | None = None
-) -> Mapping[str, object]:
+async def named(machines: Machines, repairs: Repairs | None, arguments: Mapping[str, object]) -> Mapping[str, object]:
     """What a deploy's inputs hold beside (NAMED_VMS): the VMs it reaches by name on its host as the service's newest
     read found them (machines, Fleet.machines), each's name, identity and VMID, none where it reaches no VM it names
-    (reaches_none); the identity of each name typed the controller's machines.yml lists (NAMED_MACHINES, listed's,
-    Fleet.listed; card L44c); and the line of each repair of its host's base template the service's list holds
+    (reaches_none); the listed machines the service fixed at the ask (NAMED_MACHINES, its arguments'; card L44c);
+    and the line of each repair of its host's base template the service's list holds
     (REPAIRS, attention.Attention.items; card L59b)."""
     host = arguments.get(HOSTED)
     kept: Sequence[Any] = [] if repairs is None else await repairs()
     waiting = [dict(item.line) for item in kept if (item.kind, item.machine) == (images.REPAIR, host)]
-    typed: list[str] = [] if listed is None or reaches_none(arguments) else listed_of(listed, arguments)
-    mine = {} if listed is None else {NAMED_MACHINES: typed}
+    fixed = arguments.get(NAMED_MACHINES)
+    mine = {} if fixed is None else {NAMED_MACHINES: list(fixed) if isinstance(fixed, list) else []}
     if reaches_none(arguments):
         return {NAMED_VMS: [], REPAIRS: waiting, **mine}
     found = await machines(names.DEPLOY, arguments)
@@ -364,10 +362,10 @@ def reaches_none(arguments: Mapping[str, object]) -> bool:
     return deploy.stage_of(arguments) in (template.STAGE, deploy.ALIASES)
 
 
-def plan(listed: Listed | None = None) -> jobs.Plan:
+def plan() -> jobs.Plan:
     """What a deploy holds, as a run at a computer does (runs/lock_sets.py): its host's VMs (VMS) exclusively where it
-    names none and for --only template, else shared beside each VM it names, exclusively, and each listed machine it
-    names (listed, Fleet.listed) by its identity (jobs.machine), as a sign-in and a proof lock it (card L44c); its
+    names none and for --only template, else shared beside each VM it names, exclusively, and each listed machine the
+    service fixed at the ask (NAMED_MACHINES) by its identity (jobs.machine), as a sign-in and a proof lock it; its
     host's base template, shared as a clone holds it, exclusively for --only template, which may build it; --check, a
     dry run, nothing. Its stages, its links' (engine/deploy.py's LINKS)."""
     from claude_vm.engine import deploy, template
@@ -379,7 +377,8 @@ def plan(listed: Listed | None = None) -> jobs.Plan:
         stage = deploy.stage_of(arguments)
         named = arguments.get("names")
         typed = [str(name) for name in named] if isinstance(named, list) and stage != template.STAGE else []
-        mine: list[str] = [] if listed is None else listed_of(listed, {"names": typed})
+        fixed = arguments.get(NAMED_MACHINES)
+        mine = [str(each) for each in fixed] if isinstance(fixed, list) and typed else []
         vms = [_taken(name) for name in typed if _listed_identity(name) not in mine]
         exclusive, shared = jobs.Mode.EXCLUSIVE, jobs.Mode.SHARED
         held = {
@@ -451,11 +450,11 @@ def operation(
     """method (names.DEPLOY or names.DESTROY) as the service serves it: made's job-starting operation of its verb, its
     host named (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds
     several; a destroy given the recipients sealed reads (SEALED); a deploy the machines it names as machines reads
-    them (NAMED_VMS), the listed ones as listed knows them (NAMED_MACHINES, and its locks) and its repairs (REPAIRS);
+    them (NAMED_VMS), the listed ones listed knows fixed at the ask (NAMED_MACHINES) and its repairs (REPAIRS);
     refused with refusals(method)'s codes, a destroy whose work opens no host (built) with UNBUILT first (card L67)."""
-    planned = plan(listed) if method == names.DEPLOY else destroying()
+    planned = plan() if method == names.DEPLOY else destroying()
     if method == names.DEPLOY and machines is not None:
-        inputs = functools.partial(named, machines, repairs, listed=listed)
+        inputs = functools.partial(named, machines, repairs)
         planned = dataclasses.replace(planned, inputs=inputs, reached=reached)
     own = {HOSTED: api.Own("value", _host), MANY: api.Own("flag")}
     if method == names.DESTROY:
@@ -479,9 +478,11 @@ def operation(
             host = found[0]
         else:
             raise api.Refused(f"{method}.unhosted" if found else f"{method}.unopened")
-        own = {name: value for name, value in given.items() if name not in (MANY, SEALED)}
+        own = {name: value for name, value in given.items() if name not in (MANY, SEALED, NAMED_MACHINES)}
         keys = await sealed() if sealed is not None and method == names.DESTROY else None
         given = {**own, HOSTED: host, **({MANY: True} if len(found) > 1 else {}), **({SEALED: keys} if keys else {})}
+        if method == names.DEPLOY and listed is not None:
+            given[NAMED_MACHINES] = [] if reaches_none(given) else listed_of(listed, given)
         return await served.handler(given, caller)
 
     return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **refusals(method), **unbuilt})
@@ -509,7 +510,7 @@ class Deploy:
         from claude_vm.engine import deploy
 
         host = ctx.arguments.get(HOSTED)
-        values = {name: value for name, value in ctx.arguments.items() if name not in (HOSTED, MANY)}
+        values = {name: value for name, value in ctx.arguments.items() if name not in (HOSTED, MANY, NAMED_MACHINES)}
         if not isinstance(host, str) or not patterns.full("current_host", host):
             raise Failed(f"{ctx.method} takes the host the service named for it")
         with _said(ctx) as forward:

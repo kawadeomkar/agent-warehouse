@@ -95,7 +95,7 @@ from ..ssh import runner
 from ..status.lines import github_app_on
 from ..text import one_line
 from ..vendors.transport import TransportError
-from . import adoption, aliases, claims, fleet, record, report, routes
+from . import adoption, aliases, claims, fleet, record, report, routes, runlocks
 
 if TYPE_CHECKING:
     import asyncio
@@ -443,6 +443,16 @@ def home_of(lines: Sequence[str], user: str) -> str:
         if len(fields) >= 7 and fields[0] == user and fields[5].startswith("/"):
             return fields[5]
     raise ValueError("getent gave no line for it with an absolute home")
+
+
+def unsent(host: fleet.Host, target: fleet.Target) -> bool:
+    """Whether target's sudo is sent no password in host's run (runlocks.unsent, review 703's M2)."""
+    return runlocks.unsent(host, target.identity)
+
+
+def sudo_password(host: fleet.Host, target: fleet.Target) -> remote.Password:
+    """target's remote.Password for one run: the vault's vm_password, none where unsent."""
+    return remote.Password((lambda: None) if unsent(host, target) else (lambda: host.password))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1293,8 +1303,14 @@ class Configuring:
         password = self.password()
         if not (password.taken or password.refused or self.become_proved):
             env = dict(self.host.environ)
-            await remote.run_as_root(self.ctx.job, reached, TRUE, None, QUICK, env, password=password, become_exe=SUDO)
+            job = self.ctx.job
+            ran = await remote.run_as_root(job, reached, TRUE, None, QUICK, env, password=password, become_exe=SUDO)
             self.become_proved = True
+            if isinstance(ran, remote.NotRun) and ran.asked and unsent(self.host, self.target):
+                named = {"name": self.name, "account": reached.account, "line": self.line()}
+                sentence = said(runlocks.LISTED_ASKS, named)
+                self.step(key.removesuffix("-again"), "failed", sentence)
+                raise Failed(sentence, own=True)
         if password.refused:
             sentence = BECOME_REFUSED.format(name=self.name, account=reached.account)
             self.step(key.removesuffix("-again"), "failed", sentence)
@@ -1343,7 +1359,7 @@ class Configuring:
     def password(self) -> remote.Password:
         """The VM's own remote.Password, the vault's vm_password, made once for the run."""
         if self.sudo_password is None:
-            self.sudo_password = remote.Password(lambda: self.host.password)
+            self.sudo_password = sudo_password(self.host, self.target)
         return self.sudo_password
 
     def context(self, reached: runner.Target) -> steps.Context:

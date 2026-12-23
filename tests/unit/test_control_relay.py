@@ -975,6 +975,10 @@ async def test_a_deploy_s_grant_opened_with_a_listed_machine_s_identity_reads_it
     peer = cast("Peer", deploy.peer)
     said = [await _call(holder, peer, service.HOST_KEY, host=host) for host in (pi, nas)]
     assert said[0].get("result") == {"key": " ".join(public.split()[:2])} and _code(said[1]) == "grant.refused", said
+    # test: review 703's L5, a deploy's grant files no listed machine's key, even one it names, as it unfiles none
+    for verb, given in (("host.file", {"key": _key(folder, "other")}), ("host.unfile", {})):
+        assert _code(await _call(holder, peer, verb, host=pi, **given)) in ("arguments", "grant.refused"), verb
+    assert (keys / "known_hosts").read_text() == _filed(pi, public) + _filed(nas, public)
     unit = _unit("job-2")
     opened = await _call(
         holder, SERVICE, "grant.open", job_id="job-2", kind=names.RENEW_GITHUB, target="lab", unit=unit, hosts=pi

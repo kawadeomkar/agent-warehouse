@@ -50,9 +50,10 @@ class Busy:
 
 @dataclasses.dataclass(frozen=True)
 class NotReached:
-    """No lock taken: why, one sentence."""
+    """No lock taken: why, one sentence; asked, where sudo refused it for want of a password (remote.NotRun's)."""
 
     why: str
+    asked: bool = False
 
 
 def _word(word: object) -> bool:
@@ -178,7 +179,7 @@ async def take(
     held = {"password": password, "env": env, "seconds": SECONDS, "python": python, "become_exe": become_exe}
     begun = await remote.held(job, target, VERB, asked=asked, started=started, **held)
     if not isinstance(begun, runner.Held):
-        return NotReached(_why(begun))
+        return NotReached(_why(begun), isinstance(begun, remote.NotRun) and begun.asked)
     lines = begun.lines()
     assert isinstance(lines, AsyncGenerator)
     forms = () if password is None else password.forms()

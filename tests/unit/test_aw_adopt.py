@@ -594,7 +594,7 @@ def test_finished_writes_the_configured_line_after_six_parts_alone_and_a_read_or
         held = fleet_record.first(mine)
         decided = adoption.Decided(held, {"pi": start}, {"pi": adoption.Asked.ADOPT})  # type: ignore[dict-item]
         plan = SimpleNamespace(decided=decided, parts=parts, asked={})
-        host = SimpleNamespace(environ={}, password=None)
+        host = SimpleNamespace(environ={}, password=None, held=None)
         for key, value in {"target": pi, "plan": plan, "host": host, "ctx": SimpleNamespace(job=None)}.items():
             object.__setattr__(made, key, value)
         answers.update(read=now, write=wrote or marker.Done(True))

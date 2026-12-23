@@ -1231,9 +1231,9 @@ class Holder:
 
     async def _host_file(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         """given's key filed under its host for the fleet key (relay.file), where the grant's kind may file or root
-        asks (the hand-over's import, card L19c), a listed machine's only by a grant that names it and a proof's grant
-        its own machine alone (card L20f), the grant's own once written (Grant.filed), and the agent given the key again
-        for every host filed, this one now or before: whether it was filed now."""
+        asks (the hand-over's import, card L19c), a listed machine's only by a proof's grant for its own machine, which
+        may unfile it too (card L20f, review 703's L5), the grant's own once written (Grant.filed), and the agent given
+        the key again for every host filed, this one now or before: whether it was filed now."""
         import asyncio
 
         from claude_vm.control.keys import relay
@@ -1242,7 +1242,8 @@ class Holder:
         grant, host, key = None if peer.role is Role.ROOT else self._grant(peer), given["host"], given["key"]
         if grant is not None and not grant.allowed.file:
             raise Refused("grant.refused")
-        if grant is not None and runner.LISTED_IDENTITY.fullmatch(host) and host not in {grant.target, *grant.hosts}:
+        proof = grant is not None and grant.kind == names.PROVE_MACHINE and host == grant.target
+        if grant is not None and runner.LISTED_IDENTITY.fullmatch(host) and not proof:
             raise Refused("arguments")
         if grant is not None and grant.kind == names.PROVE_MACHINE and host != grant.target:
             raise Refused("grant.refused")
