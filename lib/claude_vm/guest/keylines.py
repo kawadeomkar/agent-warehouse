@@ -628,8 +628,8 @@ async def add(
 
 def person_line(line: object) -> str | None:
     """line where it is a person's key line add_person puts on (vm_ssh_public_keys'): one line, a key at its start with
-    no options, its comment its own and never the product's; None otherwise."""
-    if not isinstance(line, str) or "\n" in line or "\r" in line or line != line.strip(" \t"):
+    no options, its comment its own and never the product's, every character printable or a tab; None otherwise."""
+    if not isinstance(line, str) or not line.replace("\t", " ").isprintable() or line != line.strip(" \t"):
         return None
     key, words = ssh_keys.parsed(line), line.split(None, 2)
     if key is None or words[:2] != [key.type, key.data]:

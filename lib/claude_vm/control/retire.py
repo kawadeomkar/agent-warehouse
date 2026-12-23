@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -50,6 +50,11 @@ UNKEYED: Final = (
     "error: {file} keeps no key line for the control VM {controller}, so this computer would not know which key to take"
     " out of the fleet's VMs: nothing was asked of any machine"
 )
+KEYLESS: Final = (
+    "error: the fleet's settings.yml lists no key of yours in vm_ssh_public_keys (unset, it is this computer's"
+    " ~/.ssh/id_ed25519.pub, which the controller cannot read), so the controller has none to put on the VMs in place"
+    " of the fleet key: {line} lists yours, through its approval; nothing was asked of any machine"
+)
 MOVED: Final = (
     "error: {file} names the control VM {found} now, where this retire retires {controller}: nothing more was changed"
 )
@@ -58,8 +63,8 @@ UNPROVED: Final = (
     " again goes on from here"
 )
 UNREACHED: Final = (
-    "{name} was not reached: {said} It stays on the retire's list and takes your keys at its next start; {retire} run"
-    " again then finishes it."
+    "{name} was not reached: {said} It stays on the retire's list, and no aw run starts it: start it in Proxmox itself,"
+    " and {retire} run again then finishes it."
 )
 RECORDED: Final = (
     "{file} names no control VM now, and keeps {controller} as retired, with {count} VM(s) of the fleet on its list."
@@ -234,10 +239,11 @@ def _closing(home: Home, found: records.FleetRecord) -> records.Controller | Non
     return None
 
 
-def planned(home: Home, listed: Callable[[], Sequence[str]]) -> Plan:
+def planned(home: Home, listed: Callable[[], Sequence[str]], *, environ: Mapping[str, str] | None = None) -> Plan:
     """The retire's plan from home's record: FRESH where it names a control VM (its VMs those listed gives), LISTED
     where its retire is under way, CLOSING where a retired controller's client folder is left. Refused (exit 1) where
-    there is no record, a hand-over or an earlier retire's list is under way, no key is kept for it or there is none."""
+    there is no record, a hand-over or an earlier retire's list is under way, no key is kept for it, a fresh one's
+    fleet settings set no vm_ssh_public_keys (KEYLESS), or there is none."""
     found = records.read(home)
     file = _file(home)
     if found is None:
@@ -253,6 +259,7 @@ def planned(home: Home, listed: Callable[[], Sequence[str]]) -> Plan:
             raise Refused(printer.said(EARLIER, filled), EXITS["refused"])
         if found.controller not in keyed:
             raise Refused(UNKEYED.format(file=file, controller=found.controller), EXITS["refused"])
+        _listed_keys(home, keyed[found.controller], environ)
         names = tuple(listed())
         return Plan(found.fleet, found.controller, keyed[found.controller], names, FRESH)
     retire = found.retiring
@@ -262,6 +269,24 @@ def planned(home: Home, listed: Callable[[], Sequence[str]]) -> Plan:
     if closing is None:
         raise Refused(NOTHING.format(file=file), EXITS["refused"])
     return Plan(found.fleet, closing.controller, closing.key, (), CLOSING)
+
+
+def _listed_keys(home: Home, fleet_key: str, environ: Mapping[str, str] | None) -> None:
+    """Refused, KEYLESS, where the fleet's settings.yml, the one file that may set it, leaves vm_ssh_public_keys at
+    its default, as importing.key_said reads it, or lists no person's key but fleet_key's line (keyed.persons; review
+    697 M1)."""
+    from ..fleet import overrides
+    from ..schema.words import PLACEHOLDER
+    from .job import keyed
+
+    try:
+        found = overrides.resolve(home, None, environ=environ)["vm_ssh_public_keys"]
+    except overrides.Refused as refused:
+        raise Refused(f"error: {one_line(str(refused), 300)}", EXITS["refused"]) from None
+    key = ssh_keys.parsed(fleet_key)
+    if found.layer == overrides.DEFAULT or key is None or not keyed.persons({keyed.KEYS: found}, key):
+        line = Line("settings", {"name": "vm_ssh_public_keys", "value": PLACEHOLDER}, host_flag="")
+        raise Refused(printer.said(KEYLESS, {"line": line}), EXITS["refused"])
 
 
 def _recorded(home: Home, plan: Plan) -> records.FleetRecord:

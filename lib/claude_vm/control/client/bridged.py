@@ -160,7 +160,9 @@ class Bridged:
             return opened[-1]
 
         try:
-            return hold.held(session, self.controller.controller, say=self.say, again=again)
+            return hold.held(
+                session, self.controller.controller, say=self.say, again=again, clock=self.clock, sleep=self.sleep
+            )
         finally:
             for each in opened:
                 each.close()
