@@ -527,7 +527,7 @@ def _unanswered(name: str) -> int:
     _run([SYSTEMCTL, "stop", name], STOPPING)
     _run([SYSTEMCTL, "reset-failed", name])
     gone = os.open(os.devnull, os.O_WRONLY)
-    os.dup2(gone, sys.stdout.fileno())
+    os.dup2(gone, sys.stdout.fileno(), inheritable=False)
     os.close(gone)
     return FAILED
 
