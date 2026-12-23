@@ -79,6 +79,7 @@ ACTED: Final = {
     controller.UPDATE: "Update the controller to {version}?",
     controller.REBOOT: "Reboot the controller?",
     retiring.LIFT: "Lift {holder}'s retire hold on the controller, which then starts jobs again?",
+    retiring.REKEY: "Re-key the controller's store, so that no copy of a hand-back's wrap opens what it seals after?",
     controller.SET: "Set {device} to wait for a person on {approve}?",
     names.START_SIGNIN: "Start a sign-in on {machine}?",
     settings.SET: "Change the setting {name}?",

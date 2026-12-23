@@ -20,7 +20,7 @@ import stat
 import struct
 import sys
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -76,6 +76,7 @@ STATUS_KEYED: Final = "status.keyed"
 SETTING_GET: Final = "setting.get"
 COMPUTER_KEEP: Final = "computer.keep"
 WRAP: Final = "store.wrap"
+REKEY_APPROVED: Final = "rekey.approved"
 PASSWORD: Final = "vm_password"
 TOKEN: Final = "token"
 START: Final = "start"
@@ -86,16 +87,16 @@ METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
         Role.SERVICE: frozenset(
             {UNLOCK, PUT, REMOVE, INPUT_PUT, APPROVED, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE}
-            | {AGENT_LOAD, HOST_RELEASED, HOST_KEY}
+            | {AGENT_LOAD, HOST_RELEASED, HOST_KEY, REKEY_APPROVED}
         ),
-        Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
+        Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT, REKEY}),
         Role.JOB: frozenset({REDEEM}),
         Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY, STATUS, UNLOCK, PUT, KEYS_MAKE, HOST_FILE, COMPUTER_KEEP}),
     }
 )
 DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
     {
-        Kind.COMPUTER: frozenset({UNLOCK, PUT, INPUT_PUT}),
+        Kind.COMPUTER: frozenset({UNLOCK, PUT, INPUT_PUT, REKEY}),
         Kind.AGENT: frozenset({INPUT_PUT}),
         Kind.EDITOR: frozenset(),
     }
@@ -104,7 +105,7 @@ GRANTED: Final = frozenset(
     {GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE, HOST_KEY, STATUS_FACTS, STATUS_KEYED, SETTING_GET}
 )
 REMOVABLE: Final = frozenset({"anthropic_api_key"})
-WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE, COMPUTER_KEEP})
+WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE, COMPUTER_KEEP, REKEY})
 PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         UNLOCK: frozenset({"slot", "secret"}),
@@ -112,6 +113,7 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         REMOVE: frozenset({"name"}),
         INPUT_PUT: frozenset({"job_id", "name", "value"}),
         APPROVED: frozenset({"device", "name"}),
+        REKEY_APPROVED: frozenset({"device"}),
         STATUS: frozenset(),
         LOCK: frozenset(),
         OPEN: frozenset({"job_id", "kind", "target", "unit"}),
@@ -198,6 +200,7 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "secret.kept": Error(LIVE, "that secret is never taken out"),
         "secret.device": Error(LIVE, "a device puts or takes out only a secret of the vault's list for the fleet"),
         "secret.unapproved": Error(LIVE, "a secret is put only once, after a passkey approved its entry"),
+        "rekey.unapproved": Error(LIVE, "a computer's re-key is taken only once, after a person approved it"),
         "grant.kind": Error(LIVE, "no kind of job the key holder grants"),
         "grant.unknown": Error(LIVE, "no grant of that ID waits to be redeemed"),
         "grant.unit": Error(LIVE, "the peer is not in the unit the grant names"),
@@ -471,8 +474,10 @@ class Holder:
         fault: Callable[[str, BaseException], None] | None = None,
         keep: Callable[[store.Identity | None], None] | None = None,
         agent: Agent | None = None,
+        credentials: str | Path | None = None,
     ) -> None:
         self.accounts = accounts
+        self.credentials = credentials
         self.folder = folder
         self.group = group
         self.kinds = kinds
@@ -489,6 +494,7 @@ class Holder:
         self._said: dict[tuple[str, str], float] = {}
         self._lock: asyncio.Lock | None = None
         self.handling: set[asyncio.Task[None]] = set()
+        self._released: set[str] | None = None
         self._handlers: dict[str, Handler] = {
             UNLOCK: self._unlock,
             PUT: self._put,
@@ -519,6 +525,7 @@ class Holder:
             STATUS_KEYED: self._status_keyed,
             SETTING_GET: self._setting_get,
             COMPUTER_KEEP: self._computer_keep,
+            REKEY_APPROVED: self._rekey_approved,
         }
 
     def peer(self, sock: socket.socket) -> Peer:
@@ -967,7 +974,24 @@ class Holder:
             "refused": [] if held is None else held.refused(),
             "grants": len(self.grants),
             "exported": None if held is None else await self._handed(held),
+            "identity": None if held is None else held.named(),
+            "rekey": await self._owed(held),
         }
+
+    async def _owed(self, held: Store | None) -> bool:
+        """Whether a hand-back released held's identity (a store.wrap line of the release log naming it, no refusal)
+        and no re-key has made another since (§16.11's rule 5); true where the log cannot be read."""
+        import asyncio
+
+        named = None if held is None else held.named()
+        if named is None:
+            return False
+        if self._released is None:
+            try:
+                self._released = await asyncio.to_thread(_released, self.folder / LOG)
+            except (OSError, store.Unreadable):
+                return True
+        return named in self._released
 
     async def _lock_store(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         async with self._serial():
@@ -1110,7 +1134,10 @@ class Holder:
                     raise
                 document = held.exported()
                 filed = await self._filed()
-            self.log(grant, WRAP, into=log, device=device, recipient=fingerprint(recipient))
+            named = held.named()
+            self.log(grant, WRAP, into=log, device=device, recipient=fingerprint(recipient), identity=named)
+            if self._released is not None and named is not None:
+                self._released.add(named)
         return {"store": document, "hosts": filed, "wrap": wrap, "recipient": recipient}
 
     def _computer(self) -> tuple[str, str]:
@@ -1397,16 +1424,93 @@ class Holder:
         return {"keyed": desired.keyed(*found)}
 
     async def _rekey(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """A new identity, every secret sealed again, logged with its name, so the hand-back's wrap opens nothing
+        sealed after (§16.11's rule 5): root's, refused while the machine slot exists; a computer's, its passphrase
+        relayed by its bridge, once the service said a person approved it (rekey.approved), only where it opens the
+        passphrase's slot, the machine slot kept by the credential systemd hands the key holder."""
         import asyncio
 
         if not KINDS["password"].allows(given["secret"]):
             raise Refused("arguments")
-        async with self._serial():
-            if store.MACHINE in self._made().slots:
-                raise Refused("slot.machine")
-            await asyncio.to_thread(self._made().rekey, Secret(given["secret"]))
-            self.kept(REKEY)
+        secret = Secret(given["secret"])
+        with self._opened() as log:
+            async with self._serial():
+                self._still(REKEY, peer)
+                held = self._made()
+                if held.sealed:
+                    raise Refused("store.sealed")
+                others = await asyncio.to_thread(self._rekeying, held, secret, peer)
+                await asyncio.to_thread(held.rekey, secret, others)
+                self.kept(REKEY)
+            self.log(None, REKEY, into=log, device=peer.device, role=peer.role, identity=held.named())
         return {}
+
+    def _rekeying(self, held: Store, secret: Secret, peer: Peer) -> dict[str, Secret]:
+        """The slots a re-key keeps beside the passphrase's, by their secrets; Refused as _rekey says."""
+        if peer.role is not Role.BRIDGE:
+            if store.MACHINE in held.slots:
+                raise Refused("slot.machine")
+            return {}
+        self._sweep()
+        if self.approved.pop((str(peer.device), REKEY), None) is None:
+            raise Refused("rekey.unapproved")
+        if held.opened(PASSPHRASE, secret) is None:
+            raise Refused("unlock.refused")
+        if store.MACHINE not in held.slots:
+            return {}
+        from claude_vm.control.keys import slots
+
+        try:
+            found = slots.credential(self.credentials)
+        except OSError:
+            found = None
+        machine = None if found is None else Secret(found)
+        if machine is None or held.opened(store.MACHINE, machine) is None:
+            raise Refused("slot.machine")
+        return {store.MACHINE: machine}
+
+    async def _rekey_approved(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """The service's word that a person approved device's re-key, which its bridge then asks once, within
+        APPROVED_LIFE."""
+        device = given["device"]
+        if not api._ID.fullmatch(device):
+            raise Refused("arguments")
+        self._sweep()
+        self.approved[device, REKEY] = self.clock() + APPROVED_LIFE
+        return {}
+
+
+def _released(path: Path) -> set[str]:
+    """The name of each identity a store.wrap line of the release log at path released, none where it is not made yet;
+    store.Unreadable where it is no regular file."""
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+    try:
+        handle = os.open(path, flags)
+    except FileNotFoundError:
+        return set()
+    with os.fdopen(handle, "rb") as file:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise store.Unreadable("the release log is not a regular file")
+        return _wraps(file)
+
+
+def _wraps(lines: Iterable[bytes]) -> set[str]:
+    # §16.8
+    return {named for line in lines if (named := _wrapped(line)) is not None}
+
+
+def _wrapped(line: bytes) -> str | None:
+    """The identity a store.wrap line of the release log released, None where line is no such line or refused."""
+    if WRAP.encode() not in line:
+        return None
+    try:
+        said = json.loads(line)
+    except ValueError:
+        return None
+    if not isinstance(said, dict) or said.get("verb") != WRAP or "refused" in said:
+        return None
+    named = said.get("identity")
+    return named if isinstance(named, str) else None
 
 
 def _arguments(method: str, params: object) -> dict[str, Any]:

@@ -57,6 +57,7 @@ _TYPES = {"value": "a string", "flag": "true or false", "repeatable": "a list of
 DROPPED: Final = frozenset({"approve", "approved", "approval", "state"})
 BUSY: Final = "controller.busy"
 HELD: Final = "controller.held"
+REKEYING: Final = "controller.rekey"
 FULL: Final = "controller.full"
 REVIEW: Final = "devices.review"
 
@@ -112,6 +113,11 @@ ERRORS: Final[Mapping[str, Error]] = {
         "the controller is held for its retire, and starts no job but its export and the retire's own key job, and"
         " takes no secret: nothing was started; control --retire run again at the computer that holds it finishes the"
         " retire",
+    ),
+    REKEYING: Error(
+        LIVE,
+        "the controller's store was released to a computer by a retire's hand-back, so it starts no job but its"
+        " export, and takes no secret, until the store is re-keyed at a person's approval: nothing was started",
     ),
     "store.sealed": Error(SEALED, "the store is sealed"),
     REVIEW: Error(

@@ -202,7 +202,7 @@ def opened(holder: Holder, credentials: str | Path | None, handle: int | None = 
         held = holder.store
         if held is None or not held.sealed:
             return None
-        secret = _credential(credentials) if store.MACHINE in held.slots else None
+        secret = credential(credentials) if store.MACHINE in held.slots else None
         identity = None if secret is None else _machine(held, Secret(secret))
         if identity is not None:
             held.hold(identity)
@@ -274,7 +274,9 @@ def keeper(environ: Mapping[str, str]) -> Keeper | None:
     return Keeper(notify) if notify else None
 
 
-def _credential(credentials: str | Path | None) -> str | None:
+def credential(credentials: str | Path | None) -> str | None:
+    """The machine slot's secret systemd hands the key holder in credentials, its credentials folder; None where it
+    hands none."""
     if credentials is None:
         return None
     folder = os.open(credentials, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)

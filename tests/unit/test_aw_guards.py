@@ -197,6 +197,9 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/control/client/app.py": "the page's state with GitHub's code (github_manifest.handed), read in"
     " Asking.complete alone into input.put's value on the key holder's input channel, the complete's one redirect"
     " input (card L46h): never in a call's arguments, an event or said",
+    "lib/claude_vm/control/client/bridged.py": "the controller's passphrase as typed at the computer, read in"
+    " Bridged._rekeyed alone into rekey's argument on the key holder's input channel, once a person approved the"
+    " re-key (card L74): never in a call to the service, an event or said",
     "lib/claude_vm/status/held.py": "the key holder's secrets a status read asks of, read in of alone for whether"
     " each is blank and the Tailscale key an OAuth client's, never sent on (card L46j)",
     "lib/claude_vm/control/client/login.py": "Claude's code as pasted at the client, or the address the browser came"
