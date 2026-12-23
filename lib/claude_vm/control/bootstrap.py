@@ -163,6 +163,10 @@ UNHOSTED_LEFT: Final = (
     "error: {record} hands over {names}, which machines.yml does not list, and the fleet has no Proxmox host to find"
     " them on: nothing of them was changed"
 )
+UNHOSTED_LEFT_ONE: Final = (
+    "error: {record} hands over {names}, which machines.yml does not list, and the fleet has no Proxmox host to find"
+    " it on: nothing of it was changed"
+)
 REHANDED: Final = (
     "The control VM {name} (VMID {vmid}) was handed over by an earlier run of control: {handed} {exported}{recorded}"
 )
@@ -241,9 +245,14 @@ UNKEYED_FLEET: Final = (
 )
 UNFLEETED: Final = "error: the control VM's store answer named no fleet key: what was made stays"
 HANDING_ADOPTED: Final = "Handing the adopted machines over, one at a time: {names}."
+HANDING_ADOPTED_ONE: Final = "Handing the adopted machine {names} over."
 ADOPTED_UNHANDED: Final = (
     "The adopted machines {names} were not handed over ({why}): each stays on the hand-over's list, and {control} run"
     " again goes on from them."
+)
+ADOPTED_UNHANDED_ONE: Final = (
+    "The adopted machine {names} was not handed over ({why}): it stays on the hand-over's list, and {control} run"
+    " again goes on from it."
 )
 ADOPTED_STOPPED: Final = (
     "{name}: the run stopped before it, unread, so it is kept on the hand-over's list until a run again reads it."
@@ -496,6 +505,10 @@ EXPORTING: Final = (
     "control first writes the fleet's export to {target}, before anything of the fleet or Proxmox changes, sealed"
     " with a passphrase asked next: keep it apart from this computer, as it rebuilds the fleet should the hand-over"
     " stop"
+)
+EXPORTING_ALONE: Final = (
+    "control first writes the fleet's export to {target}, before anything of the fleet changes, sealed with a"
+    " passphrase asked next, which the controller imports: keep it apart from this computer"
 )
 EXPORT_KEPT: Final = (
     "The fleet's export an earlier run of control wrote is at {target}: keep it apart from this computer, as it"
@@ -2618,7 +2631,7 @@ async def adopted_over(
     key = keys.parsed(public_line) if isinstance(public_line, str) else None
     if key is None:
         raise Refused(UNKEYED_FLEET.format(record=folder / RECORD))
-    say(HANDING_ADOPTED.format(names=", ".join(listed)))
+    say((HANDING_ADOPTED if len(listed) > 1 else HANDING_ADOPTED_ONE).format(names=", ".join(listed)))
     try:
         held_record = await asyncio.to_thread(records.read, home)
         fleet_id = held_record.fleet if held_record is not None else ""
@@ -2650,7 +2663,8 @@ async def adopted_over(
             await named()
         why = one_line(str(error), 300).removeprefix("error: ").rstrip(".")
         filled = {"names": ", ".join(listed), "why": why, "control": Line("control", {}, host_flag="")}
-        return EXITS["failed"], " ".join([*gone, printer.said(ADOPTED_UNHANDED, filled)])
+        unhanded = ADOPTED_UNHANDED if len(listed) > 1 else ADOPTED_UNHANDED_ONE
+        return EXITS["failed"], " ".join([*gone, printer.said(unhanded, filled)])
     return ended.status, " ".join([*gone, *ended.said])
 
 
@@ -3087,7 +3101,8 @@ def _half(half: Half) -> Halves:
         adopted_now = await asyncio.to_thread(listed_machines.load, home, vms=())
         left = _vms_left(left, [each.name for each in adopted_now])
         if left and not at_fleet.every:
-            raise Refused(UNHOSTED_LEFT.format(record=records.path(home), names=", ".join(left)))
+            unhosted = UNHOSTED_LEFT if len(left) > 1 else UNHOSTED_LEFT_ONE
+            raise Refused(unhosted.format(record=records.path(home), names=", ".join(left)))
         told: list[str] = []
         here: set[str] = set()
         try:
