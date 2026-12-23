@@ -831,7 +831,11 @@ the status reads' new token as the store step's; only then the service's store, 
 and cleared (`restore.cleared`: page sessions, enrolments, push subscriptions and approvals no job spent removed, the
 setting `devices.review` owed to this computer's device, the digest kept as `import.digest`, a trail row
 `controller.import`), written whole where the service opens it (`store.PATH`) by a rename with the service stopped; a
-store that keeps that digest already is not written again, and one that cannot be read refuses the step. Last, root
+store that keeps that digest already is not written again, and one that cannot be read refuses the step. Then each
+VM's host key the export carries (`vm_host_keys`, read by `restore.opened` and sent as the request's `hosts` by
+`rebuilt.framed`) is filed for the fleet key where the key holder files none for that VM, one it files already left as
+it is, never refused (`handover._kept_host`, card L90): so the rebuilt controller's status reads inside every VM its
+earlier self held and its deploy reaches them, before the service starts, as the hand-over's import files them. Last, root
 keeps at the key holder the device and the recipient the request names, this computer's and the key to the saves that
 `rebuilt.read` opened the export with (`computer.keep`, as the hand-over's saves step keeps them), so that the rebuilt
 controller's hand-back is wrapped for the computer that rebuilt it; a run again keeps them again (card L73). Once the
@@ -862,10 +866,13 @@ and refused, its removal in the tailnet's console said; under it, the service is
 is pinned again here and in each of this computer's agents' folders; every other computer copies it, as the run and the
 guide say. The record is marked (`handing`) before the last step, so that one sent and not answered is sent alone by a
 run again, and once that step is answered `rebuild`, `handing` and `old` are dropped, so that a later rebuild asks the
-controller again. While `devices.review` is owed, every caller, the page and the bridge alike, is answered only for the
+controller again. A rebuild stopped after its restore step and before its tailnet step leaves the service stopped, and
+the bridge's key file it writes unwritten, so ssh refuses this computer's key: where the record names such a rebuild
+(its `rebuild` and `fleet_key` kept, no `tailnet`), every client command that meets that refusal says so and names
+`control --rebuild` to run again (`transport.unreachable`, card L90). While `devices.review` is owed, every caller, the page and the bridge alike, is answered only for the
 review (`admission.REVIEWING`: the devices' list, a revoke, a passkey's removal and their approvals, `devices.reviewed`,
-and `status`, which reads the attention list), every other request refused `devices.review` and given to audit; the
-attention list and the page say so, and the page asks nothing else meanwhile, so that a load writes no refusal.
+and `status`, which reads the attention list), every other request refused `devices.review` and given to audit, the
+client naming `aw control reviewed` in its refusal (`remote.REVIEWING`, card L90); the attention list and the page say so, and the page asks nothing else meanwhile, so that a load writes no refusal.
 `devices.reviewed` is the bridge's, and ends the review only for the computer the setting names, by its own key (`aw
 control reviewed`), never at the page by a restored passkey; that computer is not revoked while the review is owed
 (`device.reviewer`), so that the review can always end. The old control VM is looked for on the host the record keeps it

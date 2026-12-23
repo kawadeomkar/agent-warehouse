@@ -302,14 +302,14 @@ def listed(folder: Mapping[str, bytes]) -> str:
 def framed(
     request: Mapping[str, Any], found: restore.Restored, given: Mapping[str, bytes] | None = None
 ) -> tuple[dict[str, Any], bytes]:
-    """The restore step's request (handover.py's restore): request with the export's digest and trail head, and the
-    sizes of the document, the packed store and the fleet's folder's archive (card L78), with given (added's) folded
-    over it, that follow its line; and those bytes."""
+    """The restore step's request (handover.py's restore): request with the export's digest and trail head, each VM's
+    public host key it carries by identity (card L90), and the sizes of the document, the packed store and the fleet's
+    folder's archive (card L78), with given (added's) folded over it, that follow its line; and those bytes."""
     from claude_vm.fleet import export
 
     whole = folded(found.folder, given or {})
     folder = export.archive(dict(sorted(whole.items())), 0.0) if whole else b""
-    sized = {**request, "digest": found.digest, "seq": found.seq, "hash": found.hashed}
+    sized = {**request, "digest": found.digest, "seq": found.seq, "hash": found.hashed, "hosts": dict(found.hosts)}
     sized |= {"document": len(found.document), "store": len(found.packed), "fleet": len(folder)}
     return sized, found.document + found.packed + folder
 

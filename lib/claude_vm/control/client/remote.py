@@ -18,6 +18,7 @@ from typing import IO, TYPE_CHECKING, Final, cast
 
 from claude_vm.control.client import control, follow, state, transport
 from claude_vm.control.job import drawn
+from claude_vm.control.service import api
 from claude_vm.schema import check, printer
 from claude_vm.schema.words import EXITS, VERBS, Line, Verb
 
@@ -62,6 +63,8 @@ NOT_YET: Final = "error: {command} is not built yet at a client of the controlle
 UNKNOWN: Final = "error: the controller {controller}, release {release}, does not run {command}: nothing was run"
 REFUSED: Final = "error: the controller refused {command}: {message}"
 HELD: Final = "error: the controller refused {command}: {message} (job {holder} holds it)"
+REVIEWING: Final = "error: the controller refused {command}: {message}; that computer ends it with {reviewed}"
+REVIEWED: Final = Line("control", {"word": "reviewed"}, host_flag="")
 TEMPLATE_BUILT: Final = (
     "error: the controller refused {command}: job {holder}, the golden image's build on {host}, holds that host's base"
     " template while it may build it again; it ends by itself, and {command} runs once it has"
@@ -662,7 +665,7 @@ def _stop(session: transport.Session, job: str, controller: state.Controller, ou
 
 
 def _unreached(controller: state.Controller, lost: transport.Lost) -> str:
-    return transport.UNREACHABLE.format(controller=controller.controller, address=controller.address, why=lost.why)
+    return transport.unreachable(controller, lost.why)
 
 
 def _again(job: str) -> Line:
@@ -705,6 +708,8 @@ def refusal(
     holder, resource, kind = (answered.facts.get(name) for name in ("holder", "resource", "kind"))
     message = one_line(answered.message, 400)
     filled = {"command": command, "message": message, "holder": one_line(holder, 64) if holder else holder}
+    if answered.code == api.REVIEW:
+        return printer.said(REVIEWING, {**filled, "reviewed": REVIEWED})
     head, _, host = str(resource or "").partition(":")
     if holder and host and images.TEMPLATE.format(host=host) == resource and head:
         if kind == names.BUILD_IMAGES:

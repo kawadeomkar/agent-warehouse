@@ -470,7 +470,7 @@ def _unlock(
         print(UNASKED, file=err)
         return EXITS["cancelled"]
     except transport.Lost as lost:
-        print(transport.UNREACHABLE.format(address=controller.address, why=lost.why, **named), file=err)
+        print(transport.unreachable(controller, lost.why), file=err)
         return EXITS["refused"]
     try:
         session.call(UNLOCK, {"slot": SLOT, "secret": secret})
@@ -508,7 +508,7 @@ def _reviewed(controller: state.Controller, control_dir: Path, connect: Connect,
         print(skewed, file=err)
         return EXITS["refused"]
     except transport.Lost as lost:
-        print(transport.UNREACHABLE.format(address=controller.address, why=lost.why, **named), file=err)
+        print(transport.unreachable(controller, lost.why), file=err)
         return EXITS["refused"]
     try:
         session.call(ENDED_REVIEW, {})

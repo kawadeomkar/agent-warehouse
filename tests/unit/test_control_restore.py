@@ -51,6 +51,7 @@ from claude_vm.control.service import store as service_store
 from claude_vm.control.service.page import control as page_control
 from claude_vm.fleet import export, mark, paths, record, sealed
 from claude_vm.schema import printer
+from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 
 PASSPHRASE = "made up passphrase l24b"
@@ -155,10 +156,12 @@ def _sealed(
     to: object,
     head: Mapping[str, object] | None = None,
     folder: Mapping[str, bytes] = FOLDER,
+    hosts: Mapping[str, str] | None = None,
 ) -> bytes:
-    """A control VM's export of store, document and folder, the fleet's folder its controller held (card L78)."""
+    """A control VM's export of store, document and folder, the fleet's folder its controller held (card L78), and
+    hosts, each VM's host key it files (card L90)."""
     plain = exporting.archive(
-        export.packed(store), document, dict(head or exporting.head(store)), 1_800_000_000.0, folder=folder
+        export.packed(store), document, dict(head or exporting.head(store)), 1_800_000_000.0, hosts, folder=folder
     )
     return exporting.sealed(plain, (str(to.to_public()),))  # type: ignore[attr-defined]
 
@@ -262,9 +265,10 @@ class Units:
     """systemctl's stand-in: each call's verb and unit kept, the key holder made again from its folder at its restart,
     and the call failing names (once) answered with exit 1."""
 
-    def __init__(self, folder: Path, failing: str = "", loads: bool = True) -> None:
+    def __init__(self, folder: Path, failing: str = "", loads: bool = True, agent: object = None) -> None:
         self.folder, self.failing, self.calls, self.loads = folder, failing, list[tuple[str, str]](), loads
-        self.holder = Holder({}, folder)
+        self.agent = agent
+        self.holder = Holder({}, folder, agent=agent)
 
     def __call__(self, words: list[str], **given: object) -> subprocess.CompletedProcess[bytes]:
         verb, unit = words[1], words[2]
@@ -273,7 +277,7 @@ class Units:
             self.failing = ""
             return subprocess.CompletedProcess(words, 1, b"", b"refused here\n")
         if (verb, unit) == ("restart", names.KEYS_UNIT) and self.loads:
-            self.holder = Holder({}, self.folder)
+            self.holder = Holder({}, self.folder, agent=self.agent)
         return subprocess.CompletedProcess(words, 0, b"", b"")
 
 
@@ -823,6 +827,106 @@ async def test_the_restore_keeps_only_a_computer_and_a_key_the_export_holds_on_a
     assert await refused({**sized, "device": "nobody"}) == unreviewed  # P1: on a run again
     assert await refused({**sized, "computer": other}) == unsaved  # P2: on a run again
     assert (units.folder / keys_service.COMPUTER).read_bytes() == kept
+
+
+FILED_VM = "agent-warehouse-63dcb2dc-0123-4567-89ab-0123456789ab"
+NEW_VM = "agent-warehouse-4567abcd-0123-4567-89ab-0123456789ab"
+
+
+def _host_key(seed: int) -> str:
+    body = b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes([seed]) * 32
+    return f"ssh-ed25519 {base64.b64encode(body).decode()}"
+
+
+@pytest.mark.anyio
+async def test_the_restore_files_each_vm_host_key_of_the_export_where_the_key_holder_files_none(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Card L90, X19b's fail: the export's VM host keys reach the restore step (restore.opened, rebuilt.framed), which
+    files each for the fleet key where the key holder files none for that VM, so a rebuilt controller reads inside its
+    VMs and deploys to them; another key filed for a VM is left as it is, never refused, a run again files none, and a
+    request whose hosts are of no such form is refused with nothing done."""
+    from test_control_take import _Agent
+
+    key = _laptop()
+    recovery = sealed.age().x25519.Identity.generate().to_public()
+    store = await _store(tmp_path / "service-old", saves=f"{key.to_public()} {recovery}")
+    document, _ = _document(tmp_path / "keys-old")
+    hosts = {FILED_VM: _host_key(1), NEW_VM: _host_key(2)}
+    found = restore.opened(_sealed(store, document, key, hosts=hosts), [Secret(str(key))])
+    known = tmp_path / "known_hosts"
+    known.write_text(f"{FILED_VM} {_host_key(3)}\n")
+    units = Units(_folders(tmp_path, monkeypatch), agent=_Agent(known))
+    sized, document_, packed, fleet = _framed(found)
+    assert found.hosts == sized["hosts"] == hosts
+    for given in ({**hosts, "alpha": _host_key(4)}, {NEW_VM: "ssh-ed25519"}, [NEW_VM]):
+        with pytest.raises(handover.Unhanded) as refused:
+            await _restored(units, {**sized, "hosts": given}, document_, packed, fleet, tmp_path)
+        assert str(refused.value) == handover.UNRESTORED and units.calls == []
+    filed = f"{FILED_VM} {_host_key(3)}\n{NEW_VM} {_host_key(2)}\n"
+    for now in (1, 0):
+        answer = await _restored(units, sized, document_, packed, fleet, tmp_path)
+        assert known.read_text() == filed
+        assert f"the key holder files a host key for each of the export's 2 VMs, {now} filed now;" in answer["said"]
+
+
+def test_a_request_refused_for_the_rebuild_s_review_names_the_command_that_ends_it() -> None:
+    """Card L90, X19b's find 3: a deploy refused while a rebuilt controller's review is owed names aw control reviewed,
+    which the scenario's road, printing no NEXT STEPS of the rebuild's, never said."""
+    from claude_vm.control.client import remote
+
+    answered = transport.Answered(api.REVIEW, api.ERRORS[api.REVIEW].message, {})
+    said = remote.refusal(answered, Line("deploy", {"names": ["alpha"]}, host_flag=""), CONTROLLER, None)
+    assert said == (
+        "error: the controller refused aw deploy alpha: the controller was rebuilt from an export: until the computer"
+        " that rebuilt it ends the review of every device, a device is answered only for that review; that computer"
+        " ends it with aw control reviewed"
+    )
+
+
+def test_a_rebuild_stopped_before_its_tailnet_step_says_why_ssh_refuses_this_computer_and_what_to_run(
+    tmp_path: Path,
+) -> None:
+    """Card L90, X19b's find 2: ssh refusing this computer's key, where the record here names a rebuild whose restore
+    step was answered (its fleet key kept) and whose tailnet step was not, says that the service the tailnet step starts
+    writes the bridge's key file, and the rebuild to run again; any other loss, or record, says the loss alone."""
+    from claude_vm.control import bootstrap
+    from claude_vm.control.client import status as client_status
+
+    folder = tmp_path / "controller"
+    folder.mkdir()
+    client = state.Controller(OWN_ID, CONTROLLER.address, "laptop", folder)
+    denied, timed = f"aw-bridge@{client.address}: Permission denied (publickey).", "no answer within 30 s"
+    named = {"controller": OWN_ID, "address": client.address}
+    stopped = transport.UNREACHABLE.format(**named, why=denied) + (
+        ": its rebuild stopped after the restore step, and its service, which writes the key file its bridge lets this"
+        " computer in by, starts only at the tailnet step: run aw control --rebuild <file> again with the same export"
+        " to go on from there"
+    )
+    kept = {"format": bootstrap.FORMAT, "vmid": 9001, "tpm": False, "mark": "0a1b", "rebuild": "f" * 64}
+    kept |= {field: "x" for field in ("host", "node", "name", "address", "gateway", "nameserver")}
+    kept |= {"fleet_key": _host_key(5)}
+    unkeyed = {field: value for field, value in kept.items() if field != "fleet_key"}
+    joined = {**kept, bootstrap.TAILNET: {"node": "n1", "name": "aw-control"}}
+    for kept_record, why, said in (
+        (None, denied, transport.UNREACHABLE.format(**named, why=denied)),
+        (kept, denied, stopped),
+        (kept, timed, transport.UNREACHABLE.format(**named, why=timed)),
+        (unkeyed, denied, transport.UNREACHABLE.format(**named, why=denied)),
+        (joined, denied, transport.UNREACHABLE.format(**named, why=denied)),
+    ):
+        (folder / bootstrap.RECORD).unlink(missing_ok=True)
+        if kept_record is not None:
+            (folder / bootstrap.RECORD).write_text(json.dumps(kept_record))
+        assert transport.unreachable(client, why) == said, kept_record
+    (folder / bootstrap.RECORD).write_text(json.dumps(kept))
+
+    def refused(_controller: object, _folder: Path) -> object:
+        raise transport.Lost(denied)
+
+    err = io.StringIO()
+    given = client_status.asked(client, tmp_path, {}, connect=refused, err=err)
+    assert (given, err.getvalue()) == (client_status.STATUS_EXITS["failed"], f"{stopped}\n")
 
 
 def test_the_restore_s_request_is_its_line_then_exactly_the_sizes_it_names(monkeypatch, capsys) -> None:

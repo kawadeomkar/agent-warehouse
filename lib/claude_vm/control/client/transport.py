@@ -18,6 +18,8 @@ from typing import IO, Any, Final, Protocol
 
 from claude_vm.control.client.state import USER, Controller
 from claude_vm.control.service import api
+from claude_vm.schema import printer
+from claude_vm.schema.words import Line
 
 SSH: Final = "ssh"
 API: Final = "api"
@@ -33,6 +35,10 @@ SAID_MOST: Final = 4096
 SOCKET: Final = "c-"
 TAKEN: Final = "already exists, disabling multiplexing"
 UNREACHABLE: Final = "error: the controller {controller} cannot be reached at {address}: {why}. Nothing was asked of it"
+REBUILDING: Final = (
+    ": its rebuild stopped after the restore step, and its service, which writes the key file its bridge lets this"
+    " computer in by, starts only at the tailnet step: run {again} again with the same export to go on from there"
+)
 SKEWED: Final = (
     "error: the controller {controller} runs release {release}, whose API is schema {schema}; this aw speaks schema"
     " {own}: bring the two to one release"
@@ -186,6 +192,21 @@ def _opened(controller: Controller, control_dir: Path, shared: Path, run: Run, o
         return
     timed = f"no answer within {OPEN_MOST:g} s" if opened["killed"] else f"its ssh exited {opened['rc']}"
     raise Lost(_last(str(opened["said"])) or timed)
+
+
+def unreachable(controller: Controller, why: str) -> str:
+    """UNREACHABLE for controller, why ssh's last words; with REBUILDING where ssh refused this computer's key and the
+    record here names a rebuild whose restore step was answered and whose tailnet step was not (card L90)."""
+    from claude_vm.control import bootstrap
+
+    said = UNREACHABLE.format(controller=controller.controller, address=controller.address, why=why)
+    try:
+        kept: Mapping[str, Any] = bootstrap.recorded(controller.folder) or {}
+    except bootstrap.Refused:
+        kept = {}
+    if bootstrap.DENIED not in why or not (kept.get("rebuild") and kept.get("fleet_key")) or bootstrap.TAILNET in kept:
+        return said
+    return said + printer.said(REBUILDING, {"again": Line("control", {"rebuild": printer.PLACEHOLDER}, host_flag="")})
 
 
 def _last(said: str) -> str:
