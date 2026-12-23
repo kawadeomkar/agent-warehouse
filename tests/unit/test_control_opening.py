@@ -925,10 +925,11 @@ def test_a_deploy_job_s_template_stage_judges_the_pool_s_mark_before_the_templat
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Card L79's review 702, H1: production's deploy job with --only template, which walks to template.ensure with no
-    requested, judges the pool's mark first (fleet.marked, by the own ID the service hands): another control VM's mark,
-    a mark of none and no mark each refuse it in the mark's words, the template neither read nor built; the hand-over's
-    mark lets it on to ensure."""
+    """Card L79's reviews 702 (H1) and 705 (L2, L3): production's deploy job with --only template, which walks to
+    template.ensure with no requested, judges the pool's mark first (fleet.marked, by the own ID the service hands), a
+    repair of the template handed: another control VM's mark, a mark of none and no mark each refuse it in the mark's
+    words, the template neither read nor built, and a bare deploy under another control VM's mark reads it not and says
+    no repair line; the hand-over's mark lets --only template on to ensure."""
     host, vault, handed = _host(), _vault(), _handed()
     _unvaulted(monkeypatch)
     reached: list[str] = []
@@ -950,10 +951,16 @@ def test_a_deploy_job_s_template_stage_judges_the_pool_s_mark_before_the_templat
         ("", "the pool's comment carries no mark of a fleet"),
     )
     asked: list[str] = []
+    waits = attention.line("todo", "The base template on the host waits for a computer.", REPAIR)
+    repairs = {verbs.REPAIRS: [waits]}
     for n, (comment, words) in enumerate(refused):
         _pve(fake.base, "PUT", "pools", poolid=ENGINE_POOL, comment=comment)
-        end, said = _deployed(tmp_path / str(n), host, vault, handed, said=asked, only="template")
+        end, said = _deployed(tmp_path / str(n), host, vault, handed, said=asked, inputs=repairs, only="template")
         assert end == "failed" and any(words in line for line in said) and reached == [], (words, said)
+    mark_pool(fake.base, found.fleet, controller=other)
+    end, said = _deployed(tmp_path / "bare", host, vault, handed, "alpha", said=asked, inputs=repairs)
+    assert end == "failed" and any(refused[0][1] in line for line in said) and reached == [], said
+    assert str(waits["text"]) not in said and REPAIR not in said, said
     handed_over_at(fake.base)
     end, said = _deployed(tmp_path / "own", host, vault, handed, said=asked, only="template")
     assert end == "succeeded" and reached == [host], said
