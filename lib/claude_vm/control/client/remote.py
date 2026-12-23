@@ -19,7 +19,7 @@ from typing import IO, TYPE_CHECKING, Final, cast
 from claude_vm.control.client import control, follow, state, transport
 from claude_vm.control.job import drawn
 from claude_vm.schema import check, printer
-from claude_vm.schema.words import EXITS, VERBS, Line, Verb
+from claude_vm.schema.words import EXITS, NOT_YET_READ, VERBS, Line, Verb
 
 if TYPE_CHECKING:
     from claude_vm.cli.before import RunWords
@@ -67,8 +67,8 @@ TEMPLATE_BUILT: Final = (
     " template while it may build it again; it ends by itself, and {command} runs once it has"
 )
 UNREAD_NAMED: Final = (
-    "error: the controller refused {command}: {names} {be} not among the VMs its newest status read of {host} found: a"
-    " VM made since is found by the read the end of the job that made it starts, so ask again once that read has landed"
+    "error: the controller refused {command}: {names} {be} not among the VMs its newest status read of {host} found:"
+    f" {NOT_YET_READ}"
 )
 ELSEWHERE_NAMED: Final = (
     "error: the controller refused {command}: {names} {be} not among the VMs of {host}, the host it runs against, but"
@@ -755,8 +755,10 @@ def _placed_said(answered: transport.Answered, command: Line) -> str | None:
     if sentence is None or not isinstance(host, str):
         return None
     one = len(given) == 1
-    filled = {"names": ", ".join(given), "be": "is" if one else "are", "them": "it" if one else "them"}
-    return printer.said(sentence, {"command": command, "host": one_line(host, 64), **filled})
+    filled: dict[str, object] = {"names": ", ".join(given), "be": "is" if one else "are"}
+    filled["them"] = "it" if one else "them"
+    filled.update({"command": command, "host": one_line(host, 64)})
+    return printer.said(sentence, filled)
 
 
 class _Replayed:

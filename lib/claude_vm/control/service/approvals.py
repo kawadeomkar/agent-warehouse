@@ -25,7 +25,7 @@ from claude_vm.control.names import Role
 from claude_vm.control.service import api, jobs
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns, rules
-from claude_vm.schema.words import VERBS
+from claude_vm.schema.words import LISTED_DESTROY, NOT_YET_READ, VERBS
 
 if TYPE_CHECKING:
     from fido2.server import Fido2Server
@@ -83,8 +83,7 @@ REFUSALS: Final = MappingProxyType(
         NOT_READ: api.Error(
             api.LIVE,
             "a name given is no VM the controller's newest status read of the host the request runs against found (the"
-            " refusal's data names them and the host): a VM made since is found by the read the end of the job that"
-            " made it starts, so ask again once that read has landed",
+            f" refusal's data names them and the host): {NOT_YET_READ}",
             ("host", "names"),
         ),
         ELSEWHERE: api.Error(
@@ -95,9 +94,7 @@ REFUSALS: Final = MappingProxyType(
         ),
         LISTED_NAMED: api.Error(
             api.LIVE,
-            "a name given is a machine machines.yml lists (the refusal's data names them), which the product never"
-            " owns: destroy deletes the fleet's VMs alone, and a listed machine is never deleted, stopped or started"
-            " by it",
+            LISTED_DESTROY.format(them="a name given is a machine machines.yml lists (the refusal's data names them)"),
             ("names",),
         ),
         UNATTENDED: api.Error(api.LIVE, "a request no person's device made waits for no approval: it is not run"),

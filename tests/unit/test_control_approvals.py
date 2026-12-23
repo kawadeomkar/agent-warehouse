@@ -745,6 +745,23 @@ async def test_a_destroy_naming_a_vm_the_newest_read_did_not_find_is_said_not_re
     assert remote._placed_said(transport.Answered("confirm.differs", "", {}), line) is None
 
 
+def test_the_not_read_yet_and_the_listed_sentences_are_each_one_constant_wherever_they_are_said() -> None:
+    """Review 733's L3 (card L88): the not-read-yet way out, as the ask, the client and a controller's job say it, is
+    words.NOT_YET_READ in each; the listed machine's refusal, at the ask and in the job, is words.LISTED_DESTROY's."""
+    from claude_vm.control.client import remote, transport
+    from claude_vm.engine import fleet
+    from claude_vm.schema.words import LISTED_DESTROY, NOT_YET_READ, Line
+
+    answered = transport.Answered(approvals.NOT_READ, "", {"host": "lab", "names": "gamma"})
+    client = remote._placed_said(answered, Line("destroy", {"names": ["gamma"]}, host_flag=""))
+    job = fleet.UNREAD.format(host="lab", names="gamma", be="is", why="", them="it")
+    unread = [approvals.REFUSALS[approvals.NOT_READ].message, str(client), job]
+    assert all(one.endswith(f": {NOT_YET_READ}") for one in unread), unread
+    tail = LISTED_DESTROY.format(them="")
+    listed = [approvals.REFUSALS[approvals.LISTED_NAMED].message, fleet.listed_destroy(["pi"])]
+    assert all(one.endswith(tail) for one in listed), listed
+
+
 @pytest.mark.anyio
 async def test_only_a_computer_s_passkey_not_revoked_approves(tmp_path: Path) -> None:
     async with _service(tmp_path) as service:

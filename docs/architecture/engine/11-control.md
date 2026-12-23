@@ -2713,7 +2713,8 @@ never approves). A `destroy` that names no VM is refused `approval.unnamed` at t
 from an agent's, whose approval asks the person for them; a name that differs is refused `confirm.differs`, which names
 none, since a name typed is the caller's word. A destroy naming a machine the service's newest read of the host it
 chose did not find is refused at the ask, from any device, by where the name is (`approvals.placing`, from
-`Opened.placed`): one machines.yml lists `confirm.listed`, in the words the job refuses it by (`fleet.listed_destroy`);
+`Opened.whereabouts`): one machines.yml lists `confirm.listed`, in the words the job refuses it by
+(`fleet.listed_destroy`);
 else one the newest reads found on another host `confirm.elsewhere`; else `confirm.unread`, since a VM made since is
 found by the read its job's end starts (card L88). Each gives the names, and all but the first the host, as facts,
 which the client says (`remote._placed_said`; review 728's M1).
@@ -2995,9 +2996,12 @@ lock, review 683). `fleet._unfiled` asks the key holder for the keys the job's k
 before it refuses a VM whose key is still lacking: one the service's read did not find, or whose key the controller
 never filed, or a VM a stopped run made before its step 8 filed its key. One the service's newest read of the host
 did not find (`Handed.vms`) is refused `fleet.UNREAD`, which says to ask again once the read its maker's end starts has
-landed; any other `fleet.UNFILED`, whose way out at a controlled fleet is the VM destroyed with
-`--set destroy_release=false --set destroy_save_sessions=false`, since a release and a save reach it by its key and
-a destroy with either on is refused alike, then deployed again (card L88, review 728's H1).
+landed; any other `fleet.UNFILED`, whose way out at a controlled fleet is the VM destroyed from a terminal or an agent
+with `--set destroy_release=false --set destroy_save_sessions=false` (the page's Delete sends no settings), since a
+release and a save reach it by its key and a destroy with either on is refused alike, then deployed again (card L88,
+review 728's H1, review 733's L1). Its not-read-yet words are `schema/words.py`'s `NOT_YET_READ`, which the ask's
+`confirm.unread` and the client say too, and a listed machine's refusal is `LISTED_DESTROY`, at the ask as in the job
+(review 733's L3).
 A VM the deploy makes is to have the key its first use took filed with the key holder (`host.file`) by the route a
 job settles (`routes.Filing`, wrapped once, the build's too), so the fleet key signs for it through the relay. Unless
 the login made again succeeds, a key filed so is taken back out (`host.unfile`, which a deploy's grant may ask only of a

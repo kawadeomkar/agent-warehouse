@@ -100,7 +100,7 @@ from ..pve.client import Refused as Answered
 from ..pve.ownership import IDENTITY, KIND, Owned
 from ..schema.patterns import PATTERNS, full
 from ..schema.printer import said
-from ..schema.words import Line
+from ..schema.words import LISTED_DESTROY, NOT_YET_READ, Line
 from ..ssh import runner
 from ..text import one_line
 from ..vendors.transport import TimedOut, TransportError, Unreachable
@@ -1104,14 +1104,14 @@ UNASKED = (
 )
 UNREAD = (
     "{names} {be} not among the VMs the controller's newest status read of {host} found, and its key holder hands this"
-    " job the host keys of those alone: a VM made since is found by the read the end of the job that made it starts,"
-    " so ask again once that read has landed{why}"
+    f" job the host keys of those alone: {NOT_YET_READ}{{why}}"
 )
 UNFILED = (
     "{names} {be} reached by no host key the controller's key holder hands this job, and a job takes no key of a VM it"
     " did not make: where it holds none of {them}, as of a VM a stopped run made before it filed its key, destroy"
-    " {them} with --set destroy_release=false --set destroy_save_sessions=false, which deletes {them} neither released"
-    " nor saved, since a release and a save reach a VM by its key, and deploy {them} again{why}"
+    " {them} from a terminal or an agent with --set destroy_release=false --set destroy_save_sessions=false (the"
+    " page's Delete sends no settings), which deletes {them} neither released nor saved, since a release and a save"
+    " reach a VM by its key, and deploy {them} again{why}"
 )
 
 
@@ -1195,12 +1195,6 @@ def every_listed(home: paths.Home, names: Sequence[str]) -> bool:
 
 def _them_listed(names: Sequence[str]) -> str:
     return f"{', '.join(names)} {'is a machine' if len(names) == 1 else 'are machines'} machines.yml lists"
-
-
-LISTED_DESTROY = (
-    "{them}, which the product never owns: destroy deletes the fleet's VMs alone, and a listed machine is never"
-    " deleted, stopped or started by it"
-)
 
 
 def listed_destroy(names: Sequence[str]) -> str:

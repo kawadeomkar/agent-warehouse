@@ -238,8 +238,9 @@ def test_a_controller_s_job_takes_and_files_the_vms_keys_through_its_key_holder_
 
 # Review 728's H1 (card L88)
 WAY = (
-    "destroy it with --set destroy_release=false --set destroy_save_sessions=false, which deletes it neither"
-    " released nor saved, since a release and a save reach a VM by its key, and deploy it again"
+    "destroy it from a terminal or an agent with --set destroy_release=false --set destroy_save_sessions=false (the"
+    " page's Delete sends no settings), which deletes it neither released nor saved, since a release and a save reach"
+    " a VM by its key, and deploy it again"
 )
 
 

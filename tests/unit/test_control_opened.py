@@ -331,7 +331,7 @@ async def test_a_machine_its_host_s_newest_read_says_unread_is_started_only_appr
 
 @pytest.mark.anyio
 async def test_a_destroy_s_names_its_host_lacks_are_placed_on_another_host_or_in_machines_yml(tmp_path: Path) -> None:
-    """Review 728's M1 (card L88): where a destroy's names its machines lack may be (Opened.placed): the host the
+    """Review 728's M1 (card L88): where a destroy's names its machines lack may be (Opened.whereabouts): the host the
     service named for its run, each other host's VMs its newest reads found, and the machines machines.yml lists;
     every host read, and no other host, where it named none; none listed where machines.yml is not there."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
@@ -342,9 +342,9 @@ async def test_a_destroy_s_names_its_host_lacks_are_placed_on_another_host_or_in
         fleet = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)})
         given = {"names": ["gamma", "pi", "ghost"], "hosted": "lab"}
         assert await fleet.machines("destroy", given) == []
-        unlisted = await fleet.placed(given)
+        unlisted = await fleet.whereabouts(given)
         (paths.fleet_dir(where) / "machines.yml").write_text("pi:\n  address: pi.example.net\n  user: pi\n")
-        placed, nameless = await fleet.placed(given), await fleet.placed({"names": ["ghost"]})
+        placed, nameless = await fleet.whereabouts(given), await fleet.whereabouts({"names": ["ghost"]})
     assert unlisted == approvals.Placed("lab", frozenset({"gamma"}), frozenset())
     assert placed == approvals.Placed("lab", frozenset({"gamma"}), frozenset({"pi"}))
     assert nameless == approvals.Placed("far, lab", frozenset(), frozenset({"pi"}))

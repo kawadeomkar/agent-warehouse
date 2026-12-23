@@ -188,7 +188,7 @@ class Fleet(Protocol):
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]: ...
 
-    async def placed(self, arguments: Mapping[str, object]) -> approvals.Placed: ...
+    async def whereabouts(self, arguments: Mapping[str, object]) -> approvals.Placed: ...
 
     async def approving(self) -> approvals.Fleet: ...
 
@@ -251,7 +251,7 @@ class Unopened:
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         return ()
 
-    async def placed(self, arguments: Mapping[str, object]) -> approvals.Placed:
+    async def whereabouts(self, arguments: Mapping[str, object]) -> approvals.Placed:
         from claude_vm.control.service import approvals
 
         return approvals.Placed()
@@ -507,7 +507,8 @@ def parts(
         raise Refused(f"The service's accounts are not as the controller's role makes them: {error}") from None
     read = Unopened() if fleet is None else fleet
     keys = holder.Holder(opened, fault=_fault("key holder"))
-    approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving, placed=read.placed)
+    placed = read.whereabouts
+    approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving, placed=placed)
 
     async def revoke(device: str) -> bool:
         return await admitted.revoke(device, marked=True)

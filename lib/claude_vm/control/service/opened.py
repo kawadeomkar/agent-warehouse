@@ -344,7 +344,7 @@ class Opened:
             approvals.Machine(one.name, one.identity, one.vmid) for name in named for one in every if one.name == name
         ]
 
-    async def placed(self, arguments: Mapping[str, object]) -> approvals.Placed:
+    async def whereabouts(self, arguments: Mapping[str, object]) -> approvals.Placed:
         """Where a destroy's names its machines lack may be (approvals.Placed), from the machines as machines() last
         held them and the fleet's machines.yml, one it cannot read listing none (card L88, review 728's M1)."""
         from claude_vm.control.job.verbs import HOSTED
