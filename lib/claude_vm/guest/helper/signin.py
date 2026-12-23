@@ -515,7 +515,21 @@ def _unit_shown(ident: str, page: float, full: float, kept: Mapping[str, object]
         return _answered(DONE, {**shown, "ended": True})
     record = {**kept, "id": ident, "invocation": invocation, "port": port(pages[0]) if pages else None}
     _made(f"{folder}/record", os.stat(folder).st_gid, 0o640, json.dumps(record) + "\n")
-    return _answered(DONE, {**shown, "ended": False, "deadline": kept["deadline"]})
+    try:
+        return _answered(DONE, {**shown, "ended": False, "deadline": kept["deadline"]})
+    except OSError:
+        return _unanswered(name)
+
+
+def _unanswered(name: str) -> int:
+    """The unit name, just started, stopped where its start could not be answered (its asker gone): FAILED, standard
+    output put on /dev/null so that nothing more is written to it."""
+    _run([SYSTEMCTL, "stop", name], STOPPING)
+    _run([SYSTEMCTL, "reset-failed", name])
+    gone = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(gone, sys.stdout.fileno())
+    os.close(gone)
+    return FAILED
 
 
 def _unit_end(asked: Mapping[str, object], ident: str) -> int:

@@ -452,3 +452,37 @@ def test_a_computer_s_repair_reads_the_layer_the_controller_s_jobs_read_from_the
     replies.append(KeyboardInterrupt())
     assert repaired() == EXITS["cancelled"]
     assert "Stopped before aw deploy was asked of the controller" in capsys.readouterr().err
+
+
+def test_a_client_s_login_asks_the_sign_ins_the_fleet_uses_from_the_service_s_own_answer(tmp_path: Path) -> None:
+    """Card L92 (X5's 4): the service answers its settings asked with fleet by a person's computer with the fleet's
+    layer as its jobs read it (layer.of's FLEET: settings.yml, the rows kept over it), an agent's with none; a client's
+    login (client/login.py's _used) asks Claude's sign-in alone over vpn none and github_auth false, Tailscale's too
+    once a row kept turns vpn to tailscale, and all three where it is given no fleet."""
+    import asyncio
+
+    from claude_vm.control.client import login
+
+    there = _homed(tmp_path / "controller", "vpn: none\ngithub_auth: false\n", "")
+    kept: dict[str, object] = {}
+
+    class Session:
+        def __init__(self, caller: api.Caller) -> None:
+            self.caller = caller
+
+        def call(self, method: str, params: dict[str, object]) -> object:
+            assert (method, params) == (settings.SHOWN, {login.FLEET: True})
+            folder = tmp_path / f"store{len(list(tmp_path.glob('store*')))}"
+            return asyncio.run(_answered(folder, there, kept, self.caller, params))["result"]
+
+        def close(self) -> None: ...
+
+    def used(caller: api.Caller) -> tuple[str, ...]:
+        where = state.Controller(CONTROLLER, "ctl.example", "laptop1", tmp_path)
+        queue = login._Queue(where, tmp_path, lambda *_: Session(caller), io.StringIO(), io.StringIO(), lambda _: None)
+        return queue._used()
+
+    assert used(LAPTOP) == ("claude",)
+    kept["vpn"] = "tailscale"
+    assert used(LAPTOP) == ("claude", "tailscale")
+    assert used(AGENT) == ("claude", "tailscale", "github")

@@ -78,8 +78,10 @@ def operations(
     """SHOWN, every setting the controller keeps and its stale, against the fleet's layer layered gives (none opened:
     alone); SET, one changed or reset. The rules rest on the check before the list is asked, the agents' with the
     caller's device; the spend's and the write's hold them again. Each tool its MCP tool's at the API."""
+    from claude_vm.control import layer
+
     shown = api.Operation(SHOWN, "settings", functools.partial(_shown, opened, layered or alone), tool=SHOWN_TOOL)
-    shown = dataclasses.replace(shown, own={LAYER: api.Own("value", _named)})
+    shown = dataclasses.replace(shown, own={LAYER: api.Own("value", _named), layer.FLEET: api.Own("flag")})
     run = functools.partial(_set, opened, approving.audit)
     act = approvals.Act(_spent, run, approvals.Reason.SETTING, named=True)
     asked = approving.act(SET, act, {}, REFUSALS, verb="settings")
@@ -167,10 +169,13 @@ async def _shown(opened: Store, layered: Layered, given: Mapping[str, object], c
         whole = str(error)
     fleet = whole.get(layer.FLEET) if isinstance(whole, Mapping) else None
     said = stale(fleet, handed) if isinstance(fleet, Mapping) else {}
-    host = given.get(LAYER)
-    if not isinstance(host, str) or caller.role is not names.Role.BRIDGE or caller.agent:
-        return {"settings": shown, "stale": said}
-    return {"settings": shown, "stale": said, LAYER: _narrowed(whole, host)}
+    host, person = given.get(LAYER), caller.role is names.Role.BRIDGE and not caller.agent
+    answer: dict[str, object] = {"settings": shown, "stale": said}
+    if person and given.get(layer.FLEET) is True:
+        answer[layer.FLEET] = fleet if isinstance(fleet, Mapping) else whole if isinstance(whole, str) else None
+    if not isinstance(host, str) or not person:
+        return answer
+    return {**answer, LAYER: _narrowed(whole, host)}
 
 
 def _narrowed(whole: Mapping[str, object] | str, host: str) -> object:

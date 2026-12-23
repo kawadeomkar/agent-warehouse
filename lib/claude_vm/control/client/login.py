@@ -1,8 +1,8 @@
-"""aw login at a controller's client (cards L21e, L21o, L21k, L21m, L21l; §16.11): each VM named in turn, Claude's
+"""aw login at a controller's client (cards L21e, L21o, L21k, L21m, L21l, L92; §16.11): each VM named in turn, Claude's
 sign-in by the controller's attempts, completed by the browser's return here or a pasted code, sent only as the
 complete's argument, then Tailscale's web login by a start job and a check job, then the controller's GitHub token
-given to them all (L21l). A failed sign-in never ends the run; a Ctrl-C does, and so does a controller never reached.
-The exit is the one a computer's run gives."""
+given to them all (L21l), each where the fleet uses it. A failed sign-in never ends the run; a Ctrl-C does, and so does
+a controller never reached. The exit is the one a computer's run gives."""
 
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ ATTEMPT: Final = "attempt"
 MACHINE: Final = "machine"
 CODE: Final = "code"
 JOB: Final = "job_id"
+ID: Final = "id"
 JOB_ID: Final = re.compile(patterns.PATTERNS[JOB].text)
 NOT_WAITING: Final = methods.NOT_WAITING_SIGNIN
 READ: Final = methods.READ_SIGNIN
@@ -41,6 +42,12 @@ READS: Final = 20
 PAUSE: Final = 0.25
 RETURN_SECONDS: Final = 300
 STEP: Final = 0.25
+POLL: Final = 30.0
+GRACE: Final = 1.0
+SETTINGS: Final = "settings"
+FLEET: Final = "fleet"
+VPN: Final = "vpn"
+GITHUB_AUTH: Final = "github_auth"
 QUIET: Final = 2.0
 BACK: Final = "Claude Code's sign-in goes on in the terminal that asked for it. This page can be closed."
 NOT_OURS: Final = "Not this sign-in's address."
@@ -79,6 +86,7 @@ LOST: Final = (
     "{name}: the connection to the controller ended during its Claude sign-in ({why}). {line} signs it in later."
 )
 ENDED: Final = "{name}: the Claude sign-in ended {state} before a code was given. {line} signs it in later."
+EXPIRED: Final = "{name}: the Claude sign-in expired before a code was given. {line} signs it in later."
 MOVED: Final = (
     "{name}: the controller still shows its Claude sign-in {state}, so it is cancelled. {line} signs it in later."
 )
@@ -96,6 +104,7 @@ MISSED: Final = (
 )
 UNCANCELLED: Final = f"{{name}}: {MISSED}."
 STOPPED: Final = "Stopped: the Claude sign-in of {name} was cancelled on the controller."
+STOPPED_EXPIRED: Final = "Stopped: the Claude sign-in of {name} had expired on the controller."
 STOPPED_UNCANCELLED: Final = f"Stopped at {{name}}: {MISSED}."
 STOPPED_SIGNED: Final = "Stopped after {name}: its Claude sign-in completed before the cancel reached it."
 LEFT: Final = (
@@ -135,6 +144,14 @@ class _Refused(Exception):
     """A Tailscale job that ended other than succeeded, or said nothing: why."""
 
 
+class _Over(Exception):
+    """The attempt, read while its code was waited for, no longer waits: found, as read."""
+
+    def __init__(self, found: Mapping[str, object]) -> None:
+        super().__init__(str(found.get("state", "")))
+        self.found = found
+
+
 class _Unreached(Exception):
     """No connection to the controller opened before any did: said once, and the run stops."""
 
@@ -160,8 +177,8 @@ def asked(
     """aw login with values at a client of controller: its exit status, each line said on out or err; read gives the
     code typed hidden after its prompt, and answers whether anyone is there to ask (a terminal the run holds where
     None); an agent's device starts each attempt and says its link, never asking a code; each VM's Claude sign-in, then
-    its Tailscale web login, then GitHub's token given to them all, or the one provider --only names; --detach is
-    refused."""
+    its Tailscale web login, then GitHub's token given to them all, each where the fleet uses it, or the one provider
+    --only names; --detach is refused."""
     from claude_vm.control.client import control
     from claude_vm.runs import ask
 
@@ -185,6 +202,7 @@ def asked(
     queue.agent, queue.answers, queue.browse = agent, there, browse or control.browse
     queue.desk, queue.typing = not os.environ.get("SSH_CONNECTION"), ask.terminal()
     queue.wants = (only,) if isinstance(only, str) else (claude.MATTER, TAILSCALE, GITHUB)
+    queue.narrowed = not isinstance(only, str)
     return queue.signed(names)
 
 
@@ -242,7 +260,7 @@ class _Queue:
         self.controller, self.control_dir, self.connect = controller, control_dir, connect
         self.out, self.err, self.read = out, err, read
         self.agent, self.answers, self.interrupted, self.reached = False, True, False, False
-        self.desk = True
+        self.desk, self.narrowed = True, False
         self.typing: int | None = None
         self.left: list[str] = []
         self.made: list[transport.Session] = []
@@ -258,6 +276,11 @@ class _Queue:
         from claude_vm.text import banner
 
         failed, stopped, unreached = False, False, False
+        try:
+            self.wants = self._used() if self.narrowed else self.wants
+        except KeyboardInterrupt:
+            print(NOT_BEGUN.format(names=", ".join(names)), file=self.err)
+            return EXITS["cancelled"]
         for index, name in enumerate(names):
             try:
                 failed = not self._both(name) or failed
@@ -292,6 +315,23 @@ class _Queue:
         if stopped:
             return EXITS["cancelled"]
         return EXITS["failed"] if failed else EXITS["done"]
+
+    def _used(self) -> tuple[str, ...]:
+        """Claude's sign-in, then Tailscale's where the fleet's vpn is tailscale and GitHub's where its github_auth is
+        on, each as the controller's jobs read it (its settings' FLEET); all three where it gives none."""
+        from claude_vm.fleet import registry
+
+        every = (claude.MATTER, TAILSCALE, GITHUB)
+        try:
+            answer = self._call(SETTINGS, {FLEET: True})
+        except (_Unreached, transport.Answered, transport.Lost, transport.Skewed):
+            return every
+        fleet = answer.get(FLEET) if isinstance(answer, Mapping) else None
+        if not isinstance(fleet, Mapping):
+            return every
+        vpn = fleet.get(VPN, registry.row(VPN).default) == TAILSCALE
+        github = fleet.get(GITHUB_AUTH, registry.row(GITHUB_AUTH).default) is not False
+        return (claude.MATTER, *((TAILSCALE,) if vpn else ()), *((GITHUB,) if github else ()))
 
     def _both(self, name: str) -> bool:
         """name's sign-ins wanted, Claude's then Tailscale's: whether neither failed."""
@@ -450,8 +490,8 @@ class _Queue:
     def _given_up(self, name: str, attempt: str, line: str) -> bool:
         """name's attempt, where one began, cancelled: True where it signed in meanwhile, said so; else a miss said and
         name's line kept."""
-        signed, missed = self._cancelled(attempt) if attempt else (False, "")
-        if signed:
+        ended, missed = self._cancelled(attempt) if attempt else ("", "")
+        if ended == "signed_in":
             print(claude.SIGNED.format(name=name), file=self.out)
             return True
         if missed:
@@ -496,7 +536,11 @@ class _Queue:
                         continue
             if not found.get("again"):
                 print(claude.PASTE.format(name=name, page=plain_text(page), opens=""), file=self.out)
-            code = self._code(name, attempt, line)
+            try:
+                code = self._code(name, attempt, line, found.get("expires_at"))
+            except _Over as over:
+                found, noted = over.found, ""
+                continue
             if code is None:
                 return self._skipped(name, attempt, line)
             try:
@@ -538,7 +582,10 @@ class _Queue:
         finally:
             _closed(servers)
         if came == TYPED:
-            typed = self.read("")
+            try:
+                typed = _line(self.typing, 0.0) if self.typing is not None else None
+            except UnicodeDecodeError:
+                typed = None
             return pasted(Secret(typed)) if typed else None
         if came and keeper.callback(signin, Secret(f"http://localhost:{port}{came}")) is not None:
             return Secret(f"http://localhost:{port}{came}")
@@ -550,8 +597,8 @@ class _Queue:
 
     def _skipped(self, name: str, attempt: str, line: str) -> bool:
         """No code given: the attempt cancelled, a miss said; whether it was (or signed in meanwhile)."""
-        signed, missed = self._cancelled(attempt)
-        if signed:
+        ended, missed = self._cancelled(attempt)
+        if ended == "signed_in":
             print(claude.SIGNED.format(name=name), file=self.out)
             return True
         if missed:
@@ -562,7 +609,9 @@ class _Queue:
 
     def _ended(self, name: str, found: Mapping[str, object], line: str) -> bool:
         said = one_line(found.get("said"), 400)
-        if said:
+        if found.get("state") == "expired":
+            print(printer.said(EXPIRED, {"name": name, "line": line}), file=self.err)
+        elif said:
             sentence = said if said.endswith((".", "!", "?")) else f"{said}."
             print(printer.said(claude.LATER, {"said": f"{name}: {sentence}", "login": line}), file=self.err)
         else:
@@ -571,44 +620,70 @@ class _Queue:
         self.left.append(line)
         return False
 
-    def _code(self, name: str, attempt: str, line: str) -> Secret | None:
+    def _code(self, name: str, attempt: str, line: str, expires: object) -> Secret | None:
+        """The code typed hidden after CODE_PROMPT, None for none; at a terminal (typing) waited for only while a read
+        of the attempt, each POLL and once its expires_at has passed, says it waits, else _Over with that read."""
         try:
-            typed = self.read(CODE_PROMPT)
+            typed = self.read(CODE_PROMPT) if self.typing is None else self._typed(attempt, expires)
         except UnicodeDecodeError:
             typed = None
         except KeyboardInterrupt:
             self._stop(name, attempt, line)
         return None if typed is None else pasted(Secret(typed))
 
+    def _typed(self, attempt: str, expires: object) -> str:
+        from claude_vm.fleet import editor
+
+        print(CODE_PROMPT, end="", file=self.err, flush=True)
+        try:
+            with editor.quit_as_ctrl_c(), _quiet(self.typing):
+                return self._waited(attempt, expires)
+        finally:
+            print(file=self.err, flush=True)
+
+    def _waited(self, attempt: str, expires: object) -> str:
+        """The line typed at the terminal, the attempt read each time none came within _step: _Over where it no longer
+        waits. A loop of its own, out of _typed's with (tests/unit/test_aw_back_edges.py)."""
+        assert self.typing is not None
+        while True:
+            typed = _line(self.typing, _step(expires))
+            if typed is not None:
+                return typed
+            found = self._read(attempt)
+            if found.get("state") != "waiting":
+                raise _Over(found)
+
     def _stop(self, name: str, attempt: str, line: str) -> NoReturn:
         """A Ctrl-C at name: its attempt cancelled, what that came to said, its line kept but where it signed in
         meanwhile, and the run stopped."""
-        signed, missed = self._cancelled(attempt) if attempt else (False, "")
-        if signed:
+        ended, missed = self._cancelled(attempt) if attempt else ("", "")
+        if ended == "signed_in":
             print(claude.SIGNED.format(name=name), file=self.out)
             print(printer.said(STOPPED_SIGNED, {"name": name}), file=self.err)
             raise _Stopped from None
-        sentence = STOPPED_UNCANCELLED if missed else STOPPED if attempt else LEFT
+        expired = STOPPED_EXPIRED if ended == "expired" else STOPPED
+        sentence = STOPPED_UNCANCELLED if missed else expired if attempt else LEFT
         print(printer.said(sentence, {"name": name, "why": missed}), file=self.err)
         self.left.append(line)
         raise _Stopped from None
 
-    def _cancelled(self, attempt: str, again: bool = True) -> tuple[bool, str]:
+    def _cancelled(self, attempt: str, again: bool = True) -> tuple[str, str]:
         """The attempt cancelled on the controller, its job followed with no job.cancel, and, where that job did not
-        end it, the attempt read: whether it signed in, and why it may still wait ("" where it ended). A waiting one
-        is cancelled once again; a Ctrl-C leaves the cancel going on (_Left)."""
+        end it, the attempt read: the state it ended in ("cancelled" by the job, else the read's: "signed_in",
+        "expired", ...; "" where unknown), and why it may still wait ("" where it ended). A waiting one is cancelled
+        once again; a Ctrl-C leaves the cancel going on (_Left)."""
         missed = ""
         try:
             asked = self._call(methods.CANCEL_SIGNIN, {ATTEMPT: attempt, **self._id()})
             job, ended, why = self._followed(asked, follow.STOPS)
             if ended == "succeeded":
-                return False, ""
+                return "cancelled", ""
             missed = _job_said(job, ended, why)
         except transport.Answered as answered:
             if answered.code != NOT_WAITING:
-                return False, one_line(answered.message, 400)
+                return "", one_line(answered.message, 400)
         except (transport.Lost, transport.Skewed) as lost:
-            return False, _why(lost)
+            return "", _why(lost)
         except KeyboardInterrupt:
             raise _Left from None
         try:
@@ -616,15 +691,15 @@ class _Queue:
         except KeyboardInterrupt:
             raise _Left from None
         except (transport.Answered, transport.Lost, transport.Skewed) as error:
-            return False, missed or _why(error)
+            return "", missed or _why(error)
         state_ = one_line(found.get("state"), 32) or "unread"
         if state_ == "signed_in":
-            return True, ""
+            return state_, ""
         if state_ == "waiting" and again and not missed:
             return self._cancelled(attempt, again=False)
         if state_ in ENDS and not missed:
-            return False, ""
-        return False, missed or printer.said(READS_AS, {"state": state_})
+            return state_, ""
+        return "", missed or printer.said(READS_AS, {"state": state_})
 
     def _after(self, answer: object) -> str:
         """A start's or complete's job followed to its end, a first Ctrl-C waiting for it: "" where it succeeded, else
@@ -636,7 +711,7 @@ class _Queue:
         """The job answer names followed to its end, first saying what a first Ctrl-C does: its ID, how it ended and
         what its events said of a failure. A Ctrl-C that stops following raises KeyboardInterrupt; one the job's end
         waited for stops the run, raising _Interrupted where that end was read."""
-        job = answer.get(JOB) if isinstance(answer, Mapping) else None
+        job = answer.get(JOB, answer.get(ID)) if isinstance(answer, Mapping) else None
         if not isinstance(job, str) or not JOB_ID.fullmatch(job):
             raise transport.Lost("the controller answered with no job's ID")
         drawn = self.drawn = _Drawn(self._shown)
@@ -710,6 +785,35 @@ def _job_said(job: str, ended: str, why: str) -> str:
     logs = Line("logs", {remote.JOB: job}, host_flag="")
     said = {"id": job, "state": ended or "unread", "why": f": {why}" if why else "", "logs": logs}
     return printer.said(JOB_SAID, said)
+
+
+def _step(expires: object) -> float:
+    """Seconds to wait for the code before the attempt is read again: POLL, or GRACE past expires (the attempt's
+    expires_at, seconds since the epoch) where that comes first."""
+    left = expires - time.time() if type(expires) is int else -1.0
+    return left + GRACE if 0 <= left < POLL else POLL
+
+
+def _line(typing: int, seconds: float) -> str | None:
+    """The line typed at the terminal typing within seconds, read where it waits (never through a change of the
+    terminal's mode, which would discard it), its end of line taken off ("" at the input's end); None where none came.
+    UnicodeDecodeError where it is not UTF-8 text."""
+    import select
+
+    if not select.select([typing], [], [], seconds)[0]:
+        return None
+    return _taken(typing).decode("utf-8").rstrip("\r\n")
+
+
+def _taken(typing: int) -> bytes:
+    """One line read from typing up to its end of line, a byte at a time, so that no line after it is taken."""
+    got = b""
+    while not got.endswith(b"\n"):
+        more = os.read(typing, 1)
+        if not more:
+            break
+        got += more
+    return got
 
 
 def _wait() -> str:

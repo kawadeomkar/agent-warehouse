@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
+import json
 import os
 import pwd
 import re
@@ -481,3 +482,60 @@ def test_a_login_counts_as_this_attempt_s_only_where_the_file_changed_since_it_s
         credentials.unlink()
         credentials.symlink_to(tmp_path)
         assert helper._login("dev", before) == "none"
+
+
+def test_a_sign_in_asked_again_over_a_waiting_unit_whose_job_has_ended_ends_that_unit_first(monkeypatch) -> None:
+    """Card L92 (X5's 5b): a start meets an earlier attempt's unit still waiting on the machine, its record naming a
+    run of this machine whose process has ended (its pid now another's, as a controller job's PID 1 under PrivatePIDs
+    is): that unit is ended, as root by its invocation, before the new one starts, which waits."""
+    from claude_vm import desktop
+
+    ran: list[tuple[str, bool, dict[str, object]]] = []
+    gone = json.dumps({**desktop.controller_run(), "start": "1"})
+    other = {"id": OTHER, "invocation": "f" * 32, "pid": 7, "run": gone, "port": PORT}
+    stopped = remote.Answer(helper.DONE, ({"ended": True},), "")
+    ctx = _ctx(ran, [remote.Answer(helper.IN_THE_WAY, ({"other": other},), ""), stopped, WAITING], monkeypatch)
+    signin = asyncio.run(keeper.start(ctx))
+    assert signin.state == "waiting", signin
+    assert [(verb, as_root, asked.get("id"), asked.get("invocation")) for verb, as_root, asked in ran] == [
+        ("signin-start", True, signin.id, None),
+        ("signin-end", True, OTHER, "f" * 32),
+        ("signin-start", True, signin.id, None),
+    ]
+
+
+@pytest.mark.parametrize("answered", [True, False], ids=["answered", "its-asker-gone"])
+def test_a_start_whose_answer_cannot_be_given_stops_the_unit_it_started(
+    tmp_path: Path, monkeypatch, capsys, answered: bool
+) -> None:
+    """Card L92 (X5's 5b): a start whose job has gone while claude came up (the pipe of its answer closed) stops the
+    unit it has just started, which nothing else would end before its RuntimeMaxSec, and fails; one answered leaves the
+    unit waiting."""
+    ran: list[list[str]] = []
+    monkeypatch.setattr(helper, "UNITS", str(tmp_path))
+    folder = Path(helper._folder(IDENT))
+    folder.mkdir()
+    (folder / "out").write_text(f"{SHORT}\n")
+    (folder / "page").write_text(f"{FULL}\n")
+    seen = {"LoadState": "loaded", "ActiveState": "active", "InvocationID": INVOCATION, "MainPID": "7"}
+    monkeypatch.setattr(helper, "_show", lambda name: seen)
+    monkeypatch.setattr(helper, "_run", lambda argv, seconds=0: ran.append(argv) or (0, "", ""))
+    monkeypatch.setattr(helper, "_made", lambda path, gid, mode, text: Path(path).write_text(text or ""))
+    reader, writer = os.pipe()
+    answer = os.fdopen(writer, "w")
+    if not answered:
+        os.close(reader)
+        monkeypatch.setattr(helper.sys, "stdout", answer)
+    kept = {"run": {}, "account": "dev", "started": BEGAN, "deadline": BEGAN + 60}
+    try:
+        status = helper._unit_shown(IDENT, 1.0, 1.0, kept, [])
+    finally:
+        answer.close()
+        if answered:
+            os.close(reader)
+    unit = helper._unit(IDENT)
+    if answered:
+        assert (status, ran) == (helper.DONE, []) and '"ended": false' in capsys.readouterr().out
+        return
+    assert status == helper.FAILED
+    assert ran == [[helper.SYSTEMCTL, "stop", unit], [helper.SYSTEMCTL, "reset-failed", unit]]
