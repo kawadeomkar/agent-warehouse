@@ -140,6 +140,12 @@ def _unread(now: Sequence[Found], before: Sequence[Found], said: Collection[str]
     return tuple(dataclasses.replace(one, state="") for one in kept)
 
 
+def _missed(said: Collection[str], held: Sequence[Found]) -> bool:
+    """Whether a read said a VM unread (unread) that none of held is, by its name or its VMID's form."""
+    known = {each for one in held for each in (one.name, VMID.format(vmid=one.vmid))}
+    return bool(set(said) - known)
+
+
 def folded(
     held: Mapping[str, tuple[Found, ...]], landed: Mapping[str, Sequence[Mapping[str, object]]], hosts: Collection[str]
 ) -> dict[str, tuple[Found, ...]]:
@@ -209,6 +215,7 @@ class Opened:
     ) -> None:
         self.home, self.store, self.documents, self.environ, self.poll = home, store, documents, environ, poll
         self.held: dict[str, tuple[Found, ...]] = {}
+        self.missed: dict[str, bool] = {}
         self.kept: Mapping[str, object] = {}
         self._seen: tuple[object, ...] | None = None
         self.open, self._seeded, self._refused = False, False, ""
@@ -281,7 +288,8 @@ class Opened:
 
     async def files(self) -> Mapping[str, object]:
         """layer.files at the home where a fleet is opened, with the names of each host's VMs its newest read that
-        landed found (refresh), a host none landed left out, every host where the store cannot be read (card L46r)."""
+        landed found (refresh), a host none landed, or whose newest read said a VM unread none holds (missed), left
+        out, as every host where the store cannot be read (card L46r; review 713's M-a)."""
         import asyncio
 
         from claude_vm.control import layer
@@ -292,8 +300,16 @@ class Opened:
             held = await self.refresh() if opened else {}
         except OSError:
             held = {}
-        vms = {host: [one.name for one in found] for host, found in held.items()}
+        vms = {host: [one.name for one in found] for host, found in held.items() if not self.missed.get(host)}
         return await asyncio.to_thread(layer.files, self.home if opened else None, self.environ, vms)
+
+    async def folder(self) -> Mapping[str, str]:
+        import asyncio
+
+        from claude_vm.control import layer
+
+        opened = await asyncio.to_thread(self._opened)
+        return await asyncio.to_thread(layer.folder, self.home if opened else None)
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         """The machines a request of verb names, each whole, in its order, of the host the service named for its run
@@ -544,12 +560,15 @@ class Opened:
         hosts = await self.hosts()
         if hosts is None and not self.open:
             self.held.clear()
+            self.missed.clear()
             self._seeded = False
             return self.held
         reads = await self.store.read(status_read.reads)
         landed = await self.documents.landed(reads, every=not self._seeded)
         if hosts is not None:
             self.held, self._seeded = folded(self.held, landed, hosts), True
+            newest = {host: unread(each[0]) for host, each in landed.items() if each}
+            self.missed.update({host: _missed(said, self.held.get(host, ())) for host, said in newest.items()})
         return self.held
 
     def _opened(self) -> bool:

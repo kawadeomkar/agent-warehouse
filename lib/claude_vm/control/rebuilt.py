@@ -135,7 +135,7 @@ class Refused(Exception):
 def read(path: Path, controller: state.Controller) -> tuple[restore.Restored, str]:
     """The export at path, a control VM's, opened with this computer's key to controller's saves and checked
     (restore.opened), and that key's recipient; Refused, saying why, where there is no key, the file is not read or is
-    no such export."""
+    no such export, or its fleet's folder holds no record of controller's (restore.fleet_of, card L78)."""
     from claude_vm.control import restore
     from claude_vm.control.client import saves
     from claude_vm.fleet import export
@@ -149,9 +149,11 @@ def read(path: Path, controller: state.Controller) -> tuple[restore.Restored, st
         raise Refused(UNKEYED.format(path=controller.folder / saves.KEY))
     data = _source(path, export.MOST_SOURCE)
     try:
-        return restore.opened(data, [Secret(str(key))]), saves.recipient_of(key)
+        found = restore.opened(data, [Secret(str(key))])
+        restore.fleet_of(found.folder, controller.controller)
     except restore.Refused as refused:
         raise Refused(str(refused)) from None
+    return found, saves.recipient_of(key)
 
 
 def _source(path: Path, most: int) -> bytes:
@@ -218,10 +220,14 @@ def answering(
 
 def framed(request: Mapping[str, Any], found: restore.Restored) -> tuple[dict[str, Any], bytes]:
     """The restore step's request (handover.py's restore): request with the export's digest and trail head, and the
-    sizes of the document and the packed store that follow its line; and those bytes."""
+    sizes of the document, the packed store and the fleet's folder's archive (card L78) that follow its line; and those
+    bytes."""
+    from claude_vm.fleet import export
+
+    folder = export.archive(dict(sorted(found.folder.items())), 0.0) if found.folder else b""
     sized = {**request, "digest": found.digest, "seq": found.seq, "hash": found.hashed}
-    sized |= {"document": len(found.document), "store": len(found.packed)}
-    return sized, found.document + found.packed
+    sized |= {"document": len(found.document), "store": len(found.packed), "fleet": len(folder)}
+    return sized, found.document + found.packed + folder
 
 
 def line(request: Mapping[str, Any], tail: bytes) -> bytes:

@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 INPUT: Final = "layer"
 OWN: Final = "controller"
 FILES: Final = "fleet_files"
+FOLDER: Final = "fleet_folder"
+UNFOLDED: Final = "fleet_unfolded"
 RECORD: Final = "record"
 FIELDS: Final = "fields"
 ANCHOR: Final = "anchor"
@@ -151,6 +153,25 @@ def files(
         raise Unread(f"the fleet's hosts' files cannot be handed as JSON ({error})") from None
     if size > MOST:
         raise Unread(f"the fleet's hosts' files are past {MOST} bytes, more than a job is handed")
+    return found
+
+
+def folder(home: paths.Home | None) -> dict[str, str]:
+    """The fleet's folder as the controller holds it, each file's text by the member name its export carries it under
+    (fleet/export.py's folder, card L78); none at no home. Unread where it cannot be read whole, a file is no UTF-8
+    text, or it is past MOST as JSON."""
+    from claude_vm.fleet import export
+
+    if home is None:
+        return {}
+    try:
+        found = {name: data.decode("utf-8") for name, data in export.folder(home).items()}
+    except export.Refused as refused:
+        raise Unread(f"the fleet's folder cannot be read ({str(refused).removeprefix('error: ')})") from None
+    except UnicodeDecodeError:
+        raise Unread("the fleet's folder holds a file that is no UTF-8 text") from None
+    if len(text(found)) > MOST:
+        raise Unread(f"the fleet's folder is past {MOST} bytes, more than a job is handed")
     return found
 
 

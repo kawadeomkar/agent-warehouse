@@ -178,8 +178,8 @@ def _fault(where: str) -> Callable[..., None]:
 class Fleet(Protocol):
     """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; a status read's settings
     (fresh, until card L46d); a request's machines; what the list and the agents' cap read; the App's identities; a
-    renewal's facts; its layer and own rows; a host's seed route; a machine's address, place and whether it is held,
-    None where unknown, with no wait; a take kept (took), dropped (untook), read back (taken_kept); a computer's
+    renewal's facts; its layer, own rows and folder; a host's seed route; a machine's address, place and whether it is
+    held, None where unknown, with no wait; a take kept (took), dropped (untook), read back (taken_kept); a computer's
     machines.yml made its copy (relist); and changed, which suspends until the fleet may have changed since last."""
 
     async def hosts(self) -> Sequence[str] | None: ...
@@ -203,6 +203,8 @@ class Fleet(Protocol):
     async def own(self) -> Mapping[str, object]: ...
 
     async def files(self) -> Mapping[str, object]: ...
+
+    async def folder(self) -> Mapping[str, str]: ...
 
     def seeded(self, host: str) -> bool: ...
 
@@ -233,8 +235,8 @@ class Unopened:
     """No fleet on the controller: no host and no machine known, nothing minted; a status read is refused (UNOPENED);
     the approvals list reads the fleet unread, so each request it lists waits for a person, and the agents' cap, at its
     default, counts each VM an agent's deploy names as one it makes; a renewal is handed no machine running; a job the
-    kept rows alone as the layer, no row of the controller's own; no machine's address is known; a computer's
-    machines.yml is refused (controls.UNOPENED); and nothing changes."""
+    kept rows alone as the layer, no row of the controller's own, no folder; no machine's address is known; a
+    computer's machines.yml is refused (controls.UNOPENED); and nothing changes."""
 
     async def hosts(self) -> Sequence[str] | None:
         return None
@@ -282,6 +284,9 @@ class Unopened:
         from claude_vm.control import layer
 
         return layer.files(None)
+
+    async def folder(self) -> Mapping[str, str]:
+        return {}
 
     def seeded(self, host: str) -> bool:
         return False
@@ -541,7 +546,7 @@ def parts(
         limited=functools.partial(starter.limited, names.KEYS_SOCKET_UNIT),
     )
     waiting = saves.Saves(opened, trail.act, folder, approving, kept=lambda: backup.due(scheduler, scheduler.clock()))
-    backed = backup.Backups(opened, waiting.recipients, waiting, trail.act)
+    backed = backup.Backups(opened, waiting.recipients, waiting, trail.act, folder=read.folder)
     swept = retention.Retention(opened, made.lasting, trail, folder)
     record = health.Health(opened, scheduler, keys.sealed, release, backed.record, swept=swept.record)
     renew = {"signin": api.Own("flag"), "deliver": api.Own("flag"), "names": api.Own("value", _vm_names)}

@@ -2816,7 +2816,10 @@ def _half(half: Half) -> Halves:
         request["controller"] = fleet_record.controller
         request["computer"] = computer
         sized, tail = rebuilt.framed(request, found)
-        say("Loading the export's key holder's store and the service's store on the control VM, in that order.")
+        say(
+            "Loading the export's key holder's store, the service's store and the fleet's folder on the control VM, in"
+            " that order."
+        )
         await asyncio.to_thread(_storing, folder)
         answer = await handed(ctx.job, folder, plan, handover.RESTORE, sized, way, program, INSTALL_MOST, tail=tail)
         await asyncio.to_thread(_keyed, folder, answer.get("public"))

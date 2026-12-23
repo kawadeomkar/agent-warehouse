@@ -949,7 +949,11 @@ members alone (`manifest.json`, `service.sqlite.gz`, the store gzip packed, with
 which `store_of` unpacks within `MOST_STORE`, `keys.json` and `audit.json`), and beside them `vm_host_keys` (card L62):
 the public host key the key holder files under each VM's identity, one known-hosts line each, which `vm_host_keys` reads
 back by identity and refuses whole where a line is no VM's host key or names one twice, an export written before it
-reading as none; a member of the other mode's list in either is refused by its name, the manifest's format checked
+reading as none; and the fleet's folder as the controller holds it (card L78, `folder`): the files a fleet's export
+carries, under the same names, with its hops' keys (`hop_keys`) and the VMs it took (`taken`), never a vault or an
+export's key, which a controller never holds; `folder_read` reads that folder alone back from its own archive. A member
+of the other mode's list in either is refused by its name (`taken` in a fleet's, `export.key` or `vault.age` in a
+control VM's), the manifest's format checked
 before the store's packing, and the import refuses a controller's export by name (`importing.CONTROLLERS`): a control VM
 made again reads it. The import reads a file of `MOST_IMPORTED` at most, twice `MOST_TOTAL`, a fleet's export's bound; a
 larger one is refused by its size before a byte is read. `tests/unit/test_aw_fleet_export.py` holds it, with every file
