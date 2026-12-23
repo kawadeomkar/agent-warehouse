@@ -300,6 +300,43 @@ def test_a_refusal_after_the_enrolment_names_the_machine_and_says_the_account_st
     assert again.startswith("aw control") and "--on ctl.example.net" in again
 
 
+def test_a_hand_over_s_line_to_run_again_is_control_on_s_once() -> None:
+    """Card L20i's run in containers: the hand-over's sentences (adopted.py's, taken.py's) name control's run again by
+    its line, program first; under --on each says --on's line once, never the program twice."""
+    from claude_vm.control import adopted
+    from claude_vm.control.client import taken
+
+    noun, line = on.spoken("ctl.example.net", {"on": "ctl.example.net"})
+    again = on.printer.said("{line}", {"line": line})
+    left = adopted._said(adopted.STILL, names="on-b")
+    filled = {"names": "on-b", "vault": "/fleet/vault.age", "control": taken.Line("control", {})}
+    kept = on.printer.said(taken.LEFT_TO_HAND, filled)
+    assert bootstrap.worded(left, noun, line).endswith(f" {again} run again goes on from them.")
+    assert bootstrap.worded(kept, noun, line).endswith(f": {again} goes on from them.")
+    assert again.startswith("aw control --on ctl.example.net") and again.count("aw") == 1
+
+
+def test_a_run_whose_last_step_closed_the_bootstrap_account_never_says_it_stays(monkeypatch, tmp_path, capsys) -> None:
+    """Card L20i's run in containers: the half's last step closed the bootstrap account and removed its key, then an
+    adopted machine was left to hand over; the run fails saying what is left, never OPEN (the account stays)."""
+    _, _, _, target = _hostless(monkeypatch, tmp_path, "yes")
+    left = "Still to hand over, on this computer's record's list: on-b."
+    monkeypatch.half_said = [left]
+    faked = bootstrap._half
+
+    def half(given):
+        async def answered(*args):
+            status = await faked(given).answered(*args)
+            bootstrap.forget_key(given.folder)
+            return status
+
+        return types.SimpleNamespace(answered=answered)
+
+    monkeypatch.setattr(bootstrap, "_half", half)
+    assert bootstrap.control(None, on="ctl.example.net", export=str(target)) == bootstrap.EXITS["failed"]
+    assert capsys.readouterr().err.splitlines() == [left]
+
+
 @pytest.mark.parametrize("stop", ["unpinned", "store_untyped", "cancelled"])
 def test_every_stop_after_the_enrolment_says_the_account_stays_and_how_to_remove_it(
     monkeypatch, tmp_path, capsys, stop

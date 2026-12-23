@@ -1125,7 +1125,6 @@ _VERBS: tuple[Verb, ...] = (
                 "Put the controller on that machine, always on, in place of a control VM: never a machine of the "
                 "fleet's or its Proxmox host",
                 refused(NO_TOOL_CONTROL),
-                until="L20i",
                 example="ctl.example.net",
             ),
             _value(

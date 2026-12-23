@@ -42,7 +42,8 @@ repository here, answering as GitHub did in experiment X15:
                          the repositories a minted token reaches
   /<name>/<repo>.git/info/refs?service=git-<upload|receive>-pack, POST /<name>/<repo>.git/git-<...>-pack
                          git's fetch and push over smart HTTP, the token as Basic's password: 401
-                         asking for one without; git upload-pack or receive-pack on the bare
+                         asking for one without, but for a fetch of a repository not private under
+                         --public-read; git upload-pack or receive-pack on the bare
                          repository in <git_root>
 
 A minted token reaches only its repositories: any other is 404, as GitHub answers, on the API and on
@@ -69,8 +70,10 @@ Plain HTTP, as today's role and its tests reach it; given --tls with a certifica
 its key's, HTTPS with that certificate alone, its next links https:// too, as the new engine's
 one transport, which takes an https:// address only, reaches it (tests/unit/test_aw_github.py).
 
-Usage: fake_github_api.py <port> [--tls <certfile> <keyfile>] [--app <id> <public-key-file>
+Usage: fake_github_api.py <port> [--tls <certfile> <keyfile>] [--public-read] [--app <id> <public-key-file>
          [--manifest <code> <private-key-file>]] <username> <git_root> <repo-spec>...
+  --public-read: a fetch of a repository not private is served with no token, as GitHub serves a public one's (the
+    on scenario's release, card L20i); without it, every fetch asks for one
   repo-spec: name[:fork][:archived][:empty][:fresh][:private]
     empty = never pushed (no pushed_at, as GitHub listed new repositories once); fresh = created and given no
     commit, as GitHub lists one now: its creation's push time, size 0, no branch; private = listed only to its owner
@@ -91,6 +94,9 @@ ARGS = sys.argv[2:]
 TLS = ARGS[1:3] if ARGS[:1] == ["--tls"] else None
 if TLS is not None:
     ARGS = ARGS[3:]
+PUBLIC_READ = ARGS[:1] == ["--public-read"]
+if PUBLIC_READ:
+    ARGS = ARGS[1:]
 APP = ARGS[1:3] if ARGS[:1] == ["--app"] else None
 if APP is not None:
     ARGS = ARGS[3:]
@@ -222,9 +228,10 @@ class Handler(BaseHTTPRequestHandler):
             return None
 
     def _git(self, url, body):
-        """git's fetch or push of /<owner>/<repo>.git as GitHub answers it (X15): 401 asking for a token without one;
-        404 for a repository the token does not reach; 403 for a push by a minted token without contents: write; else
-        git upload-pack's or receive-pack's own answer from the bare repository."""
+        """git's fetch or push of /<owner>/<repo>.git as GitHub answers it (X15): under --public-read, a fetch of a
+        repository not private with no token, as a public one is cloned; else 401 asking for a token without one; 404
+        for a repository the token does not reach; 403 for a push by a minted token without contents: write; else git
+        upload-pack's or receive-pack's own answer from the bare repository."""
         owner, _, rest = url.path[1:].partition("/")
         name, _, tail = rest.partition(".git/")
         service = parse_qs(url.query).get("service", [""])[0] if tail == "info/refs" else tail
@@ -232,7 +239,9 @@ class Handler(BaseHTTPRequestHandler):
             self._bytes(404, b"Not Found\n")
             return
         token = self._pushed_with()
-        if token is None or token == "bad-token":
+        listed = {repo["name"] for repo in repos(private_too=False)}
+        public = PUBLIC_READ and token is None and service != RECEIVE and name in listed
+        if not public and (token is None or token == "bad-token"):
             self._bytes(401, b"Authentication failed\n", headers=[("WWW-Authenticate", 'Basic realm="GitHub"')])
             return
         held = MINTED.get(token)
