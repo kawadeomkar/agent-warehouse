@@ -1110,7 +1110,8 @@ UNREAD = (
 UNFILED = (
     "{names} {be} reached by no host key the controller's key holder hands this job, and a job takes no key of a VM it"
     " did not make: where it holds none of {them}, as of a VM a stopped run made before it filed its key, destroy"
-    " {them} and deploy {them} again{why}"
+    " {them} with --set destroy_release=false --set destroy_save_sessions=false, which deletes {them} neither released"
+    " nor saved, since a release and a save reach a VM by its key, and deploy {them} again{why}"
 )
 
 
@@ -1196,6 +1197,18 @@ def _them_listed(names: Sequence[str]) -> str:
     return f"{', '.join(names)} {'is a machine' if len(names) == 1 else 'are machines'} machines.yml lists"
 
 
+LISTED_DESTROY = (
+    "{them}, which the product never owns: destroy deletes the fleet's VMs alone, and a listed machine is never"
+    " deleted, stopped or started by it"
+)
+
+
+def listed_destroy(names: Sequence[str]) -> str:
+    """The sentence a destroy naming names, machines machines.yml lists, is refused by, at a computer, a controller's
+    job and the controller's ask alike (card L88, review 728's M1)."""
+    return LISTED_DESTROY.format(them=_them_listed(names))
+
+
 NOT_CONFIGURED = {
     "provision": "error: --only provision makes and starts the fleet's VMs, and {them}, which has nothing to create:"
     " {line} configures it",
@@ -1265,10 +1278,7 @@ def listed_refusal(
             },
         )
     if verb == "destroy":
-        return (
-            f"error: {them}, which the product never owns: destroy deletes the fleet's VMs alone, and a listed"
-            " machine is never deleted, stopped or started by it. Nothing was done."
-        )
+        return f"error: {listed_destroy(mine)}. Nothing was done."
     only = {"only": values["only"]} if verb == "login" and values.get("only") else {}
     plain = Line(verb, {"name": mine[0]} if verb == "code" else {"names": mine, **only}, host_flag="")
     for option in (*SIZED, "start"):

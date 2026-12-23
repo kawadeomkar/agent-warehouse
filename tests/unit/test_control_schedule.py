@@ -320,6 +320,28 @@ async def test_a_row_put_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Pa
 
 
 @pytest.mark.anyio
+async def test_a_row_made_due_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Path) -> None:
+    """Review 728's L3 (card L88): a due of a row whose start the tick awaits waits for the tick as a put does, so that
+    the start's job is recorded on the row before it is made due again, and the row is not started a second time
+    while that job runs."""
+    async with _service(tmp_path) as service:
+        scheduler = service.scheduler
+        await scheduler.put("status", names.READ_STATUS, due_at=900, period=60)
+        service.units.gate = asyncio.Event()
+        ticking = asyncio.create_task(scheduler.tick(service.api))
+        await asyncio.wait_for(service.units.entered.wait(), 10)
+        hastening = asyncio.create_task(scheduler.due("status", 800))
+        await asyncio.sleep(10 * STEP)
+        waited = hastening.done()
+        service.units.gate.set()
+        assert (waited, await ticking, await hastening) == (False, ["status"], True)
+        (made,) = await service.rows("SELECT id FROM jobs")
+        assert await service.row("status") == (made[0], 1000, None, None, 800)
+        assert await scheduler.tick(service.api) == []
+        assert await service.rows("SELECT id FROM jobs") == [made]
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("change", ["keep", "drop"])
 async def test_a_row_kept_or_dropped_while_a_tick_starts_it_waits_for_that_tick(tmp_path: Path, change: str) -> None:
     """A keep of a changed row, or a drop of a row, whose start the tick awaits waits for the tick as a put does, so

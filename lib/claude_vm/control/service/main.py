@@ -188,6 +188,8 @@ class Fleet(Protocol):
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]: ...
 
+    async def placed(self, arguments: Mapping[str, object]) -> approvals.Placed: ...
+
     async def approving(self) -> approvals.Fleet: ...
 
     async def agents_cap(self) -> int: ...
@@ -248,6 +250,11 @@ class Unopened:
 
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         return ()
+
+    async def placed(self, arguments: Mapping[str, object]) -> approvals.Placed:
+        from claude_vm.control.service import approvals
+
+        return approvals.Placed()
 
     async def approving(self) -> approvals.Fleet:
         from claude_vm.control.service import approvals
@@ -500,7 +507,7 @@ def parts(
         raise Refused(f"The service's accounts are not as the controller's role makes them: {error}") from None
     read = Unopened() if fleet is None else fleet
     keys = holder.Holder(opened, fault=_fault("key holder"))
-    approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving)
+    approving = approvals.Approvals(opened, trail.job, read.machines, name, fleet=read.approving, placed=read.placed)
 
     async def revoke(device: str) -> bool:
         return await admitted.revoke(device, marked=True)
@@ -998,7 +1005,7 @@ async def started(made: Parts) -> None:
     """The parts started, before the sockets are served: the key holder given the devices and kept, the key files sent
     where they differ from the store, each job and each sign-in's attempt the last run left open settled or watched
     again, the export's row and the rows put, then again at each change of the fleet, the attention list's gone marks
-    forgotten, each closed destroy's VMs taken dropped again (_start_untook), and the scheduler's loop begun."""
+    forgotten, closed destroys' takes dropped again (_start_untook), the status read due (_start_reread), loop begun."""
     import asyncio
 
     from claude_vm.control.service import backup, keyfiles, retention
@@ -1022,6 +1029,7 @@ async def started(made: Parts) -> None:
     task.add_done_callback(made.watching.discard)
     await _start_forgot(made)
     await _start_untook(made)
+    await _start_reread(made)
     made.scheduler.start(made.api)
 
 
@@ -1046,6 +1054,17 @@ async def _start_untook(made: Parts) -> None:
     for job in await made.jobs.closed(names.DESTROY):
         if await asyncio.to_thread((made.jobs.folder / job / jobs.INPUTS).exists):
             await _untook(made.jobs, made.fleet, job)
+
+
+async def _start_reread(made: Parts) -> None:
+    """Review 728's L1 (card L88): the status read's row made due at once at each start, as _reread makes it at a job's
+    close, so a read the last run's stop cut short is made now; a row missing is not made, a fault said."""
+    from claude_vm.control.job import status_read
+
+    try:
+        await made.scheduler.due(status_read.ROW, made.scheduler.clock())
+    except Exception as error:
+        _fault("schedule")(error)
 
 
 async def _rowed(made: Parts) -> None:

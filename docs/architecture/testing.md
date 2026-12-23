@@ -938,9 +938,9 @@ address in the jump case's network namespace; the job's first use files the VM's
 in with the fleet key through the relay. The job ends `succeeded`; the VM is a running member of the pool, its record
 `provisioned` and `keyed`, with no console password; its first boot's keys are the fleet key's line alone, in the
 product's form naming the fleet and the controller, as the scenario's fleet has no person's key and no `vm_password`;
-and the key holder's known-hosts file holds the VM's host key under its identity. Once the status read the deploy's end
-made due has landed, within three minutes and with nothing of the store written (the service knows the machines a
-request names from its newest read; card L88), a destroy of that VM asked the same way, its name typed, waits for an
+and the key holder's known-hosts file holds the VM's host key under its identity. Once a status read listing the VM has
+landed, within three minutes and with nothing of the store written (the service knows the machines a request names
+from its newest read; card L88, review 728's L2), a destroy of that VM asked the same way, its name typed, waits for an
 approval, which the computer's passkey kept from the passkeys step gives on the page; its job then ends `succeeded`
 (review 713's M-b): the VM gone from the fake, its host key unfiled from the key holder, its release logging out the
 VM's own Tailscale node (a mount namespace of the stand-in's own gives it that node, its sudo rule and no `tailscaled`

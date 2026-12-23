@@ -48,6 +48,8 @@ UNNAMED_LIST: Final = "approval.unnamed_list"
 THEN_DIFFERS: Final = "approval.then_differs"
 SPENT: Final = "approval.spent"
 NOT_READ: Final = "confirm.unread"
+ELSEWHERE: Final = "confirm.elsewhere"
+LISTED_NAMED: Final = "confirm.listed"
 APPROVED: Final = "approved"
 COUNTER: Final = "counter.not_rising"
 PENDING: Final = "pending"
@@ -80,8 +82,23 @@ REFUSALS: Final = MappingProxyType(
         "confirm.unasked": api.Error(api.LIVE, "the approval takes no typed names"),
         NOT_READ: api.Error(
             api.LIVE,
-            "the controller's newest status read found no machine of a name given: a VM made since is found by the read"
-            " the end of the job that made it starts, so ask again once that read has landed",
+            "a name given is no VM the controller's newest status read of the host the request runs against found (the"
+            " refusal's data names them and the host): a VM made since is found by the read the end of the job that"
+            " made it starts, so ask again once that read has landed",
+            ("host", "names"),
+        ),
+        ELSEWHERE: api.Error(
+            api.LIVE,
+            "a name given is a VM the controller's newest status reads found on another host than the one the request"
+            " runs against (the refusal's data names them and that host): name the VM's own host",
+            ("host", "names"),
+        ),
+        LISTED_NAMED: api.Error(
+            api.LIVE,
+            "a name given is a machine machines.yml lists (the refusal's data names them), which the product never"
+            " owns: destroy deletes the fleet's VMs alone, and a listed machine is never deleted, stopped or started"
+            " by it",
+            ("names",),
         ),
         UNATTENDED: api.Error(api.LIVE, "a request no person's device made waits for no approval: it is not run"),
         UNNAMED: api.Error(api.LIVE, "a destroy names the machines it deletes: none is approved that names none"),
@@ -407,6 +424,26 @@ class Machine:
 
 
 Machines = Callable[[str, Mapping[str, object]], Awaitable[Sequence[Machine]]]
+
+
+@dataclass(frozen=True)
+class Placed:
+    """Where a destroy's names its machines lack may be (card L88, review 728's M1): the host the service chose for its
+    run (each host read, where it chose none), the names of the VMs its newest reads found on any other host, and the
+    names of the machines machines.yml lists."""
+
+    host: str = ""
+    elsewhere: frozenset[str] = frozenset()
+    listed: frozenset[str] = frozenset()
+
+
+Place = Callable[[Mapping[str, object]], Awaitable[Placed]]
+
+
+async def unplaced(arguments: Mapping[str, object]) -> Placed:
+    return Placed()
+
+
 Read = Callable[[], Awaitable[Fleet]]
 ACTS: Final = "control"
 
@@ -487,11 +524,27 @@ def differs(typed: str, names: Sequence[str]) -> str | None:
     return next(iter([*sorted(said - known), *sorted(known - said)]), None)
 
 
-def unfound(given: object, names: Sequence[str]) -> bool:
-    """Whether a name a request gives is no machine's of names, the machines the service's newest read found for it,
-    compared as differs compares them (card L88)."""
+def unfound(given: object, names: Sequence[str]) -> list[str]:
+    """The names a request gives that are no machine's of names, the machines the service's newest read found for it,
+    in its order, compared as differs compares them (card L88)."""
     said = [str(one).replace("_", "-") for one in given] if isinstance(given, list) else []
-    return bool(set(said) - {name.replace("_", "-") for name in names})
+    known = {name.replace("_", "-") for name in names}
+    return [one for one in dict.fromkeys(said) if one not in known]
+
+
+def placing(missing: Sequence[str], placed: Placed) -> tuple[str, dict[str, str]]:
+    """The refusal of a destroy whose machines lack missing, and its facts: LISTED_NAMED where machines.yml lists one,
+    else ELSEWHERE where another host's VM carries one, else NOT_READ (card L88, review 728's M1)."""
+
+    def among(names: frozenset[str]) -> list[str]:
+        known = {name.lower().replace("_", "-") for name in names}
+        return [one for one in missing if one.lower() in known]
+
+    listed, elsewhere = among(placed.listed), among(placed.elsewhere)
+    if listed:
+        return LISTED_NAMED, {"names": ", ".join(listed)}
+    named = elsewhere or list(missing)
+    return ELSEWHERE if elsewhere else NOT_READ, {"host": placed.host, "names": ", ".join(named)}
 
 
 def canonical(method: str, verb: str, arguments: Mapping[str, object], machines: Sequence[Machine], device: str) -> str:
@@ -597,6 +650,7 @@ class _Asked:
     caller: api.Caller
     machines: tuple[Machine, ...]
     reason: Reason
+    placed: Placed = Placed()
 
 
 @dataclass(frozen=True)
@@ -640,10 +694,12 @@ class Approvals:
         clock: Callable[[], int] = _now,
         ttl: int = TTL,
         fleet: Read = unread,
+        placed: Place = unplaced,
     ) -> None:
         self.store = store
         self.audit = audit
         self.machines = machines
+        self.placed = placed
         self.rp_id = rp_id
         self.origin = f"https://{rp_id}"
         self.clock = clock
@@ -746,7 +802,9 @@ class Approvals:
         made: jobs.Jobs | None = None,
     ) -> Mapping[str, object] | _Spent:
         machines = () if verb in (ACTS, APP, HANDBACK) else tuple(await self.machines(verb, given))
-        asked = _Asked(method, verb, dict(given), request, caller, machines, reason)
+        lacking = verb in TYPED and unfound(given.get("names"), [one.name for one in machines])
+        placed = await self.placed(given) if lacking else Placed()
+        asked = _Asked(method, verb, dict(given), request, caller, machines, reason, placed)
         approval, nonce = secrets.token_hex(16), secrets.token_bytes(NONCE)
         job = secrets.token_hex(runs.ID_HEX // 2)
         requested = functools.partial(self._requested, asked, approval, nonce, self.clock(), made=made, job=job)
@@ -939,9 +997,9 @@ class Approvals:
         row = _device(caller.device, connection)
         device = None if row is None else row[0]
 
-        def refused(code: str, kept: str | None = None) -> api.Refused:
+        def refused(code: str, kept: str | None = None, **facts: str) -> api.Refused:
             self.audit(connection, jobs.Act(device, role, method, None, code, kept, detail=str(asked.reason)))
-            return api.Audited(code, **({} if kept is None else {APPROVAL: kept}))
+            return api.Audited(code, **({} if kept is None else {APPROVAL: kept}), **facts)
 
         def required(kept: str, digest: bytes) -> api.Refused:
             self.audit(connection, jobs.Act(device, role, method, None, REQUIRED, kept, detail=str(asked.reason)))
@@ -955,8 +1013,10 @@ class Approvals:
         if asked.verb in TYPED:
             if not asked.given.get("names"):
                 return refused(UNNAMED)
-            if unfound(asked.given["names"], [one.name for one in asked.machines]):
-                return refused(NOT_READ)
+            missing = unfound(asked.given["names"], [one.name for one in asked.machines])
+            if missing:
+                code, facts = placing(missing, asked.placed)
+                return refused(code, **facts)
             typed = asked.given.get(CONFIRM)
             if row[1] == AGENT and typed is not None:
                 return refused("confirm.agent")

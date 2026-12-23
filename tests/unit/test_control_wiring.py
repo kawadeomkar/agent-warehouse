@@ -197,6 +197,9 @@ class Fleet:
         named = arguments.get("names")
         return [approvals.Machine("alpha", IDENTITY, 100)] if named == ["alpha"] else []
 
+    async def placed(self, arguments: Mapping[str, object]) -> approvals.Placed:
+        return approvals.Placed()
+
     async def approving(self) -> approvals.Fleet:
         return approvals.Fleet(self.app, frozenset({"alpha"}))
 
@@ -867,6 +870,30 @@ async def test_a_closed_destroy_s_drop_of_the_vms_taken_is_made_again_at_the_nex
         await main.started(made)
     assert (closed, early) == (["2026121612000002"], [gone])
     assert sorted(fleet.untaken) == sorted([gone, going])
+
+
+@pytest.mark.anyio
+async def test_each_start_makes_the_status_read_due_at_once_its_operation_and_period_kept(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 728's L1 (card L88): each start makes the status read's row due at once (main._start_reread), so a read
+    the last run's stop cut short between a job's close and its _reread is made then; rows alone keep its due time."""
+    fleet = Fleet()
+    fleet.hosted = ["lab"]
+    async with _service(tmp_path, short, Units(short, Keyholder(), job.WORK), fleet, monkeypatch) as made:
+        made.scheduler.clock = lambda: 5000
+        made.scheduler.start = lambda served: None  # type: ignore[method-assign]
+        later = 5000 + status_read.PERIOD
+        await made.scheduler.put(status_read.ROW, names.READ_STATUS, {}, due_at=later, period=status_read.PERIOD)
+        await main.rows(made)
+        kept = await made.store.read(functools.partial(_due, status_read.ROW))
+        await main.started(made)
+        due = await made.store.read(functools.partial(_due, status_read.ROW))
+    assert (kept, due) == ((later, status_read.PERIOD), (5000, status_read.PERIOD))
+
+
+def _due(name: str, connection: sqlite3.Connection) -> tuple[int, int]:
+    return connection.execute("SELECT due_at, period FROM schedules WHERE name = ?", (name,)).fetchone()
 
 
 # ------------------------------------------------------------------ the rows and the list ----

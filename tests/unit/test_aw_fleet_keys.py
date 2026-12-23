@@ -236,6 +236,13 @@ def test_a_controller_s_job_takes_and_files_the_vms_keys_through_its_key_holder_
     )
 
 
+# Review 728's H1 (card L88)
+WAY = (
+    "destroy it with --set destroy_release=false --set destroy_save_sessions=false, which deletes it neither"
+    " released nor saved, since a release and a save reach a VM by its key, and deploy it again"
+)
+
+
 def test_a_controller_s_job_reaches_a_vm_whose_key_its_key_holder_hands_and_refuses_one_it_does_not(opened) -> None:
     """Card L59: in a controller's job (paths.Handed) a VM whose key the job's known-hosts file lacks is reached once
     the key holder hands it (fleet.UNFILED's refusal lifted), and one it hands none of is refused by name: by UNREAD,
@@ -260,7 +267,7 @@ def test_a_controller_s_job_reaches_a_vm_whose_key_its_key_holder_hands_and_refu
     with pytest.raises(fleet.Refused) as refused:
         fleet._unfiled(job, [alpha, beta])
     assert str(refused.value) == fleet.UNFILED.format(names="beta", be="is", why="", them="it")
-    assert "destroy it and deploy it again" in str(refused.value) and "computer" not in str(refused.value)
+    assert WAY in str(refused.value) and "computer" not in str(refused.value)
     with pytest.raises(fleet.Refused) as unread:
         fleet._unfiled(job, [beta, *made])
     assert str(unread.value) == fleet.UNREAD.format(host="pve", names="c, d", be="are", why="", them="them")
@@ -273,7 +280,7 @@ def test_a_controller_s_job_reaches_a_vm_whose_key_its_key_holder_hands_and_refu
     with pytest.raises(fleet.Refused) as sealed_refused:
         fleet._unfiled(shut, [beta])
     assert str(sealed_refused.value).endswith(
-        "destroy it and deploy it again. The fleet's SSH host keys were not taken from the controller's key holder:"
+        f"{WAY}. The fleet's SSH host keys were not taken from the controller's key holder:"
         " the key holder did not answer host.key for x (store.sealed)"
     ), str(sealed_refused.value)
 

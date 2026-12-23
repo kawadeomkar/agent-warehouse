@@ -604,17 +604,21 @@ def _destroyed(
     unfiled: list[str],
     refused: str = "",
     asked: list[str] | None = None,
+    settings: Sequence[str] = OFF,
+    filed: Sequence[str] | None = None,
 ) -> tuple[str, list[dict[str, object]]]:
-    """values asked of production's destroy job (job_main.works()), patched in nothing, OFF its words, approved for
-    machines, its key holder stood in filing a key for those alone (_holding): its end and its events; each VM's key it
-    took out put in unfiled, or each unfile refused with refused's code where given; each secret asked put in asked."""
+    """values asked of production's destroy job (job_main.works()), patched in nothing, settings its words, approved for
+    machines, its key holder stood in filing a key for those alone, or for filed's identities where given (_holding):
+    its end and its events; each VM's key it took out put in unfiled, or each unfile refused with refused's code where
+    given; each secret asked put in asked."""
     from test_control_opening import Keys, _ctx, _vault
 
     host = _host_name()
     keys = Keys(names.DESTROY, host, _vault())
     identities = [str(one["identity"]) for one in machines]
-    keys.ask = _holding(keys.ask, identities, unfiled, refused)  # type: ignore[method-assign]
-    ctx, job = _ctx(folder, names.DESTROY, {**values, "set": OFF, verbs.HOSTED: host}, keys, handed)
+    holds = identities if filed is None else list(filed)
+    keys.ask = _holding(keys.ask, holds, unfiled, refused)  # type: ignore[method-assign]
+    ctx, job = _ctx(folder, names.DESTROY, {**values, "set": list(settings), verbs.HOSTED: host}, keys, handed)
     approved = tuple(
         job_main.Approved(str(one["name"]), str(one["identity"]), int(str(one["vmid"]))) for one in machines
     )
@@ -661,6 +665,33 @@ def test_production_s_destroy_job_holds_to_what_the_service_handed_and_takes_out
     # stage, a controller keeping none, says the person's next aw code takes the alias out
     assert asked == [store.CHANGE_TOKEN], asked
     assert any(_alias_elsewhere() == each["text"] for each in said), said
+
+
+def test_a_vm_whose_key_the_key_holder_files_none_of_is_deleted_by_the_destroy_its_unfiled_refusal_names(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Review 728's H1 (card L88): production's destroy job, of a VM the service's read found but whose key the key
+    holder files none of, is refused by fleet.UNFILED with its release on, the VM kept; the destroy that
+    refusal names, its --set words taken from its sentence, deletes the VM and ends succeeded."""
+    from test_control_opening import _handed
+
+    from claude_vm.control import layer
+
+    monkeypatch.setattr(marker, "remove", _unmarked)
+    monkeypatch.setattr(runlock, "take", _unlocked)
+    alpha, one = _approved(fake, ALPHA, "alpha"), {"names": ["alpha"], "confirm": "alpha"}
+    handed = _handed()
+    handed[layer.FILES] = {**cast("dict[str, object]", handed[layer.FILES]), layer.VMS: {_host_name(): ["alpha"]}}
+    released = [word for word in OFF if word.startswith("destroy_save")]
+    end, said = _destroyed(tmp_path / "kept", handed, one, [alpha], [], settings=released, filed=())
+    refusal = [str(each["text"]) for each in said if "reached by no host key" in str(each["text"])]
+    assert end == "failed" and len(refusal) == 1 and ALPHA in fake.listed() and fake.deletions() == [], said
+    words = [word.rstrip(",") for word in re.findall(r"--set (\S+)", refusal[0])]
+    assert sorted(words) == sorted(OFF), refusal
+    end, said = _destroyed(tmp_path / "deleted", handed, one, [alpha], [], settings=words, filed=())
+    ends = [(each["machine"], each["data"]) for each in said if each["kind"] == "end"]
+    assert end == "succeeded" and (alpha["identity"], {"outcome": "succeeded"}) in ends, said
+    assert ALPHA not in fake.listed() and GAMMA in fake.listed(), said
 
 
 def test_production_s_destroy_job_unfiles_a_vm_only_once_it_is_gone_and_says_an_unfile_refused_failing_nothing(
