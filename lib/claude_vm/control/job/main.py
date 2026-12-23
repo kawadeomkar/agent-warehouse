@@ -635,7 +635,7 @@ class Job:
         if not isinstance(method, str) or not isinstance(arguments, dict):
             raise Refused(f"Job {job}'s inputs name no method and its arguments.")
         self.id, self.method, self.arguments, self.inputs = job, method, arguments, inputs
-        machines = inputs.get("machines")
+        machines = inputs.get(names.APPROVED_MACHINES)
         listed = machines if isinstance(machines, list) else []
         self.approved = tuple(str(one["name"]) for one in listed if isinstance(one, dict) and "name" in one)
         self.machines = _whole(listed)
@@ -1124,7 +1124,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.EXPORT_BACKUP: backup.work,
                 names.RETIRE_HANDED: backup.handed_back,
                 names.DEPLOY: verbs.Deploy(opened=fleet.opened, opted=github.opted_now, homed=opening.home),
-                names.DESTROY: verbs.Destroy(opened=fleet.opened),
+                names.DESTROY: verbs.Destroy(opened=fleet.opened, homed=opening.home),
                 names.TAKE_MACHINE: taking.Take(machine=found.machine),
                 names.RETIRE_KEYED: keyed.Keyed(machine=found.machine, opened=fleet.opened),
                 names.SCAN_MACHINE: prove.scan,
@@ -1151,7 +1151,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.EXPORT_BACKUP: backup.work,
             names.RETIRE_HANDED: backup.handed_back,
             names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted, homed=reach.home),
-            names.DESTROY: verbs.Destroy(opened=reach.opened),
+            names.DESTROY: verbs.Destroy(opened=reach.opened, homed=reach.home),
             names.TAKE_MACHINE: taking.Take(machine=reach.machine),
             names.RETIRE_KEYED: keyed.Keyed(machine=reach.machine, opened=reach.opened),
             names.SCAN_MACHINE: prove.scan,

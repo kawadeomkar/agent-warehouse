@@ -62,7 +62,7 @@ class Fleet:
             raise Refused(UNNAMED.format(host=host, target=target))
         where = await asyncio.to_thread(home, ctx)
         reached = await asyncio.to_thread(_reached, where, host)
-        vault = await vaulted(ctx, host, leave=_left(ctx))
+        vault = await vaulted(ctx, host, leave=_left(ctx, host, words))
         try:
             run = overrides.run_values(words, secrets=tuple(vault.values()), environ=os.environ)
             values = _values(ctx, host, run)
@@ -154,7 +154,8 @@ def home(ctx: Context) -> paths.Home:
 def _handed(ctx: Context) -> paths.Handed:
     """What the job reads in place of the fleet's files its home does not hold, from what the service handed
     (layer.LISTED, UNLISTED and ALIASES; Context.layers), with each host whose files it could not read (layer.HOSTS'
-    None) and the control VM's own ID (layer.SELF): machines.yml unread where it handed none of it."""
+    None), the control VM's own ID (layer.SELF) and each host's VMs (layer.VMS): machines.yml unread where it handed
+    none of it."""
     from claude_vm.fleet import paths
 
     given = ctx.files or {}
@@ -165,7 +166,18 @@ def _handed(ctx: Context) -> paths.Handed:
     unread = tuple(sorted(name for name, files in held.items() if files is None)) if isinstance(held, Mapping) else ()
     own = given.get(layer.SELF)
     held_aliases = aliases if isinstance(aliases, str) else ""
-    return paths.Handed(text, unlisted, held_aliases, ctx.layers, unread, own if isinstance(own, str) else "")
+    own_id = own if isinstance(own, str) else ""
+    return paths.Handed(text, unlisted, held_aliases, ctx.layers, unread, own_id, _vms(given.get(layer.VMS)))
+
+
+def _vms(given: object) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """The names of each host's VMs the service handed (layer.VMS), by host, one's left out where they are not names."""
+    held = given if isinstance(given, Mapping) else {}
+    return tuple(
+        (host, tuple(names))
+        for host, names in sorted(held.items())
+        if isinstance(host, str) and isinstance(names, list) and all(isinstance(one, str) for one in names)
+    )
 
 
 def _written(layout: hosts.Layout, name: str, given: Mapping[str, Any]) -> None:
@@ -299,18 +311,31 @@ def _values(ctx: Context, host: str, run: Mapping[str, object]) -> Mapping[str, 
         raise Refused(str(refused)) from None
 
 
-def _left(ctx: Context) -> frozenset[str]:
-    """The rows a deploy that reaches no VM it names (verbs.reaches_none), or names listed machines alone
-    (verbs.NAMED_MACHINES, review 703's M2), never asks: vm_password, which only the VMs a run names take, at
-    configure's sudo and in create's cloud-init (card L59)."""
+def _left(ctx: Context, host: str, words: Sequence[str]) -> frozenset[str]:
+    """The rows a run never asks: a deploy's that reaches no VM it names (verbs.reaches_none), or names listed machines
+    alone (verbs.NAMED_MACHINES, review 703's M2), vm_password, which only the VMs a run names take (card L59); a
+    destroy's with its release off, what a release alone reads, and vm_password too with its save off (review 707's
+    L6). None left where its words are refused, which the run then says."""
     from claude_vm.control import names
     from claude_vm.control.job import verbs
+    from claude_vm.control.keys.service import TAILSCALE_API
+    from claude_vm.fleet import overrides
+    from claude_vm.fleet.opened import Refused
 
-    if ctx.method != names.DEPLOY:
+    if ctx.method == names.DEPLOY:
+        typed, listed = ctx.arguments.get("names"), ctx.arguments.get(verbs.NAMED_MACHINES)
+        every = isinstance(typed, list) and isinstance(listed, list) and len(typed) == len(listed) > 0
+        return frozenset({PASSWORD}) if verbs.reaches_none(ctx.arguments) or every else frozenset()
+    if ctx.method != names.DESTROY:
         return frozenset()
-    typed, listed = ctx.arguments.get("names"), ctx.arguments.get(verbs.NAMED_MACHINES)
-    every = isinstance(typed, list) and isinstance(listed, list) and len(typed) == len(listed) > 0
-    return frozenset({PASSWORD}) if verbs.reaches_none(ctx.arguments) or every else frozenset()
+    try:
+        values = _values(ctx, host, overrides.run_values(words, secrets=(), environ=os.environ))
+    except (overrides.Refused, Refused):
+        return frozenset()
+    if values["destroy_release"].value is not False:
+        return frozenset()
+    unsaved = values["destroy_save_sessions"].value is False
+    return frozenset({"github_token", *TAILSCALE_API, *((PASSWORD,) if unsaved else ())})
 
 
 def _held(

@@ -506,7 +506,7 @@ def parts(
     told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
     watching: set[asyncio.Task[None]] = set()
 
-    def ended(job_id: str, state: str) -> None:
+    def closed(job_id: str, state: str) -> None:
         import asyncio
 
         told.ended(job_id, state)
@@ -522,7 +522,7 @@ def parts(
         fault=_fault("jobs"),
         gate=approving.gate,
         cap=capping,
-        ended=ended,
+        ended=closed,
         handed=functools.partial(handed, read, opened),
     )
 
@@ -943,7 +943,7 @@ async def started(made: Parts) -> None:
     """The parts started, before the sockets are served: the key holder given the devices and kept, the key files sent
     where they differ from the store, each job and each sign-in's attempt the last run left open settled or watched
     again, the export's row and the rows put, then again at each change of the fleet, the attention list's gone marks
-    forgotten, and the scheduler's loop begun."""
+    forgotten, each closed destroy's VMs taken dropped again (_start_untook), and the scheduler's loop begun."""
     import asyncio
 
     from claude_vm.control.service import backup, keyfiles, retention
@@ -966,6 +966,7 @@ async def started(made: Parts) -> None:
     made.watching.add(task)
     task.add_done_callback(made.watching.discard)
     await _start_forgot(made)
+    await _start_untook(made)
     made.scheduler.start(made.api)
 
 
@@ -978,6 +979,18 @@ async def _start_forgot(made: Parts) -> None:
         await made.attention.forget()
     else:
         await _forgot(made.jobs, made.attention, newest[0])
+
+
+async def _start_untook(made: Parts) -> None:
+    """Q10's drop made again for each destroy's job closed whose inputs are kept: one the last run's stop cut short, or
+    whose drop failed, is made now (review 707's L3); a drop made already changes nothing (taken.drop)."""
+    import asyncio
+
+    from claude_vm.control.service import jobs
+
+    for job in await made.jobs.closed(names.DESTROY):
+        if await asyncio.to_thread((made.jobs.folder / job / jobs.INPUTS).exists):
+            await _untook(made.jobs, made.fleet, job)
 
 
 async def _rowed(made: Parts) -> None:

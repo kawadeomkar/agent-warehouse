@@ -36,7 +36,7 @@ NAMED_VMS: Final = "named_vms"
 # §16.11
 NAMED_MACHINES: Final = "named_machines"
 # §16.11
-APPROVED: Final = "machines"
+APPROVED: Final = names.APPROVED_MACHINES
 # §16.11
 REPAIRS: Final = "repairs"
 MANY: Final = "many"
@@ -590,9 +590,11 @@ class Destroy:
     """The kind names.DESTROY: engine/destroy.py's reading and deletion on the host opened opens for the run, only of
     the machines the job's approval named, each held to its identity and VMID, its typed names (confirm) checked again;
     its drawing, each line the run says and its end with its exit status the job's events; a stop the run's first
-    Ctrl-C, its deletion's shield waited out."""
+    Ctrl-C, its deletion's shield waited out. homed, where given, the fleet's home of the job's own (opening.home),
+    whose machines.yml a destroy is held to before its host is opened, as a deploy's (review 707's L2)."""
 
     opened: Open = unopened
+    homed: Homed | None = dataclasses.field(default=None, kw_only=True)
 
     async def __call__(self, ctx: Context) -> str:
         host = ctx.arguments.get(HOSTED)
@@ -608,6 +610,9 @@ class Destroy:
             unset = _unset(words, ctx.agent, ctx.method) if refused is None else None
             if refused is not None or unset is not None:
                 return _ended(ctx, _refused(refused or unset or ""))
+            listed = await self._listed(ctx, values)
+            if listed is not None:
+                return _ended(ctx, listed)
             try:
                 opened = await self.opened(ctx, host, words)
             except _opening() as error:
@@ -617,6 +622,21 @@ class Destroy:
             with _closing(opened.host):
                 many = ctx.arguments.get(MANY) is True
                 return _ended(ctx, await self._deleted(ctx, opened, values, words, many, forward))
+
+    async def _listed(self, ctx: Context, values: Mapping[str, object]) -> int | None:
+        """The refusal of a destroy naming a machine the home homed makes lists, or that home's; None for neither."""
+        import asyncio
+
+        from claude_vm.engine import destroy
+
+        if self.homed is None:
+            return None
+        try:
+            where = await asyncio.to_thread(self.homed, ctx)
+            machines = await asyncio.to_thread(destroy.listed_of, values, where)
+        except _opening() as error:
+            return _refused(_error(error))
+        return None if machines is None else _refused(machines)
 
     async def _deleted(
         self,

@@ -1193,11 +1193,12 @@ async def _release(
     machine = release.Machine(ctx.job, reached, env, name, hostname, password, SUDO)
     service = release.service_of(host)
     vault = host.secrets.get("github_token")
-    listed = [each for each in (*others, *_elsewhere(host)) if each and each != name]
+    elsewhere, unseen = _elsewhere(host)
+    listed = list(dict.fromkeys(each for each in (*others, *elsewhere) if each and each != name))
     steps = (
         (CLAUDE_STEP, release.CLAUDE, lambda: release.claude(machine, paused.units, service, release.method_of(host))),
         (GITHUB_STEP, release.GITHUB, lambda: release.github(machine, vault)),
-        (TAILSCALE_STEP, release.TAILSCALE, lambda: release.tailscale(machine, api, list(dict.fromkeys(listed)))),
+        (TAILSCALE_STEP, release.TAILSCALE, lambda: release.tailscale(machine, api, listed, unseen=unseen)),
     )
     done = []
     for each, part, work in steps:
@@ -1209,22 +1210,22 @@ async def _release(
     return sentence if kept else ""
 
 
-def _elsewhere(host: fleet.Host) -> list[str]:
-    """The names of the VMs whose aliases record another of the checkout's hosts (aliases.Rules' others); in a
-    controller's job (paths.Handed), of the managed SSH config's text the service handed, a host whose files it could
-    not hand one of the others (card L46r)."""
-    handed = host.layout.home.handed
-    content: str | None = None if handed is None else handed.aliases
-    if handed is None:
-        path = host.layout.alias_file()
-        try:
-            content = aliases.read(path) if path is not None else None
-        except aliases.Refused:
-            return []
+def _elsewhere(host: fleet.Host) -> tuple[list[str], list[str]]:
+    """The names of the VMs of the checkout's other hosts (aliases.Rules' others), from the aliases recording them, and
+    the hosts unseen: none. In a controller's job (paths.Handed), from the service's newest reads it handed of each,
+    a host it read none of, or whose files it could not hand, unseen (card L46r; review 707's H1)."""
     rules = aliases.Rules.of(host, ())
-    others = [*rules.others, *(() if handed is None else handed.unread)]
-    found = proxmox.ssh_config_elsewhere(proxmox.ssh_config_blocks(content), rules.origin, others)
-    return [each["name"] for each in found]
+    handed = host.layout.home.handed
+    if handed is not None:
+        others, read = list(dict.fromkeys((*rules.others, *handed.unread))), dict(handed.vms)
+        return [name for each in others for name in read.get(each, ())], [each for each in others if each not in read]
+    path = host.layout.alias_file()
+    try:
+        content = aliases.read(path) if path is not None else None
+    except aliases.Refused:
+        return [], []
+    found = proxmox.ssh_config_elsewhere(proxmox.ssh_config_blocks(content), rules.origin, list(rules.others))
+    return [each["name"] for each in found], []
 
 
 def _as_root(

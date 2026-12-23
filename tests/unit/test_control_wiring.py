@@ -182,6 +182,7 @@ class Fleet:
         self.asked = 0
         self.change = asyncio.Event()
         self.waited = 0
+        self.untaken: list[str] = []
 
     async def hosts(self) -> Sequence[str] | None:
         return self.hosted
@@ -245,7 +246,7 @@ class Fleet:
         return None
 
     def untook(self, identity: str) -> None:
-        return None
+        self.untaken.append(identity)
 
     def road(self, machine: str) -> Mapping[str, object] | None:
         return None
@@ -819,6 +820,34 @@ async def test_an_attempt_a_stopped_service_left_starting_is_heard_by_recover_at
                 await asyncio.sleep(STEP)
             assert (await second.signins.read(attempt) or {}).get("state") == "waiting"
         await units.aclose()
+
+
+@pytest.mark.anyio
+async def test_a_closed_destroy_s_drop_of_the_vms_taken_is_made_again_at_the_next_start(
+    tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L46r (review 707's L3): the start drops from the VMs taken each VM a closed destroy's job said deleted
+    that its approval named (main._start_untook), so a drop the last run's stop cut short, or that failed, is made."""
+    from claude_vm.pve.ownership import IDENTITY as PREFIX
+
+    gone, fleet = f"{PREFIX}0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c1", Fleet()
+    folder = tmp_path / "jobs" / "2026121612000002"
+    folder.mkdir(parents=True)
+    machines = [{"name": "alpha", "identity": gone, "vmid": 100}]
+    (folder / jobs.INPUTS).write_text(json.dumps({"method": names.DESTROY, names.APPROVED_MACHINES: machines}))
+    end = {"seq": 1, "kind": "end", "machine": gone, "text": "", "data": {"outcome": "succeeded"}}
+    (folder / jobs.EVENTS).write_text(json.dumps(end) + "\n")
+    async with _service(tmp_path, short, Units(short, Keyholder(), job.WORK), fleet, monkeypatch) as made:
+        row = (folder.name, names.DESTROY, folder.name)
+        await made.store.write(
+            lambda connection: connection.execute(
+                "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at)"
+                " VALUES (?, ?, 'succeeded', ?, '{}', 0)",
+                row,
+            )
+        )
+        await main.started(made)
+    assert fleet.untaken == [gone]
 
 
 # ------------------------------------------------------------------ the rows and the list ----
