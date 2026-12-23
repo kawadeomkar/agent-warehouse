@@ -44,6 +44,11 @@ KEY_FILES: Final = ("authorized_keys", "authorized_keys2")
 RULES: Final = (Path(names.BOOTSTRAP_RULE), Path("/etc/sudoers.d/90-cloud-init-users"))
 ACCOUNT: Final = names.BOOTSTRAP.encode()
 CLOUD_INIT_HEADING: Final = b"# User rules for " + ACCOUNT
+NAMED_LEFT: Final = (
+    "{path} names the bootstrap account in a line the hand-over does not take out ({line}): the file was left as it"
+    " was; take the account out of it there, and run control again."
+)
+NAMING: Final = re.compile(rb"(?<![A-Za-z0-9_.$-])" + re.escape(ACCOUNT) + rb"(?![A-Za-z0-9_.$-])")
 VISUDO: Final = ("visudo", "-cf")
 SSHD: Final = "/usr/sbin/sshd"
 SSHD_ASKS: Final = (SSHD, "-T", "-C", f"user={names.BOOTSTRAP},host=localhost,addr=127.0.0.1")
@@ -862,8 +867,9 @@ def hand(
 
 def unruled(path: Path, run: Run) -> bool:
     """path without the bootstrap account's lines (its rules and cloud-init's heading of them): removed where no rule is
-    left, else put in place, its mode and owner kept, through a copy visudo -cf passed (card L83); whether it held one.
-    Unhanded where it cannot be, path as it was."""
+    left (a_rule), else put in place, its mode and owner kept, through a copy visudo -cf passed (card L83); whether a
+    rule of its went. Unhanded where it cannot be, or a rule kept still names the account (review 721's L3), path as
+    it was."""
     import os
     import stat
 
@@ -877,14 +883,18 @@ def unruled(path: Path, run: Run) -> bool:
     if lines is None:
         raise Unhanded(f"{path} is not a file, so the bootstrap account's sudo rule there was left.")
     kept = [line for line in lines if line.split()[:1] != [ACCOUNT] and line.strip() != CLOUD_INIT_HEADING]
-    ruling = [line for line in kept if (line.strip() and not line.startswith(b"#")) or line.startswith(b"#include")]
+    ruling = [line for line in kept if a_rule(line)]
+    named = [line for line in ruling if NAMING.search(line)]
+    if named:
+        raise Unhanded(NAMED_LEFT.format(path=path, line=one_line(named[0].decode(errors="replace"), 200)))
     if kept == lines:
         return False
+    ruled = len(lines) - len(kept) > sum(line.strip() == CLOUD_INIT_HEADING for line in lines)
     made = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(8).hex()}")
     try:
         if not ruling:
             path.unlink()
-            return True
+            return ruled
         handle = os.open(made, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o400)
         try:
             os.fchown(handle, seen.st_uid, seen.st_gid)
@@ -901,7 +911,14 @@ def unruled(path: Path, run: Run) -> bool:
         raise Unhanded(f"The bootstrap account's sudo rule was left in {path} ({type(error).__name__}).") from None
     finally:
         made.unlink(missing_ok=True)
-    return True
+    return ruled
+
+
+def a_rule(line: bytes) -> bool:
+    """Whether a sudoers line is more than a comment: not blank, and no # but one of a user ID (#1000) or an include
+    (#include, #includedir), which sudoers(5) reads (review 721's L2)."""
+    found = line.strip()
+    return bool(found) and (found[:1] != b"#" or found[1:2].isdigit() or found.startswith(b"#include"))
 
 
 def key_paths(home: Path, said: str) -> list[Path]:

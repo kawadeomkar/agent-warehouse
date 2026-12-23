@@ -946,13 +946,13 @@ LEFT = f"{CLOUD_INIT_HEADER}\n{OTHER_RULES}"
 
 
 def test_the_last_step_takes_the_bootstrap_account_s_rule_out_of_cloud_init_s_file_and_no_other_account_s(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Card L83 (review 701's M2): a control VM Proxmox made has the bootstrap account's rule in cloud-init's
     90-cloud-init-users, beside any other account's. The hand-over takes out that account's lines alone, through a copy
-    visudo -cf passed, the file's mode kept, and says where it removed the rule from (control --on's file too); where
-    visudo refuses the copy, the file stays as it was, nothing of the account is closed and that is said; a file left
-    with no rule is removed whole."""
+    visudo -cf passed, the file's mode and owner kept (fchown given them: review 721's L4), and says where it removed
+    the rule from (control --on's file too); where visudo refuses the copy, the file stays as it was, nothing of the
+    account is closed and that is said; a file left with no rule is removed whole."""
     place = types.SimpleNamespace(handed=tmp_path / "handed.json")
     place.handed.write_text("{}\n")
     keys = tmp_path / "home" / ".ssh" / "authorized_keys"
@@ -964,6 +964,7 @@ def test_the_last_step_takes_the_bootstrap_account_s_rule_out_of_cloud_init_s_fi
     before = CLOUD_INIT_HEADER + BOOTSTRAP_RULES + OTHER_RULES
     cloud.write_text(before)
     cloud.chmod(0o440)
+    owner_was = (cloud.stat().st_uid, cloud.stat().st_gid)
     asked: list[tuple[list[str], str]] = []
     refusing = [True]
 
@@ -972,6 +973,14 @@ def test_the_last_step_takes_the_bootstrap_account_s_rule_out_of_cloud_init_s_fi
         failed = words[0] == "visudo" and refusing[0]
         return subprocess.CompletedProcess(words, int(failed), b"", b"parse error in line 4" * failed)
 
+    owned: list[tuple[int, int]] = []
+    fchown = os.fchown
+
+    def owner(handle: int, uid: int, gid: int) -> None:
+        owned.append((uid, gid))
+        fchown(handle, uid, gid)
+
+    monkeypatch.setattr(os, "fchown", owner)
     request = {"name": "control.tail0123.ts.net", "address": "192.0.2.30"}
     hands = {"place": place, "home": tmp_path / "home", "run": run, "rules": (own, cloud), "sshd": lambda: ""}
     with pytest.raises(handover.Unhanded) as refused:
@@ -997,7 +1006,71 @@ def test_the_last_step_takes_the_bootstrap_account_s_rule_out_of_cloud_init_s_fi
     assert after == LEFT and checked[1:] == [usermod]
     copy, kept = checked[0]
     assert copy[:2] == list(handover.VISUDO) and Path(copy[2]).parent == sudoers and Path(copy[2]).name[0] == "."
-    assert kept == after and kept_as == (0o440, os.getuid())
+    assert kept == after and kept_as == (0o440, os.getuid()) and owned == [owner_was] * 2
     assert emptied["said"] == said.replace(f"{own} and ", "") and asked == [usermod]
     assert list(sudoers.iterdir()) == []
     assert handover.RULES == (Path(names.BOOTSTRAP_RULE), Path("/etc/sudoers.d/90-cloud-init-users"))
+
+
+UNRULED = [
+    pytest.param(
+        f"{names.BOOTSTRAP} ALL=(ALL) NOPASSWD:ALL\n#1000 ALL=(ALL) NOPASSWD:ALL\n",
+        (True, "#1000 ALL=(ALL) NOPASSWD:ALL\n", 1),
+        id="a uid's rule",
+    ),
+    pytest.param(
+        f"{names.BOOTSTRAP} ALL=(ALL) NOPASSWD:ALL\n#include /etc/sudoers.d/kept\n#includedir /etc/sudoers.d/more\n",
+        (True, "#include /etc/sudoers.d/kept\n#includedir /etc/sudoers.d/more\n", 1),
+        id="includes",
+    ),
+    pytest.param(
+        f"# User rules for {names.BOOTSTRAP}\n# a comment\n\n", (False, None, 0), id="the heading alone, no rule"
+    ),
+    pytest.param(
+        f"{names.BOOTSTRAP} ALL=(ALL) NOPASSWD:ALL\n{names.BOOTSTRAP}2 ALL=(ALL) NOPASSWD:ALL\n",
+        (True, f"{names.BOOTSTRAP}2 ALL=(ALL) NOPASSWD:ALL\n", 1),
+        id="another account of a longer name",
+    ),
+    pytest.param(
+        f"dev,{names.BOOTSTRAP} ALL=(ALL) NOPASSWD:ALL\n",
+        "dev,aw-bootstrap ALL=(ALL) NOPASSWD:ALL",
+        id="a user list",
+    ),
+    pytest.param(
+        f"User_Alias BOOT = {names.BOOTSTRAP}\nBOOT ALL=(ALL) NOPASSWD:ALL\n",
+        "User_Alias BOOT = aw-bootstrap",
+        id="an alias",
+    ),
+    pytest.param(
+        f"{names.BOOTSTRAP} ALL=(ALL) NOPASSWD:ALL\nDefaults:{names.BOOTSTRAP} !requiretty\n",
+        "Defaults:aw-bootstrap !requiretty",
+        id="defaults",
+    ),
+]
+
+
+@pytest.mark.parametrize(("text", "expected"), UNRULED)
+def test_a_sudoers_line_is_a_rule_by_sudoers_reading_and_one_still_naming_the_account_is_refused(
+    tmp_path: Path, text: str, expected: tuple[bool, str | None, int] | str
+) -> None:
+    """Review 721's L2 and L3 (card L83), in process: a # line is a rule where sudoers reads one, a uid's (#1000) or an
+    include's, kept and put through visudo; a file of cloud-init's heading alone is removed and no rule said removed; a
+    rule kept that still names the account (a user list, an alias, Defaults) is refused, the file as it was, the line
+    said; another account whose name begins with the bootstrap's is not it."""
+    path = tmp_path / "90-cloud-init-users"
+    path.write_text(text)
+    asked: list[list[str]] = []
+
+    def run(words: list[str], **_kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        asked.append(words)
+        return subprocess.CompletedProcess(words, 0, b"", b"")
+
+    if isinstance(expected, str):
+        with pytest.raises(handover.Unhanded) as refused:
+            handover.unruled(path, run)
+        said = handover.NAMED_LEFT.format(path=path, line=expected)
+        assert (str(refused.value), path.read_text(), asked) == (said, text, [])
+        return
+    ruled = handover.unruled(path, run)
+    left = path.read_text() if path.exists() else None
+    assert (ruled, left, len(asked)) == expected
