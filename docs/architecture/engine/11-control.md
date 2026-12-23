@@ -1999,7 +1999,7 @@ client, a machine's typed name, which `decide_party` answers with an adopt carri
 machine's hand-over in the same order (`one`): its marker written once, with the decision's token (`any` after a read
 root alone may make, root's token said first), a marker of another fleet's written with the day of the write and no
 `configured` as deploy's adopt does, and the machine taken off the list where it stands there. No module of
-`control/` but `adopted.py` swaps a marker, none imports `adopted.py` but those its scan names (`bootstrap.py` and
+`control/` but `adopted.py` and the retire's `retire_machines.py` (card L25e) swaps a marker, none imports `adopted.py` but those its scan names (`bootstrap.py` and
 `client/handing.py`),
 and none writes or removes one by the base's verbs (`tests/unit/test_aw_marker_swap.py`'s scan); J6's scan
 (`tests/unit/test_aw_adoption.py`) pins each call of `_machine`, `handed` and `one` that reaches a write of

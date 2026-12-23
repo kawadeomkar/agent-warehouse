@@ -24,6 +24,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from test_aw_marker import job as job
 from test_control_retire import (
     CONTROLLER,
     FLEET,
@@ -500,3 +501,43 @@ def test_a_take_over_s_record_lists_the_machines_and_control_retire_finishes_the
     assert ended.status == EXITS["done"] and records.read(world.home) == _retiring(), ended
     assert marker.parse(boxes["m"].data) == marker.Fields(FLEET, marker.NONE) and not boxes["m"].holding()
     assert boxes["n"].acts == [] and any("was not told it is retired" in line for line in ended.said)
+
+
+# ---------------------------------------------------------------- through the helper ----
+
+
+def test_step_8_through_the_helper_on_a_stand_in_machine_rewrites_the_marker_and_takes_the_line_out(
+    tmp_path, monkeypatch, engine_guard, job
+) -> None:
+    """Reached's acts as the helper runs them on F30's stand-in machine (keylines and the marker's compare-and-write,
+    this computer's offered key stood in for ssh -G): the product's line out, your line kept byte for byte, the
+    marker none with its adopted day, the machine off the list; run again, nothing left to take."""
+    import test_control_adopted as adopted_tests
+    from aw_machine import target
+
+    made = adopted_tests._reached(tmp_path, engine_guard, "m")
+    one = made["m"]
+    path = adopted_tests._keys(one, f"{adopted_tests.PERSON}\n{adopted_tests.OURS}\n")
+    name = adopted_tests._slashed(one, adopted_tests._marked("m", CONTROLLER))
+    adopted_tests._on_stand_ins(monkeypatch, made)
+    monkeypatch.setattr(retire_machines, "PYTHON", "python3")
+    monkeypatch.setattr(retire_machines, "SUDO", "sudo")
+    person = keys.parsed(adopted_tests.PERSON)
+    assert person is not None
+    offered = keys.Offered(frozenset({person.fingerprint}))
+
+    async def ours(*_: object) -> keys.Offered:
+        return offered
+
+    monkeypatch.setattr(keylines, "_offered", ours)
+    env = {key: value for key, value in os.environ.items() if key != "SSH_AUTH_SOCK"}
+    reached = retire_machines.Reached("m", job, target(one), env, None)
+    fleet = adopted_tests.FLEET
+    for _ in range(2):
+        done: list[str] = []
+        named = {"fleet": fleet, "controller": CONTROLLER, "key": adopted_tests.KEY, "done": done.append}
+        found = asyncio.run(retire_machines.finished([reached], **named))
+        assert done == ["m"] and found.refused == (), found
+    assert path.read_text() == f"{adopted_tests.PERSON}\n"
+    assert marker.parse(name.read_bytes()) == marker.Fields(fleet, marker.NONE)
+    assert marker.parse(name.read_bytes()).adopted == marker.parse(adopted_tests._marked("m")).adopted
