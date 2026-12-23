@@ -120,8 +120,7 @@ def _shut(controller: state.Controller, device: str, control_dir: Path, connect:
     except transport.Lost as lost:
         if lost.refusal:
             return lost.why, ""
-        named = {"controller": controller.controller, "address": controller.address, "why": lost.why}
-        return "", transport.UNREACHABLE.format(**named)
+        return "", transport.unreachable(controller, lost.why)
     except transport.Skewed as skewed:
         return "", str(skewed)
     session.close()
