@@ -626,7 +626,6 @@ async def test_the_page_shows_the_hold_and_its_lift(tmp_path: Path) -> None:
     assert lifted == device and left == (None, None, None, False), left
 
 
-@pytest.mark.parametrize("adopted", [False, True], ids=["VMs alone", "an adopted machine"])
 def _adopted(monkeypatch, where: Path, fleet: str) -> dict[str, Any]:
     """Machine m listed in where's machines.yml, its marker naming fleet and CONTROLLER, reached as its stand-in."""
     import contextlib
@@ -648,6 +647,7 @@ def _adopted(monkeypatch, where: Path, fleet: str) -> dict[str, Any]:
     return boxes
 
 
+@pytest.mark.parametrize("adopted", [False, True], ids=["VMs alone", "an adopted machine"])
 def test_a_retire_runs_over_a_whole_fleet_at_the_fake_proxmox_with_the_controller_alone_stood_in(
     home, tmp_path: Path, pki, worker_fleet, engine_guard, monkeypatch, adopted: bool
 ) -> None:
