@@ -94,7 +94,7 @@ def _client(tmp_path: Path, boxes: dict[str, Box]) -> tuple[adopting.AtClient, l
 
 
 def _target(box: Box) -> fleets.Target:
-    found = SimpleNamespace(name=box.name, identity=runner.listed_identity(box.name), automation=None)
+    found = SimpleNamespace(name=box.name, identity=runner.listed_identity(box.name), automation=None, user="dev")
     return found  # type: ignore[return-value]
 
 
