@@ -314,6 +314,8 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
             agent=True,
             unfile=True,
             handed=True,
+            listed=False,
+            public=False,
         ),
     }
 )
