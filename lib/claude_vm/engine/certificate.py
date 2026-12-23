@@ -11,18 +11,18 @@ them - and returns what the host keeps from then on (`Kept`), or why nothing tha
    (vendors/trust.py), handed to the probe as their text, so that trust.py's own idea of a store, which a variable of
    the environment names, is never asked. Where that verifies, nothing changes: a host the computer's certificates
    verify keeps no anchor, and one its CA renews still verifies. A fingerprint given (`--certificate`) is compared
-   there too, with the kept anchor's own or, where the host keeps none, with what the address presents: a match is
-   said, and a mismatch is a refusal that names both.
+   there too, with the kept anchor's own (a CA's, or what the address presents that verifies against it) or, where
+   the host keeps none, with what the address presents: a match is said, and a mismatch is a refusal that names both.
 2. Otherwise the host's own certificate files, read over root SSH (`read_over_root_ssh`, each file looked at before it
    is read): its CA where the certificate presented chains to it, its name checked (kind `ca`, no fingerprint, so that
-   the CA's renewals verify); else the node's own certificate without its chain (kind `node`), its fingerprint
-   recorded beside it. Where neither verifies at the address and what it presents is the host's own under another
-   name - the node's own certificate, byte for byte, or one the host's CA signed, and nothing else - that certificate
-   is kept as the node's own, held to its fingerprint and not to a name, which B22's client then reaches whatever
-   address it is given. The node's file is read for its first certificate alone: a custom one is served with its
-   chain, and an intermediate of it taken for an anchor would pass whatever it issued, for any name, for the host's
-   own. Where what it presents is none of the host's, or nothing, the refusal is an `impostor`'s: something other than
-   the host answers there.
+   the CA's renewals verify; `--certificate` gives its fingerprint or what the address presents); else the node's own
+   certificate without its chain (kind `node`), its fingerprint recorded beside it. Where neither verifies at the
+   address and what it presents is the host's own under another name - the node's own certificate, byte for byte, or
+   one the host's CA signed, and nothing else - that certificate is kept as the node's own, held to its fingerprint and
+   not to a name, which B22's client then reaches whatever address it is given. The node's file is read for its first
+   certificate alone: a custom one is served with its chain, and an intermediate of it taken for an anchor would pass
+   whatever it issued, for any name, for the host's own. Where what it presents is none of the host's, or nothing, the
+   refusal is an `impostor`'s: something other than the host answers there.
 3. Where root SSH does not answer, is not tried (`root_ssh` None), or reads no certificate, nothing on the host vouches
    for what the address presents: its fingerprint is shown, and it is kept as the node's own only on the person's yes,
    or where it is the one `--certificate` gives.
@@ -294,6 +294,16 @@ async def _shown(url: str) -> Shown:
     return await asyncio.to_thread(proxmox_trust_shown, url, TIMEOUT)
 
 
+async def _node_presented(host: Host, kind: str) -> tuple[str, str]:
+    """Where the anchor is a CA, the fingerprint of what the address presents, which verifies against it and which
+    --certificate may give in the CA's place, with the words a refusal adds for it; ("", "") for a node's anchor."""
+    if kind != "ca":
+        return "", ""
+    fingerprint = (await _shown(host.url))["fingerprint"]
+    nor = f", nor what https://{host.endpoint} presents (SHA-256 {fingerprint}), which verifies against it"
+    return fingerprint, nor if fingerprint else ""
+
+
 def _store(tls_ca_file: str | None) -> str:
     """The computer's certificates as one text, certifi's list and then the file tls_ca_file names, their certificates
     alone: what a host with no anchor is checked against. trust.py's pem_certificates stops at a certificate file's
@@ -503,20 +513,18 @@ async def _verified(host: Host, given: str) -> Kept | Refusal:
     if not given:
         return _as_kept(host, anchor, False, f"{verifies}: every run checks it", host.anchor_said)
     fingerprint = anchor.fingerprint if anchor.kind == "node" and anchor.fingerprint else pem_fingerprint(anchor.pem)
+    matched = f"{KINDS[anchor.kind]} kept there (SHA-256 {fingerprint})"
     if given != fingerprint:
-        return Refusal(
-            f"--certificate {given} is not {KINDS[anchor.kind]}, the anchor kept in {host.anchor_said} (SHA-256"
-            f" {fingerprint}), against which Proxmox's certificate verifies: nothing was changed, and nothing sent with"
-            " the token"
-        )
-    return _as_kept(
-        host,
-        anchor,
-        False,
-        f"{verifies}, and --certificate matched {KINDS[anchor.kind]} kept there (SHA-256 {fingerprint}): every run"
-        " checks it",
-        host.anchor_said,
-    )
+        presented, nor = await _node_presented(host, anchor.kind)
+        if given != presented:
+            nor = nor or ", against which Proxmox's certificate verifies"
+            return Refusal(
+                f"--certificate {given} is not {KINDS[anchor.kind]}, the anchor kept in {host.anchor_said} (SHA-256"
+                f" {fingerprint}){nor}: nothing was changed, and nothing sent with the token"
+            )
+        matched = f"what https://{host.endpoint} presents (SHA-256 {presented}), which verifies against {matched}"
+    said_text = f"{verifies}, and --certificate matched {matched}: every run checks it"
+    return _as_kept(host, anchor, False, said_text, host.anchor_said)
 
 
 # ---------------------------------------------------------------- the step ----
@@ -549,10 +557,12 @@ async def work_out(host: Host, given: str, root_ssh: RootSsh | None, ask: Ask | 
     if isinstance(found, Refusal):
         return found
     if given and given != found.fingerprint:
-        return Refusal(
-            f"--certificate {given} is not {found.what.rstrip(',')} (SHA-256 {found.fingerprint}): nothing was kept,"
-            " and nothing sent with the token"
-        )
+        presented, nor = await _node_presented(host, found.anchor.kind)
+        if given != presented:
+            return Refusal(
+                f"--certificate {given} is not {found.what.rstrip(',')} (SHA-256 {found.fingerprint}){nor}: nothing"
+                " was kept, and nothing sent with the token"
+            )
     old = None if host.anchor is None else pem_fingerprint(host.anchor)
     replacing = old is not None and old != pem_fingerprint(found.anchor.pem)
     kept = found.kept

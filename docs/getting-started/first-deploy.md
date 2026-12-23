@@ -136,7 +136,8 @@ $ aw init --address pve.lan --github-user octocat --token-secret-file ~/.config/
 | `--bridge` | The bridge the template is built on, before it is: clones take the template's |
 | `--pool` | Another pool than `aw-fleet` for the fleet's VMs |
 | `--tailscale` | `on` or `off`: whether to use Tailscale, written as `vpn: tailscale` or `vpn: none`. Its auth key is asked for at a terminal only; scripted, put it in the vault with `aw vault tailscale_auth_key --file <file>` |
-| `--certificate` | The SHA-256 fingerprint of the API's certificate to keep, where nothing on the host vouches for it: with nobody there, nothing else is kept |
+| `--certificate` | The SHA-256 fingerprint of the API's certificate to keep, where nothing on the host vouches for it: with nobody there, nothing else is kept. Where root SSH reads the host's CA, the CA's or the node's own certificate's matches |
+| `--set` | A setting's value for this run alone, as on every verb: init writes none, and its checks read the fleet's files, so they say so in a `note` line. `aw settings <name> --value <value>` writes one |
 | `--no-prompt` | Ask nothing, even at a terminal |
 
 A value given is held to the same rules as one typed, and fills only what is still unset: one equal to what is set

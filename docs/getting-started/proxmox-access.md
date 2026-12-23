@@ -233,7 +233,9 @@ credential, it works out what that is, with requests that carry none:
 2. Otherwise the host's own certificate files, read over root SSH: Proxmox's CA, `/etc/pve/pve-root-ca.pem`, where
    what the host presents chains to it with its name checked, so that the CA's renewals verify; else the node's own
    certificate (`/etc/pve/local/pveproxy-ssl.pem` where you installed one, else `/etc/pve/local/pve-ssl.pem`),
-   without its chain, its SHA-256 fingerprint recorded with it.
+   without its chain, its SHA-256 fingerprint recorded with it. Root SSH vouches for either, so no `--certificate` is
+   needed; one given is held to it: where the CA is kept, the CA's fingerprint or the node's own certificate's that
+   it presents, which chains to it, both match.
 3. Where what the address presents is none of the host's own, or nothing, as root SSH read them: a refusal, and
    nothing that carries the token is sent, since something else answers at that address.
 4. Where root SSH does not answer, nothing on the host vouches for what the address presents: `aw init` shows its
