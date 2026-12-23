@@ -1008,8 +1008,8 @@ def _keyed(folder: Path, public: object) -> str:
 
 def probe_line(said: Mapping[str, Any] | None) -> str:
     """The probe key's public line folder's record keeps (_keyed), "" where it keeps none."""
-    line = (said or {}).get(PROBE_LINE, "")
-    return line if isinstance(line, str) else ""
+    probe = (said or {}).get(PROBE_LINE, "")
+    return probe if isinstance(probe, str) else ""
 
 
 def _marked(
