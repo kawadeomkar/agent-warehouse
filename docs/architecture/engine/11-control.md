@@ -675,22 +675,28 @@ below). Every destroy waits for a person's approval, so the job runs only on wha
 one approved: it refuses, before it opens anything, a job that names no VM, whose inputs give no approved machine whole
 (name, identity and VMID: `Context.machines`), that carries no typed names, whose typed names (`confirm`, the approved
 names) differ from the VMs given - in the base's own words - or that names a VM no approval named. In the fleet's
-home and before anything is declared, a machine machines.yml lists is refused as a computer refuses it
-(`listed_of`, on the machines.yml text the service hands, a home handed none refused), the VMs named beside it
-kept; so a destroy reaches no machine's marker, whose removal is `release.py`'s alone. Then `delete` reads each VM
+home and before its host is opened, a machine machines.yml lists is refused as a computer refuses it
+(`listed_of`, on the machines.yml text the service hands, a home handed none refused; `Destroy.homed`, as a deploy's),
+the VMs named beside it kept; so a destroy reaches no machine's marker, whose removal is `release.py`'s alone. Then `delete` reads each VM
 as at a computer and holds it to the identity and VMID approved under its name
 (`How.held`, `held_refusal`; names taken with case, `-` and `_` alike): a VM renamed or made again since the ask is
 refused by name and nothing is deleted, and the base's second look holds each VM to that read until its deletion. The
 release, a name two VMs carry and the interlock are the base's run, under the job's grant: that host's change token,
-`vm_password`, `github_token` and the Tailscale API's credentials, which a release reads, and the hop's key, asked only
-where a VM takes the hop, nothing else of the vault; its grant is opened with the machines its approval names
+`vm_password`, `github_token` and the Tailscale API's credentials, which a release reads (none of them asked with
+`destroy_release` off but `vm_password` for a save, `opening._left`), and the hop's key, asked only where a VM takes the
+hop, nothing else of the vault; its grant is opened with the machines its approval names
 (`verbs.APPROVED`, `Allowed.handed`), so `host.key` hands their keys alone, and a release reaches each VM on the route a
-deploy's settles, signing through the relay. The Tailscale device's siblings are the VMs the handed SSH config's
-aliases place on another host, a host whose files the service could not hand among them (`destroy._elsewhere`). Each
-VM said gone is taken out of the keys the key holder files (`fleet_keys.unheld`, `host.unfile`), so the fleet key signs
-for it no more; one that stays filed is said and fails nothing. Its identity leaves the VMs taken (`fleet/taken.py`)
+deploy's settles, signing through the relay. The Tailscale device's siblings are the VMs the service's newest reads
+found on the fleet's other hosts, handed to the job (`layer.VMS`, `paths.Handed.vms`, `destroy._elsewhere`); where a
+host was never read, or its files could not be handed, the device is not deleted and the person is told to delete it
+by hand (`release.UNSEEN`), since one of that host's VMs may join under the same name (review 707's H1). A controller
+keeps no SSH alias of a VM, so the aliases stage is skipped and says the person's next `aw code` takes the alias out
+(`aliases.forget`). Each VM said gone is taken out of the keys the key holder files (`fleet_keys.unheld`,
+`host.unfile`, which a destroy's grant answers for its approved VMs alone), so the fleet key signs for it no more; one
+that stays filed is said and fails nothing. Its identity leaves the VMs taken (`fleet/taken.py`)
 only once the job has closed, for each VM it said deleted that its approval named, never before (Q10; the service's
-`_untook` on the jobs' `ended`; `tests/unit/test_control_destroy.py`). A
+`_untook` on the jobs' `ended`, made again for each closed destroy at the service's start, `_start_untook`;
+`tests/unit/test_control_destroy.py`). A
 save at a controller is sealed, never written out: the service gives a destroy the age recipients the store keeps
 (`saves.recipients`: the enrolled computer's key and the recovery key, `Saves.keep`) as its own argument `sealed`,
 whatever the client sent, and with `destroy_save_sessions` on and none kept the job refuses before its run, nothing
@@ -2627,7 +2633,8 @@ so, each read that would find nothing in the job's home handed or refused, each 
 `listed_of`: its text handed; L58, L46r); the alias file `_hold` reads for the names another host's VMs
 hold (L58); deploy's `_elsewhere` and `_hold` on every other host, whose token the grant does not give (L58, which
 refuses a deploy whose other hosts are unread); destroy's `_elsewhere` and the Tailscale siblings it feeds
-(`release.tailscale_sibling_labels`), read from the handed SSH config with the hosts unhanded (L46r); the host keys
+(`release.tailscale_sibling_labels`), read from the service's reads it hands (`layer.VMS`), a host unread keeping the
+device (L46r); the host keys
 (L58 refuses a VM whose key the job lacks,
 L59 hands and files them); the settings files the engine reads at `host.home` (`overrides.resolve`: `routes.own_options`,
 configure's adopted machines, `fleet.listed_names`; L58); and the GitHub App's opt-in, which production's deploy asks

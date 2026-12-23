@@ -83,6 +83,10 @@ HAND = (
 UNREAD = (
     "its node could not be read ({why}), so it was not logged out: delete its device {where}, or its login stays valid"
 )
+UNSEEN = (
+    "logged out; its device stays in your tailnet, since the VMs of {hosts} were not read to tell theirs from it:"
+    " delete it {where} once you have seen it is not one of theirs"
+)
 GONE = (
     "logged out; Tailscale had no such device (HTTP 404) - it was gone already, or is in a tailnet the API credential"
     " does not reach"
@@ -277,11 +281,13 @@ async def tailscale(
     marked: str | None = None,
     daemon: str = "",
     logout: Sequence[str] = LOGOUT,
+    unseen: Sequence[str] = (),
 ) -> Released:
     """The node logged out on the machine, a sign-in under way ended with it, then its device deleted here (device);
     marked, a listed machine's (card J13): its joined marker's first line, a login it does not record left and said,
     one it records failed where tailscale does not answer; daemon, tailscaled's unit as its release found it, never
-    started; logout, its command as root (LOGOUT, or detached: LATER)."""
+    started; logout, its command as root (LOGOUT, or detached: LATER); unseen, the hosts whose VMs (others) were not
+    read, its device then kept and said (UNSEEN, card L46r)."""
     import asyncio
 
     if not daemon:
@@ -320,6 +326,9 @@ async def tailscale(
             f"logged out; its device stays in your tailnet until you delete it {api.where}, or {again} joins as"
             f" {machine.hostname}-1"
         )
+        return Released(TAILSCALE, _later(clause) if later else clause, True)
+    if unseen:
+        clause = UNSEEN.format(hosts=", ".join(unseen), where=api.where)
         return Released(TAILSCALE, _later(clause) if later else clause, True)
     siblings = tailscale_sibling_labels(list(others), machine.hostname, machine.name)
     clause, kept = await asyncio.to_thread(device, api, node, machine.hostname, siblings, machine.kind)

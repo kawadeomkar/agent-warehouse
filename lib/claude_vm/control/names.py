@@ -30,6 +30,8 @@ API_CLIENTS: Final = "aw-api"
 KEY_CLIENTS: Final = "aw-keyclients"
 GROUPS: Final = MappingProxyType({API_CLIENTS: (JOB, BRIDGE), KEY_CLIENTS: (SERVICE, JOB, BRIDGE)})
 # §16.11
+APPROVED_MACHINES: Final = "machines"
+# §16.11
 OWN_GROUPS: Final = MappingProxyType({JOB: (SERVICE,)})
 
 
