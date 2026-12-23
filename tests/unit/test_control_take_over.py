@@ -151,8 +151,8 @@ def test_a_dead_controller_s_fleet_is_taken_back_in_order_and_control_retire_the
 
 def test_the_take_over_is_refused_with_nothing_asked_of_any_machine(tmp_path, monkeypatch, capfd) -> None:
     """A controller that answers, one whether it answers is unknown, --confirm beside it, an agent device, no terminal
-    and a record with nothing to take over: each refused, exit 1, on standard error, no passphrase read, nothing
-    done."""
+    and a record with nothing to take over: each refused, exit 1, on standard error, no passphrase read; a passphrase
+    not read ends it with its reader's status (client/control.py's passphrase). Nothing is done."""
     world = World(_home(tmp_path, _controlled()))
     _client(world.home)
     lost = rebuilt.Refused("unasked")
@@ -177,6 +177,8 @@ def test_the_take_over_is_refused_with_nothing_asked_of_any_machine(tmp_path, mo
     assert take_over.take_over(None, import_="x.age", take_over=True) == EXITS["refused"]
     assert capfd.readouterr().err.strip() == take_over.NO_TERMINAL
     monkeypatch.setattr(ask, "terminal", lambda: 0)
+    monkeypatch.setattr(take_over, "_passphrase", lambda: EXITS["cancelled"])
+    assert take_over.take_over(None, import_="x.age", take_over=True) == EXITS["cancelled"]
     records.write(world.home, _retiring())
     assert take_over.take_over(None, import_="x.age", take_over=True) == EXITS["refused"]
     assert capfd.readouterr().err.strip() == take_over.NOTHING.format(file=records.path(world.home))

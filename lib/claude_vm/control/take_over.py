@@ -265,10 +265,10 @@ def shown(home: Home, environ: Mapping[str, str]) -> list[str]:
     return lines
 
 
-def _passphrase() -> str | None:
+def _passphrase() -> str | int:
     from .client import control as later
 
-    return later._hidden(PROMPT)
+    return later.passphrase(lambda: later._hidden(PROMPT), sys.stderr, NO_PASSPHRASE)
 
 
 def take_over(run: Any, **values: Any) -> int:
@@ -304,9 +304,9 @@ def take_over(run: Any, **values: Any) -> int:
         return _said(f"error: {one_line(str(error), 300).removeprefix('error: ')}")
     except retire.Refused as refused:
         return _said(refused.sentence, refused.status)
-    typed = (_passphrase() or "") if plan.stage == retire.FRESH else ""
-    if plan.stage == retire.FRESH and not typed:
-        return _said(NO_PASSPHRASE)
+    typed = _passphrase() if plan.stage == retire.FRESH else ""
+    if isinstance(typed, int):
+        return typed
     from ..secret import Secret
 
     export = Path(os.path.abspath(os.path.expanduser(given)))
