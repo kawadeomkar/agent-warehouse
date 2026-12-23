@@ -692,6 +692,34 @@ async def test_an_agent_s_typed_names_are_not_accepted_and_the_person_types_them
 
 
 @pytest.mark.anyio
+async def test_a_destroy_naming_a_vm_the_newest_read_did_not_find_is_said_not_read_yet_never_differs(
+    tmp_path: Path,
+) -> None:
+    """Card L88 (review 725's M1): a destroy naming a VM the service's newest status read did not find, one a job has
+    just made, is refused confirm.unread at the ask, its names typed by a person or an agent's untyped, by a sentence
+    that says the read has not found it yet, never confirm.differs; names all found ask for the approval."""
+
+    async def found(verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
+        named = arguments.get("names")
+        return [FLEET[str(name)] for name in named if str(name) in FLEET] if isinstance(named, list) else []
+
+    async with _service(tmp_path, machines=found) as service:
+        typed = await service.ask(
+            "vm.destroy", LAPTOP, request_id="u1", names=["alpha", "gamma"], confirm="alpha,gamma"
+        )
+        untyped = await service.ask("vm.destroy", AGENT, request_id="u2", names=["gamma"])
+        asked = await service.ask("vm.destroy", LAPTOP, request_id="u3", names=["alpha"], confirm="alpha")
+    assert _code(typed) == _code(untyped) == approvals.NOT_READ and _code(asked) == approvals.REQUIRED
+    said = typed["error"]["message"]
+    assert said == approvals.REFUSALS[approvals.NOT_READ].message and "ask again once that read has landed" in said
+    assert [approvals.unfound(given, list(FLEET)) for given in (["alpha"], ["beta", "gamma"], "alpha")] == [
+        False,
+        True,
+        False,
+    ]
+
+
+@pytest.mark.anyio
 async def test_only_a_computer_s_passkey_not_revoked_approves(tmp_path: Path) -> None:
     async with _service(tmp_path) as service:
         soft, copy = Soft(), Soft(OTHER_SCALAR, COPY)

@@ -938,13 +938,14 @@ address in the jump case's network namespace; the job's first use files the VM's
 in with the fleet key through the relay. The job ends `succeeded`; the VM is a running member of the pool, its record
 `provisioned` and `keyed`, with no console password; its first boot's keys are the fleet key's line alone, in the
 product's form naming the fleet and the controller, as the scenario's fleet has no person's key and no `vm_password`;
-and the key holder's known-hosts file holds the VM's host key under its identity. Once a status read made due after the
-deploy has landed (the service knows the machines a request names from its newest read), a destroy of that VM asked the
-same way, its name typed, waits for an approval, which the computer's passkey kept from the passkeys step gives on the
-page; its job then ends `succeeded` (review 713's M-b): the VM gone from the fake, its host key unfiled from the key
-holder, its release logging out the VM's own Tailscale node (a mount namespace of the stand-in's own gives it that node,
-its sudo rule and no `tailscaled` unit) and never the control VM's, its device left to delete by hand as the fleet holds
-no API credential, and the person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`). Last, the hand step
+and the key holder's known-hosts file holds the VM's host key under its identity. Once the status read the deploy's end
+made due has landed, within three minutes and with nothing of the store written (the service knows the machines a
+request names from its newest read; card L88), a destroy of that VM asked the same way, its name typed, waits for an
+approval, which the computer's passkey kept from the passkeys step gives on the page; its job then ends `succeeded`
+(review 713's M-b): the VM gone from the fake, its host key unfiled from the key holder, its release logging out the
+VM's own Tailscale node (a mount namespace of the stand-in's own gives it that node, its sudo rule and no `tailscaled`
+unit) and never the control VM's, its device left to delete by hand as the fleet holds no API credential, and the
+person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`). Last, the hand step
 is refused at an address no interface holds, the updater refusing it with the mark, the key and the account as they
 were; stopped by `usermod` refusing the expiry, the controller marked handed over and the key file removed; run again,
 its ssh is refused by the key, `KEY_GONE`'s road, and the updater's next start expires the account. Review 605's M1, the

@@ -47,6 +47,7 @@ UNNAMED: Final = "approval.unnamed"
 UNNAMED_LIST: Final = "approval.unnamed_list"
 THEN_DIFFERS: Final = "approval.then_differs"
 SPENT: Final = "approval.spent"
+NOT_READ: Final = "confirm.unread"
 APPROVED: Final = "approved"
 COUNTER: Final = "counter.not_rising"
 PENDING: Final = "pending"
@@ -77,6 +78,11 @@ REFUSALS: Final = MappingProxyType(
         "confirm.needed": api.Error(api.LIVE, "the machines' names, as a person typed them, are needed"),
         "confirm.differs": api.Error(api.LIVE, "the names typed are not the machines the operation reaches"),
         "confirm.unasked": api.Error(api.LIVE, "the approval takes no typed names"),
+        NOT_READ: api.Error(
+            api.LIVE,
+            "the controller's newest status read found no machine of a name given: a VM made since is found by the read"
+            " the end of the job that made it starts, so ask again once that read has landed",
+        ),
         UNATTENDED: api.Error(api.LIVE, "a request no person's device made waits for no approval: it is not run"),
         UNNAMED: api.Error(api.LIVE, "a destroy names the machines it deletes: none is approved that names none"),
         UNNAMED_LIST: api.Error(
@@ -479,6 +485,13 @@ def differs(typed: str, names: Sequence[str]) -> str | None:
     the two are the same."""
     said, known = rules._set_of(typed), {name.replace("_", "-") for name in names}
     return next(iter([*sorted(said - known), *sorted(known - said)]), None)
+
+
+def unfound(given: object, names: Sequence[str]) -> bool:
+    """Whether a name a request gives is no machine's of names, the machines the service's newest read found for it,
+    compared as differs compares them (card L88)."""
+    said = [str(one).replace("_", "-") for one in given] if isinstance(given, list) else []
+    return bool(set(said) - {name.replace("_", "-") for name in names})
 
 
 def canonical(method: str, verb: str, arguments: Mapping[str, object], machines: Sequence[Machine], device: str) -> str:
@@ -942,6 +955,8 @@ class Approvals:
         if asked.verb in TYPED:
             if not asked.given.get("names"):
                 return refused(UNNAMED)
+            if unfound(asked.given["names"], [one.name for one in asked.machines]):
+                return refused(NOT_READ)
             typed = asked.given.get(CONFIRM)
             if row[1] == AGENT and typed is not None:
                 return refused("confirm.agent")

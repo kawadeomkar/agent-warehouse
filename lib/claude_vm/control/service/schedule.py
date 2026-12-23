@@ -159,6 +159,18 @@ class Scheduler:
         async with self._lock:
             return await self.store.write(functools.partial(_kept, name, operation, said, due_at, period))
 
+    async def due(self, name: str, at: int) -> bool:
+        """The row name, where the schedules hold it due after at, made due at at, its operation, arguments and period
+        kept, and the loop woken: whether it was; a row missing is never made. ValueError for a name or a time out of
+        put's form."""
+        if not _NAME.fullmatch(name) or not 0 <= at <= LATEST:
+            raise ValueError(f"no row of the schedules due at a time SQLite holds: {name!r} at {at!r}")
+        async with self._lock:
+            moved = await self.store.write(functools.partial(_hastened, name, at))
+        if moved:
+            self._woken.set()
+        return moved
+
     async def drop(self, prefix: str, kept: Collection[str]) -> list[str]:
         """Each row whose name starts with prefix and is none of kept deleted: the names deleted, in order. ValueError
         for a prefix that is not a row's name up to a dot, which would reach another kind's rows, or a str for kept."""
@@ -288,6 +300,11 @@ def _kept(
         return False
     _put(name, operation, arguments, due_at, period, connection)
     return True
+
+
+def _hastened(name: str, at: int, connection: sqlite3.Connection) -> bool:
+    moved = connection.execute("UPDATE schedules SET due_at = ? WHERE name = ? AND due_at > ?", (at, name, at))
+    return moved.rowcount == 1
 
 
 def _dropped(prefix: str, kept: frozenset[str], connection: sqlite3.Connection) -> list[str]:

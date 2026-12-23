@@ -516,13 +516,16 @@ def parts(
     told = notices.Notices(opened, trail.act, name, streams.watched, key, pushes, fault=_fault("notices"))
     watching: set[asyncio.Task[None]] = set()
 
+    scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
+
     def closed(job_id: str, state: str) -> None:
         import asyncio
 
         told.ended(job_id, state)
-        task = asyncio.create_task(_untook(made, read, job_id))
-        watching.add(task)
-        task.add_done_callback(watching.discard)
+        for each in (_untook(made, read, job_id), _reread(made, scheduler, job_id)):
+            task = asyncio.create_task(each)
+            watching.add(task)
+            task.add_done_callback(watching.discard)
 
     made = jobs.Jobs(
         opened,
@@ -539,7 +542,6 @@ def parts(
     async def cancel(job_id: str, by: str) -> bool:
         return await starting.cancel(job_id, by)
 
-    scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
     held = signins.Signins(
         opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving, place=read.place
     )
@@ -833,6 +835,19 @@ async def _untook(made: Jobs, read: Fleet, job: str) -> None:
             await _untaken(read, _approved_of(asked), await _deleted_said(made, job))
     except Exception as error:
         _fault("takes")(job, error)
+
+
+async def _reread(made: Jobs, scheduler: Scheduler, job: str) -> None:
+    """Review 725's M1 (card L88): the status read's row made due at once (Scheduler.due) once a deploy's or a destroy's
+    job has closed (Jobs' ended), whatever its end, so a VM it made, started or deleted is read then, never a period
+    later; another kind's passed over, a fault said."""
+    from claude_vm.control.job import status_read
+
+    try:
+        if await made.kind(job) in (names.DEPLOY, names.DESTROY):
+            await scheduler.due(status_read.ROW, scheduler.clock())
+    except Exception as error:
+        _fault("schedule")(job, error)
 
 
 def _approved_of(asked: Mapping[str, object]) -> set[object]:

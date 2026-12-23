@@ -20,7 +20,7 @@ import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -586,6 +586,87 @@ async def test_scheduler_kick_wakes_the_loop_at_once(tmp_path: Path) -> None:
                 break
             await asyncio.sleep(STEP)
         assert service.expired == [2000]
+
+
+@pytest.mark.anyio
+async def test_due_makes_a_row_held_due_at_once_wakes_the_loop_and_never_makes_one_missing(tmp_path: Path) -> None:
+    """Card L88: due makes a row due later due at the time given, its period kept, and wakes the loop, which starts it
+    then; a row due by then already is left as it is, a row missing is never made, and a name or a time out of put's
+    form is a ValueError."""
+    async with _service(tmp_path) as service:
+        service.scheduler.step = 3600
+        await service.scheduler.put("expiry", "expire", due_at=1900, period=900)
+        service.scheduler.start(service.api)
+        for _ in range(1000):
+            if service.scheduler.ticked_at is not None:
+                break
+            await asyncio.sleep(STEP)
+        assert service.expired == [] and await service.scheduler.due("expiry", 1000)
+        for _ in range(1000):
+            if service.expired:
+                break
+            await asyncio.sleep(STEP)
+        assert service.expired == [1000] and (await service.row("expiry"))[-1] == 1900
+        assert not await service.scheduler.due("expiry", 1950)
+        assert not await service.scheduler.due("missing", 1000)
+        assert await service.store.read(schedule.named) == {"expiry"}
+        for name, at in (("Expiry", 1000), ("expiry", -1)):
+            with pytest.raises(ValueError, match="no row"):
+                await service.scheduler.due(name, at)
+
+
+@pytest.mark.anyio
+async def test_a_deploy_s_or_a_destroy_s_job_makes_the_status_read_due_once_it_has_closed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Card L88 (review 725's M1): once a deploy's or a destroy's job has closed (Jobs' ended), whatever its end, the
+    service makes the status read's row due at once, so a VM it made or deleted is known then, never a period later;
+    another kind's job leaves the row due when it was, and a job still open makes nothing due."""
+    from claude_vm.control.job import status_read
+    from claude_vm.control.service import admission, audit
+    from claude_vm.control.service import main as service_main
+
+    monkeypatch.setattr(admission, "accounts", lambda: {})
+
+    class Living:
+        living = True
+
+        async def alive(self, job: str) -> bool:
+            return self.living
+
+    units, folder = Living(), tmp_path / "jobs"
+    kinds = {"2026121612000001": names.RENEW_GITHUB, "2026121612000002": names.DEPLOY}
+    kinds["2026121612000003"] = names.DESTROY
+    due: list[object] = []
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"))
+        starter = cast("Any", lambda granted: units)
+        made = service_main.parts(opened, trail, "control", "3.1.0", service_main.Unopened(), starter, folder=folder)
+        made.scheduler.clock = Clock(1000)
+        for job, kind in kinds.items():
+            (folder / job).mkdir(parents=True)
+            (folder / job / jobs.INPUTS).write_text(json.dumps({"method": kind, jobs.MACHINES: []}))
+            (folder / job / jobs.EVENTS).write_text("")
+            await opened.write(
+                lambda connection, job=job, kind=kind: connection.execute(
+                    "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) "
+                    "VALUES (?, ?, 'running', ?, '{}', 0)",
+                    (job, kind, job),
+                )
+            )
+        for job in kinds:
+            await made.scheduler.put(status_read.ROW, names.READ_STATUS, {}, due_at=1900, period=status_read.PERIOD)
+            for living in (True, False):
+                units.living = living
+                await made.jobs.settle(job)
+                await asyncio.gather(*made.watching)
+                due += await opened.read(
+                    lambda connection: connection.execute(
+                        "SELECT due_at FROM schedules WHERE name = ?", (status_read.ROW,)
+                    ).fetchone()
+                )
+        await trail.aclose()
+    assert due == [1900, 1900, 1900, 1000, 1900, 1000]
 
 
 def _found() -> dict[str, object]:

@@ -1543,15 +1543,7 @@ MADE_START = (
     "mount -t tmpfs scenario-made /lib/systemd/system\n"
     f"exec /usr/sbin/sshd -f {MADE_CONF}\n"
 )
-# the read job's row due now, as the scheduler's next tick finds it
-DUE = (
-    "import sqlite3, sys, time\n"
-    "from claude_vm.control.service import store\n"
-    "with sqlite3.connect(store.PATH, timeout=30) as connection:\n"
-    "    due = (int(time.time()), sys.argv[1])\n"
-    "    found = connection.execute('UPDATE schedules SET due_at = ? WHERE name = ?', due)\n"
-    "print(found.rowcount)\n"
-)
+LISTED_SECONDS = 180
 ASKING = (
     "import json, secrets, subprocess, sys, time\n"
     "key, account, seconds, mode, given = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]\n"
@@ -1579,12 +1571,13 @@ ASKING = (
     "elif mode == 'follow':\n"
     "    job = given\n"
     "elif mode == 'status':\n"
-    "    for ident in range(2, 602):\n"
+    "    for ident in range(2, int(seconds) + 2):\n"
     "        sent(ident, 'status', {})\n"
     "        said['shown'] = answer(ident)\n"
-    "        read = (said['shown'].get('result') or {}).get('read_job')\n"
-    "        if read and read != given:\n"
-    "            said['read'] = read\n"
+    "        hosts = (said['shown'].get('result') or {}).get('hosts') or {}\n"
+    "        vms = [vm for each in hosts.values() for vm in (each.get('report') or {}).get('vms') or ()]\n"
+    "        if any(vm.get('name') == given for vm in vms):\n"
+    "            said['read'] = (said['shown'].get('result') or {}).get('read_job')\n"
     "            break\n"
     "        time.sleep(1)\n"
     "else:\n"
@@ -1701,8 +1694,9 @@ def _made(container: str, base: str, seen: dict[str, Any], failed: list[str]) ->
 def _asked(container: str, mode: str, given: str) -> dict[str, Any]:
     """DEPLOYER's session over the bridge (ASKING): a method asked (mode ask, given its JSON), an approval's job read
     (mode approved, given its ID) or a job's ID given (mode follow), then the job followed to its end; or status asked
-    till it names a read job other than given (mode status)."""
-    session = ("python3", "-I", "-c", ASKING, DEPLOYER_KEY, names.BRIDGE, "900", mode, given)
+    each second, LISTED_SECONDS at most, till its newest read lists the VM named given (mode status)."""
+    seconds = str(LISTED_SECONDS) if mode == "status" else "900"
+    session = ("python3", "-I", "-c", ASKING, DEPLOYER_KEY, names.BRIDGE, seconds, mode, given)
     return _json(docker(container, *session, check=False, seconds=1000))
 
 
@@ -1739,15 +1733,15 @@ def _destroyed(container: str, base: str, identity: str, failed: list[str]) -> d
     VM gone from the fake; its host key unfiled from the key holder once gone; its release logging out the VM's own
     Tailscale node, never the control VM's, its device left to delete by hand (the fleet holds no API credential); and
     the person's alias left for their next aw code. The service knows the VM a request names from its newest status
-    read, so the read job is made due first and a read after the deploy waited for, as its schedule would run one."""
+    read, which the deploy's end made due (card L88): that read is waited for, LISTED_SECONDS at most, and nothing of
+    the store is written."""
     from claude_vm.control.keys import relay
     from claude_vm.engine import aliases
 
-    before = str(_asked(container, "status", "").get("read") or "")
-    due = docker(container, _current_python(), "-I", "-c", DUE, names.READ_STATUS, user=names.SERVICE, check=False)
-    read = _asked(container, "status", before)
-    if due != "1" or not read.get("read"):
-        failed.append(f"no status read of the controller's landed after the deploy: {due} {before} {read}")
+    read = _asked(container, "status", MADE)
+    if not read.get("read"):
+        shown = (read.get("shown") or {}).get("result") or read
+        failed.append(f"no status read listing {MADE} landed within {LISTED_SECONDS} s of the deploy's end: {shown}")
         return {"read": read}
 
     logouts = f"cat {TAILNET_STATE}/calls.log 2>/dev/null | grep -c '^logout'"

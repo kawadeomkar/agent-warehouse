@@ -1102,27 +1102,37 @@ UNASKED = (
     " VM named {names} is there already is not known, and a VM name belongs to one host: deploy {names} from a"
     " computer of the fleet's"
 )
+UNREAD = (
+    "{names} {be} not among the VMs the controller's newest status read of {host} found, and its key holder hands this"
+    " job the host keys of those alone: a VM made since is found by the read the end of the job that made it starts,"
+    " so ask again once that read has landed{why}"
+)
 UNFILED = (
-    "{names} {be} reached by no host key the controller's key holder hands this job, which it hands only for the VMs"
-    " the run names as the service last read them, and a job takes no key of a VM it did not make, one a stopped run"
-    " made among them: deploy {them} from a computer of the fleet's{why}"
+    "{names} {be} reached by no host key the controller's key holder hands this job, and a job takes no key of a VM it"
+    " did not make: where it holds none of {them}, as of a VM a stopped run made before it filed its key, destroy"
+    " {them} and deploy {them} again{why}"
 )
 
 
 def _unfiled(host: Host, targets: Sequence[Target]) -> None:
     """In a controller's job (paths.Handed), the key holder's keys of targets' VMs filed in the job's known-hosts file
-    (fleet_keys.taken, Host.held), then each VM of targets whose key it still lacks refuses the run, naming them
-    (UNFILED, cards L58 and L59). targets holds no VM the run made, whose key its step 8 takes (requested's made)."""
-    if host.layout.home.handed is None:
+    (fleet_keys.taken, Host.held), then each VM of targets whose key it still lacks refuses the run, naming them: those
+    the service's newest read of host did not find (Handed.vms) as UNREAD, else UNFILED (cards L58, L59 and L88).
+    targets holds no VM the run made, whose key its step 8 takes (requested's made)."""
+    handed = host.layout.home.handed
+    if handed is None:
         return
     identities = [target.identity for target in targets if target.kind == KIND and target.identity]
     why = fleet_keys.taken(host, identities) if identities else ""
     lacking = set(fleet_keys.lacking(identities))
     unfiled = [target.name for target in targets if target.kind == KIND and target.identity in lacking]
     if unfiled:
-        one, said = len(unfiled) == 1, f". {why.rstrip('.')}" if why else ""
-        them = "it" if one else "them"
-        raise Refused(UNFILED.format(names=", ".join(unfiled), be="is" if one else "are", why=said, them=them))
+        found = dict(handed.vms).get(host.name, ())
+        unread = [name for name in unfiled if name not in found]
+        named = unread or unfiled
+        one, said = len(named) == 1, f". {why.rstrip('.')}" if why else ""
+        fields = {"names": ", ".join(named), "be": "is" if one else "are", "why": said, "them": "it" if one else "them"}
+        raise Refused(UNREAD.format(host=host.name, **fields) if unread else UNFILED.format(**fields))
 
 
 def _listed_target(machine: machines.Machine) -> Target:
