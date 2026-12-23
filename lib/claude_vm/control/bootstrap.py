@@ -256,9 +256,11 @@ LISTED_UNSENT: Final = "machines.yml changed since the controller last took it, 
 LISTED_UNREAD: Final = "it answered in a form this aw does not read"
 LISTED_LARGE: Final = "it holds more than the controller hands a job ({most} bytes at most)"
 LISTED_HELD: Final = (
-    "it adds a machine, or widens one's user, automation or repos, which waits for a person's approval ({approval}):"
-    " approve it at the controller's page, then run this again, which sends it again"
+    "it gives {names} a machine, user, automation or repos the controller's copy does not, which waits for a person's"
+    " approval ({approval}): approve it at {link}, then run this again, which sends it again"
 )
+LISTED_WIDER: Final = "a machine"
+LISTING: Final = "listing.json"
 UNREAD_DIGEST: Final = "unread"
 UNLISTED_NOW: Final = (
     "{name}: machines.yml lists it no longer, so it is taken off the hand-over's list, nothing changed on it; its"
@@ -1033,7 +1035,8 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
     """The fleet's machines.yml sent to controller (machines.listed, over this computer's session) where it is not the
     copy the controller took last (imported_machines, the digest kept; review 682's M1), its digest then kept:
     LISTED_SENT, or "" where nothing was sent. Refused (LISTED_UNSENT) where it was not, one that widens a machine said
-    as waiting for its approval (LISTED_HELD), its request_id the text's digest's, so a run again spends it (L44c)."""
+    as waiting for its approval (LISTED_HELD), its request_id one ask's, kept in LISTING while that text waits (_ask;
+    card L44c, review 703's H1)."""
     import hashlib
 
     from ..fleet import export, paths
@@ -1062,26 +1065,75 @@ def _relisted(home: paths.Home, controller: str, environ: Mapping[str, str], con
     except (state.Unenrolled, transport.Skewed, transport.Lost) as unreached:
         why = str(unreached)
     else:
+        asking = _ask(folder, digest)
         try:
-            sent = hashlib.sha256(text.encode()).hexdigest()
-            answer = session.call(controls.LISTED, {"text": text, "request_id": sent[:32]})
+            answer = session.call(controls.LISTED, {"text": text, "request_id": asking.get("request", "")})
         except transport.Answered as answered:
             approval = answered.facts.get(APPROVAL)
             held = answered.code == REQUIRED and isinstance(approval, str)
-            why = LISTED_HELD.format(approval=approval) if held else ""
+            wider = ", ".join(_wider(home, str(asking.get("sent", "")), text)) or LISTED_WIDER
+            named = {
+                "names": wider,
+                "approval": approval,
+                "link": answered.facts.get("link") or "the controller's page",
+            }
+            why = LISTED_HELD.format(**named) if held else ""
             why = why or ": ".join([answered.code, answered.message, *map(str, answered.facts.values())])
+            _asked(folder, asking if held else {**asking, "request": ""})
         except transport.Lost as lost:
             session.end()
             why = str(lost)
         else:
-            held = {"digest": hashlib.sha256(text.encode()).hexdigest(), "listed": True}
-            why = "" if answer == held else LISTED_UNREAD
+            sent = {"digest": hashlib.sha256(text.encode()).hexdigest(), "listed": True}
+            why = "" if answer == sent else LISTED_UNREAD
+            _asked(folder, {"sent": text} if answer == sent else {**asking, "request": ""})
         finally:
             session.close()
     if why:
         raise Refused(LISTED_UNSENT.format(why=one_line(why, 600).removeprefix("error: ").rstrip(".")))
     _listed_taken(folder, digest)
     return LISTED_SENT
+
+
+def _ask(folder: Path, digest: str) -> dict[str, str]:
+    """LISTING's state for a send of the text of digest: the request kept while that text waits, else a new one,
+    kept before the call so a lost answer is asked again under it; and the text the controller took last (sent)."""
+    import secrets
+
+    try:
+        kept = json.loads((folder / LISTING).read_text())
+    except (OSError, ValueError):
+        kept = {}
+    kept = {key: str(value) for key, value in kept.items()} if isinstance(kept, dict) else {}
+    request = kept.get("request", "") if kept.get("digest") == digest else ""
+    asking = {"sent": kept.get("sent", ""), "digest": digest, "request": request or secrets.token_hex(16)}
+    _asked(folder, asking)
+    return asking
+
+
+def _asked(folder: Path, kept: Mapping[str, str]) -> None:
+    from .. import store as atomic
+
+    atomic.replace(folder / LISTING, json.dumps(dict(kept), indent=2) + "\n", 0o600)
+
+
+def _wider(home: paths.Home, sent: str, text: str) -> tuple[str, ...]:
+    """The machines text gives what sent did not (controls.widened, by this computer's reader); none where sent is not
+    known or either cannot be read."""
+    import dataclasses
+
+    from ..fleet import machines, overrides
+    from ..fleet import paths as fleet_paths
+    from .service import controls
+
+    def read(given: str) -> tuple[Any, ...]:
+        handed = fleet_paths.Handed(given, "", "", lambda host: overrides.read(home, host))
+        return tuple(machines.load(dataclasses.replace(home, handed=handed), vms=()))
+
+    try:
+        return controls.widened(read(sent), read(text)) if sent else ()
+    except (ValueError, OSError):
+        return ()
 
 
 def _listed_taken(folder: Path, digest: str) -> None:
