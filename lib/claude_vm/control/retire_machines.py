@@ -231,7 +231,8 @@ async def _taken(each: Machine, fleet: str, controller: str, key: ssh_keys.Key) 
     taking, mixed = _ours(login, fleet, controller, key)
     told: list[str] = []
     if taking:
-        given = keylines.Given(tuple(sorted(taking - {key.fingerprint}))) if taking - {key.fingerprint} else None
+        recorded = tuple(sorted(taking - {key.fingerprint}))
+        given = keylines.Given(recorded) if recorded else None
         try:
             removed = await each.remove((key,), given, login)
         except keylines.Refused as refused:
