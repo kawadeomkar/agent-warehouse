@@ -53,6 +53,7 @@ from test_control_adopted import (
 
 from claude_vm.control import adopted, bootstrap
 from claude_vm.control.client import adopting, remote
+from claude_vm.control.client import repair as client_repair
 from claude_vm.engine import adoption, deploy
 from claude_vm.engine import fleet as fleets
 from claude_vm.fleet import record as records
@@ -323,7 +324,8 @@ def test_end_to_end_at_a_client_with_no_vault_a_deploy_sends_adopts_hands_over_a
             acts.append(("scan", name))
             return await super().scanned(name)
 
-    def asked(controller, control_dir, verb, run, values, *, browse=None) -> int:
+    def asked(controller, control_dir, verb, run, values, *, browse=None, repair=None) -> int:
+        assert repair is not None and repair.func is client_repair.offer
         acts.append(("asked", verb.name, tuple(values["names"]), values.get("adopt"), run))
         return EXITS["done"]
 
