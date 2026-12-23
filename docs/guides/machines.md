@@ -151,16 +151,16 @@ reaches more `repos`, waits for a person's approval on the control VM's page; th
 approval's ID and its page, and once it is approved, the same command run again sends it. A change that only takes a
 machine out or narrows one goes through at once.
 
-A hand-over whose proof fails leaves the machine as it was: its key line taken out, no marker, and the machine taken
-off the control VM's copy of `machines.yml` again (the next command naming a machine sends the file whole, so an
-approval may be asked again). A machine whose sudo asks for a password fails there. Where the control VM files another
+A hand-over whose proof fails leaves the machine as it was: its key line taken out and no marker. It stays on the
+control VM's copy of `machines.yml`, unproved, and the control VM's jobs refuse it until a hand-over succeeds; your
+other commands go on as before. A machine whose sudo asks for a password fails there. Where the control VM files another
 host key for the machine (it was installed again), the run says so: `aw release pi` gives it up, then `aw deploy pi` at
 your computer adopts it again and hands it over. A machine handed over already needs only `aw deploy pi`.
 
-`aw deploy pi --detach` at your computer runs the adoption detached, as a VM's run is, and then asks the control VM's
-job detached: `aw logs` lists the control VM's jobs, then your computer's own runs, and `aw logs <job>` or `aw cancel
-<job>` of one of yours reads or stops it there. `aw release pi` of a machine handed over takes its name typed, or
-`--confirm=pi` with no terminal; a bare `--confirm` is refused.
+`aw deploy pi --detach` at your computer runs the adoption detached, as a VM's run is, and asks the control VM's job in
+the same run, whose log and exit status say how it went: `aw logs` lists the control VM's jobs, then your computer's own
+runs, and `aw logs <job>` or `aw cancel <job>` of one of yours reads or stops it there. `aw release pi` of a machine
+handed over takes its name typed, or `--confirm=pi` with no terminal; a bare `--confirm` is refused.
 
 ## The automation account
 

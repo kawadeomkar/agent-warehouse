@@ -179,13 +179,12 @@ def test_a_client_refuses_save_without_a_job_and_says_a_refusal_or_an_answer_out
 def test_at_a_client_logs_lists_its_own_runs_after_the_controller_s_jobs_and_reads_and_cancels_one_here(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Review 700's L8 (card L44d): at a client, aw logs lists the controller's jobs, then this computer's own runs (a
-    deploy's adoption, a release) under OWN, nothing more where it has none; logs and cancel of a run of its own read it
+    """Review 700's L8 (card L44d): at a client, aw logs lists the controller's jobs, then this computer's own runs
+    under a heading that says so alone (review 716's L2), nothing where it has none; logs and cancel of one read it
     here (runs/listing.py's logs, runs/stop.py's cancel), never asking the controller; another job's ID is the
     controller's."""
     import dataclasses
 
-    from claude_vm.control.client import logs
     from claude_vm.fleet import record
     from claude_vm.runs import job as jobs
     from claude_vm.runs import stop
@@ -215,7 +214,8 @@ def test_at_a_client_logs_lists_its_own_runs_after_the_controller_s_jobs_and_rea
     own = jobs.create(paths.jobs_dir(home), "deploy", "aw deploy pi", "listed", ["pi"], {"kind": "detach"}, True)
     assert client_run("logs") == EXITS["done"]
     printed = capsys.readouterr().out.splitlines()
-    assert printed[:3] == ["the controller's jobs", "", logs.OWN] and printed[3].split()[0] == "JOB", printed
+    assert printed[:3] == ["the controller's jobs", "", "This computer's own runs:"], printed
+    assert printed[3].split()[0] == "JOB", printed
     assert printed[4].split()[0] == own.id and "aw deploy pi" in printed[4], printed
     events.clear()
     assert client_run("logs", job=own.id, follow=True) == client_run("cancel", job=own.id) == EXITS["done"]

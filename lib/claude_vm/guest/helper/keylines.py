@@ -121,25 +121,34 @@ def rewritten(
     return opened(word, home, account, replace, hold=_locked)
 
 
-def removed(word: str, home: str, account: str, remove: frozenset[str], keep: frozenset[str]) -> dict[str, object]:
+def removed(
+    word: str, home: str, account: str, remove: frozenset[str], keep: frozenset[str], newline: bool = False
+) -> dict[str, object]:
     """The lines whose key's fingerprint is one of remove, and none of keep, taken out of the file a word names (as
-    rewritten): its answer, with how many lines were taken out, or, where it was read and not replaced, are left."""
-    return _taken_out(word, home, account, lambda printed: printed in remove and printed not in keep)
+    rewritten; newline, the newline the add gave its last line taken out again where the line taken is the last): its
+    answer, with how many lines were taken out, or, where it was read and not replaced, are left."""
+    return _taken_out(word, home, account, lambda printed: printed in remove and printed not in keep, newline)
 
 
-def _taken_out(word: str, home: str, account: str, taking: Callable[[str], bool]) -> dict[str, object]:
+def _taken_out(
+    word: str, home: str, account: str, taking: Callable[[str], bool], newline: bool = False
+) -> dict[str, object]:
     """The key lines whose fingerprint taking takes taken out of the file a word names, as removed answers."""
     taken = [0]
 
     def edit(lines: list[bytes]) -> list[bytes] | None:
-        kept = []
+        kept: list[bytes] = []
+        last = False
         for line in lines:
             key = parsed(line.decode("utf-8", "surrogateescape"))
             printed = fingerprint(key[0]) if key is not None else None
-            if printed is not None and taking(printed):
+            last = printed is not None and taking(printed)
+            if last:
                 taken[0] += 1
             else:
                 kept.append(line)
+        if newline and last and kept and kept[-1].endswith(b"\n"):
+            kept[-1] = kept[-1][:-1]
         return kept if taken[0] else None
 
     answer = rewritten(word, home, account, edit)
@@ -197,9 +206,9 @@ def _made(folder: int, base: str, data: bytes) -> dict[str, object]:
 def added(words: list[str], home: str, account: str, line: str) -> dict[str, object]:
     """line, one key's line in the product's form or a person's (adding), put on the account: held, or declined (its
     owner's no), where a file a word names holds a line of its key, or a copy of one commented out; else added at the
-    end of the first word's file, under a lock on its folder, a newline given to its last line first, the file made 0600
-    and ~/.ssh 0700 where missing. The answer: the file and its state (absent where its folder is missing), refused and
-    why, or failed and the errno's name."""
+    end of the first word's file, under a lock on its folder, a newline given to its last line first (newline), the file
+    made 0600 and ~/.ssh 0700 where missing. The answer: the file and its state (absent where its folder is missing),
+    refused and why, or failed and the errno's name."""
     blob = parsed(line)
     assert blob is not None
     printed, data = fingerprint(blob[0]), line.encode("utf-8") + b"\n"
@@ -233,7 +242,8 @@ def added(words: list[str], home: str, account: str, line: str) -> dict[str, obj
         if seen.st_nlink > 1:
             return {"state": "refused", "why": "hard-links"}
         ending = b"\n" if now and not now.endswith(b"\n") else b""
-        return _written(folder, base, seen, now + ending + data) or {"state": "added"}
+        given = {"newline": True} if ending else {}
+        return _written(folder, base, seen, now + ending + data) or {"state": "added", **given}
 
     return opened(first, home, account, put, hold=_locked)
 
@@ -344,7 +354,7 @@ def where(
 ) -> tuple[str, str, list[str], frozenset[str], frozenset[str], dict[str, str] | None] | None:
     """What verb was asked, held to its shape: the account; files' sshd (a test's alone) and connection (held, None
     where none was given); list's and remove's files; remove's fingerprints to remove and to keep. None for anything
-    else."""
+    else; remove's newline, where asked, one of its files."""
     if not isinstance(asked, dict) or not isinstance(asked.get("account"), str):
         return None
     account, sshd = asked["account"], asked.get("sshd", SSHD)
@@ -359,9 +369,11 @@ def where(
             return None
         return account, sshd, [], frozenset(), frozenset(), given
     shape = {"account", "files"} if verb == "list" else {"account", "files", "remove", "keep"}
-    if verb not in ("list", "remove") or set(asked) != shape:
+    if verb not in ("list", "remove") or set(asked) - {"newline"} != shape or ("newline" in asked and verb == "list"):
         return None
     words = _held(asked["files"], file_word, FILES_MOST)
+    if "newline" in asked and (words is None or asked["newline"] not in words):
+        return None
     remove = _held(asked.get("remove", []), FINGERPRINT.fullmatch, KEYS_MOST)
     keep = _held(asked.get("keep", []), FINGERPRINT.fullmatch, KEYS_MOST)
     if words is None or remove is None or keep is None:
@@ -413,4 +425,5 @@ def main(verb: str, asked: object, home: str | None = None) -> int:
     home = home or os.path.expanduser("~")
     if verb == "list":
         return _answered(DONE, {"files": [listed(word, home, account) for word in words]})
-    return _answered(DONE, {"files": [removed(word, home, account, remove, keep) for word in words]})
+    newline = isinstance(asked, dict) and asked.get("newline")
+    return _answered(DONE, {"files": [removed(word, home, account, remove, keep, word == newline) for word in words]})

@@ -822,11 +822,13 @@ def test_handed_over_through_the_helper_an_edited_line_left_and_a_linked_file_ke
     assert (_record(home).controller, _record(home).handing_over) == (CONTROLLER, None)
 
 
+@pytest.mark.parametrize("ending", ["\n", ""], ids=["a last newline", "none"])
 def test_a_failed_proof_through_the_helper_leaves_the_file_byte_for_byte_and_the_marker(
-    tmp_path, monkeypatch, engine_guard, job
+    tmp_path, monkeypatch, engine_guard, job, ending
 ) -> None:
+    """Card L89: newline or none at the file's end, the add's newline taken out with its line (M-4's C5)."""
     made = _reached(tmp_path, engine_guard, "shut")
-    before = f"# the owner's\n{PERSON}\n\n{_line(5, 'a laptop', 'no-pty')}\n"
+    before = f"# the owner's\n{PERSON}\n\n{_line(5, 'a laptop', 'no-pty')}{ending}"
     path = _keys(made["shut"], before)
     name = _slashed(made["shut"], _marked("shut"))
     _on_stand_ins(monkeypatch, made)

@@ -406,6 +406,7 @@ def _asked(
     session: Fake | BaseException | list[Fake | BaseException],
     browse: control.Browse | None = None,
     repair: remote.Repair | None = None,
+    stopping: threading.Event | None = None,
     **run: object,
 ) -> tuple[int, str, str, list[int]]:
     """verb asked through remote.asked, each connect the next of session (the one session, where not a list, again
@@ -434,6 +435,7 @@ def _asked(
         err=err,
         browse=browse,
         repair=repair,
+        stopping=stopping,
     )
     return status, out.getvalue(), err.getvalue(), opened
 
@@ -578,6 +580,21 @@ def test_a_start_that_waits_for_an_approval_says_it_opens_its_page_and_follows_i
         line = printer.said(last, {**named, "list": Line("logs", host_flag=""), "why": "gone"})
         assert (got, out, err.splitlines()[-1]) == (status, "", line)
         assert err.splitlines()[0] == control.LINKED.format(link=PAGE, **named)
+
+
+def test_a_detached_run_s_approval_wait_ends_at_its_cancel_saying_the_approval_still_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review 720's L1 (card L44d): a detached run's ask whose start waits for an approval reads it no more once the
+    run's stopping is set (its cancel), saying the approval still waits there: cancelled, no job followed."""
+    monkeypatch.setattr(control, "POLL", 0.0)
+    stopping = threading.Event()
+    stopping.set()
+    session = Fake([], answers={"deploy": REQUIRED, "approval.read": [PENDING, GIVEN]})
+    got, out, err, _ = _asked(tmp_path, "deploy", {"names": ["pi"]}, session, stopping=stopping, detached_run=True)
+    named = {"approval": APPROVAL, "controller": CONTROLLER, "list": Line("logs", host_flag="")}
+    assert (got, out) == (EXITS["cancelled"], "") and err.splitlines()[-1] == printer.said(remote.UNWAITED, named), err
+    assert [method for method, _ in session.calls] == ["deploy"]
 
 
 def test_a_start_whose_answer_is_lost_or_interrupted_is_asked_again_with_its_request_id_and_followed(

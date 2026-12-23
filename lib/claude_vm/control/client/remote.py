@@ -10,6 +10,7 @@ import functools
 import re
 import secrets
 import sys
+import threading
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -249,6 +250,16 @@ def relisted(
     return None
 
 
+def _sleeping(stopping: threading.Event) -> Callable[[float], None]:
+    """An approval's wait between its reads that ends as a Ctrl-C once stopping is set."""
+
+    def sleep(seconds: float) -> None:
+        if stopping.wait(seconds):
+            raise KeyboardInterrupt
+
+    return sleep
+
+
 def _worse(here: int, there: int) -> int:
     """The worse of a deploy's two exit statuses, its adoption here and its job at the controller (J6's order)."""
     for meaning in ("cancelled", "failed", "refused", "machine_refused", "left_out"):
@@ -281,11 +292,13 @@ def asked(
     err: IO[str] | None = None,
     browse: control.Browse | None = None,
     repair: Repair | None = None,
+    stopping: threading.Event | None = None,
 ) -> int:
     """verb asked of controller, each line said on out or err: the exit status the same run has at a computer. A
-    request that waits for an approval says it, its page opened by browse, and is followed once approved. Given repair
-    (a computer's deploy, card L82), it is asked as one that can be offered its template's repair (OFFER_CAN): one
-    offered (verbs.REPAIR) runs repair and is asked again with its answer, or ends with its exit status."""
+    request that waits for an approval says it, its page opened by browse, and is followed once approved, its wait
+    ended as a Ctrl-C's once stopping is set (a detached run's cancel). Given repair (a computer's deploy, card L82),
+    it is asked as one that can be offered its template's repair (OFFER_CAN): one offered (verbs.REPAIR) runs repair
+    and is asked again with its answer, or ends with its exit status."""
     out, err = out or sys.stdout, err or sys.stderr
     command = Line(verb.name, host_flag="")
     plain = {name: value for name, value in values.items() if value is not None}
@@ -381,7 +394,10 @@ def asked(
                 ):
                     raise
                 print(control.waits(approval, answered.facts.get("link"), controller.controller, browse), file=err)
-                job, session = _approved(approval, made[-1], reopen)
+                if stopping is None:
+                    job, session = _approved(approval, made[-1], reopen)
+                else:
+                    job, session = _approved(approval, made[-1], reopen, sleep=_sleeping(stopping))
             if run.detach or run.detached_run:
                 stopped = _stop(session, job, controller, err, err) if cancel else None
                 named = {"id": job, "controller": controller.controller, "follow": _again(job)}

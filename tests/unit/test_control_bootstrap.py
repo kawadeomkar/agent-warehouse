@@ -1497,7 +1497,7 @@ class _Adopted:
             self.lines.append(f"{self.key.type} {self.key.data} agent-warehouse")  # type: ignore[attr-defined]
         return keylines.Added(".ssh/authorized_keys", state, keylines.SSHD)
 
-    async def undo(self) -> str:
+    async def undo(self, added: object) -> str:
         from claude_vm.control import adopted
 
         self.lines = [each for each in self.lines if each not in self.keyed()]
@@ -1823,13 +1823,12 @@ def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_sc
     assert found is not None and found.handing_over == over
 
 
-def test_a_joined_computer_sends_machines_yml_where_it_changed_and_a_failed_proof_takes_the_machine_off_the_copy(
+def test_a_joined_computer_sends_machines_yml_only_where_it_changed_since_the_controller_took_it(
     tmp_path, monkeypatch
 ) -> None:
     """Card L44d: a computer joined to the controller keeps no bootstrap record, so the digest of what the controller
-    took last is kept in LISTING (taken) and machines.yml sent only where it differs. A failed proof at a client sends
-    the file without that machine (_unlisted_here): the controller's reader reads the rest as the file gives them, and
-    the next verb naming a machine sends the file whole again; a send that fails says the machine stays on the copy."""
+    took last is kept in LISTING (taken), through a held or a lost send, and machines.yml sent only where it
+    differs."""
     from claude_vm.control.client import transport
 
     home, named = _home(tmp_path), record.new_id()
@@ -1863,16 +1862,15 @@ def test_a_joined_computer_sends_machines_yml_where_it_changed_and_a_failed_proo
     assert control._relisted(home, named, environ, connect=lambda *_: Lost()) == "" and len(sent) == 1
     file = listing.read_text()
     assert sent == [file] and json.loads((folder / control.LISTING).read_text())["sent"] == file
-    said = control._unlisted_here(home, named, environ, "PI", connect=lambda *_: Session())
-    assert said == control.UNLISTED_SENT.format(name="PI", controller=named), said
-    handed = paths.Handed(sent[-1], "", "", lambda host: overrides.read(home, host))
-    rest = fleet_machines.load(dataclasses.replace(home, handed=handed), vms=())
-    assert rest == [one for one in fleet_machines.load(home, vms=()) if one.name != "pi"] and len(rest) == 1
+    digest = hashlib.sha256(file.encode()).hexdigest()
+    assert json.loads((folder / control.LISTING).read_text())[control.LISTING_TAKEN] == digest
+    listing.write_text(file + "box:\n  address: 192.0.2.70\n  user: me\n")
+    with pytest.raises(control.Refused, match="did not answer"):
+        control._relisted(home, named, environ, connect=lambda *_: Lost())
+    assert json.loads((folder / control.LISTING).read_text())[control.LISTING_TAKEN] == digest
     assert control._relisted(home, named, environ, connect=lambda *_: Session()) == control.LISTED_SENT
-    assert sent[-1] == file and len(sent) == 3
-    unsent = control._unlisted_here(home, named, environ, "pi", connect=lambda *_: Lost())
-    assert unsent.startswith(f"pi stays on the controller {named}'s copy") and "did not answer" in unsent, unsent
-    assert control._relisted(home, named, environ, connect=lambda *_: Lost()) == "" and control._dumped({}) == ""
+    assert sent == [file, listing.read_text()]
+    assert control._relisted(home, named, environ, connect=lambda *_: Lost()) == ""
 
 
 def test_a_run_again_goes_to_the_adopted_hand_over_with_no_option_but_the_bootstrap_s(tmp_path, monkeypatch, capsys):

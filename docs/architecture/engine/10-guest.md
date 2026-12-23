@@ -407,9 +407,11 @@ holds, which still log in (`not-the-account-s`); one with more than one hard lin
 line goes, nothing is written. A removal ends no open connection: the outcome's `said` says so (`STILL_OPEN`), and
 ending the sessions is card L26's. `keylines-add` (`add`, card L19) puts one key's line in the product's form on, with
 no options: held where a file sshd reads holds a line of its key, declined where a copy of one commented out stands
-(the owner's no), else added at the end of the first file under the same lock, a newline given to a last line first,
-the file made 0600 and `~/.ssh` 0700 where missing, and another account's file or one of two hard links refused as a
-removal refuses them. `keylines-only` (`only`, card L19c) leaves an automation account with one key: once a line of
+(the owner's no), else added at the end of the first file under the same lock, a newline given to a last line first
+(said, `newline`), the file made 0600 and `~/.ssh` 0700 where missing, and another account's file or one of two hard
+links refused as a removal refuses them. The undo of a hand-over's refused proof (`Over.undo`, [§16.11](11-control.md))
+names that file to `keylines-remove` (`newline`), which takes the newline out with the line where that line is still
+the file's last, so the file is left byte for byte, newline or none (card L89); every other removal keeps it. `keylines-only` (`only`, card L19c) leaves an automation account with one key: once a line of
 that key stands in a file sshd reads for the account (else `unkept`, nothing changed), every other key's line is taken
 out of each file as `keylines-remove` takes one out, under the same lock and with the same refusals; the engine's side
 refuses vm_user's account, whose keys are the person's. `tests/unit/test_aw_keylines.py` holds it in its own process, on a

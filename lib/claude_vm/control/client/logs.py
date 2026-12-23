@@ -36,7 +36,7 @@ UNSAVED: Final = "error: job {id}'s copy cannot be kept on this computer: {why}"
 NO_FOLDER: Final = "LOG_DIR is empty, so this computer keeps no log"
 LOST_LOST: Final = "error: the connection to the controller ended while job {id}'s log was read ({why}): read it again"
 INTERRUPTED: Final = "{command}: interrupted"
-OWN: Final = "This computer's own runs (each adoption and release it ran itself):"
+OWN: Final = "This computer's own runs:"
 
 Connect = Callable[[state.Controller, Path], transport.Session]
 
@@ -97,8 +97,8 @@ def asked(
 
 
 def own(where: Home, out: IO[str] | None = None) -> None:
-    """This computer's own runs (a deploy's adoption, a release: card L44d, review 700's L8) listed after the
-    controller's jobs, under OWN, as aw logs lists a computer's; nothing where there are none."""
+    """This computer's own runs, every job of its jobs folder (a deploy's adoption among them: card L44d, review 700's
+    L8), listed after the controller's jobs, under OWN, as aw logs lists a computer's; nothing where there are none."""
     from claude_vm.fleet import paths
     from claude_vm.runs import job as jobs
     from claude_vm.runs import listing
