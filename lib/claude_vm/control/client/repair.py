@@ -1,8 +1,8 @@
 """A deploy at a controller's client whose host's base template waits for its repair (card L82, §16.11): offered at
-this computer, which runs it as `deploy --only template` runs, by the fleet's settings as the controller keeps them,
-over its own root SSH, the pool's mark read and the host read with the administrator's login typed here in the
+this computer, which runs it as `deploy --only template` runs, by the fleet's and host's settings the controller's jobs
+read, over its own root SSH, the pool's mark read and the host read with the administrator's login typed here in the
 vault's token's place; the deploy then asked again, the repair made or left. Where it cannot run here, its line says
-why and who can, and the deploy is asked as it is."""
+why and who can, and the deploy is asked as it is; a Ctrl-C before the login's question ends the run."""
 
 from __future__ import annotations
 
@@ -39,8 +39,8 @@ SEEDED: Final = (
 )
 # §16.11
 UNREAD: Final = (
-    "{text} It is not made here: the settings the controller keeps, which it is built by, could not be read ({why})."
-    " The deploy is asked as it is."
+    "{text} It is not made here: the settings the controller's jobs read, which it is built by, could not be read"
+    " ({why}). The deploy is asked as it is."
 )
 # §16.11
 UNMADE: Final = (
@@ -73,6 +73,8 @@ def offer(
     if not patterns.full("current_host", host):
         return remote.OFFER_LEFT
     found = _layers(where, controller, control_dir, host, environ)
+    if isinstance(found, int):
+        return found
     if isinstance(found, str):
         return _left(UNREAD, text=text, why=found)
     layers, route = found
@@ -85,7 +87,7 @@ def offer(
     status = deploy.repaired(run, functools.partial(opened, layers, seen), layers, host=host)
     if status == EXITS["done"]:
         return remote.OFFER_MADE if OPENED in seen else remote.OFFER_LEFT
-    return _left(UNMADE, host=host) if ASKED not in seen else status
+    return _left(UNMADE, host=host) if ASKED not in seen and status != EXITS["cancelled"] else status
 
 
 def _left(form: str, **named: str) -> str:
@@ -97,21 +99,25 @@ def _left(form: str, **named: str) -> str:
 
 def _layers(
     where: Home, controller: Controller, control_dir: Path, host: str, environ: Mapping[str, str]
-) -> tuple[Layers, object] | str:
-    """host's layers under the settings the controller keeps (client/settings.py's layered) and its template's route
-    by them; else why they could not be read, in a few words."""
+) -> tuple[Layers, object] | str | int:
+    """host's layers by the layer the controller's jobs read (client/settings.py's layer_of and layered) and its
+    template's route by them; else why they could not be read, in a few words, or EXITS' cancelled at a Ctrl-C."""
+    from claude_vm.control import layer
     from claude_vm.control.client import settings, transport
     from claude_vm.fleet import overrides, paths
 
     said = io.StringIO()
-    command = Line("deploy", {"only": "template"}, host_flag="")
-    held = settings._held(controller, control_dir, command, transport.connect, said)
-    if isinstance(held, int):
-        return one_line(said.getvalue(), SAID_MOST).removeprefix("error: ")
+    command = Line("deploy", {}, host_flag="")
+    found = settings.layer_of(controller, control_dir, command, transport.connect, said, host)
+    if found == EXITS["cancelled"]:
+        print(said.getvalue(), end="", file=sys.stderr)
+        return EXITS["cancelled"]
+    if not isinstance(found, Mapping):
+        return one_line(said.getvalue() or str(found), SAID_MOST).removeprefix("error: ")
     try:
-        layers = settings.layered(where, host, held[0], controller.controller, environ)
+        layers = settings.layered(where, host, found, environ)
         route = overrides.resolve(where, host, {}, environ=environ, layers=layers)["proxmox_template_route"].value
-    except (overrides.Refused, paths.Refused, ValueError) as error:
+    except (overrides.Refused, paths.Refused, layer.Unread, ValueError) as error:
         return one_line(str(error), SAID_MOST)
     return layers, route
 

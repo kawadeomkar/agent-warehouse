@@ -544,6 +544,7 @@ def parts(
         keys.sealed,
         said=functools.partial(_said, made),
         limited=functools.partial(starter.limited, names.KEYS_SOCKET_UNIT),
+        act=trail.act,
     )
     waiting = saves.Saves(opened, trail.act, folder, approving, kept=lambda: backup.due(scheduler, scheduler.clock()))
     backed = backup.Backups(opened, waiting.recipients, waiting, trail.act, folder=read.folder)

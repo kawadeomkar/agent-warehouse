@@ -22,7 +22,7 @@ from test_control_approvals import BY_COMPUTER
 from claude_vm.control.client import control, remote, state, transport
 from claude_vm.control.names import Role
 from claude_vm.control.service import api, approvals, audit, saves, settings, store
-from claude_vm.fleet import settings_verb
+from claude_vm.fleet import paths, settings_verb
 from claude_vm.schema.words import EXITS, VERBS
 
 CONTROLLER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
@@ -50,12 +50,14 @@ async def _seven() -> int:
 
 
 @contextlib.asynccontextmanager
-async def _served(tmp_path: Path, fleet: approvals.Read = approvals.unread) -> AsyncIterator[_Served]:
+async def _served(
+    tmp_path: Path, fleet: approvals.Read = approvals.unread, layered: settings.Layered | None = None
+) -> AsyncIterator[_Served]:
     async with await store.Store.open(tmp_path / "store.sqlite") as opened:
         await opened.write(_put)
         trail = await audit.Trail.open(opened, str(tmp_path / "journal"), lambda: 100, lambda fault: None)
         listing = approvals.Approvals(opened, trail.job, _machines, "https://ctl.example", lambda: 100, fleet=fleet)
-        served = api.Api("3.1.0", settings.operations(opened, listing))
+        served = api.Api("3.1.0", settings.operations(opened, listing, layered))
         try:
             yield _Served(opened, listing, served)
         finally:
@@ -330,3 +332,123 @@ def test_a_client_refuses_what_the_controller_does_not_keep_and_writes_its_own_r
     monkeypatch.setattr(settings_verb, "settings", lambda run, **given: written.append(given) or EXITS["done"])
     assert _asked(tmp_path, {"name": "editor", "value": "cursor"}, session)[0] == EXITS["done"]
     assert written == [{"name": "editor", "value": "cursor"}] and session.calls == []
+
+
+REPAIRED = (
+    "proxmox_template_rebuild",
+    "proxmox_template_cores",
+    "proxmox_template_memory_mb",
+    "proxmox_template_vmid",
+    "proxmox_template_route",
+)
+
+
+def _homed(folder: Path, fleet: str, host: str) -> paths.Home:
+    """A fleet's home at folder: its settings.yml fleet, host pve's settings.yml host."""
+    (folder / "fleet" / "hosts" / "pve").mkdir(parents=True)
+    (folder / "fleet" / "settings.yml").write_text(fleet)
+    (folder / "fleet" / "hosts" / "pve" / "settings.yml").write_text(host)
+    return paths.Home(folder, folder / "state", folder / "key", "variable")
+
+
+async def _answered(
+    folder: Path, home: paths.Home, kept: Mapping[str, object], caller: api.Caller, params: Mapping[str, object]
+) -> dict[str, object]:
+    """The service's reply to settings asked with params by caller, its table holding kept, its fleet's layer home's
+    (layer.of, as opened.py's layer reads it), the reply as JSON carries it."""
+    import json
+
+    from claude_vm.control import layer
+
+    async def layered(held: Mapping[str, object]) -> Mapping[str, object]:
+        return layer.of(home, held, {})
+
+    def put(connection: sqlite3.Connection) -> None:
+        for name, value in kept.items():
+            connection.execute(
+                "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, 0)", (name, json.dumps(value))
+            )
+
+    folder.mkdir()
+    async with _served(folder, layered=layered) as served:
+        await served.opened.write(put)
+        return json.loads(json.dumps(await served.ask(settings.SHOWN, caller, **params)))
+
+
+def test_a_computer_s_repair_reads_the_layer_the_controller_s_jobs_read_from_the_service_s_own_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Review 719's H1 and M1: over a settings.yml imported at the hand-over, no row changed, the repair at a computer
+    (client/repair.py's _layers) reads the service's real answer to its settings ask naming the host: each fleet row and
+    the host's own as the controller's jobs read them (layer.resolved), this computer's copy never; a row changed since
+    over it. An agent, or an ask naming no host, gets no layer. An earlier release's service, or its unread layer, says
+    why; a Ctrl-C there ends the run cancelled (review 719's L1)."""
+    import asyncio
+
+    from claude_vm.control import layer
+    from claude_vm.control.client import repair
+    from claude_vm.fleet import overrides
+
+    kept: dict[str, object] = {}
+    there = _homed(
+        tmp_path / "controller",
+        "proxmox_template_rebuild: false\nproxmox_template_cores: 4\nproxmox_template_memory_mb: 4096\n",
+        "proxmox_template_vmid: 9001\nproxmox_template_route: ssh\n",
+    )
+    here = _homed(tmp_path / "computer", "proxmox_template_cores: 3\n", "proxmox_template_vmid: 9000\n")
+    asked: list[tuple[str, dict[str, object]]] = []
+    replies: list[object] = []
+
+    class Session:
+        def call(self, method: str, params: dict[str, object]) -> object:
+            asked.append((method, params))
+            given = replies.pop(0) if replies else None
+            if isinstance(given, BaseException):
+                raise given
+            folder = tmp_path / f"store{len(asked)}"
+            reply = asyncio.run(_answered(folder, there, kept, LAPTOP, params)) if given is None else given
+            if "error" in reply:
+                data = reply["error"]["data"]
+                raise transport.Answered(data["code"], reply["error"]["message"], {})
+            return reply["result"]
+
+        def close(self) -> None: ...
+
+        def end(self) -> None: ...
+
+    monkeypatch.setattr(transport, "connect", lambda *given: Session())
+    controller: Any = types.SimpleNamespace(controller="lab")
+
+    def repaired() -> object:
+        found = repair._layers(here, controller, tmp_path / "control", "pve", {})
+        if not isinstance(found, tuple):
+            return found
+        values = overrides.resolve(here, "pve", {}, environ={}, layers=found[0])
+        assert found[1] == values["proxmox_template_route"].value
+        return {name: values[name].value for name in REPAIRED}
+
+    def jobs() -> dict[str, object]:
+        values = layer.resolved(layer.of(there, kept, {}), "pve", environ={})
+        return {name: values[name].value for name in REPAIRED}
+
+    imported = {
+        "proxmox_template_rebuild": False,
+        "proxmox_template_cores": 4,
+        "proxmox_template_memory_mb": 4096,
+        "proxmox_template_vmid": 9001,
+        "proxmox_template_route": "ssh",
+    }
+    assert repaired() == jobs() == imported
+    kept["proxmox_template_cores"] = 6
+    assert repaired() == jobs() == {**imported, "proxmox_template_cores": 6}
+    assert asked == [(settings.SHOWN, {"layer": "pve"})] * 2
+    for caller, params in ((AGENT, {"layer": "pve"}), (LAPTOP, {})):
+        reply = asyncio.run(_answered(tmp_path / f"{caller.device}{len(params)}", there, kept, caller, params))
+        assert sorted(reply["result"]) == ["settings", "stale"], reply
+    unknown = {"error": {"message": "an argument the method does not take", "data": {"code": "settings:unknown"}}}
+    replies.extend([{"result": {"settings": {}, "stale": {}}}, unknown, {"result": {"settings": {}, "layer": "why"}}])
+    earlier = "the controller lab answers no layer of its jobs' settings: its release is an earlier one"
+    assert [repaired(), repaired(), repaired()] == [earlier, earlier, "why"]
+    replies.append(KeyboardInterrupt())
+    assert repaired() == EXITS["cancelled"]
+    assert "Stopped before aw deploy was asked of the controller" in capsys.readouterr().err

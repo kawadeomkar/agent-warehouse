@@ -1,8 +1,8 @@
 """aw settings at a controller (§16.11): SHOWN, the fleet's settings the controller keeps in its store, each a name of
-a fleet-wide row and its value, and stale; SET, one changed or reset, behind the approval the list names for it, and an
-agent's only where the agents' server lets it. Each change and each refusal of SET's own is audited, naming the setting,
-never its value (api.Audited). kept is them as the fleet's layer reads them; handed and last, each kind's last job's;
-cap reads agents_vm_cap from them."""
+a fleet-wide row and its value, and stale, and to a computer naming a host (LAYER) the layer its jobs read; SET, one
+changed or reset, behind the approval the list names, an agent's only where the agents' server lets it. Each change and
+each refusal of SET's own is audited, naming the setting, never its value (api.Audited). kept is them as the fleet's
+layer reads them; handed and last, each kind's last job's; cap reads agents_vm_cap from them."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Final
 
+from claude_vm.control import names
 from claude_vm.control.service import api, approvals, jobs
 
 if TYPE_CHECKING:
@@ -26,6 +27,7 @@ SHOWN: Final = "settings"
 SET: Final = "settings.set"
 SHOWN_TOOL: Final = "settings"
 SET_TOOL: Final = "settings_set"
+LAYER: Final = "layer"
 CAP: Final = "agents_vm_cap"
 CODE_SECONDS: Final = "claude_signin_code_seconds"
 UNKNOWN: Final = "setting.unknown"
@@ -77,6 +79,7 @@ def operations(
     alone); SET, one changed or reset. The rules rest on the check before the list is asked, the agents' with the
     caller's device; the spend's and the write's hold them again. Each tool its MCP tool's at the API."""
     shown = api.Operation(SHOWN, "settings", functools.partial(_shown, opened, layered or alone), tool=SHOWN_TOOL)
+    shown = dataclasses.replace(shown, own={LAYER: api.Own("value", _named)})
     run = functools.partial(_set, opened, approving.audit)
     act = approvals.Act(_spent, run, approvals.Reason.SETTING, named=True)
     asked = approving.act(SET, act, {}, REFUSALS, verb="settings")
@@ -159,11 +162,33 @@ async def _shown(opened: Store, layered: Layered, given: Mapping[str, object], c
     shown = {name: json.loads(value) for name, value in sorted(rows) if row_of(name) is not None}
     held, handed = await opened.read(lambda connection: (kept(connection), last(connection)))
     try:
-        fleet = (await layered(held))[layer.FLEET]
-    except layer.Unread:
-        fleet = None
+        whole: Mapping[str, object] | str = await layered(held)
+    except layer.Unread as error:
+        whole = str(error)
+    fleet = whole.get(layer.FLEET) if isinstance(whole, Mapping) else None
     said = stale(fleet, handed) if isinstance(fleet, Mapping) else {}
-    return {"settings": shown, "stale": said}
+    host = given.get(LAYER)
+    if not isinstance(host, str) or caller.role is not names.Role.BRIDGE or caller.agent:
+        return {"settings": shown, "stale": said}
+    return {"settings": shown, "stale": said, LAYER: _narrowed(whole, host)}
+
+
+def _narrowed(whole: Mapping[str, object] | str, host: str) -> object:
+    """whole, the layer the fleet's jobs read (control/layer.py's of), with host's settings alone (none where its folder
+    is none, None where unread), as a computer's repair reads it (card L82); why it is unread where it is."""
+    from claude_vm.control import layer
+
+    if isinstance(whole, str):
+        return whole
+    hosts = whole.get(layer.HOSTS)
+    own = {host: hosts[host]} if isinstance(hosts, Mapping) and host in hosts else {}
+    return {layer.FLEET: whole.get(layer.FLEET), layer.MACHINES: whole.get(layer.MACHINES), layer.HOSTS: own}
+
+
+def _named(value: str) -> bool:
+    from claude_vm.hosts import model
+
+    return not model.name_refusal(value)
 
 
 def _held(name: str, connection: sqlite3.Connection) -> object:

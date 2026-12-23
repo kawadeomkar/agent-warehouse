@@ -11,7 +11,7 @@ engine/template.py's judged, compare's GETs, first, on either route, as foreseen
 cloud-init drive fails the job; one to be built is built on the seed route by ensure with nobody there, through the
 token's storage grant, and is otherwise left to a computer as an item whose command is `aw deploy --only template`, or
 `aw init` where the grant is what the seed route lacks, its why said within status's limit, listed while its host has
-a row, and offered at a computer alone while judged finds it one a build is for or cannot read it; for a template it
+a row, and waiting while judged finds it one a build is for or cannot read it; for a template it
 refuses, why is given in its place. Then the golden of the key is built, as a deploy's last link builds it, the build
 VM taking the fleet key; a golden that fails fails the job. A collection deletes the goldens past their age and the
 build VMs runs left; an error on one host is that host's line, and it goes on to the next. No job of these kinds is
@@ -365,8 +365,12 @@ async def test_a_repair_a_computer_made_is_marked_made_until_a_newer_build_of_it
     tmp_path: Path,
 ) -> None:
     """Card L82 (review 715's M1): Attention.made marks the repair the list holds of a host made, by the build job that
-    listed it (item.job, item.made_at), so the service offers it no computer again, forget keeping it; a newer build's
-    item of the host is not made, and forget takes the older build's mark away; a host with no repair marks nothing."""
+    listed it (item.job, item.made_at), as the asking computer's audited act (review 719's L2), so the service offers it
+    no computer again, and it reads dismissed meanwhile: the page and a deploy job's line no longer say it (review
+    719's L3), forget keeping it; a newer build's item of the host is not made, and forget takes the older build's mark
+    away; a host with no repair marks nothing."""
+    from claude_vm.control.job import verbs
+
     line = {"kind": images.REPAIR, "machine": "lab", "text": "waits", "data": {"command": "aw y"}}
     events = {job: [line] for job in ("0000000000000001", "0000000000000002")}
 
@@ -385,15 +389,29 @@ async def test_a_repair_a_computer_made_is_marked_made_until_a_newer_build_of_it
                 )
             )
 
-        listed = attention.Attention(running.store, Read(), running.seal, clock=lambda: 7, said=said)
+        acts: list[tuple[object, ...]] = []
+
+        async def act(*given: object) -> None:
+            acts.append(given)
+
+        async def lines() -> list[object]:
+            found = await verbs.named(None, listed.items, {verbs.HOSTED: "lab", "only": "template"})  # type: ignore[arg-type]
+            return list(found[verbs.REPAIRS])
+
+        listed = attention.Attention(running.store, Read(), running.seal, clock=lambda: 7, said=said, act=act)
+        computer = served.Caller(frozenset(), role=Role.BRIDGE, device="laptop1")
         await built("0000000000000001", 900)
-        assert await listed.made("lab") and not await listed.made("nuc")
+        assert len(await lines()) == 1 and acts == []
+        assert await listed.made("lab", computer) and not await listed.made("nuc", computer)
+        assert acts == [(computer, names.DEPLOY, attention.MADE, "lab")]
         [item] = [item for item in await listed.items() if item.kind == images.REPAIR]
-        assert (item.job, item.made_at, item.dismissed_at) == ("0000000000000001", 7, None)
+        assert (item.job, item.made_at, item.dismissed_at) == ("0000000000000001", 7, 7) and await lines() == []
         assert await listed.forget() == 0
         await built("0000000000000002", 950)
         [item] = [item for item in await listed.items() if item.kind == images.REPAIR]
-        assert (item.job, item.made_at) == ("0000000000000002", None)
+        assert (item.job, item.made_at, item.dismissed_at) == ("0000000000000002", None, None) and len(
+            await lines()
+        ) == 1
         assert await listed.forget() == 1 and await listed.forget() == 0
 
 
@@ -423,7 +441,7 @@ def test_on_the_root_ssh_route_the_build_job_compares_by_gets_and_builds_the_gol
     assert any("is made: the next VMs of its key clone it" in text for text in ctx.said()), ctx.said()
     assert ctx.said(images.REPAIR) == []
     listed = attention.Item(images.REPAIR, "lab", attention.line("todo", "waits", "aw deploy --only template"))
-    assert asyncio.run(images.offered([listed], lab.host, "computer")) is None
+    assert asyncio.run(images.waiting([listed], lab.host)) is None
 
 
 def test_a_build_route_settle_made_a_filing_is_wrapped_once_and_the_build_vm_it_filed_taken_out(
@@ -463,8 +481,7 @@ def test_a_template_the_job_may_not_build_waits_for_a_computer_said_whole_within
     """Missing on the root SSH route, on a host whose name is as long as a name may be: REPAIR, its item's sentence
     whole at status's 120 characters and saying that the controller holds no root there, its command `aw deploy
     --only template`, the long sentence among the job's lines; nothing but GETs sent, no golden built, the job not
-    failed. It is offered at a computer, while compare finds it missing or cannot read it, and at an agent, an editor
-    or another host never."""
+    failed. It waits while compare finds it missing or cannot read it, and for another host never."""
     baked = _baked(monkeypatch, lab)
     _no_root(monkeypatch)
     _set(lab.host, **{golden.SETTING: True}, proxmox_template_vmid=FREE)
@@ -479,15 +496,14 @@ def test_a_template_the_job_may_not_build_waits_for_a_computer_said_whole_within
     assert len(images.UNGRANTED.format(host=LONG)) <= attention.FIELD_LIMIT
     assert any("not on the host" in text and f"no root on {LONG}" in text for text in ctx.said()), ctx.said()
     assert lab.writes() == [] and baked == [] and not lab.named(PREFIX)
-    offered = [asyncio.run(images.offered([item], lab.host, kind)) for kind in ("computer", "agent", "editor")]
-    assert offered == [item, None, None]
-    assert asyncio.run(images.offered([item], SimpleNamespace(**{**vars(lab.host), "name": "nuc"}), "computer")) is None
+    assert asyncio.run(images.waiting([item], lab.host)) == item
+    assert asyncio.run(images.waiting([item], SimpleNamespace(**{**vars(lab.host), "name": "nuc"}))) is None
     # Card L59b, Q8: a deploy job never offers it; it says it as the template's line with its command, at any kind.
     assert _said_at_a_job([item], lab.host) == [("report", why), ("next", "aw deploy --only template")]
     assert _said_at_a_job([], lab.host) == []
     with monkeypatch.context() as patched:
         patched.setattr(template, "compare", _unread)
-        assert asyncio.run(images.offered([item], lab.host, "computer")) == item
+        assert asyncio.run(images.waiting([item], lab.host)) == item
         assert _said_at_a_job([item], lab.host) == [("report", why), ("next", "aw deploy --only template")]
 
 
@@ -521,7 +537,7 @@ def test_a_template_refused_unread_or_without_its_drive_a_golden_that_fails_and_
         _set(lab.host, proxmox_template_vmid=9010, proxmox_template_route=route)
         ctx, ended = _built(lab.host)
         failed(ctx, ended, "the base template on lab is refused.")
-        why = asyncio.run(images.offered([listed], lab.host, "computer"))
+        why = asyncio.run(images.waiting([listed], lab.host))
         assert isinstance(why, str) and "holds a VM, not the finished template" in why and why in ctx.said(), ctx.said()
         assert _said_at_a_job([listed], lab.host) == [("report", why), ("next", "")]
         with monkeypatch.context() as patched:
@@ -548,7 +564,7 @@ def test_a_template_refused_unread_or_without_its_drive_a_golden_that_fails_and_
 
 def test_the_build_job_and_deploy_judge_the_template_by_one_function(lab: Lab, monkeypatch) -> None:  # noqa: F811
     """engine/template.py's judged is the one judgement by GETs: what it refuses, the build job and deploy's foreseen
-    both refuse, in its words, and offered gives as why, never a copy of it beside them (review 501, G)."""
+    both refuse, in its words, and waiting gives as why, never a copy of it beside them (review 501, G)."""
 
     def judged(host: object, settings: object) -> None:
         raise template.Refused("The probe judged the template refused.")
@@ -560,7 +576,7 @@ def test_the_build_job_and_deploy_judge_the_template_by_one_function(lab: Lab, m
     with pytest.raises(template.Refused, match="The probe judged"):
         asyncio.run(template.foreseen(Run(), lab.host, settings, terminal=False))  # type: ignore[arg-type]
     listed = attention.Item(images.REPAIR, "lab", attention.line("todo", "waits", "aw deploy --only template"))
-    assert asyncio.run(images.offered([listed], lab.host, "computer")) == "The probe judged the template refused."
+    assert asyncio.run(images.waiting([listed], lab.host)) == "The probe judged the template refused."
 
 
 def test_a_build_works_its_own_host_alone_and_fails_where_its_hook_opens_another() -> None:
