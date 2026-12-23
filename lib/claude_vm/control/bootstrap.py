@@ -45,6 +45,7 @@ VM_NOUN: Final = "the control VM"
 RECORD: Final = "bootstrap.json"
 KEYED: Final = "keyed_export"
 HANDED_NAMES: Final = "handed_names"
+PROBE_LINE: Final = "probe_key"
 KEY: Final = state.BOOTSTRAP_KEY
 FORMAT: Final = 1
 DENIED: Final = "Permission denied (publickey"
@@ -779,6 +780,7 @@ def recorded(folder: Path) -> dict[str, Any] | None:
         and isinstance(said.get("storing", False), bool)
         and _replaced(said.get("old", {"vmid": 0, "mark": "0", "host": ""}))
         and isinstance(said.get("fleet_key", ""), str)
+        and isinstance(said.get(PROBE_LINE, ""), str)
         and isinstance(said.get("handed", []), list)
         and all(isinstance(each, str) for each in said.get("handed", []))
         and isinstance(said.get(HANDED_NAMES, {}), dict)
@@ -984,7 +986,8 @@ def _tailnet_kept(folder: Path, answer: Mapping[str, Any]) -> None:
 
 def _keyed(folder: Path, public: object) -> str:
     """The fleet key's public line the store step answered (public's FLEET_KEY), "<type> <base64>", kept in folder's
-    record for a run again: the line. Refused where public names none."""
+    record for a run again with the probe key's where it gives one (PROBE_LINE, card L84): the line. Refused where
+    public names none."""
     from .. import store as atomic
     from ..guest import keys
     from .keys import store as store_names
@@ -994,17 +997,28 @@ def _keyed(folder: Path, public: object) -> str:
     if found is None:
         raise Refused(UNFLEETED)
     public_line = f"{found.type} {found.data}"
+    given = public.get(store_names.PROBE_KEY) if isinstance(public, Mapping) else None
+    probe = keys.parsed(given) if isinstance(given, str) and "\n" not in given.strip() else None
+    kept = {"fleet_key": public_line, **({PROBE_LINE: f"{probe.type} {probe.data}"} if probe is not None else {})}
     said = recorded(folder)
-    if said is not None and said.get("fleet_key") != public_line:
-        atomic.replace(folder / RECORD, json.dumps({**said, "fleet_key": public_line}, indent=2) + "\n", 0o600)
+    if said is not None and any(said.get(name) != value for name, value in kept.items()):
+        atomic.replace(folder / RECORD, json.dumps({**said, **kept}, indent=2) + "\n", 0o600)
     return public_line
 
 
-def _marked(where: Any, controller: str, handed: bool, machines: Sequence[str] | None = None, key: str = "") -> None:
+def probe_line(said: Mapping[str, Any] | None) -> str:
+    """The probe key's public line folder's record keeps (_keyed), "" where it keeps none."""
+    line = (said or {}).get(PROBE_LINE, "")
+    return line if isinstance(line, str) else ""
+
+
+def _marked(
+    where: Any, controller: str, handed: bool, machines: Sequence[str] | None = None, key: str = "", reader: str = ""
+) -> None:
     """The fleet's record at where, read again, written handing the fleet over to controller (card J15's field), its
     machines those given, else those it lists already (none once it names controller with none), and key kept as that
-    controller's (J13a); or, where handed, naming it with the machines still listed (§16.11). Refused, what was made
-    staying, where it cannot."""
+    controller's (J13a), with reader, its probe key's, where it keeps none (L84); or, where handed, naming it with the
+    machines still listed (§16.11). Refused, what was made staying, where it cannot."""
     from ..fleet import record as records
 
     try:
@@ -1016,10 +1030,14 @@ def _marked(where: Any, controller: str, handed: bool, machines: Sequence[str] |
         left = tuple(machines) if machines is not None else held.machines if held is not None else ()
         over = None if (handed or named == controller) and not left else records.HandingOver(controller, left)
         known = {each.controller for each in found.controllers}
-        added = (records.Controller(controller, key),) if key and controller not in known else ()
+        added = (records.Controller(controller, key, reader=reader),) if key and controller not in known else ()
+        kept = tuple(
+            replace(each, reader=reader) if reader and each.controller == controller and not each.reader else each
+            for each in found.controllers
+        )
         form = max(found.format, records.CONTROLLED)
         changed = replace(found, format=form, controller=named, handing_over=over)
-        records.write(where, replace(changed, controllers=(*found.controllers, *added)))
+        records.write(where, replace(changed, controllers=(*kept, *added)))
     except (records.Refused, ValueError) as refusal:
         raise Refused(f"{one_line(str(refusal), None).rstrip('.')}: what was made stays") from None
 
@@ -2622,7 +2640,8 @@ async def adopted_over(
                     yield got
 
             hook = named if pool is not None else None
-            ended = await adopted.handed(home, plan, key, relayed, overs, say=say, pool=hook, lock=lock)
+            reader = probe_line(await asyncio.to_thread(recorded, folder))
+            ended = await adopted.handed(home, plan, key, relayed, overs, say=say, pool=hook, lock=lock, reader=reader)
     except (
         adopted.Refused, handing.Unreached, state.Unenrolled, vaultkey.Refused, paths.Refused, records.Refused
     ) as error:  # fmt: skip
@@ -3080,7 +3099,8 @@ def _half(half: Half) -> Halves:
                     found = await asyncio.to_thread(machines.every, engines, machines.STAYS, done_ids)
                     fresh = machines.missing([each for one in found for each in one], done_ids, left)
                     left = (*left, *(each for each in fresh if each.casefold() not in here))
-                    await asyncio.to_thread(_marked, home, controller, False, left, f"{key.type} {key.data}")
+                    probe = probe_line(kept)
+                    await asyncio.to_thread(_marked, home, controller, False, left, f"{key.type} {key.data}", probe)
                     if not left:
                         break
                     say(f"Handing the fleet's VMs over, one at a time: {', '.join(left)}.")

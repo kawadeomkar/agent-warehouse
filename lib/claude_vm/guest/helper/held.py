@@ -1,7 +1,7 @@
 """The status probe as a reader's key runs it (card L14, X23b): the account and the projects folder from the words its
-line or its sudoers rule gives, every path fixed here, and from its input only booleans, a timeout, public keys, apt's
-cached answer, Remote Control's unit and the IDs naming the read job's lines (card L84); anything else refused before
-anything is read; its read and its run each under an alarm. Python 3.10 and the standard library (§16.10).
+line or its sudoers rule gives, every path fixed here, and from its input only booleans, a timeout, public keys (the
+listed's, the controllers'), apt's cached answer, Remote Control's unit and the read job's keys and IDs (card L84);
+anything else refused before it reads; its read and its run each under an alarm. Python 3.10's library (§16.10).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ KIND = re.compile(r"[a-z0-9@.-]{1,64}\Z")
 UNIT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9:_.-]{0,127}\Z")
 HEX = re.compile(r"[0-9a-f]{64}")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-TAKEN = frozenset({"upgrades", "timeout", "npm", "wanted", "listed", "known", "unit", "read"})
+TAKEN = frozenset({"upgrades", "timeout", "npm", "wanted", "listed", "controllers", "known", "unit", "read"})
 SECONDS = 20
 RUN_MOST = 90
 LIMIT = 25
@@ -89,15 +89,27 @@ def _known(found: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _keys(given: object, name: str) -> list[str]:
+    """given as name's public keys, "<type> <base64>" each, LISTED_MOST at most: Refused otherwise."""
+    if not isinstance(given, list) or len(given) > LISTED_MOST:
+        raise Refused(f"{name} is at most {LISTED_MOST} public keys")
+    for key in given:
+        if not isinstance(key, str) or not KEY.match(key):
+            kind = key.split(" ", 1)[0] if isinstance(key, str) else ""
+            raise Refused(f"a {name} key is no public key" + (f": {kind}" if KIND.match(kind) else ""))
+    return list(given)
+
+
 def _read(found: dict[str, Any]) -> dict[str, Any] | None:
     read = found.get("read")
     if read is None:
         return None
-    ids = read.get("controllers") if isinstance(read, dict) and set(read) == {"fleet", "controllers"} else None
+    shaped = isinstance(read, dict) and set(read) == {"fleet", "controllers", "keys"}
+    ids = read.get("controllers") if shaped else None
     every = [read["fleet"], *ids] if isinstance(ids, list) and len(ids) <= LISTED_MOST else [None]
     if not all(isinstance(one, str) and UUID.fullmatch(one) for one in every):
-        raise Refused("read is the fleet's ID and its controllers'")
-    return {"fleet": every[0], "controllers": every[1:]}
+        raise Refused("read is the fleet's ID, its controllers' and their probe keys")
+    return {"fleet": every[0], "controllers": every[1:], "keys": _keys(read["keys"], "read")}
 
 
 def hold(found: object, words: list[str]) -> dict[str, Any]:
@@ -113,13 +125,7 @@ def hold(found: object, words: list[str]) -> dict[str, Any]:
     timeout = found.get("timeout", 5)
     if isinstance(timeout, bool) or not isinstance(timeout, int) or not TIMEOUT[0] <= timeout <= TIMEOUT[1]:
         raise Refused(f"timeout is {TIMEOUT[0]} to {TIMEOUT[1]} seconds")
-    listed = found.get("listed", [])
-    if not isinstance(listed, list) or len(listed) > LISTED_MOST:
-        raise Refused(f"listed is at most {LISTED_MOST} public keys")
-    for key in listed:
-        if not isinstance(key, str) or not KEY.match(key):
-            kind = key.split(" ", 1)[0] if isinstance(key, str) else ""
-            raise Refused("a listed key is no public key" + (f": {kind}" if KIND.match(kind) else ""))
+    listed, controllers = _keys(found.get("listed", []), "listed"), _keys(found.get("controllers", []), "controllers")
     unit = found.get("unit", UNIT)
     if not isinstance(unit, str) or not UNIT_NAME.match(unit):
         raise Refused("unit is a systemd unit's name")
@@ -130,7 +136,8 @@ def hold(found: object, words: list[str]) -> dict[str, Any]:
         "editors": [dict(editor) for editor in EDITORS],
     }
     known, read = _known(found), _read(found)
-    keys = {"listed": list(listed), **({"read": read} if read is not None else {})}
+    keys: dict[str, Any] = {"listed": listed, **({"controllers": controllers} if controllers else {})}
+    keys.update({"read": read} if read is not None else {})
     if known is not None:
         system["known"] = known
     claude: dict[str, Any] = {"unit": unit, **({"npm": True} if _flag(found, "npm", False) else {})}

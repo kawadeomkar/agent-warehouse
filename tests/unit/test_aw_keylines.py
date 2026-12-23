@@ -62,6 +62,7 @@ from claude_vm.fleet import paths
 from claude_vm.guest import bundle, keylines, keys, remote
 from claude_vm.guest import reader as gate
 from claude_vm.guest.helper import keylines as verb
+from claude_vm.guest.helper import keylines_read as read_half
 from claude_vm.guest.helper import keylines_read as reader
 from claude_vm.runs import job as jobs
 from claude_vm.schema import patterns
@@ -419,7 +420,7 @@ def test_add_takes_the_read_job_s_line_as_it_stands_its_key_s_other_lines_out_an
     good = {"account": ACCOUNT, "files": [WORD], "line": line, "reader": True}
     assert verb.adding(good) == (ACCOUNT, [WORD], line)
     text = gate.code(["a" * 64]).replace('"', '\\"')
-    assert hashlib.sha256(verb.PINS.sub("[]", text).encode()).hexdigest() == verb.GATE
+    assert hashlib.sha256(read_half.PINS.sub("[]", text).encode()).hexdigest() == read_half.GATE
     assert verb.adding({**good, "line": _read(pins=("1" * 64, "2" * 64))}) is not None
     for bad in (
         {**good, "line": re.sub(r"-c '[^']*'", "-c 'exec(input())'", line)},

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import errno
 import fcntl
-import hashlib
 import ipaddress
 import json
 import os
@@ -33,6 +32,7 @@ from ansible.module_utils.keylines_read import (  # pyrefly: ignore[missing-impo
     opened,
     parsed,
     read,
+    read_line,
     said_files,
     spec_for,
 )
@@ -47,12 +47,6 @@ REASONS = (*KINDS.values(), OTHER, "hard-links", "too-big", "permission", "io-er
 ACCOUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
 FINGERPRINT = re.compile(r"SHA256:[A-Za-z0-9+/]{43}")
 LINE_MOST = 16384
-READER = re.compile(
-    r'restrict,command="exec /usr/bin/python3 -I -B -c \'([^\'\n]{1,8192})\''
-    r' ([a-z_][a-z0-9_-]{0,31}) (/[A-Za-z0-9._/-]{0,255})"'
-)
-PINS = re.compile(r'\[\\"[0-9a-f]{64}\\"(?:,\\"[0-9a-f]{64}\\")?\]')
-GATE = "f83e51b0c15af78d7d07696a43fbe4ce9859f617d3567efe8e0d9b467ee74d28"
 ADDRESS = re.compile(r"[0-9A-Fa-f:.]{2,45}")
 PORT = re.compile(r"[1-9][0-9]{0,4}")
 # §16.10
@@ -260,7 +254,7 @@ def added(words: list[str], home: str, account: str, line: str, reader: bool = F
             return {"state": first}
         texts = (each.decode("utf-8", "surrogateescape").rstrip("\r\n") for each in lines)
         stale = [text for text, state in zip(texts, states, strict=True) if state == "stale"]
-        narrowed = sum(not _read_line(each, account, parsed(each)) for each in stale)
+        narrowed = sum(not read_line(each, account, parsed(each)) for each in stale)
         now = b"".join(each for each, state in zip(lines, states, strict=True) if state != "stale")
         if seen.st_uid != os.getuid():
             return {"state": "refused", "why": NOT_THE_ACCOUNTS}
@@ -312,26 +306,10 @@ def adding(asked: object) -> tuple[str, list[str], str] | None:
         return None
     key = parsed(line)
     if "reader" in asked:
-        return (account, words, line) if asked["reader"] is True and _read_line(line, account, key) else None
+        return (account, words, line) if asked["reader"] is True and read_line(line, account, key) else None
     if key is None or key[1] or line != line.strip(" \t") or "person" in asked and not person:
         return None
     return (account, words, line) if bool(COMMENT.fullmatch(key[2])) is not person else None
-
-
-def _read_line(line: str, account: str, key: tuple[bytes, bool, str] | None) -> bool:
-    """Whether line is the read job's on account (card L84): restrict and the gate forced (READER), its text
-    guest/reader.py's own (GATE, its digest with its one or two pins, PINS, taken out), with account and an absolute
-    folder as its words, then one key and the product's comment, spaced as guest/reader.py writes it."""
-    parts = line.split(" ")
-    head, kind, data, comment = " ".join(parts[:-3]), *parts[-3:]
-    found = READER.fullmatch(head) if len(parts) > 3 else None
-    bare = parsed(f"{kind} {data}") if found is not None else None
-    if found is None or bare is None or key is None or not key[1] or bare[0] != key[0]:
-        return False
-    gate, words = found.group(1), (found.group(2), found.group(3))
-    if len(PINS.findall(gate)) != 1 or hashlib.sha256(PINS.sub("[]", gate).encode()).hexdigest() != GATE:
-        return False
-    return words[0] == account and ".." not in words[1].split("/") and bool(COMMENT.fullmatch(comment))
 
 
 def address(given: object) -> str | None:
