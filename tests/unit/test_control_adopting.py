@@ -201,7 +201,8 @@ def test_run_adopts_the_listed_alone_and_asks_the_controller_the_rest(tmp_path, 
     ending[0] = EXITS["cancelled"]
     assert adopting.run(home, CLIENT, "c", words, values, {}) == (EXITS["cancelled"], None)  # type: ignore[arg-type]
     err = capsys.readouterr().err
-    assert "Stopped before aw deploy box pi was asked of the controller: nothing was asked of it" in err, err
+    # test: review 706's L2, the sentence says what was asked (the send, the scans) and the line that asks the rest
+    assert adopting.UNASKED_REST.split("{command}")[0] in err and "aw deploy box pi was not asked" in err, err
 
 
 def test_only_ssh_config_of_listed_machines_at_a_client_runs_here(monkeypatch) -> None:
@@ -270,7 +271,7 @@ def test_remote_client_sends_machines_yml_once_before_a_verb_naming_a_machine_an
     assert "was not sent: it did not answer" in capsys.readouterr().err
 
 
-def test_a_deploy_at_a_client_adopts_here_then_asks_the_controller_and_exits_the_worse() -> None:
+def test_a_client_s_deploy_ends_with_the_worse_of_its_two_halves_exits() -> None:
     assert remote._worse(EXITS["done"], EXITS["refused"]) == EXITS["refused"]
     assert remote._worse(EXITS["failed"], EXITS["done"]) == EXITS["failed"]
     assert remote._worse(EXITS["done"], EXITS["done"]) == EXITS["done"]
@@ -281,7 +282,8 @@ def test_end_to_end_at_a_client_with_no_vault_a_deploy_sends_adopts_hands_over_a
 ) -> None:
     """Review 700's M1 (H1, H2, its F3 and F4): remote.client's deploy at a client home with neither vault nor vault
     key, naming vm1 (no listed machine), new, shut (whose proof fails) and ours (its marker naming the controller):
-    machines.yml sent first; new and shut seen and asked, new handed over (its line, the proof, its marker naming the
+    a refused option refuses it whole first (review 706's M1); then machines.yml sent first; new and shut seen and
+    asked, new handed over (its line, the proof, its marker naming the
     controller), shut's line taken out again; the controller's job asked of vm1, new and ours, never --adopt, with the
     run's own words; the exit the adoption's failed, the worse; no vault or key made."""
     from claude_vm.cli.before import RunWords
@@ -333,6 +335,10 @@ def test_end_to_end_at_a_client_with_no_vault_a_deploy_sends_adopts_hands_over_a
     monkeypatch.setattr(bootstrap, "_relisted", lambda *_: acts.append(("sent",)) or bootstrap.LISTED_SENT)
     monkeypatch.setattr(handing, "Relayed", lambda name, *_, **__: Controller(boxes, name))
     run = RunWords(verbosity=1)
+    # test: review 706's M1 (probe P3), an option a listed machine refuses refuses the whole command before the send
+    sized = {"names": ["vm1", "new"], "cores": 4}
+    assert remote.client(where, client, VERBS["deploy"], run, sized, environ=dict(os.environ)) == EXITS["refused"]
+    assert acts == [] and not questions, acts
     values = {"names": ["vm1", "new", "shut", "ours"]}
     status = remote.client(where, client, VERBS["deploy"], run, values, environ=dict(os.environ))
     assert acts[0] == ("sent",), acts
