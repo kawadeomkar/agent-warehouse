@@ -76,7 +76,7 @@ for `host --for`), its help, the name of what its value is, in lower case (`host
 where its pattern's are of another kind (`value_words` and `example`, none for the pattern's), its fate for an agent's
 tool: a property of the tool's schema, a value the server always gives, or refused with the reason; where two tools run
 one verb (`settings` and `settings_set`), a fate for each; and `until`, the card that builds what it does, which help
-and the command reference leave it out until (`control`'s `--retire` and `--on` are marked now; `install`'s options
+and the command reference leave it out until (`control`'s `--retire` is marked now; `install`'s options
 of the installed program were, until H15). `BEFORE` holds the words given before any verb: `--attended`, and `--detached-run` and `--emit`, which no
 person types. `--detach` is no row's option: the parser gives it, with the one sentence `DETACH`, to every verb whose
 run is a job, and the agents' server starts every such run detached. The words a verb refuses whole (`Words.refused`)

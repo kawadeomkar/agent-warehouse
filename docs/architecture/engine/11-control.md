@@ -1623,8 +1623,9 @@ which apt then installs from, and removed again by a role that fails after addin
 accounts alone (`install.drop_in`'s `own`: the password and keepalive lines in the bridge's and the jump's `Match User`
 blocks, none outside them), whose key lines answer only from the tailnet's ranges and the networks of the interface it
 is reached on (the updater's `from=`, `_held_from`, read back without it); and Tailscale joined, a node this run did not
-join never logged out (`handover.UNJOINED`). Its interfaces, its firewall (no table, `nftables` not installed, nor any
-package's recommends, since iptables', which Tailscale's depends on, is `nftables`: card L20i's run found it, and the
+join never logged out (`handover.UNJOINED`). Its interfaces, its firewall (no table, `nftables` not installed, nor the
+recommends of the controller's packages, since iptables', which Tailscale's depends on, is `nftables`: card L20i's run
+found it; the apt repository's `python3-debian` keeps its `python3-apt`, which Ansible's apt module takes; and the
 role's `ssh.socket` and `nftables.service` checks skipped), apt's upgrade settings (no `names.UNATTENDED`,
 `unattended-upgrades` not installed: the person's own), its other services and `sshd`'s password settings for every
 other account stay as they were, the hand-over naming no agents' bridge and, where the address is `tailscale0`'s, no

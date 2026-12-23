@@ -664,7 +664,7 @@ that no build started.
 | `account` | the add-on's automation account `aw-auto` as root: the helper's `account-make`, `account-keys`, `account-end` and `account-drop` run on a container that boots systemd, against a real `sshd`, `sudo`, `logind` and `userdel`, through `docker exec` and through the container's own `ssh`, experiment X73's five items end to end: `just test account` ([§16.10](engine/10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2), "The adopted machine's automation account") |
 | `job` | the add-on's job unit under the systemd of a container that boots it: the card's own unit text, `main.py` and `exit.py`, and the service's starter as the service's account, two jobs at once, each in its unit, neither reaching the other's folder: `just test job` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
 | `controller` | the add-on's controller role, `roles/controller/`, converged on a container that boots systemd, against a release laid there: the accounts, folders, tree, files and every unit of `names.UNITS` as `lib/claude_vm/control/install.py` makes them, then the sockets, `sshd`, the updater's key files, the kick, a job asked of the service and three updates live, the last refused, and `control`'s hand-over steps, each stopped or refused and run again, over a tailnet stood in: `just test controller` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
-| `on` | `aw control --on <machine>` run whole, as the person runs it, from a container standing in for the computer at a pseudo-terminal, against a fleet with no Proxmox host: the controller installed on a container that boots systemd from a release of its own repository and signed tag, its secrets stored, the tailnet joined and this computer enrolled through stand-ins, the passkey registered through the controller scenario's browser stood in, and two adopted machines handed over, one of them off and finished by the run again, M-4's and X72's cases checked on each: `just test on` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
+| `on` | `aw control --on <machine>` run whole, as the person runs it, from a container standing in for the computer at a pseudo-terminal, against a fleet with no Proxmox host: the controller installed on a container that boots systemd from a release of its own repository and signed tag, its secrets stored, the tailnet joined and this computer enrolled through stand-ins, the passkey registered through the controller scenario's browser stood in, and three adopted machines handed over, one of them off and one refusing the controller's login, both finished by the run again, M-4's and X72's cases checked on each, and the controller's machine as the `controller` scenario checks its own and still the person's: `just test on` ([§16.11](engine/11-control.md#1611-control--what-exists-only-with-a-control-vm)) |
 
 K24 deleted the `configure`, `image` and `provision` scenarios with the 2.x plays they ran; the engine's own tests
 carry what they held.
@@ -808,27 +808,37 @@ another job's runtime directory in sight, a job's `HOME` off its runtime directo
 runtime directory kept after its unit, inputs of the job's own account taken, or a service outside the jobs' group fails
 it.
 
-The `on` scenario runs `aw control --on <machine>` whole against the built command (card L20i), in experiment M-4's and X72's
-style: four containers that boot systemd stand in for the computer, the controller's machine and two adopted machines,
-on a network of the scenario's own, the computer and the controller's machine on a tailnet of their own too, the
-computer at its node's address (a container, since the person's `ssh` reads the files of the account's own home,
-never `HOME`'s). `molecule/on/driver.py` lays each machine's `sshd`, the person's account on the controller's machine with a `sudo`
-that asks their password, the owner's on each adopted machine with its marker naming the fleet and no controller and
-its key file in X72's shapes (a laptop's line with options, no newline at the end; on the second a link into
-`~/dotfiles`, 0644 in a `~/.ssh` of 0755), and the computer: the person's account and key, uv's CPython with this
-environment's packages, a fleet of `machines.yml` alone made by the product's writers, and this checkout laid as an
-installed release, whose `release.json` names a repository on the controller's machine,
+The `on` scenario runs `aw control --on <machine>` whole against the built command (card L20i), in experiment M-4's and
+X72's style: five containers that boot systemd stand in for the computer, the controller's machine and three adopted
+machines, on a network of the scenario's own, the computer and the controller's machine on a tailnet of their own too (a
+container for the computer, since the person's `ssh` reads the files of the account's own home, never `HOME`'s).
+`molecule/on/driver.py` lays each machine's `sshd`, the person's account on the controller's machine with a `sudo` that
+asks their password, the owner's on each adopted machine with its marker naming the fleet and no controller and its key
+file in X72's shapes (a laptop's line with options, no newline at the end; on the second a link into `~/dotfiles`, 0644
+in a `~/.ssh` of 0755), the first's `sudo` asking the owner's password, which the fleet's vault holds (`vm_password`),
+and the third's `sshd` reading no key file for a login from the controller's machine (`AuthorizedKeysFile none` in a
+`Match Address` block: the hand-over's line goes on the file `sshd` reads for the computer's connection, and the
+controller's proof is refused, M-4's C5f's end), and the computer: the person's account and key, uv's CPython with this
+environment's packages, a fleet of `machines.yml` and a vault alone made by the product's writers, and this checkout
+laid as an installed release, whose `release.json` names a repository on the controller's machine,
 `tests/molecule/fake_github_api.py` serving there over HTTPS a tag signed by a key of the run's own. The tailnet's
-stand-ins are the controller scenario's (`fake_tailscale.sh` as `tailscale`, `tailscaled` masked) and so are the
-browser and its passkeys (`PAGE`), through whose page the run's link is opened from the computer's node and a phone's.
-The converge stops the second machine and runs the command at a pseudo-terminal (`docker exec -t`), each question
-answered as it is asked. `verify.yml`: the first run ended saying the second machine is left, the first handed over (its marker naming
-the controller, its key file the old bytes, a newline and the one line, its mode kept), the second as it was byte for
-byte, the record naming the controller and handing the second over, the person's own key still in on both, the
-controller's units active, the bootstrap account closed and no firewall or unattended upgrades put on the person's
-machine; then the owner edits the controller's line on the first, the second is started, and the run again asks
-nothing, finishes the second (its link, its target's mode and its folder's kept), finds the first's edited line by its
-key and writes nothing there, and the record hands nothing over.
+stand-ins are the controller scenario's (`fake_tailscale.sh` as `tailscale`, `tailscaled` masked) and so are the browser
+and its passkeys (`PAGE`), through whose page the run's link is opened from the computer's node and a phone's:
+`molecule/on/driver.py` loads `molecule/controller/driver.py` and runs its functions, so `on` runs that file too, and
+`tests/unit/test_ci.py` fails on a name of it `on` reads that it no longer defines. The converge stops the second
+machine and runs the command at a pseudo-terminal (`docker exec -t`), each question answered as it is asked (one no
+answer is laid for ends the run after 900 s, its transcript kept as it grows). `verify.yml`: the first run ended saying
+the second and third machines are left, the first handed over (its marker naming the controller, its key file the old
+bytes, a newline and the one line, its mode kept), the second as it was byte for byte, the third's proof undone (its key
+file the old bytes, owner and mode, its marker as it was), the record naming the controller and handing the second and
+third over, the person's own key still in on the first and third, the bootstrap account closed and no firewall or
+unattended upgrades put on the person's machine; then the owner edits the controller's line on the first, the second is
+started, the third's `sshd` put back, and the run again asks nothing, finishes the second (its link, its target's mode
+and its folder's kept) and the third, finds the first's edited line by its key and writes nothing there, the person's
+own key still in on all three, and the record hands nothing over. After each run the controller's machine is checked as
+the `controller` scenario checks its own (its accounts, folders, files, unit texts and inputs, under `own`, every unit
+it starts active and systemd holding each text as written) and as still the person's: their login to it from the
+computer works, and `sshd -T`'s password lines for it are as the prepare found them.
 
 The `controller` scenario converges the add-on's role, `roles/controller/`, on a container that boots systemd. Its
 prepare lays a release there with `molecule/controller/driver.py`: uv's own CPython of this checkout's version, as the
@@ -1170,9 +1180,9 @@ runs next. `test_justfile.py` holds both.
 
 ## 11.6 Which scenarios need the network
 
-`common`, `vscode_server`, `dev_tools`, `tailscale`, `controller` and `on` (their updates' uv from PyPI) and the `system`
-scenario install packages inside the container and need working Docker DNS. `proxmox_vm` and `proxmox_template`
-talk only to local fakes and still run offline.
+`common`, `vscode_server`, `dev_tools`, `tailscale`, `controller` (its updates' uv from PyPI), `on` (the release's
+install from PyPI and apt's packages) and the `system` scenario install packages inside the container and need working
+Docker DNS. `proxmox_vm` and `proxmox_template` talk only to local fakes and still run offline.
 
 The packages are real downloads, so those scenarios need internet access. A daemon cannot run in the test
 container, so the `dev_tools` scenario installs the Docker Engine but does not start it.

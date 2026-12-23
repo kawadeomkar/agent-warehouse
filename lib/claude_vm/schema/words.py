@@ -81,7 +81,7 @@ class Option:
     an agent's tool. metavar names what its value is, in lower case, as placeholder writes it (host, for --host <host>;
     name=value, for --set <name>=<value>), None for a flag and a count. until is None, or the card that builds what the
     option does: help and the command reference leave the option out until then, and the parser and the check take it
-    all the same, its verb refusing it (control's --retire and --on are marked now; install's options of the installed
+    all the same, its verb refusing it (control's --retire is marked now; install's options of the installed
     program were, until H15). value_words and example are what its value may be in words and an example of one, the
     option's own in place of its pattern's, which help and a refusal say after its help (patterns.py's form), where the
     pattern is shared with values of another kind (init --bridge's vmbr1, not a storage's name): None for the pattern's.
