@@ -1,7 +1,8 @@
 """The kinds names.BUILD_IMAGES and names.COLLECT_IMAGES, rows of the scheduler: a host's golden image built by a job of
 its own, its base template compared first and rebuilt by the job only through the token's storage grant (the seed
 route), else its repair left to a computer as REPAIR; and the images their age gives up removed, every host's in one
-job. Nothing here reaches the hypervisor as root (docs/architecture/engine/11-control.md §16.11)."""
+job. Each host's pool's mark is judged first, as a changing run's requested judges it (engine/fleet.py's marked).
+Nothing here reaches the hypervisor as root (docs/architecture/engine/11-control.md §16.11)."""
 
 from __future__ import annotations
 
@@ -233,6 +234,10 @@ class Collect:
 async def _each(
     ctx: Context, opened: Sequence[Opened | Unopened], work: Callable[[Context, Opened], Awaitable[bool]], unworked: str
 ) -> str:
+    import asyncio
+
+    from claude_vm.engine import fleet
+
     if not opened:
         raise Failed("no host is opened")
     ended: list[bool] = []
@@ -243,6 +248,7 @@ async def _each(
             continue
         ctx.register(each.run.job)
         try:
+            await asyncio.to_thread(fleet.marked, each.host)
             ended.append(await work(ctx, each))
         except Exception as error:
             ctx.emit(SAID, each.host.name, unworked.format(why=_sentence(error).rstrip(".") + "."))

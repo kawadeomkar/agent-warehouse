@@ -1896,7 +1896,9 @@ D3, D4). The child takes the controller's own record of the fleet whole (`record
 the control VM (below, the import), and the control VM's own ID, which the import keeps beside the fleet's folder,
 never in it (`record.SELF_FILE`, read by `record.own_id` and handed to every job as `layer.SELF`, to a deploy's as
 `paths.Handed.controller`), never the record alone; and judges the pool's mark by `mark.at_control`, the one rule a
-changing job's `requested` reads too, never by a computer's rule: the mark and the record both naming that ID agree;
+changing job's `requested` reads too (a deploy's and a destroy's), and an image job's before anything on each host
+(`fleet.marked`, requested's own first step: a build or a collection changes no pool the mark does not give its control
+VM, card L79), never by a computer's rule: the mark and the record both naming that ID agree;
 the mark naming another control VM is `mark.THERE`, change it there; any other pair is `mark.OWN`, naming both, with no
 "record is behind the pool" (X25a's F8, review 684's D1, D6, `test_aw_mixed_mark.py`). The job hands each
 host's child those facts (`status_given.HELD`), the values it worked
@@ -2127,7 +2129,9 @@ goldens past their age and the build VMs runs left, by `engine/golden.py`'s `lef
 lock: the images' ages and records keep it apart from a build and a clone, as they keep two computers' runs apart
 ([§4.14](../lifecycle.md#414-the-golden-template-new-vms-clone)). An error on one host of a collection is that host's
 line, and the job goes on to the next and fails at its end. Each kind's hosts are the ones the job opens
-(`opening.Fleet`'s `hosts`, card L46k, below), each with the engine's run it works under; no route to the build VM is
+(`opening.Fleet`'s `hosts`, card L46k, below), each with the engine's run it works under, and each host's pool's mark
+judged before anything there, as a changing run's is (`fleet.marked`, card L79): a mark that does not give the pool to
+this control VM is that host's line in the mark's words, nothing changed on it; no route to the build VM is
 given yet, so a golden that is to be built fails its job, said, until the VMs' route at a controller comes with the
 deploy's (L46q) (`tests/unit/test_control_images.py`, `tests/unit/test_control_opening.py`).
 
