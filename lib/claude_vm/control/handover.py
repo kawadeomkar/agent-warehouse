@@ -41,6 +41,10 @@ REQUEST_MOST: Final = 65_536
 TAILSCALE: Final = ("tailscale",)
 EXPIRED: Final = ("usermod", "--expiredate", "1", names.BOOTSTRAP)
 KEY_FILES: Final = ("authorized_keys", "authorized_keys2")
+RULES: Final = (Path(names.BOOTSTRAP_RULE), Path("/etc/sudoers.d/90-cloud-init-users"))
+ACCOUNT: Final = names.BOOTSTRAP.encode()
+CLOUD_INIT_HEADING: Final = b"# User rules for " + ACCOUNT
+VISUDO: Final = ("visudo", "-cf")
 SSHD: Final = "/usr/sbin/sshd"
 SSHD_ASKS: Final = (SSHD, "-T", "-C", f"user={names.BOOTSTRAP},host=localhost,addr=127.0.0.1")
 RUNNING: Final = "Running"
@@ -821,13 +825,13 @@ def hand(
     place: Any = None,
     home: Path | None = None,
     run: Run | None = None,
-    rule: Path | None = None,
+    rules: Sequence[Path] = RULES,
     sshd: Callable[[], str] | None = None,
 ) -> dict[str, object]:
-    """The last step (card L18i): unless the controller is marked handed over (place.handed), the release installed
-    again with the LAN interface as the agents' bridge and no owner's interface (a machine of the person's own keeps
-    both: control --on), then marked; then the bootstrap account closed whole, its key files (key_paths of sshd's -T)
-    and its sudo rule (rule) removed and the account expired, so that this ssh is its last and a run again is refused by
+    """The last step (cards L18i, L83): unless marked handed over (place.handed), the release installed again with the
+    LAN interface as the agents' bridge and no owner's interface (control --on's keeps both), then marked; then the
+    bootstrap account closed whole: its sudo rule taken out of each of rules (unruled), its key files
+    (key_paths of sshd's -T) removed and the account expired, so that this ssh is its last and a run again is refused by
     the key (§16.11; the updater's closed finishes the key and the expiry)."""
     import os
     import pwd
@@ -843,16 +847,61 @@ def hand(
         found = (bridge or updater.bridged)(where, name, address)
         if found.get("ok") is not True:
             raise Unhanded(f"The updater did not hand the controller over: {one_line(str(found.get('said')), 600)}")
+    ruled = [str(each) for each in rules if unruled(each, run or subprocess.run)]
     try:
         held = home or Path(pwd.getpwnam(names.BOOTSTRAP).pw_dir)
-        for each in (*key_paths(held, (sshd or _sshd_said)()), rule or Path(names.BOOTSTRAP_RULE)):
+        for each in key_paths(held, (sshd or _sshd_said)()):
             each.unlink(missing_ok=True)
     except (KeyError, OSError) as error:
         raise Unhanded(f"The bootstrap account's key was not removed ({type(error).__name__}).") from None
     _ran(run or subprocess.run, EXPIRED, b"", CALL_MOST, "usermod")
-    said = f"The controller {name} is handed over: the agents' bridge named, the bootstrap account's keys and sudo rule"
-    said += " removed and the account expired."
-    return {"ok": True, "said": said, "handed": True}
+    rule = f"its sudo rule removed from {' and '.join(ruled)}" if ruled else "no sudo rule of its left"
+    said = f"The controller {name} is handed over: the agents' bridge named, the bootstrap account's keys removed,"
+    return {"ok": True, "said": f"{said} {rule} and the account expired.", "handed": True}
+
+
+def unruled(path: Path, run: Run) -> bool:
+    """path without the bootstrap account's lines (its rules and cloud-init's heading of them): removed where no rule is
+    left, else put in place, its mode and owner kept, through a copy visudo -cf passed (card L83); whether it held one.
+    Unhanded where it cannot be, path as it was."""
+    import os
+    import stat
+
+    try:
+        seen = path.lstat()
+        lines = path.read_bytes().splitlines(keepends=True) if stat.S_ISREG(seen.st_mode) else None
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        raise Unhanded(f"The bootstrap account's sudo rule in {path} was not read ({type(error).__name__}).") from None
+    if lines is None:
+        raise Unhanded(f"{path} is not a file, so the bootstrap account's sudo rule there was left.")
+    kept = [line for line in lines if line.split()[:1] != [ACCOUNT] and line.strip() != CLOUD_INIT_HEADING]
+    ruling = [line for line in kept if (line.strip() and not line.startswith(b"#")) or line.startswith(b"#include")]
+    if kept == lines:
+        return False
+    made = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(8).hex()}")
+    try:
+        if not ruling:
+            path.unlink()
+            return True
+        handle = os.open(made, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC | os.O_NOFOLLOW, 0o400)
+        try:
+            os.fchown(handle, seen.st_uid, seen.st_gid)
+            os.fchmod(handle, seen.st_mode & 0o777)
+            _wrote(handle, b"".join(kept))
+        finally:
+            os.close(handle)
+        try:
+            _ran(run, (*VISUDO, str(made)), b"", CALL_MOST, "visudo")
+        except Unhanded as refused:
+            raise Unhanded(f"The bootstrap account's sudo rule was left in {path}: {refused}") from None
+        os.replace(made, path)
+    except OSError as error:
+        raise Unhanded(f"The bootstrap account's sudo rule was left in {path} ({type(error).__name__}).") from None
+    finally:
+        made.unlink(missing_ok=True)
+    return True
 
 
 def key_paths(home: Path, said: str) -> list[Path]:

@@ -1258,7 +1258,13 @@ controller is not marked handed over, the updater's `bridged` installs the relea
 the interface holding the control VM's LAN address as the agents' bridge and no owner's interface (review 560's L4:
 the two cannot be one; from here new SSH is answered on the tailnet alone), then writes `names.HANDED` under its lock,
 after which `first` is refused and a release is reached by `control --update` alone (review 560's M1). Then the
-bootstrap account's `~/.ssh/authorized_keys` is removed and the account expired (`usermod --expiredate 1`), each again
+bootstrap account's sudo rule is taken out of each file that may hold it (`handover.RULES`): `--on`'s own,
+`names.BOOTSTRAP_RULE`, and cloud-init's `/etc/sudoers.d/90-cloud-init-users`, where a control VM Proxmox made has it
+(review 701's M2, card L83). Only that account's lines go (its rules and cloud-init's heading of them), another
+account's kept; the file is put in place through a copy `visudo -cf` passed, its mode and owner kept, or removed where
+no rule is left, and the step's words name each file the rule was removed from (`handover.unruled`;
+`tests/unit/test_control_handover.py`). A copy `visudo` refuses leaves the file and the key as they were, so a run
+again tries again. Then the bootstrap account's `~/.ssh/authorized_keys` is removed and the account expired (`usermod --expiredate 1`), each again
 where `names.HANDED` is there, the updater not asked; an expiry that fails is said, the key file already gone. The key
 goes first (review 605's M1): under `UsePAM yes`, sshd takes the key of an expired account and PAM's account step then
 ends the session with no "Permission denied", so a stop between an expiry and the key's removal would leave a run
