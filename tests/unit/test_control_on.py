@@ -106,7 +106,7 @@ def test_every_plan_says_the_second_copy_and_the_person_and_what_is_weaker_on_ad
     assert "control VM on Proxmox" in on.SECOND and "at a terminal" in on.PERSON and "never learnt" in on.UNREACHED
     assert "beside one that runs" in on.SECOND and "control --rebuild" in on.SECOND and "take-over" not in on.SECOND
     assert "passkey it cannot give" in on.PERSON and "control" not in on.UNREACHED.replace("controller", "")
-    assert on.said_plainly(["pi"], rebuilding=True) == [on.PERSON, on.WEAKER.format(names="pi"), weaker[1]]
+    assert on.said_plainly(["pi"], rebuilding=True) == [on.PERSON, on.WEAKER_ONE.format(names="pi"), weaker[1]]
     at = ("192.0.2.20/24", "192.0.2.1", "192.0.2.1")
     plan = bootstrap.Plan("nuc", "pve", 9000, "agents", "local-lvm", "scsi0", "aw-control", *at, False)
     told = bootstrap.lines(plan, 120, vms=("alpha",), adopted=("pi",))
@@ -150,7 +150,7 @@ def _hostless(monkeypatch, tmp_path: Path, answer: str) -> tuple[paths.Home, lis
 
     async def passphrase(_ctx, *given):
         met.append(("passphrase",))
-        if monkeypatch.store_untyped and not given:
+        if monkeypatch.store_untyped and given[:1] != (bootstrap.EXPORT_ASK,):
             return monkeypatch.store_untyped
         return Secret("a long passphrase for the export")
 
@@ -226,6 +226,9 @@ def test_control_on_says_its_plan_on_a_hostless_fleet_s_machine_and_a_no_makes_n
     assert "apt sources, each added only where the machine has none of its own" in plan[4]
     assert "your firewall, your apt's upgrade settings" in plan[5]
     assert plan[-1] == "Install it? (yes/no)"
+    # test: card L86 (review 724's M1), with no host the plan names no pool's mark, Proxmox or rebuild
+    assert plan[-4:-1] == [on.SECOND_ALONE, on.PERSON, bootstrap.EXPORTING_ALONE.format(target=target)], plan
+    assert not [each for each in ("pool's mark", "Proxmox", "control --rebuild") if each in asked[0]], asked[0]
 
 
 def test_control_on_s_yes_probes_then_runs_the_real_export_the_enrolment_and_control_s_half_at_a_where_with_no_host(
@@ -298,6 +301,40 @@ def test_a_refusal_after_the_enrolment_names_the_machine_and_says_the_account_st
         on.OPEN.format(account=names.BOOTSTRAP, machine="ctl.example.net", remove=remove),
     ]
     assert again.startswith("aw control") and "--on ctl.example.net" in again
+
+
+def test_a_plan_at_a_fleet_with_no_host_names_no_pool_proxmox_or_rebuild_and_one_machine_as_one() -> None:
+    """Card L86 (review 724's M1 and L3): with no Proxmox host the plan's second copy names no Proxmox and no rebuild,
+    saying plainly that nothing rebuilds a lost controller there (aw init --import reads no export without a host's
+    folder: fleet/importing.py's NO_HOST), and the adopted machines' way back names no pool's mark; with a host both
+    stay; one machine is said as one, two as two, either way."""
+    alone = on.said_plainly(["pi", "box"], hosted=False)
+    assert alone == [on.SECOND_ALONE, on.PERSON, on.WEAKER.format(names="pi, box"), on.UNREACHED_ALONE]
+    for each in ("pool's mark", "Proxmox", "control --rebuild", "control VM"):
+        assert not [said for said in alone if each in said], (each, alone)
+    assert "Nothing rebuilds a lost controller" in on.SECOND_ALONE and "pool's mark" in on.UNREACHED
+    assert on.UNREACHED_ALONE.endswith("copied from a computer that has it.")
+    assert on.UNREACHED.startswith(on.UNREACHED_ALONE.removesuffix("."))
+    assert on.said_plainly(["pi"])[2:] == [on.WEAKER_ONE.format(names="pi"), on.UNREACHED]
+    assert on.WEAKER_ONE.format(names="pi").startswith("  The adopted machine pi is held by its marker, ")
+    assert "Proxmox" in bootstrap.EXPORTING and "Proxmox" not in bootstrap.EXPORTING_ALONE
+    assert bootstrap.EXPORTING_ALONE.startswith("control first writes the fleet's export to {target}, ")
+
+
+@pytest.mark.parametrize(
+    ("one", "many", "start"),
+    [
+        ("HANDING_ADOPTED_ONE", "HANDING_ADOPTED", "Handing the adopted machine pi over"),
+        ("ADOPTED_UNHANDED_ONE", "ADOPTED_UNHANDED", "The adopted machine pi was not handed over"),
+        ("UNHOSTED_LEFT_ONE", "UNHOSTED_LEFT", "error: /f hands over pi, "),
+    ],
+)
+def test_each_sentence_of_the_adopted_machines_says_one_as_one(one, many, start) -> None:
+    """Card L86 (review 724's L3): each sentence that names the adopted machines has a form for one, said of one."""
+    filled = {"names": "pi", "why": "x", "record": "/f", "control": "aw control"}
+    said = getattr(bootstrap, one).format(**filled)
+    assert said.startswith(start) and " them" not in said and " machines " not in said, said
+    assert getattr(bootstrap, many).format(**{**filled, "names": "pi, box"}) != said
 
 
 def test_a_hand_over_s_line_to_run_again_is_control_on_s_once() -> None:
@@ -404,7 +441,7 @@ def test_a_record_handing_over_sends_the_last_step_again_before_anything_is_aske
     monkeypatch.setattr(bootstrap, "held_key", lambda _: None)
     monkeypatch.setattr(report, "say", lambda *_: None)
     assert bootstrap.control(None, on="ctl.example.net", export=str(target)) == bootstrap.EXITS["failed"]
-    said = bootstrap.UNHOSTED_LEFT.format(record=record.path(where), names="vm-gone")
+    said = bootstrap.UNHOSTED_LEFT_ONE.format(record=record.path(where), names="vm-gone")
     assert capsys.readouterr().err.strip() == said and asked == [] and not target.exists()
     assert [each[0] for each in met] == ["resolved"]
 

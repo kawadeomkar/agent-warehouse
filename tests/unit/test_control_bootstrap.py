@@ -1704,6 +1704,34 @@ def test_a_run_again_s_hand_over_drops_a_name_gone_from_machines_yml_says_one_un
     assert found is not None and (found.controller, found.handing_over) == (named, None)
 
 
+@pytest.mark.parametrize("listed", [("pi",), ("pi", "box")])
+def test_the_adopted_machines_hand_over_says_one_machine_as_one_and_two_as_two(tmp_path, monkeypatch, listed) -> None:
+    """Card L86 (review 724's L3): adopted_over's handing and its not handed over name one machine as one and two as
+    two, each sentence chosen by the count machines.yml lists."""
+    home = _home(tmp_path)
+    paths.fleet_dir(home).mkdir(parents=True, exist_ok=True)
+    listing = paths.fleet_dir(home) / fleet_machines.FILE
+    listing.write_text("".join(f"{name}:\n  address: 192.0.2.4{at}\n  user: me\n" for at, name in enumerate(listed)))
+    monkeypatch.setattr(control, "recorded", lambda folder: {"fleet_key": FLEET_KEY})
+    monkeypatch.setattr(control, "_relisted", lambda *_: "")
+    monkeypatch.setattr(control, "_unlisted", lambda *_: [])
+
+    def unenrolled(*_: object) -> None:
+        raise client_state.Unenrolled("no state folder")
+
+    monkeypatch.setattr(client_state, "read", unenrolled)
+    spoken: list[str] = []
+    given = (types.SimpleNamespace(stopping=asyncio.Event()), home, record.new_id(), {}, lambda: Secret("key"))
+    status, said = asyncio.run(control.adopted_over(*given, say=spoken.append))  # type: ignore[arg-type]
+    one = len(listed) == 1
+    handing = control.HANDING_ADOPTED_ONE if one else control.HANDING_ADOPTED
+    unhanded = control.ADOPTED_UNHANDED_ONE if one else control.ADOPTED_UNHANDED
+    names_said = ", ".join(listed)
+    filled = {"names": names_said, "why": "no state folder", "control": control.Line("control", {}, host_flag="")}
+    assert spoken == [handing.format(names=names_said)]
+    assert (status, said) == (control.EXITS["failed"], control.printer.said(unhanded, filled))
+
+
 def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_scan_and_an_unchanged_one_sends_none(
     tmp_path, monkeypatch
 ) -> None:
@@ -4924,7 +4952,7 @@ def test_the_half_after_the_controller_answers_runs_its_last_step_where_the_flee
     # Card L20g: with no host, a name the record hands over that machines.yml does not list is said, never dropped.
     record.write(home, dataclasses.replace(held, handing_over=record.HandingOver(record.new_id(), ("vm-gone",))))
     assert asyncio.run(run()) == control.EXITS["failed"]
-    assert said[-1] == control.UNHOSTED_LEFT.format(record=record.path(home), names="vm-gone")
+    assert said[-1] == control.UNHOSTED_LEFT_ONE.format(record=record.path(home), names="vm-gone")
 
 
 ON_AT = "192.0.2.31"
@@ -4980,7 +5008,8 @@ def test_control_on_at_a_fleet_with_hosts_drives_them_as_control_does_but_for_th
 
     monkeypatch.setattr(outside, "audit_token", auditing)
     vault = {"pve": HOST_UUID, TWO: "fedcba98-7654-3210-fedc-ba9876543210"}
-    more = {"two": two, "vault_tokens": vault} if count == 2 else {}
+    # test: card L86 (review 724's L2), at one host the first join answers not joined, so the auth key is asked
+    more = {"two": two, "vault_tokens": vault} if count == 2 else {"steps": {"tailnet": [UNJOINED, JOINED]}}
     status, asked = _on(host, pki, tmp_path, monkeypatch, YES, engine_guard, **more)
     said = capsys.readouterr()
     assert status == 0, said.err
@@ -4993,6 +5022,8 @@ def test_control_on_at_a_fleet_with_hosts_drives_them_as_control_does_but_for_th
     yes = next(at for at, text in enumerate(asked) if text.endswith("Install it? (yes/no)"))
     assert [text.split()[-1] for text in asked[:yes]] == ["Administrator:", "Password:"] * count
     assert on.HOSTS.format(hosts=", ".join(hosts)) in asked[yes].splitlines()
+    # test: card L86, with a host the plan keeps its pool's mark, Proxmox and rebuild words
+    assert on.SECOND in asked[yes].splitlines() and "or Proxmox changes" in asked[yes]
     [request] = _store_requests(tmp_path / "ssh")
     by_url = dict(made)
     tokens = {f"token@{each}": vault[each] for each in hosts}
@@ -5006,6 +5037,13 @@ def test_control_on_at_a_fleet_with_hosts_drives_them_as_control_does_but_for_th
     assert renewed not in said.out + said.err and list((tmp_path / "person").iterdir()) == []
     assert out[-1].startswith(f"The controller runs on ctl at {ON_AT}")
     assert len(logins) == count and _all_closed(logins, closed)
+    # test: card L86 (review 722's L2), the store's passphrase, Serve's question and, at one host, the auth key's asked
+    # of the machine, none of them of a control VM
+    noun, line = on.spoken("ctl.example.net", {})
+    for question in (control.PASSPHRASE, control.HTTPS_ASKED.format(name="ctl"), control.TAILNET_KEY):
+        worded = control.worded(question, noun, line)
+        seen = [each for each in asked if worded in each] or (count == 2 and question == control.TAILNET_KEY)
+        assert worded != question and seen and not [each for each in asked if question in each], (worded, asked)
     # test: card L86, the machine's own words name no cloud-init, which a person's machine runs none of to write it back
     assert control.FORGOTTEN_ON in said.out and "cloud-init writes" not in said.out + said.err, said.out
 

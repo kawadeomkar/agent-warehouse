@@ -836,17 +836,24 @@ and its passkeys (`PAGE`), through whose page the run's link is opened from the 
 machine and runs the command at a pseudo-terminal (`docker exec -t`), each question answered as it is asked (one no
 answer is laid for ends the run after 900 s, its transcript kept as it grows). `verify.yml`: the first run ended saying
 the second and third machines are left, the first handed over (its marker naming the controller, its key file the old
-bytes, a newline and the one line, its mode kept), the second as it was byte for byte, the third's proof undone (its key
-file the old bytes, owner and mode, its marker as it was), the record naming the controller and handing the second and
-third over, the person's own key still in on the first and third, the bootstrap account closed and no firewall or
-unattended upgrades put on the person's machine; then the owner edits the controller's line on the first, the second is
-started, the third's `sshd` and `sudo` put back (a machine whose `sudo` asks a password is never handed over:
-`machine.prove` runs `sudo -n true`), and the run again asks nothing, finishes the second (its link, its target's mode
-and its folder's kept) and the third, finds the first's edited line by its key and writes nothing there, the person's
-own key still in on all three, and the record hands nothing over. After each run the controller's machine is checked as
+bytes, a newline, then the controller's line, its key bare, and the read job's (card L84, the probe key's under the
+gate's own `restrict,command=` naming the owner and `~/projects`), each held by its shape, its mode kept), the second as
+it was byte for byte, the third's proof undone (its key file the old bytes, owner and mode, its marker as it was), the
+record naming the controller and handing the second and third over, the person's own key still in on the first and
+third, the bootstrap account closed and no firewall or unattended upgrades put on the person's machine; then the owner
+edits the controller's line on the first, the second is started, the third's `sshd` and `sudo` put back (a machine whose
+`sudo` asks a password is never handed over: `machine.prove` runs `sudo -n true`), and the run again asks nothing,
+finishes the second (its link, its target's mode and its folder's kept) and the third, each with the old bytes and the
+two lines, finds the first's edited line by its key and writes nothing there, the person's own key still in on all
+three, and the record hands nothing over. After each run the controller's machine is checked as
 the `controller` scenario checks its own (its accounts, folders, files, unit texts and inputs, under `own`, every unit
 it starts active and systemd holding each text as written) and as still the person's: their login to it from the
-computer works, and `sshd -T`'s password lines for it are as the prepare found them.
+computer works, and `sshd -T`'s password lines for it are as the prepare found them. Each run's words are read whole,
+their whitespace one space (`_words`, card L86): the first names the two machines left as two, in `STILL`'s own sentence
+of `--on`'s line, and never as one, the record's controller as the hand-over's, this computer's key removed with no
+cloud-init, and the plan's second copy, way back and export with no host; the run again names the vault as the
+import's alone. Neither says the pool's whence or mark, Proxmox, `control --rebuild`, a host's sign-in, cloud-init
+writing back, a count of nought of VMs or hosts, or the VMs handed (`NOT_THERE`).
 
 The `controller` scenario converges the add-on's role, `roles/controller/`, on a container that boots systemd. Its
 prepare lays a release there with `molecule/controller/driver.py`: uv's own CPython of this checkout's version, as the
