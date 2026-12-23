@@ -6,7 +6,8 @@ settings are the layer's, the run's --set words over them, each held to the secr
 map is the rows the kind's grant allows alone, one the key holder keeps no value of left out and one it refuses said by
 its entry; a write that needs the vault's key says why in a line of its own; the host is the one the job's grant names,
 any of the fleet's for a grant of every host's, and one the service handed no files of is refused. An image's build at
-a controller opens its host so and judges its template against the fake.
+a controller opens its host so and judges its template against the fake. A deploy job's template stage judges the
+pool's mark before its template is read (card L79).
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from typing import Any, cast
 import pytest
 from aw_machine import SSH_FOLDER, Machine, offered
 from fleet_fixture import Template, mark_pool
-from harness import REPO
+from harness import ENGINE_POOL, REPO, _pve
 from test_aw_create import FIRST, KEY, SECOND, made  # noqa: F401
 from test_aw_destroy import Fake
 from test_control_destroy import fake, pki  # noqa: F401
@@ -36,8 +37,8 @@ from claude_vm.control.job import images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, attention
-from claude_vm.engine import deploy, fleet, fleet_keys, golden, routes
-from claude_vm.fleet import hosts, machines, overrides, paths, record, sealed, secrets, vaultkey
+from claude_vm.engine import deploy, fleet, fleet_keys, golden, routes, template
+from claude_vm.fleet import hosts, machines, mark, overrides, paths, record, sealed, secrets, vaultkey
 from claude_vm.hosts.model import Request
 from claude_vm.secret import Secret
 
@@ -917,6 +918,45 @@ def test_a_host_the_grant_does_not_name_or_the_service_did_not_hand_is_refused(
         ctx, _ = _ctx(tmp_path / str(files is None), names.DEPLOY, {verbs.HOSTED: host}, keys, unhanded)
         with pytest.raises(fleet.Refused, match="handed the job no fleet's record"):
             _opened(ctx, host)
+
+
+def test_a_deploy_job_s_template_stage_judges_the_pool_s_mark_before_the_template_is_read_or_built(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card L79's review 702, H1: production's deploy job with --only template, which walks to template.ensure with no
+    requested, judges the pool's mark first (fleet.marked, by the own ID the service hands): another control VM's mark,
+    a mark of none and no mark each refuse it in the mark's words, the template neither read nor built; the hand-over's
+    mark lets it on to ensure."""
+    host, vault, handed = _host(), _vault(), _handed()
+    _unvaulted(monkeypatch)
+    reached: list[str] = []
+
+    def judged(*given: object, **named: object) -> None:
+        raise AssertionError("the template was read before the mark was judged")
+
+    async def ensure(ctx: object, opened: Any, *given: object, **named: object) -> None:
+        reached.append(opened.name)
+
+    monkeypatch.setattr(template, "judged", judged)
+    monkeypatch.setattr(template, "ensure", ensure)
+    found = record.read(_where())
+    assert found is not None
+    other = "0be70000-0000-4000-8000-0000000000be"
+    refused = (
+        (mark.Mark(found.fleet, other).line, "which holds the pool: change the fleet at that control VM"),
+        (mark.Mark(found.fleet, mark.NONE).line, "names no control VM: the hand-over to it"),
+        ("", "the pool's comment carries no mark of a fleet"),
+    )
+    asked: list[str] = []
+    for n, (comment, words) in enumerate(refused):
+        _pve(fake.base, "PUT", "pools", poolid=ENGINE_POOL, comment=comment)
+        end, said = _deployed(tmp_path / str(n), host, vault, handed, said=asked, only="template")
+        assert end == "failed" and any(words in line for line in said) and reached == [], (words, said)
+    handed_over_at(fake.base)
+    end, said = _deployed(tmp_path / "own", host, vault, handed, said=asked, only="template")
+    assert end == "succeeded" and reached == [host], said
 
 
 def test_an_image_build_at_a_controller_opens_its_host_and_judges_its_template_against_the_fake(
