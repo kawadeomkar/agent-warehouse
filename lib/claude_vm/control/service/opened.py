@@ -303,6 +303,14 @@ class Opened:
         vms = {host: [one.name for one in found] for host, found in held.items() if not self.missed.get(host)}
         return await asyncio.to_thread(layer.files, self.home if opened else None, self.environ, vms)
 
+    async def folder(self) -> Mapping[str, str]:
+        import asyncio
+
+        from claude_vm.control import layer
+
+        opened = await asyncio.to_thread(self._opened)
+        return await asyncio.to_thread(layer.folder, self.home if opened else None)
+
     async def machines(self, verb: str, arguments: Mapping[str, object]) -> Sequence[Machine]:
         """The machines a request of verb names, each whole, in its order, of the host the service named for its run
         (HOSTED) where it named one: a whole deploy's every machine there, and a nameless deploy's the default VM

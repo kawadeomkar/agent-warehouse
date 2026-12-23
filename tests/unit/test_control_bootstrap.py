@@ -4276,7 +4276,8 @@ REBUILT_AT = {"address": "192.0.2.66/24", "gateway": "192.0.2.1"}
 def _lost(host, pki, tmp_path: Path, monkeypatch, engine_guard, two=None) -> tuple[Path, Path, object]:
     """A controller handed over at tmp_path/first (over host and two, where given), its control VM then stopped, its
     computer's folder, fleet and vault key copied into tmp_path/again, and an export of a controller that holds this
-    computer's device, sealed to its key to the saves: the client folder, the export and the key."""
+    computer's device and the fleet's folder whose record names it (card L78), sealed to its key to the saves: the
+    client folder, the export and the key."""
     from test_control_restore import _store
 
     status, _ = _control(host, pki, tmp_path / "first", monkeypatch, LOGIN, engine_guard, two=two, **REBUILT_AT)
@@ -4288,7 +4289,10 @@ def _lost(host, pki, tmp_path: Path, monkeypatch, engine_guard, two=None) -> tup
     device = json.loads((folder / client_state.FILE).read_text())["device"]
     store = asyncio.run(_store(tmp_path / "old", device))
     document = '{"format": 1, "slots": {}, "secrets": {}}\n'
-    plain = exporting.archive(export.packed(store), document, exporting.head(store), 1_800_000_000.0)
+    held = record.read(_home(tmp_path / "again"))
+    assert held is not None
+    fleet = {record.FILE: record.text(held).encode()}
+    plain = exporting.archive(export.packed(store), document, exporting.head(store), 1_800_000_000.0, folder=fleet)
     sealed_to = (str(key.to_public()),)  # type: ignore[attr-defined]
     (tmp_path / "controller.age").write_bytes(exporting.sealed(plain, sealed_to))
     return folder, tmp_path / "controller.age", key
@@ -4340,7 +4344,9 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     assert (after.pop("onboot"), before.pop("onboot"), after.pop("digest") != before.pop("digest")) == ("0", "1", True)
     assert after == before and after["protection"] == "1"
     assert [step for step in ("store", "computer", "passkey", "approvers", "saves") if _calls(ssh, step)] == []
-    assert tail == found.document + found.packed and request["digest"] == found.digest
+    stored = len(found.document) + len(found.packed)
+    assert tail[:stored] == found.document + found.packed and request["digest"] == found.digest
+    assert export.folder_read(tail[stored:]) == found.folder and request["fleet"] == len(tail) - stored
     assert (request["seq"], request["hash"], request["passphrase"]) == (found.seq, found.hashed, STORE_PASSPHRASE)
     assert list(request["secrets"]) == ["audit_token@pve"] and request["device"] == client_state_device(folder)
     assert request["controller"] == controller, "card L72: the ID the restore keeps, which the pool's mark names"

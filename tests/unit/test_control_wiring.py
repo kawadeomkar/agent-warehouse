@@ -221,6 +221,9 @@ class Fleet:
     async def files(self) -> Mapping[str, object]:
         return layer.files(None)
 
+    async def folder(self) -> Mapping[str, str]:
+        return layer.folder(None)
+
     def seeded(self, host: str) -> bool:
         return host == "lab"
 
@@ -484,6 +487,9 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
     asking = asking.args[0] if isinstance(asking, functools.partial) else asking
     reader = inspect.getclosurevars(asking).nonlocals["listed"]
     assert reader.__func__ is type(reader.__self__).listed
+    for kind in (names.EXPORT_BACKUP, names.RETIRE_HANDED):
+        reading = getattr(getattr(whole.jobs.plans[kind].inputs, "__self__", None), "folder", None)
+        assert getattr(reading, "__func__", None) is Fleet.folder, kind
     assert set(keys.GRANTS) == set(names.JOB_KINDS)
     given = {
         signins.START: {signins.MACHINE: "alpha", signins.IDENTITY: IDENTITY},

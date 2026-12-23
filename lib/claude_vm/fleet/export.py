@@ -1,8 +1,8 @@
 """init --export: one age file whose plaintext is a tar of the fleet's files that travel, its vault sealed to a key
 made for that export alone, its hops' host keys (HOP_KEYS) and a manifest (§16.9); a control VM's scheduled export is
-the same file of CONTROLLER_TOP (§16.11). `write` makes it, `O_EXCL` at 0600; `read(source, keys, ask)` is its one
-reader, bytes in and the members by name out, writing nothing; `export` is the handler cli/dispatch.py hands init
---export to. Every refusal is a `Refused`, one sentence that says no secret."""
+the same file of CONTROLLER_TOP and the fleet's folder (folder, §16.11). `write` makes it, `O_EXCL` at 0600;
+`read(source, keys, ask)` is its one reader, bytes in and the members by name out, writing nothing; `export` is the
+handler cli/dispatch.py hands init --export to. Every refusal is a `Refused`, one sentence that says no secret."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from claude_vm.fleet import files, hosts, machines, overrides, paths, record, sealed
+from claude_vm.fleet import files, hosts, machines, overrides, paths, record, sealed, taken
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
@@ -42,6 +42,8 @@ CONTROLLER_TOP = (MANIFEST, SERVICE_STORE, KEYS_STORE, AUDIT_HEAD)
 VM_HOST_KEYS = "vm_host_keys"  # §16.11
 KEYS_IDENTITY = "keys_identity"  # §16.11
 CONTROLLER_KEPT = (*CONTROLLER_TOP, VM_HOST_KEYS, KEYS_IDENTITY)
+TAKEN = taken.FILE
+FOLDER_KEPT = (record.FILE, overrides.SETTINGS, machines.FILE, HOP_KEYS, TAKEN)  # §16.11
 HOST_FILES = (hosts.HOST_FILE, overrides.SETTINGS, hosts.ANCHOR, hosts.STAGED)
 HOST_MEMBER = re.compile(
     rf"{overrides.HOSTS}/(?:{patterns.PATTERNS['current_host'].text})/(?:{'|'.join(map(re.escape, HOST_FILES))})"
@@ -157,6 +159,32 @@ def _carried(where: paths.Home) -> dict[str, bytes]:
         for name in HOST_FILES:
             found[f"{overrides.HOSTS}/{host}/{name}"] = _file(folder / overrides.HOSTS / host / name)
     return {name: data for name, data in found.items() if data is not None}
+
+
+def folder(where: paths.Home) -> dict[str, bytes]:
+    """The fleet's folder as a controller holds it, by the member names its export carries them under (card L78):
+    _carried's, with its hops' keys (HOP_KEYS) and the VMs taken (TAKEN) where there; Refused as _carried."""
+    found = _carried(where)
+    for name in (HOP_KEYS, TAKEN):
+        data = _file(paths.fleet_dir(where) / name)
+        found |= {} if data is None else {name: data}
+    return found
+
+
+def folder_member(name: str) -> bool:
+    """Whether name is one of a fleet's folder's members a controller's export carries (folder)."""
+    return name in FOLDER_KEPT or HOST_MEMBER.fullmatch(name) is not None
+
+
+def folder_read(data: bytes) -> dict[str, bytes]:
+    """The members of data, an archive of a fleet's folder (folder's, as archive writes it), held as an export's are;
+    Refused where it holds one that is none of a folder's (folder_member)."""
+    members = _members(data)
+    other = next((name for name in members if not folder_member(name)), None)
+    if other is not None:
+        said_name = one_line(other, NAME_SAID)
+        raise Refused(f"error: the fleet's folder holds {said_name}, which a folder never carries: nothing is read")
+    return members
 
 
 def listed(where: paths.Home) -> bytes | None:
@@ -465,7 +493,7 @@ def _entry(header: bytes) -> tuple[str, int]:
         raise Refused(f"error: the export holds {said_name}, a link, which an export never holds: nothing is read")
     if kind not in (b"0", b"\x00"):
         raise Refused(f"error: the export holds {said_name}, which is no plain file: nothing is read")
-    if whole not in TOP and whole not in CONTROLLER_KEPT and HOST_MEMBER.fullmatch(whole) is None:
+    if whole not in TOP and whole not in CONTROLLER_KEPT and not folder_member(whole):
         raise Refused(f"error: the export holds {said_name}, which an export never carries: nothing is read")
     size = _octal(header[124:136])
     if size is None or size > (MOST_PACKED if whole == SERVICE_STORE else MOST_MEMBER):
@@ -544,13 +572,17 @@ def _held(members: Mapping[str, bytes]) -> None:
     manifest is none this program reads."""
     manifest = manifest_of(members)
     mode = manifest.get("mode", MODE)
-    needed, other = (CONTROLLER_TOP, TOP[1:]) if mode == CONTROLLER else (NEEDED, CONTROLLER_KEPT[1:])
+    needed, other = (CONTROLLER_TOP, ()) if mode == CONTROLLER else (NEEDED, (*CONTROLLER_KEPT[1:], TAKEN))
     missing = [name for name in needed if name not in members]
     if missing:
         raise Refused(f"error: the export lacks {', '.join(missing)}, which every export holds: nothing is read")
     if mode not in (MODE, CONTROLLER):
         raise Refused(f"error: the export's {MANIFEST} is no manifest this program reads: nothing is read")
-    crossed = [name for name in members if name in other or (mode == CONTROLLER and name not in CONTROLLER_KEPT)]
+    crossed = [
+        name
+        for name in members
+        if name in other or (mode == CONTROLLER and name not in CONTROLLER_KEPT and not folder_member(name))
+    ]
     if crossed:
         said_name = one_line(crossed[0], NAME_SAID)
         raise Refused(
