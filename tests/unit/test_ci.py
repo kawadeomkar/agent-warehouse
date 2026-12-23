@@ -1321,3 +1321,36 @@ def test_the_canary_reads_the_image_and_its_list_from_the_rows_defaults():
     sums = re.findall(r'"sha256:https://cloud-images\.ubuntu\.com/[^"]+/SHA256SUMS"', source)
     assert [each.strip('"') for each in image] == [registry.row("proxmox_template_image_url").default]
     assert [each.strip('"') for each in sums] == [registry.row("proxmox_template_image_checksum").default]
+
+
+def _defined(tree: ast.Module) -> set[str]:
+    """The names a module binds at its top level: its functions, classes, assignments and imports."""
+    found: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            found.add(node.name)
+        elif isinstance(node, ast.Import | ast.ImportFrom):
+            found |= {(alias.asname or alias.name).partition(".")[0] for alias in node.names}
+        elif isinstance(node, ast.Assign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            found |= {each.id for target in targets for each in ast.walk(target) if isinstance(each, ast.Name)}
+    return found
+
+
+def test_the_on_scenario_reads_only_names_the_controller_scenario_s_driver_defines():
+    # Review 722's L8: molecule/on/driver.py loads molecule/controller/driver.py and reads its names, so a change there
+    # that drops or renames one is caught here, before the on scenario runs (testing.md §11.3 says on runs that file).
+    read = ast.parse((REPO / "molecule" / "on" / "driver.py").read_text())
+    taken = {
+        node.attr
+        for node in ast.walk(read)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "controller"
+    }
+    defined = _defined(ast.parse((REPO / "molecule" / "controller" / "driver.py").read_text()))
+    assert len(taken) > 20 and taken <= defined, sorted(taken - defined)
+
+
+def test_the_on_scenario_s_containers_leave_no_volume_behind():
+    # Review 722's L7: the docker driver's destroy keeps a container's anonymous volumes unless keep_volumes is false.
+    platforms = yaml.safe_load((REPO / "molecule" / "on" / "molecule.yml").read_text())["platforms"]
+    assert len(platforms) == 5 and all(each.get("keep_volumes") is False for each in platforms)

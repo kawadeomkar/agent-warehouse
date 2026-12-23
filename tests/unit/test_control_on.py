@@ -316,9 +316,13 @@ def test_a_hand_over_s_line_to_run_again_is_control_on_s_once() -> None:
     assert again.startswith("aw control --on ctl.example.net") and again.count("aw") == 1
 
 
-def test_a_run_whose_last_step_closed_the_bootstrap_account_never_says_it_stays(monkeypatch, tmp_path, capsys) -> None:
-    """Card L20i's run in containers: the half's last step closed the bootstrap account and removed its key, then an
-    adopted machine was left to hand over; the run fails saying what is left, never OPEN (the account stays)."""
+@pytest.mark.parametrize("ending", ["refused", "cancelled"])
+def test_a_run_whose_last_step_closed_the_bootstrap_account_never_says_it_stays(
+    monkeypatch, tmp_path, capsys, ending
+) -> None:
+    """Card L20i's run in containers and review 722's L6: the half's last step closed the bootstrap account, its key
+    file still kept, then an adopted machine was left to hand over or the run was cancelled; the run never says OPEN
+    (the account stays)."""
     _, _, _, target = _hostless(monkeypatch, tmp_path, "yes")
     left = "Still to hand over, on this computer's record's list: on-b."
     monkeypatch.half_said = [left]
@@ -327,14 +331,19 @@ def test_a_run_whose_last_step_closed_the_bootstrap_account_never_says_it_stays(
     def half(given):
         async def answered(*args):
             status = await faked(given).answered(*args)
-            bootstrap.forget_key(given.folder)
+            given.closed[0] = True
+            assert (given.folder / bootstrap.KEY).exists()
+            if ending == "cancelled":
+                raise asyncio.CancelledError
             return status
 
         return types.SimpleNamespace(answered=answered)
 
     monkeypatch.setattr(bootstrap, "_half", half)
-    assert bootstrap.control(None, on="ctl.example.net", export=str(target)) == bootstrap.EXITS["failed"]
-    assert capsys.readouterr().err.splitlines() == [left]
+    status = bootstrap.control(None, on="ctl.example.net", export=str(target))
+    err = capsys.readouterr().err
+    assert status != bootstrap.EXITS["done"] and f"The account {names.BOOTSTRAP} stays" not in err, err
+    assert ending == "cancelled" or (status, err.splitlines()) == (bootstrap.EXITS["failed"], [left])
 
 
 @pytest.mark.parametrize("stop", ["unpinned", "store_untyped", "cancelled"])
