@@ -2672,28 +2672,27 @@ in the product's form naming the record's fleet and controller, as the hand-over
 711's L2): create's settings call puts it into a new VM's first boot's keys after `vm_ssh_public_keys`, a key they
 hold already skipped by its fingerprint (`guest.keys.besides`), and so does a repair's, and a golden image's build VM,
 a deploy's own or an image build's, takes it as well; `create.reachable` counts it, so a VM is made there with no
-console password in the vault. Another kind's host carries none and never asks; a refusal fails the
-opening, naming the line and its code. The host is the one the job's grant names (the verbs' `hosted`, a build's
-`host`), any of the fleet's for a grant of every host's (a collection, which opens each); another is refused before
-anything is asked. The engine's run it works under is a base run of the job's own in its fleet home's `jobs/`, beside
-the locks it takes there (`runs/attached.py`'s `held`: a run's `Context` whose end is the job's ladder's), registered
-by the kind, with its run directory (`rundir.make`, in the unit's runtime folder, removed at the job's end, card L59b).
-Its route to the VMs is the one `routes.settle` settles for the host (`Host.held`, card L59b): `vm_ssh_route` the
-controller's own for that host (client.yml's `hosts` map, `layer.own`'s `hosts`; refused as a job's `--set`), by
-route.py's rule on `host.yml`'s address as written, no ssh configuration read (`routes._at_controller`); direct takes
-no hop and asks no hop's key; through the host, the hop the key holder makes (`Held.hop`, `opening._hop`): the deploy's
-grant gets the hop's key (`store.HOP_KEY`, Q7), asked only then, once a control directory, and only once a VM of the
-run takes the hop: none for a run of listed machines alone, nor while its VMs bring a jump of their own (`Route.unmade`,
-review 696's M-A), put in an `ssh-agent -D`
-of the job's own held to the hop's host key (`reach.hopped`, as a sign-in's), its host keys the lines the service hands
-with `host.yml` (`layer.HOP_KEYS`, `fleet/hopkeys.py`), at `host.yml`'s address, port and jump (else `ssh_user`); every
-line of the hop's reads no ssh configuration (`-F none`), offers its key alone and signs by that agent
-(`route.hop_settings`' `agent`, `IdentityAgent`), while a VM's own line signs through the relay, as a sign-in's. An
-agent whose
-`ssh-add` failed, or whose ask was cancelled first, is ended and its socket removed, so a later ask starts another and
-is never handed one that holds no key. Its shared connections are in the job's own control directory (`Held.control`,
-`units.CONTROL`, `/tmp/cp`), where `Job._masters` closes each at the job's end. The image build's route
-stays none (`images.Opened.route`). A deploy job at a controller makes a VM through to its provision's end
+console password in the vault (the `controller` scenario's deploy, card L59d). Another kind's host carries none and
+never asks; a refusal fails the opening, naming the line and its code. The host is the one the job's grant names (the
+verbs' `hosted`, a build's `host`), any of the fleet's for a grant of every host's (a collection, which opens each);
+another is refused before anything is asked. The engine's run it works under is a base run of the job's own in its fleet
+home's `jobs/`, beside the locks it takes there (`runs/attached.py`'s `held`: a run's `Context` whose end is the job's
+ladder's), registered by the kind, with its run directory (`rundir.make`, in the unit's runtime folder, removed at the
+job's end, card L59b). Its route to the VMs is the one `routes.settle` settles for the host (`Host.held`, card L59b):
+`vm_ssh_route` the controller's own for that host (client.yml's `hosts` map, `layer.own`'s `hosts`; refused as a job's
+`--set`), by route.py's rule on `host.yml`'s address as written, no ssh configuration read (`routes._at_controller`);
+direct takes no hop and asks no hop's key; through the host, the hop the key holder makes (`Held.hop`, `opening._hop`):
+the deploy's grant gets the hop's key (`store.HOP_KEY`, Q7), asked only then, once a control directory, and only once a
+VM of the run takes the hop: none for a run of listed machines alone, nor while its VMs bring a jump of their own
+(`Route.unmade`, review 696's M-A), put in an `ssh-agent -D` of the job's own held to the hop's host key
+(`reach.hopped`, as a sign-in's), its host keys the lines the service hands with `host.yml` (`layer.HOP_KEYS`,
+`fleet/hopkeys.py`), at `host.yml`'s address, port and jump (else `ssh_user`); every line of the hop's reads no ssh
+configuration (`-F none`), offers its key alone and signs by that agent (`route.hop_settings`' `agent`,
+`IdentityAgent`), while a VM's own line signs through the relay, as a sign-in's. An agent whose `ssh-add` failed, or
+whose ask was cancelled first, is ended and its socket removed, so a later ask starts another and is never handed one
+that holds no key. Its shared connections are in the job's own control directory (`Held.control`, `units.CONTROL`,
+`/tmp/cp`), where `Job._masters` closes each at the job's end. The image build's route stays none
+(`images.Opened.route`). A deploy job at a controller makes a VM through to its provision's end
 (`tests/unit/test_control_opening.py`, `tests/unit/test_aw_routes.py`). An unopened host of a collection is that
 host's line (`images.Unopened`), the
 hosts opened before an opening that raises closed. Production opens the images' kinds', a deploy's and a destroy's hosts
