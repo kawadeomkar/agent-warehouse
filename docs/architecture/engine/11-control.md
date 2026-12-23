@@ -408,11 +408,13 @@ fingerprints) and changed by nobody. After the yes, in place of the marker's wri
 over under the run's own run lock: the controller's key line, the controller's proof (`machine.prove`, which files the
 key held), then the marker written once by the compare-and-write, naming the controller; a proof that fails takes the
 line out again and writes no marker, said with `aw deploy <name>` run again as the way out where the machine is on no
-hand-over's list, and takes the machine off the controller's copy of `machines.yml` as well as its key
-(`bootstrap._unlisted_here`, card L44d): the file without that machine sent by `machines.listed` (a narrowing, never
-waiting for an approval), its digest kept, so the next command naming a machine sends the file whole again; a send that
-fails says the machine stays on the copy. A machine whose sudo asks a password fails the proof there (`sudo -n true`,
-`prove.UNSUDO`), its line taken out. The proof's ways out are a computer's: `aw deploy <name>` where the marker names
+hand-over's list. The machine stays on the controller's copy of `machines.yml`, said unproved (`UNPROVED_HERE`; card
+L44d, review 716's H1): it holds no controller key line, no filed host key (the proof unfiles it) and no marker naming
+the controller, so the controller's own proof refuses it at each job, and no send narrows the copy, which would make
+the next send a widening held for an approval. A computer joined to the controller, which keeps no bootstrap record,
+keeps the digest the controller took in `listing.json` (`taken`), so it too sends `machines.yml` only where it
+changed. A machine whose sudo asks a password fails the proof there (`sudo -n true`, `prove.UNSUDO`), its line taken
+out. The proof's ways out are a computer's: `aw deploy <name>` where the marker names
 the controller already (login's `AUTO_NOT_LET_IN`), and `aw release <name>`, then `aw deploy <name>`, where the
 controller files another host key (`prove.OTHER_FILED`). A machine that opts in has its `aw-auto` account made without the controller's key, whose line only
 the hand-over adds to `aw-auto`'s file, the account the controller proves (and its undo takes out; review 706's M3). A typed name's take then takes out a retired controller's lines and offers
@@ -424,8 +426,10 @@ controller's job nothing, said with the line that asks it (`adopting.UNASKED_RES
 `tests/unit/test_aw_controller_lines.py`). `--detach` there (review 700's L7, card L44d) sends `machines.yml`, then
 starts the same command detached (`runs/detached.py`'s `start`, `adopting.adopts`) as a computer's run is, a job of
 this computer's whose log holds the adoption; that run (`cli/dispatch.py` begins it before the client's handler) asks
-the controller's job detached, its ID said in the log. A `--detach` naming no listed machine asks the controller's job
-detached at once. A machine whose marker names the controller already is never adopted here, so its configure is the
+the controller's job of the rest detached inside its own job (`Handing.finished`, `AtClient.ask`; review 716's M2):
+the job's ID, a refusal and an approval's wait are in its log, its exit status the worse of the two, an unattended run
+opens no approval's page but says its line, and `aw cancel` stops it while it waits. A `--detach` naming no listed
+machine asks the controller's job detached at once. A machine whose marker names the controller already is never adopted here, so its configure is the
 controller's job's alone.
 
 **`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the
@@ -438,7 +442,7 @@ follow is `logs.unknown`, as `job.follow` refuses it. `client/logs.py` draws the
 and a job's events as its run said them (a line said on a stream as it is, any other as `-v` says it), page by page to
 the file's end (`--follow` and `--save` together are refused, nothing asked); with `--save` it keeps that copy in this computer's logs folder (`runs/textlog.py`'s, a new file
 `<start>-job-<id>.log`, 0600, never through a link) and says where. Below the controller's list, `aw logs` lists this
-computer's own runs, a detached deploy's adoption among them (`client/logs.py`'s `own`, review 700's L8, card L44d),
+computer's own runs, every job of its jobs folder (`client/logs.py`'s `own`, review 700's L8, card L44d),
 and `logs <job>` or `cancel <job>` of one of them reads or stops it here (`remote.own_job`, `runs/listing.py`'s `logs`,
 `runs/stop.py`'s `cancel`), never asking the controller. `settings` reads and changes the fleet-wide settings
 the controller keeps in its store's `settings` table (`lib/claude_vm/control/service/settings.py`): `settings` answers

@@ -23,12 +23,14 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import hashlib
 import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
 from aw_machine import SSH_FOLDER
 from conftest import _let_go, _locks_now
 from fleet_fixture import Template
@@ -151,13 +153,13 @@ def test_a_new_machine_is_handed_over_its_marker_written_once_and_a_failed_proof
     assert "hand-over's list" not in told[0]
 
 
-def test_at_a_client_a_failed_proof_takes_the_machine_off_the_controller_s_copy_a_sudo_asking_one_among_them(
+def test_at_a_client_a_failed_proof_leaves_the_machine_unproved_on_the_controller_s_copy_a_sudo_asking_one_among_them(
     tmp_path, monkeypatch
 ) -> None:
     """Card L44d: a machine whose proof failed - shut, its login refused; asks, whose sudo asks a password, refused by
     the controller's own proof (prove.Prove's sudo -n true, review 663's M6) - is not handed over (its line out, no
-    marker) and is taken off the controller's copy of machines.yml (bootstrap._unlisted_here), said; pi, handed, is
-    not."""
+    marker), said as staying unproved on the controller's copy of machines.yml, which nothing sends to narrow (review
+    716's H1); pi is handed over."""
     from test_control_prove import _Ctx
 
     from claude_vm.control.job import main as job_main
@@ -190,24 +192,19 @@ def test_at_a_client_a_failed_proof_takes_the_machine_off_the_controller_s_copy_
                 return adopted.Proof(False, str(refused))
             return adopted.Proof(True)
 
-    unlisted: list[tuple[object, ...]] = []
-
-    def unlisting(home, controller, environ, name):
-        unlisted.append((controller, name))
-        return f"{name} was taken off the copy"
-
-    monkeypatch.setattr(bootstrap, "_unlisted_here", unlisting)
+    monkeypatch.setattr(bootstrap, "_relisted", lambda *_: pytest.fail("machines.yml sent after a proof"))
     at_client, overs, ctx = _client(tmp_path, boxes)
     at_client.relayed = Proving(boxes)  # type: ignore[assignment]
     trio = zip((pi, shut, asks), overs, strict=True)
     ended = {box.name: _handed(at_client, ctx, box, over.target) for box, over in trio}
     assert ended == {"pi": EXITS["done"], "shut": EXITS["failed"], "asks": EXITS["failed"]}
-    assert unlisted == [(CONTROLLER, "shut"), (CONTROLLER, "asks")]
     assert asks.acts == ["add", "undo"] and asks.data is None and asks.lines == [PERSON]
     said = [text for _, text in ctx.heard]
     sudo_said = prove.UNSUDO.format(user="dev", name="asks", why="sudo: a password is required")
     assert any(text.startswith("asks: ") and sudo_said in text for text in said), said
-    assert "asks was taken off the copy" in said and "shut was taken off the copy" in said, said
+    stays = "stays on the controller's copy of machines.yml, unproved, and aw deploy {} run again hands it over."
+    for name in ("shut", "asks"):
+        assert any(text.startswith(f"{name}: ") and text.endswith(stays.format(name)) for text in said), said
 
 
 @pytest.mark.parametrize("step", ["add", "prove", "swap"])
@@ -348,8 +345,9 @@ def test_a_client_s_deploy_detach_that_adopts_here_runs_detached_and_asks_the_co
 ) -> None:
     """Review 700's L7 (card L44d): at a client, deploy --detach naming a listed machine starts the same command
     detached (detached.start), machines.yml sent first and nothing adopted in the command's own process; that detached
-    run adopts and asks the controller's job of the rest detached; one naming no listed machine starts nothing here and
-    asks the controller's job detached. dispatch begins a detached run at a client before its verb (detached.begin)."""
+    run adopts and asks the controller's job of the rest detached; one naming no listed machine, or an agents'
+    device's (review 716's L1), starts nothing here and asks the controller's job detached. dispatch begins a detached
+    run at a client before its verb (detached.begin)."""
     from claude_vm.cli import dispatch
     from claude_vm.cli.before import RunWords
     from claude_vm.control.client import state
@@ -390,6 +388,10 @@ def test_a_client_s_deploy_detach_that_adopts_here_runs_detached_and_asks_the_co
     events.clear()
     assert client(RunWords(detach=True), "box") == 0
     assert events == ["sent", ("adopt", False), ("asked", ["box"], True)], events
+    events.clear()
+    monkeypatch.setattr(remote, "agents_device", lambda controller: True)
+    assert client(RunWords(detach=True), "box", "pi") == 0
+    assert events == [("adopt", False), ("asked", ["box"], True)], events
     begun: list[bool] = []
     monkeypatch.setattr(detached, "begin", lambda: begun.append(True))
     monkeypatch.setattr(dispatch, "_home", lambda *given: home)
@@ -464,7 +466,7 @@ def test_end_to_end_at_a_client_with_no_vault_a_deploy_sends_adopts_hands_over_a
     monkeypatch.setattr(remote, "asked", asked)
     monkeypatch.setattr(bootstrap, "_relisted", lambda *_: acts.append(("sent",)) or bootstrap.LISTED_SENT)
     monkeypatch.setattr(handing, "Relayed", lambda name, *_, **__: Controller(boxes, name))
-    run = RunWords(verbosity=1)
+    run, before = RunWords(verbosity=1), _locks_now()
     # test: review 706's M1 (probe P3), an option a listed machine refuses refuses the whole command before the send
     sized = {"names": ["vm1", "new"], "cores": 4}
     assert remote.client(where, client, VERBS["deploy"], run, sized, environ=dict(os.environ)) == EXITS["refused"]
@@ -480,18 +482,38 @@ def test_end_to_end_at_a_client_with_no_vault_a_deploy_sends_adopts_hands_over_a
     assert shut.acts == ["add", "undo"] and shut.data is None and shut.lines == [PERSON], shut
     assert status == EXITS["failed"]
     assert not where.key_file.exists() and not sealed.path(where).exists()
+    assert _let_go(before) == []
+    # test: review 716's M2, a detached run asks the controller's job of the rest inside its own running job, no page
+    from claude_vm.runs import detached
+    from claude_vm.runs import job as jobs
+
+    inside: list[tuple[object, ...]] = []
+
+    def asked_inside(controller, control_dir, verb, run, values, *, browse=None) -> int:
+        running = [jobs.state(each) for each in jobs.listed(paths.jobs_dir(where))][:1]
+        inside.append((tuple(values["names"]), browse, running))
+        return EXITS["failed"]
+
+    monkeypatch.setattr(detached, "under_way", lambda job: None)
+    monkeypatch.setattr(remote, "asked", asked_inside)
+    away = RunWords(verbosity=1, detached_run=True)
+    values = {"names": ["vm1", "new"]}
+    assert remote.client(where, client, VERBS["deploy"], away, values, environ=dict(os.environ)) == EXITS["failed"]
+    assert inside == [(("vm1", "new"), None, ["running"])], inside
+    newest = jobs.listed(paths.jobs_dir(where))[0]
+    assert newest.read().get("exit") == EXITS["failed"] and jobs.state(newest) == "failed", newest.read()
 
 
 def test_end_to_end_at_a_client_auto_not_let_in_s_deploy_and_other_filed_s_release_then_deploy_each_work(
     made, engine_guard, monkeypatch
 ) -> None:
-    """Review 703's M4 (card L44d), at a client home as the end-to-end test above: login's AUTO_NOT_LET_IN way out,
-    aw deploy ours of a machine handed over already, asks the controller's job of it, nothing asked or scanned here;
-    the proof's OTHER_FILED way out, where the controller files another host key for back: its deploy fails, the line
-    taken out, no marker, back taken off the controller's copy; aw release back tells the controller (released.tell,
-    machine.released, after which its key holder files back's key no more); aw deploy back then hands it over."""
+    """Review 703's M4 and 716's H1 (card L44d), at a client home with the real sends, to a controller whose copy holds
+    a widening for approval: AUTO_NOT_LET_IN's way out, aw deploy ours (handed over already), sends machines.yml and
+    asks the controller's job; OTHER_FILED's, back's proof failing on another filed key: its deploy fails, line out,
+    no marker, the copy left whole; then aw deploy box (a VM), aw release back (released.tell) and aw deploy back
+    each go through, exit 0, no send held."""
     from claude_vm.cli.before import RunWords
-    from claude_vm.control.client import handing, released, state
+    from claude_vm.control.client import control, handing, released, state, transport
     from claude_vm.control.job import prove
     from claude_vm.control.service import controls
     from claude_vm.engine import login
@@ -538,8 +560,18 @@ def test_end_to_end_at_a_client_auto_not_let_in_s_deploy_and_other_filed_s_relea
         acts.append(("question",))
         return "y"
 
+    copy: list[str] = []
+
     class Session:
         def call(self, method: str, params: dict[str, object]) -> object:
+            if method == controls.LISTED:
+                text = str(params["text"])
+                held = copy and {*yaml.safe_load(text)} - {*yaml.safe_load(copy[-1])}
+                acts.append((method, "held" if held else "taken"))
+                if held:
+                    raise transport.Answered(control.REQUIRED, "it waits", {control.APPROVAL: "a" * 32})
+                copy.append(text)
+                return {"digest": hashlib.sha256(text.encode()).hexdigest(), "listed": True}
             acts.append((method, params["machine"]))
             filed.pop(str(params["machine"]), None)
             return {**params, "released": True}
@@ -547,27 +579,34 @@ def test_end_to_end_at_a_client_auto_not_let_in_s_deploy_and_other_filed_s_relea
         def close(self) -> None:
             pass
 
+        def end(self) -> None:
+            pass
+
     monkeypatch.setattr(ask, "ask", answered)
     monkeypatch.setattr(deploy, "asks", lambda stage: True)
     monkeypatch.setattr(state, "switch", lambda *_: "the fake controller")
     monkeypatch.setattr(remote, "agents_device", lambda controller: False)
     monkeypatch.setattr(remote, "asked", asked)
-    monkeypatch.setattr(bootstrap, "_relisted", lambda *_: "")
-    monkeypatch.setattr(bootstrap, "_unlisted_here", lambda home, ctl, environ, name: acts.append(("off", name)) or "")
+    monkeypatch.setattr(state, "read", lambda *_: "the fake controller")
+    state.folder(where).mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(transport, "connect", lambda *_: Session())
     monkeypatch.setattr(handing, "Relayed", lambda name, *_, **__: Filing(boxes, name))
     run, environ, before = RunWords(verbosity=1), dict(os.environ), _locks_now()
     way = said(login.AUTO_NOT_LET_IN, {"name": "ours", "user": "aw-auto", "person": "me", "line": "aw login ours",
                                        "deploy": Line("deploy", {"names": ["ours"]}, host_flag="")})  # fmt: skip
     assert "aw deploy ours makes aw-auto" in way
     assert remote.client(where, client, VERBS["deploy"], run, {"names": ["ours"]}, environ=environ) == EXITS["done"]
-    assert acts == [("asked", "deploy", ("ours",), None)], acts
+    assert acts == [(controls.LISTED, "taken"), ("asked", "deploy", ("ours",), None)], acts
     assert _let_go(before) == []
     acts.clear()
     back = boxes[runner.listed_identity("back")]
     assert remote.client(where, client, VERBS["deploy"], run, {"names": ["back"]}, environ=environ) == EXITS["failed"]
-    assert acts == [("scan", "back"), ("question",), ("off", "back")], acts
+    assert acts == [("scan", "back"), ("question",)], acts
     assert back.acts == ["add", "undo"] and back.data is None and back.lines == [PERSON], back
     assert _let_go(before) == []
+    acts.clear()
+    assert remote.client(where, client, VERBS["deploy"], run, {"names": ["box"]}, environ=environ) == EXITS["done"]
+    assert acts == [("asked", "deploy", ("box",), None)], acts
     acts.clear()
     again = Line("release", {"name": "back", "tell": True}, host_flag="")
     told = released.tell(where, client, "back", environ, again, connect=lambda *_: Session())
@@ -576,3 +615,4 @@ def test_end_to_end_at_a_client_auto_not_let_in_s_deploy_and_other_filed_s_relea
     assert remote.client(where, client, VERBS["deploy"], run, {"names": ["back"]}, environ=environ) == EXITS["done"]
     assert acts == [("scan", "back"), ("question",), ("asked", "deploy", ("back",), None)], acts
     assert back.acts[2:] == ["add", "prove", "swap"] and back.read() == marker.Fields(fleet_id, CONTROLLER), back
+    assert len(copy) == 1 and {*yaml.safe_load(copy[0])} == {"back", "ours"}, copy

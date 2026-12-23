@@ -115,8 +115,8 @@ DECLINED_HERE: Final = (
     " left: nothing of the hand-over was changed on it, and {deploy} run again leaves it alike while that copy stands."
 )
 UNPROVED_HERE: Final = (
-    "{name}: the controller's login was not proved ({why}), so its marker was not written: {undone}; {deploy} run again"
-    " hands it over."
+    "{name}: the controller's login was not proved ({why}), so its marker was not written: {undone}; it stays on the"
+    " controller's copy of machines.yml, unproved, and {deploy} run again hands it over."
 )
 DIFFERS_HERE: Final = (
     "{name}: its marker changed since it was read (root sees {now}), so it was not written: {undone}; {deploy} run"
