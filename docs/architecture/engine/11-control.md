@@ -687,11 +687,13 @@ release, a name two VMs carry and the interlock are the base's run, under the jo
 hop, nothing else of the vault; its grant is opened with the machines its approval names
 (`verbs.APPROVED`, `Allowed.handed`), so `host.key` hands their keys alone, and a release reaches each VM on the route a
 deploy's settles, signing through the relay. The Tailscale device's siblings are the VMs the service's newest reads
-found on the fleet's other hosts, handed to the job (`layer.VMS`, `paths.Handed.vms`, `destroy._elsewhere`); where a
-host was never read, or its files could not be handed, the device is not deleted and the person is told to delete it
-by hand (`release.UNSEEN`), since one of that host's VMs may join under the same name (review 707's H1). A controller
-keeps no SSH alias of a VM, so the aliases stage is skipped and says the person's next `aw code` takes the alias out
-(`aliases.forget`). Each VM said gone is taken out of the keys the key holder files (`fleet_keys.unheld`,
+found on the fleet's other hosts, handed to the job (`layer.VMS`, `paths.Handed.vms`, `destroy._elsewhere`), a host
+whose VMs were handed counting as read whether or not its files were; for a host whose VMs no read handed (never read,
+or its newest read said a VM unread that the service holds none of: `Opened.missed`, review 713's M-a), the node is
+logged out but the device is not deleted, and the person is told to delete it by hand (`release.UNSEEN`), since one of
+that host's VMs may join under the same name (review 707's H1). A controller keeps no SSH alias of a VM, so the aliases
+stage is skipped and says the person's next `aw code` there, of any machine the controller gives them, takes the alias
+out (`aliases.forget`; `aw code` of the deleted VM would be refused its road). Each VM said gone is taken out of the keys the key holder files (`fleet_keys.unheld`,
 `host.unfile`, which a destroy's grant answers for its approved VMs alone), so the fleet key signs for it no more; one
 that stays filed is said and fails nothing. Its identity leaves the VMs taken (`fleet/taken.py`)
 only once the job has closed, for each VM it said deleted that its approval named, never before (Q10; the service's

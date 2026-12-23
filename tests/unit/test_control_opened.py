@@ -392,14 +392,17 @@ async def test_the_files_a_job_is_handed_name_each_host_s_vms_its_newest_landed_
 ) -> None:
     """Card L46r (review 707's H1): the fleet's files the service hands a job name the VMs of each host its newest read
     that landed found (layer.VMS), a host no read landed left out, so a destroy keeps the Tailscale device it may share;
-    every host left out where the store cannot be read."""
+    a host whose newest read said a VM unread that none it holds is left out too (review 713's M-a, probe P1), one it
+    holds named; every host left out where the store cannot be read."""
     from claude_vm.control import layer
 
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     _home(root)
+    lines = {host: [{"level": opened.UNREAD, "vm": vm}] for vm, host in (("beta", "lab"), ("zulu", "far"))}
     async with await store.Store.open(tmp_path / "s.sqlite") as kept:
-        lab = _body("lab", _report(_vm("beta", BETA, 102), _vm("alpha", ALPHA, 101)))
-        await _read(kept, folder, NEWEST, 1000, lab=lab, far=_body("far", _report(_vm("gamma", GAMMA, 103)), False))
+        lab = _body("lab", {**_report(_vm("beta", BETA, 102), _vm("alpha", ALPHA, 101)), "attention": lines["lab"]})
+        far = _body("far", {**_report(_vm("gamma", GAMMA, 103)), "attention": lines["far"]})
+        await _read(kept, folder, NEWEST, 1000, lab=lab, far=far)
         made = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)}, STEP)
         files = await made.files()
 

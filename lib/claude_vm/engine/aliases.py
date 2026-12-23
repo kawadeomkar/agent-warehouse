@@ -87,7 +87,10 @@ DECLARED = Declared("deploy", (Stage(STAGE, "SSH aliases", each_machine=False),)
 # NEXT STEPS' matter of every report the aliases say (run/next_steps.py's MATTERS).
 MATTER = "aliases"
 # §16.11
-ELSEWHERE_ALIAS = "The SSH alias of {name} on your computer, where it keeps one, goes at your next {line} there."
+ELSEWHERE_ALIAS = (
+    "The SSH alias of {name} on your computer, where it keeps one, goes at your next {line} there, of any machine the"
+    " controller gives you."
+)
 # A block's markers, as Ansible's blockinfile writes them.
 MARK = "agent-warehouse"
 # The product's known-hosts file, beside the managed one, and the person's own config.
@@ -1138,7 +1141,7 @@ async def forget(ctx: Context, host: fleet.Host, target: fleet.Target, matter: s
     if not host.aliases:
         return "skipped"
     if host.home.handed is not None:
-        code = Line("code", {"name": target.name}, host_flag="")
+        code = Line("code", {}, host_flag="")
         report.say(ctx, target.identity, matter, said(ELSEWHERE_ALIAS, {"name": target.name, "line": code}), "")
         return "skipped"
     files = Files.of(host.environ, paths.state(host.home))

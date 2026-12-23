@@ -264,11 +264,14 @@ def _at_a_computer(fake: Fake, monkeypatch: pytest.MonkeyPatch, values: Mapping[
 
 
 def _alias_elsewhere() -> str:
-    """What a controller's aliases stage says of alpha (aliases.ELSEWHERE_ALIAS), its aw code line the printer's."""
+    """What a controller's aliases stage says of alpha (aliases.ELSEWHERE_ALIAS), its aw code line the printer's, which
+    names no machine: the controller refuses the deleted VM's road, so aw code of it prunes nothing (713's L-a)."""
     from claude_vm.schema.printer import said
     from claude_vm.schema.words import Line
 
-    return said(aliases.ELSEWHERE_ALIAS, {"name": "alpha", "line": Line("code", {"name": "alpha"}, host_flag="")})
+    sentence = said(aliases.ELSEWHERE_ALIAS, {"name": "alpha", "line": Line("code", {}, host_flag="")})
+    assert " code there, of any machine the controller gives you." in sentence, sentence
+    return sentence
 
 
 def _as_at_a_computer(there: tuple[int, str, str]) -> tuple[int, str, str]:
@@ -278,7 +281,7 @@ def _as_at_a_computer(there: tuple[int, str, str]) -> tuple[int, str, str]:
     status, out, err = there
     said = " ".join(out.split())
     assert _alias_elsewhere() in said and said.count(_alias_elsewhere()[:80]) == 2, out
-    out = re.sub(r"(?m)^( ?|  alpha  )The SSH alias of alpha on your computer.*\n( {9}\S.*\n)?", "", out)
+    out = re.sub(r"(?m)^( ?|  alpha  )The SSH alias of alpha on your computer.*\n( {9}\S.*\n)*", "", out)
     out = re.sub(r"(?m)^(\s*)– SSH aliases(.*?)skipped", lambda found: f"{found[1]}✓ SSH aliases{found[2]}       ", out)
     return status, out.replace(" – SSH aliases 0.0 s", " ✓ SSH aliases 0.0 s"), err
 
@@ -681,6 +684,23 @@ def test_production_s_destroy_job_unfiles_a_vm_only_once_it_is_gone_and_says_an_
     assert any(stays in str(each["text"]) for each in said) and BETA not in fake.listed() and unfiled == [], said
 
 
+def test_a_destroy_with_its_release_off_asks_no_release_secret_and_the_vms_password_only_for_its_save(
+    fake: Fake, tmp_path: Path
+) -> None:
+    """Review 707's L6 and 713's L-d: what a destroy's run leaves unasked of the key holder (opening._left), by its
+    --set words: nothing with the release on; github_token and the Tailscale API's rows with it off; vm_password too
+    with the save off as well, a save reading the VMs as root."""
+    from test_control_opening import Keys, _ctx, _handed, _vault
+
+    from claude_vm.control.keys.service import TAILSCALE_API
+
+    host = _host_name()
+    ctx, _ = _ctx(tmp_path, names.DESTROY, {verbs.HOSTED: host}, Keys(names.DESTROY, host, _vault()), _handed())
+    released = frozenset({"github_token", *TAILSCALE_API})
+    rows = {(): frozenset(), ("destroy_release=false",): released, tuple(OFF): released | {opening.PASSWORD}}
+    assert {words: opening._left(ctx, host, list(words)) for words in rows} == rows
+
+
 def test_a_destroy_holds_its_host_s_vms_shared_and_each_vm_it_names_and_is_granted_for_that_host() -> None:
     plan, vms = verbs.destroying(), verbs.VMS.format(host="lab")
     shared, exclusive = jobs.Mode.SHARED, jobs.Mode.EXCLUSIVE
@@ -743,10 +763,17 @@ def test_a_release_s_tailscale_siblings_at_the_controller_are_the_vms_the_servic
 def test_a_release_keeps_a_tailscale_device_another_host_s_unread_vms_may_share_and_says_to_delete_it_by_hand(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Card L46r (review 707's H1): with a host of the fleet unseen, the node is logged out and its device kept, the
-    person told to delete it by hand, since that host's VMs are not known to tell theirs from it (release.UNSEEN); with
-    none unseen, the device is deleted as before (release.device)."""
+    """Card L46r (review 707's H1): with a host of the fleet unseen, the node is logged out (review 713's L-c) and its
+    device kept, the person told to delete it by hand, since that host's VMs are not known to tell theirs from it
+    (release.UNSEEN); with none unseen, the device is deleted as before (release.device)."""
     from test_aw_release_machine import _Answers
+
+    ran: list[tuple[str, ...]] = []
+
+    class Recorded(_Answers):
+        async def run(self, words, as_root=False, limits=release.QUICK):
+            ran.append(tuple(words))
+            return await super().run(words, as_root, limits)
 
     joined = json.dumps({"BackendState": "Running", "HaveNodeKey": True, "Self": {"ID": "n1", "PublicKey": "k"}})
     answers = {
@@ -760,8 +787,9 @@ def test_a_release_keeps_a_tailscale_device_another_host_s_unread_vms_may_share_
         return "removed from your tailnet", False
 
     monkeypatch.setattr(release, "device", device)
-    api, machine = release.Api(token=Secret("tskey-api-x")), _Answers(answers, "alpha", "alpha", "VM")
+    api, machine = release.Api(token=Secret("tskey-api-x")), Recorded(answers, "alpha", "alpha", "VM")
     kept = asyncio.run(release.tailscale(machine, api, ["delta"], unseen=["nuc", "bad"]))
+    assert tuple(release.LOGOUT) in ran, ran
     gone = asyncio.run(release.tailscale(machine, api, ["delta"]))
     said = release.UNSEEN.format(hosts="nuc, bad", where=f"at {release.ADMIN}")
     assert kept == release.Released(release.TAILSCALE, said, True), kept

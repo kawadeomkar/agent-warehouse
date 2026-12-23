@@ -258,7 +258,7 @@ def asked(result: Mapping[str, object], kind: str | None, now: float) -> Asked:
     jobbed = verb in VERBS and verb == method and verb != approvals.ACTS
     fields = api._fields(VERBS[verb]) if jobbed else {}
     own = {key: value for key, value in arguments.items() if (key in fields if jobbed else key not in SERVICE_OWN)}
-    listed = operation.get("machines")
+    listed = operation.get(jobs.MACHINES)
     going = tuple(
         Going(
             screens._text(one.get("name")), host, screens._text(one.get("vmid")), "", screens._text(one.get("identity"))
