@@ -222,6 +222,8 @@ class Fleet(Protocol):
 
     async def relist(self, text: str) -> str: ...
 
+    async def widens(self, text: str) -> tuple[str, ...]: ...
+
     async def changed(self) -> None: ...
 
 
@@ -307,6 +309,9 @@ class Unopened:
         from claude_vm.control.service import controls
 
         raise api.Refused(controls.UNOPENED)
+
+    async def widens(self, text: str) -> tuple[str, ...]:
+        return ()
 
     async def changed(self) -> None:
         import asyncio
@@ -550,7 +555,7 @@ def parts(
             made.operation(kind, None, images.plan(kind, read.seeded), images.ARGUMENTS[kind])
             for kind in (names.BUILD_IMAGES, names.COLLECT_IMAGES)
         ),
-        held.then(verbs.operation(made, read.hosts, machines=read.machines, repairs=listed.items)),
+        held.then(verbs.operation(made, read.hosts, machines=read.machines, repairs=listed.items, listed=read.listed)),
         verbs.operation(
             made,
             read.hosts,
@@ -594,7 +599,7 @@ def parts(
     operations = (
         api.Operation(api.FLEET_OPTED, None, fleet_opted),
         _taken_read(read),
-        controls.listed(trail.act, read.relist),
+        controls.listed(trail.act, read.relist, approving, read.widens),
         made.follower(),
         made.canceller(cancel),
         scheduler.operation(),

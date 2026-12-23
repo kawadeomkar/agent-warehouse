@@ -142,6 +142,9 @@ def client(
         print(unenrolled, file=sys.stderr)
         return EXITS["refused"]
     assert controller is not None
+    unsent = None if agents_device(controller) else relisted(where, record, values, environ)
+    if unsent is not None:
+        return unsent
     if verb.name == CONTROL and values.get(control.WORD) == control.TAKE:
         from claude_vm.control.client import taken
 
@@ -165,6 +168,32 @@ def client(
             there = asked(controller, paths.control_dir(environ), verb, run, rest, browse=browse)
             return _worse(status, there)
     return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
+
+
+def relisted(where: Home, record: FleetRecord, values: Mapping[str, object], environ: Mapping[str, str]) -> int | None:
+    """Before a verb at the controller whose values name a machine machines.yml lists (names, or name), the file sent
+    where the controller's copy is another (bootstrap._relisted, card L44c), its sentence said: None to go on; the exit
+    status where it was not sent. A file the reader refuses is left to the verb's own refusal."""
+    from claude_vm.control import bootstrap
+    from claude_vm.engine import fleet as fleets
+    from claude_vm.text import one_line
+
+    given = values.get("names")
+    named = [str(each) for each in given] if isinstance(given, (list, tuple)) else []
+    name = values.get("name")
+    named += [name] if isinstance(name, str) and name else []
+    try:
+        if not named or not fleets.listed_names(where, tuple(named)):
+            return None
+        sent = bootstrap._relisted(where, record.controller, environ)
+    except fleets.Refused:
+        return None
+    except bootstrap.Refused as refused:
+        print(f"error: {one_line(str(refused), None)}", file=sys.stderr)
+        return EXITS["failed"]
+    if sent:
+        print(sent, file=sys.stderr)
+    return None
 
 
 def _worse(here: int, there: int) -> int:

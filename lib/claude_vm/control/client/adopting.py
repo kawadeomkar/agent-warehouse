@@ -46,22 +46,33 @@ UNKEYED: Final = (
 )
 
 
-def _text(key: hostkeys.Key) -> str:
-    return f"{key.type} {key.body}"
+def _fingerprints(texts: tuple[str, ...]) -> str:
+    from claude_vm.ssh import hostkeys
+
+    shown = []
+    for text in texts:
+        try:
+            shown.append(hostkeys.parse(text).fingerprint)
+        except hostkeys.Refused:
+            shown.append("a key unread")
+    return ", ".join(shown) or "no key"
 
 
 @dataclass
 class AtClient:
     """engine/deploy.py's Handing at a client: the controller relayed's scan compared with the host key this computer
-    sees (seen), then the machine handed over by adopted.one under the run's own run lock (handed); the names handed
-    over (going), whose configure is the controller's."""
+    sees (seen), then the machine handed over by adopted.one under the run's own run lock (handed); the names the walk
+    did not stop on (going: handed over, or the controller's already), whose configure is the controller's."""
 
     home: Home
     record: FleetRecord
     relayed: handing.Relayed
     key: ssh_keys.Key
     held: dict[str, tuple[str, ...]]
-    going: list[str] = field(default_factory=list)
+    went: list[str] = field(default_factory=list)
+
+    def going(self, names: tuple[str, ...]) -> None:
+        self.went[:] = names
 
     async def seen(self, target: fleets.Target, at: runner.Target, key: hostkeys.Key | None) -> str:
         import asyncio
@@ -71,10 +82,10 @@ class AtClient:
         filled: dict[str, object] = {"name": target.name, "controller": self.record.controller}
         filled["deploy"] = Line("deploy", {"names": [target.name]}, host_flag="")
         known, identity = at.known_hosts, at.identity
-        held: tuple[str, ...] = (_text(key),) if key is not None else ()
+        held: tuple[str, ...] = (key.text,) if key is not None else ()
         if not held and known is not None and identity is not None:
             with contextlib.suppress(hostkeys.Refused):
-                held = tuple(map(_text, await asyncio.to_thread(hostkeys.kept, known, identity)))
+                held = tuple(each.text for each in await asyncio.to_thread(hostkeys.kept, known, identity))
         if not held:
             return printer.said(UNHELD, filled)
         self.held[target.name] = held
@@ -82,7 +93,7 @@ class AtClient:
         if isinstance(found, adopted.Unseen):
             return printer.said(UNSEEN, {**filled, "why": one_line(found.why, 300).rstrip(".")})
         if not set(found) & set(held):
-            return printer.said(OTHER_SEEN, {**filled, "seen": ", ".join(found) or "no key"})
+            return printer.said(OTHER_SEEN, {**filled, "seen": _fingerprints(tuple(found))})
         return ""
 
     async def handed(
@@ -112,8 +123,6 @@ class AtClient:
         except adopted.Refused as refused:
             say(str(refused))
             return refused.status
-        if ended.status == EXITS["done"]:
-            self.going.append(target.name)
         return ended.status
 
 
@@ -131,13 +140,14 @@ def run(
     where: Home,
     record: FleetRecord,
     controller: state.Controller,
-    given: Any,
+    run: Any,
     values: Mapping[str, object],
     environ: Mapping[str, str],
 ) -> tuple[int, dict[str, object] | None] | None:
     """A deploy's listed machines adopted here, as the module says: None where it names none (or is an agents' device's
     run, which the controller's job refuses); else its exit status and the values the controller's job is asked with
-    after it (the rest of the names, with those handed over), None where nothing is left to ask."""
+    after it (the rest of the names, with those the walk did not stop on), None where nothing is left to ask: none
+    after a cancel (UNASKED), and --check sends nothing."""
     from claude_vm.control import bootstrap
     from claude_vm.control.client import remote
     from claude_vm.engine import deploy
@@ -160,7 +170,7 @@ def run(
         print(printer.said(UNKEYED, {"controller": record.controller}), file=sys.stderr)
         return EXITS["refused"], None
     try:
-        sent = bootstrap._relisted(where, record.controller, environ)
+        sent = "" if values.get("check") is True else bootstrap._relisted(where, record.controller, environ)
     except bootstrap.Refused as refused:
         print(f"error: {one_line(str(refused), None)}", file=sys.stderr)
         return EXITS["failed"], None
@@ -169,9 +179,13 @@ def run(
     held: dict[str, tuple[str, ...]] = {}
     relayed = handing.Relayed(record.controller, controller, paths.control_dir(environ), held)
     at_client = AtClient(where, record, relayed, key, held)
-    status = deploy.deploy(given, handing=at_client, **{**values, "names": list(listed)})
+    status = deploy.deploy(run, handing=at_client, **{**values, "names": list(listed)})
     spelled = {each.casefold() for each in listed}
-    rest = [each for each in names if each.casefold() not in spelled] + at_client.going
+    rest = [each for each in names if each.casefold() not in spelled] + at_client.went
     if not rest:
         return status, None
-    return status, {**values, "names": rest, "adopt": None}
+    there = {**values, "names": rest, "adopt": None}
+    if status == EXITS["cancelled"]:
+        print(printer.said(remote.UNASKED, {"command": Line("deploy", there, host_flag="")}), file=sys.stderr)
+        return status, None
+    return status, there

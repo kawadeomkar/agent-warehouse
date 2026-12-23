@@ -130,6 +130,24 @@ machines:
     common_harden_ssh: true
 ```
 
+**With a control VM**, `aw deploy pi` at your computer still asks its `y` there, with the host key the control VM
+sees beside yours; a machine whose key differs, or that the control VM does not reach, is left as it is. After the `y`
+your computer hands the machine over: it adds the control VM's key to the account, the control VM proves it can log in
+and run `sudo -n true`, and the marker is written naming the control VM. The control VM's deploy job then configures
+it, as every later `aw deploy pi` does, from any computer of the fleet. The job reaches a machine you name alone: `aw
+deploy --only configure` with no name is refused while `machines.yml` lists one, and says the line that names them. A
+machine whose sudo asks for a password is never handed over: give the account sudo with no password, or keep the
+machine in a fleet with no control VM.
+
+Your computer keeps `machines.yml`, and sends it to the control VM before a command that names a machine it lists
+(`aw deploy pi`, `aw login pi`, and the rest) where it changed since the control VM last took it. A change that adds
+a machine, or gives one another `user`, turns `automation` on or reaches more `repos`, waits for a person's approval
+on the control VM's page; the command says the approval's ID, and once it is approved, the same command run again
+sends it. A change that only takes a machine out or narrows one goes through at once.
+
+Where the control VM files another host key for the machine (it was installed again), the run says so: `aw release
+pi` gives it up, then `aw deploy pi` at your computer adopts it again and hands it over.
+
 ## The automation account
 
 `automation: true` under a machine in `machines.yml` opts it in to an account of the product's on it, `aw-auto`:

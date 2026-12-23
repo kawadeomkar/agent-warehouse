@@ -84,9 +84,9 @@ ADOPT = (
 YES = ("y", "yes")
 NO = "n"
 TAKE = (
-    "{held}\n{takes} Taking it writes {path} on it with this fleet's ID and controller none, and its configure then"
-    " changes, under its profile:\n{changes}\nNothing else of it is changed, and nothing else is removed.\n{key}Type"
-    " {name} to take it, or press Enter to leave it"
+    "{held}\n{takes} Taking it writes {path} on it with this fleet's ID and controller {controller}, and its"
+    " configure then changes, under its profile:\n{changes}\nNothing else of it is changed, and nothing else is"
+    " removed.\n{key}Type {name} to take it, or press Enter to leave it"
 )
 TAKES = {
     adoption.State.OTHER: "A machine is in one fleet at a time: taking it takes it from fleet {fleet}, whose runs"
@@ -148,8 +148,7 @@ UNFINISHED = (
 )
 MARKED_AT_THE_COMPUTER = (
     "{name}: this run would write its marker, which at a fleet with a controller the person's computer alone writes,"
-    " so nothing was changed on it. A deploy at your computer that adopts a machine and hands it over in one command"
-    " is not built yet."
+    " so nothing was changed on it. A deploy of it at your computer adopts it and hands it over in one command."
 )
 CHECK_UNFINISHED = (
     "{name}: the run checked would be refused (3), changing nothing on it: --tags configures only the parts it names,"
@@ -246,7 +245,9 @@ class Asked:
 class Handing(Protocol):
     """At a client (card L44b, §16.11), a listed machine's adopt by its controller: seen before its question (the
     sentence that stops it, or ""), then handed in place of the marker's write (its exit status, J6's); the run
-    configures nothing, which is the controller's."""
+    configures nothing, which is the controller's, and tells it the names it did not stop on (going)."""
+
+    def going(self, names: tuple[str, ...]) -> None: ...
 
     async def seen(self, target: fleet.Target, at: runner.Target, key: hostkeys.Key | None) -> str: ...
 
@@ -676,7 +677,7 @@ async def _adopted(
             failed += 1
             continue
         shown = _shown(target, at, key)
-        if asked.handing is not None:
+        if handing is not None:
             shown += said(adoption.HANDOVER.strip(), {"rc": party.controller}) + "\n"
         token, answered = adoption.token_of(read), False
         if question:
@@ -684,7 +685,8 @@ async def _adopted(
                 f"  - {each}" for each in configure.changes(host, target, asked.configuring.system_parts)
             )
             if first_decision.question is adoption.Question.NAME:
-                given = await _typed(ctx, fleet_id, read, target, way, changes, shown)
+                writes = party.controller if asked.handing is not None else marker.NONE
+                given = await _typed(ctx, fleet_id, read, target, way, changes, shown, controller=writes)
             else:
                 text = ADOPT.format(name=target.name, path=marker.PATH, changes=changes, key=shown)
                 answer = await ask.ask(ctx, text, NO, machine=target.identity)
@@ -743,7 +745,7 @@ async def _adopted(
                 continue
         acting = at
         if target.automation and decision.outcome in (ADOPTED, adoption.Outcome.CHANGE):
-            acting, why = await _automated(ctx, host, route, target, at)
+            acting, why = await _automated(ctx, host, route, target, at, controllers=asked.handing is None)
             if acting is None:
                 _stopped(ctx, target.identity, why)
                 failed += 1
@@ -771,6 +773,7 @@ async def _adopted(
                 failed += 1
                 continue
             report.say(ctx, target.identity, "vm", decision.sentence, "")
+        if decision.outcome is ADOPTED:
             accounts = (at,) if acting is at else (at, acting)
             if given is adoption.Asked.TYPED:
                 failed += max([await _retired(ctx, host, target, each, read) for each in accounts])
@@ -785,19 +788,25 @@ async def _adopted(
 
 
 async def _automated(
-    ctx: Context, host: fleet.Host, route: routes.Route, target: fleet.Target, at: runner.Target
+    ctx: Context,
+    host: fleet.Host,
+    route: routes.Route,
+    target: fleet.Target,
+    at: runner.Target,
+    *,
+    controllers: bool = True,
 ) -> tuple[runner.Target | None, str]:
     """A machine that opts in (machines.yml's automation): its account made whole (account.make, the keys
-    vm_ssh_public_keys lists and the active controllers', _handing) as itself where it answers, else through
-    the person's account at and its sudo, the plan and the take-over said where it was made; the account's Target,
-    which the run's acts then go through, or None and why not (NO_ACCOUNT). Card L20d."""
+    vm_ssh_public_keys lists and, with controllers, the active controllers', _handing) as itself where it answers, else
+    through the person's account at and its sudo, the plan and the take-over said where it was made; the account's
+    Target, which the run's acts then go through, or None and why not (NO_ACCOUNT). Card L20d; at a client, L44b."""
     from ..guest import account, remote
 
     name, env = target.name, dict(host.environ)
     try:
         listed = configure.listed_settings(host, target)["vm_ssh_public_keys"].value or ()
         assert isinstance(listed, (list, tuple))
-        lines = account.held_keys(_with_controllers(listed, _handing(host.fleet)))
+        lines = account.held_keys(_with_controllers(listed, _handing(host.fleet)) if controllers else listed)
     except (overrides.Refused, paths.Refused, runner.Refused) as error:
         return None, said(NO_ACCOUNT, {"name": name, "why": one_line(str(error), None).rstrip(".")})
     [own] = await route.targets([dataclasses.replace(target, user=account.ACCOUNT)])
@@ -1101,13 +1110,15 @@ async def _typed(
     way: adoption.Asked,
     changes: str,
     key: str = "",
+    *,
+    controller: str = marker.NONE,
 ) -> adoption.Asked:
     """How the person at the terminal answered TAKE, which lists changes and shows key (KEY, "" where one is filed), for
     target, whose marker the typed name's question takes: typed for its name alone, spaces and tabs around it, yes for
     a y (which takes nothing), else way (§16.4)."""
     from ..runs import ask
 
-    question = _take(fleet_id, read, target, changes, key)
+    question = _take(fleet_id, read, target, changes, key, controller=controller)
     answer = str(await ask.ask(ctx, question, "", machine=target.identity)).strip(" \t")
     if answer == target.name:
         return adoption.Asked.TYPED
@@ -1115,12 +1126,20 @@ async def _typed(
 
 
 def _take(
-    fleet_id: str, read: marker.Absent | marker.Fields | marker.Unreadable, target: fleet.Target, changes: str, key: str
+    fleet_id: str,
+    read: marker.Absent | marker.Fields | marker.Unreadable,
+    target: fleet.Target,
+    changes: str,
+    key: str,
+    *,
+    controller: str = marker.NONE,
 ) -> str:
-    """TAKE for target, whose marker read gives its line and what taking it takes, listing changes and showing key."""
+    """TAKE for target, whose marker read gives its line and what taking it takes, listing changes and showing key, the
+    marker to name controller (a client's, which its hand-over writes)."""
     takes = TAKES[adoption.state_of(fleet_id, read)].format(fleet=getattr(read, "fleet", ""), name=target.name)
     held = adoption.status_line(fleet_id, read, machine=target.name)
-    return TAKE.format(held=held, takes=takes, path=marker.PATH, changes=changes, name=target.name, key=key)
+    filled = {"held": held, "takes": takes, "path": marker.PATH, "changes": changes, "name": target.name, "key": key}
+    return TAKE.format(**filled, controller=controller)
 
 
 async def checking(ctx: Context, host: fleet.Host, asked: Asked) -> None:
@@ -1202,11 +1221,14 @@ async def _checked(
     adopts = decision.outcome is adoption.Outcome.ADOPT
     if (question or adopts) and (why := await _base(ctx, first, target.name, env, strict=not fresh)):
         return before + why, False
+    writes = adoption.party_of(host.fleet).controller if asked.handing is not None else marker.NONE
+    if asked.handing is not None and (question or adopts):
+        shown += said(adoption.HANDOVER.strip(), {"rc": writes}) + "\n"
     if question:
         listed = configure.changes(host, target, configure.SYSTEM_PARTS)
         changes = "\n".join(f"  - {each}" for each in listed)
         if decision.question is adoption.Question.NAME:
-            text = _take(fleet_id, read, target, changes, shown)
+            text = _take(fleet_id, read, target, changes, shown, controller=writes)
         else:
             text = ADOPT.format(name=target.name, path=marker.PATH, changes=changes, key=shown)
     elif refused:
@@ -1257,10 +1279,13 @@ async def _walked(ctx: Context, host: fleet.Host, asked: Asked, held: list[runlo
                 )
             return EXITS["cancelled"] if ctx.cancelled.is_set() else EXITS["done"]
         started = await adopting(ctx, host, asked) if asked.stage != ALIASES else None
-        if asked.handing is not None:
-            if started is not None:
-                held.append(started.held)
-            return EXITS["done"] if started is None else adoption.run_exit(started.decisions, failed=started.failed)
+        if asked.handing is not None and asked.stage != ALIASES:
+            if started is None:
+                return EXITS["done"]
+            held.append(started.held)
+            going = adoption.kept(started.decided, [_Named(name) for name in asked.machines])
+            asked.handing.going(tuple(each.name for each in going))
+            return adoption.run_exit(started.decisions, failed=started.failed)
         if started is not None:
             held.append(started.held)
             asked = dataclasses.replace(asked, decided=started.decided)
@@ -1505,7 +1530,10 @@ def deploy(run: Any, *, handing: Handing | None = None, **values: object) -> int
         )
         try:
             if reached is None:
-                host = await asyncio.to_thread(fleet.open_machines, home, words, environ, aside=view.aside)
+                client = handing is not None
+                host = await asyncio.to_thread(
+                    lambda: fleet.open_machines(home, words, environ, aside=view.aside, client=client)
+                )
             else:
                 host = await asyncio.to_thread(fleet.open_for_run, home, reached, words, environ, aside=view.aside)
         except (fleet.Refused, overrides.Refused, sealed.Refused, paths.Refused) as error:

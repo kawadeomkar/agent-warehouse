@@ -106,6 +106,23 @@ UNREAD_NOW: Final = "its key line stays, as its marker could not be read again (
 UNWRITTEN: Final = (
     "{name}: its marker was not written ({why}); it stays on the hand-over's list, and {control} run again finishes it."
 )
+UNKEYED_HERE: Final = (
+    "{name}: the controller's key line was not added ({why}), so nothing was changed on it: {deploy} run again hands it"
+    " over."
+)
+DECLINED_HERE: Final = (
+    "{name}: {file} holds a copy of the controller's line commented out, which is taken as the owner's no, so it is"
+    " left: nothing was changed on it, and {deploy} run again leaves it alike while that copy stands."
+)
+UNPROVED_HERE: Final = (
+    "{name}: the controller's login was not proved ({why}), so its marker was not written: {undone}; {deploy} run again"
+    " hands it over."
+)
+DIFFERS_HERE: Final = (
+    "{name}: its marker changed since it was read (root sees {now}), so it was not written: {undone}; {deploy} run"
+    " again reads it again."
+)
+UNWRITTEN_HERE: Final = "{name}: its marker was not written ({why}); {deploy} run again finishes it."
 STILL: Final = "Still to hand over, on this computer's record's list: {names}. {control} run again goes on from them."
 ROOT_SEES: Final = "{name}: root sees {now} at its marker's name, which this computer's typed name replaces."
 UNTYPED: Final = "a machine's typed name at a client is handed over when its decision is an adopt by that controller"
@@ -401,23 +418,28 @@ async def _machine(
     from . import bootstrap
 
     name, failed, left = reach.name, EXITS["failed"], EXITS["machine_refused"]
+    deploy = Line("deploy", {"names": [name]}, host_flag="")
+
+    def told(on_list: str, here: str, **filled: object) -> str:
+        return _said(on_list if listed else here, name=name, deploy=deploy, **filled)
+
     added = await reach.add()
     if isinstance(added, keylines.NotReached):
-        return _Outcome(name, failed, UNKEYED.format(name=name, why=one_line(added.why, 300)), False)
+        return _Outcome(name, failed, told(UNKEYED, UNKEYED_HERE, why=one_line(added.why, 300)), False)
     if isinstance(added, keylines.File) and added.state != "declined":
-        return _Outcome(name, failed, UNKEYED.format(name=name, why=_file_said(added)), False)
+        return _Outcome(name, failed, told(UNKEYED, UNKEYED_HERE, why=_file_said(added)), False)
     if isinstance(added, keylines.File):
         try:
             if listed and not checking:
                 await asyncio.to_thread(bootstrap._off, home, controller.id, name)
         except bootstrap.Refused as refusal:
             return _Outcome(name, failed, str(refusal), False)
-        return _Outcome(name, left, _said(DECLINED, name=name, file=added.file), False)
+        return _Outcome(name, left, told(DECLINED, DECLINED_HERE, file=added.file), False)
     state = STATES[added.state]
     proof = await controller.proved(name)
     if not proof.proved:
         undone = KEPT if checking else await reach.undo()
-        return _Outcome(name, failed, UNPROVED.format(name=name, why=one_line(proof.why, 300), undone=undone), False)
+        return _Outcome(name, failed, told(UNPROVED, UNPROVED_HERE, why=one_line(proof.why, 300), undone=undone), False)
     if checking:
         checked = CHECKED.format(name=name, controller=controller.id, state=state, file=added.file)
         return _Outcome(name, EXITS["done"], checked, True)
@@ -431,10 +453,12 @@ async def _machine(
             undone = NAMED_NOW
         else:
             undone = await reach.undo()
-        return _Outcome(name, left, _said(DIFFERS, name=name, now=marker.described(swapped.now), undone=undone), False)
+        return _Outcome(
+            name, left, told(DIFFERS, DIFFERS_HERE, now=marker.described(swapped.now), undone=undone), False
+        )
     if not isinstance(swapped, marker.Done):
         why = getattr(swapped, "reason", "") or getattr(swapped, "said", "") or getattr(swapped, "why", "")
-        return _Outcome(name, failed, _said(UNWRITTEN, name=name, why=one_line(str(why), 300)), False)
+        return _Outcome(name, failed, told(UNWRITTEN, UNWRITTEN_HERE, why=one_line(str(why), 300)), False)
     try:
         if listed:
             await asyncio.to_thread(bootstrap._off, home, controller.id, name)

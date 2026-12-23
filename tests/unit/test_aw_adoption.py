@@ -1131,6 +1131,9 @@ HANDING_OVER = {
     "claude_vm.control.client.adopting.AtClient.handed": [
         "adopted.one(self.home, decision, read, self.relayed, over, say=say, lock=unlocked)",
     ],
+    "claude_vm.control.client.adopting.run": [
+        "AtClient(where, record, relayed, key, held)",
+    ],
     "claude_vm.control.client.remote.client": [
         "adopting.run(where, record, controller, run, values, environ)",
         "bootstrap.adopted_again(run, where, record, environ)",

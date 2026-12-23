@@ -411,6 +411,34 @@ class Opened:
 
         return await asyncio.to_thread(self._relist, text)
 
+    async def widens(self, text: str) -> tuple[str, ...]:
+        """The machines text, a computer's machines.yml, would give a party the fleet's copy does not (controls.widened,
+        card L44c): none where no fleet is opened or the reader takes text not, which relist refuses."""
+        import asyncio
+
+        return await asyncio.to_thread(self._widens, text)
+
+    def _widens(self, text: str) -> tuple[str, ...]:
+        import functools
+
+        from claude_vm.control.service import controls
+        from claude_vm.fleet import machines, overrides, paths
+
+        if not self._opened():
+            return ()
+        vms = [one.name for host in sorted(self.held) for one in self.held[host]]
+        layers = functools.partial(overrides.read, self.home, environ=self.environ)
+        given = dataclasses.replace(self.home, handed=paths.Handed(text, "", "", layers))
+        try:
+            new = machines.load(given, vms=vms)
+        except (ValueError, OSError):
+            return ()
+        try:
+            old = machines.load(self.home, vms=vms)
+        except (ValueError, OSError):
+            old = ()
+        return controls.widened(old, new)
+
     def _relist(self, text: str) -> str:
         """text written as the fleet's machines.yml where the reader takes it, held apart from the VMs the reads hold as
         listed() holds it: its SHA-256 in hex. Refused where no fleet is opened (controls.UNOPENED), the reader refuses

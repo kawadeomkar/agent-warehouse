@@ -3,26 +3,40 @@ control/client/remote.py's route to them (docs/architecture/engine/11-control.md
 The machines stand in this process as test_control_adopted.py's `Box`es, its controller its `Ctl`, so the real
 `adopted.one` and `Over` run with no process.
 - Seen before the question: the controller's scan of a machine compared with the host key this computer sees, a first
-  use's or the one it holds; one the controller does not reach, one showing another key and one with no key held each
-  stop it, nothing changed on it.
+  use's or the one it holds, which is the key kept for the proof; one the controller does not reach, one showing
+  another key (said by fingerprint) and one with no key held each stop it, nothing changed on it.
 - Handed: a new machine's key line, the controller's proof and its marker written once, naming the controller; a proof
-  that fails takes the line out again and writes no marker; a stop after each step, finished by a run again with the
-  line once and the marker written once.
-- run: machines.yml sent first, then the adopting of the listed machines alone, and the controller's job asked of the
-  rest with those handed over and no --adopt; nothing of it where no listed machine is named or for an agents' device;
-  a send that fails stops before any machine.
+  that fails takes the line out again and writes no marker, said with the deploy as its way out; a stop after each step,
+  finished by a run again with the line once and the marker written once.
+- run: machines.yml sent first (never under --check), then the adopting of the listed machines alone with the run's own
+  words, and the controller's job asked of the rest with the names the walk did not stop on and no --adopt, never after
+  a cancel (UNASKED); nothing of it where no listed machine is named or for an agents' device; a send that fails stops
+  before any machine. --only ssh-config of listed machines runs here.
+- End to end (review 700's M1): remote.client from a home with no vault and no vault key, its record naming the
+  controller, against F30's stand-in machines for the walk (test_aw_adopt.py's; their markers and key lines the boxes)
+  and a fake controller (the send, the scan and proof, the job): machines.yml sent first, each new machine asked and
+  handed over, the names the walk did not stop on and the rest asked of the controller's job with the run's own words,
+  and the exit the worse of the two; no vault made.
 """
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from aw_machine import SSH_FOLDER
+from fleet_fixture import Template
+from harness import REPO
+from test_aw_adopt import _fleet_id, made, pki
+from test_aw_adopt import _listed as _adopt_listed
+from test_aw_adopt import _stood as _adopt_stood
 from test_control_adopted import (
     CONTROLLER,
+    ELSE,
     FLEET,
     HOST,
     KEY,
@@ -37,7 +51,7 @@ from test_control_adopted import (
     _stand_in,
 )
 
-from claude_vm.control import bootstrap
+from claude_vm.control import adopted, bootstrap
 from claude_vm.control.client import adopting, remote
 from claude_vm.engine import adoption, deploy
 from claude_vm.engine import fleet as fleets
@@ -46,12 +60,19 @@ from claude_vm.guest import marker
 from claude_vm.schema.words import EXITS
 from claude_vm.ssh import hostkeys, runner
 
+__all__ = ["made", "pki"]
+EACH_WORKER = {"worker_fleet"}
 CLIENT = dataclasses.replace(
     records.first(FLEET),
     format=records.CONTROLLED,
     controller=CONTROLLER,
     controllers=(records.Controller(CONTROLLER, f"{KEY.type} {KEY.data}"),),
 )
+
+
+@pytest.fixture(scope="module")
+def worker_fleet(tmp_path_factory) -> Template:
+    return Template(tmp_path_factory.mktemp("worker-fleet"))
 
 
 def _new(name: str, **given) -> Box:
@@ -63,7 +84,7 @@ def _client(tmp_path: Path, boxes: dict[str, Box]) -> tuple[adopting.AtClient, l
     held: dict[str, tuple[str, ...]] = {}
     at_client = adopting.AtClient(home, CLIENT, Ctl(boxes), KEY, held)  # type: ignore[arg-type]
     heard: list = []
-    ctx = SimpleNamespace(job=None, emit=lambda kind, machine, text, **_: heard.append((kind, text)))
+    ctx = SimpleNamespace(job=None, heard=heard, emit=lambda kind, machine, text, **_: heard.append((kind, text)))
     return at_client, _overs(tmp_path, boxes), ctx
 
 
@@ -90,12 +111,21 @@ def test_the_controller_s_scan_is_compared_before_the_question_and_each_way_it_d
     boxes = _boxes(seen, off, other, unheld)
     _stand_in(monkeypatch, boxes)
     at_client, overs, _ = _client(tmp_path, boxes)
+
+    class Two(Ctl):
+        async def scanned(self, name: str):
+            found = await super().scanned(name)
+            return found if isinstance(found, adopted.Unseen) else (*found, ELSE)
+
+    at_client.relayed = Two(boxes)  # type: ignore[assignment]
     pairs = zip(boxes.values(), overs, strict=True)
     said = {box.name: asyncio.run(at_client.seen(_target(box), over.target, None)) for box, over in pairs}
     assert said["pi"] == "" and at_client.held["pi"] == (HOST,)
     assert said["off"].startswith(f"off: the controller {CONTROLLER} cannot reach it at the address its copy"), said
     assert "Temporary failure in name resolution" in said["off"] and "aw deploy off run again adopts it" in said["off"]
     assert said["moved"].startswith("moved: the controller") and "another host key" in said["moved"], said
+    moved, other_key = hostkeys.parse(_line(9)), hostkeys.parse(ELSE)
+    assert f"({moved.fingerprint}, {other_key.fingerprint})" in said["moved"] and moved.body not in said["moved"]
     assert said["bare"].startswith("bare: this computer holds no host key under its name"), said
     fresh = hostkeys.parse(HOST)
     assert asyncio.run(at_client.seen(_target(unheld), overs[3].target, fresh)) == ""
@@ -113,7 +143,9 @@ def test_a_new_machine_is_handed_over_its_marker_written_once_and_a_failed_proof
     assert ended == {"pi": EXITS["done"], "shut": EXITS["failed"]}
     assert pi.acts == ["add", "prove", "swap"] and pi.writes == 1 and pi.read() == marker.Fields(FLEET, CONTROLLER)
     assert shut.acts == ["add", "undo"] and shut.writes == 0 and shut.data is None and shut.lines == [PERSON]
-    assert at_client.going == ["pi"]
+    told = [text for _, text in ctx.heard if text.startswith("shut: the controller's login was not proved")]
+    assert len(told) == 1 and told[0].endswith("aw deploy shut run again hands it over."), ctx.heard
+    assert "hand-over's list" not in told[0]
 
 
 @pytest.mark.parametrize("step", ["add", "prove", "swap"])
@@ -137,37 +169,182 @@ def test_a_stop_after_each_step_is_finished_by_a_run_again_the_line_once_and_the
 
 
 def test_run_sends_machines_yml_first_adopts_the_listed_alone_and_asks_the_controller_the_rest(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, capsys
 ) -> None:
+    """review 700's H4 (a cancel asks nothing, said UNASKED), H5 (the run's own words reach deploy) and M4 (--check
+    sends nothing)."""
+    from claude_vm.cli.before import RunWords
+
     home = _home(tmp_path, CLIENT)
     acts: list[object] = []
     monkeypatch.setattr(fleets, "listed_names", lambda where, names: tuple(each for each in names if each == "pi"))
     monkeypatch.setattr(remote, "agents_device", lambda controller: controller == "agent")
     monkeypatch.setattr(bootstrap, "_relisted", lambda *_: acts.append("sent") or bootstrap.LISTED_SENT)
+    ending = [EXITS["done"]]
 
-    def deployed(given, *, handing, **values):
-        acts.append(("deploy", values["names"], values.get("adopt")))
-        handing.going.append("pi")
-        return EXITS["done"]
+    def deployed(run, *, handing, **values):
+        acts.append(("deploy", run, values["names"], values.get("adopt")))
+        handing.going(("pi",))
+        return ending[0]
 
     monkeypatch.setattr(deploy, "deploy", deployed)
+    words = RunWords(verbosity=2, set=("vm_user=bob",), log_dir="")
     values = {"names": ["box", "pi"], "adopt": True}
-    assert adopting.run(home, CLIENT, "agent", None, values, {}) is None  # type: ignore[arg-type]
-    assert adopting.run(home, CLIENT, "c", None, {"names": ["box"]}, {}) is None  # type: ignore[arg-type]
+    assert adopting.run(home, CLIENT, "agent", words, values, {}) is None  # type: ignore[arg-type]
+    assert adopting.run(home, CLIENT, "c", words, {"names": ["box"]}, {}) is None  # type: ignore[arg-type]
     assert acts == []
-    status, rest = adopting.run(home, CLIENT, "c", None, values, {})  # type: ignore[arg-type,misc]
+    status, rest = adopting.run(home, CLIENT, "c", words, values, {})  # type: ignore[arg-type,misc]
     assert status == EXITS["done"] and rest == {"names": ["box", "pi"], "adopt": None}
-    assert acts == ["sent", ("deploy", ["pi"], True)]
+    assert acts == ["sent", ("deploy", words, ["pi"], True)] and acts[1][1] is words
+    acts.clear()
+    status, rest = adopting.run(home, CLIENT, "c", words, {**values, "check": True}, {})  # type: ignore[arg-type,misc]
+    assert acts == [("deploy", words, ["pi"], True)] and rest == {"names": ["box", "pi"], "adopt": None, "check": True}
+    acts.clear()
+    capsys.readouterr()
+    ending[0] = EXITS["cancelled"]
+    assert adopting.run(home, CLIENT, "c", words, values, {}) == (EXITS["cancelled"], None)  # type: ignore[arg-type]
+    err = capsys.readouterr().err
+    assert "Stopped before aw deploy box pi was asked of the controller: nothing was asked of it" in err, err
+
+    def unsent(*_):
+        raise bootstrap.Refused(bootstrap.LISTED_UNSENT.format(why="it did not answer"))
+
+    acts.clear()
+    monkeypatch.setattr(bootstrap, "_relisted", unsent)
+    assert adopting.run(home, CLIENT, "c", words, values, {}) == (EXITS["failed"], None)  # type: ignore[arg-type]
+    assert acts == []
+
+
+def test_only_ssh_config_of_listed_machines_at_a_client_runs_here(monkeypatch) -> None:
+    """review 700's H2: with a Handing, --only ssh-config refreshes this computer's aliases and adopts nothing."""
+    import threading
+
+    refreshed: list[object] = []
+
+    async def refresh(ctx, host, chosen):
+        refreshed.append(tuple(chosen))
+        return True
+
+    async def adopting_none(*_):
+        raise AssertionError("an ssh-config run adopts nothing")
+
+    monkeypatch.setattr(deploy.aliases, "refresh", refresh)
+    monkeypatch.setattr(deploy, "adopting", adopting_none)
+    plan = deploy.Asked(
+        deploy.ALIASES,
+        ("pi",),
+        None,
+        None,
+        machines=("pi",),
+        handing=object(),  # type: ignore[arg-type]
+    )
+    ctx = SimpleNamespace(cancelled=asyncio.Event(), stopping=threading.Event())
+    assert asyncio.run(deploy._walked(ctx, None, plan, [])) == EXITS["done"]  # type: ignore[arg-type]
+    assert refreshed == [("pi",)]
+
+
+def test_each_verb_at_a_client_naming_a_listed_machine_sends_machines_yml_first_and_one_naming_none_sends_none(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """Card L44c: remote.relisted, before every verb asked of the controller (login, code, logs, the rest), sends the
+    file where a name it is given (names, or name) is a listed machine, its sentence said, and stops the verb where
+    the send fails; a verb naming none, or a file the reader refuses, sends nothing (remote.client's own order)."""
+    home = _home(tmp_path, CLIENT)
+    sent: list[object] = []
+    monkeypatch.setattr(fleets, "listed_names", lambda where, names: tuple(each for each in names if each == "pi"))
+    monkeypatch.setattr(bootstrap, "_relisted", lambda *given: sent.append(given[1]) or bootstrap.LISTED_SENT)
+    for values in ({"name": "box"}, {"names": ["box"]}, {}, {"name": None}):
+        assert remote.relisted(home, CLIENT, values, {}) is None
+    assert sent == []
+    for values in ({"name": "pi"}, {"names": ["box", "pi"]}):
+        assert remote.relisted(home, CLIENT, values, {}) is None
+    assert sent == [CONTROLLER] * 2 and capsys.readouterr().err == f"{bootstrap.LISTED_SENT}\n" * 2
 
     def unsent(*_):
         raise bootstrap.Refused(bootstrap.LISTED_UNSENT.format(why="it did not answer"))
 
     monkeypatch.setattr(bootstrap, "_relisted", unsent)
-    assert adopting.run(home, CLIENT, "c", None, values, {}) == (EXITS["failed"], None)  # type: ignore[arg-type]
-    assert acts == ["sent", ("deploy", ["pi"], True)]
+    assert remote.relisted(home, CLIENT, {"name": "pi"}, {}) == EXITS["failed"]
+    assert "was not sent: it did not answer" in capsys.readouterr().err
+
+    def unread(*_):
+        raise fleets.Refused("machines.yml is unread")
+
+    monkeypatch.setattr(fleets, "listed_names", unread)
+    assert remote.relisted(home, CLIENT, {"name": "pi"}, {}) is None
 
 
 def test_a_deploy_at_a_client_adopts_here_then_asks_the_controller_and_exits_the_worse() -> None:
     assert remote._worse(EXITS["done"], EXITS["refused"]) == EXITS["refused"]
     assert remote._worse(EXITS["failed"], EXITS["done"]) == EXITS["failed"]
     assert remote._worse(EXITS["done"], EXITS["done"]) == EXITS["done"]
+
+
+def test_end_to_end_at_a_client_with_no_vault_a_deploy_sends_adopts_hands_over_and_asks_the_controller_the_rest(
+    made, engine_guard, monkeypatch
+) -> None:
+    """Review 700's M1 (H1, H2, its F3 and F4): remote.client's deploy at a client home with neither vault nor vault
+    key, naming vm1 (no listed machine), new, shut (whose proof fails) and ours (its marker naming the controller):
+    machines.yml sent first; new and shut seen and asked, new handed over (its line, the proof, its marker naming the
+    controller), shut's line taken out again; the controller's job asked of vm1, new and ours, never --adopt, with the
+    run's own words; the exit the adoption's failed, the worse; no vault or key made."""
+    from claude_vm.cli.before import RunWords
+    from claude_vm.control.client import handing, state
+    from claude_vm.fleet import paths, sealed
+    from claude_vm.runs import ask
+    from claude_vm.schema.words import VERBS
+
+    machines = _adopt_listed(made, "new", "shut", "ours")
+    engine_guard.first_on_path(made.root / SSH_FOLDER)
+    _adopt_stood(monkeypatch, machines)
+    fleet_id, where = _fleet_id(), paths.home(REPO)
+    found = records.read(where)
+    assert found is not None
+    named = {"controller": CONTROLLER, "controllers": CLIENT.controllers}
+    client = dataclasses.replace(found, format=records.CONTROLLED, **named)
+    records.write(where, client)
+    where.key_file.unlink(missing_ok=True)
+    sealed.path(where).unlink(missing_ok=True)
+    ours = f"adopted as ours on 2026-12-01\nfleet={fleet_id}\ncontroller={CONTROLLER}\n".encode()
+    boxes = {
+        runner.listed_identity(name): Box(name, [PERSON], ours if name == "ours" else None, host=one.key,
+                                          shut="Permission denied (publickey)." if name == "shut" else "")
+        for name, one in machines.items()
+    }  # fmt: skip
+    _stand_in(monkeypatch, boxes)
+    acts: list[tuple[object, ...]] = []
+    questions: list[str] = []
+    names = {runner.listed_identity(name): name for name in machines}
+
+    async def answered(ctx, question, default, *_, machine=None, **__):
+        questions.append(names[machine])
+        return "y"
+
+    class Controller(Ctl):
+        async def scanned(self, name: str):
+            acts.append(("scan", name))
+            return await super().scanned(name)
+
+    def asked(controller, control_dir, verb, run, values, *, browse=None) -> int:
+        acts.append(("asked", verb.name, tuple(values["names"]), values.get("adopt"), run))
+        return EXITS["done"]
+
+    monkeypatch.setattr(ask, "ask", answered)
+    monkeypatch.setattr(deploy, "asks", lambda stage: True)
+    monkeypatch.setattr(state, "switch", lambda *_: "the fake controller")
+    monkeypatch.setattr(remote, "agents_device", lambda controller: False)
+    monkeypatch.setattr(remote, "asked", asked)
+    monkeypatch.setattr(bootstrap, "_relisted", lambda *_: acts.append(("sent",)) or bootstrap.LISTED_SENT)
+    monkeypatch.setattr(handing, "Relayed", lambda name, *_, **__: Controller(boxes, name))
+    run = RunWords(verbosity=1)
+    values = {"names": ["vm1", "new", "shut", "ours"]}
+    status = remote.client(where, client, VERBS["deploy"], run, values, environ=dict(os.environ))
+    assert acts[0] == ("sent",), acts
+    assert ("scan", "new") in acts and ("scan", "shut") in acts and ("scan", "ours") not in acts, acts
+    assert acts[-1] == ("asked", "deploy", ("vm1", "new", "ours"), None, run), acts
+    assert sorted(questions) == ["new", "shut"], questions
+    new, shut = boxes[runner.listed_identity("new")], boxes[runner.listed_identity("shut")]
+    assert new.acts == ["add", "prove", "swap"] and new.read() == marker.Fields(fleet_id, CONTROLLER), new
+    assert shut.acts == ["add", "undo"] and shut.data is None and shut.lines == [PERSON], shut
+    assert status == EXITS["failed"]
+    assert not where.key_file.exists() and not sealed.path(where).exists()

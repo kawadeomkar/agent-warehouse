@@ -485,19 +485,25 @@ def open_machines(
     aside: vaultkey.Aside | None = None,
     key: Secret | None = None,
     machine: str | None = None,
+    client: bool = False,
 ) -> Host:
     """The fleet opened for a run whose every name is a listed machine (card J14): no Proxmox host (machines_alone), the
     settings resolved for LISTED (and machine's own, where given: card J12), the vault opened once (with key where the
-    caller opened it), each --set value held to its secrets as open_for_run holds them. Refused as machines_alone is,
-    and overrides', sealed's and paths' own."""
+    caller opened it), each --set value held to its secrets as open_for_run holds them; at a client (card L44b), the
+    vault read only where its key is there, and never written (no vault_key). Refused as machines_alone is, and
+    overrides', sealed's and paths' own."""
     first = overrides.run_values(words, secrets=(), environ=environ)
     values = overrides.resolve(home, LISTED, first, machine=machine, environ=environ)
     if key is None:
-        key = alone_key(home, environ, values, aside=aside)
-    vault = sealed.read(home, key) or {}
+        try:
+            key = alone_key(home, environ, values, aside=aside)
+        except vaultkey.NoKey:
+            if not client:
+                raise
+    vault = (sealed.read(home, key) or {}) if key is not None else {}
     run = overrides.run_values(words, secrets=tuple(vault.values()), environ=environ)
     values = overrides.resolve(home, LISTED, run, machine=machine, environ=environ)
-    return machines_alone(home, values, environ=environ, vault=vault, vault_key=key)
+    return machines_alone(home, values, environ=environ, vault=vault, vault_key=None if client else key)
 
 
 def alone_key(

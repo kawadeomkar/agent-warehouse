@@ -148,7 +148,7 @@ async def test_the_proof_files_the_key_held_logs_in_reads_the_marker_and_runs_su
         await work(before)  # type: ignore[arg-type]
     assert before.unfiled == []
     for code, said in (
-        ("host.differs", "release pi gives the machine up"),
+        ("host.differs", "release pi gives the machine up, the key filed with it, and aw deploy pi at the person's"),
         ("host.elsewhere", "a host key of its own"),
     ):
         refusing = _Ctx(asked, filed=code)
