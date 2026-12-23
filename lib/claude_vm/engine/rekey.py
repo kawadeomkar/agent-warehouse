@@ -175,9 +175,10 @@ def question(planned: Sequence[Planned], key: str, host: str = "") -> str:
 
 
 def planned(host: fleet.Host, names: Sequence[str], key: str) -> list[Planned]:
-    """Each VM of names read as a change reads it (fleet.requested; Refused before anything is changed), with its
-    cloud-init keys, whether it runs, and, where it runs and they hold key, whether its cloud-init drive holds it."""
-    found = fleet.requested(host, tuple(names), change=True, addresses=False)
+    """Each VM of names read as a change reads it (fleet.requested; Refused before anything is changed), one still on
+    the retire's list among them (past_retire: the key is added, none taken; card L25d), with its cloud-init keys,
+    whether it runs, and, where it runs and they hold key, whether its cloud-init drive holds it."""
+    found = fleet.requested(host, tuple(names), change=True, addresses=False, past_retire=True)
     each = []
     for target in adoption.kept(None, found.targets):
         config = host.client.config(target.node, target.vmid)
