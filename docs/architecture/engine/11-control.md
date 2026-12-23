@@ -1898,10 +1898,12 @@ never in it (`record.SELF_FILE`, read by `record.own_id` and handed to every job
 `paths.Handed.controller`), never the record alone; and judges the pool's mark by `mark.at_control`, the one rule a
 changing job's `requested` reads too (a deploy's and a destroy's), and an image job's before anything on each host
 (`fleet.marked`, requested's own first step: a build or a collection changes no pool the mark does not give its control
-VM, card L79), as a deploy job's template stage does before its template is read (`verbs.Deploy`: `--only template`
-walks to `template.ensure` with no `requested`, review 702's H1), never by a computer's rule: the mark and the record
-both naming that ID agree; a computer's `--only template` reads no mark, the root route's repair the image job leaves
-to it, a computer's mark being `requested`'s for the VM verbs (review 702's ruling);
+VM, card L79), as a deploy job does before its template is read where its stage is the template's or the service hands
+it a repair of the template (`verbs.Deploy`: `--only template` walks to `template.ensure` with no `requested`, and
+`images.said` reads the template, reviews 702's H1 and 705's L3), never by a computer's rule: the mark and the record
+both naming that ID agree; a computer's `--only template`, which runs at a computer only where its record names no
+controller (`dispatch.controlled`), reads no mark, as the base's, a computer's mark being `requested`'s for the VM
+verbs (review 702's ruling), and a client's, the repair's line among them, is this deploy job;
 the mark naming another control VM is `mark.THERE`, change it there; any other pair is `mark.OWN`, naming both, with no
 "record is behind the pool" (X25a's F8, review 684's D1, D6, `test_aw_mixed_mark.py`). The job hands each
 host's child those facts (`status_given.HELD`), the values it worked
