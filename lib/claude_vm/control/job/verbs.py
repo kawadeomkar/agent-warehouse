@@ -36,6 +36,8 @@ NAMED_VMS: Final = "named_vms"
 # §16.11
 NAMED_MACHINES: Final = "named_machines"
 # §16.11
+APPROVED: Final = "machines"
+# §16.11
 REPAIRS: Final = "repairs"
 MANY: Final = "many"
 SEALED: Final = "sealed"
@@ -50,18 +52,6 @@ HOSTING: Final[Mapping[str, str]] = MappingProxyType(
         "host_unknown": "the controller's fleet holds no host of that name",
     }
 )
-
-
-# §16.11
-UNBUILT: Final = (
-    "a destroy at the control VM is refused for now, since no host is opened for a run from a job yet: no name was"
-    " asked for and nothing was deleted"
-)
-
-
-def built(work: Mapping[str, object], method: str) -> bool:
-    """Whether work's kind of method opens a host for its run: False for one built with unopened (§16.11)."""
-    return getattr(work.get(method), "opened", unopened) is not unopened
 
 
 def refusals(method: str) -> dict[str, api.Error]:
@@ -268,8 +258,7 @@ class Failed(Exception):
 
 
 async def unopened(ctx: Context, host: str, words: Sequence[str]) -> images.Opened:
-    """No host opened: the refusing default of a kind built with no reach, production's destroy until card L46r
-    (§16.11)."""
+    """No host opened: the refusing default of a kind built with no reach (§16.11)."""
     raise Failed(f"no host is opened for a run from a job yet, so {ctx.method} runs on none")
 
 
@@ -337,15 +326,16 @@ def repairs_of(ctx: Context, host: str) -> list[Any]:
     return [Item(images.REPAIR, host, {str(key): value for key, value in one.items()}) for one in lines]
 
 
-def reached(asked: Mapping[str, object]) -> tuple[str, ...]:
+def reached(asked: Mapping[str, object], key: str = NAMED_VMS) -> tuple[str, ...]:
     """The identities of the VMs a deploy's inputs name (NAMED_VMS), then of its listed machines (NAMED_MACHINES, card
     L44c), each once and HOSTS_MOST at most: those its grant is opened with, so host.key answers for them alone
-    (service.Allowed.handed and listed, card L59); none out of form."""
+    (service.Allowed.handed and listed, card L59); none out of form. key APPROVED, a destroy's: the machines its
+    approval names, no listed machine among them (card L46r)."""
     from claude_vm import checks
     from claude_vm.control.keys.service import HOSTS_MOST
     from claude_vm.ssh import runner
 
-    given, machines = asked.get(NAMED_VMS), asked.get(NAMED_MACHINES)
+    given, machines = asked.get(key), asked.get(NAMED_MACHINES) if key == NAMED_VMS else None
     listed = given if isinstance(given, list) else []
     each = [one.get("identity") if isinstance(one, Mapping) else None for one in listed]
     found = dict.fromkeys(one for one in each if isinstance(one, str) and checks.HOST_KEY_ALIAS_RE.fullmatch(one))
@@ -417,7 +407,8 @@ def placed(place: object) -> jobs.Locks:
 
 def destroying() -> jobs.Plan:
     """What a destroy holds, as a run at a computer does (runs/lock_sets.py's machines): its host's VMs (VMS) shared
-    beside each VM it names, exclusively, and exclusively where it names none. Its stages, every one it may run."""
+    beside each VM it names, exclusively, and exclusively where it names none, so never beside a sign-in of one
+    (placed). Its stages, every one it may run; its grant opened with the machines its approval names (APPROVED)."""
     from claude_vm.engine import destroy
 
     def locks(arguments: Mapping[str, object]) -> jobs.Locks:
@@ -433,7 +424,7 @@ def destroying() -> jobs.Plan:
     def stages(arguments: Mapping[str, object]) -> Sequence[str]:
         return [stage.key for stage in destroy.declared(destroy.How(release=True)).stages]
 
-    return jobs.Plan(locks, stages)
+    return jobs.Plan(locks, stages, reached=functools.partial(reached, key=APPROVED))
 
 
 def operation(
@@ -444,14 +435,13 @@ def operation(
     machines: Machines | None = None,
     repairs: Repairs | None = None,
     *,
-    opens: bool = True,
     listed: Listed | None = None,
 ) -> api.Operation:
     """method (names.DEPLOY or names.DESTROY) as the service serves it: made's job-starting operation of its verb, its
     host named (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds
-    several; a destroy given the recipients sealed reads (SEALED); a deploy the machines it names as machines reads
-    them (NAMED_VMS), the listed ones listed knows fixed at the ask (NAMED_MACHINES) and its repairs (REPAIRS);
-    refused with refusals(method)'s codes, a destroy whose work opens no host (built) with UNBUILT first (card L67)."""
+    several; a destroy given the recipients sealed reads (SEALED), never the client's; a deploy the machines it names
+    as machines reads them (NAMED_VMS), the listed ones listed knows fixed at the ask (NAMED_MACHINES) and its repairs
+    (REPAIRS); refused with refusals(method)'s codes."""
     planned = plan() if method == names.DEPLOY else destroying()
     if method == names.DEPLOY and machines is not None:
         inputs = functools.partial(named, machines, repairs)
@@ -461,11 +451,7 @@ def operation(
         own[SEALED] = api.Own("value", recipients_of)
     served = made.operation(method, method, planned, own)
 
-    unbuilt = {} if opens else {f"{method}.unbuilt": api.Error(api.LIVE, UNBUILT)}
-
     async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
-        if unbuilt:
-            raise api.Refused(f"{method}.unbuilt")
         found = await hosts()
         if found is None:
             raise api.Refused(f"{method}.unopened")
@@ -486,7 +472,7 @@ def operation(
             given[NAMED_MACHINES] = fixed
         return await served.handler(given, caller)
 
-    return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **refusals(method), **unbuilt})
+    return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **refusals(method)})
 
 
 def _host(value: str) -> bool:

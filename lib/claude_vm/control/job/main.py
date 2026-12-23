@@ -1101,9 +1101,9 @@ class Reach(Protocol):
 def works(reach: Reach | None = None) -> Mapping[str, Work]:
     """Each kind of job's work by its method, each reaching its machines and hosts through reach, the one reach every
     kind shares; with none, the sign-ins', the renewal's and the mint's machines reached at their places by their
-    identities (reach.Machines), the mint's opt-in asked of the service again before it delivers, the images' and a
-    deploy's hosts opened from what the service handed (opening.Fleet), the deploy's opt-in asked as it runs
-    (github.opted_now), and each other kind its own defaults: destroy refuses (verbs.unopened) until card L46r."""
+    identities (reach.Machines), the mint's opt-in asked of the service again before it delivers, the images', a
+    deploy's and a destroy's hosts opened from what the service handed (opening.Fleet), the deploy's opt-in asked as it
+    runs (github.opted_now), and each other kind its own defaults."""
     if reach is None:
         found, fleet = Machines(), Fleet()
 
@@ -1124,7 +1124,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.EXPORT_BACKUP: backup.work,
                 names.RETIRE_HANDED: backup.handed_back,
                 names.DEPLOY: verbs.Deploy(opened=fleet.opened, opted=github.opted_now, homed=opening.home),
-                names.DESTROY: verbs.Destroy(),
+                names.DESTROY: verbs.Destroy(opened=fleet.opened),
                 names.TAKE_MACHINE: taking.Take(machine=found.machine),
                 names.RETIRE_KEYED: keyed.Keyed(machine=found.machine, opened=fleet.opened),
                 names.SCAN_MACHINE: prove.scan,
@@ -1163,8 +1163,6 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
 
 
 WORK: Final[Mapping[str, Work]] = works()
-# §16.11
-UNBUILT_KINDS: Final = frozenset(kind for kind in (names.DEPLOY, names.DESTROY) if not verbs.built(WORK, kind))
 
 
 def _exported(said: Mapping[str, object]) -> tuple[str, dict[str, str]]:

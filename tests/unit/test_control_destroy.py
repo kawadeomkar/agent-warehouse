@@ -7,30 +7,37 @@ On a whole fleet against the fake Proxmox (tests/unit/test_aw_destroy.py's), a d
 engine/destroy.py's destroy says at a computer with no terminal: a VM deleted, a VM kept unreleased, a refusal before
 the run, a machine machines.yml lists beside a VM. A VM made again under its name since the approval is refused by
 name, nothing deleted; a stop of the job is the run's first Ctrl-C, a VM's stop left stopped and a deletion sent waited
-out past the grace. In process: each refusal the job makes before it opens anything, its --set allow-list, the identity
-and VMID held under each name, the save's refusal, the service's ask, the locks, and the grant, each name it does not
-give refused by name.
+out past the grace. Production's job (card L46r) held to what the service handed and taking out the key of the VM it
+deleted; a release at the controller with what the key holder gives; a release's Tailscale siblings read from the
+handed aliases. In process: each refusal the job makes before it opens anything, its --set allow-list, the identity
+and VMID held under each name, the save's refusal, the service's ask, the locks beside a sign-in's, the VMs taken
+dropped once the job has closed (Q10), and the grant, each name it does not give refused by name.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import functools
 import io
 import json
 import os
+import shutil
 import tempfile
 import threading
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from fleet_fixture import Template, mark_pool
 from harness import REPO, _pve, _pve_vm
 from pki import proxmox_pki
 from test_aw_destroy import ALPHA, GAMMA, Fake, _fleet, _join, _record, _uuid
+from test_aw_destroy_save import Stand
+from test_aw_release import stand  # noqa: F401
 from test_control_job import INVOCATION, UNIT, _events, _handed, _opened, _said
 from test_control_job import _asked as _handshake
 from test_control_keys import AUDIT, HOST_UUID, _call, _code, _kept, _ok, _redeemed, _unsealed
@@ -41,9 +48,9 @@ from claude_vm.control.client import remote
 from claude_vm.control.job import drawn, images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
-from claude_vm.control.service import api, jobs
-from claude_vm.engine import aliases, destroy, fleet, routes
-from claude_vm.fleet import hosts, mark, paths, record
+from claude_vm.control.service import api, jobs, signins
+from claude_vm.engine import aliases, destroy, fleet, release, routes
+from claude_vm.fleet import hosts, mark, overrides, paths, record
 from claude_vm.fleet import machines as listing
 from claude_vm.guest import marker, runlock
 from claude_vm.hosts.model import Request
@@ -124,16 +131,7 @@ def _opening(run: Run, folder: Path, opened: list[str] | None = None) -> verbs.O
 
         assert isinstance(words, tuple)
         keys = Keys(names.DESTROY, name, _vault())
-        asked = keys.ask
-
-        async def ask(verb: str, given: Mapping[str, str]) -> dict[str, object]:
-            if verb != "host.key":
-                return await asked(verb, given)
-            if not given["host"].startswith(IDENTITY):
-                raise api.Refused("host.unfiled")
-            return {"key": FILED}
-
-        keys.ask = ask  # type: ignore[method-assign]
+        keys.ask = _holding(keys.ask)  # type: ignore[method-assign]
         job, _ = _ctx(folder, names.DESTROY, {verbs.HOSTED: name}, keys, _service_handed())
         found = await opening.Fleet().opened(job, name, words)
         if opened is not None:
@@ -145,6 +143,29 @@ def _opening(run: Run, folder: Path, opened: list[str] | None = None) -> verbs.O
 
 # The host key the stand-in key holder files for each VM, as the hand-over's import files the vault's (card L66).
 FILED = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
+
+
+Ask = Callable[[str, Mapping[str, str]], Awaitable[dict[str, object]]]
+
+
+def _holding(asked: Ask, approved: Sequence[str] | None = None, unfiled: list[str] | None = None) -> Ask:
+    """asked, a key holder stand-in's, answering host.key with FILED for each VM of the fleet's, or of approved alone
+    where given, as a grant opened with them answers (Allowed.handed), and host.unfile by putting the VM in unfiled."""
+
+    async def ask(verb: str, given: Mapping[str, str]) -> dict[str, object]:
+        host = given.get("host", "")
+        if verb == "host.unfile":
+            (unfiled if unfiled is not None else []).append(host)
+            return {"unfiled": True}
+        if verb != "host.key":
+            return await asked(verb, given)
+        if not host.startswith(IDENTITY):
+            raise api.Refused("host.unfiled")
+        if approved is not None and host not in approved:
+            raise api.Refused("grant.refused")
+        return {"key": FILED}
+
+    return ask
 
 
 def _approved(fake: Fake, vmid: int, name: str) -> dict[str, object]:
@@ -458,7 +479,7 @@ def test_a_destroy_s_set_takes_its_own_rows_a_person_s_and_refuses_each_other_wi
 
 def test_with_the_save_on_and_no_key_to_seal_to_a_destroy_job_refuses_before_its_run_is_declared() -> None:
     """L23: a destroy job seals each save to the keys the service gives it (SEALED); with none, or none of their form,
-    it refuses before its run is declared, nothing deleted; and with no reach it runs on no host."""
+    it refuses before its run is declared, nothing deleted."""
     host = SimpleNamespace(name="pve", home=None, values={"destroy_save_sessions": SimpleNamespace(value=True)})
     closed: list[bool] = []
 
@@ -480,8 +501,6 @@ def test_with_the_save_on_and_no_key_to_seal_to_a_destroy_job_refuses_before_its
         assert asyncio.run(verbs.Destroy(opening)(ctx)) == "failed"  # type: ignore[arg-type]
     assert _sentences(ctx) == [UNSEALED] and closed == [True] and ctx.registered == [run.job]
     assert [event["kind"] for event in ctx.events] == [drawn.SAID, "end"]
-    with pytest.raises(verbs.Failed, match="no host is opened for a run from a job yet"):
-        asyncio.run(job_main.WORK[names.DESTROY](Ctx(ASKED, (ALPHA_OK,))))  # type: ignore[arg-type]
 
 
 def test_each_vm_read_is_held_to_the_identity_and_vmid_approved_under_its_name() -> None:
@@ -544,24 +563,60 @@ def test_the_service_names_a_destroy_s_host_at_the_ask_and_refuses_by_destroy_s_
         assert reply["result"][verbs.HOSTED] == answer and reply["result"][verbs.MANY] is True  # type: ignore[index]
 
 
-def test_a_destroy_whose_work_opens_no_host_is_refused_before_its_host_or_any_typed_name_is_asked() -> None:
-    """Card L67 (X25a's F9): production's destroy is built with verbs.unopened, so the controller refuses it by
-    UNBUILT, the guide's "refused for now", before it asks for the fleet's hosts or the approval its typed names
-    go with; a destroy whose work opens a host is built."""
-    asked: list[str] = []
+def _destroyed(
+    folder: Path,
+    handed: Mapping[str, object],
+    values: Mapping[str, object],
+    machines: list[dict[str, object]],
+    unfiled: list[str],
+) -> tuple[str, list[dict[str, object]]]:
+    """values asked of production's destroy job (job_main.works()), patched in nothing, OFF its words, approved for
+    machines, its key holder stood in filing a key for those alone (_holding): its end and its events; each VM's key it
+    took out put in unfiled."""
+    from test_control_opening import Keys, _ctx, _vault
 
-    async def listed() -> list[str] | None:
-        asked.append("hosts")
-        return ["lab"]
+    host = _host_name()
+    keys = Keys(names.DESTROY, host, _vault())
+    keys.ask = _holding(keys.ask, [str(one["identity"]) for one in machines], unfiled)  # type: ignore[method-assign]
+    ctx, job = _ctx(folder, names.DESTROY, {**values, "set": OFF, verbs.HOSTED: host}, keys, handed)
+    approved = tuple(
+        job_main.Approved(str(one["name"]), str(one["identity"]), int(str(one["vmid"]))) for one in machines
+    )
+    job.approved, job.agent, job.machines = tuple(one.name for one in approved), False, approved
+    job.shielded, job.outlasting, job.inputs, job.stopping = 0, [], {}, asyncio.Event()
+    end = asyncio.run(job_main.works()[names.DESTROY](ctx))
+    return end, job.events.said
 
-    assert not verbs.built(job_main.WORK, names.DESTROY) and names.DESTROY in job_main.UNBUILT_KINDS
-    assert verbs.built({names.DESTROY: verbs.Destroy(opened=listed)}, names.DESTROY)  # type: ignore[arg-type]
-    made = verbs.operation(Made(), listed, names.DESTROY, opens=False)  # type: ignore[arg-type]
-    assert made.refusals["destroy.unbuilt"].message == verbs.UNBUILT
-    served = api.Api("3.1.0", (made,))
-    caller = api.Caller(frozenset({names.DESTROY}))
-    reply = asyncio.run(served.dispatch(api.Request(names.DESTROY, {"names": ["alpha"]}), caller))
-    assert reply["error"]["data"] == {"code": "destroy.unbuilt"} and asked == [], reply  # type: ignore[index]
+
+def test_production_s_destroy_job_holds_to_what_the_service_handed_and_takes_out_the_key_of_the_vm_it_deleted(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Card L46r (review 661's H1): production's destroy job, nothing of its reads patched, refuses a machine the
+    machines.yml text the service handed lists, and a home handed none, before anything is deleted; it deletes the VM
+    approved, ends it succeeded by its identity (the service's Q10 reads that end) and takes its key out of those the
+    key holder files for the fleet key (fleet_keys.unheld)."""
+    from test_control_opening import _handed
+
+    from claude_vm.control import layer
+
+    monkeypatch.setattr(marker, "remove", _unmarked)
+    monkeypatch.setattr(runlock, "take", _unlocked)
+    alpha, unfiled = _approved(fake, ALPHA, "alpha"), list[str]()
+    (paths.fleet_dir(paths.home(REPO)) / listing.FILE).write_text("pi:\n  address: pi.example.net\n  user: pi\n")
+    pi = {"name": "pi", "identity": f"{IDENTITY}{'0' * 32}", "vmid": 1}
+    one = {"names": ["alpha"], "confirm": "alpha"}
+    both = {"names": ["alpha", "pi"], "confirm": "alpha,pi"}
+    end, said = _destroyed(tmp_path / "listed", _handed(), both, [alpha, pi], unfiled)
+    assert end == "failed" and any("pi is a machine machines.yml lists" in str(each["text"]) for each in said), said
+    handed = _handed()
+    files = {key: value for key, value in cast("dict[str, object]", handed[layer.FILES]).items() if key != layer.LISTED}
+    end, said = _destroyed(tmp_path / "unlisted", {**handed, layer.FILES: files}, one, [alpha], unfiled)
+    assert end == "failed" and any(opening.UNLISTED in str(each["text"]) for each in said), said
+    assert fake.deletions() == [] and ALPHA in fake.listed() and unfiled == []
+    end, said = _destroyed(tmp_path / "deleted", _handed(), one, [alpha], unfiled)
+    ends = [(each["machine"], each["data"]) for each in said if each["kind"] == "end"]
+    assert end == "succeeded" and (alpha["identity"], {"outcome": "succeeded"}) in ends, said
+    assert ALPHA not in fake.listed() and GAMMA in fake.listed() and unfiled == [alpha["identity"]]
 
 
 def test_a_destroy_holds_its_host_s_vms_shared_and_each_vm_it_names_and_is_granted_for_that_host() -> None:
@@ -577,16 +632,186 @@ def test_a_destroy_holds_its_host_s_vms_shared_and_each_vm_it_names_and_is_grant
     ]
     assert [dict(plan.locks(given)) for given, _ in rows] == [locks for _, locks in rows]
     assert list(plan.stages({})) == [destroy.CHECK, destroy.RELEASE, destroy.DELETE, aliases.STAGE]
+    # test: card L46r, never beside a sign-in of a VM it names (signins.PLAN, verbs.placed), beside one of another
+    signin = signins.PLAN.locks
+    for name, clash in (("ALPHA", {"vm:lab/alpha"}), ("beta", set())):
+        theirs = dict(signin({signins.IDENTITY: "an-identity", signins.PLACE: {verbs.HOST: "lab", "name": name}}))
+        ours = dict(plan.locks({verbs.HOSTED: "lab", "names": ["alpha"]}))
+        assert {key for key in ours.keys() & theirs.keys() if exclusive in (ours[key], theirs[key])} == clash, name
     assert verbs.grant(names.DESTROY, {verbs.HOSTED: "nuc"}) == (names.DESTROY, "nuc")
     assert verbs.grant(names.DESTROY, {verbs.HOSTED: "-"}) is None
+
+
+def test_a_release_s_tailscale_siblings_at_the_controller_are_the_handed_aliases_of_the_other_hosts_unread_ones_too(
+    fake: Fake, tmp_path: Path
+) -> None:
+    """Card L46r (review 661's H1): destroy's _elsewhere at a controller reads the managed SSH config's text the service
+    handed, never a file of the job's home, and counts a host whose files the service could not hand (Handed.unread)
+    among the other hosts; an alias of its own host's or of a host the fleet no longer has is none of them."""
+    from test_control_opening import Keys, _alias, _ctx, _handed_at, _vault
+
+    where, host = paths.home(REPO), _host_name()
+    layout = hosts.Layout(where)
+    fields = dict(overrides.literals(layout.hosts_dir / host / hosts.HOST_FILE, hosts.HOST_FIELDS)[0])
+    fields = {key: value for key, value in fields.items() if key not in ("trust_kind", "fingerprint")}
+    hosts.write(layout, "nuc", hosts.MISSING, change=lambda held: held.update({**fields, "address": "192.0.2.30"}))
+    (layout.hosts_dir / "bad").mkdir()
+    (layout.hosts_dir / "bad" / hosts.HOST_FILE).write_text("address: [\n")
+    person = tmp_path / "person"
+    (person / ".ssh").mkdir(parents=True)
+    blocks = [_alias("delta", "nuc"), _alias("echo", host), _alias("golf", "bad"), _alias("hotel", "gone")]
+    (person / ".ssh" / "agent-warehouse.conf").write_text("".join(blocks))
+    keys = Keys(names.DESTROY, host, _vault())
+    ctx, _ = _ctx(tmp_path / "job", names.DESTROY, {verbs.HOSTED: host}, keys, _handed_at(person))
+
+    async def elsewhere() -> list[str]:
+        opened = await opening.Fleet().opened(ctx, host, ())
+        with opened.host as found:
+            assert found.layout.home.handed is not None and found.layout.home.handed.unread == ("bad",)
+            return destroy._elsewhere(found)
+
+    assert asyncio.run(elsewhere()) == ["delta", "golf"]
+
+
+@pytest.fixture
+def tailnet(tmp_path: Path, pki, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    """test_aw_release.py's api: the fake Tailscale API over TLS, alpha its node NODE, release.API its address."""
+    from harness import FAKES, _start, _stop
+    from test_aw_release import NODE
+    from test_aw_tailscale_api import _certifi
+
+    _certifi(monkeypatch, tmp_path, pki["ca"])
+    served = FAKES / "fake_tailscale_api.py"
+    server, port = _start(served, "--tls", str(pki["cert"]), str(pki["key"]), f"{NODE}=alpha")
+    monkeypatch.setattr(release, "API", f"https://127.0.0.1:{port}")
+    try:
+        yield f"https://127.0.0.1:{port}"
+    finally:
+        _stop(server)
+
+
+def test_a_destroy_at_the_controller_releases_its_vm_with_what_the_key_holder_gives_then_takes_its_key_out(
+    fake: Fake,
+    stand: Stand,  # noqa: F811
+    tailnet: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Card L46r: a release-on destroy on the host a controller's job opens (opening.Fleet) signs its VM out of Claude
+    Code, GitHub (github_token, never revoked) and Tailscale (the API token), each asked of the key holder, never of a
+    vault, as test_aw_release.py's first test does at a computer; then deletes it and takes its key out of those the
+    key holder files."""
+    from test_aw_destroy_save import _reports
+    from test_aw_release import GH_TOKEN, RELEASED, _calls, _signed_in
+    from test_aw_tailscale_api import API_TOKEN
+    from test_control_opening import Keys, _ctx, _handed, _vault
+
+    from claude_vm.secret import Secret
+
+    made, host = _signed_in(stand, monkeypatch), _host_name()
+    alpha, unfiled, heard = _approved(fake, ALPHA, "alpha"), list[str](), list[runs.Event]()
+    vault = {**_vault(), "tailscale_api_token": Secret(API_TOKEN), "github_token": Secret(GH_TOKEN)}
+    keys = Keys(names.DESTROY, host, vault)
+    keys.ask = _holding(keys.ask, [str(alpha["identity"])], unfiled)  # type: ignore[method-assign]
+    ctx, _ = _ctx(tmp_path / "job", names.DESTROY, {verbs.HOSTED: host}, keys, _handed())
+    short = tempfile.mkdtemp(prefix="aw-", dir="/tmp")
+
+    async def released() -> int:
+        opened = await opening.Fleet().opened(ctx, host, ())
+        opened.run.job.listen(heard.append)
+        with opened.host as found:
+            npm = overrides.Value("claude_code_install_method", "npm", overrides.RUN)
+            values = {**found.values, npm.name: npm}
+            env = {**found.environ, "HOME": short}
+            reaching = dataclasses.replace(found, environ=env, values=values)
+            how = destroy.How(confirmed="alpha", save=False, release=True, held={"alpha": (alpha["identity"], ALPHA)})
+            return await destroy.delete(opened.run, reaching, ("alpha",), how)
+
+    try:
+        status = asyncio.run(released())
+    finally:
+        shutil.rmtree(short, ignore_errors=True)
+    said = _reports(heard)
+    assert status == EXITS["done"] and f"{RELEASED}; GitHub: gh signed out" in said, said
+    assert "Tailscale: removed from your tailnet." in said and ALPHA not in fake.listed(), said
+    calls = _calls(made)
+    assert "auth logout" in calls["claude"] and "auth logout --hostname github.com" in calls["gh"], calls
+    assert {"github_token", "tailscale_api_token"} <= set(keys.asked) and unfiled == [alpha["identity"]], keys.asked
+
+
+@pytest.mark.anyio
+async def test_a_deleted_vm_leaves_the_taken_only_once_its_destroy_job_has_closed_and_only_one_its_approval_named(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Card L46r's Q10: the service drops from the VMs taken (Fleet.untook, fleet/taken.py) each VM a destroy's job
+    ended succeeded that its approval named, once the job has closed (Jobs' ended), never while its unit lives; a VM
+    it failed, one no approval named and another kind's job leave the taken as they were."""
+    from claude_vm.control.service import admission, audit, store
+    from claude_vm.control.service import main as service_main
+    from claude_vm.fleet import taken
+
+    monkeypatch.setattr(admission, "accounts", lambda: {})
+    alpha, beta, gamma = (f"{IDENTITY}0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c{each}" for each in (1, 2, 3))
+    dropped: list[str] = []
+
+    class Fleet(service_main.Unopened):
+        def untook(self, identity: str) -> None:
+            dropped.append(identity)
+
+    class Units:
+        living = True
+
+        async def alive(self, job: str) -> bool:
+            return self.living
+
+    units, folder = Units(), tmp_path / "jobs"
+    approved = [{"name": name, "identity": each, "vmid": 100} for name, each in (("alpha", alpha), ("beta", beta))]
+    ended = [(alpha, "succeeded"), (beta, "failed"), (gamma, "succeeded")]
+    for job, kind in ((ID, names.DESTROY), ("2026121612000003", names.DEPLOY)):
+        (folder / job).mkdir(parents=True)
+        (folder / job / jobs.INPUTS).write_text(json.dumps({"method": kind, "machines": approved}))
+        lines = [
+            {"seq": at, "kind": "end", "machine": each, "text": "", "data": {"outcome": outcome}}
+            for at, (each, outcome) in enumerate(ended, 1)
+        ]
+        (folder / job / jobs.EVENTS).write_text("".join(json.dumps(line) + "\n" for line in lines))
+    async with await store.Store.open(tmp_path / "store.sqlite") as opened:
+        trail = await audit.Trail.open(opened, path=str(tmp_path / "no-journal"))
+        starter = cast("Any", lambda granted: units)
+        made = service_main.parts(opened, trail, "control", "3.1.0", Fleet(), starter, folder=folder)
+        for job, kind in ((ID, names.DESTROY), ("2026121612000003", names.DEPLOY)):
+            await opened.write(
+                lambda connection, job=job, kind=kind: connection.execute(
+                    "INSERT INTO jobs (id, kind, state, request_id, arguments, created_at) "
+                    "VALUES (?, ?, 'running', ?, '{}', 0)",
+                    (job, kind, job),
+                )
+            )
+        unsettled = await made.jobs.settle(ID)
+        await asyncio.gather(*made.watching)
+        assert (unsettled, dropped) == (None, [])
+        units.living = False
+        for job in (ID, "2026121612000003"):
+            await made.jobs.settle(job)
+        await asyncio.gather(*made.watching)
+        await trail.aclose()
+    assert dropped == [alpha]
+    where = paths.held(str(tmp_path / "home"))
+    for each in (alpha, beta):
+        taken.keep(where, each)
+    taken.drop(where, alpha)
+    taken.drop(where, gamma)
+    assert taken.read(where) == {beta}
 
 
 @pytest.mark.anyio
 async def test_a_destroy_s_grant_gives_its_host_s_token_and_what_a_release_reads_and_refuses_each_other_by_name(
     tmp_path: Path,
 ) -> None:
+    """Cards L21c and L46r: the hop's key beside what a release reads, and host.key handed for the approved alone."""
     holder = _unsealed(tmp_path / "keys")
     given = {"token@lab": HOST_UUID, "vm_password": "a-password", "github_token": "gho_x", "tailscale_api_token": "t"}
+    given[store.HOP_KEY] = service._ed25519()
     others = {"token@nuc": HOST_UUID, "audit_token@lab": AUDIT}
     _kept(holder, {**given, **others})
     unread = (*others, "anthropic_api_key", "tailscale_auth_key", "token@other")
@@ -602,4 +827,4 @@ async def test_a_destroy_s_grant_gives_its_host_s_token_and_what_a_release_reads
     ]
     for method, params in refused:
         assert _code(await _call(holder, peer, method, **params)) == "grant.refused", (method, params)
-    assert service.GRANTS[names.DESTROY].agent is True
+    assert service.GRANTS[names.DESTROY].agent is True and service.GRANTS[names.DESTROY].handed is True

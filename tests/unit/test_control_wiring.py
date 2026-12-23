@@ -244,6 +244,9 @@ class Fleet:
     def took(self, identity: str) -> None:
         return None
 
+    def untook(self, identity: str) -> None:
+        return None
+
     def road(self, machine: str) -> Mapping[str, object] | None:
         return None
 

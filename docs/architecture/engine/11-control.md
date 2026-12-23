@@ -670,22 +670,27 @@ name guards seeing what a computer's run would (card L58, below; `tests/unit/tes
 `destroy` is a kind of job on the same frame (`names.DESTROY`, `verbs.py`'s `Destroy`): `engine/destroy.py`'s own
 reading (`listed_of`, `confirm_refusal`, `how_of`, `title_of`, split out of `destroy()`, which calls the same) and
 `delete` on the host its reach opens, the host named at the ask as a deploy's is (refused `destroy.unopened`,
-`destroy.unhosted`, `destroy.host_unknown`). While the service's work for it opens no host (`verbs.built`, production's
-`verbs.unopened` until card L46r; `job/main.py`'s `UNBUILT_KINDS`, names alone, which the service reads, so that it
-never reaches a work), the ask is refused `destroy.unbuilt` (`verbs.UNBUILT`, the guide's "refused for
-now") before the fleet's hosts are read or an approval asks for typed names (card L67, X25a's F9,
-`test_control_destroy.py`, `test_control_service.py`). Every destroy waits for a person's approval, so the job runs only on what
+`destroy.unhosted`, `destroy.host_unknown`); production opens that host as a deploy's (`opening.Fleet`, card L46r,
+below). Every destroy waits for a person's approval, so the job runs only on what
 one approved: it refuses, before it opens anything, a job that names no VM, whose inputs give no approved machine whole
 (name, identity and VMID: `Context.machines`), that carries no typed names, whose typed names (`confirm`, the approved
 names) differ from the VMs given - in the base's own words - or that names a VM no approval named. In the fleet's
 home and before anything is declared, a machine machines.yml lists is refused as a computer refuses it
-(`listed_of`), the VMs named beside it kept (at a controller the kind refuses, `verbs.unopened`, until card L46r hands
-it machines.yml and every host's read, below); so a destroy reaches no machine's marker, whose removal is `release.py`'s
-alone. Then `delete` reads each VM as at a computer and holds it to the identity and VMID approved under its name
+(`listed_of`, on the machines.yml text the service hands, a home handed none refused), the VMs named beside it
+kept; so a destroy reaches no machine's marker, whose removal is `release.py`'s alone. Then `delete` reads each VM
+as at a computer and holds it to the identity and VMID approved under its name
 (`How.held`, `held_refusal`; names taken with case, `-` and `_` alike): a VM renamed or made again since the ask is
 refused by name and nothing is deleted, and the base's second look holds each VM to that read until its deletion. The
 release, a name two VMs carry and the interlock are the base's run, under the job's grant: that host's change token,
-`vm_password`, `github_token` and the Tailscale API's credentials, which a release reads, nothing else of the vault. A
+`vm_password`, `github_token` and the Tailscale API's credentials, which a release reads, and the hop's key, asked only
+where a VM takes the hop, nothing else of the vault; its grant is opened with the machines its approval names
+(`verbs.APPROVED`, `Allowed.handed`), so `host.key` hands their keys alone, and a release reaches each VM on the route a
+deploy's settles, signing through the relay. The Tailscale device's siblings are the VMs the handed SSH config's
+aliases place on another host, a host whose files the service could not hand among them (`destroy._elsewhere`). Each
+VM said gone is taken out of the keys the key holder files (`fleet_keys.unheld`, `host.unfile`), so the fleet key signs
+for it no more; one that stays filed is said and fails nothing. Its identity leaves the VMs taken (`fleet/taken.py`)
+only once the job has closed, for each VM it said deleted that its approval named, never before (Q10; the service's
+`_untook` on the jobs' `ended`; `tests/unit/test_control_destroy.py`). A
 save at a controller is sealed, never written out: the service gives a destroy the age recipients the store keeps
 (`saves.recipients`: the enrolled computer's key and the recovery key, `Saves.keep`) as its own argument `sealed`,
 whatever the client sent, and with `destroy_save_sessions` on and none kept the job refuses before its run, nothing
@@ -694,7 +699,8 @@ allow-list is `destroy_release`, `destroy_save_sessions` and `destroy_allow_unre
 every other setting is refused with its reason. A stop is the run's first Ctrl-C, as a deploy's: a VM's stop is
 followed with the run's `stopping`, which leaves it stopped and not deleted, and a deletion already sent is waited out
 in its shield, past the grace, then said. Its locks are the base's (`machines`): the host's VMs shared beside each VM
-it names, exclusively (`tests/unit/test_control_destroy.py`).
+it names, exclusively, the lock a sign-in of that VM holds too (`verbs.placed`), so the two never run at once
+(`tests/unit/test_control_destroy.py`).
 
 The save itself is the base's ([§16.10](10-guest.md)) with its folder replaced by a sealed file (`export.seal`, `How.sealed`): the
 helper's list on a first line, then the machine's `tar` of it, walked under `unpack`'s bounds with nothing written and
@@ -2558,9 +2564,8 @@ fleet key never at the host (a person's own `IdentityAgent` among the place's `v
 is the place's `vm_ssh_route`, by route.py's rule on the hop's address, and a direct one takes no hop and asks no
 hop's key; the place's `network_proxy` and
 `tls_ca_file` are the step's; the hop is the machine's `ProxyCommand` (`Connections.target_for`), and root on it is
-`sudo -n` alone, no password granted. A sign-in's grant names the machine's identity, as a mint's does. The rest is each
-kind's own refusal until cards L46q (deploy) and L46r (destroy) build it on the host a job opens
-(`tests/unit/test_control_reach.py`).
+`sudo -n` alone, no password granted. A sign-in's grant names the machine's identity, as a mint's does. A deploy and a
+destroy reach their VMs on the host a job opens, below (`tests/unit/test_control_reach.py`).
 
 **A host opened in a job** (card L46k, `lib/claude_vm/control/job/opening.py`'s `Fleet`, the production reach's
 `opened` and `hosts`): a deploy's, a destroy's and the images' kinds' Proxmox host is opened as a computer's run opens it
@@ -2616,13 +2621,14 @@ is never handed one that holds no key. Its shared connections are in the job's o
 stays none (`images.Opened.route`). A deploy job at a controller makes a VM through to its provision's end
 (`tests/unit/test_control_opening.py`, `tests/unit/test_aw_routes.py`). An unopened host of a collection is that
 host's line (`images.Unopened`), the
-hosts opened before an opening that raises closed. Production opens the images' kinds' and a deploy's hosts so; destroy
-keeps its refusing default (`verbs.unopened`), since these reads find nothing in the job's home, each with the card that
-builds it (review 661): the listed-machine check (`fleet.listed_refusal`, `fleet.listed_names`, destroy's
+hosts opened before an opening that raises closed. Production opens the images' kinds', a deploy's and a destroy's hosts
+so, each read that would find nothing in the job's home handed or refused, each with the card that built it (review
+661): the listed-machine check (`fleet.listed_refusal`, `fleet.listed_names`, destroy's
 `listed_of`: its text handed; L58, L46r); the alias file `_hold` reads for the names another host's VMs
 hold (L58); deploy's `_elsewhere` and `_hold` on every other host, whose token the grant does not give (L58, which
 refuses a deploy whose other hosts are unread); destroy's `_elsewhere` and the Tailscale siblings it feeds
-(`release.tailscale_sibling_labels`; L46r); the host keys (L58 refuses a VM whose key the job lacks,
+(`release.tailscale_sibling_labels`), read from the handed SSH config with the hosts unhanded (L46r); the host keys
+(L58 refuses a VM whose key the job lacks,
 L59 hands and files them); the settings files the engine reads at `host.home` (`overrides.resolve`: `routes.own_options`,
 configure's adopted machines, `fleet.listed_names`; L58); and the GitHub App's opt-in, which production's deploy asks
 as it runs (`github.opted_now`, L58). Card L46q's first part hands the VMs a

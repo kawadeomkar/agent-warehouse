@@ -287,6 +287,11 @@ class Jobs:
         row = await self.store.read(functools.partial(_state, job))
         return None if row is None else row[0]
 
+    async def kind(self, job: str) -> str | None:
+        """The job's kind as its row holds it; None where there is no such job."""
+        row = await self.store.read(functools.partial(_kind, job))
+        return None if row is None else row[0]
+
     async def whole(self, job: str, caller: api.Caller) -> bool:
         """Whether caller reads job's events whole (_whole)."""
         return await self.store.read(functools.partial(_whole, job, caller))
@@ -723,6 +728,10 @@ def _notice(line: bytes) -> Notice | None:
     if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
         return None
     return Notice(seq, event)
+
+
+def _kind(job: str, connection: sqlite3.Connection) -> tuple[str] | None:
+    return connection.execute("SELECT kind FROM jobs WHERE id = ?", (job,)).fetchone()
 
 
 def _state(job: str, connection: sqlite3.Connection) -> tuple[str] | None:

@@ -68,9 +68,9 @@ class Differs(Exception):
 class Held:
     """A controller's job's key holder as its run asks it from a worker thread (cards L59, L59b, §16.11): keys, the
     public keys it files of identities the grant names, by identity; file, a VM's key filed, whether filed now
-    (Differs; Refused); unfile, one the job filed now taken back; hop, the hop to the host's VMs for a control
-    directory (route.hop_settings' settings), None where it gives none; control, the job's own control directory, where
-    every shared connection of its run is (units.CONTROL)."""
+    (Differs; Refused); unfile, one the job filed now or a VM it deleted taken out; hop, the hop to the VMs for a
+    control directory (route.hop_settings' settings), None where it gives none; control, the job's own control
+    directory, where every shared connection of its run is (units.CONTROL)."""
 
     keys: Callable[[Sequence[str]], Mapping[str, tuple[str, ...]]]
     file: Callable[[str, str], bool]
