@@ -151,14 +151,6 @@ def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | Non
     return (method, CONTROLLER) if method == names.COLLECT_IMAGES else None
 
 
-async def offered(items: Sequence[Item], host: Any, kind: str) -> Item | str | None:
-    """The repair deploy offers first at a device of kind, at a computer alone, which holds the administrator's
-    credential: waiting's; None elsewhere."""
-    from claude_vm.control.service.admission import Kind
-
-    return await waiting(items, host) if kind == Kind.COMPUTER else None
-
-
 async def said(run: Any, items: Sequence[Item], host: Any) -> None:
     """The repair waiting finds, which a job never offers (Q8, card L59b), said on run as the template's line with its
     command (engine/report.py's say), or why where it refuses the template; nothing where none waits."""

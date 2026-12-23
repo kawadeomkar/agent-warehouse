@@ -297,7 +297,7 @@ def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | Non
 
 Machines = Callable[[str, Mapping[str, object]], Awaitable[Sequence[Any]]]
 Repairs = Callable[[], Awaitable[Sequence[Any]]]
-Repaired = Callable[[str], Awaitable[object]]
+Repaired = Callable[[str, api.Caller], Awaitable[object]]
 Listed = Callable[[str], Mapping[str, object] | None]
 
 
@@ -305,11 +305,11 @@ async def named(machines: Machines, repairs: Repairs | None, arguments: Mapping[
     """What a deploy's inputs hold beside (NAMED_VMS): the VMs it reaches by name on its host as the service's newest
     read found them (machines, Fleet.machines), each's name, identity and VMID, none where it reaches no VM it names
     (reaches_none); the listed machines the service fixed at the ask (NAMED_MACHINES, its arguments'; card L44c);
-    and the line of each repair of its host's base template the service's list holds
-    (REPAIRS, attention.Attention.items; card L59b)."""
+    and the line of each repair of its host's base template the service's list holds, none made since its build
+    (REPAIRS, attention.Attention.items; cards L59b and L82)."""
     host = arguments.get(HOSTED)
     kept: Sequence[Any] = [] if repairs is None else await repairs()
-    waiting = [dict(item.line) for item in kept if (item.kind, item.machine) == (images.REPAIR, host)]
+    waiting = [dict(item.line) for item in kept if (item.kind, item.machine) == (images.REPAIR, host) and _unmade(item)]
     fixed = arguments.get(NAMED_MACHINES)
     mine = {} if fixed is None else {NAMED_MACHINES: list(fixed) if isinstance(fixed, list) else []}
     if reaches_none(arguments):
@@ -513,23 +513,28 @@ async def _offered(
     caller: api.Caller,
 ) -> None:
     """Refused with REPAIR and the item's line where a computer (a bridge's device that is no agent's) whose ask says
-    it can be offered (OFFER_CAN) asks a deploy that builds the template (no listed machines alone) while the list
-    holds host's repair, undismissed and not made since its build; OFFER_MADE marks it made by repaired (card L82)."""
+    it can be offered (OFFER_CAN) asks a deploy that builds the template (no --check, stage or listed machines alone
+    that skips it) while the list holds host's repair, undismissed and not made since its build; such an ask saying
+    OFFER_MADE marks it made, as caller's, by repaired (card L82)."""
     from claude_vm.engine import deploy, template
 
-    if repairs is None or caller.role is not names.Role.BRIDGE or caller.agent:
-        return
-    if given.get(OFFERED) == OFFER_MADE and repaired is not None:
-        await repaired(host)
-    if given.get(OFFERED) != OFFER_CAN or given.get("check") is True:
+    if repairs is None or caller.role is not names.Role.BRIDGE or caller.agent or given.get("check") is True:
         return
     if deploy.stage_of(given) not in (None, template.STAGE) or _listed_alone(listed, given):
         return
+    if given.get(OFFERED) == OFFER_MADE and repaired is not None:
+        await repaired(host, caller)
+    if given.get(OFFERED) != OFFER_CAN:
+        return
     for item in await repairs():
         text, command = item.line.get("text"), item.line.get("command")
-        waits = item.dismissed_at is None and getattr(item, "made_at", None) is None
+        waits = item.dismissed_at is None and _unmade(item)
         if (item.kind, item.machine) == (images.REPAIR, host) and waits and isinstance(text, str) and command:
             raise api.Refused(f"{names.DEPLOY}.{REPAIR}", host=host, text=text, command=str(command))
+
+
+def _unmade(item: Any) -> bool:
+    return getattr(item, "made_at", None) is None
 
 
 def _listed_alone(listed: Listed | None, given: Mapping[str, object]) -> bool:

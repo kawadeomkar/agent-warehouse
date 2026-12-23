@@ -1195,7 +1195,8 @@ def test_a_computer_s_deploy_is_offered_its_host_s_template_repair_first_and_ano
     """The service refuses a computer's deploy whose ask says it can be offered (OFFER_CAN) and whose stage builds the
     template (the chain's, --only template; not listed machines alone) with verbs.REPAIR and the list's item for its
     host, undismissed and not made since its build; an ask that says left, an earlier release's ask (no OFFERED), an
-    agent's and the page's go to the job, which says the line (images.said); made marks the item (repaired)."""
+    agent's and the page's go to the job, which says the line (images.said); made marks the item as the caller's
+    (repaired) on an ask whose stage builds the template alone (review 719's L2)."""
     from claude_vm.ssh import runner
 
     async def hosts() -> list[str]:
@@ -1203,13 +1204,13 @@ def test_a_computer_s_deploy_is_offered_its_host_s_template_repair_first_and_ano
 
     waiting = attention.Item(images.REPAIR, HOST, REPAIR_LINE, job="0000000000000002")
     listing = {"items": [attention.Item("job.failed", "nuc", {"text": "x"}), waiting]}
-    made: list[str] = []
+    made: list[tuple[str, str | None]] = []
 
     async def repairs() -> list[attention.Item]:
         return listing["items"]
 
-    async def repaired(host: str) -> bool:
-        made.append(host)
+    async def repaired(host: str, caller: api.Caller) -> bool:
+        made.append((host, caller.device))
         return True
 
     def listed(identity: str) -> dict[str, object] | None:
@@ -1247,8 +1248,12 @@ def test_a_computer_s_deploy_is_offered_its_host_s_template_repair_first_and_ano
             assert reply["error"]["data"] == {"code": answer, **REPAIR_FACTS}, (given, reply)
             assert reply["error"]["message"] == verbs.WAITS
     assert made == [] and "error" in asked(computer, {verbs.OFFERED: "yes"})
-    for caller, marked in ((agent, []), (page, []), (computer, [HOST])):
-        assert "result" in asked(caller, {verbs.OFFERED: verbs.OFFER_MADE}) and made == marked
+    said = {verbs.OFFERED: verbs.OFFER_MADE}
+    for given in ({"check": True}, {"only": "configure"}, {"names": ["pi"]}):
+        assert "result" in asked(computer, {**said, **given}) and made == [], given
+    for caller, marked in ((agent, []), (page, []), (computer, [(HOST, "laptop1")])):
+        assert "result" in asked(caller, said) and made == marked
+    assert "result" in asked(computer, {**said, "only": "template"}) and made == [(HOST, "laptop1")] * 2
     for change in ({"dismissed_at": 1}, {"made_at": 1}):
         listing["items"] = [dataclasses.replace(waiting, **change)]
         assert "result" in asked(computer, can), change
@@ -1327,22 +1332,19 @@ def test_a_repair_s_deploy_opens_its_host_by_the_opening_it_is_handed_and_runs_t
 
 
 def _offered_at(monkeypatch: pytest.MonkeyPatch, folder: Path, held: object, route: str = "ssh") -> Any:
-    """client/repair.py's offer at a client whose home is folder, its host's template route (a host's own row) route,
-    the controller answering its settings with held (client/settings.py's _held's: a map, or an exit status with its
-    line said): offer(run, **facts)."""
+    """client/repair.py's offer at a client whose home is folder, the controller answering the layer its jobs read
+    (client/settings.py's layer_of) with held as its fleet's rows and route as its host's template route (a host's own
+    row), or held where an exit status, its line said: offer(run, **facts). The real answer: test_control_settings."""
     from claude_vm.control.client import repair
     from claude_vm.control.client import settings as client_settings
 
-    (folder / "fleet" / "hosts" / HOST).mkdir(parents=True, exist_ok=True)
-    (folder / "fleet" / "hosts" / HOST / "settings.yml").write_text(f"proxmox_template_route: {route}\n")
-
-    def kept(controller: object, control_dir: object, command: object, connect: object, err: Any) -> object:
+    def kept(controller: object, control_dir: object, command: object, connect: object, err: Any, host: str) -> object:
         if isinstance(held, int):
             print("error: the controller lab could not be reached", file=err)
             return held
-        return held, {}
+        return {"fleet": held, "machines": {}, "hosts": {host: {"proxmox_template_route": route}}}
 
-    monkeypatch.setattr(client_settings, "_held", kept)
+    monkeypatch.setattr(client_settings, "layer_of", kept)
     where = paths.Home(folder, folder / "state", folder / "key", "variable")
     controller: Any = SimpleNamespace(controller="lab")
 
@@ -1355,11 +1357,11 @@ def _offered_at(monkeypatch: pytest.MonkeyPatch, folder: Path, held: object, rou
 def test_the_offer_runs_the_repair_s_deploy_at_a_terminal_and_says_its_line_where_it_cannot(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """client/repair.py's offer: at a terminal, on the root SSH route the controller's settings give, it says the offer
-    and runs deploy --only template on the repair's host (repaired): made once that opened the host and ended done, left
-    where the login was left, the exit status where it failed once the login was asked, left with UNMADE where it failed
-    before; with no terminal, a detached run, the seed route (SEEDED, never aw init) or the controller's settings unread
-    (UNREAD), the line said, nothing run, left; a host out of form passed over."""
+    """client/repair.py's offer: at a terminal, on the SSH route the controller's layer gives, it says its offer and
+    runs deploy --only template on the host (repaired): made once that opened the host and ended done, left where the
+    login was left, the exit status where it failed once the login was asked or at a Ctrl-C (review 719's L1), left
+    with UNMADE where it failed before; with no terminal, a detached run, the seed route (SEEDED, never aw init) or the
+    layer unread (UNREAD), the line said, nothing run, left; a host out of form passed over."""
     from claude_vm.control.client import remote, repair
     from claude_vm.runs import ask
 
@@ -1382,10 +1384,11 @@ def test_the_offer_runs_the_repair_s_deploy_at_a_terminal_and_says_its_line_wher
         ({"seen": [repair.ASKED]}, remote.OFFER_LEFT, ""),
         ({"seen": [repair.ASKED], "exit": EXITS["failed"]}, EXITS["failed"], ""),
         ({"seen": [], "exit": EXITS["refused"]}, remote.OFFER_LEFT, printer.said(repair.UNMADE, {"host": HOST}) + "\n"),
+        ({"seen": [], "exit": EXITS["cancelled"]}, EXITS["cancelled"], ""),
     ):
         now.update({"exit": EXITS["done"], "seen": [repair.ASKED, repair.OPENED], **change})
         assert offer(attended) == answer and capsys.readouterr().err == f"{said}\n{tail}", change
-    assert [values for values, _ in ran] == [{"host": HOST}] * 4 and all(layers for _, layers in ran)
+    assert [values for values, _ in ran] == [{"host": HOST}] * 5 and all(layers for _, layers in ran)
     unoffered = printer.said(repair.UNOFFERED, {"text": REPAIR_WHY, "command": REPAIR_FACTS["command"]})
     seeded = printer.said(repair.SEEDED, {"text": REPAIR_WHY})
     for terminal, run, route, line in (
@@ -1403,16 +1406,16 @@ def test_the_offer_runs_the_repair_s_deploy_at_a_terminal_and_says_its_line_wher
     assert capsys.readouterr().err == f"{unread}\n"
     seed = _offered_at(monkeypatch, tmp_path, {}, "api")
     assert seed(attended, command="aw init") == remote.OFFER_LEFT and capsys.readouterr().err == f"{seeded}\n"
-    assert offer(attended, host="-") == remote.OFFER_LEFT and capsys.readouterr().err == "" and len(ran) == 4
+    assert offer(attended, host="-") == remote.OFFER_LEFT and capsys.readouterr().err == "" and len(ran) == 5
 
 
 def test_the_repair_builds_by_the_settings_the_controller_keeps_never_this_computer_s_copy(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Review 715's H1: a template row changed through the controller (its cores, proxmox_template_rebuild false) is
-    the one the repair's run reads and its host is opened with (ensure judges host.values), this computer's
-    settings.yml, which still says the old ones, never; this computer's host's own rows (its route) and client.yml
-    read beside it."""
+    """Review 715's H1: the layer the controller's jobs read (its cores, proxmox_template_rebuild false; its host's
+    route) is the one the repair's run reads and its host is opened with (ensure judges host.values), this computer's
+    settings.yml, which still says the old ones, never; this computer's client.yml read beside it. The service's own
+    answer over an imported settings.yml: test_control_settings (review 719's H1)."""
     from claude_vm.engine import fleet as engine_fleet
     from claude_vm.engine import init_api
     from claude_vm.fleet import opened as fleet_opened
