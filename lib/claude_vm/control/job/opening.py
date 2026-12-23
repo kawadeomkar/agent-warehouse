@@ -35,6 +35,7 @@ UNREAD: Final = "{host}'s host.yml was not handed to the job: the service could 
 UNGIVEN: Final = "the key holder gave the job no {entry} ({code}), so {host} is not opened"
 # §16.11
 PASSWORD: Final = "vm_password"
+PUBLIC: Final = "fleet key's public line"
 HELD_SECONDS: Final = 60.0
 ON_LOOP: Final = "the key holder was asked on the job's own loop, which would wait on itself, or once it had ended"
 UNKEYED: Final = "the key holder did not answer {verb} for {identity} ({code})"
@@ -68,10 +69,11 @@ class Fleet:
         except overrides.Refused as refused:
             raise Refused(sentence(refused)) from None
         values = {**values, **await managed(ctx, host)}
+        lines = await public(ctx, host, where)
         opened = await asyncio.to_thread(connect, where, reached, values, environ=os.environ, vault=vault)
         keys = _held(ctx, asyncio.get_running_loop(), functools.partial(_hop, ctx, host, opened.fields), ctx.shared)
-        held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx), held=keys)
-        return images.Opened(held, _run(ctx, where, host), None)
+        held = dataclasses.replace(opened, unvaulted=UNVAULTED, taken=_taken(ctx), held=keys, keys=lines)
+        return images.Opened(held, _run(ctx, where, host), None, lines)
 
     async def hosts(self, ctx: Context, host: str | None) -> Sequence[Opened | Unopened]:
         """host opened for an image's job (images.Hosts): images.Failed, naming it, where it is not; or every host the
@@ -253,6 +255,36 @@ async def managed(ctx: Context, host: str) -> dict[str, overrides.Value]:
             if refused.code != UNSET:
                 raise Refused(UNGIVEN.format(entry=name, code=refused.code, host=host)) from None
     return found
+
+
+async def public(ctx: Context, host: str, where: paths.Home) -> tuple[str, ...]:
+    """The public lines a VM the job makes on host takes in its first boot's keys besides vm_ssh_public_keys: the fleet
+    key's, which the job's ssh signs with through the relay, asked of the key holder where the grant's kind makes VMs
+    (Allowed.public), in the product's form naming the record's fleet and controller as the hand-over writes it
+    (keylines.product_line), none for another kind; fleet.Refused, naming it, where it is not given (card L81)."""
+    import asyncio
+
+    from claude_vm.control.job.main import Refused as Unanswered
+    from claude_vm.control.keys.service import GRANTS
+    from claude_vm.control.service.api import Refused as Answered
+    from claude_vm.fleet import record
+    from claude_vm.fleet.opened import Refused
+    from claude_vm.guest import keylines
+    from claude_vm.guest import keys as ssh_keys
+
+    allowed = GRANTS.get(ctx.method)
+    if allowed is None or not allowed.public:
+        return ()
+    try:
+        line = await ctx.public()
+    except Answered as refused:
+        raise Refused(UNGIVEN.format(entry=PUBLIC, code=refused.code, host=host)) from None
+    except Unanswered as refused:
+        raise Refused(f"{host} is not opened: {refused}") from None
+    held, key = await asyncio.to_thread(record.read, where), ssh_keys.parsed(line)
+    if held is None or key is None:
+        raise Refused(UNHANDED)
+    return (keylines.product_line(key, held.fleet, held.controller),)
 
 
 def _values(ctx: Context, host: str, run: Mapping[str, object]) -> Mapping[str, Any]:

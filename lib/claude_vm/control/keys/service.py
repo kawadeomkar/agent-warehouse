@@ -74,6 +74,7 @@ HOST_KEY: Final = "host.key"
 STATUS_FACTS: Final = "status.facts"
 STATUS_KEYED: Final = "status.keyed"
 SETTING_GET: Final = "setting.get"
+KEY_PUBLIC: Final = "key.public"
 COMPUTER_KEEP: Final = "computer.keep"
 WRAP: Final = "store.wrap"
 REKEY_APPROVED: Final = "rekey.approved"
@@ -103,6 +104,7 @@ DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
 )
 GRANTED: Final = frozenset(
     {GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE, HOST_KEY, STATUS_FACTS, STATUS_KEYED, SETTING_GET}
+    | {KEY_PUBLIC}
 )
 REMOVABLE: Final = frozenset({"anthropic_api_key"})
 WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE, COMPUTER_KEEP, REKEY})
@@ -137,6 +139,7 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         STATUS_FACTS: frozenset({"host"}),
         STATUS_KEYED: frozenset({"host"}),
         SETTING_GET: frozenset({"name"}),
+        KEY_PUBLIC: frozenset(),
         COMPUTER_KEEP: frozenset({"device", "recipient"}),
     }
 )
@@ -228,8 +231,8 @@ class Allowed:
     """What a grant of a kind may have: names to get, put and sign with, a host's own only for its target (every_host:
     any; hosted: the hosts it was opened with), the store's ciphertext, signing through the relay (host.key for its
     target, and where handed each machine it was opened with, listed: a listed machine's too), filing a VM's host key
-    and taking one out, facts, status's names and the VMs' password keyed, settings to read (setting.get), and wrap,
-    the identity sealed to the computer root kept (§16.11)."""
+    and taking one out, facts, status's names and the VMs' password keyed, settings (setting.get), wrap (the identity
+    sealed to the computer root kept) and public (key.public, the fleet key's line, a VM-making kind's; §16.11)."""
 
     get: frozenset[str]
     put: frozenset[str] = frozenset()
@@ -245,6 +248,7 @@ class Allowed:
     settings: frozenset[str] = frozenset()
     wrap: bool = False
     listed: bool = False
+    public: bool = False
 
 
 TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
@@ -292,7 +296,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
             frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_STARTED}),
             put=frozenset({store.GITHUB_APP_ID, store.GITHUB_APP_KEY, store.GITHUB_APP_STARTED}),
         ),
-        names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True),
+        names.BUILD_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True, public=True),
         names.COLLECT_IMAGES: Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True),
         names.EXPORT_BACKUP: Allowed(frozenset(), export=True),
         names.RETIRE_HANDED: Allowed(frozenset(), export=True, wrap=True),
@@ -303,6 +307,7 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
             handed=True,
             settings=frozenset({store.MANAGED}),
             listed=True,
+            public=True,
         ),
         names.DESTROY: Allowed(
             frozenset({store.CHANGE_TOKEN, "vm_password", "github_token"}) | TAILSCALE_API, agent=True, unfile=True
@@ -525,6 +530,7 @@ class Holder:
             STATUS_FACTS: self._status_facts,
             STATUS_KEYED: self._status_keyed,
             SETTING_GET: self._setting_get,
+            KEY_PUBLIC: self._key_public,
             COMPUTER_KEEP: self._computer_keep,
             REKEY_APPROVED: self._rekey_approved,
         }
@@ -1086,6 +1092,17 @@ class Holder:
         value, version = self._made().get(entry)
         self.log(grant, SETTING_GET, entry, version)
         return {"value": json.loads(value.reveal()), "version": version}
+
+    async def _key_public(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """The fleet key's public line, "<type> <base64>", where the grant's kind makes VMs (Allowed.public), whose
+        first boot's keys take it (card L81): a line of the release log by its name and version, never a value."""
+        grant = self._grant(peer)
+        if not grant.allowed.public:
+            raise Refused("grant.refused")
+        key, version = self._made().get(store.FLEET_KEY)
+        line = store.public(key)
+        self.log(grant, KEY_PUBLIC, store.FLEET_KEY, version)
+        return {"key": line, "version": version}
 
     async def _input_take(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         grant, name = self._grant(peer), given["name"]

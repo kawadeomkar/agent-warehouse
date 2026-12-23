@@ -150,6 +150,7 @@ def lab(tmp_path, pki, where, monkeypatch):
                 password=None,
                 environ={},
                 host_flag="",
+                keys=(),
             )
             made = Lab(base, tmp_path, host)
             monkeypatch.setattr(locks, "section", made.section)
@@ -199,6 +200,29 @@ def _build(lab: Lab, monkeypatch, choice: golden.Choice, bake=None) -> golden.Bu
 def _built(lab: Lab, monkeypatch) -> tuple[golden.Choice, golden.Built]:
     choice = _select(lab)
     return choice, _build(lab, monkeypatch, choice)
+
+
+def test_a_deploy_s_own_build_vm_takes_its_host_s_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Card L81: the chain's golden link builds its image with the host's own keys (fleet.Host.keys: the fleet key's
+    line at a controller, none at a computer), so a deploy job's build VM is reached as an image build's is; held in
+    the test's own process, golden's build stood in."""
+    given: list[tuple[str, ...]] = []
+
+    async def build(ctx: object, host: object, route: object, want: object, **named: object) -> SimpleNamespace:
+        keys = named.get("keys", ())
+        assert isinstance(keys, tuple)
+        given.append(keys)
+        return SimpleNamespace(said=["Built."], made=None)
+
+    monkeypatch.setattr(golden, "wanted", lambda choices: object())
+    monkeypatch.setattr(golden, "build", build)
+    monkeypatch.setattr(golden, "collect", lambda host: SimpleNamespace(said=[]))
+    ctx = SimpleNamespace(emit=lambda *args, **named: 0, stopping=threading.Event(), job=None)
+    monkeypatch.setattr(deploy.report, "say", lambda *args: None)
+    for keys in ((), ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFleetL81 fleet",)):
+        host = SimpleNamespace(keys=keys)
+        asyncio.run(deploy._golden(ctx, host, SimpleNamespace(stopped=""), []))  # type: ignore[arg-type]
+    assert given == [(), ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFleetL81 fleet",)]
 
 
 def test_the_ages_the_build_number_and_what_is_stripped_are_2x_s_and_the_options_the_rows_defaults() -> None:

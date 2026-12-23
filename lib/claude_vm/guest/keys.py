@@ -130,6 +130,21 @@ def _key(kind: str, data: str) -> Key | None:
     return None
 
 
+def besides(listed: Sequence[str], more: Iterable[str]) -> list[str]:
+    """listed, then each line of more none before it holds, by its key's fingerprint (by its text where it names no
+    key): a VM's first boot's keys, a fleet key's line a person listed under another comment taken once (card L81)."""
+    held = {key.fingerprint for key in map(parsed, listed) if key is not None}
+    taken = list(listed)
+    for line in more:
+        key = parsed(line)
+        if line in taken or (key is not None and key.fingerprint in held):
+            continue
+        if key is not None:
+            held.add(key.fingerprint)
+        taken.append(line)
+    return taken
+
+
 def parsed(line: str) -> Key | None:
     """The key a line of authorized_keys authorises, or None: a blank line, one commented out, or one with no key. A
     key at the line's start is read first, then one after its options, as sshd reads them."""

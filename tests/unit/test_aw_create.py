@@ -61,6 +61,7 @@ import urllib.parse
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from aw_kit import aw_at_a_terminal, run_aw
@@ -375,6 +376,29 @@ def test_the_settings_call_sends_today_s_keys_and_ciupgrade_only_under_its_opt_i
     assert "sshkeys" not in create.settings_call(_settings(vm_ssh_public_keys=[]), create.Size(), Secret(PASSWORD))
     with pytest.raises(TypeError):
         create.settings_call(_settings(), create.Size(), PASSWORD)
+
+
+def test_a_vm_made_at_a_controller_takes_the_host_s_own_keys_beside_vm_ssh_public_keys_and_is_reached_by_them(
+    home,
+) -> None:
+    """Card L81: the settings call puts the host's own keys (fleet.Host.keys, the fleet key's line at a controller)
+    after vm_ssh_public_keys' in a new VM's first boot's keys, each once, a key already listed under another comment
+    skipped by fingerprint (review 711's L2); create.reachable counts them, so a host with no key of
+    vm_ssh_public_keys' and no console password is refused only where it has none of its own either."""
+    body = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEw4MTogdGhlIGZsZWV0IGtleSBvZiBhIHRlc3QuLi4u"
+    fleet_line = f"{body} agent-warehouse:fleet=f1ee7:controller=c0c0"
+    alone = create.settings_call(_settings(vm_ssh_public_keys=[]), create.Size(), None, keys=(fleet_line,))
+    assert alone["sshkeys"].splitlines() == [fleet_line] and "cipassword" not in alone
+    both = create.settings_call(_settings(vm_ssh_public_keys=[KEY]), create.Size(), None, keys=(fleet_line, KEY))
+    assert both["sshkeys"].splitlines() == [KEY, fleet_line]
+    mine = create.settings_call(_settings(vm_ssh_public_keys=[f"{body} mine"]), create.Size(), None, keys=(fleet_line,))
+    assert mine["sshkeys"].splitlines() == [f"{body} mine"]
+    settings = {name: overrides.Value(name, value, overrides.DEFAULT) for name, value in _settings().items()}
+    settings["vm_ssh_public_keys"] = overrides.Value("vm_ssh_public_keys", [], overrides.DEFAULT)
+    bare = SimpleNamespace(values=settings, password=None, keys=())
+    with pytest.raises(fleet.Refused, match="^The VM would be unreachable"):
+        create.reachable(cast("fleet.Host", bare))
+    create.reachable(cast("fleet.Host", SimpleNamespace(values=settings, password=None, keys=(fleet_line,))))
 
 
 def test_the_memory_s_minimum_is_today_s_and_a_sized_vm_keeps_its_size_on_a_repair(home) -> None:

@@ -129,6 +129,7 @@ TABLE = {
         "host.key",
         "host.unfile",
         "input.take",
+        "key.public",
         "secret.get",
         "secret.put",
         "setting.get",
@@ -155,6 +156,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "apikey.check": {
         "get": [],
@@ -171,6 +173,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "signin.start": {
         "get": ["hop_key"],
@@ -187,6 +190,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "signin.complete": {
         "get": ["hop_key"],
@@ -203,6 +207,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "machine.take": {
         "get": ["hop_key"],
@@ -219,6 +224,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "signin.cancel": {
         "get": ["hop_key"],
@@ -235,6 +241,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "machine.scan": {
         "get": [],
@@ -251,6 +258,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "machine.prove": {
         "get": [],
@@ -267,6 +275,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "retire.keyed": {
         "get": ["hop_key", "token"],
@@ -283,6 +292,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "tailscale.start": {
         "get": ["hop_key", "token"],
@@ -299,6 +309,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "tailscale.check": {
         "get": ["hop_key", "token"],
@@ -315,6 +326,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
@@ -331,6 +343,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "image.build": {
         "get": ["token"],
@@ -347,6 +360,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": True,
     },
     "image.collect": {
         "get": ["token"],
@@ -363,6 +377,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "backup.export": {
         "get": [],
@@ -379,6 +394,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "retire.handed": {
         "get": [],
@@ -395,6 +411,7 @@ GRANTS = {
         "settings": [],
         "wrap": True,
         "listed": False,
+        "public": False,
     },
     "credentials.mint": {
         "get": ["github_app_id", "hop_key"],
@@ -411,6 +428,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "credentials.app": {
         "get": ["github_app_id"],
@@ -427,6 +445,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "credentials.app.complete": {
         "get": ["github_app_id", "github_app_started"],
@@ -443,6 +462,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
     "deploy": {
         "get": [
@@ -466,6 +486,7 @@ GRANTS = {
         "settings": ["claude_code_settings"],
         "wrap": False,
         "listed": True,
+        "public": True,
     },
     "destroy": {
         "get": [
@@ -489,6 +510,7 @@ GRANTS = {
         "settings": [],
         "wrap": False,
         "listed": False,
+        "public": False,
     },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
@@ -718,6 +740,44 @@ async def test_a_deploy_s_grant_reads_the_fleet_s_claude_code_settings_by_a_verb
         ("vm_password", None, "grant.refused"),
     ]
     assert "l59c.invalid" not in (folder / service.LOG).read_text()
+
+
+@pytest.mark.anyio
+async def test_the_fleet_key_s_public_line_is_given_to_a_vm_making_kind_s_grant_alone_and_logged_never_its_secret(
+    tmp_path: Path,
+) -> None:
+    """Card L81: key.public gives a grant of a kind that makes VMs (Allowed.public: a deploy's, an image build's) the
+    fleet key's public line, which their VMs' first boot's keys take, a line of the release log by the key's name and
+    version; every other kind's grant is refused grant.refused, the service (no grant) method.not_admitted, and an
+    unset key secret.unset; the fleet key's secret is never said nor logged."""
+    folder = tmp_path / "keys"
+    holder = _unsealed(folder)
+    deploy = await _redeemed(holder, "job-0", names.DEPLOY)
+    unset = _code(await _call(holder, deploy, "key.public"))
+    kept = service._ed25519()
+    _kept(holder, {store.FLEET_KEY: kept})
+    line = store.public(Secret(kept))
+    given, refused = {}, {}
+    for n, kind in enumerate(sorted(service.GRANTS), start=1):
+        peer = await _redeemed(holder, f"job-{n}", kind)
+        reply = await _call(holder, peer, "key.public")
+        if "result" in reply:
+            given[kind] = reply["result"]
+        else:
+            refused[kind] = _code(reply)
+    assert unset == "secret.unset" and set(given) == {names.DEPLOY, names.BUILD_IMAGES}
+    assert all(each == {"key": line, "version": 1} for each in given.values())
+    assert set(refused.values()) == {"grant.refused"} and set(refused) | set(given) == set(service.GRANTS)
+    assert _code(await _call(holder, SERVICE, "key.public")) == "method.not_admitted"
+    lines = [line for line in _log(folder) if line.get("verb") == "key.public"]
+    assert [(each["kind"], each["name"], each["version"], each.get("refused")) for each in lines] == [
+        (names.DEPLOY, None, None, "secret.unset"),
+        *(
+            (kind, store.FLEET_KEY, 1, None) if kind in given else (kind, None, None, "grant.refused")
+            for kind in sorted(service.GRANTS)
+        ),
+    ]
+    assert kept not in (folder / service.LOG).read_text() and kept.splitlines()[1] not in json.dumps(given)
 
 
 @pytest.mark.anyio

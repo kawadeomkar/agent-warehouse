@@ -276,7 +276,9 @@ async def test_a_build_alone_may_sign_through_the_relay_and_is_granted_its_own_h
     through the relay, which forwards to a build's unit and refuses a collection's. The job's table runs both kinds:
     a build takes its host alone and a collection nothing, and until the controller's fleet is opened from a job each
     ends with that sentence."""
-    assert service.GRANTS[BUILD] == service.Allowed(frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True)
+    assert service.GRANTS[BUILD] == service.Allowed(
+        frozenset({store.CHANGE_TOKEN}), agent=True, file=True, unfile=True, public=True
+    )
     assert service.GRANTS[COLLECT] == service.Allowed(frozenset({store.CHANGE_TOKEN}), every_host=True)
     holder = service.Holder({os.getuid(): Role.JOB}, tmp_path, group=lambda pid: "", kinds=service.GRANTS)
     holder.store = store.Store.create(tmp_path, {})
@@ -365,19 +367,20 @@ def test_on_the_root_ssh_route_the_build_job_compares_by_gets_and_builds_the_gol
     """The base template as its settings would build it, judged by GETs alone; then the golden of its key built from
     it in a build VM, as a deploy's last link builds it, the job's run registered on its ladder, its build VM taking the
     fleet key beside the person's; no road of the template's that reaches the host as root is taken, and a repair
-    listed for that template is no longer offered."""
+    listed for that template is no longer offered; a key given under two comments taken once (review 711's L2)."""
     _recorded(lab)
     baked, run = _baked(monkeypatch, lab, files=BUILD_VM), Run()
     _no_root(monkeypatch)
     [pool] = _pve(lab.base, "GET", "pools", poolid=ENGINE_POOL)["data"]
     assert mark.parse(pool["comment"]) == mark.Mark(FLEET_ID, CONTROLLER)
     _set(lab.host, **{golden.SETTING: True})
-    ctx, ended = _built(lab.host, run=run, keys=(FLEET,), route=SHARED)
+    other = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEw4MTogdGhlIGZsZWV0IGtleSBvZiBhIHRlc3QuLi4u"
+    ctx, ended = _built(lab.host, run=run, keys=(FLEET, f"{other} a", f"{other} b"), route=SHARED)
     assert ended == images.SUCCEEDED and ctx.runs == [run.job], ctx.events
     # The build VM it filed is taken out again once the build has ended (review 623's M3).
     assert ctx.unfiled == [BUILD_VM]
     [(_, keys)] = baked
-    assert keys.splitlines() == [THIS_KEY, FLEET], keys
+    assert keys.splitlines() == [THIS_KEY, FLEET, f"{other} a"], keys
     [made] = lab.named(PREFIX)
     assert made["template"] == 1 and not lab.named(BUILD_PREFIX)
     assert any("is made: the next VMs of its key clone it" in text for text in ctx.said()), ctx.said()

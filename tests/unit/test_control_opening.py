@@ -29,7 +29,7 @@ import pytest
 from aw_machine import SSH_FOLDER, Machine, offered
 from fleet_fixture import Template, mark_pool
 from harness import ENGINE_POOL, REPO, _pve
-from test_aw_create import FIRST, KEY, SECOND, made  # noqa: F401
+from test_aw_create import FIRST, SECOND, made  # noqa: F401
 from test_aw_destroy import Fake
 from test_control_destroy import fake, pki  # noqa: F401
 
@@ -40,6 +40,9 @@ from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, attention
 from claude_vm.engine import deploy, fleet, fleet_keys, golden, routes, template
 from claude_vm.fleet import hosts, machines, mark, overrides, paths, record, sealed, secrets, vaultkey
+from claude_vm.fleet import opened as fleet_opened
+from claude_vm.guest import keylines
+from claude_vm.guest import keys as ssh_keys
 from claude_vm.hosts.model import Request
 from claude_vm.secret import Secret
 
@@ -51,6 +54,7 @@ CONTROLLER = "c0c0c0c0-0000-4000-8000-00000000c0c0"
 REPAIR = "aw deploy --only template"
 STEP = 0.02
 OVERLAP = 0.5
+BOOTED = 30.0
 
 
 @pytest.fixture(scope="module")
@@ -69,6 +73,9 @@ def temporary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 TAILSCALE = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
+# The fleet key the key holder keeps after the hand-over (keys.make), and its public line, which key.public answers.
+FLEET_KEY = Secret(service._ed25519())
+FLEET = store.public(FLEET_KEY)
 
 
 class Keys:
@@ -76,16 +83,25 @@ class Keys:
     allow, or a host's of another host's but for a grant of every host's, refused grant.refused; one it keeps no value
     of secret.unset; each asked kept in asked, a setting asked (setting.get, Allowed.settings) in settings; refused, the
     entries refused with their codes. host.key answers grant.refused, as for a deploy the service handed no VM (card
-    L59)."""
+    L59). key.public answers FLEET to a kind that makes VMs (Allowed.public), refused[store.FLEET_KEY] where given, and
+    grant.refused to another kind, each ask counted in publics (card L81)."""
 
     def __init__(self, kind: str, target: str, kept: Mapping[str, Secret], refused: Mapping[str, str] | None = None):
         self.kind, self.target, self.kept, self.refused = kind, target, kept, dict(refused or {})
         self.asked: list[str] = []
         self.settings: list[str] = []
+        self.publics = 0
 
     async def ask(self, verb: str, given: Mapping[str, str]) -> dict[str, object]:
         if verb == "host.key":
             raise api.Refused("grant.refused")
+        if verb == "key.public":
+            self.publics += 1
+            if not service.GRANTS[self.kind].public:
+                raise api.Refused("grant.refused")
+            if store.FLEET_KEY in self.refused:
+                raise api.Refused(self.refused[store.FLEET_KEY])
+            return {"key": FLEET, "version": 1}
         assert verb in ("secret.get", "setting.get"), verb
         entry = given["name"]
         (self.asked if verb == "secret.get" else self.settings).append(entry)
@@ -259,6 +275,13 @@ def _alias(name: str, origin: str) -> str:
     )
 
 
+def _lined(handed: Mapping[str, Any]) -> str:
+    """FLEET in the product's form, naming the handed record's fleet and controller: the line a VM a job makes takes
+    in its first boot's keys, as the hand-over writes it (card L81, review 711's L2)."""
+    held = record.handed(handed[layer.FILES][layer.RECORD])
+    return keylines.product_line(cast("Any", ssh_keys.parsed(FLEET)), held.fleet, held.controller)
+
+
 def _handed_at(person: Path) -> dict[str, object]:
     """_handed, the service's user home person, whose managed SSH config it hands."""
     return {**_handed(), layer.FILES: _files({**os.environ, "HOME": str(person)})}
@@ -361,10 +384,11 @@ def test_a_deploy_job_at_the_controller_sees_what_a_computer_s_run_would_against
 
 class Holder:
     """The key holder on a socket of the test's own, as the job's real Keys client reaches it (control/keys/client.py),
-    each ask answered as it comes: secret.get, setting.get and host.key as keys answers them; host.file kept in filed,
-    its VM's login let in from then on (aw_machine.offered: a line of KEY in its authorized_keys), as the relay signs
-    for a VM once its key is filed, the first answered only once another ask came or OVERLAP passed, so that the two
-    VMs' asks overlap on the one client unless it holds each until the one before is answered (review 695's H1);
+    each ask answered as it comes: secret.get, setting.get, key.public and host.key as keys answers them; host.file
+    kept in filed, the fleet key offered to its VM from then on (aw_machine.offered: FLEET), as the relay signs for a VM
+    once its key is filed, never writing the VM's authorized_keys, which its cloud-init alone writes (booted; card
+    L81), answered once that VM booted, the first only once another ask came or OVERLAP passed, so that the two VMs'
+    asks overlap on the one client unless it holds each until the one before is answered (review 695's H1);
     host.unfile kept in unfiled."""
 
     def __init__(self, keys: Keys, machines: Sequence[Machine]) -> None:
@@ -403,14 +427,41 @@ class Holder:
             if self.filing == 1:
                 await self._overlapped()
             self.filed.append((given["host"], given["key"]))
-            home = self.machines[given["host"]].home / ".ssh"
-            home.mkdir(exist_ok=True)
-            (home / "authorized_keys").write_text(KEY + "\n")
+            machine = self.machines[given["host"]]
+            for _ in range(int(BOOTED / STEP)):
+                if (machine.home / ".ssh" / "authorized_keys").exists():
+                    break
+                await asyncio.sleep(STEP)
+            offered(machine, FLEET)
             return {"filed": True}
         if verb == "host.unfile":
             self.unfiled.append(given["host"])
             return {"unfiled": True}
         return await self.keys.ask(verb, given)
+
+
+async def booted(fake_at: Any, machines: Mapping[int, Machine]) -> None:
+    """Each VM of machines, by VMID, given its first boot's keys as cloud-init gives them: the lines of the sshkeys its
+    clone's settings call sent the fake, written into its account's authorized_keys once sent (card L81), polled each
+    STEP for BOOTED at most."""
+    import urllib.error
+    import urllib.parse
+
+    left = dict(machines)
+    for _ in range(int(BOOTED / STEP)):
+        for vmid, machine in list(left.items()):
+            try:
+                config = await asyncio.to_thread(fake_at.config, vmid)
+            except urllib.error.URLError:
+                continue
+            if "sshkeys" in config:
+                home = machine.home / ".ssh"
+                home.mkdir(exist_ok=True)
+                (home / "authorized_keys").write_text(urllib.parse.unquote(config["sshkeys"]).strip() + "\n")
+                del left[vmid]
+        if not left:
+            return
+        await asyncio.sleep(STEP)
 
 
 def test_a_deploy_job_at_a_controller_makes_two_vms_through_the_real_key_holder_client_and_files_each_one_s_key(
@@ -425,20 +476,26 @@ def test_a_deploy_job_at_a_controller_makes_two_vms_through_the_real_key_holder_
     connections in the job's control directory, its run in the job's fleet home with its run directory, and each VM's
     first use filed through the real Keys client, the two filings at once (Holder, review 695's H1), its login let in
     once filed, never taken back. The VMs are tests/unit/aw_machine.py's stand-ins, cloned by the fake (made); the job
-    reaches each through provision's end: clone, start, address, first use and the key filed."""
+    reaches each through provision's end: clone, start, address, first use and the key filed. Card L81: with no console
+    password in the vault and no key of vm_ssh_public_keys' (the job's home holds none, as at a controller), each VM is
+    reached by the fleet key's line alone, which its first boot's keys took from the settings call (booted) and the key
+    holder (key.public) gave the job, and by nothing a stand-in wrote."""
     from claude_vm.control.keys.client import Keys as Client
 
     host = _host()
-    vault = {**_vault(), "vm_password": Secret("cloud-init's own")}
+    vault = {entry: value for entry, value in _vault().items() if entry != "vm_password"}
     _unvaulted(monkeypatch)
+    (made.home / ".ssh" / "id_ed25519.pub").unlink()
     first, second = made.stand_in("one", FIRST), made.stand_in("two", SECOND)
+    unfiled = store.public(Secret(service._ed25519()))
     for each in (first, second):
-        offered(each, KEY)
+        offered(each, unfiled)
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     keys = Keys(names.DEPLOY, host, vault)
     holder = Holder(keys, (first, second))
     arguments = {verbs.HOSTED: host, "names": ["delta", "echo"], "only": "provision"}
-    ctx, job = _ctx(tmp_path / "made", names.DEPLOY, arguments, keys, _handed_at(tmp_path / "person"))
+    handed = _handed_at(tmp_path / "person")
+    ctx, job = _ctx(tmp_path / "made", names.DEPLOY, arguments, keys, handed)
     job.approved, job.agent, job.machines, job.shielded, job.outlasting, job.inputs = (), False, (), 0, [], {}
     short = Path(tempfile.mkdtemp(prefix="held", dir="/tmp"))
     job.control = str(short / "cp")
@@ -448,9 +505,11 @@ def test_a_deploy_job_at_a_controller_makes_two_vms_through_the_real_key_holder_
         server = await asyncio.start_unix_server(holder.served, str(short / "k.sock"))
         client = await Client.connect(short / "k.sock")
         job.granted = lambda: client
+        booting = asyncio.create_task(booted(made, {FIRST: first, SECOND: second}))
         try:
             return await job_main.works()[names.DEPLOY](ctx)
         finally:
+            booting.cancel()
             await client.aclose()
             server.close()
             await server.wait_closed()
@@ -463,8 +522,11 @@ def test_a_deploy_job_at_a_controller_makes_two_vms_through_the_real_key_holder_
     assert end == "succeeded", "\n".join(said)
     assert set(holder.filed) == {(each.identity, each.key) for each in (first, second)}, holder.filed
     assert holder.unfiled == [] and all(entry.partition("@")[0] != store.HOP_KEY for entry in keys.asked)
+    assert keys.publics == 1 and secrets.entry("vm_password") not in vault
     for vmid, each in ((FIRST, first), (SECOND, second)):
         assert made.record(vmid).uuid == each.uuid and made.status(vmid) == "running"
+        assert (each.home / ".ssh" / "authorized_keys").read_text().splitlines() == [_lined(handed)]
+        assert "cipassword" not in made.config(vmid)
         assert [call["outcome"] for call in each.calls()][:1] == ["refused: no line of the key offered"], each.calls()
     [run_of] = job.runs
     assert Path(run_of.folder).parent.name == "jobs" and any(temporary.iterdir())
@@ -1075,6 +1137,58 @@ def test_a_deploy_s_host_carries_the_claude_code_settings_the_key_holder_keeps_a
         assert dict(opened.values["claude_code_settings"].value) == {} and keys.settings == []
 
 
+def test_a_vm_making_kind_s_host_takes_the_fleet_key_s_public_line_from_the_key_holder_and_no_other_kind_asks_it(
+    fake: Fake,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Card L81: a deploy's host carries the fleet key's public line the key holder answers (key.public) in
+    images.Opened.keys and fleet.Host.keys, which create's settings call puts in a new VM's first boot's keys; a destroy
+    carries none and never asks; a refusal refuses the host naming the line and its code, before any connection (review
+    711's L4); the Context takes an answer's key alone, no comment, and refuses one that is no key line."""
+    host, vault, handed = _host(), _vault(), _handed()
+    _unvaulted(monkeypatch)
+    keys = Keys(names.DEPLOY, host, vault)
+    ctx, _ = _ctx(tmp_path, names.DEPLOY, {verbs.HOSTED: host}, keys, handed)
+    opened = _opened(ctx, host)
+    with opened.host as found:
+        assert opened.keys == found.keys == (_lined(handed),) and keys.publics == 1
+    lined = _lined(handed)
+    assert lined.startswith(f"{FLEET} agent-warehouse:fleet=") and lined.endswith(f":controller={CONTROLLER}"), lined
+    keys = Keys(names.DESTROY, host, vault)
+    ctx, _ = _ctx(tmp_path / "destroy", names.DESTROY, {verbs.HOSTED: host}, keys, handed)
+    opened = _opened(ctx, host)
+    with opened.host as found:
+        assert opened.keys == found.keys == () and keys.publics == 0
+    keys = Keys(names.DEPLOY, host, vault, {store.FLEET_KEY: "store.sealed"})
+    ctx, _ = _ctx(tmp_path / "sealed", names.DEPLOY, {verbs.HOSTED: host}, keys, handed)
+    said = opening.UNGIVEN.format(entry=opening.PUBLIC, code="store.sealed", host=host)
+    connected: list[object] = []
+    connect = fleet_opened.connect
+
+    def counted(*given: Any, **named: Any) -> Any:
+        connected.append(given)
+        return connect(*given, **named)
+
+    monkeypatch.setattr(fleet_opened, "connect", counted)
+    with pytest.raises(fleet.Refused, match=f"^{re.escape(said)}"):
+        _opened(ctx, host)
+    assert connected == []
+
+    class Answering:
+        def __init__(self, key: str) -> None:
+            self.key = key
+
+        async def ask(self, verb: str, given: Mapping[str, str]) -> dict[str, object]:
+            return {"key": self.key, "version": 1}
+
+    ctx, _ = _ctx(tmp_path / "answered", names.DEPLOY, {}, cast("Keys", Answering(f"{FLEET} a comment")), handed)
+    assert asyncio.run(ctx.public()) == FLEET
+    ctx, _ = _ctx(tmp_path / "unkeyed", names.DEPLOY, {}, cast("Keys", Answering("ssh-ed25519 not-base64")), handed)
+    with pytest.raises(job_main.Refused, match="answered no public key"):
+        asyncio.run(ctx.public())
+
+
 def test_a_host_the_grant_does_not_name_or_the_service_did_not_hand_is_refused(
     fake: Fake,  # noqa: F811
     tmp_path: Path,
@@ -1155,7 +1269,7 @@ def test_an_image_build_at_a_controller_opens_its_host_and_judges_its_template_a
     keys = Keys(names.BUILD_IMAGES, host, vault)
     ctx, job = _ctx(tmp_path, names.BUILD_IMAGES, {images.HOST: host}, keys, handed)
     assert asyncio.run(images.Build(hosts=opening.Fleet().hosts)(ctx)) == images.SUCCEEDED, job.events.said
-    assert keys.asked == [secrets.entry("token", host=host)] and len(job.runs) == 1
+    assert keys.asked == [secrets.entry("token", host=host)] and len(job.runs) == 1 and keys.publics == 1
     said = [event["text"] for event in job.events.said]
     assert images.OFF in said or any("template" in str(text) for text in said), said
     ctx, _ = _ctx(tmp_path / "collect", names.COLLECT_IMAGES, {}, Keys(names.COLLECT_IMAGES, host, vault), handed)
