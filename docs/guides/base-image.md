@@ -117,10 +117,11 @@ day, and to remove the goldens past their age, and the build VMs a run left, eac
 Proxmox host. Both come with the control service's wiring, not yet: until then the golden template is built by a deploy
 as above. Before a build it compares your base template by reading it: where the template is missing or differs, and
 the fleet's token was given the seed route's storage grant (`proxmox_template_route: api`), it rebuilds the template
-itself through the API; otherwise the repair waits on the controller's attention list for a computer, where `aw deploy`
-is to offer it first, once the command line is the controller's client: `aw deploy --only template`, which builds it
-over this computer's root SSH, or `aw init`, where the token lacks the grant. A template of your own that differs is
-never rebuilt, by the controller or anyone.
+itself through the API; otherwise the repair waits on the controller's attention list for a computer: `aw deploy` at
+a computer of the fleet's, at a terminal, offers it first and builds it there over its root SSH with the Proxmox
+administrator's login you type (leave it empty to deploy as it is), then asks the deploy; an agent's deploy, or one
+from your phone, says the repair and who makes it. Where the token lacks the seed route's grant the repair is `aw
+init`. A template of your own that differs is never rebuilt, by the controller or anyone.
 
 ## See also
 
