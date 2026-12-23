@@ -99,7 +99,7 @@ class Taking:
     async def reached(self) -> list[str]:
         return []
 
-    async def adopted(self) -> tuple:
+    async def adopted(self, taking: bool = False) -> tuple:
         return ()
 
     async def kept_down(self) -> str:

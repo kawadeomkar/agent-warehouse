@@ -1493,20 +1493,30 @@ account on a login of its own with the person's key and that account's sudo (`Re
 the plan says each (`judged`, its marker read with no vault): one naming the retired controller goes on the retire's
 list, one not reached goes on it unchanged, said open to that controller until a run finishes it, and any other marker
 is left. The person's login is proved on each before the record (`proved`; one not reached is said and kept, the
-retire's `OFF`), and the one record lists VMs and machines alike. Step 8 then takes each machine in turn (`finished`):
-its marker rewritten to none by the compare-and-write (`marker.swap`, the day it was adopted kept), the retired key and
-every key whose lines all name this fleet and that controller in the product's form taken out of every file `sshd`
-reads (`keylines.remove`, `machines.by_record`, a key with a line of another form kept and said) with the read job's
-lines of this fleet naming a controller the record names (L84's `keylines.read_lines`: review 718's M1), and where the
-machine opts in, `aw-auto`'s keys made the person's (`account.exact`) and its sessions of the retired key ended
-(`account.end`); then the marker and the lines read back (X76: a step in flight that lands after the rewrite keeps it
-on the list, `LANDED`), and it leaves the list. A machine whose marker another party wrote is left whole, both values
-said, and stays on the list; a run left with such machines alone ends with J6's refusal, exit 3, until it is taken out
-of `machines.yml`, when the retire again takes it off the list as a name no pool holds (J16's open point; so is a
-machine a typed name finished, its marker none and no line of the key left). `aw status` says the machines still on the
-list (`status_pool.Listed`, `mode.left`). The take-over judges the machines after the typed ID and lists them in its
-record with no rekey (`take_over.Taken.adopted`), and `aw control --retire` finishes them as above
-(`tests/unit/test_control_retire_machines.py`).
+retire's `OFF`; one whose sshd names an `AuthorizedKeysCommand` is refused as logged in, its files unshown), and the one
+record lists VMs and machines alike, the machines kept in `retire.json` too (`retire.ADOPTED`). Step 8 then takes each
+machine in turn (`finished`): its marker rewritten to none by the compare-and-write (`marker.swap`, the day it was
+adopted kept), the retired key and every key whose lines all name this fleet and that controller in the product's form
+taken out of every file `sshd` reads (`keylines.remove`, `machines.by_record`, a key with a line of another form kept
+and said) with the read job's lines of this fleet naming the retired controllers the record names, never an active
+one's (L84's `keylines.read_lines`: reviews 718's M1, 729's L8), and where the product's `aw-auto` is there, read from
+passwd as release reads it (`release.account_made`) and never from `machines.yml`'s `automation` now (review 729's
+H1), `aw-auto`'s keys made the person's (`account.exact`, the files outside its home said as deploy says them) and its
+sessions of the retired key ended (`account.end`); those on the owner's account last until they close. Then the marker,
+the owner's lines and `aw-auto`'s keys read back (X76: a step in flight that lands after the rewrite keeps it on the
+list, `LANDED`, and one landing on `aw-auto`, which `account.exact` again finds and undoes, `AUTO_LANDED`), and it
+leaves the list. A machine whose marker another party wrote is left whole, both values said with where a line of the
+retired key still stands on it, and stays on the list; a run left with such machines alone ends with J6's refusal,
+exit 3, until it is taken out of `machines.yml`, when the retire again takes it off the list as a machine gone from
+`machines.yml` (`retire_machines.GONE`; J16's open point; so is a machine a typed name finished, its marker none and no
+line of the key left). A marker that reads as no marker (`marker.Unreadable`) is no other party's: the machine stays
+on the list, exit 2.
+A machine the plan left, its marker another's, is read once after the record, nothing written, and a line of the
+retired key standing there is said (review 729's M1). A run stopping in step 8 says `machines.RETIRE_STOPPED`.
+`aw status` says the machines still on the list (`status_pool.Listed`, `mode.left`). The take-over judges the machines
+after the typed ID in its own words (`judged`'s `TAKING`) and lists them in its record with no rekey
+(`take_over.Taken.adopted`), counting and naming them apart from the VMs it keys, and `aw control --retire` finishes
+them as above (`tests/unit/test_control_retire_machines.py`).
 **The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
 computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
 keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,
