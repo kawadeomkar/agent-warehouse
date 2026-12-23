@@ -107,12 +107,12 @@ UNWRITTEN: Final = (
     "{name}: its marker was not written ({why}); it stays on the hand-over's list, and {control} run again finishes it."
 )
 UNKEYED_HERE: Final = (
-    "{name}: the controller's key line was not added ({why}), so nothing was changed on it: {deploy} run again hands it"
-    " over."
+    "{name}: the controller's key line was not added ({why}), so nothing of the hand-over was changed on it: {deploy}"
+    " run again hands it over."
 )
 DECLINED_HERE: Final = (
     "{name}: {file} holds a copy of the controller's line commented out, which is taken as the owner's no, so it is"
-    " left: nothing was changed on it, and {deploy} run again leaves it alike while that copy stands."
+    " left: nothing of the hand-over was changed on it, and {deploy} run again leaves it alike while that copy stands."
 )
 UNPROVED_HERE: Final = (
     "{name}: the controller's login was not proved ({why}), so its marker was not written: {undone}; {deploy} run again"

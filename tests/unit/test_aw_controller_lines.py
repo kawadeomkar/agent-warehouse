@@ -435,12 +435,12 @@ class _Handing:
         return "far: the controller does not reach it." if target.name == "far" else ""
 
     async def handed(self, ctx, host, target, at, read, decision) -> int:
-        self.acts.append(("handed", target.name, decision.outcome, decision.actor))
+        self.acts.append(("handed", target.name, decision.outcome, decision.actor, at.account))
         return EXITS["done"]
 
 
 def _walked_at_a_client(
-    job, where: paths.Home, machines: dict[str, Machine], handing: _Handing, *, check: bool = False
+    job, where: paths.Home, machines: dict[str, Machine], handing: _Handing, *, check: bool = False, adopt: bool = False
 ) -> int:
     async def body() -> int:
         ctx = SimpleNamespace(job=job, cancelled=asyncio.Event(), stopping=threading.Event(), emit=job.emit,
@@ -456,6 +456,7 @@ def _walked_at_a_client(
                 machines=listed,
                 terminal=True,
                 check=check,
+                adopt=adopt,
                 handing=handing,
             )
             return await deploy.walk(ctx, dataclasses.replace(opened, fleet=ours), plan)
@@ -470,10 +471,11 @@ def test_at_a_client_a_new_machine_s_adopt_is_its_controller_s_hand_over_seen_be
     before its question, which names the hand-over, and its y hands it over through the seam, the run writing no
     marker, its aw-auto made with the keys vm_ssh_public_keys lists alone (review 700's M2: the controller's line is
     the hand-over's); one the seam stops is never asked; one whose marker names C1 is a change, never seen nor handed;
-    the names not stopped on are told (H2); the walk configures nothing (one stopped makes it failed)."""
+    the names not stopped on are told (H2), never one declined (review 706's M2); the hand-over goes to aw-auto where
+    the machine opts in (M3); the walk configures nothing (one stopped makes it failed)."""
     from claude_vm.guest import account
 
-    machines = _adopt_listed(made, "new", "far", "ours", unkeyed=("ours",))
+    machines = _adopt_listed(made, "new", "far", "ours", "nope", unkeyed=("ours",))
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _adopt_stood(monkeypatch, machines)
     fleet_id, where = _fleet_id(), paths.home(REPO)
@@ -489,7 +491,7 @@ def test_at_a_client_a_new_machine_s_adopt_is_its_controller_s_hand_over_seen_be
     async def answered(ctx, question, default, *_, machine=None, **__):
         acts.append(("asked", names[machine]))
         questions[names[machine]] = question
-        return "y"
+        return "n" if names[machine] == "nope" else "y"
 
     async def make(job, at, lines, **_):
         made_with.append(list(lines))
@@ -502,7 +504,8 @@ def test_at_a_client_a_new_machine_s_adopt_is_its_controller_s_hand_over_seen_be
     assert acts[-1] == ("going", "new", "ours"), acts
     assert made_with == [[_key(OWNERS, "listed")]], made_with
     new = [each for each in acts[:-1] if each[1] == "new"]
-    assert new == [("seen", "new"), ("asked", "new"), ("handed", "new", adoption.Outcome.ADOPT, C1)], acts
+    assert new == [("seen", "new"), ("asked", "new"), ("handed", "new", adoption.Outcome.ADOPT, C1, "aw-auto")], acts
+    assert [each for each in acts if each[1] == "nope"] == [("seen", "nope"), ("asked", "nope")], acts
     assert [each for each in acts if each[1] == "far"] == [("seen", "far")], acts
     assert not [each for each in acts if each[1] == "ours" and each[0] != "asked"], acts
     assert f"Then it is handed over to control VM {C1}: your key adds its key line" in questions["new"]
@@ -555,7 +558,7 @@ def test_at_a_client_a_typed_name_s_hand_over_takes_out_a_retired_controller_s_l
     monkeypatch.setattr(ask, "ask", answered)
     acts: list[tuple[object, ...]] = []
     assert _walked_at_a_client(job, where, machines, _Handing(acts)) == EXITS["done"]
-    handed = sorted(each for each in acts if each[0] == "handed")
+    handed = sorted(each[:4] for each in acts if each[0] == "handed")
     assert handed == [("handed", name, adoption.Outcome.ADOPT, C1) for name in ("gone", "taken")], acts
     assert all(f"with this fleet's ID and controller {C1}," in each for each in questions.values()), questions
     assert "taken" in offers, offers
@@ -567,7 +570,8 @@ def test_check_at_a_client_says_the_hand_over_a_real_run_would_make_and_acts_on_
     made, job, engine_guard, monkeypatch
 ) -> None:
     """Review 700's M4: deploy --check of a new machine at a client says its question with the hand-over to C1 in it;
-    nothing is seen, asked or handed, and no marker written."""
+    nothing is seen, asked or handed, and no marker written. With --adopt, whose real run asks nothing of a machine
+    whose key is filed, no question is said (review 706's L1)."""
     machines = _adopt_listed(made, "new")
     engine_guard.first_on_path(made.root / SSH_FOLDER)
     _adopt_stood(monkeypatch, machines)
@@ -577,4 +581,9 @@ def test_check_at_a_client_says_the_hand_over_a_real_run_would_make_and_acts_on_
     assert _walked_at_a_client(job, paths.home(REPO), machines, _Handing(acts), check=True) == EXITS["done"]
     said = _reports(heard)
     assert f"Then it is handed over to control VM {C1}: your key adds its key line" in said, said
+    assert acts == [] and not _marker(machines["new"]).exists()
+    heard.clear()
+    assert _walked_at_a_client(job, paths.home(REPO), machines, _Handing(acts), check=True, adopt=True) == EXITS["done"]
+    said = _reports(heard)
+    assert "handed over" in said and "would ask" not in said and "[y/N]" not in said, said
     assert acts == [] and not _marker(machines["new"]).exists()

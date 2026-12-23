@@ -143,6 +143,12 @@ def client(
         print(unenrolled, file=sys.stderr)
         return EXITS["refused"]
     assert controller is not None
+    if verb.name == DEPLOY:
+        from claude_vm.control.client import adopting
+
+        whole = adopting.refused(where, controller, values, environ)
+        if whole is not None:
+            return whole
     unsent = None if agents_device(controller) else relisted(where, record, verb, values, environ)
     if unsent is not None:
         return unsent

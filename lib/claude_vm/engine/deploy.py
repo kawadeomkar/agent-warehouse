@@ -1221,7 +1221,7 @@ async def _checked(
     if (question or adopts) and (why := await _base(ctx, first, target.name, env, strict=not fresh)):
         return before + why, False
     writes = adoption.party_of(host.fleet).controller if asked.handing is not None else marker.NONE
-    if asked.handing is not None and (question or adopts):
+    if asked.handing is not None and (question or adopts and shown):
         shown += said(adoption.HANDOVER.strip(), {"rc": writes}) + "\n"
     if question:
         listed = configure.changes(host, target, configure.SYSTEM_PARTS)

@@ -389,26 +389,29 @@ list, and refused otherwise (`tests/unit/test_control_released.py`).
 and hands it over in the same command, so no marker ever names a controller that cannot log in to it.
 `lib/claude_vm/control/client/remote.py` hands a `deploy` that names a machine `machines.yml` lists to
 `lib/claude_vm/control/client/adopting.py`'s `run` first (an agents' device's run is not: the controller's job refuses
-it). It sends `machines.yml` where the controller's copy is another (`bootstrap._relisted`, the call `machines.listed`),
-so the controller's record holds the machine before anything on it changes; a send that fails stops the run before any
-machine, and `--check` sends nothing. Then `engine/deploy.py`'s own adopting runs for the listed machines named alone,
+it). `machines.yml` is sent before it, where the controller's copy is another, by `remote.client`'s one send for every
+verb naming a machine (`remote.relisted`, `bootstrap._relisted`, the call `machines.listed`; card L44c, review 703's
+M1), so the controller's record holds the machine before anything on it changes; a send that fails stops the run
+before any machine, and `--check` sends nothing. Then `engine/deploy.py`'s own adopting runs for the listed machines named alone,
 with a `Handing` (`AtClient`), the fleet opened with no vault key (`fleet.open_machines`'s `client`: the vault read only
 where its key is there, and never written, so a host key's first use files it in this computer's known-hosts file
 alone): J7's `y` (its question names the hand-over), J9's typed name (its marker to name the controller), `--adopt`
 unattended and the host key's first use are deploy's own ([§16.4](4-engine.md)), and `--check` says the hand-over a real
-run would make. Before the question, the controller's scan of the machine (`machine.scan`) is compared with the host
+run would make, a question only where it would ask one (review 706's L1). What a computer refuses of the command
+before its run (`deploy.refusal`, `fleet.listed_refusal`: `--cores` beside a listed machine, and the rest) is refused
+whole before the send, nothing asked (`adopting.refused`, review 706's M1). Before the question, the controller's scan of the machine (`machine.scan`) is compared with the host
 key this computer sees; a machine the controller does not reach, or reaches with another key, is named (by its keys'
 fingerprints) and changed by nobody. After the yes, in place of the marker's write, `adopted.one` hands that one machine
 over under the run's own run lock: the controller's key line, the controller's proof (`machine.prove`, which files the
 key held), then the marker written once by the compare-and-write, naming the controller; a proof that fails takes the
 line out again and writes no marker, said with `aw deploy <name>` run again as the way out where the machine is on no
 hand-over's list. A machine that opts in has its `aw-auto` account made without the controller's key, whose line only
-the hand-over adds (and its undo takes out). A typed name's take then takes out a retired controller's lines and offers
+the hand-over adds to `aw-auto`'s file, the account the controller proves (and its undo takes out; review 706's M3). A typed name's take then takes out a retired controller's lines and offers
 another fleet's, as at a computer. The run configures nothing: every listed name the walk did not stop on (each handed
-over, and each whose marker names the controller already) goes with the rest of the names, never `--adopt`, to the
+over, and each whose marker names the controller already, never one declined: review 706's M2) goes with the rest of the names, never `--adopt`, to the
 controller's `deploy` job, which configures a listed machine typed by its name (card L44c, below); `--only
 ssh-config` of listed machines runs here alone, the aliases being this computer's. A cancel at the adoption asks the
-controller nothing (`UNASKED`). The exit status is the worse of the two (`tests/unit/test_control_adopting.py`,
+controller's job nothing, said with the line that asks it (`adopting.UNASKED_REST`, review 706's L2). The exit status is the worse of the two (`tests/unit/test_control_adopting.py`,
 `tests/unit/test_aw_controller_lines.py`).
 
 **`logs`, `settings`, `vault` and `host` at a client.** `logs` with no job, and `logs <job>` without `--follow`, ask the

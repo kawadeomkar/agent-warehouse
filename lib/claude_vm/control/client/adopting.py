@@ -28,6 +28,10 @@ if TYPE_CHECKING:
     from claude_vm.runs.attached import Context
     from claude_vm.ssh import hostkeys, runner
 
+UNASKED_REST: Final = (
+    "The adoption was stopped, so {command} was not asked of the controller (machines.yml was sent and its scans"
+    " asked): {command} asks it"
+)
 UNSEEN: Final = (
     "{name}: the controller {controller} cannot reach it at the address its copy of machines.yml gives ({why}), so"
     " nothing is changed on it: {deploy} run again adopts it once the controller reaches it."
@@ -178,6 +182,34 @@ def run(
         return status, None
     there = {**values, "names": rest, "adopt": None}
     if status == EXITS["cancelled"]:
-        print(printer.said(remote.UNASKED, {"command": Line("deploy", there, host_flag="")}), file=sys.stderr)
+        print(printer.said(UNASKED_REST, {"command": Line("deploy", there, host_flag="")}), file=sys.stderr)
         return status, None
     return status, there
+
+
+def refused(
+    where: Home, controller: state.Controller, values: Mapping[str, object], environ: Mapping[str, str]
+) -> int | None:
+    """A deploy at a client naming a listed machine refused whole, said, before anything is sent or asked, where a
+    computer refuses it before its run (deploy.refusal, fleet.listed_refusal): its exit status; None to go on (review
+    706's M1)."""
+    from claude_vm.control.client import remote
+    from claude_vm.engine import deploy
+    from claude_vm.engine import fleet as fleets
+    from claude_vm.fleet import hosts
+
+    given = values.get("names")
+    names = [str(each) for each in given] if isinstance(given, (list, tuple)) else []
+    if not names or remote.agents_device(controller):
+        return None
+    try:
+        every = fleets.listed(where, names)
+    except fleets.Refused as refusal:
+        print(f"error: {refusal.sentence.removeprefix('error: ')}", file=sys.stderr)
+        return EXITS["refused"]
+    proxmox = bool(hosts.Layout(where, environ).folders())
+    sentence = deploy.refusal(values) or fleets.listed_refusal("deploy", values, every, proxmox=proxmox)
+    if not every or sentence is None:
+        return None
+    print(sentence, file=sys.stderr)
+    return EXITS["refused"]
