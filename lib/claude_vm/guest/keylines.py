@@ -362,7 +362,7 @@ def added_outcome(
     extra, narrowed = set(line) - {"file", "state"}, line.get("narrowed", 1)
     if state == "added" and extra and extra <= {"newline", "narrowed"} and line.get("newline", True) is True:
         if type(narrowed) is int and narrowed > 0:
-            return Added(word, str(state), source, command, "newline" in line, line.get("narrowed", 0))
+            return Added(word, str(state), source, command, "newline" in line, narrowed if "narrowed" in line else 0)
     if set(line) == {"file", "state"} and state in ("absent", "declined"):
         return File(word, str(state))
     found = _file(word, line, frozenset({"refused", "failed"}))

@@ -798,13 +798,19 @@ OWN = keys.Offered(frozenset({_fp(PERSON)}))
 
 
 def test_the_add_s_answer_is_held_to_its_shape_and_an_id_that_is_none_refused() -> None:
-    bad = keylines.NotReached(keylines.BAD_ANSWER)
+    bad, both = keylines.NotReached(keylines.BAD_ANSWER), (keylines.SSHD, False, True, 1)
     for line, found in (
         ({"file": WORD, "state": "added"}, keylines.Added(WORD, "added", keylines.SSHD)),
         ({"file": WORD, "state": "held"}, keylines.Added(WORD, "held", keylines.SSHD)),
         ({"file": WORD, "state": "added", "newline": True}, keylines.Added(WORD, "added", keylines.SSHD, newline=True)),
         ({"file": WORD, "state": "added", "newline": False}, bad),
         ({"file": WORD, "state": "held", "newline": True}, bad),
+        ({"file": WORD, "state": "added", "narrowed": 2}, keylines.Added(WORD, "added", keylines.SSHD, narrowed=2)),
+        ({"file": WORD, "state": "added", "newline": True, "narrowed": 1}, keylines.Added(WORD, "added", *both)),
+        ({"file": WORD, "state": "added", "narrowed": 0}, bad),
+        ({"file": WORD, "state": "added", "narrowed": True}, bad),
+        ({"file": WORD, "state": "added", "newline": False, "narrowed": 1}, bad),
+        ({"file": WORD, "state": "held", "narrowed": 1}, bad),
         ({"file": WORD, "state": "declined"}, keylines.File(WORD, "declined")),
         ({"file": WORD, "state": "refused", "why": "fifo"}, keylines.File(WORD, "refused", "fifo")),
         ({"file": WORD, "state": "failed", "error": "ENOSPC"}, keylines.File(WORD, "failed", "ENOSPC")),
