@@ -815,9 +815,9 @@ container for the computer, since the person's `ssh` reads the files of the acco
 `molecule/on/driver.py` lays each machine's `sshd`, the person's account on the controller's machine with a `sudo` that
 asks their password, the owner's on each adopted machine with its marker naming the fleet and no controller and its key
 file in X72's shapes (a laptop's line with options, no newline at the end; on the second a link into `~/dotfiles`, 0644
-in a `~/.ssh` of 0755), the first's `sudo` asking the owner's password, which the fleet's vault holds (`vm_password`),
-and the third's `sshd` reading no key file for a login from the controller's machine (`AuthorizedKeysFile none` in a
-`Match Address` block: the hand-over's line goes on the file `sshd` reads for the computer's connection, and the
+in a `~/.ssh` of 0755), and the third's `sudo` asking the owner's password, which the fleet's vault holds
+(`vm_password`), and its `sshd` reading no key file for a login from the controller's machine (`AuthorizedKeysFile none`
+in a `Match Address` block: the hand-over's line goes on the file `sshd` reads for the computer's connection, and the
 controller's proof is refused, M-4's C5f's end), and the computer: the person's account and key, uv's CPython with this
 environment's packages, a fleet of `machines.yml` and a vault alone made by the product's writers, and this checkout
 laid as an installed release, whose `release.json` names a repository on the controller's machine,
@@ -833,7 +833,8 @@ bytes, a newline and the one line, its mode kept), the second as it was byte for
 file the old bytes, owner and mode, its marker as it was), the record naming the controller and handing the second and
 third over, the person's own key still in on the first and third, the bootstrap account closed and no firewall or
 unattended upgrades put on the person's machine; then the owner edits the controller's line on the first, the second is
-started, the third's `sshd` put back, and the run again asks nothing, finishes the second (its link, its target's mode
+started, the third's `sshd` and `sudo` put back (a machine whose `sudo` asks a password is never handed over:
+`machine.prove` runs `sudo -n true`), and the run again asks nothing, finishes the second (its link, its target's mode
 and its folder's kept) and the third, finds the first's edited line by its key and writes nothing there, the person's
 own key still in on all three, and the record hands nothing over. After each run the controller's machine is checked as
 the `controller` scenario checks its own (its accounts, folders, files, unit texts and inputs, under `own`, every unit
