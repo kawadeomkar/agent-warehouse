@@ -1704,6 +1704,34 @@ def test_a_run_again_s_hand_over_drops_a_name_gone_from_machines_yml_says_one_un
     assert found is not None and (found.controller, found.handing_over) == (named, None)
 
 
+@pytest.mark.parametrize("listed", [("pi",), ("pi", "box")])
+def test_the_adopted_machines_hand_over_says_one_machine_as_one_and_two_as_two(tmp_path, monkeypatch, listed) -> None:
+    """Card L86 (review 724's L3): adopted_over's handing and its not handed over name one machine as one and two as
+    two, each sentence chosen by the count machines.yml lists."""
+    home = _home(tmp_path)
+    paths.fleet_dir(home).mkdir(parents=True, exist_ok=True)
+    listing = paths.fleet_dir(home) / fleet_machines.FILE
+    listing.write_text("".join(f"{name}:\n  address: 192.0.2.4{at}\n  user: me\n" for at, name in enumerate(listed)))
+    monkeypatch.setattr(control, "recorded", lambda folder: {"fleet_key": FLEET_KEY})
+    monkeypatch.setattr(control, "_relisted", lambda *_: "")
+    monkeypatch.setattr(control, "_unlisted", lambda *_: [])
+
+    def unenrolled(*_: object) -> None:
+        raise client_state.Unenrolled("no state folder")
+
+    monkeypatch.setattr(client_state, "read", unenrolled)
+    spoken: list[str] = []
+    given = (types.SimpleNamespace(stopping=asyncio.Event()), home, record.new_id(), {}, lambda: Secret("key"))
+    status, said = asyncio.run(control.adopted_over(*given, say=spoken.append))  # type: ignore[arg-type]
+    one = len(listed) == 1
+    handing = control.HANDING_ADOPTED_ONE if one else control.HANDING_ADOPTED
+    unhanded = control.ADOPTED_UNHANDED_ONE if one else control.ADOPTED_UNHANDED
+    names_said = ", ".join(listed)
+    filled = {"names": names_said, "why": "no state folder", "control": control.Line("control", {}, host_flag="")}
+    assert spoken == [handing.format(names=names_said)]
+    assert (status, said) == (control.EXITS["failed"], control.printer.said(unhanded, filled))
+
+
 def test_a_run_again_sends_a_machines_yml_changed_since_the_import_before_any_scan_and_an_unchanged_one_sends_none(
     tmp_path, monkeypatch
 ) -> None:
