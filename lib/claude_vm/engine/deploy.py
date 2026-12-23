@@ -477,7 +477,7 @@ async def _golden(ctx: Context, host: fleet.Host, route: routes.Route, choices: 
         else:
             ctx.emit("stage", None, GOLDEN)
             begun = True
-            built = await golden.build(ctx, host, route, want)
+            built = await golden.build(ctx, host, route, want, keys=host.keys)
             lines.append(" ".join(each if each.endswith(".") else f"{each}." for each in built.said))
             outcome = "done" if built.made is not None else "skipped"
         if not ctx.stopping.is_set():

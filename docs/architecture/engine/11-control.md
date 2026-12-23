@@ -2210,7 +2210,8 @@ the scheduler's `keep` and `drop`: `names.BUILD_IMAGES` each day for each host, 
 hour for every host, each a job of its own, granted the change token and nothing else, a build its own host's alone and
 a collection every host's, so the controller never holds root on the hypervisor; a put that is given no hosts changes
 no row, so a fleet that could not be read is never taken for every host gone. A build alone may sign through the relay
-(`Allowed.agent`), its bake's SSH to its build VM, which takes the fleet key beside the person's keys; its route
+(`Allowed.agent`), its bake's SSH to its build VM, which takes the fleet key's public line beside the person's keys
+(`images.Opened.keys`, from `key.public`, below); its route
 (`routes.Filing`) files the build VM's host key, taken at its first login into the run's scratch file, through the key
 holder's `host.file` and logs in again, so the fleet key, held to the hosts filed, signs for it; once the build
 has ended, its build VM deleted or made the template, which no login reaches, each VM it filed is taken out again
@@ -2562,7 +2563,15 @@ its own (`fleet.Host`'s `unvaulted`): `engine/fleet_keys.py`'s `replace` (a list
 where no key holder is given; `deploy.py`'s and `init_machines.py`'s `_vaulted` find none. A deploy's host carries
 its key holder in the vault's place (`Host.held`, card L59, built by `opening._held`, which asks it from the run's
 worker threads): `fleet_keys.taken` files the keys it hands of the VMs the run reaches, and `keep` files a new VM's
-key with it. The host is the one the job's grant names (the verbs' `hosted`, a build's
+key with it. A VM the job makes is reached by the fleet key alone, so the host of a kind that makes VMs (a deploy, an
+image build: `Allowed.public`) carries the fleet key's public line in `Host.keys` (and `images.Opened.keys`), which the
+job asks the key holder for as it opens the host (`key.public`, `opening.public`, card L81), never the key, and writes
+in the product's form naming the record's fleet and controller, as the hand-over does (`keylines.product_line`, review
+711's L2): create's settings call puts it into a new VM's first boot's keys after `vm_ssh_public_keys`, a key they
+hold already skipped by its fingerprint (`guest.keys.besides`), and so does a repair's, and a golden image's build VM,
+a deploy's own or an image build's, takes it as well; `create.reachable` counts it, so a VM is made there with no
+console password in the vault. Another kind's host carries none and never asks; a refusal fails the
+opening, naming the line and its code. The host is the one the job's grant names (the verbs' `hosted`, a build's
 `host`), any of the fleet's for a grant of every host's (a collection, which opens each); another is refused before
 anything is asked. The engine's run it works under is a base run of the job's own in its fleet home's `jobs/`, beside
 the locks it takes there (`runs/attached.py`'s `held`: a run's `Context` whose end is the job's ladder's), registered
@@ -3225,7 +3234,9 @@ peer is the account that connected; the service ends one never redeemed. On that
 kind and target allow (the status read job's kind: the audit token of any host, the probe key and the hop's key, a table of
 data in the module), takes an input once, and, where its kind allows, puts a secret, has a JWT signed or takes the store's
 ciphertext, or reads a fleet's setting the store keeps (`setting.get`, `claude_code_settings` for a deploy: card
-L59c), or files a VM's host key or takes one out (`host.file` and `host.unfile`, below), or reads the one filed
+L59c), or reads the fleet key's public line (`key.public`, a kind's that makes VMs alone, `Allowed.public`: a deploy's
+and an image build's, a line of the release log by the key's name and version, card L81), or files a VM's host
+key or takes one out (`host.file` and `host.unfile`, below), or reads the one filed
 under its target or one of the machines its grant was opened with (`host.key`, below). The grant ends with the
 connection, and what is left on the input shelf for its job (held in memory, each input with a life of ten minutes) is
 dropped. Every release, every refusal on a grant (an unknown verb too, logged without its name), each grant's open,

@@ -126,7 +126,7 @@ class Run:
 
 def _host(host_flag: str = "", **settings: object) -> SimpleNamespace:
     values = {name: SimpleNamespace(value=value) for name, value in {**SETTINGS, **settings}.items()}
-    return SimpleNamespace(name="pve", host_flag=host_flag, values=values, secrets={})
+    return SimpleNamespace(name="pve", host_flag=host_flag, values=values, secrets={}, keys=())
 
 
 def _ended(name: str, outcome: str = "succeeded", late: str = "") -> configure.Configured:

@@ -81,6 +81,7 @@ from typing import TYPE_CHECKING
 from .. import proxmox
 from ..fleet import overrides, paths
 from ..fleet.opened import Differs
+from ..guest import keys as ssh_keys
 from ..guest import system, wiring
 from ..pve import agent
 from ..pve import record as block
@@ -331,24 +332,28 @@ def sends_size(found: record.Record | None, size: Size) -> bool:
 
 
 def settings_call(
-    values: Mapping[str, object], size: Size, password: Secret | None, kept: Sequence[str] = ()
+    values: Mapping[str, object],
+    size: Size,
+    password: Secret | None,
+    kept: Sequence[str] = (),
+    keys: Sequence[str] = (),
 ) -> dict[str, object]:
     """The settings call's changes, every one before the first start: the cloud-init user (vm_automation_user where
-    set, else vm_user), its keys and its console password where the vault holds one (the automation account's, then),
-    its network (DHCP unless a person set an address), the nameservers and the search domain where set, the start at
-    boot, the guest agent, the cores, the memory and its minimum (the balloon) but the parts kept, and ciupgrade=0 only
-    where vm_first_boot_upgrade is false."""
+    set, else vm_user), its keys (vm_ssh_public_keys', then keys' it lacks by fingerprint: Host.keys) and its console
+    password where the vault holds one (the automation account's, then), its network (DHCP unless a person set an
+    address), the nameservers and the search domain where set, the start at boot, the guest agent, the cores, the memory
+    and its minimum (the balloon) but the parts kept, and ciupgrade=0 only where vm_first_boot_upgrade is false."""
     listed = values["vm_ssh_public_keys"] or ()
     assert isinstance(listed, (list, tuple))
-    keys = [str(key) for key in listed]
+    taken = ssh_keys.besides([str(key) for key in listed], keys)
     changes: dict[str, object] = {
         "onboot": 1,
         "agent": "enabled=1",
         "ciuser": str(values.get("vm_automation_user") or values["vm_user"]),
         "ipconfig0": str(values["vm_ipconfig"]),
     }
-    if keys:
-        changes["sshkeys"] = "\n".join(keys)
+    if taken:
+        changes["sshkeys"] = "\n".join(taken)
     if password is not None:
         if not isinstance(password, Secret):
             raise TypeError("the console password is a Secret")
@@ -926,7 +931,7 @@ class Making:
         and only where its disk is smaller than asked, since Proxmox refuses to shrink one a person grew meanwhile."""
         client = self.host.client
         kept = kept_size(found, size)
-        changes = settings_call(self.values, size, self.host.password, kept)
+        changes = settings_call(self.values, size, self.host.password, kept, self.host.keys)
         repos = self.plan.repos
         self.step("settings")
         await self.call(client.edit_config, owned, lambda _: changes, self.ctx.stopping)
@@ -1217,8 +1222,9 @@ async def _waited(ctx: Context, host: fleet.Host, lost: fleet.Lost) -> None:
 
 
 def reachable(host: fleet.Host) -> None:
-    """fleet.Refused where a VM made on host would be reached by nothing, or its sudo would ask what no run holds."""
-    if not host.values["vm_ssh_public_keys"].value and host.password is None:
+    """fleet.Refused where a VM made on host would be reached by nothing (no key of vm_ssh_public_keys' or the host's
+    own, fleet.Host.keys, and no console password), or its sudo would ask what no run holds."""
+    if not host.values["vm_ssh_public_keys"].value and not host.keys and host.password is None:
         raise fleet.Refused(UNREACHABLE)
     passwordless = host.values.get(system.PASSWORDLESS)
     if passwordless is not None and passwordless.value is False and host.password is None:

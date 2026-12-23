@@ -296,6 +296,18 @@ class Context:
         said = await self._job.granted().ask("host.key", {"host": host})
         return str(said.get("key"))
 
+    async def public(self) -> str:
+        """The fleet key's public line, "<type> <base64>", where the grant's kind makes VMs (key.public, card L81): the
+        line a VM it makes takes in its first boot's keys. Refused where the key holder answers no such line."""
+        from claude_vm.ssh import hostkeys
+
+        said = await self._job.granted().ask("key.public", {})
+        key = said.get("key")
+        try:
+            return hostkeys.parse(key if isinstance(key, str) else "").text
+        except hostkeys.Refused:
+            raise Refused("The key holder answered no public key.") from None
+
     async def facts(self, host: str) -> Mapping[str, object]:
         """What the key holder tells a status read of the fleet's secrets for host, one of the hosts its grant was
         opened with: the names held, those held empty, the Tailscale key's kind and the identities filed for the fleet

@@ -93,7 +93,8 @@ class Host:
     vm_ssh_options among them. The environment, the layout that holds it, the run's values (a path among them is
     expanded from HOME, and vm_ssh_options is what a person wrote) and the secrets are kept out of its repr. unvaulted
     is why a write that needs the vault's key keeps nothing where none is opened: a controller's job's (§16.11), ""
-    at a computer. A context manager that closes the client."""
+    at a computer; keys the public lines a VM made on it takes in its first boot's keys besides vm_ssh_public_keys, the
+    fleet key's at a controller (§16.11), none at a computer. A context manager that closes the client."""
 
     name: str
     client: Proxmox
@@ -127,6 +128,8 @@ class Host:
     taken: frozenset[str] = frozenset()
     # §16.11
     held: Held | None = dataclasses.field(default=None, repr=False)
+    # §16.11
+    keys: tuple[str, ...] = ()
 
     def __enter__(self) -> Host:
         return self
