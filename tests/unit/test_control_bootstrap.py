@@ -1497,7 +1497,7 @@ class _Adopted:
             self.lines.append(f"{self.key.type} {self.key.data} agent-warehouse")  # type: ignore[attr-defined]
         return keylines.Added(".ssh/authorized_keys", state, keylines.SSHD)
 
-    async def undo(self) -> str:
+    async def undo(self, added: object) -> str:
         from claude_vm.control import adopted
 
         self.lines = [each for each in self.lines if each not in self.keyed()]
