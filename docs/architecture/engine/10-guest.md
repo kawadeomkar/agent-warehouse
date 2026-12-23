@@ -1633,8 +1633,11 @@ unit loaded after it (`not_started`); any other failure says `systemd-run`'s own
 `plain_text`. The verb holds `out` open, reads the page and the page file's full page, and writes the record,
 `root:<group>` 0640: the run, the account, `started` (the time it was started), the deadline, the attempt's ID, the
 unit's invocation and the port read from the full page's `redirect_uri`, the page held to `claude.py`'s
-`PAGE_PATTERN` first, as `claude.pages` reads it. The record names no process: the attempt is named by its unit's name
-and invocation ID, which `signin-end` stops it by. The keeper's `Signin` is a `Held`, with the unit and the invocation.
+`PAGE_PATTERN` first, as `claude.pages` reads it. A start whose answer cannot then be given, its asker gone (a job
+killed while claude came up: X5's case 5b), stops the unit it has just started and fails (`_unanswered`), which nothing
+else would end before its `RuntimeMaxSec`; a start that meets an earlier attempt's unit still waiting, its run gone (a
+controller's job whose process has ended), ends it first, as above (card L92). The record names no process: the attempt
+is named by its unit's name and invocation ID, which `signin-end` stops it by. The keeper's `Signin` is a `Held`, with the unit and the invocation.
 `complete` hands the code to `UNIT_WRITER`, run as root with the code on its standard input (never through the helper):
 it opens `out` first, then `in` without following a link and never creating a file, refuses anything there but a pipe,
 a record of another ID (4) or invocation (3), a unit not active, and a pipe that is not claude's input

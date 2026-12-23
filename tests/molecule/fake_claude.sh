@@ -7,7 +7,9 @@
 #   auth status     the JSON `claude auth status` prints: signed in through
 #                   claude.ai once .credentials.json exists, signed out before
 #   auth login      what Claude Code 2.1.296 does with no terminal: prints the
-#                   sign-in page and its prompt, then reads lines from stdin. A
+#                   sign-in page on a line of its own, as Claude Code does (the
+#                   keeper reads it so: experiment X26), and its prompt, then
+#                   reads lines from stdin. A
 #                   line without "#" prints "Invalid code" and it reads again;
 #                   with fake-reject present it prints "Login failed" and exits
 #                   1; otherwise it writes .credentials.json, prints "Login
@@ -103,7 +105,8 @@ while not server.answered and time.time() < deadline and os.getppid() == parent:
       [ -e "$state/fake-foreign-page" ] && page="https://evil.example/cai/oauth/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A${port}%2Fcallback&state=fake-state"
       "$BROWSER" "$page" >/dev/null 2>&1 || true
     fi
-    echo "If the browser didn't open, visit: https://claude.com/cai/oauth/authorize?code=true&state=fake-state"
+    echo "If the browser didn't open, visit:"
+    echo "https://claude.com/cai/oauth/authorize?code=true&state=fake-state"
     printf 'Paste code here if prompted > '
     if [ -e "$state/fake-gone" ]; then
       echo "gone" >> "$state/calls.log"

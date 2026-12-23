@@ -292,7 +292,12 @@ VM skipped in the base's words, as a computer does; an agent's device needs no t
 has not reached it yet; an attempt that still reads `starting` or `completing` then is cancelled and the VM fails. A job
 that ended other than succeeded is said with its last failed step's words (else its end's) and the `aw logs <job>` line,
 where the attempt gives no words of its own. A waiting attempt's page is said in the base's words, never opened here,
-and the code is read hidden at the terminal and sent only as `signin.complete`'s argument; that job is followed and the
+and the code is read hidden at the terminal and sent only as `signin.complete`'s argument. The paste's prompt waits only
+while the attempt does (card L92, X5's case 3): at a terminal the line is waited for `POLL` (30 seconds) at a time, and
+to `GRACE` past the attempt's `expires_at` where that comes first (`_step`), the attempt read after each; one that no
+longer waits ends the prompt, an expired one said in `EXPIRED`'s words, any other end in its state, nothing cancelled; a
+line typed there, as one typed while the browser is awaited, is read where it waits, a byte at a time (`_line`), never
+through the hidden prompt's change of the terminal's mode, whose flush would discard it. That job is followed and the
 attempt read again, claude asking the whole code again where it does. A code the controller refuses for its form
 (`signin.complete.code:value`) is said and asked again, the attempt still waiting. Enter alone or a blank code cancels
 the attempt (`signin.cancel`) and skips the VM. Once a start has answered an attempt, a Ctrl-C anywhere (at the code, at
@@ -301,8 +306,8 @@ complete's job a first Ctrl-C asks no `job.cancel`: the client waits for that jo
 is ended by the keeper's own end; a second stops following. The cancel's own job is followed with no `job.cancel`
 either: a Ctrl-C there, or at the cancel's call, stops following, says the cancel goes on there, and stops the run. A
 cancel's job that ended it is the cancel made; else the attempt is read: one signed in meanwhile is said signed in, with
-no NEXT STEPS line; one `cancelled`, `failed` or `expired` was ended; one still waiting after a refusal is cancelled
-once more. Any other end is a miss, said in `UNCANCELLED`'s words at Enter, at a failure and at a Ctrl-C alike: claude
+no NEXT STEPS line; one `cancelled`, `failed` or `expired` was ended, and a Ctrl-C at an attempt found expired says so
+(`STOPPED_EXPIRED`), never that it was cancelled; one still waiting after a refusal is cancelled once more. Any other end is a miss, said in `UNCANCELLED`'s words at Enter, at a failure and at a Ctrl-C alike: claude
 then waits on the VM until its deadline. A refusal, a lost connection, a refused code or an attempt that ended unsigned
 fails that VM alone, in claude's words where it gave some, the attempt cancelled where it still could wait, and the next
 VM goes on; a start an agent's device must have approved is said with the approval's ID, its link and the tool that
@@ -310,8 +315,13 @@ reads it (`remote.awaits`). A controller that cannot be reached at the run's fir
 words at a client, and the run stops (1); a connection that fails to open after that is that VM's lost connection. An
 agent's device starts the attempt and says its link and that a person completes it on the page, asking no code. Each VM
 left signed out, a VM stopped at among them, keeps its `aw login <name> --only claude` line, said under NEXT STEPS at
-the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0. After a VM's Claude
-sign-in, or alone under `--only tailscale`, comes its Tailscale web login (card L21m), by two job kinds that wait on no
+the end, and the VMs a stop leaves unbegun are named; the run exits 2 where any VM failed, else 0. With no `--only`, the
+client first asks `settings` with `fleet` (card L92, X5's point 4) and asks Tailscale's web login only where the fleet's
+`vpn` is `tailscale`, and GitHub's token only where its `github_auth` is on, as the controller's jobs read them: with
+`vpn: none` and `github_auth: false` neither is asked and no NEXT STEPS line is left for either; a controller that gives
+no fleet (an agent's device, an earlier release) is asked all three. A job's answer names it by its `id` (`Jobs.launch`),
+a sign-in's by its `job_id`, and the client follows each by the one it gives. After a VM's Claude sign-in, or alone under
+`--only tailscale`, comes its Tailscale web login (card L21m), by two job kinds that wait on no
 one, each reaching the machine by its identity (the service resolves the name asked, as a sign-in's start does,
 `signin.no_machine` for none, and places it, `machine.no_address`), each a computer's alone, never an agent's, under the
 VM's lock, granted the hop key and its host's change token (`Allowed.hosted`, the place's host): each first reads the VM
@@ -453,7 +463,8 @@ every one kept of the names `settings.set` takes (another row of the table, the 
 as one), and to a computer's ask (a bridge's device that is no agent's) that names a host in `layer` the layer its jobs
 read narrowed to that host (`control/layer.py`'s `of`: the fleet's `settings.yml` with the rows kept over it, its
 machines, and that host's own `settings.yml`; why where it is unread), which a computer's template repair is built by
-(card L82); and `settings.set` changes or resets one row that `settings_verb.settable` takes whose home is the fleet's and
+(card L82), and to one asked with `fleet` the fleet's part of that layer alone, which a client's `login` asks its
+sign-ins by (card L92); and `settings.set` changes or resets one row that `settings_verb.settable` takes whose home is the fleet's and
 whose scope is not each host's, the value typed at the service as `overrides.typed` types it; a value with the shape of
 a secret the vault holds (a GitHub token, `ghp_` or `github_pat_` and their kin, a Tailscale key, `tskey-`, an
 Anthropic key, `sk-ant-`, an age key), as typed or once typed, is refused `setting.secret` and never kept or said back;
