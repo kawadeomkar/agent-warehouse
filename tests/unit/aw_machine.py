@@ -62,7 +62,8 @@
   answers and the person's agent never signs.
 - `offered(machine, line)` lets a login of its own (ControlPath none) in only where a line of line's key stands in the
   account's authorized_keys or authorized_keys2, as sshd would; one riding a socket, a master the stand-in keeps live,
-  is asked nothing.
+  is asked nothing. A login that gives no command runs the command= of that key's line, as sshd runs a forced command
+  (the read job's line, card L84), and is refused where the line has none.
 - `filed(machine, path)` files the machine's key under its identity in the known-hosts file at path, as B5 files one;
   `target(machine)` is the machine as B3's runner reaches it, its key checked strictly in the file `filed` writes by
   default, marked as a route marks one (runner.Target.routed_as, with what it was decided from): straight at it, or
@@ -639,6 +640,21 @@ def take(path, name, kind, body):
         pass
 
 
+def forced(home, body):
+    """The command= of the line of the key whose base64 is body in home's authorized_keys or authorized_keys2, as sshd
+    reads the option: one word, or none where no such line has one."""
+    for each in ("authorized_keys", "authorized_keys2"):
+        try:
+            with open(os.path.join(home, ".ssh", each)) as lines:
+                for text in lines:
+                    found = re.match(r'\S*?command="((?:\\"|[^"])*)"\S* \S+ (\S+)', text)
+                    if found and found.group(2) == body:
+                        return [found.group(1).replace('\\"', '"')]
+        except OSError:
+            pass
+    return []
+
+
 def probed(line):
     """line, or where it is aw status's probe, word for word, the machine's own running of it: its sudo, as the
     account, whose home the probe reads as the user's (its shell before it where a password is sent), and the
@@ -983,6 +999,10 @@ if hop is None and os.path.exists(os.path.join(machine["directory"], "says")):
     with open(os.path.join(machine["directory"], "says")) as words:
         log(calls, "said")
         said(words.read().rstrip("\n"), 255)
+if not command and os.path.exists(offered):
+    with open(offered) as held:
+        command = forced(machine["home"], held.read().strip())
+    log(calls, "forced" if command else "no forced command")
 if not command:
     log(calls, "refused: no command")
     said("stand-in ssh: no command given: a stand-in machine runs a command, never a shell", 255)

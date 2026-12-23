@@ -7,7 +7,8 @@ and status's probe (guest/helper/status_probe.py's `authorized`); docs/architect
   format, written, exported and read back equal, and a record of any other shape is refused; status names no line of
   the record's controllers, and hands their keys to the probe.
 - In this process, against F30's stand-in machines listed in machines.yml (test_aw_release_machine.py's), the record
-  naming an active controller and a retired one: a release takes both one's lines out of every file sshd reads, after
+  naming an active controller and a retired one: a release takes both one's lines out of every file sshd reads, with
+  the read job's line naming this fleet and the active one (card L84; another fleet's kept), after
   the marker (and before Tailscale over its tailnet), from a machine whose marker is this fleet's and from one whose
   marker is gone, every other line byte for byte; one refused for another fleet's marker unattended takes them out
   alone, every login and the marker left, both values said, exit 3; Enter at a terminal leaves the machine as it is.
@@ -52,6 +53,7 @@ from test_status_vms import RUNNING
 from claude_vm.cli import status_inputs
 from claude_vm.engine import adoption, configure, create, deploy, fleet, release
 from claude_vm.fleet import export, files, hosts, overrides, paths, record, registry
+from claude_vm.guest import reader
 from claude_vm.guest.helper import status_probe
 from claude_vm.hosts.model import Request
 from claude_vm.runs import ask
@@ -69,6 +71,8 @@ C3 = "3c3c3c3c-0000-4000-8000-000000000003"
 # The keys: this fleet's active controller's, its retired one's, another fleet's controller's, the owner's two, this
 # computer's own, and one more under another's comment.
 ACTIVE, RETIRED, THEIRS, OWNERS, OWNERS_TOO, PERSON, LONE = 21, 22, 23, 24, 25, 26, 27
+# The read job's keys (card L84): this fleet's, on a line naming its active controller, and another fleet's.
+READ, READ_THEIRS = 28, 29
 NAMED = (record.Controller(C1, _key(ACTIVE)), record.Controller(C2, _key(RETIRED), record.RETIRED))
 SSHD = "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2"
 
@@ -102,8 +106,9 @@ def _without(lines: tuple[str, ...], *taken: int) -> str:
 
 def _ours(fleet_id: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """authorized_keys with the owner's line, this fleet's active controller's, a commented copy, another fleet's
-    controller's and the retired one's under options and an edited comment; authorized_keys2 with a copy of the active
-    one's and the owner's other, its last line with no newline."""
+    controller's and the retired one's under options and an edited comment, then the read job's line of this fleet's
+    active controller and another fleet's; authorized_keys2 with a copy of the active one's and the owner's other, its
+    last line with no newline."""
     first = (
         _key(OWNERS, "owner@laptop") + "\n",
         _key(ACTIVE, _product(fleet_id, C1)) + "\n",
@@ -111,6 +116,8 @@ def _ours(fleet_id: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
         _key(THEIRS, _product(OTHER, C3)) + "\n",
         _key(RETIRED, "edited by the owner", 'from="10.0.0.0/8"') + "\n",
         "\n",
+        reader.adopted_line(_key(READ), "dev", "/home/dev/projects", comment=_product(fleet_id, C1)) + "\n",
+        reader.adopted_line(_key(READ_THEIRS), "dev", "/home/dev/projects", comment=_product(OTHER, C3)) + "\n",
     )
     return first, (_key(ACTIVE, "a copy") + "\n", _key(OWNERS_TOO, "last, no newline"))
 
@@ -272,7 +279,7 @@ def _released(
 
 STEPS = ["find", "marker", "remote-control", "claude", "claude-key", "github"]
 BOTH = {"home/.ssh/authorized_keys", "home/.ssh/authorized_keys2"}
-CLAUSE = "taken out (2 lines of ~/.ssh/authorized_keys, 1 line of ~/.ssh/authorized_keys2)"
+CLAUSE = "taken out (3 lines of ~/.ssh/authorized_keys, 1 line of ~/.ssh/authorized_keys2)"
 
 
 def test_a_release_takes_this_fleet_s_controllers_lines_from_a_machine_whose_marker_is_gone_or_another_s(
@@ -283,7 +290,7 @@ def test_a_release_takes_this_fleet_s_controllers_lines_from_a_machine_whose_mar
     both values said, exit 3. Every other line of both files, and every other file of each, byte for byte as it was."""
     run = _released(made, job, engine_guard, monkeypatch, tmp_path, gone=({}, ""), other=({"login": True}, OTHER))
     assert run.outcomes == {"gone": EXITS["done"], "other": EXITS["machine_refused"]}, run.said[-3000:]
-    taken = (_without(run.first, 1, 4), _without(run.second, 0))
+    taken = (_without(run.first, 1, 4, 6), _without(run.second, 0))
     assert run.files == {"gone": taken, "other": taken} and run.changed == {"gone": BOTH, "other": BOTH}, run.changed
     assert run.steps == {"gone": [*STEPS, "alias", "unmark", "key-lines", "tailscale"],
                          "other": ["find", "marker", "key-lines"]}, run.steps  # fmt: skip
@@ -304,7 +311,7 @@ def test_this_fleet_s_marker_has_its_controllers_lines_taken_out_last_and_enter_
     assert run.outcomes == {"mine": EXITS["done"], "left": EXITS["machine_refused"]}, run.said[-3000:]
     held = str(_marker(run.machines["mine"]).relative_to(run.machines["mine"].directory))
     assert run.changed == {"mine": {held, *BOTH}, "left": set()}, run.changed
-    taken = (_without(run.first, 1, 4), _without(run.second, 0))
+    taken = (_without(run.first, 1, 4, 6), _without(run.second, 0))
     assert run.files == {"mine": taken, "left": (_without(run.first), _without(run.second))}
     assert run.steps == {"mine": [*STEPS, "tailscale", "alias", "unmark", "key-lines"], "left": ["find", "marker"]}
     assert run.said.count(f"{release.CONTROLLERS}: {CLAUSE}") == 1, run.said
@@ -325,13 +332,13 @@ def test_a_key_lines_step_that_fails_fails_the_release_and_keeps_tailscale_signe
                     gone=(login, ""), other=({}, OTHER), bare=({}, OTHER))  # fmt: skip
     failed, refused = EXITS["failed"], EXITS["machine_refused"]
     assert run.outcomes == {"gone": failed, "other": failed, "bare": refused}, run.said[-3000:]
-    assert run.files["gone"] == (_without(run.first, 1, 4), _without(run.second)), run.files
+    assert run.files["gone"] == (_without(run.first, 1, 4, 6), _without(run.second)), run.files
     assert run.changed == {"gone": {"home/.ssh/authorized_keys"}, "other": set(), "bare": set()}, run.changed
     assert run.steps == {"gone": [*STEPS, "alias", "unmark", "key-lines", "tailscale"],
                          "other": ["find", "marker", "key-lines"], "bare": ["find", "marker", "key-lines"]}  # fmt: skip
     assert not _logged_out(run.machines["gone"]), run.said
     unread = ".ssh/authorized_keys2 on {} was not changed (hard-links): any line of the key there still logs in"
-    taken = f"{release.CONTROLLERS}: taken out (2 lines of ~/.ssh/authorized_keys); {unread.format('gone')}"
+    taken = f"{release.CONTROLLERS}: taken out (3 lines of ~/.ssh/authorized_keys); {unread.format('gone')}"
     assert taken in run.said and "Tailscale: left signed in, since a step above failed" in run.said, run.said
     alone = release.OWN_ONLY.split("{clause}")[0]
     assert f"{alone.format(name='other')}none taken out; {unread.format('other')}" in run.said, run.said

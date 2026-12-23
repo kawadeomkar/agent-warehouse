@@ -37,7 +37,7 @@ from typing import Any, cast
 
 import pytest
 import test_control_schedule as scheduled
-from aw_machine import LOOPBACK, also_takes, filed, hop, hop_modes, machine, planted, ssh_stand_in
+from aw_machine import LOOPBACK, also_takes, filed, hop, hop_modes, machine, offered, planted, ssh_stand_in
 from fleet_fixture import Template, mark_pool, recorded
 from harness import ENGINE_TOKEN, ENGINE_USER, REPO, _pve
 from pki import proxmox_pki
@@ -294,6 +294,11 @@ def _options(argv: list[str]) -> list[str]:
     return [argv[at + 1] for at, word in enumerate(argv) if word == "-o"]
 
 
+def _login(argv: list[str]) -> str:
+    """The account a stand-in machine's call logged in as: its -l."""
+    return next((argv[at + 1] for at, word in enumerate(argv) if word == "-l"), "")
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="a job's control folder is a Linux unit's (Context.control)")
 @pytest.mark.anyio
 async def test_a_fleet_routed_through_its_host_is_read_by_the_job_s_own_hop_and_one_it_cannot_use_is_one_line(
@@ -384,7 +389,9 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     every line with no command or one the controller takes. Card L46s (review 684's D2): pi and nas, machines its
     machines.yml lists, read beside them (LISTED), pi's key filed by the key holder, nas's nowhere: pi dialled by that
     file alone, the job's own (status_read._listed_known), nas never, said as the key holder's (status_pool.UNFILED),
-    with no deploy line."""
+    with no deploy line. Card L84: pi, which opts in to aw-auto, holds the read job's line the hand-over writes on its
+    person's account (reader.adopted_line), and the read logs in as that account with no command, its line's gate run
+    alone, and reads it: never as aw-auto."""
     from claude_vm.ssh import runner
 
     where = paths.home(REPO)
@@ -419,7 +426,14 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     assert named is not None and named.controller == CONTROLLER and named.handing_over is None
     assert record.own_id(ours) == CONTROLLER
     lines = "".join(f"{one.name}:\n  address: {one.address}\n  user: {one.account}\n" for one in listed.values())
-    (paths.fleet_dir(ours) / "machines.yml").write_text(lines)
+    (paths.fleet_dir(ours) / "machines.yml").write_text(lines.replace("\nnas:", "\n  automation: true\nnas:", 1))
+    also_takes(tmp_path / "machines", listed["pi"], "aw-auto")
+    probe = " ".join((short / "probe.pub").read_text().split()[:2])
+    product = f"agent-warehouse:fleet={named.fleet}:controller={CONTROLLER}"
+    line = reader.adopted_line(probe, listed["pi"].account, f"{listed['pi'].home}/projects", comment=product)
+    (listed["pi"].home / ".ssh").mkdir(mode=0o700, exist_ok=True)
+    (listed["pi"].home / ".ssh" / "authorized_keys").write_text(f"{line}\n")
+    offered(listed["pi"], probe)
     assert relay.file(known, runner.listed_identity("pi"), listed["pi"].key)
     mark_pool(held.base, named.fleet, controller=CONTROLLER)
     settings = status_given.settings(ours, held.host, environ=os.environ)
@@ -441,6 +455,10 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
     assert all(_taken(command) for _, command in nas), nas
     checked = {option for call in listed["pi"].calls() for option in _options(call["argv"]) if "KnownHosts" in option}
     assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, (checked, machines_read["attention"])
+    pi = [(item["text"], item["command"]) for item in machines_read["attention"] if item["vm"] == "pi"]
+    assert not [text for text, _ in pi if text.startswith("not read")], pi
+    logins = [(_login(call["argv"]), call.get("outcome")) for call in listed["pi"].calls()]
+    assert {each for each, _ in logins} == {listed["pi"].account} and ("forced" in [each for _, each in logins]), logins
     said = [(item["vm"], item["text"], item["command"]) for item in report["attention"]]
     assert [vm.name for vm in made.values() if vm.calls()] == ["alpha", "beta"], said
     assert not [item for item in said if item[0] == "proxmox" and "control VM" in item[1]], said
