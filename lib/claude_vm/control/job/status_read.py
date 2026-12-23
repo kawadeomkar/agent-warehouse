@@ -75,6 +75,10 @@ KEYED: Final = "keyed"
 VALUES: Final = "values"
 UNWORKED: Final = "unworked"
 UNGIVEN: Final = "not read: the key holder refused the read what it reads this host with ({code})"
+UNFACTED: Final = (
+    "not read: no host's read was handed the host keys the controller's key holder files, which each listed machine's"
+    " key is checked in"
+)
 OPTS: Final = "opts"
 HOP_PUBLIC: Final = "hop.pub"
 HOPS: Final = "hops"
@@ -346,7 +350,7 @@ def work(child: Sequence[str] = CHILD) -> Callable[[Context], Coroutine[Any, Any
             if added.returncode != 0:
                 raise Refused("The read job's ssh-agent did not take its key.")
             public = "" if hop is None else await _hop_added(ctx, hop, hosts, socket)
-            known = _listed_known(ctx, asked) if LISTED in hosts else ""
+            known = _listed_known(asked) if LISTED in hosts else ""
             reads = (
                 _one(ctx, child, host, settings, asked.get(host), deadline, public, known if host == LISTED else "")
                 for host, settings in hosts.items()
@@ -378,22 +382,24 @@ async def _one(
     asked: Asked | None,
     deadline: float,
     public: str,
-    known: str = "",
+    known: str | None = "",
 ) -> bool:
     if isinstance(asked, api.Refused):
         return _unread(ctx, host, UNGIVEN.format(code=asked.code))
+    if known is None:
+        return _unread(ctx, host, UNFACTED)
     token, handed = (None, {JOB_KNOWN: known} if known else None) if asked is None else (asked[0].reveal(), asked[1])
     return await _read(ctx, child, host, settings, token, deadline, public, handed)
 
 
-def _listed_known(ctx: Context, asked: Mapping[str, Asked]) -> str:
+def _listed_known(asked: Mapping[str, Asked]) -> str | None:
     """The job's file of the host keys the key holder files (KNOWN_FILE), which the listed machines' read checks each
     machine's key in: a host's, which holds every one the fleet key files (status.facts' KNOWN, the listed machines'
-    with the VMs'), else one of none (card L46s, review 684's D2)."""
+    with the VMs'); None where no host's read was handed one, the listed read then UNFACTED (card L46s, review 708)."""
     for one in asked.values():
         if not isinstance(one, api.Refused) and isinstance(found := one[1].get(JOB_KNOWN), str):
             return found
-    return _known(ctx, LISTED, ())
+    return None
 
 
 async def _handed(ctx: Context, host: str) -> dict[str, object]:

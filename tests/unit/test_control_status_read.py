@@ -455,6 +455,22 @@ async def test_after_a_hand_over_the_controller_s_read_reads_each_vm_its_import_
         assert checked == {f'UserKnownHostsFile="{short / f"known-{held.host}"}"'}, checked
 
 
+def test_with_no_host_s_facts_the_listed_machines_read_is_unread_for_that_cause_never_each_unfiled() -> None:
+    """Card L46s, review 708's L4: where no host's read was handed the key holder's host keys (each refused, or none
+    asked), the listed machines' read is unread, saying so (status_read.UNFACTED), never each machine UNFILED by a file
+    of none; a host's facts are the file it is handed."""
+    written: list[dict[str, Any]] = []
+    ctx = SimpleNamespace(write=lambda name, text: written.append(json.loads(text)), emit=lambda *given, **more: None)
+    assert status_read._listed_known({"pve": api.Refused("grant.refused")}) is None
+    assert status_read._listed_known({}) is None
+    handed = {status_read.JOB_KNOWN: "/run/known-pve"}
+    assert status_read._listed_known({"pve": (cast("Any", None), handed)}) == "/run/known-pve"
+    unread = status_read._one(cast("Any", ctx), (), status_read.LISTED, {}, None, 0.0, "", None)
+    assert asyncio.run(unread) is False
+    assert [each["host"] for each in written] == [status_read.LISTED], written
+    assert status_read.UNFACTED in json.dumps(written[0]["report"]), written
+
+
 def _taken(command: str) -> bool:
     """Whether a read's command is none, or a verb the controller runs that its job takes: no deploy --only ssh-config
     (verbs.ALIASES), no --adopt (verbs.ADOPTING), no --set a job refuses (verbs.SETTABLE) and no listed machine
