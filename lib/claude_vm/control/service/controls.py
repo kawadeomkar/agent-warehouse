@@ -368,8 +368,10 @@ def _holding(given: Mapping[str, object], connection: sqlite3.Connection) -> str
 
 def _liftable(connection: sqlite3.Connection) -> str | None:
     """The computer whose retire holds the controller while a person may lift that hold (retire.lift): None while a
-    re-key is owed or once the controller was told it is retired, when no lift is asked (card L25c)."""
-    if jobs.rekeying(connection) is not None or jobs.retired(connection):
+    re-key is owed by a computer not revoked, or once the controller was told it is retired, when no lift is asked
+    (card L25c); a revoked one's re-key, done elsewhere, leaves the lift (review 723's L4)."""
+    rekey = jobs.rekeying(connection)
+    if (rekey is not None and not jobs.revoked(connection, rekey)) or jobs.retired(connection):
         return None
     return jobs.holder(connection)
 

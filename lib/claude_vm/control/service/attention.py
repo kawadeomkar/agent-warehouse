@@ -72,7 +72,7 @@ REKEY_SAID: Final = (
 REVOKED_SAID: Final = (
     "the controller's store was released to {device} by a retire's hand-back, and {rekey}, which held it for the"
     " re-key the release owes, was revoked: it starts no job but an export and takes no secret until another computer"
-    " of the fleet runs {rekeyed} and a person approves it"
+    " of the fleet runs {rekeyed} and a person approves it, and then {lift} lifts the hold at a person's approval"
 )
 UNHELD_SAID: Final = (
     "the controller's store was released to {device} by a retire's hand-back, and no computer holds it now for that"
@@ -200,6 +200,7 @@ def _released(device: str, holder: str | None, rekey: str | None, revoked: bool 
     """The release's item by state (review 710's L3): a re-key owed (or a rebuilt controller's hold), by a computer
     since revoked (review 717's L3), a retire under way, or neither."""
     filled = {"device": device, "holder": holder, "rekey": rekey, "give_up": GIVE_UP, "rekeyed": REKEYED}
+    filled["lift"] = Line("control", {"lift": holder or rekey}, host_flag="")
     owed = REVOKED_SAID if revoked else REKEY_SAID
     shown = owed if rekey is not None else RELEASED_SAID if holder is not None else UNHELD_SAID
     return printer.said(shown, filled)
@@ -209,9 +210,7 @@ def _holds(
     connection: sqlite3.Connection,
 ) -> tuple[tuple[str, str | None] | None, str | None, str | None, bool]:
     rekey = jobs.rekeying(connection)
-    query = "SELECT 1 FROM devices WHERE name = ? AND revoked_at IS NOT NULL"
-    revoked = rekey is not None and connection.execute(query, (rekey,)).fetchone() is not None
-    return jobs.release(connection), jobs.holder(connection), rekey, revoked
+    return jobs.release(connection), jobs.holder(connection), rekey, jobs.revoked(connection, rekey)
 
 
 def stored(

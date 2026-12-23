@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import functools
 import os
 import sqlite3
 from collections.abc import Callable, Sequence
@@ -47,7 +48,7 @@ from test_control_retire import (
 from claude_vm.control import machines, retire, retire_run
 from claude_vm.control.client import control as later
 from claude_vm.control.client import remote, state
-from claude_vm.control.service import api, attention, jobs
+from claude_vm.control.service import api, attention, holder, jobs, retiring
 from claude_vm.fleet import paths
 from claude_vm.fleet import record as records
 from claude_vm.guest import keylines
@@ -297,7 +298,8 @@ def test_a_listing_refused_is_a_retire_refusal_never_a_traceback(tmp_path, monke
 
 def test_a_refusal_inside_the_retire_is_said_at_the_terminal_and_in_the_log(tmp_path, monkeypatch) -> None:
     """Review 717's H1: b's login with your keys not proved stops the retire after the hand-back, exit 2; the command
-    says UNPROVED's sentence, as every refusal retired ends with, the record unwritten."""
+    says UNPROVED's sentence, as every refusal retired ends with, the record unwritten. Review 723's L1: a record the
+    retire cannot write (a ValueError) is said as UNWRITTEN, at the terminal too, exit 2."""
     world = World(_home(tmp_path, _controlled()), unkeyable={"b"})
     _client(world.home)
     _parties(monkeypatch, world, Planned(world), [FLEET])
@@ -307,6 +309,22 @@ def test_a_refusal_inside_the_retire_is_said_at_the_terminal_and_in_the_log(tmp_
     assert status == EXITS["failed"] and "export" in world.calls, world.calls
     assert said[-1].startswith("error: b: Permission denied (publickey)"), said
     assert records.read(world.home) == _controlled()
+
+    def unwritten(*_: object) -> None:
+        raise ValueError("error: the record is not of its form (a probe's own)")
+
+    world = World(_home(tmp_path / "unwritten", _controlled()))
+    _client(world.home)
+    _parties(monkeypatch, world, Planned(world), [FLEET])
+    monkeypatch.setattr(retire, "_recorded", unwritten)
+    said.clear()
+    status = retire_run.control(None, world.home, {"retire": True}, dict(os.environ))
+    _ended()
+    head, _, _ = retire.UNWRITTEN.partition(" ({why})")
+    assert status == EXITS["failed"] and "export" in world.calls, world.calls
+    sentence = " ".join(said[-1].split())
+    assert sentence.startswith(head.format(file=retire._file(world.home))), said
+    assert "(the record is not of its form (a probe's own))" in sentence, said
 
 
 def test_the_fleet_s_hosts_not_read_and_a_name_two_pools_list_are_said_before_the_hand_back(
@@ -349,6 +367,11 @@ def test_the_fleet_s_hosts_not_read_and_a_name_two_pools_list_are_said_before_th
         asyncio.run(here.planned())
     sentence = " ".join(twice.value.sentence.split())
     assert twice.value.status == EXITS["refused"] and "named Beta is in the fleet's pool on pve and on pve2" in sentence
+    pools["pve2"] = ("gamma", "Gamma")
+    with pytest.raises(retire.Refused) as once:
+        asyncio.run(here.planned())
+    sentence = " ".join(once.value.sentence.split())
+    assert "the fleet's pool on pve2 lists two VMs named Gamma" in sentence and " and on " not in sentence, sentence
     pools["pve2"] = ("gamma",)
     assert asyncio.run(here.planned()) == ("alpha", "beta", "gamma")
 
@@ -480,8 +503,8 @@ def test_step_8_takes_out_the_lines_the_record_names_and_no_other_controller_s(m
 def test_the_release_s_item_says_the_hold_by_its_state() -> None:
     """Review 710's L3: a retire under way names its holder and what it starts; a re-key owed names the computer, its
     rekey and its give-up, the retire's own jobs refused, and a rebuilt controller's give-up; never only "until the
-    store is re-keyed"; one owed by a computer since revoked says so, and that another computer re-keys it (review
-    717's L3). api.HELD names the lift (review 681's M3)."""
+    store is re-keyed"; one owed by a computer since revoked says so, that another computer re-keys it (review 717's
+    L3) and that the lift then lifts its hold (723's L4). api.HELD names the lift (review 681's M3)."""
     under_way, owed, unheld, revoked = (
         attention.stored(False, [], released=each)[0].line["text"]
         for each in (
@@ -493,6 +516,7 @@ def test_the_release_s_item_says_the_hold_by_its_state() -> None:
     )
     assert "laptop1, which held it for the re-key the release owes, was revoked" in revoked, revoked
     assert "until another computer of the fleet runs aw control rekey" in revoked and "give-up" not in revoked
+    assert "and then aw control --lift laptop1 lifts the hold" in " ".join(revoked.split()), revoked
     assert "laptop1's retire, which is under way" in under_way and "control --retire --give-up" in under_way
     assert "control rekey" in owed and "rebuilt from an export" in owed
     assert "retire's own jobs among those refused" in owed
@@ -528,7 +552,8 @@ async def test_the_page_shows_the_hold_and_its_lift(tmp_path: Path) -> None:
     """Review 681's M3: the Controller screen names the computer holding the controller for its retire, with Lift
     (retire.lift, the holder hidden in its form) and the command's line; none where nothing holds it, nor while a re-key
     is owed or once the controller is told it is retired (review 717's L4). The re-key's item reads its computer as
-    revoked once it is (L3)."""
+    revoked once it is (L3). Review 723's L4: a revoked holder's re-key, run at another computer, leaves Lift on the
+    page for that holder and the item naming it, a lift the service then takes, though not before the re-key."""
     from test_control_approvals import Soft
     from test_control_controller_page import NOW, _control
 
@@ -569,12 +594,31 @@ async def test_the_page_shows_the_hold_and_its_lift(tmp_path: Path) -> None:
         before = await page.store.read(attention._holds)
         await page.store.write(revoked)
         after = await page.store.read(attention._holds)
+
+        def handed(connection: sqlite3.Connection) -> None:
+            connection.execute("DELETE FROM settings WHERE name IN (?, ?)", (jobs.HOLD, jobs.REKEY))
+            jobs.released(connection, device, NOW, "before")
+            connection.execute(
+                "INSERT INTO settings (name, value, changed_at) VALUES (?, ?, ?)", (jobs.HOLD, device, NOW)
+            )
+            retiring.revoked_hold(connection, device, NOW, None, "revoked")
+
+        await page.store.write(handed)
+        rekeyed = " ".join((await page.get("/control")).text.split())
+        item = attention.stored(False, [], released=await page.store.read(attention._holds))[0].line["text"]
+        with pytest.raises(api.Refused):
+            await page.store.write(functools.partial(retiring._lifted, device, holder.Owed("before", False), NOW))
+        lifted = await page.store.write(functools.partial(retiring._lifted, device, holder.Owed("after", False), NOW))
+        left = await page.store.read(attention._holds)
     assert 'data-method="retire.lift"' not in unheld and 'id="hold"' not in unheld
     assert 'data-method="retire.lift"><input type="hidden" name="holder" value="laptop2">' in held
     assert "aw control --lift laptop2" in held and "The controller is held for the retire of laptop2" in held
     for drawn in shown:
         assert 'data-method="retire.lift"' not in drawn and 'id="hold"' not in drawn
     assert before[1:] == ("laptop2", device, False) and after[1:] == ("laptop2", device, True), (before, after)
+    assert f'data-method="retire.lift"><input type="hidden" name="holder" value="{device}">' in rekeyed
+    assert f"aw control --lift {device} lifts the hold" in " ".join(item.split()), item
+    assert lifted == device and left == (None, None, None, False), left
 
 
 def test_a_retire_runs_over_a_whole_fleet_at_the_fake_proxmox_with_the_controller_alone_stood_in(
