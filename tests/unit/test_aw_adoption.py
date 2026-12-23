@@ -1113,7 +1113,11 @@ READS = {
 # Each call of the four that reaches such a write is pinned with what it hands (review 617's M3), so a marker's value
 # handed to one fails until the pin is changed.
 HANDING_OVER = {
-    "claude_vm.control.bootstrap.control": ["_half(half)", "on.control(run, values, os.environ, PROGRAM_ROOT)"],
+    "claude_vm.control.bootstrap.control": [
+        "_half(half)",
+        "on.control(run, values, os.environ, PROGRAM_ROOT)",
+        "retire_run.control(run, home, values, os.environ)",
+    ],
     "claude_vm.control.on._body": [
         "_made(ctx, half, (machine, target, key), (host, reached, reaching, signed), enrolling)",
         "b._half(half)",
@@ -1139,6 +1143,7 @@ HANDING_OVER = {
         "adopting.run(where, record, controller, run, values, environ)",
         "bootstrap.adopted_again(run, where, record, environ)",
         "bootstrap.control(run, **values)",
+        "retire_run.control(run, where, values, environ)",
     ],
     "claude_vm.control.adopted._machine": [
         "asyncio.to_thread(bootstrap._off, home, controller.id, name)",
