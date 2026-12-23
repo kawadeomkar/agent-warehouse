@@ -345,13 +345,33 @@ def listed(host: Host) -> tuple[str, ...]:
     return tuple(each.name for each in found if not fleet.refusal(each))
 
 
+def by_record(listed: keylines.Listed, fleet: str, controller: str) -> tuple[str, ...]:
+    """The fingerprint of each line listed whose comment names fleet and controller in the product's form
+    (keylines.PRODUCT): the lines of every key of the retired controller's, its probe key's and hop key's among them,
+    found by the record's IDs, never by a public half this computer holds (card L25c), but one this computer's ssh
+    offers; none where either is ""."""
+    if not fleet or not controller:
+        return ()
+    named = (fleet, controller)
+    lines = [each for each in listed.lines if each.form and not each.own]
+    return tuple(sorted({each.fingerprint for each in lines if (each.fleet, each.controller) == named}))
+
+
 async def unkeyed(
-    ctx: Context, host: Host, names: Sequence[str], keys: Sequence[ssh_keys.Key], done: Callable[[str], None]
+    ctx: Context,
+    host: Host,
+    names: Sequence[str],
+    keys: Sequence[ssh_keys.Key],
+    done: Callable[[str], None],
+    *,
+    fleet: str = "",
+    controller: str = "",
 ) -> tuple[str, ...]:
-    """Each VM of names, in turn, its keys taken out of every file sshd reads for the fleet key's account by this
-    computer, once its login is proved as proved proves it (keylines.remove over that listing), done(name) called once
-    its files read back without them or no VM of the pool is name now (step 8): what each says. Refused, RETIRE_STOPPED,
-    where the run stops before a VM; one not proved or reached, or a file left, keeps its place on the list, said."""
+    """Each VM of names, in turn, keys and every line whose comment names fleet and controller in the product's form
+    (by_record) taken out of every file sshd reads for the fleet key's account by this computer, once its login is
+    proved as proved proves it, done(name) once its files read back without them or no VM of the pool is name now
+    (step 8): what each says. Refused, RETIRE_STOPPED, where the run stops before a VM; one not proved or reached, or a
+    file left, keeps its place on the list, said."""
     import asyncio
 
     if not names:
@@ -373,12 +393,14 @@ async def unkeyed(
         if isinstance(found, str):
             told.append(UNREMOVED.format(name=name, why=found))
             continue
+        recorded = by_record(found[1], fleet, controller)
         try:
             removed = await keylines.remove(
                 ctx.job,
                 found[0],
                 keys,
                 name=name,
+                given=keylines.Given(recorded) if recorded else None,
                 listed=found[1],
                 env=dict(host.environ),
                 password=remote.Password(lambda: host.password),

@@ -64,7 +64,6 @@ NO_SCREEN: Final = (
     "error: control shows the first passkey's link and the recovery key at the terminal alone, and standard output is"
     " none: nothing was made"
 )
-UNBUILT: Final = "error: control --retire is not built yet (card L25): nothing was asked"
 UNSAID: Final = "error: control makes the control VM at its static address: give {flags}; nothing was made"
 LEFT: Final = "Stopped before anything was made: the administrator's login or the yes was left."
 LACKING: Final = (
@@ -3323,10 +3322,10 @@ def _half(half: Half) -> Halves:
 
 def control(run: Any, **values: object) -> int:
     """control's handler (words.py's row) where the fleet names no controller: under the fleet's lock, every host's
-    login and privileges, the template judged, the yes, the export of a fleet with machines, the
-    control VM made, the release, store and tailnet, this computer enrolled; then the last step as the administrator:
-    the record handing over, the hand ssh, every host's pool mark then the record naming the controller, the key removed
-    (§16.11). A record handing over sends the last step alone (client/control.py's later words). The exit status."""
+    login and privileges, the template judged, the yes, the export of a fleet with machines, the control VM made, the
+    release, store and tailnet, this computer enrolled; then as the administrator the record handing over, the hand ssh,
+    every pool mark then the record naming the controller, the key removed (§16.11). A record handing over sends the
+    last step alone (client/control.py's later words); --retire goes to retire_run.py. The exit status."""
     import sys
 
     from .. import runs
@@ -3337,6 +3336,14 @@ def control(run: Any, **values: object) -> int:
     from . import rebuilt
     from .client import control as later
 
+    if values.get("retire") is True or values.get("give_up") is True:
+        from . import retire_run
+
+        try:
+            home = paths.home(PROGRAM_ROOT, os.environ)
+        except paths.Refused as refused:
+            return _refused(str(refused))
+        return retire_run.control(run, home, values, os.environ)
     rebuilding = values.get(rebuilt.REBUILD) not in (None, "")
     if rebuilding and any(values.get(field) not in (None, False, "") for field in rebuilt.OTHERS):
         return _refused(rebuilt.ALONE)
@@ -3345,8 +3352,6 @@ def control(run: Any, **values: object) -> int:
         for field in (*later.FIELDS, later.JOIN, later.APPROVE, later.REPLACE)
     ):
         return later.computer(run, **values)
-    if values.get("retire") is True:
-        return _refused(UNBUILT)
     if values.get("on") not in (None, ""):
         from . import on
 

@@ -279,15 +279,15 @@ def test_release_s_rows_say_one_adopted_machine_never_a_vm() -> None:
 
 
 def test_an_option_of_a_later_card_is_left_out_of_help_and_the_reference_until_that_card(monkeypatch) -> None:
-    # One option is a later card's now, control's --retire (L25's); --on was L20i's (review 628's M2) until its run in
-    # containers, and is in both now. One marked so is left out of help and the reference, and the parser and the check
-    # take it all the same.
+    # No option is a later card's now: control's --on (L20i's, review 628's M2) is in help since its run in
+    # containers, and --retire since its command line (L25c). One marked so is left out of help and the reference, and
+    # the parser and the check take it all the same.
     later = {
         (name, option.long): option.until for name, verb in VERBS.items() for option in verb.options if option.until
     }
-    assert later == {("control", "retire"): "L25"}
-    assert not re.search(r"--retire\b", helps.of("control")) and not re.search(r"`--retire\b", reference.commands())
-    assert re.search(r"--on\b", helps.of("control")) and re.search(r"`--on\b", reference.commands())
+    assert later == {}
+    for long in ("on", "retire"):
+        assert re.search(rf"--{long}\b", helps.of("control")) and re.search(rf"`--{long}\b", reference.commands())
     for long in ("version", "newer", "rollback", "without", "from", "lock"):
         assert f"--{long}" in helps.of("install") and f"`--{long}" in reference.commands(), long
     verb = VERBS["install"]

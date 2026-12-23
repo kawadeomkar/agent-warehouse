@@ -227,7 +227,8 @@ class Admin(Protocol):
 
 
 class Over(Protocol):
-    """This computer's acts on its own folders and on the fleet's VMs (machines.proved and machines.unkeyed)."""
+    """This computer's acts on its own folders and on the fleet's VMs (machines.proved, listed and unkeyed; at the
+    command line retire_run.py's Here): each refusal a Refused, machines.Refused never escaping (review 665's M3)."""
 
     async def imported(self, export: Path) -> Imported: ...
 

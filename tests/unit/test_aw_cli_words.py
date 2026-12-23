@@ -138,6 +138,7 @@ NAMED_TEXT = {
     ("init", "import_"): "the export init --import reads, which it says back where it cannot be read (D15)",
     ("control", "export"): "the file a hand-over writes the fleet's export to first, which it says back (card L19a)",
     ("control", "rebuild"): "the controller's export a rebuild reads, which it says back (card L24b)",
+    ("control", "lift"): "the computer whose retire hold --lift lifts, a device's name (card L25c)",
 }
 # Patterns that take a line of any text.
 FREE_PATTERNS = {"text", "assignment", "secret_file"}
@@ -309,6 +310,7 @@ PATTERN_OF: dict[str, dict[str, str]] = {
         "--rebuild": "secret_file",
         "--export": "secret_file",
         "--on": "machine_address",
+        "--lift": "text",
     },
     "mcp": {
         "--approve": "agent_approve",
@@ -392,6 +394,7 @@ EXAMPLE_OF: dict[str, dict[str, str | None]] = {
         "--rebuild": "~/controller.age",
         "--export": "~/fleet.age",
         "--on": "ctl.example.net",
+        "--lift": None,
     },
     "mcp": {
         "--approve": None,
