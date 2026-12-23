@@ -140,6 +140,7 @@ __all__ = [
     "listed",
     "listed_refusal",
     "lost_clones",
+    "marked",
     "members",
     "open_for_run",
     "open_machines",
@@ -1302,6 +1303,23 @@ def retire_refusal(held: FleetRecord, names: Sequence[str]) -> str | None:
     return said(RETIRE_LEFT, {**values, "retire": Line("control", {"retire": True}, host_flag="")})
 
 
+def marked(host: Host) -> None:
+    """None where host's pool's mark lets a run change host's fleet, as requested judges it first; else Refused, in
+    the mark's sentence or why the pool could not be read: an image job's at a controller (card L79)."""
+    try:
+        comment = _pool(host).comment
+    except (ProxmoxError, TransportError) as error:
+        raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
+    _marked(host, comment)
+
+
+def _marked(host: Host, comment: str) -> None:
+    handed = host.home.handed
+    rule = mark.refusal(comment, host.fleet, None if handed is None else handed.controller)
+    if rule is not None:
+        raise Refused(sentence(rule))
+
+
 def requested(
     host: Host,
     names: Sequence[str] = (),
@@ -1345,10 +1363,7 @@ def requested(
     try:
         pool = _pool(host)
         if change:
-            handed = host.home.handed
-            rule = mark.refusal(pool.comment, host.fleet, None if handed is None else handed.controller)
-            if rule is not None:
-                raise Refused(sentence(rule))
+            _marked(host, pool.comment)
         everyone = _members(host, pool)
         if mine:
             listed(host.home, vms=tuple(each.name for each in everyone if each.name))

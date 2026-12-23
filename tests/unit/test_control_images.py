@@ -16,7 +16,8 @@ refuses, why is given in its place. Then the golden of the key is built, as a de
 VM taking the fleet key; a golden that fails fails the job. A collection deletes the goldens past their age and the
 build VMs runs left; an error on one host is that host's line, and it goes on to the next. No job of these kinds is
 granted anything but the change token, a build its own host's alone, only a build may sign through the key holder's
-relay, and none reaches the hypervisor as root.
+relay, and none reaches the hypervisor as root. Each judges its host's pool's mark before anything, as a changing run's
+requested judges it at a controller (card L79): a mark that is not its own control VM's fails it, nothing written.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import dataclasses
 import os
 import threading
 from collections.abc import Mapping
@@ -51,7 +53,8 @@ from claude_vm.control.service import api as served
 from claude_vm.control.service import attention, schedule
 from claude_vm.engine import golden, template
 from claude_vm.engine.record import Record
-from claude_vm.fleet import mark, secrets
+from claude_vm.fleet import mark, paths, secrets
+from claude_vm.fleet import record as fleet_record
 from claude_vm.fleet.overrides import Value
 from claude_vm.pve import privileges
 from claude_vm.pve import record as block
@@ -64,15 +67,26 @@ OLD = "2026-11-01T00:00:00Z"
 BUILD, COLLECT = names.BUILD_IMAGES, names.COLLECT_IMAGES
 FLEET = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF7FleetsTestKeyDoNotUse0000000000000000000 aw-fleet"
 FLEET_ID = "f1ee7000-0000-4000-8000-00000000f1ee"
+OTHER = "0be70000-0000-4000-8000-0000000000be"
+HANDED_RECORD = dataclasses.replace(fleet_record.first(FLEET_ID), format=fleet_record.CONTROLLED, controller=CONTROLLER)
 
 
 @pytest.fixture(autouse=True)
 def handed_over(request: pytest.FixtureRequest) -> None:
     """The pool's mark of a test's fake naming the control VM, as a hand-over leaves it, since these jobs run only at
-    a controller (test_control_opening.py's CONTROLLER, card L72)."""
+    a controller (test_control_opening.py's CONTROLLER, card L72); its host given the record the import writes, naming
+    it, and the own ID the service hands (paths.Handed.controller), by which the job judges that mark (card L79)."""
     for name, base in (("lab", lambda found: found.base), ("api", lambda found: found.fleet.base)):
         if name in request.fixturenames:
-            mark_pool(base(request.getfixturevalue(name)), FLEET_ID, controller=CONTROLLER)
+            found = request.getfixturevalue(name)
+            mark_pool(base(found), FLEET_ID, controller=CONTROLLER)
+            host = found.host
+            host.fleet, host.home = HANDED_RECORD, _home(CONTROLLER)
+
+
+def _home(own: str) -> SimpleNamespace:
+    """A job's fleet's home as the images' work reads it: what the service handed, the control VM's own ID own."""
+    return SimpleNamespace(handed=paths.Handed("", "", "", lambda name: None, (), own))
 
 
 class Ctx:
@@ -558,6 +572,45 @@ def test_on_the_seed_route_the_job_builds_through_the_grant_and_without_it_leave
     [said] = [text for text in ctx.said() if "lacks the seed route's grant" in text]
     assert api.writes() == [] and FREE not in api.guests()
     assert all(f"{name} on " in said for _, held in privileges.SEED_ROUTE for name in held), said
+
+
+def test_an_image_job_changes_nothing_on_a_pool_whose_mark_is_not_its_control_vm_s_and_runs_on_one_that_is(
+    lab: Lab,  # noqa: F811
+    monkeypatch,
+) -> None:
+    """Card L79: before anything on its host, a build and a collection judge the pool's mark as requested judges a
+    changing run's at a controller (mark.at_control, by the own ID the service hands, never the record's): another
+    control VM's mark, a mark of none, none at all, another fleet's, and the hand-over's mark where the job's own ID is
+    another's each fail the job in the mark's words, with no write to the host; the hand-over's mark of its own ID
+    lets the collection delete what it would have."""
+    _recorded(lab)
+    _no_root(monkeypatch)
+    baked = _baked(monkeypatch, lab, files=BUILD_VM)
+    _set(lab.host, **{golden.SETTING: True})
+    old = {"kind": "golden", "uuid": "{uuid}", "job": JOB, "key": "e" * 64, "built": OLD, "build": "1"}
+    lab.plant(9300, PREFIX + "e" * 12, old, template=True)
+    refused = (
+        (mark.Mark(FLEET_ID, OTHER).line, CONTROLLER, "which holds the pool: change the fleet at that control VM"),
+        (mark.Mark(FLEET_ID, mark.NONE).line, CONTROLLER, "names no control VM: the hand-over to it"),
+        ("", CONTROLLER, "the pool's comment carries no mark of a fleet"),
+        (mark.Mark(OTHER, CONTROLLER).line, CONTROLLER, f"the pool's mark names another fleet, {OTHER}"),
+        (mark.Mark(FLEET_ID, CONTROLLER).line, OTHER, f"this fleet has a control VM ({CONTROLLER}): change it there"),
+    )
+    for comment, own, words in refused:
+        _pve(lab.base, "PUT", "pools", poolid=ENGINE_POOL, comment=comment)
+        lab.host.home = _home(own)
+        build, ended = _built(lab.host, route=SHARED)
+        collect = Ctx(COLLECT)
+        swept = asyncio.run(images.Collect(_opened(lab.host))(collect))  # type: ignore[arg-type]
+        assert (ended, swept) == (images.FAILED, images.FAILED), (words, build.events, collect.events)
+        for ctx, unworked in ((build, images.UNBUILT), (collect, images.UNTENDED)):
+            [said] = ctx.said()
+            assert said.startswith(unworked.format(why="")) and words in said, (words, said)
+        assert lab.writes() == [] and baked == [] and 9300 in lab.vms(), words
+    mark_pool(lab.base, FLEET_ID, controller=CONTROLLER)
+    lab.host.home = _home(CONTROLLER)
+    assert asyncio.run(images.Collect(_opened(lab.host))(Ctx(COLLECT))) == images.SUCCEEDED  # type: ignore[arg-type]
+    assert 9300 not in lab.vms() and lab.writes() != []
 
 
 def test_the_collection_job_deletes_the_goldens_past_their_age_and_the_build_vms_left(
