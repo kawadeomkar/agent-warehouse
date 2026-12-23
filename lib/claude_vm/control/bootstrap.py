@@ -223,6 +223,7 @@ FORGOTTEN: Final = (
     "This computer's copy of the bootstrap key is removed, so that a key the control VM's cloud-init writes back"
     " opens nothing."
 )
+FORGOTTEN_ON: Final = "This computer's copy of the bootstrap key is removed."
 UNHANDED: Final = "error: {folder} names no tailnet name of the controller's: what was made stays"
 # §16.11
 HANDING_VMS: Final = (
@@ -3123,7 +3124,7 @@ def _half(half: Half) -> Halves:
             raise Refused(MARK_LOST.format(why=one_line(str(error), 300).removeprefix("error: "))) from None
         return " ".join(told)
 
-    async def adopted_handed(controller: str, pool: Callable[[], Awaitable[None]]) -> str:
+    async def adopted_handed(controller: str, pool: Callable[[], Awaitable[None]] | None) -> str:
         opened = at_fleet.key
         status, text = await adopted_over(ctx, home, controller, environ, opened, say=say, pool=pool)
         adopted_ends.append(status)
@@ -3143,7 +3144,7 @@ def _half(half: Half) -> Halves:
             await asyncio.to_thread(held_key, folder)
         imported_said = "" if restoring is not None or before else await imported(at, controller)
         adopted_said = ""
-        if not logins:
+        if not logins and at_fleet.every:
             say("Signing in as the host's administrator: the last step names the controller in the pool's mark.")
         admins: list[Administrator] = []
         try:
@@ -3172,7 +3173,7 @@ def _half(half: Half) -> Halves:
                     await pool_marked(admin, each, controller, True)
 
             if restoring is None:
-                adopted_said = await adopted_handed(controller, pools_named)
+                adopted_said = await adopted_handed(controller, pools_named if at_fleet.every else None)
             else:
                 await pools_named()
         except (ProxmoxError, TransportError) as error:
@@ -3183,7 +3184,8 @@ def _half(half: Half) -> Halves:
         await asyncio.to_thread(_marked, home, controller, True)
         await asyncio.to_thread(forget_key, folder)
         taken_said = "" if restoring is not None else await took(controller)
-        told = (left, imported_said, vms_said, one_line(str(answer["said"]), 300), adopted_said, FORGOTTEN)
+        forgotten = FORGOTTEN if half.noun == VM_NOUN else FORGOTTEN_ON
+        told = (left, imported_said, vms_said, one_line(str(answer["said"]), 300), adopted_said, forgotten)
         told = (*told, taken_said)
         return " ".join(part for part in told if part)
 

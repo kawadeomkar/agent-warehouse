@@ -345,12 +345,18 @@ def imported(
         raise Unhanded(f"The export's files were not put in {root}: {type(error).__name__}.") from None
     _written(root / record.SELF_FILE, f"{controller}\n".encode(), account)
     _written(marker, f"{digest}\n".encode())
-    said = (
-        f"The controller imported the fleet {found.fleet}: its files in the service's state folder, {len(carried)}"
-        f" secrets in the key holder's store, {len(filed)} VMs' host keys filed for the fleet key and {hops} hosts' hop"
-        " keys kept."
-    )
-    return {"ok": True, "said": said, "imported": True}
+    return {"ok": True, "said": imported_said(found.fleet, len(carried), len(filed), hops), "imported": True}
+
+
+def imported_said(fleet: str, secrets: int, vms: int, hops: int) -> str:
+    """What the import step says of fleet: its files, then each count that is not nought, singular or plural by it."""
+    parts = ["its files in the service's state folder"]
+    parts += [f"{secrets} {'secret' if secrets == 1 else 'secrets'} in the key holder's store"] if secrets else []
+    vm, host = ("VM's" if vms == 1 else "VMs'"), ("host's" if hops == 1 else "hosts'")
+    parts += [f"{vms} {vm} host keys filed for the fleet key"] if vms else []
+    parts += [f"{hops} {host} hop keys kept"] if hops else []
+    listed = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+    return f"The controller imported the fleet {fleet}: {listed}."
 
 
 def _fleet_written(

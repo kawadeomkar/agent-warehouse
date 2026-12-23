@@ -302,17 +302,21 @@ def test_a_refusal_after_the_enrolment_names_the_machine_and_says_the_account_st
 
 def test_a_hand_over_s_line_to_run_again_is_control_on_s_once() -> None:
     """Card L20i's run in containers: the hand-over's sentences (adopted.py's, taken.py's) name control's run again by
-    its line, program first; under --on each says --on's line once, never the program twice."""
+    its line, program first; under --on each says --on's line once, never the program twice. Card L86: one machine
+    left is said as one, two as two."""
     from claude_vm.control import adopted
     from claude_vm.control.client import taken
 
     noun, line = on.spoken("ctl.example.net", {"on": "ctl.example.net"})
     again = on.printer.said("{line}", {"line": line})
-    left = adopted._said(adopted.STILL, names="on-b")
+    for left, them in ((["on-b"], "it"), (["on-b", "on-c"], "them")):
+        still = adopted._still(left)
+        assert still.startswith(f"Still to hand over, on this computer's record's list: {', '.join(left)}. "), still
+        assert bootstrap.worded(still, noun, line).endswith(f" {again} run again goes on from {them}.")
     filled = {"names": "on-b", "vault": "/fleet/vault.age", "control": taken.Line("control", {})}
-    kept = on.printer.said(taken.LEFT_TO_HAND, filled)
-    assert bootstrap.worded(left, noun, line).endswith(f" {again} run again goes on from them.")
-    assert bootstrap.worded(kept, noun, line).endswith(f": {again} goes on from them.")
+    kept = on.printer.said(taken.LEFT_TO_HAND_ONE, filled)
+    assert bootstrap.worded(kept, noun, line).endswith(f"the run that hands it over: {again} goes on from it.")
+    assert kept.startswith("The adopted machine on-b is still to hand over, so ")
     assert again.startswith("aw control --on ctl.example.net") and again.count("aw") == 1
 
 

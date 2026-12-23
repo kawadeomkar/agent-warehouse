@@ -206,7 +206,7 @@ async def test_the_controller_imports_the_export_into_its_key_holder_and_its_fle
     # test: review 685's H2, the key holder keeps claude_code_settings and the service's fleet folder none of it
     assert sorted(p.name for p in fleet.iterdir()) == sorted(["fleet.json", hopkeys.FILE, "hosts"])
     # test: review 649's M1, the export's hop key of pve is kept under pve's name, 0600, in the service's fleet folder
-    assert hopkeys.read(paths.held(root), "pve") == (HOP_KEY,) and "hop keys kept" in str(answer["said"])
+    assert hopkeys.read(paths.held(root), "pve") == (HOP_KEY,) and "1 host's hop keys kept." in str(answer["said"])
     assert hopkeys.path(paths.held(root)).stat().st_mode & 0o777 == 0o600
     assert (marks / handover.FLEET_IMPORTED).read_text().strip() == _request(data, None)["digest"]
     versions = held.names()
@@ -241,7 +241,35 @@ async def test_the_controller_imports_a_fleet_of_machines_alone_its_machines_pla
     fleet = paths.fleet_dir(paths.held(root))
     assert sorted(p.name for p in fleet.iterdir()) == ["fleet.json", machines.FILE]
     assert [each.name for each in machines.load(paths.held(root), vms=())] == ["pi"]
-    assert "0 hosts' hop keys kept" in str(answer["said"])
+    # test: card L86, a fleet with no host is said with no count of VMs or hosts, which it has none of
+    assert answer["said"] == handover.imported_said(FLEET, 1, 0, 0), answer
+    assert answer["said"].endswith(": its files in the service's state folder and 1 secret in the key holder's store.")
+
+
+@pytest.mark.parametrize(
+    ("counts", "listed"),
+    [
+        ((0, 0, 0), "its files in the service's state folder"),
+        (
+            (1, 1, 1),
+            "its files in the service's state folder, 1 secret in the key holder's store, 1 VM's host keys"
+            " filed for the fleet key and 1 host's hop keys kept",
+        ),
+        (
+            (3, 2, 2),
+            "its files in the service's state folder, 3 secrets in the key holder's store, 2 VMs' host keys"
+            " filed for the fleet key and 2 hosts' hop keys kept",
+        ),
+        (
+            (2, 0, 1),
+            "its files in the service's state folder, 2 secrets in the key holder's store and 1 host's hop keys kept",
+        ),
+    ],
+)
+def test_the_import_s_words_leave_out_each_count_of_nought_and_say_one_singular(counts, listed) -> None:
+    """Card L86: the import step's sentence names the fleet's files, then each of its secrets, VMs' host keys and
+    hosts' hop keys it holds one of, by its count, singular for one; a part with nothing in it is left out."""
+    assert handover.imported_said(FLEET, *counts) == f"The controller imported the fleet {FLEET}: {listed}."
 
 
 @pytest.mark.anyio
@@ -616,6 +644,38 @@ async def test_the_service_keeps_each_take_in_the_fleet_s_folder_and_refuses_one
     read = service_main._taken_read(fleet)  # type: ignore[arg-type]
     answers = [await read.handler({"machine": machine}, None) for machine in (VM, third)]  # type: ignore[arg-type]
     assert answers == [{"taken": True}, {"taken": False}] and read.method == api.TAKEN
+
+
+def test_with_no_vm_handed_the_take_names_none_and_the_machines_left_by_their_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Card L86: a hand-over that handed no VM (a fleet with no Proxmox host) says the vault kept or gone naming no VM,
+    and the adopted machines the record still hands over singular for one, plural for two."""
+    from claude_vm.control import bootstrap
+    from claude_vm.schema import printer
+
+    monkeypatch.setattr(taken, "_one", lambda *given: taken.TOOK_END)
+
+    def computer(at: Path, left: tuple[str, ...]) -> tuple[Any, Any]:
+        where, controller = _computer(at)
+        kept = json.loads((controller.folder / "bootstrap.json").read_text())
+        (controller.folder / "bootstrap.json").write_text(json.dumps({**kept, "handed": []}))
+        bootstrap._marked(where, CONTROLLER, True, left)
+        return where, controller
+
+    for left, sentence in ((("on-b",), taken.LEFT_TO_HAND_ONE), (("on-b", "on-c"), taken.LEFT_TO_HAND)):
+        where, controller = computer(tmp_path / str(len(left)), left)
+        every, lines = taken.take(controller, tmp_path, where, {}, err=io.StringIO())
+        filled = {"names": ", ".join(left), "vault": sealed.path(where), "control": taken.Line("control", {})}
+        assert every and lines == [printer.said(sentence, filled)], lines
+    where, controller = computer(tmp_path / "gone", ())
+    every, lines = taken.take(controller, tmp_path, where, {}, err=io.StringIO())
+    assert every and lines[-1].startswith(taken.UNVAULTED_ALONE.format(vault=sealed.path(where))), lines
+    where, controller = computer(tmp_path / "changed", ())
+    key = vaultkey.open(where, key_file=None, key_command=[], environ={}, terminal=False)
+    sealed.put(where, key, "token", Secret(TOKEN), host="pve")
+    every, lines = taken.take(controller, tmp_path, where, {}, err=io.StringIO())
+    assert every and lines == [taken.VAULT_CHANGED_ALONE.format(vault=sealed.path(where))], lines
 
 
 def test_a_vault_changed_since_the_export_the_controller_imported_stays_and_so_does_a_key_an_export_is_sealed_to(
