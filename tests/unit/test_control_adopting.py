@@ -168,18 +168,15 @@ def test_a_stop_after_each_step_is_finished_by_a_run_again_the_line_once_and_the
     assert pi.writes == 1 and len(pi.holding()) == 1 and pi.read() == marker.Fields(FLEET, CONTROLLER)
 
 
-def test_run_sends_machines_yml_first_adopts_the_listed_alone_and_asks_the_controller_the_rest(
-    tmp_path, monkeypatch, capsys
-) -> None:
+def test_run_adopts_the_listed_alone_and_asks_the_controller_the_rest(tmp_path, monkeypatch, capsys) -> None:
     """review 700's H4 (a cancel asks nothing, said UNASKED), H5 (the run's own words reach deploy) and M4 (--check
-    sends nothing)."""
+    reaches the controller's ask as given); machines.yml is sent before it by remote.client alone (review 703's M1)."""
     from claude_vm.cli.before import RunWords
 
     home = _home(tmp_path, CLIENT)
     acts: list[object] = []
     monkeypatch.setattr(fleets, "listed_names", lambda where, names: tuple(each for each in names if each == "pi"))
     monkeypatch.setattr(remote, "agents_device", lambda controller: controller == "agent")
-    monkeypatch.setattr(bootstrap, "_relisted", lambda *_: acts.append("sent") or bootstrap.LISTED_SENT)
     ending = [EXITS["done"]]
 
     def deployed(run, *, handing, **values):
@@ -195,7 +192,7 @@ def test_run_sends_machines_yml_first_adopts_the_listed_alone_and_asks_the_contr
     assert acts == []
     status, rest = adopting.run(home, CLIENT, "c", words, values, {})  # type: ignore[arg-type,misc]
     assert status == EXITS["done"] and rest == {"names": ["box", "pi"], "adopt": None}
-    assert acts == ["sent", ("deploy", words, ["pi"], True)] and acts[1][1] is words
+    assert acts == [("deploy", words, ["pi"], True)] and acts[0][1] is words
     acts.clear()
     status, rest = adopting.run(home, CLIENT, "c", words, {**values, "check": True}, {})  # type: ignore[arg-type,misc]
     assert acts == [("deploy", words, ["pi"], True)] and rest == {"names": ["box", "pi"], "adopt": None, "check": True}
@@ -205,14 +202,6 @@ def test_run_sends_machines_yml_first_adopts_the_listed_alone_and_asks_the_contr
     assert adopting.run(home, CLIENT, "c", words, values, {}) == (EXITS["cancelled"], None)  # type: ignore[arg-type]
     err = capsys.readouterr().err
     assert "Stopped before aw deploy box pi was asked of the controller: nothing was asked of it" in err, err
-
-    def unsent(*_):
-        raise bootstrap.Refused(bootstrap.LISTED_UNSENT.format(why="it did not answer"))
-
-    acts.clear()
-    monkeypatch.setattr(bootstrap, "_relisted", unsent)
-    assert adopting.run(home, CLIENT, "c", words, values, {}) == (EXITS["failed"], None)  # type: ignore[arg-type]
-    assert acts == []
 
 
 def test_only_ssh_config_of_listed_machines_at_a_client_runs_here(monkeypatch) -> None:
@@ -243,35 +232,42 @@ def test_only_ssh_config_of_listed_machines_at_a_client_runs_here(monkeypatch) -
     assert refreshed == [("pi",)]
 
 
-def test_each_verb_at_a_client_naming_a_listed_machine_sends_machines_yml_first_and_one_naming_none_sends_none(
+def test_remote_client_sends_machines_yml_once_before_a_verb_naming_a_machine_and_never_for_a_read_or_an_agent(
     tmp_path, monkeypatch, capsys
 ) -> None:
-    """Card L44c: remote.relisted, before every verb asked of the controller (login, code, logs, the rest), sends the
-    file where a name it is given (names, or name) is a listed machine, its sentence said, and stops the verb where
-    the send fails; a verb naming none, or a file the reader refuses, sends nothing (remote.client's own order)."""
-    home = _home(tmp_path, CLIENT)
-    sent: list[object] = []
-    monkeypatch.setattr(fleets, "listed_names", lambda where, names: tuple(each for each in names if each == "pi"))
-    monkeypatch.setattr(bootstrap, "_relisted", lambda *given: sent.append(given[1]) or bootstrap.LISTED_SENT)
-    for values in ({"name": "box"}, {"names": ["box"]}, {}, {"name": None}):
-        assert remote.relisted(home, CLIENT, values, {}) is None
-    assert sent == []
-    for values in ({"name": "pi"}, {"names": ["box", "pi"]}):
-        assert remote.relisted(home, CLIENT, values, {}) is None
-    assert sent == [CONTROLLER] * 2 and capsys.readouterr().err == f"{bootstrap.LISTED_SENT}\n" * 2
+    """Card L44c (review 703's H2, M1, M3, L7), through remote.client: a verb whose words name a machine (vm_name)
+    sends the file first, once on a deploy's road too, whatever the file lists now; a send that fails asks the
+    controller nothing (exit 2); --check, status, a word that names no machine and an agents' device send nothing."""
+    from claude_vm.control.client import state
+    from claude_vm.schema.words import VERBS
+
+    home, events, device = _home(tmp_path, CLIENT), [], ["c"]
+    monkeypatch.setattr(state, "switch", lambda *given: device[0])
+    monkeypatch.setattr(remote, "agents_device", lambda controller: controller == "agent")
+    monkeypatch.setattr(bootstrap, "_relisted", lambda *given: events.append("sent") or bootstrap.LISTED_SENT)
+    monkeypatch.setattr(remote, "asked", lambda controller, at, verb, *rest, **more: events.append(verb.name) or 0)
+    monkeypatch.setattr(adopting, "run", lambda *given: None)
+
+    def client(verb: str, **values: object) -> int:
+        return remote.client(home, CLIENT, VERBS[verb], None, values, environ={})  # type: ignore[arg-type]
+
+    assert client("login", names=["pi"]) == 0 and client("deploy", names=["gone"], only="configure") == 0
+    assert events == ["sent", "login", "sent", "deploy"] and capsys.readouterr().err.count("controller's copy") == 2
+    events.clear()
+    assert client("deploy", names=["pi"], check=True) == client("status", names=["pi"]) == client("login") == 0
+    assert client("settings", name="pi") == 0
+    device[0] = "agent"
+    assert client("login", names=["pi"]) == 0
+    assert events == ["deploy", "status", "login", "settings", "login"], events
+    device[0] = "c"
+    events.clear()
 
     def unsent(*_):
         raise bootstrap.Refused(bootstrap.LISTED_UNSENT.format(why="it did not answer"))
 
     monkeypatch.setattr(bootstrap, "_relisted", unsent)
-    assert remote.relisted(home, CLIENT, {"name": "pi"}, {}) == EXITS["failed"]
+    assert client("login", names=["pi"]) == EXITS["failed"] and events == []
     assert "was not sent: it did not answer" in capsys.readouterr().err
-
-    def unread(*_):
-        raise fleets.Refused("machines.yml is unread")
-
-    monkeypatch.setattr(fleets, "listed_names", unread)
-    assert remote.relisted(home, CLIENT, {"name": "pi"}, {}) is None
 
 
 def test_a_deploy_at_a_client_adopts_here_then_asks_the_controller_and_exits_the_worse() -> None:

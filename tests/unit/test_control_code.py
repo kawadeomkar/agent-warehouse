@@ -317,7 +317,7 @@ def test_code_at_a_client_is_the_client_s_own_run_never_a_request_of_the_service
     monkeypatch.setattr(state, "switch", lambda *given: controller)
     monkeypatch.setattr(client_code, "word", lambda *given: worded.append(given) or 0)
     monkeypatch.setattr(remote, "asked", lambda *given, **more: pytest.fail("code was asked of the service"))
-    verb, kept = SimpleNamespace(name=remote.CODE), SimpleNamespace(controller=CONTROLLER)
+    verb, kept = SimpleNamespace(name=remote.CODE, words=None), SimpleNamespace(controller=CONTROLLER)
     where = paths.home(REPO)
     assert remote.client(where, kept, verb, None, {"name": "alpha"}, environ={}) == 0  # type: ignore[arg-type]
     assert [(given[0], given[1], given[4]) for given in worded] == [(where, controller, {"name": "alpha"})]
