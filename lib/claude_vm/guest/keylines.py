@@ -155,13 +155,14 @@ class Removed:
 @dataclasses.dataclass(frozen=True)
 class Added:
     """A key's line put on an account (add): the file, as AuthorizedKeysFile names it, that holds it now; its state
-    there, added or held (a line of the key stood there already); where the files came from (SSHD or DEFAULTED); and
-    whether sshd -T named an AuthorizedKeysCommand."""
+    there, added or held (a line of the key stood there already); where the files came from (SSHD or DEFAULTED);
+    whether sshd -T named an AuthorizedKeysCommand; and whether the add gave the file's last line a newline first."""
 
     file: str
     state: str
     source: str
     command: bool = False
+    newline: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -348,6 +349,8 @@ def added_outcome(
         return NotReached(BAD_ANSWER)
     if set(line) == {"file", "state"} and state in ("added", "held"):
         return Added(word, str(state), source, command)
+    if set(line) == {"file", "state", "newline"} and state == "added" and line["newline"] is True:
+        return Added(word, str(state), source, command, newline=True)
     if set(line) == {"file", "state"} and state in ("absent", "declined"):
         return File(word, str(state))
     found = _file(word, line, frozenset({"refused", "failed"}))
@@ -529,12 +532,13 @@ async def remove(
     started: Callable[[Process], None] | None = None,
     stand_in: str | None = None,
     person: str = "",
+    newline: str = "",
 ) -> Removed | NotReached:
     """Each line whose key is one of keys, or whose fingerprint typed gives with target's name typed, or given gives,
     taken out of every file sshd reads for target's account, or person's (list's), as list finds them or listed's
-    where given (no second sshd -T), by keylines-remove as that account; name, target's in sentences. Refused before
-    anything changes where the name typed is not target's (a listed machine's identity), or a key is one this
-    computer's ssh offers or may offer."""
+    where given (no second sshd -T), by keylines-remove as that account, and newline's file's last newline where add
+    gave it (Added.newline) and the line taken is the last; name, target's in sentences. Refused before anything
+    changes where the name typed is not target's, or a key is one this computer's ssh offers or may offer."""
     asked = [key.fingerprint if isinstance(key, ssh_keys.Key) else None for key in keys]
     if None in asked:
         raise Refused("a key is removed by its type and base64, a Key")
@@ -578,6 +582,7 @@ async def remove(
         "files": [*words],
         "remove": sorted(removing),
         "keep": sorted(own.fingerprints),
+        **({"newline": newline} if newline in words else {}),
     }
     on = {"limits": limits, "env": env, "python": python, "started": started, "person": person}
     outcome = await remote.helper(job, target, REMOVE, asked=request, as_root=False, **on)
