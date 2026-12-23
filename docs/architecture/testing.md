@@ -846,7 +846,12 @@ and its folder's kept) and the third, finds the first's edited line by its key a
 own key still in on all three, and the record hands nothing over. After each run the controller's machine is checked as
 the `controller` scenario checks its own (its accounts, folders, files, unit texts and inputs, under `own`, every unit
 it starts active and systemd holding each text as written) and as still the person's: their login to it from the
-computer works, and `sshd -T`'s password lines for it are as the prepare found them.
+computer works, and `sshd -T`'s password lines for it are as the prepare found them. Each run's words are read whole,
+their whitespace one space (`_words`, card L86): the first names the two machines left as two, in `STILL`'s own sentence
+of `--on`'s line, and never as one, the record's controller as the hand-over's, this computer's key removed with no
+cloud-init, and the plan's second copy, way back and export with no host; the run again names the vault as the
+import's alone. Neither says the pool's whence or mark, Proxmox, `control --rebuild`, a host's sign-in, cloud-init
+writing back, a count of nought of VMs or hosts, or the VMs handed (`NOT_THERE`).
 
 The `controller` scenario converges the add-on's role, `roles/controller/`, on a container that boots systemd. Its
 prepare lays a release there with `molecule/controller/driver.py`: uv's own CPython of this checkout's version, as the

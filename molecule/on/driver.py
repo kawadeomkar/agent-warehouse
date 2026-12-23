@@ -36,7 +36,7 @@ import subprocess
 import sys
 import sysconfig
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -612,21 +612,23 @@ def _line_of(text: str, fleet: str, controller_id: str) -> list[str]:
 
 NOT_THERE = (
     init.POOL_S,
+    "pool's mark",
+    "Proxmox",
+    "control --rebuild",
     "Signing in as the host's administrator",
     "cloud-init writes back",
     " 0 VMs'",
     " 0 hosts'",
-    f"The adopted machines {STOPPED} are",
     "Every VM the hand-over handed",
 )
 
 
-def _words(state: Path, label: str, wanted: list[str], failed: list[str]) -> None:
-    """The run label's transcript, its whitespace one space: each of wanted said, and none of NOT_THERE, the words a
-    run at a fleet with no Proxmox host never says (card L86): a pool, a host's sign-in, a cloud-init of the
-    controller's machine, a count of nought, one machine as many, a VM."""
+def _words(state: Path, label: str, wanted: list[str], failed: list[str], unsaid: Sequence[str] = ()) -> None:
+    """The run label's transcript, its whitespace one space: each of wanted said, and none of NOT_THERE (card L86) nor
+    of unsaid: the pool's whence and mark, Proxmox, control --rebuild, a host's sign-in, cloud-init writing back, a
+    count of nought of VMs or hosts, and the VMs handed."""
     plain = " ".join((state / f"{label}.txt").read_text().split())
-    failed += [f"the {label} run says {each!r}, which is not there" for each in NOT_THERE if each in plain]
+    failed += [f"the {label} run says {each!r}, which is not there" for each in (*NOT_THERE, *unsaid) if each in plain]
     failed += [f"the {label} run does not say {each!r}" for each in wanted if each not in plain]
 
 
@@ -646,7 +648,6 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
     over = seen["record"].get("handing over") or []
     if sorted(over) != [STOPPED, REFUSING] or controller_id in (None, "none"):
         failed.append(f"the computer's record after the first run: {seen['record']}")
-
     # the refused proof and its undo said: the computer's reads as root on REFUSING took the vault's password first
     whole = " ".join((state / "first.txt").read_text().split())
     if f"{REFUSING}: the controller's login was not proved" not in whole or adopted.UNDONE not in whole:
@@ -688,9 +689,16 @@ def _first_cases(state: Path, told: dict[str, Any], failed: list[str]) -> dict[s
         failed.append("control --on installed a machine-wide firewall or unattended-upgrades on the person's machine")
     if (page := first.get("page", {})).get("code said") != page.get("computer", {}).get("code"):
         failed.append(f"the passkey's page showed another code than the run said: {page}")
-    left = f"The adopted machine {STOPPED} is still to hand over"
-    wanted = [left, f"(its controller, {controller_id}, {adopted.WHENCE})", bootstrap.FORGOTTEN_ON, "goes on from it."]
-    _words(state, "first", wanted, failed)
+    from claude_vm.control import on
+
+    noun, line = on.spoken(MACHINE, {"on": MACHINE})
+    left = ", ".join(over)
+    still = bootstrap.worded(adopted._still(over), noun, line)
+    wanted = [still, f"The adopted machines {left} are still to hand over", bootstrap.FORGOTTEN_ON]
+    wanted += [f"(its controller, {controller_id}, {adopted.WHENCE})", on.SECOND_ALONE.strip()]
+    wanted += [on.UNREACHED_ALONE.strip(), bootstrap.EXPORTING_ALONE.partition("}")[2]]
+    one = bootstrap.worded(adopted._said(adopted.STILL_ONE, names=left), noun, line)
+    _words(state, "first", wanted, failed, (one, f"The adopted machine {left} is"))
     return {"first": first, "seen": seen}
 
 

@@ -271,7 +271,11 @@ pool's mark names a controller its record does not.
 
 Every plan also says never to start a second copy of the controller beside one that runs, from a backup or another
 control VM on Proxmox (no marker tells two copies apart, so each machine would have two drivers); a lost control VM is
-rebuilt from its export once it is stopped (`aw control --rebuild`, below), whose plan says so in its own words. And it
+rebuilt from its export once it is stopped (`aw control --rebuild`, below), whose plan says so in its own words. At a
+fleet of machines alone (`aw control --on`) the plan names no Proxmox, rebuild or pool's mark: a second copy is never
+started from a backup or on another machine, and it says plainly that nothing rebuilds a lost controller there yet,
+since `aw init --import` does not read that fleet's export; a computer of the fleet's record is brought up by copying
+the fleet's folder to it from a computer that has it. And it
 says that "only a person" means a person at a terminal: what is asked at a terminal (a typed name, a yes, and an
 approval under `approvals_cli: typed:`) an agent with a shell and a pseudo-terminal can type too; a passkey it cannot
 give, and the MCP tool never types.
