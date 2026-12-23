@@ -1,7 +1,8 @@
 """control --retire's acts at this computer on its own folders (card L63, §16.11): imported, the hand-back (a control
-VM's export sealed to this computer's key to the controller's saves, the store's identity wrapped for that key) read
-into the fleet's vault over the home that holds the fleet, each VM's host key it carries filed where none is and one
-that differs refused before anything is written; standalone, the retired controller's client folder gone."""
+VM's export sealed to this computer's key to the controller's saves, the store's identity wrapped for that key), or for
+init --import --take-over the controller's last export, its store opened by the passphrase (card L25d), read into the
+fleet's vault over the home that holds the fleet, each VM's host key it carries filed where none is and one that
+differs refused before anything is written; standalone, the retired controller's client folder gone."""
 
 from __future__ import annotations
 
@@ -21,9 +22,10 @@ if TYPE_CHECKING:
     from claude_vm.secret import Secret
 
 IMPORTED: Final = (
-    "Imported the hand-back {file}: {count} of the fleet's secrets sealed in this computer's vault {vault}, to {key};"
-    " {filed}."
+    "Imported {what} {file}: {count} of the fleet's secrets sealed in this computer's vault {vault}, to {key}; {filed}."
 )
+HAND_BACK: Final = "the hand-back"
+EXPORT: Final = "the export"
 FILED: Final = "{count} VM(s)' host keys filed in {file} where it filed none, {already} filed there already"
 TAKEN_OUT: Final = " Taken out of the vault, as the hand-back holds them no longer (the controller's doing): {names}."
 LEFT_ASIDE: Final = (
@@ -32,6 +34,11 @@ LEFT_ASIDE: Final = (
 UNHANDED: Final = (
     "error: {file} is no hand-back this computer opens ({why}): nothing was imported, and {retire} run again asks the"
     " controller for it again"
+)
+UNEXPORTED: Final = (
+    "error: {file} is no export of the controller's that this computer and the passphrase open ({why}): nothing was"
+    " imported; {retire} run again with the controller's last export this computer collected and the store's"
+    " passphrase takes it"
 )
 UNRECORDED: Final = "error: {record} is not there, so no fleet's home takes the hand-back: nothing was imported"
 DIFFERS: Final = (
@@ -87,14 +94,13 @@ def _read(path: Path) -> bytes:
         raise Unhanded(f"it cannot be read: {plain_text(error.strerror or type(error).__name__)}") from None
 
 
-def opened(data: bytes, key: Any) -> tuple[dict[str, Secret], dict[str, str], str]:
-    """The hand-back data opened with key, this computer's to the controller's saves: the secrets of its store that are
-    the fleet's vault's (fleet/secrets.py's closed list), opened with the store's identity its wrap gives, each VM's
-    host key by its identity (export.vm_host_keys), and the digest of what it opened (keys/store.py's handed, ruling
-    694). Unhanded where it is no control VM's export, carries no wrap or none that key opens, or its store does not
-    open with it. Writes nothing."""
+def opened(data: bytes, key: Any, passphrase: Secret | None = None) -> tuple[dict[str, Secret], dict[str, str], str]:
+    """The hand-back data opened with key, this computer's to the controller's saves: its store's secrets that are the
+    vault's (fleet/secrets.py), opened by its wrap or, given passphrase, its passphrase slot (card L25d), each VM's host
+    key (export.vm_host_keys) and the digest of what it opened (store.handed, ruling 694). Unhanded where it is no
+    control VM's export, or neither its wrap nor the passphrase opens its store. Writes nothing."""
     from claude_vm.control.keys import store
-    from claude_vm.fleet import export, sealed, secrets
+    from claude_vm.fleet import export, secrets
     from claude_vm.secret import Secret
 
     try:
@@ -103,14 +109,7 @@ def opened(data: bytes, key: Any) -> tuple[dict[str, Secret], dict[str, str], st
         raise Unhanded(str(refused).removeprefix("error: ").partition(": nothing is read")[0]) from None
     if export.manifest_of(members).get("mode") != export.CONTROLLER:
         raise Unhanded("it is a fleet's export, which init --import reads, not a control VM's hand-back")
-    wrap = members.get(export.KEYS_IDENTITY)
-    if wrap is None:
-        raise Unhanded(f"it carries no {export.KEYS_IDENTITY}, the store's identity wrapped for this computer")
-    pyrage = sealed.age()
-    try:
-        identity = pyrage.x25519.Identity.from_str(pyrage.decrypt(wrap, [key]).decode("ascii").strip())
-    except (pyrage.DecryptError, pyrage.IdentityError, UnicodeDecodeError, TypeError):
-        raise Unhanded(f"its {export.KEYS_IDENTITY} does not open to an age key with this computer's key") from None
+    identity = _identity(members, key) if passphrase is None else _unlocked(members, passphrase)
     try:
         kept = store.exported_secrets(members[export.KEYS_STORE], identity)
         hosts = export.vm_host_keys(members)
@@ -126,6 +125,38 @@ def opened(data: bytes, key: Any) -> tuple[dict[str, Secret], dict[str, str], st
 
     digest = store.handed(members[export.KEYS_STORE], hosts)
     return {entry: value for entry, value in kept.items() if vaults(entry)}, hosts, digest
+
+
+def _identity(members: Mapping[str, bytes], key: Any) -> Any:
+    """The store's identity the hand-back's wrap (KEYS_IDENTITY) opens to with key; Unhanded where none."""
+    from claude_vm.fleet import export, sealed
+
+    wrap = members.get(export.KEYS_IDENTITY)
+    if wrap is None:
+        raise Unhanded(f"it carries no {export.KEYS_IDENTITY}, the store's identity wrapped for this computer")
+    pyrage = sealed.age()
+    try:
+        return pyrage.x25519.Identity.from_str(pyrage.decrypt(wrap, [key]).decode("ascii").strip())
+    except (pyrage.DecryptError, pyrage.IdentityError, UnicodeDecodeError, TypeError):
+        raise Unhanded(f"its {export.KEYS_IDENTITY} does not open to an age key with this computer's key") from None
+
+
+def _unlocked(members: Mapping[str, bytes], passphrase: Secret) -> Any:
+    """The store's identity its passphrase slot opens to with passphrase (store.exported_identity); Unhanded where
+    none."""
+    from claude_vm.control.keys import store
+    from claude_vm.control.service.api import Refused
+    from claude_vm.fleet import export
+
+    try:
+        identity = store.exported_identity(members[export.KEYS_STORE], passphrase)
+    except store.Unreadable as unreadable:
+        raise Unhanded(one_line(str(unreadable), 300)) from None
+    except Refused:
+        raise Unhanded("its passphrase's slot asks more work than this computer gives it") from None
+    if identity is None:
+        raise Unhanded("the passphrase given does not open its store")
+    return identity
 
 
 def _shown(keys: Sequence[Any]) -> str:
@@ -178,12 +209,19 @@ def _filed(home: Home, key: Secret, hosts: Mapping[str, str]) -> int:
     return filed
 
 
-def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]) -> retire.Imported:
-    """retire.Over's imported for home, whose client folder holds controller's: the hand-back at path opened with this
-    computer's key to the controller's saves (opened), each host key compared with this computer's pins (_pinned);
-    then the vault, made where none is (its key only where no vault is), holding the hand-back's secrets alone (those
-    taken out kept in retire.json first, TAKEN), each key not left aside filed where none is and kept in it: what it
-    says and the digest of what it opened. retire.Refused, said, where not."""
+def imported(
+    home: Home,
+    controller: str,
+    path: Path,
+    environ: Mapping[str, str],
+    *,
+    passphrase: Secret | None = None,
+    again: Line = retire.RETIRE,
+) -> retire.Imported:
+    """retire.Over's imported for home and controller: the hand-back at path, or the export by passphrase (card L25d),
+    opened (opened), its host keys held to this computer's pins (_pinned); then the vault, made where none is, holding
+    its secrets alone (those taken out kept first, TAKEN), each key filed where none is: what it says and the digest of
+    what it opened. retire.Refused, said with again as the line run again, where not."""
     from claude_vm.control.client import saves, state
     from claude_vm.fleet import importing, sealed, vaultkey
     from claude_vm.fleet import record as records
@@ -191,7 +229,8 @@ def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]
     from claude_vm.ssh import hostkeys, runner
 
     record = records.path(home)
-    named = {"file": path, "retire": retire.RETIRE}
+    named = {"file": path, "retire": again}
+    unhanded = UNHANDED if passphrase is None else UNEXPORTED
     held = records.read(home)
     if held is None:
         raise retire.Refused(UNRECORDED.format(record=record))
@@ -199,11 +238,11 @@ def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]
         key = saves.identity(state.read(state.folder(home), controller))
         if key is None:
             raise Unhanded(f"no {saves.KEY} is in {state.folder(home)}")
-        secrets_, hosts, digest = opened(_read(path), key)
+        secrets_, hosts, digest = opened(_read(path), key, passphrase)
     except (state.Unenrolled, saves.Failed) as error:
-        raise retire.Refused(printer.said(UNHANDED, {**named, "why": one_line(str(error), 300)})) from None
-    except Unhanded as unhanded:
-        raise retire.Refused(printer.said(UNHANDED, {**named, "why": str(unhanded)})) from None
+        raise retire.Refused(printer.said(unhanded, {**named, "why": one_line(str(error), 300)})) from None
+    except Unhanded as refusal:
+        raise retire.Refused(printer.said(unhanded, {**named, "why": str(refusal)})) from None
     vault = sealed.path(home)
     try:
         own, place = importing.own_key(home, environ)
@@ -249,7 +288,8 @@ def imported(home: Home, controller: str, path: Path, environ: Mapping[str, str]
         raise retire.Refused(printer.said(UNFILED, unfiled)) from None
     said_key = (MADE_KEY if made else KEPT_KEY).format(place=place)
     said_filed = FILED.format(count=filed, already=len(taken) - filed, file=runner.KNOWN_HOSTS)
-    said = IMPORTED.format(file=path, count=len(secrets_), vault=vault, key=said_key, filed=said_filed)
+    what = HAND_BACK if passphrase is None else EXPORT
+    said = IMPORTED.format(what=what, file=path, count=len(secrets_), vault=vault, key=said_key, filed=said_filed)
     if removed:
         said += TAKEN_OUT.format(names=", ".join(removed))
     if aside:

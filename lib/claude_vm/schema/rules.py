@@ -348,7 +348,7 @@ def _init_machines(values: Values) -> Filled | None:
 
 
 def _init_confirm(values: Values) -> Filled | None:
-    given = [f"--{field}" for field in ("confirm", "list") if _given(values, field)]
+    given = [f"--{field.replace('_', '-')}" for field in ("confirm", "list", "take_over") if _given(values, field)]
     if not given or _given(values, "import_"):
         return None
     return {"given": " and ".join(given), "them": "them" if len(given) > 1 else "it"}
@@ -358,7 +358,7 @@ def _init_import(values: Values) -> Filled | None:
     if not _given(values, "import_"):
         return None
     longs = {option.field: option.long for option in VERBS["init"].options if option.long}
-    alone = ("import_", "confirm", "list", "no_prompt")
+    alone = ("import_", "confirm", "list", "no_prompt", "take_over")
     given = [
         f"--{longs.get(field, field)}"
         for field in (*longs, "detach")

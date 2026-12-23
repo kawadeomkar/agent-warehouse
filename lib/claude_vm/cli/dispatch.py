@@ -1,7 +1,8 @@
 """A verb handed to its handler, or refused before any of its words reach one (docs/architecture/engine/3-cli.md §16.3).
 
 `dispatch` calls the handler the verb's row names (`module:function` under claude_vm, imported only when that verb
-runs, so a refusal or another verb never loads it), or where an option `BY_OPTION` names was given at all, that option's
+runs, so a refusal or another verb never loads it), or where a flag `BY_FLAG` names was given, that flag's (init
+--import --take-over's, control/take_over.py), else where an option `BY_OPTION` names was given at all, that option's
 (init --export's, fleet/export.py; init --import's, engine/init_import.py; init --rekey's, engine/rekey.py), refused
 where it was given empty, with the run's own words first and then the verb's values as keyword arguments, and returns
 the exit status it returns. Before that, in this order:
@@ -82,6 +83,8 @@ BY_OPTION = {
     ("init", "import_"): "engine.init_import:init_import",
     ("init", "rekey"): "engine.rekey:rekey",
 }
+# §16.11
+BY_FLAG = {("init", "take_over"): "control.take_over:take_over"}
 EMPTY = "error: {line} takes a value, and an empty one names nothing: nothing is run"
 # §16.11
 CLIENT = "control.client.remote:client"
@@ -101,8 +104,12 @@ PAST_THE_RECORD = {
 
 
 def by_option(verb: Verb, values: Mapping[str, object]) -> str | None:
-    """The handler BY_OPTION names for an option of verb's given at all, even empty; None where none is given. Refused
-    where it is given empty, so that no empty value ever runs the verb's own handler in its stead."""
+    """The handler BY_FLAG names for a flag of verb's given, else BY_OPTION's for an option of verb's given at all, even
+    empty; None where none is given. Refused where it is given empty, so that no empty value ever runs the verb's own
+    handler in its stead."""
+    for (name, field), handler in BY_FLAG.items():
+        if name == verb.name and values.get(field) is True:
+            return handler
     for (name, field), handler in BY_OPTION.items():
         if name == verb.name and values.get(field) is not None:
             if values[field] == "":
