@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import hashlib
 import json
 import os
@@ -397,10 +398,12 @@ def _configured(
     kept: list | None = None,
     *,
     aliased: bool = True,
+    probe: str = "",
 ) -> tuple[configure.Configured, ...]:
     """The frame run in this process, against the fleet's host as a run opens it: its environment's HOME short where
     given, short enough for a shared connection's socket in its .ansible/cp; its context put in kept, where given; its
-    aliases off where aliased is false, as claude_ssh_config: false has them."""
+    aliases off where aliased is false, as claude_ssh_config: false has them; its home handed as a controller's, the
+    probe key's line on it, where probe is given (card L93)."""
     where = paths.home(REPO)
 
     async def body() -> tuple[configure.Configured, ...]:
@@ -412,6 +415,10 @@ def _configured(
         with fleet.connect(where, hosts.reach(hosts.Layout(where), Request())) as opened:
             environ = opened.environ if short is None else {**opened.environ, "HOME": str(short)}
             host = dataclasses.replace(opened, environ=environ, aliases=opened.aliases and aliased)
+            if probe:
+                layers = functools.partial(overrides.read, host.home)
+                handed = paths.Handed("", "", "", layers, controller="c")
+                host = dataclasses.replace(host, home=dataclasses.replace(host.home, handed=handed), reader=probe)
             return await configure.configure(ctx, host, names, plan)
 
     return asyncio.run(body())
@@ -484,6 +491,30 @@ def test_a_vm_left_by_provision_runs_its_three_parts_and_with_layer_2_s_steps_no
     assert ("delta" in fed.name(machine.identity)) and _ends(heard) == [
         (machine.identity, "configured, finished", "succeeded")
     ]
+
+
+def test_a_configure_at_a_controller_makes_the_vm_s_read_job_account_once_its_home_is_read(
+    made, job, heard, swapped, monkeypatch
+) -> None:
+    """Card L93: a VM's configure at a controller (its home handed, the probe key's line on its host) makes the read
+    job's account aw-reader (account.reader, here a recorder: test_aw_made_vm_read.py holds the verb) through layer 1's
+    login, for the VM user and the workspace its home gives."""
+    from claude_vm.guest import account
+
+    [(_, machine)] = _provisioned(made, "delta").values()
+    swapped.machines[machine.identity] = machine
+    probe = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZha2UtcmVhZGVyLWtleS1mb3ItdGhlLXRlc3Rz"
+    asked: list[tuple[str, ...]] = []
+
+    async def reader(job_, target, key, person, folder, **_):
+        asked.append((target.account, f"{key.type} {key.data}", person, folder))
+        return account.Made(True, ("account", "rule", "keys"), 0, 0)
+
+    monkeypatch.setattr(configure.automated, "reader", reader)
+    [done] = _configured(("delta",), configure.Plan.read(), job, aliased=False, probe=probe)
+    assert done.outcome == "succeeded", _ends(heard)
+    [call] = swapped.calls
+    assert asked == [(call["target"].account, probe, "dev", done.workspace)], asked
 
 
 def _logins(machine: Machine, since: int) -> list[tuple[str, str]]:

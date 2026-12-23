@@ -886,6 +886,13 @@ NO_ROUTE_RE = re.compile(r"no route to host|network is unreachable|host is down"
 
 UNPINNED = "aw-gate: refused: not the pinned script"
 # §16.11
+# At a controller (settings' key_holder), the read job's key refused: a VM is read as guest/reader.py's ACCOUNT, a
+# listed machine as its own account by its line (card L93).
+READ_DENIED = "not read: it refused the controller's read job's key as {account}"
+READ_DENIED_WAY = {
+    "vm": "{configure} makes the read job's account {account} on {name} with its key, as each configure there does",
+    "machine": "{configure} puts the read job's line on {account} at {name} again, as each configure there does",
+}
 FILED_CHANGED = (
     "not read: the SSH host key at {address} is not the one the controller's key holder files for {name} ({alias}):"
     " {name} was made again or renamed, another machine answers at that address, or another VM has its identity; find"
@@ -1125,6 +1132,12 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
             f"not read: it refused SSH at {address}: sshd is not running there",
             console,
         )
+    if kind == "denied" and settings.get("key_holder"):
+        from ..guest import reader
+
+        account = user if machine else reader.ACCOUNT
+        way = READ_DENIED_WAY["machine" if machine else "vm"]
+        return READ_DENIED.format(account=account), way.format(configure=configure, account=account, name=name)
     if kind == "denied":
         return (
             f"not read: it refused this machine's SSH key as {user}",

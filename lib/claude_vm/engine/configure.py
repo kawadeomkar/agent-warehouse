@@ -55,7 +55,8 @@ one it passes over by what the run reads ended skipped before it is reached, `Co
    the VM's own remote.Password, the vault's vm_password, for a root step where its sudo asks one.
 7. The VM user's real home read from the password database through the runner (`getent passwd`), and the workspace
    made from it as every other reader makes it (sessions.projects_dir): the outcome G8's alias is written from, given
-   only for a VM that succeeded.
+   only for a VM that succeeded. At a controller, the read job's account aw-reader then made whole on the VM for them
+   (card L93, §16.10).
 8. The record written where it changes (record_joined's record.write, under its Owned), else nothing is sent; then
    the alias, where claude_ssh_config is on.
 
@@ -861,6 +862,7 @@ class Configuring:
             ran.append(TAILSCALE)
         try:
             await self._home(person)
+            await self._vm_reader(reached)
             stage = stage_after(ran)
             converged = None
             if stage == FINISHED and not self.late:
@@ -1498,6 +1500,26 @@ class Configuring:
         elif not isinstance(added, keylines.Added):
             why = added.why if isinstance(added, keylines.NotReached) else keylines.unadded(added)
             raise Failed(UNREAD_LINE.format(name=self.name, person=person, why=one_line(why, 300)), own=True)
+
+    async def _vm_reader(self, reached: runner.Target) -> None:
+        """At a controller, the VM's read job's account aw-reader made whole (account.reader, card L93) through
+        reached's sudo: its rule the held probe's of the VM user and the workspace, its one key line the probe key's
+        the host carries; said where the gate cannot take the user or folder as its words; Failed, the VM's own, where
+        it was not made. Nothing at a computer."""
+        handed, person = self.host.home.handed, self.target.user
+        key = keys.parsed(self.host.reader)
+        if handed is None or key is None:
+            return
+        why = reader.unreadable(person, self.workspace)
+        if why:
+            report.say(self.ctx, self.key, "configure", READ_UNTAKEN.format(name=self.name, person=person, why=why), "")
+            return
+        on = {"env": dict(self.host.environ), "password": self.password(), "become_exe": SUDO}
+        made = await automated.reader(self.ctx.job, reached, key, person, self.workspace, **on)
+        if not isinstance(made, automated.Made):
+            assert isinstance(made, (automated.Refused, automated.SudoRefused, automated.NotReached))
+            why = one_line(automated.sentence(made, reader.ACCOUNT), 300)
+            raise Failed(UNREAD_LINE.format(name=self.name, person=reader.ACCOUNT, why=why), own=True)
 
     # ------------------------------------------------------------ step 8: the record and the alias ----
 

@@ -118,6 +118,7 @@ OWN = {
     "account-drop": ("account.py", "account"),
     "bootstrap-make": ("account.py", "account"),
     "sessions-end": ("account.py", "account"),
+    "reader-make": ("account.py", "account"),
 }
 # §16.10
 WITH_PROBE = frozenset({"present"})

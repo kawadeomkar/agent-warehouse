@@ -1,8 +1,8 @@
-"""The automation account of an adopted machine, aw-auto, by the helper's verbs as root through guest/remote.py's helper
-(card L20d, X73; docs/architecture/engine/10-guest.md §16.10): made with its rule and keys (`make`), its keys made
-exact (`exact`), its sessions of some keys ended (`end`), removed whole (`drop`); each outcome held to its fixed
-words and counts (`outcome`), said by `sentence`. `control --on` makes its bootstrap account aw-bootstrap alike
-(`bootstrap`, card L20g); the retire ends some keys' sessions on the person's own account alike (`sessions`, L96)."""
+"""The automation account of an adopted machine, aw-auto, by the helper's verbs as root through guest/remote.py's
+helper (card L20d, X73; docs/architecture/engine/10-guest.md §16.10): made with its rule and keys (`make`), its keys
+made exact (`exact`), its sessions of some keys ended (`end`), removed whole (`drop`); each outcome held to its fixed
+words and counts (`outcome`), said by `sentence`; aw-bootstrap (`bootstrap`, L20g) and aw-reader (`reader`, L93) made
+alike; the retire ends some keys' sessions on the person's own account alike (`sessions`, L96)."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ COMMENT = "agent-warehouse automation"
 MAKE, KEYS, END, DROP = "account-make", "account-keys", "account-end", "account-drop"
 BOOTSTRAP, BOOTSTRAP_MAKE = "aw-bootstrap", "bootstrap-make"
 SESSIONS = "sessions-end"
+READER_MAKE = "reader-make"
 LIMITS = runner.Limits(seconds=60)
 KEYS_MOST = 64
 LOGINS_MOST = 8
@@ -45,8 +46,8 @@ FAILED = frozenset(
 )
 BAD = frozenset({"bad-request", "not-root"})
 WHY = {
-    "absent": "it has no account aw-auto",
-    "not-the-product-s": "it has an account aw-auto that agent-warehouse did not make",
+    "absent": "it has no account {account}",
+    "not-the-product-s": "it has an account {account} that agent-warehouse did not make",
     "closed": (
         "its account aw-bootstrap was closed by a hand-over, so a controller was handed over there already, which"
         " control --on does not make again: nothing was changed there"
@@ -56,9 +57,9 @@ WHY = {
         " aw-bootstrap && sudo rm -f /etc/sudoers.d/90-aw-bootstrap), then run control --on again"
     ),
     "own-session": "the account cannot be removed from its own session",
-    "first-outside-home": "the first file its sshd reads keys from for aw-auto lies outside the account's home",
-    "no-file": "its sshd reads no file of keys for aw-auto (AuthorizedKeysFile none)",
-    "command": "its sshd asks an AuthorizedKeysCommand for aw-auto's keys, so no file makes them exact",
+    "first-outside-home": "the first file its sshd reads keys from for {account} lies outside the account's home",
+    "no-file": "its sshd reads no file of keys for {account} (AuthorizedKeysFile none)",
+    "command": "its sshd asks an AuthorizedKeysCommand for {account}'s keys, so no file makes them exact",
     "token": "its sshd's AuthorizedKeysFile holds a token this project does not expand",
     "sshd": "sshd -T did not say which files it reads keys from",
     "useradd": "useradd did not make the account",
@@ -169,6 +170,7 @@ def _done(verb: str, line: Mapping[str, object]) -> Outcome:
     shapes = {
         MAKE: {"made", "changed", "removed", "left"},
         BOOTSTRAP_MAKE: {"made", "changed", "removed", "left"},
+        READER_MAKE: {"made", "changed", "removed", "left"},
         KEYS: {"changed", "removed", "left"},
         END: {"ended"},
         SESSIONS: {"ended"},
@@ -224,15 +226,15 @@ def outcome(verb: str, answered: remote.Outcome) -> Outcome:
     return Refused(answered.status, str(reason), left, tuple(str(each) for each in kinds), tuple(logins))
 
 
-def sentence(found: Refused | SudoRefused | NotReached) -> str:
-    """Why a verb did not do its work, in a plain clause."""
+def sentence(found: Refused | SudoRefused | NotReached, account: str = ACCOUNT) -> str:
+    """Why a verb did not do its work, in a plain clause, naming account where it names one."""
     if isinstance(found, SudoRefused):
         return f"sudo did not run it as root: {found.said}"
     if isinstance(found, NotReached):
         return found.why
     if found.kinds:
         return f"after userdel, its {', '.join(found.kinds)} still stand"
-    said = WHY.get(found.reason, f"it failed ({found.reason})").format(left=found.left)
+    said = WHY.get(found.reason, f"it failed ({found.reason})").format(left=found.left, account=account)
     return f"{said}: {', '.join(found.logins)}" if found.logins else said
 
 
@@ -315,6 +317,32 @@ async def bootstrap(
     person's sudo, its keys exactly keys: the controller's enrolment in place of cloud-init (card L20g)."""
     asked = {"keys": held_keys(keys)}
     return await _verb(BOOTSTRAP_MAKE, job, target, asked, env, password, python, become_exe, limits, started)
+
+
+async def reader(
+    job: Job,
+    target: runner.Target,
+    key: ssh_keys.Key,
+    person: str,
+    folder: str,
+    *,
+    env: Mapping[str, str],
+    password: remote.Password | None,
+    python: str = bundle.PYTHON,
+    become_exe: str = remote.SUDO,
+    limits: runner.Limits = LIMITS,
+    started: Callable[[Process], None] | None = None,
+) -> Outcome:
+    """A VM's read job's account (guest/reader.py's ACCOUNT) made on target as make makes the automation account: its
+    rule reader.sudoers(person, folder) alone, its keys exactly key's reader.vm_line (card L93); runner's Refused, with
+    nothing asked, where key is no Key or the gate's words refuse person or folder (reader.unreadable)."""
+    from claude_vm.guest import reader as read
+
+    why = read.unreadable(person, folder)
+    if not isinstance(key, ssh_keys.Key) or why:
+        raise runner.Refused(why or "the read job's key is put on by its type and base64, a Key")
+    asked = {"key": f"{key.type} {key.data}", "account": person, "folder": folder}
+    return await _verb(READER_MAKE, job, target, asked, env, password, python, become_exe, limits, started)
 
 
 async def exact(

@@ -690,7 +690,7 @@ def test_bootstrap_make_makes_control_on_s_bootstrap_account_as_make_makes_the_a
     monkeypatch.setattr(verb, "_run", run)
     monkeypatch.setattr(verb.pwd, "getpwnam", named)
     monkeypatch.setattr(verb, "_shadow_field", lambda at=1, named=verb.AUTOMATION: shadow[at])
-    monkeypatch.setattr(verb, "_rule", lambda named=verb.AUTOMATION: rules.append(named) or True)
+    monkeypatch.setattr(verb, "_rule", lambda named=verb.AUTOMATION, given=b"": rules.append(named) or True)
     monkeypatch.setattr(verb, "exact", lambda found, keys, sshd=verb.SSHD: {"changed": True, "removed": 0, "left": 0})
     monkeypatch.setattr(verb.time, "time", lambda: 20000 * 86400 + 5)
     assert verb.main("bootstrap", {"keys": [PERSON]}) == verb.DONE
