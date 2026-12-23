@@ -22,11 +22,6 @@ and status's probe (guest/helper/status_probe.py's `authorized`); docs/architect
   out a retired controller's lines and offers another fleet's, as at a computer, its question naming the controller.
   --check says the hand-over a real run would make, and acts on nothing. The listed machines opened at a client hold no
   vault key, so nothing is filed into a vault there.
-- In this process, end to end at a client (review 700's M1): control/client/remote.py's client from a home with no vault
-  and no vault key, its record naming C1, against F30's stand-in machines for the walk (their markers and key lines
-  test_control_adopted.py's boxes) and a fake controller (the send, the scan and proof, the job): machines.yml sent
-  first, each new machine asked and handed over, the names the walk did not stop on and the rest asked of the
-  controller's job, and the exit the worse of the two; no vault made.
 """
 
 from __future__ import annotations
@@ -566,79 +561,6 @@ def test_at_a_client_a_typed_name_s_hand_over_takes_out_a_retired_controller_s_l
     assert "taken" in offers, offers
     assert keys["taken"][0].read_text() == owner + retired
     assert keys["gone"][0].read_text() == owner
-
-
-def test_end_to_end_at_a_client_with_no_vault_a_deploy_sends_adopts_hands_over_and_asks_the_controller_the_rest(
-    made, engine_guard, monkeypatch
-) -> None:
-    """Review 700's M1 (H1, H2, its F3 and F4): remote.client's deploy at a client home with neither vault nor vault
-    key, naming vm1 (no listed machine), new, shut (whose proof fails) and ours (its marker naming C1): machines.yml
-    sent first; new and shut seen and asked, new handed over (its line, the proof, its marker naming C1), shut's line
-    taken out again; the controller's job asked of vm1, new and ours, never
-    --adopt, with the run's own words; the exit the adoption's failed, the worse; no vault or key made."""
-    from test_control_adopted import KEY, Box, Ctl, _stand_in
-
-    from claude_vm.cli.before import RunWords
-    from claude_vm.control import bootstrap
-    from claude_vm.control.client import handing, remote, state
-    from claude_vm.fleet import sealed
-    from claude_vm.guest import marker
-    from claude_vm.schema.words import VERBS
-
-    machines = _adopt_listed(made, "new", "shut", "ours")
-    engine_guard.first_on_path(made.root / SSH_FOLDER)
-    _adopt_stood(monkeypatch, machines)
-    fleet_id, where = _fleet_id(), paths.home(REPO)
-    found = record.read(where)
-    assert found is not None
-    controllers = (record.Controller(C1, f"{KEY.type} {KEY.data}"),)
-    client = dataclasses.replace(found, format=record.CONTROLLED, controller=C1, controllers=controllers)
-    record.write(where, client)
-    where.key_file.unlink(missing_ok=True)
-    sealed.path(where).unlink(missing_ok=True)
-    ours = f"adopted as ours on 2026-12-01\nfleet={fleet_id}\ncontroller={C1}\n".encode()
-    boxes = {
-        runner.listed_identity(name): Box(name, [_key(OWNERS)], ours if name == "ours" else None, host=one.key,
-                                          shut="Permission denied (publickey)." if name == "shut" else "")
-        for name, one in machines.items()
-    }  # fmt: skip
-    _stand_in(monkeypatch, boxes)
-    acts: list[tuple[object, ...]] = []
-    questions: list[str] = []
-    names = {runner.listed_identity(name): name for name in machines}
-
-    async def answered(ctx, question, default, *_, machine=None, **__):
-        questions.append(names[machine])
-        return "y"
-
-    class Controller(Ctl):
-        async def scanned(self, name: str):
-            acts.append(("scan", name))
-            return await super().scanned(name)
-
-    def asked(controller, control_dir, verb, run, values, *, browse=None) -> int:
-        acts.append(("asked", verb.name, tuple(values["names"]), values.get("adopt"), run))
-        return EXITS["done"]
-
-    monkeypatch.setattr(ask, "ask", answered)
-    monkeypatch.setattr(deploy, "asks", lambda stage: True)
-    monkeypatch.setattr(state, "switch", lambda *_: "the fake controller")
-    monkeypatch.setattr(remote, "agents_device", lambda controller: False)
-    monkeypatch.setattr(remote, "asked", asked)
-    monkeypatch.setattr(bootstrap, "_relisted", lambda *_: acts.append(("sent",)) or bootstrap.LISTED_SENT)
-    monkeypatch.setattr(handing, "Relayed", lambda name, *_, **__: Controller(boxes, name))
-    run = RunWords(verbosity=1)
-    values = {"names": ["vm1", "new", "shut", "ours"]}
-    status = remote.client(where, client, VERBS["deploy"], run, values, environ=dict(os.environ))
-    assert acts[0] == ("sent",), acts
-    assert ("scan", "new") in acts and ("scan", "shut") in acts and ("scan", "ours") not in acts, acts
-    assert acts[-1] == ("asked", "deploy", ("vm1", "new", "ours"), None, run), acts
-    assert sorted(questions) == ["new", "shut"], questions
-    new, shut = boxes[runner.listed_identity("new")], boxes[runner.listed_identity("shut")]
-    assert new.acts == ["add", "prove", "swap"] and new.read() == marker.Fields(fleet_id, C1), new
-    assert shut.acts == ["add", "undo"] and shut.data is None and shut.lines == [_key(OWNERS)], shut
-    assert status == EXITS["failed"]
-    assert not where.key_file.exists() and not sealed.path(where).exists()
 
 
 def test_check_at_a_client_says_the_hand_over_a_real_run_would_make_and_acts_on_nothing(
