@@ -609,7 +609,10 @@ write of its marker (`marking=False`; one whose marker names no controller is re
 A listed machine is never sent the fleet's sudo password: one whose sudo asks one is never handed over (`machine.prove`
 runs `sudo -n true`, review 663's M6); the job asks no `vm_password` where every name typed is listed
 (`opening._left`), sends a listed machine's sudo none (`configure.sudo_password`), and one whose sudo starts asking
-fails, naming it and the way out (`configure.LISTED_ASKS`, review 703's M2). A listed machine the deploy chose and did not type, a lock its name would
+fails at its run lock, which sends none either, naming it and the way out (`runlocks.LISTED_ASKS`, `runlocks.Held`;
+review 703's M2, 709's L2); its layer 1 is given no become password, so no `common_user_password` either, and one with
+passwordless sudo off is never started, said (`configure.LISTED_SUDO_OFF`, review 709's H1). A listed machine the
+deploy chose and did not type, a lock its name would
 take never having been taken, is refused before the host is opened, no secret asked, by one sentence naming the line
 that types it (`verbs.LISTED`): the default VM's (a `--set vm_default_name` over the layer's) or, for a configure
 naming none, with `--check` or not, every machine the file lists. The walk's `listing` refuses any left the same
