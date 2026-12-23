@@ -908,6 +908,31 @@ def test_the_service_names_the_host_at_the_ask_and_refuses_where_it_cannot(hosts
         assert reply["result"].get(verbs.MANY, False) is (len(hosts) > 1)  # type: ignore[index]
 
 
+def test_the_service_fixes_a_deploy_s_listed_machines_at_the_ask_and_refuses_a_caller_s_own() -> None:
+    """Review 703's L2: the deploy's ask reads the copy once (listed, Fleet.listed) and fixes the listed identities it
+    names in the job's arguments (NAMED_MACHINES), which its locks and inputs then read; none for --only ssh-config;
+    a caller's own is refused."""
+    from claude_vm.ssh import runner
+
+    pi = runner.listed_identity("pi")
+
+    async def hosts() -> list[str] | None:
+        return ["lab"]
+
+    def listed(identity: str) -> dict[str, object] | None:
+        return {"name": "pi"} if identity == pi else None
+
+    served = api.Api("3.1.0", (verbs.operation(Made(), hosts, listed=listed),))  # type: ignore[arg-type]
+    caller = api.Caller(frozenset({names.DEPLOY}))
+    for given, fixed in (({"names": ["alpha", "pi"]}, [pi]), ({"names": ["pi"], "only": "ssh-config"}, [])):
+        reply = asyncio.run(served.dispatch(api.Request(names.DEPLOY, given), caller))
+        result = reply.get("result")
+        assert isinstance(result, dict) and result[verbs.NAMED_MACHINES] == fixed, reply
+        tried = {**given, verbs.NAMED_MACHINES: ["agent-warehouse-machine-box"]}
+        reply = asyncio.run(served.dispatch(api.Request(names.DEPLOY, tried), caller))
+        assert reply["error"]["data"] == {"code": "deploy:unknown"}, reply  # type: ignore[index]
+
+
 def test_a_deploy_holds_its_host_s_vms_template_and_each_vm_it_names_as_the_base_does_and_its_grant_names_it() -> None:
     plan = verbs.plan()
     template, vms = images.TEMPLATE.format(host="lab"), verbs.VMS.format(host="lab")

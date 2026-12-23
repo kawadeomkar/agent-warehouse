@@ -1101,10 +1101,10 @@ def _ask(folder: Path, digest: str) -> dict[str, str]:
     import secrets
 
     try:
-        kept = json.loads((folder / LISTING).read_text())
+        found: object = json.loads((folder / LISTING).read_text())
     except (OSError, ValueError):
-        kept = {}
-    kept = {key: str(value) for key, value in kept.items()} if isinstance(kept, dict) else {}
+        found = None
+    kept: dict[str, str] = {str(key): str(value) for key, value in found.items()} if isinstance(found, dict) else {}
     request = kept.get("request", "") if kept.get("digest") == digest else ""
     asking = {"sent": kept.get("sent", ""), "digest": digest, "request": request or secrets.token_hex(16)}
     _asked(folder, asking)
