@@ -269,6 +269,10 @@ UNLISTED_NOW: Final = (
 )
 HANDED_WHOLE: Final = "No machine is left on the hand-over's list: the VMs' take goes on."
 KEY_GONE: Final = "The control VM refuses the bootstrap key, which the hand-over removed in an earlier run."
+RULE_GONE: Final = (
+    "The control VM's sudo refuses the bootstrap account, whose rule the hand-over removed in an earlier run: the"
+    " updater's next start removes its key and expires it."
+)
 UNMARKED: Final = (
     "error: the login of the host {host}'s administrator was left, and the last step names the controller in each"
     " host's pool mark as its administrator: what was made stays, and control run again goes on"
@@ -3108,9 +3112,13 @@ def _half(half: Half) -> Halves:
             try:
                 answer = await over(at, handover.HAND, {"name": full, "address": plan.ip}, INSTALL_MOST)
             except Unanswered as refusal:
-                if not (before and DENIED in str(refusal)):
+                from ..guest.remote import WANTS_A_PASSWORD
+
+                ruled = WANTS_A_PASSWORD.search(str(refusal))
+                gone = KEY_GONE if DENIED in str(refusal) else RULE_GONE if ruled else ""
+                if not (before and gone):
                     raise
-                answer = {"said": KEY_GONE}
+                answer = {"said": gone}
             half.closed[0] = True
 
             async def pools_named() -> None:
@@ -3163,7 +3171,8 @@ def _half(half: Half) -> Halves:
         vmid = (kept or {}).get("vmid")
         filled = {"name": plan.name, "vmid": vmid, "handed": handed_said, "recorded": recorded_said(handing)}
         filled["exported"] = f"{EXPORT_KEPT.format(target=earlier)} " if there else ""
-        said.append(printer.said(REHANDED if KEY_GONE in handed_said else NOW_HANDED, filled))
+        again = KEY_GONE in handed_said or RULE_GONE in handed_said
+        said.append(printer.said(REHANDED if again else NOW_HANDED, filled))
         return ended_as()
 
     async def approved(dialled: str, device: str, approvers: int, waits: int, refused: str) -> str:
