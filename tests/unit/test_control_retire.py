@@ -406,6 +406,9 @@ class Over:
         self.world.step("standalone")
         return "This computer is standalone; aw mcp registers the server again."
 
+    def refused(self) -> tuple[str, ...]:
+        return ()
+
 
 def _run(world: World) -> retire.Ended:
     plan = retire.planned(world.home, lambda: tuple(world.vms))

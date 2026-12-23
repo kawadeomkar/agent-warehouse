@@ -1487,6 +1487,25 @@ it for a take-over's list. `aw control --retire` then finishes it as a retire pa
 record: proves the login, takes the dead control VM's key out, says it was not told, keeps the tokens done, deletes the
 control VM and makes the computer standalone (`tests/unit/test_control_take_over.py`, and the rekey of a VM on the
 retire's list in `tests/unit/test_aw_rekey.py`), leaving the hosts left behind as they are. The fleet's own folder is this computer's, not the export's.
+**The adopted machines in a retire and a take-over** (card L25e, L26's Build; N-23 points 17 to 21, X73, X76).
+`control/retire_machines.py` gives `retire_run.Here` the machines `machines.yml` lists, each reached as the owner's
+account on a login of its own with the person's key and that account's sudo (`Reached`, L20d's road). Before the yes
+the plan says each (`judged`, its marker read with no vault): one naming the retired controller goes on the retire's
+list, one not reached goes on it unchanged, said open to that controller until a run finishes it, and any other marker
+is left. The person's login is proved on each before the record (`proved`; one not reached is said and kept, the
+retire's `OFF`), and the one record lists VMs and machines alike. Step 8 then takes each machine in turn (`finished`):
+its marker rewritten to none by the compare-and-write (`marker.swap`, the day it was adopted kept), the retired key and
+every key whose lines all name this fleet and that controller in the product's form taken out of every file `sshd`
+reads (`keylines.remove`, `machines.by_record`, a key with a line of another form kept and said), and where the
+machine opts in, `aw-auto`'s keys made the person's (`account.exact`) and its sessions of the retired key ended
+(`account.end`); then the marker and the lines read back (X76: a step in flight that lands after the rewrite keeps it
+on the list, `LANDED`), and it leaves the list. A machine whose marker another party wrote is left whole, both values
+said, and stays on the list; a run left with such machines alone ends with J6's refusal, exit 3, until it is taken out
+of `machines.yml`, when the retire again takes it off the list as a name no pool holds (J16's open point; so is a
+machine a typed name finished, its marker none and no line of the key left). `aw status` says the machines still on the
+list (`status_pool.Listed`, `mode.left`). The take-over judges the machines after the typed ID and lists them in its
+record with no rekey (`take_over.Taken.adopted`), and `aw control --retire` finishes them as above
+(`tests/unit/test_control_retire_machines.py`).
 **The retire's hold** (card L25a, X76's B1 to B3 and C3). `retire.hold` (`service/retiring.py`), admitted to a
 computer's bridge alone and asking no passkey, as `machine.released` (the retire is the person's at their own computer),
 keeps the asking device as the holder (the setting `retire.held`) in the one transaction that reads the jobs still open,
