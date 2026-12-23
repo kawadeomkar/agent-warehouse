@@ -76,6 +76,10 @@ SETTLED = ("proxmox_node", "proxmox_storage", "proxmox_bridge")
 BRIDGE = re.compile(r"(?:^|,)bridge=([^,]+)")
 NET = re.compile(r"net[0-9]{1,2}")
 ONLINE = "online"
+SET_UNREAD = (
+    "--set {names}: for this run alone, so these checks, which read the fleet's files, read none of it, and init writes"
+    " none of it"
+)
 UNASKED = "init takes the default, {default}, only where it is the one listed: {init} gives the one to use"
 
 
@@ -770,15 +774,20 @@ async def run(
     own: Mapping[str, object],
     write: bool,
     staged: Mapping[str, object] | None = None,
+    given: Sequence[str] = (),
 ) -> Checked:
     """Every check against host, opened (fleet/opened.py's connect), in the module's order: own is what the host's
     own settings.yml sets, where a value the checks settle is written only where it sets none, and only with write
     (init's own writing rule; never init --check). staged, for a further host (card E10), is the settings it sets for
     itself that its init gave, and own holds them too: nothing is written then until every check has passed, and then
     they and what the checks settled are (_keep). The checks that need the API are left, one `--` line, where it does
-    not answer or does not take the token; the route and the key are checked either way."""
+    not answer or does not take the token; the route and the key are checked either way. given: the names the run's
+    --set gave, said first in a note as read by no check and written by none (SET_UNREAD)."""
     values = {name: value.value for name, value in host.values.items()}
     at = _Run(host, job, own, write, values, staged=None if staged is None else dict(staged))
+    if given:
+        settings = Line("settings", {"name": PLACEHOLDER, "value": PLACEHOLDER})
+        at.say(NOTE, SET_UNREAD.format(names=", ".join(given)), at.fix("{settings} writes one", settings=settings))
     if await _api(at):
         await _pool(at)
         node = await _node(at)
@@ -808,6 +817,7 @@ async def check(
     staged: Mapping[str, object] | None = None,
     key: Secret | None = None,
     machines: bool | None = None,
+    given: Sequence[str] = (),
 ) -> tuple[Checked, str]:
     """The checks against the host called host ("" for the one a run reaches with none named), opened from the
     fleet's files as every workflow opens it, lenient as settings and vault are, since the node is the checks' to
@@ -815,7 +825,7 @@ async def check(
     that its init gave and has not written, read by the checks as set (the host opened with them, as values of the
     run) and written with what the checks settle once every check has passed (run's). key: the vault's, as init's run
     opened it, so that a key's command is not run again. A host that cannot be opened is one `--` line: nothing is
-    checked."""
+    checked. given: run's."""
     layout = hosts.Layout(home, environ)
     try:
         # §16.4
@@ -839,5 +849,6 @@ async def check(
         return Checked((Check(UNCHECKED, f"nothing is checked on the Proxmox host: {_error(error)}"),)), flag
     with opened_host:
         own = {} if own_layers is None else dict(own_layers.settings)
-        found = await run(opened_host, job=job, own={**own, **(staged or {})}, write=write, staged=staged)
+        own = {**own, **(staged or {})}
+        found = await run(opened_host, job=job, own=own, write=write, staged=staged, given=given)
         return found, opened_host.host_flag

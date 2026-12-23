@@ -3176,6 +3176,7 @@ def init(run: Any, **values: object) -> int:
             staged=further.staged if further.host else None,
             key=further.key,
             machines=None if checking else further.machines,
+            given=tuple(dict.fromkeys(word.partition("=")[0] for word in typed.settings)),
         )
         if attending:
             lines = [each.line for each in checked.checks]
