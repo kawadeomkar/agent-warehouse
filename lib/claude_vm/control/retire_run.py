@@ -54,6 +54,10 @@ PLAN_CLOSING: Final = (
     " token is still to be made again and the control VM deleted, with its tailnet device."
 )
 NONE_LISTED: Final = "none, as the fleet's pools hold no VM"
+TWICE_ONE: Final = (
+    "error: the fleet's pool on {host} lists two VMs named {name}, in any case, and a retire takes each VM once by its"
+    " name: rename or remove one, then run {retire} again; nothing was handed back or changed"
+)
 TWICE: Final = (
     "error: a VM named {name} is in the fleet's pool on {first} and on {host}, and a retire takes each VM once by its"
     " name: rename or remove one, then run {retire} again; nothing was handed back or changed"
@@ -141,7 +145,8 @@ class Here:
 
     async def planned(self) -> tuple[str, ...]:
         """Every VM the fleet's pools own now, read as each host's administrator: what the plan retires. Refused,
-        TWICE, where two hosts' pools list one name (record.Retiring takes each once)."""
+        TWICE, where two hosts' pools list one name, TWICE_ONE where one pool does twice (record.Retiring takes each
+        once)."""
         import asyncio
 
         names: list[str] = []
@@ -151,7 +156,8 @@ class Here:
             for name in await asyncio.to_thread(self._listed_as, place, client):
                 if name.casefold() in first:
                     named = {"name": name, "first": first[name.casefold()], "host": place.host}
-                    said = printer.said(TWICE, {**named, "retire": retire.RETIRE})
+                    shown = TWICE_ONE if named["first"] == place.host else TWICE
+                    said = printer.said(shown, {**named, "retire": retire.RETIRE})
                     raise retire.Refused(said, EXITS["refused"])
                 first[name.casefold()] = place.host
                 names.append(name)
