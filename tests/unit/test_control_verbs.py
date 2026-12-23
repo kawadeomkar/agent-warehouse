@@ -1121,8 +1121,9 @@ async def test_a_deploy_s_grant_gives_its_host_s_token_and_the_vault_s_values_an
     allowed = service.GRANTS[names.DEPLOY]
     api_rows = {"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"}
     rows = frozenset(row.name for row in secrets.ROWS) - api_rows | {store.HOP_KEY}
+    managed = frozenset({store.MANAGED})
     assert allowed == service.Allowed(
-        rows, agent=True, file=True, handed=True, settings=frozenset({store.MANAGED}), listed=True, public=True
+        rows, agent=True, file=True, handed=True, settings=managed, listed=True, public=True, reader=True
     )
     holder = _unsealed(tmp_path / "keys")
     _kept(holder, {"token@lab": HOST_UUID, "token@nuc": HOST_UUID, "vm_password": PASSWORD, "audit_token@lab": AUDIT})
