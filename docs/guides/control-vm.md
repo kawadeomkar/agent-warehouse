@@ -461,6 +461,6 @@ controller's hold is lifted, and it runs as before. Once the hand-back has relea
 computer, the give-up holds it instead for a re-key, starting no job but an export: run `aw control rekey`, which reads
 the controller's passphrase hidden, and approve the re-key at the page; the retire is then given up. A controller
 rebuilt from an export after the release holds a new store key already, so its rebuilding computer's give-up alone
-lifts the hold. Where the computer that holds the controller cannot go on (lost, or revoked), `aw control --lift
-<computer>`, or Lift the hold on the page's Controller screen, lifts it at a person's approval, without that
-computer's word; it is refused while a re-key is owed.
+lifts the hold. Where the computer that holds the controller cannot go on (lost, or revoked),
+`aw control --lift <computer>`, or Lift the hold on the page's Controller screen, lifts it at a person's approval,
+without that computer's word; it is refused while a re-key is owed, and the page offers it only while it can be asked.
