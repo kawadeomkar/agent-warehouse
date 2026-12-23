@@ -896,8 +896,8 @@ def test_a_deploy_check_at_a_controller_of_a_machine_its_key_holder_files_no_key
 
 def test_a_job_whose_own_id_is_not_its_record_s_controller_refuses_in_the_control_vm_s_words() -> None:
     """Card L46s, review 708's L5: a deploy job handed no own ID, or one its record does not name, decides nothing and
-    says so as the control VM (deploy.UNOWNED, fleet.Refused, which the walk says as its refusal), never fleet.json's
-    fault to restore; at a computer the same record is a client's party."""
+    says so as the control VM (deploy._owned's UNOWNED, fleet.Refused, which the walk says as its refusal) before any
+    party is decided, never fleet.json's fault to restore; at a computer the same record is a client's party."""
     from claude_vm.engine import adoption
 
     named = SimpleNamespace(
@@ -906,12 +906,13 @@ def test_a_job_whose_own_id_is_not_its_record_s_controller_refuses_in_the_contro
     for own in ("", "d0d0d0d0-0000-4000-8000-00000000d0d0"):
         host = SimpleNamespace(fleet=named, home=SimpleNamespace(handed=SimpleNamespace(controller=own)))
         with pytest.raises(fleet.Refused) as refused:
-            deploy._party(cast("Any", host))
+            deploy._owned(cast("Any", host))
         assert refused.value.sentence.startswith("this control VM's copy of the fleet's record") and (
             "aw control" in refused.value.sentence
         ), refused.value.sentence
     computer = SimpleNamespace(fleet=named, home=SimpleNamespace(handed=None))
-    assert deploy._party(cast("Any", computer)).kind is adoption.Kind.CLIENT
+    deploy._owned(cast("Any", computer))
+    assert adoption.party_of(cast("Any", named)).kind is adoption.Kind.CLIENT
 
 
 def test_a_deploy_s_hop_is_made_from_the_hop_key_the_key_holder_keeps_asked_then_alone_and_once(

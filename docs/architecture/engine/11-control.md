@@ -610,7 +610,7 @@ The walk decides as the control VM, never as a client: each `adoption.party_of` 
 `--check`'s, and `adoption.kept`'s by `Decided.own`) takes as its own the control VM's ID the service handed
 (`deploy.controlled`, `paths.Handed.controller`), never the handed record's alone, so a machine handed over goes on
 (`EQUAL`) and any other is refused in the control VM's words, asked nothing and handed nothing (card L46s, its ruling
-(3)); a job handed no own ID, or one its record does not name, decides nothing and says so (`deploy.UNOWNED`). A machine that opts in to `aw-auto` is
+(3)); a job handed no own ID, or one its record does not name, decides nothing and says so (`deploy._owned`, `UNOWNED`). A machine that opts in to `aw-auto` is
 reached as that account from the first read (`deploy._acting`), the one its hand-over put the controller's key line
 on (`machine.prove` logs in as it, `Opened.listed`): its marker, its account made whole as itself with the active
 controllers' lines kept (`deploy._handing`), its system layer and layer 2's acts as root, and layer 2's other acts as
