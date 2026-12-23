@@ -482,7 +482,8 @@ def operation(
         keys = await sealed() if sealed is not None and method == names.DESTROY else None
         given = {**own, HOSTED: host, **({MANY: True} if len(found) > 1 else {}), **({SEALED: keys} if keys else {})}
         if method == names.DEPLOY and listed is not None:
-            given[NAMED_MACHINES] = [] if reaches_none(given) else listed_of(listed, given)
+            fixed: list[str] = [] if reaches_none(given) else listed_of(listed, given)
+            given[NAMED_MACHINES] = fixed
         return await served.handler(given, caller)
 
     return dataclasses.replace(served, handler=asked, refusals={**served.refusals, **refusals(method), **unbuilt})
