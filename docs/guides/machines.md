@@ -137,8 +137,9 @@ and run `sudo -n true`, and the marker is written naming the control VM. The con
 it, as every later `aw deploy pi` does, from any computer of the fleet. The job reaches a machine you name alone: `aw
 deploy --only configure` with no name is refused while `machines.yml` lists one, and says the line that names them. A
 machine whose sudo asks for a password is never handed over, and the control VM never sends one the fleet's sudo
-password: one whose sudo starts asking later fails its deploy, which names it. Give the account sudo with no password,
-or keep the machine in a fleet with no control VM.
+password: one whose sudo starts asking later fails its deploy, which names it, and with `common_user_passwordless_sudo`
+false its configure is not started. Give the account sudo with no password, or keep the machine in a fleet with no
+control VM.
 
 Your computer keeps `machines.yml`, and sends it to the control VM before a command that names a VM or a machine
 (`aw deploy pi`, `aw login pi`, and the rest, but not `aw status` or a `--check`) where it changed since the control

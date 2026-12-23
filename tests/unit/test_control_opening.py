@@ -491,6 +491,66 @@ class Granted(Keys):
         return {"key": self.filed[given["host"]]}
 
 
+def test_a_controller_s_deploy_of_a_vm_beside_a_listed_machine_sends_the_listed_one_no_sudo_password(
+    tmp_path, monkeypatch
+) -> None:
+    """Review 709's H1 (probe P4): in a controller's job holding vm_password for a VM beside a listed machine, the
+    listed machine's sudo (configure.sudo_password, the deploy's four sites and configure's), its layer 1 become
+    (and so common_user_password) and its desired choices are given no password, the VM's all three; with
+    passwordless sudo off the listed machine's layer 1 is never started, said (LISTED_SUDO_OFF)."""
+    from claude_vm.engine import configure, runlocks
+    from claude_vm.guest import desired, system
+    from claude_vm.runs import rundir
+    from claude_vm.ssh import runner
+
+    password = Secret("the fleet's VM password")
+    host = SimpleNamespace(
+        held=object(), password=password, environ={}, tokens={}, secrets={}, name="lab", host_flag=""
+    )
+    listed = SimpleNamespace(kind=fleet.MACHINE, identity=runner.listed_identity("pi"), name="pi")
+    vm = SimpleNamespace(kind="vm", identity="f" * 40, name="vm1")
+    sudo, document, given, steps = {}, {system.PASSWORDLESS: True}, {}, []
+
+    async def child(job, reached, play, written, *, become, **_):
+        return become
+
+    async def proved(reached, key):
+        given["proved"] = True
+
+    def chosen(name, values, *, password, key):
+        given[name] = password
+        raise LookupError(name)
+
+    monkeypatch.setattr(rundir, "path_for", lambda job, name: tmp_path / name)
+    monkeypatch.setattr(system, "variables", lambda path, held, **_: path)
+    monkeypatch.setattr(desired, "choices", chosen)
+
+    def play(target) -> object:
+        configuring = object.__new__(configure.Configuring)
+        ctx = SimpleNamespace(job=None)
+        for name, value in {"target": target, "host": host, "ctx": ctx, "route": None}.items():
+            object.__setattr__(configuring, name, value)
+        object.__setattr__(configuring, "_variables", lambda parts, wait: document)
+        object.__setattr__(configuring, "_settings", lambda: {})
+        object.__setattr__(configuring, "_proved", proved)
+        object.__setattr__(configuring, "step", lambda key, outcome=None, why="": steps.append((key, outcome, why)))
+        sudo[target.name] = configure.sudo_password(host, target).secret()  # type: ignore[arg-type]
+        with pytest.raises(LookupError):
+            configuring._wanted()
+        reached = SimpleNamespace(hop=None, account="me")
+        return asyncio.run(configuring._play(child, reached, ("common",), "system"))  # type: ignore[arg-type]
+
+    assert runlocks.unsent(host, listed.identity) and not runlocks.unsent(host, vm.identity)  # type: ignore[arg-type]
+    assert play(listed) is None and given == {"pi": None} and sudo["pi"] is None, given
+    assert play(vm) is password and given == {"pi": None, "vm1": password, "proved": True}, given
+    assert sudo["vm1"] is not None, sudo
+    document[system.PASSWORDLESS] = False
+    with pytest.raises(configure.Failed) as failed:
+        play(listed)
+    sentence = configure.LISTED_SUDO_OFF.format(name="pi", account="me")
+    assert str(failed.value) == sentence and steps[-1] == ("system", "failed", sentence), steps
+
+
 def test_a_deploy_job_at_a_controller_configures_a_listed_machine_handed_over_by_its_name_typed_and_its_grant(
     made: Any,  # noqa: F811
     tmp_path: Path,

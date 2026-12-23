@@ -197,6 +197,11 @@ BECOME_REFUSED = (
     "{name}: sudo on it did not take {account}'s password, the vault's vm_password, in this run, so layer 1 was not"
     " started"
 )
+LISTED_SUDO_OFF = (
+    "{name}: common_user_passwordless_sudo is false, so its sudo would ask {account} the fleet's VM password and"
+    " layer 1 would set it there, and a control VM sends that password to no machine machines.yml lists, so layer 1"
+    " was not started: set common_user_passwordless_sudo true, or keep it in a fleet with no control VM"
+)
 TRUE = ("true",)
 NO_RECAP = (
     "{name}: layer 1 ended well but no event of the product's own callback was heard, so what it did is not known: a"
@@ -1090,7 +1095,8 @@ class Configuring:
 
         key = self.host.tokens.get(self.host.name)
         values = self._settings()
-        chosen = desired.choices(self.name, values, password=self.host.password, key=key)
+        password = None if unsent(self.host, self.target) else self.host.password
+        chosen = desired.choices(self.name, values, password=password, key=key)
         return desired.digest(values, chosen, desired.version(), self._profile(), self._taken())
 
     def _ask(self) -> desired.Ask:
@@ -1234,7 +1240,12 @@ class Configuring:
 
         document = self._variables(parts, wait=wait)
         path = rundir.path_for(self.ctx.job, f"variables-{self.key}-{key}.json")
-        become = self.host.password
+        listed = unsent(self.host, self.target)
+        if listed and document.get(system.PASSWORDLESS) is False:
+            sentence = said(LISTED_SUDO_OFF, {"name": self.name, "account": reached.account})
+            self.step(key.removesuffix("-again"), "failed", sentence)
+            raise Failed(sentence, own=True)
+        become = None if listed else self.host.password
         written = system.variables(path, document, secrets=self.secrets, become=become is not None)
         if reached.hop is not None:
             await self.route.ready()
@@ -1304,13 +1315,8 @@ class Configuring:
         if not (password.taken or password.refused or self.become_proved):
             env = dict(self.host.environ)
             job = self.ctx.job
-            ran = await remote.run_as_root(job, reached, TRUE, None, QUICK, env, password=password, become_exe=SUDO)
+            await remote.run_as_root(job, reached, TRUE, None, QUICK, env, password=password, become_exe=SUDO)
             self.become_proved = True
-            if isinstance(ran, remote.NotRun) and ran.asked and unsent(self.host, self.target):
-                named = {"name": self.name, "account": reached.account, "line": self.line()}
-                sentence = said(runlocks.LISTED_ASKS, named)
-                self.step(key.removesuffix("-again"), "failed", sentence)
-                raise Failed(sentence, own=True)
         if password.refused:
             sentence = BECOME_REFUSED.format(name=self.name, account=reached.account)
             self.step(key.removesuffix("-again"), "failed", sentence)
