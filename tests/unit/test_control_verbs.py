@@ -253,10 +253,12 @@ def _at_a_computer(
     refused: str = "",
     stop: threading.Event | None = None,
     opens: deploy.Opening | None = None,
+    layers: Any = None,
 ) -> tuple[int, str, str]:
     """values run by engine/deploy.py's deploy at a computer with no terminal (an agents' server's run where agent), on
     host, given a first Ctrl-C once stop is set where one is given, the run ended as runs/attached.py ends it: the
-    exit, standard output and error; by its repaired, the host opened by opens, where one is given (card L82)."""
+    exit, standard output and error; by its repaired, the host opened by opens, where one is given, the settings read
+    from layers alone (card L82)."""
     from claude_vm import runs as base
     from claude_vm.fleet import hosts
     from claude_vm.runs import ask, attached, detached, locks, textlog
@@ -297,7 +299,7 @@ def _at_a_computer(
             (paths, "home", lambda root, environ: home),
             (hosts, "Layout", lambda home, environ: layout),
             (hosts, "reach", lambda layout, request: reached),
-            (deploy.overrides, "resolve", lambda *given, **more: settings),
+            (deploy.overrides, "resolve", lambda *given, **more: settings if more.get("layers") is layers else None),
             (ask, "terminal", lambda: None),
             (detached, "starter", lambda: {"kind": "mcp"}),
             (detached, "limit_of", lambda value: None),
@@ -311,7 +313,7 @@ def _at_a_computer(
         ):
             patch.setattr(module, name, value)
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            status = deploy.deploy(run, **values) if opens is None else deploy.repaired(run, opens, **values)
+            status = deploy.deploy(run, **values) if opens is None else deploy.repaired(run, opens, layers, **values)
     return status, out.getvalue(), err.getvalue()
 
 
@@ -1186,59 +1188,95 @@ def test_a_run_s_declaration_goes_to_the_client_whole_and_one_that_is_not_one_is
 REPAIR_WHY = "The base template on pve waits for a computer: the controller holds no root there."
 REPAIR_LINE = {"level": "todo", "text": REPAIR_WHY, "command": "aw deploy --only template"}
 REPAIR_FACTS = {"host": HOST, "text": REPAIR_WHY, "command": "aw deploy --only template"}
+LAYERS = SimpleNamespace(name="the controller's layers")
 
 
 def test_a_computer_s_deploy_is_offered_its_host_s_template_repair_first_and_another_device_s_goes_to_its_job() -> None:
-    """The service refuses a computer's deploy whose stage builds the template (the chain's, --only template) with
-    verbs.REPAIR and the list's item for its host, until it is asked again offered; an agent's and the page's (a
-    phone's) go to the job, which says the repair's line with who makes it (images.said) and builds nothing, as a
-    --check, another stage and another host's do; offered is never handed to the job."""
+    """The service refuses a computer's deploy whose ask says it can be offered (OFFER_CAN) and whose stage builds the
+    template (the chain's, --only template; not listed machines alone) with verbs.REPAIR and the list's item for its
+    host, undismissed and not made since its build; an ask that says left, an earlier release's ask (no OFFERED), an
+    agent's and the page's go to the job, which says the line (images.said); made marks the item as the caller's
+    (repaired) on an ask whose stage builds the template alone (review 719's L2)."""
+    from claude_vm.ssh import runner
 
     async def hosts() -> list[str]:
         return [HOST, "nuc"]
 
-    async def repairs() -> list[attention.Item]:
-        return [attention.Item("job.failed", "nuc", {"text": "x"}), attention.Item(images.REPAIR, HOST, REPAIR_LINE)]
+    waiting = attention.Item(images.REPAIR, HOST, REPAIR_LINE, job="0000000000000002")
+    listing = {"items": [attention.Item("job.failed", "nuc", {"text": "x"}), waiting]}
+    made: list[tuple[str, str | None]] = []
 
-    served = api.Api("3.1.0", (verbs.operation(Made(), hosts, repairs=repairs),))  # type: ignore[arg-type]
+    async def repairs() -> list[attention.Item]:
+        return listing["items"]
+
+    async def repaired(host: str, caller: api.Caller) -> bool:
+        made.append((host, caller.device))
+        return True
+
+    def listed(identity: str) -> dict[str, object] | None:
+        return {"name": "pi"} if identity == runner.listed_identity("pi") else None
+
+    made_jobs: Any = Made()
+    served = api.Api("3.1.0", (verbs.operation(made_jobs, hosts, repairs=repairs, listed=listed, repaired=repaired),))
     methods = frozenset({names.DEPLOY})
     computer = api.Caller(methods, role=names.Role.BRIDGE, device="laptop1")
     agent = api.Caller(methods, role=names.Role.BRIDGE, device="agents1", agent=True)
     page = api.Caller(methods, role=names.Role.SERVICE, device="phone1")
-    code = f"{names.DEPLOY}.{verbs.REPAIR}"
+    code, can = f"{names.DEPLOY}.{verbs.REPAIR}", {verbs.OFFERED: verbs.OFFER_CAN}
+
+    def asked(caller: api.Caller, given: Mapping[str, object]) -> dict[str, Any]:
+        return asyncio.run(served.dispatch(api.Request(names.DEPLOY, {"host": HOST, **given}), caller))
+
     rows = [
-        (computer, {}, code),
-        (computer, {"only": "template"}, code),
-        (computer, {verbs.OFFERED: True}, None),
-        (computer, {"check": True, "names": ["alpha"]}, None),
-        (computer, {"only": "configure"}, None),
-        (computer, {"host": "nuc"}, None),
-        (agent, {}, None),
-        (page, {}, None),
+        (computer, can, code),
+        (computer, {**can, "only": "template"}, code),
+        (computer, {**can, "names": ["alpha", "pi"]}, code),
+        (computer, {**can, "names": ["pi"]}, None),
+        (computer, {}, None),
+        (computer, {verbs.OFFERED: verbs.OFFER_LEFT}, None),
+        (computer, {**can, "check": True, "names": ["alpha"]}, None),
+        (computer, {**can, "only": "configure"}, None),
+        (computer, {**can, "host": "nuc"}, None),
+        (agent, can, None),
+        (page, can, None),
     ]
     for caller, given, answer in rows:
-        reply = asyncio.run(served.dispatch(api.Request(names.DEPLOY, {"host": HOST, **given}), caller))
+        reply = asked(caller, given)
         if answer is None:
-            assert "result" in reply and verbs.OFFERED not in reply["result"], (given, reply)  # type: ignore[operator]
+            assert "result" in reply and verbs.OFFERED not in reply["result"], (given, reply)
         else:
-            assert reply["error"]["data"] == {"code": answer, **REPAIR_FACTS}, (given, reply)  # type: ignore[index]
-            assert reply["error"]["message"] == verbs.WAITS  # type: ignore[index]
-    assert remote.OFFERED == verbs.OFFERED
+            assert reply["error"]["data"] == {"code": answer, **REPAIR_FACTS}, (given, reply)
+            assert reply["error"]["message"] == verbs.WAITS
+    assert made == [] and "error" in asked(computer, {verbs.OFFERED: "yes"})
+    said = {verbs.OFFERED: verbs.OFFER_MADE}
+    for given in ({"check": True}, {"only": "configure"}, {"names": ["pi"]}):
+        assert "result" in asked(computer, {**said, **given}) and made == [], given
+    for caller, marked in ((agent, []), (page, []), (computer, [(HOST, "laptop1")])):
+        assert "result" in asked(caller, said) and made == marked
+    assert "result" in asked(computer, {**said, "only": "template"}) and made == [(HOST, "laptop1")] * 2
+    for change in ({"dismissed_at": 1}, {"made_at": 1}):
+        listing["items"] = [dataclasses.replace(waiting, **change)]
+        assert "result" in asked(computer, can), change
+    listing["items"] = [dataclasses.replace(waiting, job="0000000000000003")]
+    assert asked(computer, can)["error"]["data"]["code"] == code
+    assert (remote.OFFERED, remote.OFFER_CAN, remote.OFFER_LEFT, remote.OFFER_MADE) == (verbs.OFFERED, *verbs.OFFERS)
 
 
 def test_a_deploy_offered_its_template_s_repair_runs_it_at_this_computer_and_is_then_asked_again(
     tmp_path: Path,
 ) -> None:
-    """At the client, a deploy the controller answers with verbs.REPAIR hands its facts to the repair
-    (client/repair.py's offer, a computer's alone) and is asked again offered, with a fresh request ID, and followed;
-    where the repair gives an exit status, that is the run's and nothing more is asked; with no repair (an agents'
-    device), the refusal is said."""
+    """At the client, a deploy handed a repair (a computer's) is asked as one that can be offered (OFFER_CAN); one the
+    controller answers with verbs.REPAIR hands its facts to the repair and is asked again with its answer (made or
+    left), with a fresh request ID, and followed; an exit status the repair gives is the run's; an earlier release's
+    controller, which does not take offered, is asked again without it; with no repair, the refusal is said."""
     offered = transport.Answered(f"{names.DEPLOY}.{verbs.REPAIR}", verbs.WAITS, REPAIR_FACTS)
+    unknown = transport.Answered(f"{names.DEPLOY}:unknown", "an argument the method does not take", {})
     started = {"id": JOB, "state": "running"}
-    for gives, status, asks in ((None, EXITS["done"], 2), (EXITS["failed"], EXITS["failed"], 1)):
+    made, left = remote.OFFER_MADE, remote.OFFER_LEFT
+    for gives, status, asks in ((made, EXITS["done"], 2), (left, EXITS["done"], 2), (1, 1, 1)):
         ran: list[dict[str, str]] = []
 
-        def repair(given: Mapping[str, str], gives: int | None = gives, ran: list[dict[str, str]] = ran) -> int | None:
+        def repair(given: Mapping[str, str], gives: int | str = gives, ran: list[dict[str, str]] = ran) -> int | str:
             ran.append(dict(given))
             return gives
 
@@ -1246,20 +1284,27 @@ def test_a_deploy_offered_its_template_s_repair_runs_it_at_this_computer_and_is_
         got, _, err, _ = _asked(tmp_path, "deploy", {"names": ["alpha"]}, session, repair=repair)
         calls = [params for method, params in session.calls if method == names.DEPLOY]
         assert (got, ran, len(calls)) == (status, [REPAIR_FACTS], asks), err
+        assert calls[0][verbs.OFFERED] == remote.OFFER_CAN
         if asks == 2:
-            first, second = calls
-            assert verbs.OFFERED not in first and second[verbs.OFFERED] is True, calls
-            assert first[remote.REQUEST_ID] != second[remote.REQUEST_ID]
-    got, _, err, _ = _asked(tmp_path, "deploy", {}, Fake([], answers={"deploy": offered}))
+            assert calls[1][verbs.OFFERED] == gives, calls
+            assert calls[0][remote.REQUEST_ID] != calls[1][remote.REQUEST_ID]
+    session = Fake([_job_ended("succeeded")], answers={"deploy": [unknown, started]})
+    got, _, err, _ = _asked(tmp_path, "deploy", {}, session, repair=lambda given: pytest.fail("offered"))
+    calls = [params for method, params in session.calls if method == names.DEPLOY]
+    assert got == EXITS["done"] and [verbs.OFFERED in each for each in calls] == [True, False], err
+    session = Fake([], answers={"deploy": offered})
+    got, _, err, _ = _asked(tmp_path, "deploy", {}, session)
     assert (got, err) == (EXITS["refused"], f"error: the controller refused aw deploy: {verbs.WAITS}\n")
+    assert [verbs.OFFERED in params for method, params in session.calls if method == names.DEPLOY] == [False]
 
 
 def test_a_repair_s_deploy_opens_its_host_by_the_opening_it_is_handed_and_runs_the_template_stage_there(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """deploy.repaired, deploy --only template handed an opening (the client's repair), opens its host by it, never the
-    vault's (open_for_run, which refuses here), and runs the template stage on that host; an opening that gives none
-    (the administrator's login left) skips the stage, nothing built, and ends done, so the deploy is asked as it is."""
+    """deploy.repaired, deploy --only template handed an opening (the client's repair) and layers, reads its settings
+    from those layers, opens its host by the opening, never the vault's (open_for_run, which refuses here), and runs
+    the template stage on that host; an opening that gives none (the administrator's login left) skips the stage,
+    nothing built, and ends done, so the deploy is asked as it is."""
     host, ensured, opened = _host(), [], []
 
     async def ensure(ctx: object, on: object, settings: object, *, terminal: bool, **more: object) -> None:
@@ -1273,70 +1318,162 @@ def test_a_repair_s_deploy_opens_its_host_by_the_opening_it_is_handed_and_runs_t
             return gives
 
         status, _, err = _at_a_computer(
-            monkeypatch, tmp_path, {"host": HOST}, host, case, refused="the vault was read", opens=opening
+            monkeypatch,
+            tmp_path,
+            {"host": HOST},
+            host,
+            case,
+            refused="the vault was read",
+            opens=opening,
+            layers=LAYERS,
         )
         assert status == EXITS["done"] and "the vault was read" not in err, err
     assert (opened, ensured) == ([HOST, HOST], [host])
 
 
-def test_the_offer_runs_the_repair_s_deploy_at_a_terminal_and_says_its_line_where_it_cannot(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """client/repair.py's offer: at a terminal, on the root SSH route, it says the offer and runs deploy --only template
-    on the repair's host with its opening (opened, handed the item): None once that ends done, to ask the deploy again,
-    else its exit status; with no terminal, a detached run or the seed route (init's repair, which a client does not
-    run), it says the repair's line and runs nothing; a host out of form is passed over."""
+def _offered_at(monkeypatch: pytest.MonkeyPatch, folder: Path, held: object, route: str = "ssh") -> Any:
+    """client/repair.py's offer at a client whose home is folder, the controller answering the layer its jobs read
+    (client/settings.py's layer_of) with held as its fleet's rows and route as its host's template route (a host's own
+    row), or held where an exit status, its line said: offer(run, **facts). The real answer: test_control_settings."""
     from claude_vm.control.client import repair
+    from claude_vm.control.client import settings as client_settings
+
+    def kept(controller: object, control_dir: object, command: object, connect: object, err: Any, host: str) -> object:
+        if isinstance(held, int):
+            print("error: the controller lab could not be reached", file=err)
+            return held
+        return {"fleet": held, "machines": {}, "hosts": {host: {"proxmox_template_route": route}}}
+
+    monkeypatch.setattr(client_settings, "layer_of", kept)
+    where = paths.Home(folder, folder / "state", folder / "key", "variable")
+    controller: Any = SimpleNamespace(controller="lab")
+
+    def offer(run: object, **facts: str) -> int | str:
+        return repair.offer(where, controller, folder / "control", run, {}, {**REPAIR_FACTS, **facts})
+
+    return offer
+
+
+def test_the_offer_runs_the_repair_s_deploy_at_a_terminal_and_says_its_line_where_it_cannot(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """client/repair.py's offer: at a terminal, on the SSH route the controller's layer gives, it says its offer and
+    runs deploy --only template on the host (repaired): made once that opened the host and ended done, left where the
+    login was left, the exit status where it failed once the login was asked or at a Ctrl-C (review 719's L1), left
+    with UNMADE where it failed before; with no terminal, a detached run, the seed route (SEEDED, never aw init) or the
+    layer unread (UNREAD), the line said, nothing run, left; a host out of form passed over."""
+    from claude_vm.control.client import remote, repair
     from claude_vm.runs import ask
 
-    ran: list[tuple[dict[str, object], str]] = []
-    now = {"exit": EXITS["done"], "route": "ssh", "terminal": 0}
+    ran: list[tuple[dict[str, object], object]] = []
+    now: dict[str, Any] = {"exit": EXITS["done"], "seen": [repair.ASKED, repair.OPENED], "terminal": 0}
 
-    def deployed(run: object, opening: Any, **values: object) -> int:
-        [item] = opening.args[0]
-        ran.append((values, item.machine))
+    def deployed(run: object, opening: Any, layers: object, **values: object) -> int:
+        _, seen = opening.args
+        seen.extend(now["seen"])
+        ran.append((values, layers))
         return now["exit"]
 
-    route = SimpleNamespace(value=None)
     monkeypatch.setattr(deploy, "repaired", deployed)
-    monkeypatch.setattr(overrides, "resolve", lambda *given, **more: {"proxmox_template_route": route})
     monkeypatch.setattr(ask, "terminal", lambda: now["terminal"])
-    where = paths.Home(Path("/nonexistent/l82"), Path("/nonexistent/l82/state"), Path("/nonexistent/key"), "variable")
     attended, detached = SimpleNamespace(set=(), detach=False), SimpleNamespace(set=(), detach=True)
-
-    def offer(run: object = attended, **facts: str) -> int | None:
-        route.value = now["route"]
-        return repair.offer(where, run, {}, {**REPAIR_FACTS, **facts})
-
-    offered = printer.said(repair.OFFER, {"text": REPAIR_WHY, "host": HOST})
+    offer = _offered_at(monkeypatch, tmp_path, {})
+    said = printer.said(repair.OFFER, {"text": REPAIR_WHY, "host": HOST})
+    for change, answer, tail in (
+        ({}, remote.OFFER_MADE, ""),
+        ({"seen": [repair.ASKED]}, remote.OFFER_LEFT, ""),
+        ({"seen": [repair.ASKED], "exit": EXITS["failed"]}, EXITS["failed"], ""),
+        ({"seen": [], "exit": EXITS["refused"]}, remote.OFFER_LEFT, printer.said(repair.UNMADE, {"host": HOST}) + "\n"),
+        ({"seen": [], "exit": EXITS["cancelled"]}, EXITS["cancelled"], ""),
+    ):
+        now.update({"exit": EXITS["done"], "seen": [repair.ASKED, repair.OPENED], **change})
+        assert offer(attended) == answer and capsys.readouterr().err == f"{said}\n{tail}", change
+    assert [values for values, _ in ran] == [{"host": HOST}] * 5 and all(layers for _, layers in ran)
     unoffered = printer.said(repair.UNOFFERED, {"text": REPAIR_WHY, "command": REPAIR_FACTS["command"]})
-    assert offer() is None and capsys.readouterr().err == f"{offered}\n"
-    now["exit"] = EXITS["failed"]
-    assert offer() == EXITS["failed"]
-    assert ran == [({"host": HOST}, HOST)] * 2
-    capsys.readouterr()
-    for change, run in (({"terminal": None}, attended), ({}, detached), ({"route": "api"}, attended)):
-        now.update({"route": "ssh", "terminal": 0, **change})
-        assert offer(run) is None and capsys.readouterr().err == f"{unoffered}\n", change
-    assert offer(host="-") is None and capsys.readouterr().err == "" and len(ran) == 2
+    seeded = printer.said(repair.SEEDED, {"text": REPAIR_WHY})
+    for terminal, run, route, line in (
+        (None, attended, "ssh", unoffered),
+        (0, detached, "ssh", unoffered),
+        (0, attended, "api", seeded),
+    ):
+        now["terminal"] = terminal
+        offer = _offered_at(monkeypatch, tmp_path, {}, route)
+        assert offer(run) == remote.OFFER_LEFT and capsys.readouterr().err == f"{line}\n", line
+    why = "the controller lab could not be reached"
+    unread = printer.said(repair.UNREAD, {"text": REPAIR_WHY, "why": why})
+    now["terminal"] = 0
+    assert _offered_at(monkeypatch, tmp_path, EXITS["failed"])(attended) == remote.OFFER_LEFT
+    assert capsys.readouterr().err == f"{unread}\n"
+    seed = _offered_at(monkeypatch, tmp_path, {}, "api")
+    assert seed(attended, command="aw init") == remote.OFFER_LEFT and capsys.readouterr().err == f"{seeded}\n"
+    assert offer(attended, host="-") == remote.OFFER_LEFT and capsys.readouterr().err == "" and len(ran) == 5
 
 
-def test_the_repair_s_host_is_opened_with_the_administrator_s_login_in_the_token_s_place_while_it_is_still_offered(
+def test_the_repair_builds_by_the_settings_the_controller_keeps_never_this_computer_s_copy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Review 715's H1: the layer the controller's jobs read (its cores, proxmox_template_rebuild false; its host's
+    route) is the one the repair's run reads and its host is opened with (ensure judges host.values), this computer's
+    settings.yml, which still says the old ones, never; this computer's client.yml read beside it. The service's own
+    answer over an imported settings.yml: test_control_settings (review 719's H1)."""
+    from claude_vm.engine import fleet as engine_fleet
+    from claude_vm.engine import init_api
+    from claude_vm.fleet import opened as fleet_opened
+    from claude_vm.runs import ask
+
+    (tmp_path / "fleet").mkdir()
+    (tmp_path / "fleet" / "settings.yml").write_text("proxmox_template_cores: 4\nproxmox_template_rebuild: true\n")
+    (tmp_path / "client.yml").write_text("run_lock: fleet\n")
+    held = {"proxmox_template_cores": 8, "proxmox_template_rebuild": False}
+    offer = _offered_at(monkeypatch, tmp_path, held)
+    opened: dict[str, Any] = {}
+    host = SimpleNamespace(fleet=SimpleNamespace(controller="c0"), close=lambda: None)
+
+    def connect(home: object, reached: object, values: Mapping[str, Any], **more: object) -> object:
+        opened.update({name: values[name].value for name in (*held, "run_lock", "proxmox_template_route")})
+        return host
+
+    async def signed_in(*given: object) -> object:
+        return init_api.Login(SimpleNamespace(close=lambda: None), "root@pam", None)
+
+    def deployed(run: object, opening: Any, layers: overrides.Layers, **values: object) -> int:
+        settings = overrides.resolve(run.home, HOST, {}, environ={}, layers=layers)  # type: ignore[attr-defined]
+        opened["run"] = {name: settings[name].value for name in held}
+        reached = SimpleNamespace(host=SimpleNamespace(name=HOST), fields=SimpleNamespace(address="pve"), anchor=None)
+        assert asyncio.run(opening(None, run.home, reached, (), {})) is host  # type: ignore[attr-defined]
+        return EXITS["done"]
+
+    for module, name, value in (
+        (deploy, "repaired", deployed),
+        (ask, "terminal", lambda: 0),
+        (init_api, "signed_in", signed_in),
+        (fleet_opened, "reaching", lambda *given, **more: ("https://pve:8006", None, None)),
+        (fleet_opened, "connect", connect),
+        (engine_fleet, "marked", lambda *given: None),
+    ):
+        monkeypatch.setattr(module, name, value)
+    home = paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+    assert offer(SimpleNamespace(set=(), detach=False, home=home)) == remote.OFFER_MADE
+    assert opened == {"run": held, **held, "run_lock": "fleet", "proxmox_template_route": "ssh"}, opened
+
+
+def test_the_repair_s_host_is_opened_with_the_administrator_s_login_once_its_pool_s_mark_names_this_controller(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """client/repair.py's opened: the administrator's login asked at the run's terminal for the host's API, the host
-    opened with it as its client and no vault read, then images.offered asked at a computer: the host while it gives
-    the item or None (ensure then finds it usable); fleet.Refused with why where it gives why, the host closed; with
-    Proxmox's refusal of the login; None where the login was left, nothing opened."""
+    """client/repair.py's opened: the host's values read from the layers handed, the administrator's login asked at the
+    run's terminal for the host's API, the host opened with it as its client and no vault read, then its pool's mark
+    judged as at the controller its record names (fleet.marked, review 715's L5) before ensure reads the template: the
+    host; fleet.Refused, the host closed, where the mark refuses; Proxmox's refusal of the login; None where the login
+    was left, nothing opened. seen says the login was asked, and the host opened."""
     from claude_vm.control.client import repair
+    from claude_vm.engine import fleet as engine_fleet
     from claude_vm.engine import init as engine_init
     from claude_vm.engine import init_api
     from claude_vm.fleet import opened as fleet_opened
 
-    item = attention.Item(images.REPAIR, HOST, REPAIR_LINE)
     admin = SimpleNamespace(close=lambda: None)
     closed: list[str] = []
-    host = SimpleNamespace(close=lambda: closed.append("host"))
+    host = SimpleNamespace(close=lambda: closed.append("host"), fleet=SimpleNamespace(controller="c0"))
     given: dict[str, object] = {}
     now: dict[str, object] = {}
 
@@ -1350,35 +1487,44 @@ def test_the_repair_s_host_is_opened_with_the_administrator_s_login_in_the_token
         given.update(more)
         return host
 
-    async def offered(items: object, on: object, kind: str) -> object:
-        given["offered"] = (items, on, kind)
-        return now["offered"]
+    def marked(on: object, controller: str) -> None:
+        given["marked"] = (on, controller)
+        if now["mark"]:
+            raise engine_fleet.Refused(str(now["mark"]))
+
+    def resolve(*args: object, layers: object = None, **more: object) -> dict[str, object]:
+        given["layers"] = layers
+        return {}
 
     monkeypatch.setattr(overrides, "run_values", lambda *given, **more: {})
-    monkeypatch.setattr(overrides, "resolve", lambda *given, **more: {})
+    monkeypatch.setattr(overrides, "resolve", resolve)
     monkeypatch.setattr(fleet_opened, "reaching", lambda *given, **more: ("https://pve.example:8006", None, None))
     monkeypatch.setattr(fleet_opened, "connect", connect)
     monkeypatch.setattr(init_api, "signed_in", signed_in)
-    monkeypatch.setattr(images, "offered", offered)
+    monkeypatch.setattr(engine_fleet, "marked", marked)
     fields = SimpleNamespace(address="pve.example")
-    reached = SimpleNamespace(host=SimpleNamespace(name=HOST), fields=fields, anchor=None)
+    reached: Any = SimpleNamespace(host=SimpleNamespace(name=HOST), fields=fields, anchor=None)
 
-    def opened(login: object, gives: object = None) -> object:
-        now.update(login=login, offered=gives)
+    def opened(login: object, mark: str = "") -> tuple[object, list[str]]:
+        now.update(login=login, mark=mark)
         given.clear()
-        return asyncio.run(repair.opened((item,), cast(Any, None), cast(Any, None), cast(Any, reached), (), {}))
+        seen: list[str] = []
+        try:
+            layers: Any = LAYERS
+            return asyncio.run(repair.opened(layers, seen, cast(Any, None), cast(Any, None), reached, (), {})), seen
+        finally:
+            now["seen"] = seen
 
     login = init_api.Login(admin, "root@pam", None)
-    for gives in (item, None):
-        assert opened(login, gives) is host
-        opening = {"url": "https://pve.example:8006", "environ": {}, "vault": {}, "client": admin}
-        assert given == {**opening, "offered": ((item,), host, "computer")}
-    with pytest.raises(fleet.Refused, match="^the template is refused here$"):
-        opened(login, "the template is refused here")
-    assert closed == ["host"]
+    url = "https://pve.example:8006"
+    assert opened(login) == (host, [repair.ASKED, repair.OPENED])
+    assert given == {"layers": LAYERS, "url": url, "environ": {}, "vault": {}, "client": admin, "marked": (host, "c0")}
+    with pytest.raises(fleet.Refused, match="^the pool is marked for another controller$"):
+        opened(login, "the pool is marked for another controller")
+    assert closed == ["host"] and now["seen"] == [repair.ASKED]
     with pytest.raises(fleet.Refused, match="^Proxmox refused the login$"):
         opened(engine_init.Refused("error: Proxmox refused the login"))
-    assert opened(None) is None and "vault" not in given and "offered" not in given
+    assert opened(None) == (None, [repair.ASKED]) and "vault" not in given and "marked" not in given
 
 
 @pytest.fixture(autouse=True)

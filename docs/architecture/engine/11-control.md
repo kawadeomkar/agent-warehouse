@@ -426,7 +426,10 @@ the file's end (`--follow` and `--save` together are refused, nothing asked); wi
 `<start>-job-<id>.log`, 0600, never through a link) and says where. `settings` reads and changes the fleet-wide settings
 the controller keeps in its store's `settings` table (`lib/claude_vm/control/service/settings.py`): `settings` answers
 every one kept of the names `settings.set` takes (another row of the table, the saves' recipients, is never read
-as one), and `settings.set` changes or resets one row that `settings_verb.settable` takes whose home is the fleet's and
+as one), and to a computer's ask (a bridge's device that is no agent's) that names a host in `layer` the layer its jobs
+read narrowed to that host (`control/layer.py`'s `of`: the fleet's `settings.yml` with the rows kept over it, its
+machines, and that host's own `settings.yml`; why where it is unread), which a computer's template repair is built by
+(card L82); and `settings.set` changes or resets one row that `settings_verb.settable` takes whose home is the fleet's and
 whose scope is not each host's, the value typed at the service as `overrides.typed` types it; a value with the shape of
 a secret the vault holds (a GitHub token, `ghp_` or `github_pat_` and their kin, a Tailscale key, `tskey-`, an
 Anthropic key, `sk-ant-`, an age key), as typed or once typed, is refused `setting.secret` and never kept or said back;
@@ -2058,11 +2061,11 @@ changing job's `requested` reads too (a deploy's and a destroy's), and an image 
 VM, card L79), as a deploy job does before its template is read where its stage is the template's or the service hands
 it a repair of the template (`verbs.Deploy`: `--only template` walks to `template.ensure` with no `requested`, and
 `images.said` reads the template, reviews 702's H1 and 705's L3), never by a computer's rule: the mark and the record
-both naming that ID agree; a computer's `--only template`, which runs at a computer only where its record names no
-controller (`dispatch.controlled`), reads no mark, as the base's, a computer's mark being `requested`'s for the VM
-verbs (review 702's ruling), and a client's, the repair's line among them, is this deploy job, but the repair a
-computer's deploy is offered first, which runs at the computer and reads no mark, the deploy job asked after it judging
-it (card L82, below);
+both naming that ID agree; a computer's `--only template` reads no mark where its record names no controller
+(`dispatch.controlled`), as the base's, a computer's mark being `requested`'s for the VM verbs (review 702's ruling); at
+a controller's client it runs only as the repair a computer's deploy is offered first (card L82, below), which judges
+the mark as at the control VM the client's record names (`fleet.marked`, given that ID) before the template is read;
+and a client's deploy, the repair's line among them, is this deploy job;
 the mark naming another control VM is `mark.THERE`, change it there; any other pair is `mark.OWN`, naming both, with no
 "record is behind the pool" (X25a's F8, review 684's D1, D6, `test_aw_mixed_mark.py`). The job hands each
 host's child those facts (`status_given.HELD`), the values it worked
@@ -2308,21 +2311,32 @@ host's report as `status --json` prints it, and from the store, which says the c
 the command that shows its log: the service's own items, which name no VM; and from the events of the newest image build
 that succeeded or failed of each host a row still names, that host's base template where its repair waits for a
 computer, with the repair's command. A build's failure and repair are listed only while its host's row is, so a host
-gone from the fleet takes them with it. `deploy` at a computer is offered the repair first (card L82): the service
-refuses a deploy a bridge's device that is no agent's asks, whose stage builds the template (the chain's, `--only
-template`, no `--check`), with `deploy.repair` (`verbs.REPAIR`) and the item's line while the list holds its host's
-repair, until it is asked again `offered`, which the job is never handed; the client (`client/remote.py`'s `asked`)
-hands that line to `client/repair.py`'s `offer`, which at a terminal and on the root SSH route runs `deploy --only
-template` at the computer, its host opened by `engine/deploy.py`'s `opening` with the administrator's login typed
-there as its client in the vault's token's place (`fleet/opened.py`'s `connect`), never the controller's, and builds it
-over the computer's own root SSH while `images.offered` still finds the template one a build is for, or cannot read
-it; where it refuses the template, as the repair's command would, `offered` gives why and nothing is built; at an
-agent or an editor it offers it never. A login left, no terminal, a detached run or the seed route (init's repair,
-which a client does not run: `engine/init.py`'s `HANDED`) asks the deploy as it is, the line said. A deploy job never
-offers it (Q8, card L59b): the service hands the job its host's repairs the list holds (`verbs.REPAIRS`,
-`verbs.named`), and the job says the one `waiting` finds as the template's line with its command, which names a
-computer, or why (`images.said`), as an agent's and the page's deploy are told; its template stage then builds nothing
-(`tests/unit/test_control_verbs.py`). An item of a
+gone from the fleet takes them with it. `deploy` at a computer is offered the repair first (card L82). The service
+refuses a deploy a bridge's device that is no agent's asks, where the ask says it can be offered (`verbs.OFFERED`'s
+`can`, which an earlier release's client never sends, so its deploy goes to the job), whose stage builds the template
+(the chain's, `--only template`, no `--check`, not listed machines alone), with `deploy.repair` (`verbs.REPAIR`) and
+the item's line while the list holds its host's repair, neither dismissed nor made since its build. The deploy asked
+again says what the computer did in `offered`, which the job is never handed: `left`, or `made`, which, on an ask
+whose stage builds the template, marks the item made (`attention.MADE`, `Attention.made`, an audit row of the caller's
+naming the host) until a newer build lists it, so no computer is asked the login again within the day, and the item
+reads as dismissed meanwhile, so the page and a deploy job's line (`verbs.named`) no longer say it. The client
+(`client/remote.py`'s `asked`, which asks again without `offered` where an earlier release's service does not take it)
+hands the line to `client/repair.py`'s `offer`, which reads the layer the controller's jobs read, the fleet's rows and
+the host's own (`settings`'s `layer`; `client/settings.py`'s `layer_of` and `layered`, read as `layer.layers` reads a
+job's, this computer's client.yml beside it), so the template is judged and built by the values the controller's jobs
+read, `proxmox_template_rebuild` and `proxmox_template_vmid` among them; where it cannot be read, an earlier release's
+service among them, it builds nothing and says why, and a Ctrl-C there or before the login's question ends the run. At
+a terminal,
+on the root SSH route, it runs `deploy --only template` at the computer (`engine/deploy.py`'s `repaired`, handed those
+layers), its host opened with the administrator's login typed there as its client in the vault's token's place
+(`fleet/opened.py`'s `connect`), never the controller's, the pool's mark judged as at the controller its record names
+(`fleet.marked`) before the template is read, and `ensure` the one judgement, which builds it over the computer's own
+root SSH where it is one a build is for. A login left, no terminal, a detached run, the seed route (whose grant a client
+cannot give, `engine/init.py`'s `HANDED`: the line names the host's administrator at a computer holding its root SSH)
+or a refusal before the login's question asks the deploy as it is, the line said. A deploy job never offers it (Q8, card L59b): the service hands the job its
+host's repairs the list holds (`verbs.REPAIRS`, `verbs.named`), and the job says the one `waiting` finds as the
+template's line with its command, which names a computer, or why (`images.said`), as an agent's and the page's deploy
+are told; its template stage then builds nothing (`tests/unit/test_control_verbs.py`). An item of a
 document is
 status's own item, each string made one line at status's limits, so its line is what `status` prints for the same state;
 an item not of that shape is passed over. An item is known by its kind and its machine, a document's kind a digest of

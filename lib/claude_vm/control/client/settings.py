@@ -6,6 +6,7 @@ and one of this computer's own here, as at a computer; --json says a change as t
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import secrets
 import sys
@@ -22,6 +23,8 @@ from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
 SHOWN: Final = "settings"
 SET: Final = "settings.set"
 REQUEST_ID: Final = "request_id"
+LAYER: Final = "layer"
+LAYERLESS: Final = "the controller {controller} answers no layer of its jobs' settings: its release is an earlier one"
 HOST: Final = (
     "error: {command}: the controller {controller} keeps the fleet's settings, one value for every host, and this"
     " computer keeps no host: --host is not taken here, so nothing was asked of it"
@@ -97,18 +100,55 @@ def _held(
 ) -> tuple[Mapping[str, object], Mapping[str, list[str]]] | int:
     """The settings the controller keeps and its stale (service/settings.py's), or the exit status its asking ended
     with, said on err."""
+    answer = _answered(controller, control_dir, command, connect, err, {})
+    if not isinstance(answer, dict):
+        return answer if isinstance(answer, int) else EXITS["failed"]
+    from claude_vm.text import one_line
+
+    stale = answer.get("stale")
+    listed = stale.items() if isinstance(stale, dict) else ()
+    held = {str(name): kinds for name, kinds in listed if isinstance(kinds, list)}
+    return answer["settings"], {name: [one_line(kind, 64) for kind in kinds] for name, kinds in held.items()}
+
+
+def layer_of(
+    controller: state.Controller, control_dir: Path, command: Line, connect: Connect, err: IO[str], host: str
+) -> Mapping[str, Any] | str | int:
+    """The layer the controller's jobs against host read (service/settings.py's LAYER, card L82); why it gives none,
+    an earlier release's that takes no LAYER among them; or the exit status its asking ended with, said on err."""
+    answer = _answered(controller, control_dir, command, connect, err, {LAYER: host})
+    if isinstance(answer, str | int):
+        return answer
+    found = answer.get(LAYER)
+    if isinstance(found, str):
+        return found
+    return found if isinstance(found, dict) else LAYERLESS.format(controller=controller.controller)
+
+
+def _answered(
+    controller: state.Controller,
+    control_dir: Path,
+    command: Line,
+    connect: Connect,
+    err: IO[str],
+    given: Mapping[str, object],
+) -> dict[str, Any] | str | int:
+    """The controller's answer to SHOWN asked with given, its settings a map; LAYERLESS where it does not take given;
+    else the exit status its asking ended with, said on err."""
     try:
         session = connect(controller, control_dir)
     except (KeyboardInterrupt, transport.Skewed, transport.Lost) as cause:
         return remote._unasked(cause, command, controller, err)
     try:
-        answer = session.call(SHOWN, {})
+        answer = session.call(SHOWN, dict(given))
     except KeyboardInterrupt:
         session.end()
         print(printer.said(remote.UNASKED, {"command": command}), file=err)
         return EXITS["cancelled"]
     except transport.Answered as answered:
         session.close()
+        if given and answered.code == f"{SHOWN}:unknown":
+            return LAYERLESS.format(controller=controller.controller)
         print(remote.refusal(answered, command, controller, session), file=err)
         return EXITS["refused"]
     except transport.Lost as lost:
@@ -116,16 +156,20 @@ def _held(
         print(remote._unreached(controller, lost), file=err)
         return EXITS["failed"]
     session.close()
-    found = answer.get("settings") if isinstance(answer, dict) else None
-    if not isinstance(found, dict):
+    if not isinstance(answer, dict) or not isinstance(answer.get("settings"), dict):
         print(printer.said(UNREAD, {"controller": controller.controller, "command": command}), file=err)
         return EXITS["failed"]
-    from claude_vm.text import one_line
+    return answer
 
-    stale = answer.get("stale") if isinstance(answer, dict) else None
-    listed = stale.items() if isinstance(stale, dict) else ()
-    held = {str(name): kinds for name, kinds in listed if isinstance(kinds, list)}
-    return found, {name: [one_line(kind, 64) for kind in kinds] for name, kinds in held.items()}
+
+def layered(home: paths.Home, host: str, given: Mapping[str, Any], environ: Mapping[str, str]) -> overrides.Layers:
+    """host's layers for a client's repair (card L82): the fleet's and host's of given, the layer the controller's jobs
+    read (layer_of's, read as control/layer.py's layers reads it), this computer's client.yml beside them. layer.Unread
+    and overrides.Refused as those refuse."""
+    from claude_vm.control import layer
+
+    found = layer.layers(given, host, environ)
+    return dataclasses.replace(found, client=overrides.read(home, None, environ=environ).client)
 
 
 class Controlled(settings_verb.Read):

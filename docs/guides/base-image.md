@@ -119,9 +119,12 @@ as above. Before a build it compares your base template by reading it: where the
 the fleet's token was given the seed route's storage grant (`proxmox_template_route: api`), it rebuilds the template
 itself through the API; otherwise the repair waits on the controller's attention list for a computer: `aw deploy` at
 a computer of the fleet's, at a terminal, offers it first and builds it there over its root SSH with the Proxmox
-administrator's login you type (leave it empty to deploy as it is), then asks the deploy; an agent's deploy, or one
-from your phone, says the repair and who makes it. Where the token lacks the seed route's grant the repair is `aw
-init`. A template of your own that differs is never rebuilt, by the controller or anyone.
+administrator's login you type (leave it empty to deploy as it is), by the settings the controller's own jobs read,
+the fleet's and the host's, then asks the deploy; once one computer has made it, no deploy asks the login again until the next day's build
+lists it. An agent's deploy, or one from your phone, says the repair and who makes it. Where the token lacks the seed
+route's grant, a computer that is the controller's client cannot give it (`aw init` is refused there): the host's
+administrator makes the repair at a computer that holds the host's root SSH. A template of your own that differs is
+never rebuilt, by the controller or anyone.
 
 ## See also
 

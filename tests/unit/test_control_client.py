@@ -972,7 +972,7 @@ def test_hello_s_release_is_kept_to_one_short_line() -> None:
 def test_the_client_imports_nothing_the_add_on_s_group_brings() -> None:
     """cli/dispatch.py loads control/client/remote.py by name, so it runs in a release with no group control: its
     imports, all the way down, take none of the group's packages (tests/unit/test_aw_guards.py's ADD_ON), nor do those
-    a deploy's repair offer loads when it runs (client/repair.py, card L82)."""
+    a deploy's repair offer loads when it runs (client/repair.py, card L82), which load no service module more."""
     code = (
         "import sys\n"
         f"sys.path.insert(0, {str(REPO / 'lib')!r})\n"
@@ -980,8 +980,10 @@ def test_the_client_imports_nothing_the_add_on_s_group_brings() -> None:
         "    sys.modules[name] = None\n"
         "import claude_vm.control.client.remote, claude_vm.control.client.follow, claude_vm.control.client.status\n"
         "import claude_vm.control.client.vault, claude_vm.control.client.hosts, claude_vm.control.client.released\n"
-        "import claude_vm.control.client.repair, claude_vm.control.service.attention\n"
-        "import claude_vm.control.service.admission\n"
+        "served = {name for name in sys.modules if name.startswith('claude_vm.control.service.')}\n"
+        "import claude_vm.control.client.repair, claude_vm.control.client.settings, claude_vm.engine.deploy\n"
+        "import claude_vm.engine.init_api, claude_vm.fleet.opened\n"
+        "assert {name for name in sys.modules if name.startswith('claude_vm.control.service.')} == served\n"
         "import claude_vm.status.model, claude_vm.status.hosts, claude_vm.status.engine, claude_vm.tui.status\n"
         "import claude_vm.cli.status_inputs\n"
     )

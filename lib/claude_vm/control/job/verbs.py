@@ -41,6 +41,10 @@ APPROVED: Final = jobs.MACHINES
 REPAIRS: Final = "repairs"
 # §16.11
 OFFERED: Final = "offered"
+OFFER_CAN: Final = "can"
+OFFER_LEFT: Final = "left"
+OFFER_MADE: Final = "made"
+OFFERS: Final = (OFFER_CAN, OFFER_LEFT, OFFER_MADE)
 REPAIR: Final = "repair"
 REPAIR_FACTS: Final = ("host", "text", "command")
 MANY: Final = "many"
@@ -293,6 +297,7 @@ def grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | Non
 
 Machines = Callable[[str, Mapping[str, object]], Awaitable[Sequence[Any]]]
 Repairs = Callable[[], Awaitable[Sequence[Any]]]
+Repaired = Callable[[str, api.Caller], Awaitable[object]]
 Listed = Callable[[str], Mapping[str, object] | None]
 
 
@@ -300,11 +305,11 @@ async def named(machines: Machines, repairs: Repairs | None, arguments: Mapping[
     """What a deploy's inputs hold beside (NAMED_VMS): the VMs it reaches by name on its host as the service's newest
     read found them (machines, Fleet.machines), each's name, identity and VMID, none where it reaches no VM it names
     (reaches_none); the listed machines the service fixed at the ask (NAMED_MACHINES, its arguments'; card L44c);
-    and the line of each repair of its host's base template the service's list holds
-    (REPAIRS, attention.Attention.items; card L59b)."""
+    and the line of each repair of its host's base template the service's list holds, none made since its build
+    (REPAIRS, attention.Attention.items; cards L59b and L82)."""
     host = arguments.get(HOSTED)
     kept: Sequence[Any] = [] if repairs is None else await repairs()
-    waiting = [dict(item.line) for item in kept if (item.kind, item.machine) == (images.REPAIR, host)]
+    waiting = [dict(item.line) for item in kept if (item.kind, item.machine) == (images.REPAIR, host) and _unmade(item)]
     fixed = arguments.get(NAMED_MACHINES)
     mine = {} if fixed is None else {NAMED_MACHINES: list(fixed) if isinstance(fixed, list) else []}
     if reaches_none(arguments):
@@ -451,19 +456,20 @@ def operation(
     repairs: Repairs | None = None,
     *,
     listed: Listed | None = None,
+    repaired: Repaired | None = None,
 ) -> api.Operation:
     """method (names.DEPLOY or names.DESTROY) as the service serves it: made's job-starting operation of its verb, its
-    host named (HOSTED) at the ask, the one --host gives, else the fleet's one host, and MANY where the fleet holds
-    several; a destroy given the recipients sealed reads (SEALED), never the client's; a deploy the machines it names
-    as machines reads them (NAMED_VMS), the listed ones listed knows fixed at the ask (NAMED_MACHINES) and its repairs
-    (REPAIRS); refused with refusals(method)'s codes."""
+    host named at the ask (HOSTED: --host's, else the fleet's one), MANY where it holds several; a destroy given the
+    recipients sealed reads (SEALED), never the client's; a deploy the VMs machines reads (NAMED_VMS), the listed ones
+    listed knows fixed at the ask (NAMED_MACHINES), its repairs (REPAIRS) and a computer offered its repair first
+    (_offered, repaired marking one made); refused with refusals(method)'s codes."""
     planned = plan() if method == names.DEPLOY else destroying()
     if method == names.DEPLOY and machines is not None:
         inputs = functools.partial(named, machines, repairs)
         planned = dataclasses.replace(planned, inputs=inputs, reached=reached)
     own = {HOSTED: api.Own("value", _host), MANY: api.Own("flag")}
     if method == names.DEPLOY:
-        own[OFFERED] = api.Own("flag")
+        own[OFFERED] = api.Own("value", OFFERS.__contains__)
     if method == names.DESTROY:
         own[SEALED] = api.Own("value", recipients_of)
     served = made.operation(method, method, planned, own)
@@ -482,7 +488,7 @@ def operation(
         else:
             raise api.Refused(f"{method}.unhosted" if found else f"{method}.unopened")
         if method == names.DEPLOY:
-            await _offered(repairs, given, host, caller)
+            await _offered(repairs, repaired, listed, given, host, caller)
         own = {name: value for name, value in given.items() if name not in (MANY, SEALED, NAMED_MACHINES, OFFERED)}
         keys = await sealed() if sealed is not None and method == names.DESTROY else None
         given = {**own, HOSTED: host, **({MANY: True} if len(found) > 1 else {}), **({SEALED: keys} if keys else {})}
@@ -498,20 +504,44 @@ def _host(value: str) -> bool:
     return patterns.full("current_host", value)
 
 
-async def _offered(repairs: Repairs | None, given: Mapping[str, object], host: str, caller: api.Caller) -> None:
-    """Refused with REPAIR and the item's line where a computer (a bridge's device that is no agent's) asks a deploy
-    whose stage builds the template, not yet offered (OFFERED), while the list holds host's repair (card L82)."""
+async def _offered(
+    repairs: Repairs | None,
+    repaired: Repaired | None,
+    listed: Listed | None,
+    given: Mapping[str, object],
+    host: str,
+    caller: api.Caller,
+) -> None:
+    """Refused with REPAIR and the item's line where a computer (a bridge's device that is no agent's) whose ask says
+    it can be offered (OFFER_CAN) asks a deploy that builds the template (no --check, stage or listed machines alone
+    that skips it) while the list holds host's repair, undismissed and not made since its build; such an ask saying
+    OFFER_MADE marks it made, as caller's, by repaired (card L82)."""
     from claude_vm.engine import deploy, template
 
-    if repairs is None or caller.role is not names.Role.BRIDGE or caller.agent or given.get(OFFERED) is True:
+    if repairs is None or caller.role is not names.Role.BRIDGE or caller.agent or given.get("check") is True:
         return
-    if given.get("check") is True or deploy.stage_of(given) not in (None, template.STAGE):
+    if deploy.stage_of(given) not in (None, template.STAGE) or _listed_alone(listed, given):
+        return
+    if given.get(OFFERED) == OFFER_MADE and repaired is not None:
+        await repaired(host, caller)
+    if given.get(OFFERED) != OFFER_CAN:
         return
     for item in await repairs():
-        line = item.line
-        text, command = line.get("text"), line.get("command")
-        if (item.kind, item.machine) == (images.REPAIR, host) and isinstance(text, str) and isinstance(command, str):
-            raise api.Refused(f"{names.DEPLOY}.{REPAIR}", host=host, text=text, command=command)
+        text, command = item.line.get("text"), item.line.get("command")
+        waits = item.dismissed_at is None and _unmade(item)
+        if (item.kind, item.machine) == (images.REPAIR, host) and waits and isinstance(text, str) and command:
+            raise api.Refused(f"{names.DEPLOY}.{REPAIR}", host=host, text=text, command=str(command))
+
+
+def _unmade(item: Any) -> bool:
+    return getattr(item, "made_at", None) is None
+
+
+def _listed_alone(listed: Listed | None, given: Mapping[str, object]) -> bool:
+    typed = given.get("names")
+    if listed is None or not isinstance(typed, list) or not typed:
+        return False
+    return all(listed_of(listed, {"names": [name]}) for name in typed)
 
 
 @dataclasses.dataclass(frozen=True)
