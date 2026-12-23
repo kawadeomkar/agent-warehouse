@@ -136,7 +136,8 @@ class AtClient:
 
         password = None if target.automation else remote.Password(lambda: host.password)
         fleet, controller = self.record.fleet, self.record.controller
-        over = adopted.Over(target.name, ctx.job, at, self.key, fleet, controller, dict(host.environ), password)
+        env = dict(host.environ)
+        over = adopted.Over(target.name, ctx.job, at, self.key, fleet, controller, env, password, target.user)
 
         def say(sentence: str) -> None:
             report.say(ctx, target.identity, "vm", sentence, "")

@@ -68,6 +68,7 @@ from aw_machine import (
     left,
     machine,
     machine_path,
+    offered,
     planted,
     ssh_stand_in,
     target,
@@ -713,6 +714,20 @@ def test_the_home_s_bashrc_is_read_before_the_command_as_bash_run_by_sshd_reads_
     assert _run(made, target(alpha), command) == runner.Done(0, ("Welcome, dev", "the command"), "a word at login")
     # A home with none: the command alone.
     assert _run(made, target(beta), command) == runner.Done(0, ("the command",), "")
+
+
+def test_a_key_s_forced_command_runs_whatever_the_login_gives_that_command_in_ssh_original_command(two, made) -> None:
+    """Review 718's L5: as sshd runs it, a login by a key whose line forces a command runs that command in place of
+    the one the login gave, which it finds in SSH_ORIGINAL_COMMAND (the read job's gate refuses one there)."""
+    alpha, *_ = two
+    key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZha2UtcmVhZGVyLWtleS1mb3ItdGhlLXRlc3Rz"
+    (alpha.home / ".ssh").mkdir(mode=0o700, exist_ok=True)
+    line = f'restrict,command="echo forced: $SSH_ORIGINAL_COMMAND" {key}\n'
+    (alpha.home / ".ssh" / "authorized_keys").write_text(line)
+    offered(alpha, key)
+    got = _run(made, target(alpha), ["echo", "mine"])
+    assert isinstance(got, runner.Done) and got.status == 0, got
+    assert len(got.lines) == 1 and got.lines[0].startswith("forced: ") and got.lines[0].endswith(" echo mine"), got
 
 
 def test_a_machine_s_command_has_its_own_environment_and_meets_the_stand_ins_first(two, made, engine_guard) -> None:

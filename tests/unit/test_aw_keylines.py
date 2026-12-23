@@ -21,6 +21,9 @@ of the product passes: test_aw_marker.py's scan) where the person's side is held
 - The add (card L19): the line in the product's form put at the end of the first file, a newline given to a last line
   first, the file made 0600 and `~/.ssh` 0700 where missing; held where any file holds a line of the key, declined
   where a copy commented out stands (its owner's no); refused as a removal is; once through a stand-in machine.
+- The read job's line (card L84): guest/reader.py's, the product's comment after it, held only as it stands, a line of
+  its key under other words replaced, a copy commented out the owner's no, any other shape refused; once through a
+  stand-in machine, then found by read_lines and taken out by its fingerprint.
 - The lock: two removals at once lose no line. The replace: a file of another of the account's groups keeps it; a
   write that fails, or a file changed under it, leaves the file whole and no temporary file; so does the verb's own
   time. `AuthorizedKeysFile none` names no file; a CRLF line with no comment is removed; the engine sends its keep.
@@ -33,9 +36,11 @@ import asyncio
 import base64
 import dataclasses
 import errno
+import hashlib
 import json
 import os
 import pwd
+import re
 import shlex
 import shutil
 import socket
@@ -55,6 +60,7 @@ from test_aw_guest_helper import FLOOR, FLOOR_CHECK, _floor_python, _ran
 
 from claude_vm.fleet import paths
 from claude_vm.guest import bundle, keylines, keys, remote
+from claude_vm.guest import reader as gate
 from claude_vm.guest.helper import keylines as verb
 from claude_vm.guest.helper import keylines_read as reader
 from claude_vm.runs import job as jobs
@@ -69,8 +75,9 @@ READER_FILE = REPO / "lib" / "claude_vm" / "guest" / "helper" / "keylines_read.p
 ENGINE_FILE = REPO / "lib" / "claude_vm" / "guest" / "keylines.py"
 ACCOUNT = "dev"
 WORD = ".ssh/authorized_keys"
-# The controller's key, the person's own, and another's.
-CTL, PERSON, OTHER = 1, 2, 3
+# The controller's key, the person's own, another's, and the read job's (the probe key).
+CTL, PERSON, OTHER, PROBE = 1, 2, 3, 4
+PROJECTS = "/home/dev/projects"
 
 
 def _string(data: bytes) -> bytes:
@@ -397,6 +404,68 @@ def test_add_takes_a_person_s_line_by_its_own_comment_never_the_product_s_or_opt
         assert verb.adding({**good, "line": line}) is None and keylines.person_line(line) is None, repr(split)
     with pytest.raises(keylines.Refused):
         asyncio.run(keylines.add_person(None, None, C, env={}))  # type: ignore[arg-type]
+
+
+def _read(account: str = ACCOUNT, comment: str = PRODUCT, pins: tuple[str, ...] = ()) -> str:
+    return gate.adopted_line(_key(PROBE), account, PROJECTS, pins, comment=comment)
+
+
+def test_add_takes_the_read_job_s_line_as_it_stands_its_key_s_other_lines_out_and_no_other_shape(tmp_path) -> None:
+    """Card L84: reader true takes guest/reader.py's line for the account asked, its gate's own text with one or two
+    pins, the product's comment after the key: held where it stands as it is, else appended, the key's other lines in
+    the file taken out and those no read job's line (an owner's change) counted; a copy commented out the owner's no;
+    another account, comment, option, folder or program, or person beside it, refused (review 718's M2, L2)."""
+    line = _read()
+    good = {"account": ACCOUNT, "files": [WORD], "line": line, "reader": True}
+    assert verb.adding(good) == (ACCOUNT, [WORD], line)
+    text = gate.code(["a" * 64]).replace('"', '\\"')
+    assert hashlib.sha256(verb.PINS.sub("[]", text).encode()).hexdigest() == verb.GATE
+    assert verb.adding({**good, "line": _read(pins=("1" * 64, "2" * 64))}) is not None
+    for bad in (
+        {**good, "line": re.sub(r"-c '[^']*'", "-c 'exec(input())'", line)},
+        {**good, "line": _read(pins=("1" * 64, "2" * 64, "3" * 64))},
+        {**good, "reader": False},
+        {**good, "person": True},
+        {**good, "line": C},
+        {**good, "line": _read(account="other")},
+        {**good, "line": _read(comment="me@laptop")},
+        {**good, "line": line.replace("restrict,", "")},
+        {**good, "line": f'from="*",{line}'},
+        {**good, "line": line.replace(f' {PROJECTS}"', ' /home/../etc"')},
+        {**good, "line": line.replace(f"{_key(PROBE)}", f"{_key(PROBE)} {_key(OTHER)}")},
+    ):
+        assert verb.adding(bad) is None, bad
+    stale = _read(pins=("0" * 64,))
+    for before, after, state, narrowed in (
+        (f"{P}\n", f"{P}\n{line}\n", "added", 0),
+        (f"{P}\n{line}\n", None, "held", 0),
+        (f"{stale}\n{P}\n", f"{P}\n{line}\n", "added", 0),
+        (f"{stale}\n{P}\n{_key(PROBE, 'bare')}\n", f"{P}\n{line}\n", "added", 1),
+        (f'from="192.0.2.1",{line}\n{P}\n', f"{P}\n{line}\n", "added", 1),
+        (f"{stale}\n{line}\n{P}\n", f"{line}\n{P}\n", "added", 0),
+        (f"#{line}\n{P}\n", None, "declined", 0),
+    ):
+        home, path = _home(tmp_path / state / str(len(before)), before.encode())
+        answer = {"file": WORD, "state": state, **({"narrowed": narrowed} if narrowed else {})}
+        assert verb.added([WORD], str(home), ACCOUNT, line, True) == answer, before
+        assert path.read_text() == (before if after is None else after)
+
+
+def test_the_read_job_s_line_is_held_only_where_sshd_reads_it_before_any_other_line_of_its_key(tmp_path) -> None:
+    """Review 718's L1: sshd takes the first line of a key in its files' order, so the read job's line is held only
+    where it is that line: where a stale one stands in the first file before it in the second, the line goes on the
+    first, the stale one taken out, the second left as it is."""
+    line, stale, second = _read(), _read(pins=("0" * 64,)), ".ssh/authorized_keys2"
+    for first, then, state, after in (
+        (f"{P}\n", f"{line}\n", "held", f"{P}\n"),
+        (f"{line}\n", f"{stale}\n", "held", f"{line}\n"),
+        (f"{stale}\n{P}\n", f"{line}\n", "added", f"{P}\n{line}\n"),
+    ):
+        home, path = _home(tmp_path / str(len(first + then)) / state, first.encode())
+        (home / ".ssh" / "authorized_keys2").write_text(then)
+        answered = verb.added([WORD, second], str(home), ACCOUNT, line, True)
+        assert answered == {"file": second if (state, first) == ("held", f"{P}\n") else WORD, "state": state}
+        assert (path.read_text(), (home / ".ssh" / "authorized_keys2").read_text()) == (after, then)
 
 
 def test_only_leaves_the_kept_key_s_lines_alone_and_changes_nothing_where_no_file_holds_one(tmp_path) -> None:
@@ -1152,6 +1221,35 @@ def test_add_person_puts_the_person_s_own_line_beside_the_fleet_s_once(tmp_path,
         found = asyncio.run(keylines.add_person(job, target(alpha), P, **on))
         assert found == keylines.Added(WORD, state, keylines.SSHD), found
     assert path.read_text() == f"{C}\n{P}\n"
+
+
+def test_add_reader_puts_the_read_job_s_line_on_and_read_lines_finds_it_for_a_release_to_take_out(
+    tmp_path, engine_guard, job
+) -> None:
+    """Card L84: keylines.add_reader writes guest/reader.py's line for the account by keylines-add, once; list then
+    reports it with options and the fleet and controller its comment names, read_lines gives its fingerprint for those
+    alone, and remove takes it out by that fingerprint, the person's line kept."""
+    alpha = _reached(tmp_path, engine_guard)
+    path = _keys_in(alpha, WORD, f"{P}\n")
+    sshd, _ = _sshd(tmp_path, "authorizedkeysfile .ssh/authorized_keys")
+    on = {"env": _env(), "python": "python3", "become_exe": "sudo", "stand_in": str(sshd)}
+    folder = f"{alpha.home}/projects"
+    named = {"fleet": FLEET, "controller": CONTROLLER, "folder": folder}
+    for state in ("added", "held"):
+        found = asyncio.run(keylines.add_reader(job, target(alpha), _public(PROBE), **named, **on))
+        assert found == keylines.Added(WORD, state, keylines.SSHD), found
+    line = gate.adopted_line(_key(PROBE), alpha.account, folder, comment=PRODUCT)
+    assert path.read_text() == f"{P}\n{line}\n"
+    listed = asyncio.run(keylines.list(job, target(alpha), **on))
+    assert isinstance(listed, keylines.Listed), listed
+    read = keylines.read_lines(listed, FLEET, [CONTROLLER])
+    assert read == keylines.Read((_fp(PROBE),))
+    none = keylines.Read(())
+    assert keylines.read_lines(listed, FLEET, [FLEET]) == none == keylines.read_lines(listed, CONTROLLER, [CONTROLLER])
+    removed = asyncio.run(keylines.remove(job, target(alpha), name="alpha", read=read, listed=listed, **on))
+    assert isinstance(removed, keylines.Removed) and path.read_text() == f"{P}\n", removed
+    with pytest.raises(keylines.Refused):
+        asyncio.run(keylines.add_reader(job, target(alpha), _public(PROBE), **{**named, "controller": "c"}, **on))
 
 
 def test_only_leaves_the_fleet_s_line_alone_on_the_account(tmp_path, engine_guard, job) -> None:

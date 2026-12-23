@@ -53,7 +53,7 @@ from claude_vm.engine import adoption
 from claude_vm.engine import init as engine_init
 from claude_vm.fleet import paths
 from claude_vm.fleet import record as records
-from claude_vm.guest import keylines, marker, runlock
+from claude_vm.guest import keylines, marker, reader, runlock
 from claude_vm.guest import keys as ssh_keys
 from claude_vm.schema.words import EXITS
 from claude_vm.ssh import runner
@@ -820,6 +820,35 @@ def test_handed_over_through_the_helper_an_edited_line_left_and_a_linked_file_ke
     for name, path in names.items():
         assert marker.parse(path.read_bytes()) == marker.Fields(FLEET, CONTROLLER), name
     assert (_record(home).controller, _record(home).handing_over) == (CONTROLLER, None)
+
+
+@dataclasses.dataclass
+class Lining(Stood):
+    """The controller's proof that put the read job's line on (card L84) and then failed, as a job stopped after it."""
+
+    async def proved(self, name: str) -> adopted.Proof:
+        one = self.made[name]
+        line = reader.adopted_line(_line(6), one.account, f"{one.home}/projects", comment=PRODUCT)
+        (one.home / WORD).write_text((one.home / WORD).read_text() + line + "\n")
+        return adopted.Proof(False, "the job was stopped")
+
+
+def test_a_hand_over_undone_after_its_proof_takes_the_read_job_s_line_out_with_the_key_s(
+    tmp_path, monkeypatch, engine_guard, job
+) -> None:
+    """Review 718's M3: a hand-over undone after its proof put the read job's line on takes that line out with the
+    fleet key's, so the file is as it was (UNDONE); another fleet's read job's line stays."""
+    made = _reached(tmp_path, engine_guard, "shut")
+    one = made["shut"]
+    other = keylines.PRODUCT.format(fleet=OTHER_FLEET, controller=OTHER)
+    before = f"{PERSON}\n{reader.adopted_line(_line(7), one.account, f'{one.home}/projects', comment=other)}\n"
+    path = _keys(one, before)
+    _slashed(one, _marked("shut"))
+    _on_stand_ins(monkeypatch, made)
+    home, ctl = _home(tmp_path), Lining(made)
+    plan, ended = _run(home, ctl, [_over(one, job)])
+    assert ended.status == EXITS["failed"] and adopted.UNDONE in ended.said[0], ended
+    assert "read job" not in ended.said[0] and path.read_text() == before, ended
 
 
 @pytest.mark.parametrize("ending", ["\n", ""], ids=["a last newline", "none"])

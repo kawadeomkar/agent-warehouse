@@ -1,7 +1,7 @@
 """The status probe as a reader's key runs it (card L14, X23b): the account and the projects folder from the words its
-line or its sudoers rule gives, every path fixed here, and from its input only booleans, a timeout, public keys,
-apt's cached answer and Remote Control's unit; anything else refused before anything is read; its read and its run
-each under an alarm. Python 3.10 and the standard library (§16.10).
+line or its sudoers rule gives, every path fixed here, and from its input only booleans, a timeout, public keys, apt's
+cached answer, Remote Control's unit and the IDs naming the read job's lines (card L84); anything else refused before
+anything is read; its read and its run each under an alarm. Python 3.10 and the standard library (§16.10).
 """
 
 from __future__ import annotations
@@ -26,7 +26,8 @@ KEY = re.compile(rf"(?:{KEY_TYPE}) {KEY_DATA}\Z")
 KIND = re.compile(r"[a-z0-9@.-]{1,64}\Z")
 UNIT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9:_.-]{0,127}\Z")
 HEX = re.compile(r"[0-9a-f]{64}")
-TAKEN = frozenset({"upgrades", "timeout", "npm", "wanted", "listed", "known", "unit"})
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+TAKEN = frozenset({"upgrades", "timeout", "npm", "wanted", "listed", "known", "unit", "read"})
 SECONDS = 20
 RUN_MOST = 90
 LIMIT = 25
@@ -88,9 +89,21 @@ def _known(found: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _read(found: dict[str, Any]) -> dict[str, Any] | None:
+    read = found.get("read")
+    if read is None:
+        return None
+    ids = read.get("controllers") if isinstance(read, dict) and set(read) == {"fleet", "controllers"} else None
+    every = [read["fleet"], *ids] if isinstance(ids, list) and len(ids) <= LISTED_MOST else [None]
+    if not all(isinstance(one, str) and UUID.fullmatch(one) for one in every):
+        raise Refused("read is the fleet's ID and its controllers'")
+    return {"fleet": every[0], "controllers": every[1:]}
+
+
 def hold(found: object, words: list[str]) -> dict[str, Any]:
     """What the probe is asked, made here from found, its input, and words, the account and the projects folder:
-    Refused for any key of found but TAKEN's, a value off its kind, or words that are not those two."""
+    Refused for any key of found but TAKEN's, a value off its kind, or words that are not those two; the keys read only
+    where listed is given (card L84), as status asks them."""
     account, folder = _words(words)
     if not isinstance(found, dict):
         raise Refused("its input is a JSON object")
@@ -116,7 +129,8 @@ def hold(found: object, words: list[str]) -> dict[str, Any]:
         "timeout": timeout,
         "editors": [dict(editor) for editor in EDITORS],
     }
-    known = _known(found)
+    known, read = _known(found), _read(found)
+    keys = {"listed": list(listed), **({"read": read} if read is not None else {})}
     if known is not None:
         system["known"] = known
     claude: dict[str, Any] = {"unit": unit, **({"npm": True} if _flag(found, "npm", False) else {})}
@@ -127,7 +141,7 @@ def hold(found: object, words: list[str]) -> dict[str, Any]:
         "claude": claude,
         "github": {"marker": GH_MARKER},
         "work": {"dir": folder},
-        "keys": {"listed": list(listed)},
+        **({"keys": keys} if "listed" in found else {}),
         "tailscale": {
             "wanted": _flag(found, "wanted", False),
             "foreign": list(FOREIGN),

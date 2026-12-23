@@ -165,5 +165,5 @@ async def reaches(
             held = None if target.automation else init_machines.password_of(host, target.name)
             password = None if held is None else remote.Password(lambda held=held: held)
             env = dict(host.environ)
-            made.append(adopted.Over(target.name, run.job, at, key, fleet, controller, env, password))
+            made.append(adopted.Over(target.name, run.job, at, key, fleet, controller, env, password, target.user))
         yield made

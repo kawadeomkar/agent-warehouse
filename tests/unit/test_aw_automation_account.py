@@ -13,14 +13,15 @@ one that stays said (left), one sharing its processes with another or the caller
 (unaudited) and an ending that cannot see sshd's processes (unseen); the drop's grant taken away before its processes,
 its logins' root processes ended too, and its sweep before userdel; a rule visudo refuses never put in place;
 each answer held to its shape and said; configure's machine reached as the account for the system layer, the keys and
-the marker, and as the person for layer 2, the home and the alias. With a stand-in sshd -T: the keys made exact over
-every file it names (item 1), each other in the home removed and one outside named and left, a second run changing
-nothing. Against F30's stand-in machines: an opted machine's adoption makes the account through the person's sudo
-before its marker, then writes the marker as it, and says the plan; a second run makes it whole as itself, through the
-person's sudo again where its own is refused, and says keys outside its home; an account of that name the product
-did not make is refused by name, its marker unwritten; a marker unwritten after the make says what was made; a
-release removes it through the person's account before its marker (item 5), whatever failed before it, keeps the
-marker where any of it is left, leaves one the product did not make, and removes one the product made on a machine
+the marker, and as the person for layer 2, the home and the alias; at a controller, the read job's line put on the
+person's account (card L84) through the account's sudo where the run logs in as it, none at a computer. With a stand-in
+sshd -T: the keys made exact over every file it names (item 1), each other in the home removed and one outside named and
+left, a second run changing nothing. Against F30's stand-in machines: an opted machine's adoption makes the account
+through the person's sudo before its marker, then writes the marker as it, and says the plan; a second run makes it
+whole as itself, through the person's sudo again where its own is refused, and says keys outside its home; an account of
+that name the product did not make is refused by name, its marker unwritten; a marker unwritten after the make says what
+was made; a release removes it through the person's account before its marker (item 5), whatever failed before it, keeps
+the marker where any of it is left, leaves one the product did not make, and removes one the product made on a machine
 no longer opted in.
 """
 
@@ -48,7 +49,7 @@ from test_aw_release_machine import _stood as _release_stood
 
 from claude_vm.engine import adoption, aliases, configure, fleet, release
 from claude_vm.fleet import machines, overrides, paths
-from claude_vm.guest import account, bundle, marker, remote
+from claude_vm.guest import account, bundle, marker, reader, remote
 from claude_vm.guest.helper import account as verb
 from claude_vm.guest.layer2 import step
 from claude_vm.runs import ask
@@ -766,7 +767,7 @@ def test_an_opted_machine_s_configure_goes_as_the_account_for_the_system_the_key
 
     monkeypatch.setattr(configure.Configuring, "_reach", reach)
     monkeypatch.setattr(configure.Configuring, "_remove_key", remove_key)
-    for name in ("_holding", "_system", "_layer_2", "_tailscale", "_home", "_finished", "_alias"):
+    for name in ("_holding", "_system", "_layer_2", "_tailscale", "_home", "_reader", "_finished", "_alias"):
         monkeypatch.setattr(configure.Configuring, name, at(name))
     for opted, person in ((dataclasses.replace(pi, automation="aw-auto"), "me"), (pi, "me")):
         made = object.__new__(configure.Configuring)
@@ -780,7 +781,7 @@ def test_an_opted_machine_s_configure_goes_as_the_account_for_the_system_the_key
         root = "aw-auto" if opted.automation else person
         assert ("_system", root) in seen and ("_finished", root) in seen and ("_holding", root) in seen
         assert ("remove", f"{root}+{person}") in seen, seen
-        assert {who for name, who in seen if name in ("_layer_2", "_home", "_alias")} == {person}, seen
+        assert {who for name, who in seen if name in ("_layer_2", "_home", "_reader", "_alias")} == {person}, seen
         assert {who for name, who in seen if name == "_layer_2 as root"} == ({root} if opted.automation else set())
 
 
@@ -821,7 +822,7 @@ def test_remove_key_at_a_controller_takes_the_key_off_the_person_s_account_throu
     monkeypatch.setattr(configure.Configuring, "step", lambda self, *given, **more: None)
     monkeypatch.setattr(configure.Configuring, "password", lambda self: None)
     monkeypatch.setattr(configure.Configuring, "_settings", lambda self: {})
-    for name in ("_system", "_layer_2", "_tailscale", "_home", "_finished", "_alias"):
+    for name in ("_system", "_layer_2", "_tailscale", "_home", "_reader", "_finished", "_alias"):
         monkeypatch.setattr(configure.Configuring, name, nothing)
     for handed, wanted in ((SimpleNamespace(controller="c"), ("aw-auto", "me")), (None, ("me", ""))):
         made = object.__new__(configure.Configuring)
@@ -835,6 +836,56 @@ def test_remove_key_at_a_controller_takes_the_key_off_the_person_s_account_throu
         assert asked == [("holding", *wanted), ("holding", "aw-auto", ""), ("remove", *wanted)], asked
         taken = configure.KEY_TAKEN_OFF.format(name="pi", fingerprint=fingerprint, s="s", taken=f"1 line of ~me/{file}")
         assert said == [taken], said
+
+
+def test_configure_at_a_controller_puts_the_read_job_s_line_on_the_person_through_the_login_and_none_at_a_computer(
+    monkeypatch,
+) -> None:
+    """Card L84: a configure at a controller puts the read job's line (keylines.add_reader, the probe key's the host
+    carries) on the person's account, through aw-auto's sudo where the run logs in as it, in the workspace, naming the
+    fleet and the control VM's own ID; a copy commented out is said, and an owner's change taken out (review 718's
+    L2), a line not put on fails the machine; a person or folder the gate's words refuse is said, nothing asked and
+    nothing failed (H2); at a computer nothing is asked."""
+    from claude_vm.guest import keylines
+
+    pi = fleet.Target(kind=fleet.MACHINE, name="pi", identity="", host=fleet.LISTED, node="", vmid=0, user="me")
+    probe = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZha2UtcmVhZGVyLWtleS1mb3ItdGhlLXRlc3Rz"
+    asked: list[tuple[str, ...]] = []
+    said: list[str] = []
+    answers = [keylines.Added(".ssh/authorized_keys", "added", keylines.SSHD, narrowed=1),
+               keylines.File("k", "declined"), keylines.NotReached("Connection closed")]  # fmt: skip
+
+    async def add_reader(job_, target, key, *, person="", **given):
+        asked.append((target.account, person, given["fleet"], given["controller"], given["folder"], key.data))
+        return answers.pop(0)
+
+    monkeypatch.setattr(configure.keylines, "add_reader", add_reader)
+    monkeypatch.setattr(configure.report, "say", lambda ctx, key, stage, text, how: said.append(text))
+    monkeypatch.setattr(configure.Configuring, "password", lambda self: None)
+    ours, at = SimpleNamespace(controller="c"), "/home/me/projects"
+    root = dataclasses.replace(pi, user="root")
+    for handed, reached, target, workspace in (
+        (ours, "aw-auto", pi, at), (ours, "me", pi, at), (ours, "me", pi, at), (None, "me", pi, at),
+        (ours, "root", root, "/root/projects"), (ours, "me", pi, "/home/me/my work"),
+    ):  # fmt: skip
+        made = object.__new__(configure.Configuring)
+        host = SimpleNamespace(home=SimpleNamespace(handed=handed), environ={}, reader=probe)
+        host.fleet = SimpleNamespace(fleet="f")
+        given = {"target": target, "host": host, "workspace": workspace, "ctx": SimpleNamespace(job=None)}
+        for key, value in given.items():
+            object.__setattr__(made, key, value)
+        try:
+            asyncio.run(made._reader(SimpleNamespace(account=reached)))
+        except configure.Failed as failed:
+            said.append(str(failed))
+    words = ("c", "/home/me/projects", probe.split()[1])
+    assert asked == [("aw-auto", "me", "f", *words), ("me", "", "f", *words), ("me", "", "f", *words)], asked
+    unread = configure.UNREAD_LINE.format(name="pi", person="me", why="Connection closed")
+    narrowed = configure.READ_NARROWED.format(name="pi", count=1, file=".ssh/authorized_keys", person="me")
+    words = {"root": reader.unreadable("root", "/"), "me": reader.unreadable("me", "/home/me/my work")}
+    untaken = [configure.READ_UNTAKEN.format(name="pi", person=one, why=why) for one, why in words.items()]
+    declined = configure.READ_DECLINED.format(name="pi", file="k", person="me")
+    assert all(words.values()) and said == [narrowed, declined, unread, *untaken], said
 
 
 def test_a_helper_verb_as_the_person_goes_through_the_logged_in_account_s_sudo_never_as_root(

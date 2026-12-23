@@ -157,6 +157,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "apikey.check": {
         "get": [],
@@ -174,6 +175,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "signin.start": {
         "get": ["hop_key"],
@@ -191,6 +193,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "signin.complete": {
         "get": ["hop_key"],
@@ -208,6 +211,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "machine.take": {
         "get": ["hop_key"],
@@ -225,6 +229,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "signin.cancel": {
         "get": ["hop_key"],
@@ -242,6 +247,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "machine.scan": {
         "get": [],
@@ -259,6 +265,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "machine.prove": {
         "get": [],
@@ -276,6 +283,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": True,
     },
     "retire.keyed": {
         "get": ["hop_key", "token"],
@@ -293,6 +301,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "tailscale.start": {
         "get": ["hop_key", "token"],
@@ -310,6 +319,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "tailscale.check": {
         "get": ["hop_key", "token"],
@@ -327,6 +337,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "credentials.renew": {
         "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
@@ -344,6 +355,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "image.build": {
         "get": ["token"],
@@ -361,6 +373,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": True,
+        "reader": False,
     },
     "image.collect": {
         "get": ["token"],
@@ -378,6 +391,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "backup.export": {
         "get": [],
@@ -395,6 +409,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "retire.handed": {
         "get": [],
@@ -412,6 +427,7 @@ GRANTS = {
         "wrap": True,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "credentials.mint": {
         "get": ["github_app_id", "hop_key"],
@@ -429,6 +445,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "credentials.app": {
         "get": ["github_app_id"],
@@ -446,6 +463,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "credentials.app.complete": {
         "get": ["github_app_id", "github_app_started"],
@@ -463,6 +481,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
     "deploy": {
         "get": [
@@ -487,6 +506,7 @@ GRANTS = {
         "wrap": False,
         "listed": True,
         "public": True,
+        "reader": True,
     },
     "destroy": {
         "get": [
@@ -512,6 +532,7 @@ GRANTS = {
         "wrap": False,
         "listed": False,
         "public": False,
+        "reader": False,
     },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
@@ -779,6 +800,33 @@ async def test_the_fleet_key_s_public_line_is_given_to_a_vm_making_kind_s_grant_
         ),
     ]
     assert kept not in (folder / service.LOG).read_text() and kept.splitlines()[1] not in json.dumps(given)
+
+
+@pytest.mark.anyio
+async def test_the_probe_key_s_public_line_is_given_by_its_name_to_a_kind_that_writes_the_read_job_s_line_alone(
+    tmp_path: Path,
+) -> None:
+    """Card L84: key.public with the probe key's name gives its public line to a grant whose kind writes the read job's
+    line (Allowed.reader: a proof's, a deploy's), logged by name and version; every other kind, and any other name, is
+    refused grant.refused; the probe key's secret is never said nor logged."""
+    folder = tmp_path / "keys"
+    holder = _unsealed(folder)
+    probe, fleet = service._ed25519(), service._ed25519()
+    _kept(holder, {store.PROBE_KEY: probe, store.FLEET_KEY: fleet})
+    given, refused = {}, set()
+    for n, kind in enumerate(sorted(service.GRANTS), start=1):
+        peer = await _redeemed(holder, f"job-{n}", kind)
+        reply = await _call(holder, peer, "key.public", name=store.PROBE_KEY)
+        given.update({kind: reply["result"]} if "result" in reply else {})
+        refused |= set() if "result" in reply else {_code(reply)}
+        if kind == names.PROVE_MACHINE:
+            assert _code(await _call(holder, peer, "key.public")) == "grant.refused"
+            assert _code(await _call(holder, peer, "key.public", name=store.HOP_KEY)) == "grant.refused"
+    assert set(given) == {names.DEPLOY, names.PROVE_MACHINE} and refused == {"grant.refused"}, given
+    assert all(each == {"key": store.public(Secret(probe)), "version": 1} for each in given.values())
+    logged = [each for each in _log(folder) if each.get("verb") == "key.public" and not each.get("refused")]
+    assert {(each["kind"], each["name"]) for each in logged} == {(kind, store.PROBE_KEY) for kind in given}, logged
+    assert probe not in (folder / service.LOG).read_text() and probe.splitlines()[1] not in json.dumps(given)
 
 
 @pytest.mark.anyio

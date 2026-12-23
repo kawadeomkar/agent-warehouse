@@ -131,6 +131,8 @@ class Host:
     held: Held | None = dataclasses.field(default=None, repr=False)
     # §16.11
     keys: tuple[str, ...] = ()
+    # §16.11
+    reader: str = ""
 
     def __enter__(self) -> Host:
         return self
