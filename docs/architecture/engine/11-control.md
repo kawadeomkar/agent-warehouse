@@ -1465,7 +1465,9 @@ link), stays on it and is said. No line with options is such a line, so neither 
 given (`guest/reader.py`, `restrict,command=` first) nor the hop key's forward-only line, which is on the host, is taken
 by that listing. The read job's account `aw-reader` a controller made on the VM, with its rule and its one line, is
 removed next by its writer's verb (`machines._reader_dropped`: the helper's `reader-drop`, read back, refusing an
-`aw-reader` agent-warehouse did not make; card L93, [§16.10](10-guest.md)), and a VM where it is not removed stays on the list, said;
+`aw-reader` agent-warehouse did not make; card L93, [§16.10](10-guest.md)), and a VM where it is not removed stays on
+the list, said (`UNREMOVED`; `FOREIGN_READER` for one not the product's, whose way on is to remove or rename that
+account, as the retire cannot tell a person's own from one whose comment changed, review 739's L4);
 the hop key's line is its writer's to take out. Then the controller is told it is retired
 (`told`; `retire.told`, the holding computer's alone, keeps it as retired, after which it admits no job and nothing
 lifts its hold), once: a tell that fails is said, and the run goes on: where a VM is left, the run again tells it, and where
@@ -1899,7 +1901,13 @@ L19c's to take off once the controller has proved the fleet key. Then its cloud-
 same line alone, in the product's form (`guest/keylines.py`'s `product_line`, card L46n), as the administrator
 (`pve/outside.py`'s `machine_keys`: read, held to its SMBIOS UUID and written with that read's digest, nothing sent
 where they hold it already; `VM.Audit` and `VM.Config.Cloudinit` among `CONTROL_CALLS`), its identity (its SMBIOS UUID)
-is kept in the bootstrap's record (`handed`), and the VM is taken off the list. `KEYED` says it, with `keylines`' own
+is kept in the bootstrap's record (`handed`). Then, where the bootstrap keeps the controller's probe key's line, the
+same login reads the VM user's home and makes the read job's account `aw-reader` there for that user and the workspace
+configure reads (`vm_projects_dir`, else `projects` in that home), through the helper's `reader-make`
+(`machines._reader_made`, card L93, as configure does at a controller,
+[§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2)): its sudo rule the held probe's alone,
+its one key line the probe key's, `READ_MADE` said; a VM user or workspace the gate's words refuse makes none
+(`READ_UNTAKEN`). Then the VM is taken off the list. `KEYED` says it, with `keylines`' own
 sentences where sshd's files were defaulted or an `AuthorizedKeysCommand` stands. No step relies on that new instance to
 put a key on, nor takes `sshkeys` for what a VM holds (X42's H-2: cloud-init's keys only add): the key is on the account
 first. A new instance does write its own line over the account's line of a key it lists (cloud-init's
@@ -1910,8 +1918,8 @@ take's one reader, `adoption.strangers`, chooses by a line's comment the keys th
 a key one of whose lines names a controller of no record's, `deploy._strangers` going by fingerprint), and spares a key
 whose fingerprint is a kept key's; the adopted machines' undo keeps any other as the owner's edit.
 `status` goes by the key itself, its fingerprint against the record's controllers' keys. So a line whose comment went
-is never taken for a key of no fleet. A VM refused (no address, its line not added, its keys not written:
-`UNADDRESSED`, `UNKEYED`), or a run that stops between VMs (`STOPPED`), keeps the VMs left
+is never taken for a key of no fleet. A VM refused (no address, its line not added, its keys not written, its
+`aw-reader` not made: `UNADDRESSED`, `UNKEYED`, `UNREAD`), or a run that stops between VMs (`STOPPED`), keeps the VMs left
 listed, the mark and the record naming no controller. The mark of none lets a changing run through meanwhile (`aw
 deploy` may make a VM; review 611's H1, ruled so), so every run, the first and a run again alike, lists the pool again
 and adds to the record's list each VM of the fleet's neither on it nor handed over (`missing`, by identity, so a VM made

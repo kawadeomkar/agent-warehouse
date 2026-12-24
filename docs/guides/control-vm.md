@@ -210,14 +210,19 @@ its name is one the fleet's record cannot list (a dot in it, say: rename it in P
 First the fleet's record lists them as still to hand over; then, one VM at a time, the run logs in to it with your
 key, as `aw deploy` does, and puts the fleet's key on the account the fleet logs in as (its automation account where
 it has one, otherwise `vm_user`), beside your own key; then it sets the VM's cloud-init keys in Proxmox to the fleet's
-key, as the administrator, and takes the VM off the list. Changing those keys makes the VM's next start by Proxmox a
+key, as the administrator. Then it gives the VM an account `aw-reader`, the one the control VM's status reads it
+as: its sudo rule lets it run the installed status reader as root for `vm_user` and its workspace, and nothing else,
+and its one key line is the control VM's status key, restricted to that command. Then it takes the VM off the list. Where
+`vm_user` is root or the workspace is not a plain absolute path, no `aw-reader` is made and the run says that the
+control VM's status will not read inside that VM. Changing those keys makes the VM's next start by Proxmox a
 new cloud-init instance, which adds the keys Proxmox lists to the account, removing none, and runs cloud-init's user,
 password and package steps again. A VM whose first deploy finished keeps its SSH host keys and its name; one that never
 finished it may come back with new host keys, which this computer then refuses. The password is put back to the one
 Proxmox holds for it (`cipassword`), where it holds one.
 
 A VM the run cannot hand over stops it with a sentence that names the VM: one the run cannot log in to, or one whose
-`authorized_keys` holds the fleet's key commented out, which is taken as your no. The VMs left stay listed, and
+`authorized_keys` holds the fleet's key commented out, which is taken as your no, or one where `aw-reader` was not
+made (an `aw-reader` agent-warehouse did not make, say: remove or rename it). The VMs left stay listed, and
 neither the pool's mark nor the record names the control VM. `aw control` run again reads the pool again: it hands
 over the VMs left and any VM of the fleet's made since (by `aw deploy`, say, which the hand-over does not stop), takes
 off the list a VM no longer in the pool, and names the control VM only once a last reading of the pool finds every VM
@@ -452,8 +457,9 @@ again (it then says what is left, and asks for the fleet's ID again):
 4. The control VM's key is taken out of every VM, and with it each key whose every line there has no options and a
    comment naming this fleet and the control VM, found by the record's IDs. A key that also has a line of another
    form, which may be yours, keeps all its lines, said with where they are. The control VM's read account on each VM,
-   `aw-reader`, is removed whole with its sudo rule and its key line, and one that agent-warehouse did not make is
-   refused and left to you. The hop key's line on a host is not among them: its writer takes it out. A VM that is not
+   `aw-reader`, is removed whole with its sudo rule and its key line. One that agent-warehouse did not make is left,
+   and its VM stays on the list until you remove or rename that account there (or take the control VM's line out of
+   its keys and `/etc/sudoers.d/90-aw-reader` out by hand). The hop key's line on a host is not among them: its writer takes it out. A VM that is not
    reached, or whose read account is not removed, stays on the retire's list, said, until a run again goes on, and
    nothing below runs before the list is empty.
 5. As each host's administrator, the same one `aw control` signs in as, asked once for the run and again only where a

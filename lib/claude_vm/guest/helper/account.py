@@ -1046,15 +1046,16 @@ def foreign(scopes: set[str], scoped: Mapping[int, set[str]], mine: set[int]) ->
     return any(units & scopes and pid not in mine for pid, units in scoped.items())
 
 
-def _logged_out(uid: int) -> None:
-    """uid's logind sessions stopped (terminate-user) where their scopes hold its processes alone; else its user
-    manager stopped and its runtime folder unmounted and removed (stopping user-runtime-dir@ would stop every scope
-    of it, systemd 259's requiring it), its logins left to _ended, another's in their scopes whole."""
+def _logged_out(uid: int, named: Named = AUTOMATION) -> None:
+    """uid's logind sessions stopped (terminate-user named.account, uid's) where their scopes hold its processes
+    alone; else its user manager stopped and its runtime folder unmounted and removed (stopping user-runtime-dir@
+    would stop every scope of it, systemd 259's requiring it), its logins left to _ended, another's in their scopes
+    whole."""
     scopes = {scope for owner, _, scope in _logind(every=True) if owner == uid and scope}
     loginuids = _loginuids()
     mine = set(processes(uid)) | {pid for pid in loginuids if _theirs(pid, loginuids, uid)}
     if not foreign(scopes, _scoped(), mine):
-        _run(["loginctl", "terminate-user", ACCOUNT])
+        _run(["loginctl", "terminate-user", named.account])
         return
     _run(["systemctl", "stop", f"user@{uid}.service"])
     _run(["umount", "--lazy", f"{RUNTIME}/{uid}"])
@@ -1098,7 +1099,7 @@ def drop(named: Named = AUTOMATION) -> dict[str, object]:
     _emptied(entry)
     aids = _audit_ids(uid)
     if os.path.isdir(SYSTEMD):
-        _logged_out(uid)
+        _logged_out(uid, named)
     if not _ended(uid, aids):
         raise Stop(FAILED, {"error": "processes", "left": len(processes(uid))})
     found = [path for top in SWEPT for path in owned_files(top, uid, gid)]

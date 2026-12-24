@@ -22,9 +22,11 @@ def test_step_8_removes_aw_reader_from_each_vm_after_its_keys_and_keeps_a_vm_whe
 ) -> None:
     """Review 730's H1: the retire's step 8 (machines.unkeyed, the take-over's too), once a VM's keys read back
     without the retired controller's, removes aw-reader there through the same login (account.reader_drop): removed is
-    said and the VM leaves the list; none there is nothing said; one refused, as not the product's, keeps the VM on the
-    list, said, as a file left does."""
-    answers = [account.Dropped(True, 0), account.Dropped(False), account.Refused(4, "not-the-product-s")]
+    said and the VM leaves the list; none there is nothing said; one not removed keeps the VM on the list, said, as a
+    file left does; one not the product's, said as that with its way out, never as the key not taken out (review
+    739's L4)."""
+    answers = [account.Dropped(True, 0), account.Dropped(False), account.Refused(6, "userdel")]
+    answers.append(account.Refused(4, "not-the-product-s"))
     asked: list[str] = []
     done: list[str] = []
 
@@ -47,13 +49,16 @@ def test_step_8_removes_aw_reader_from_each_vm_after_its_keys_and_keeps_a_vm_whe
     monkeypatch.setattr(account, "reader_drop", dropped)
     ctx = SimpleNamespace(job=None, stopping=SimpleNamespace(is_set=lambda: False))
     host = SimpleNamespace(environ={}, password=None, pool="p", name="pve")
-    told = asyncio.run(machines.unkeyed(ctx, host, ("a", "b", "c"), (), done.append, fleet="f", controller="c"))
-    assert asked == [f"{name} aw-auto {machines.SUDO}" for name in ("a", "b", "c")] and done == ["a", "b"], asked
+    told = asyncio.run(machines.unkeyed(ctx, host, ("a", "b", "c", "d"), (), done.append, fleet="f", controller="c"))
+    assert asked == [f"{name} aw-auto {machines.SUDO}" for name in "abcd"] and done == ["a", "b"], asked
     removed = [machines.REMOVED.format(name=name, account="aw-auto") for name in ("a", "b")]
-    why = "its read job's account aw-reader was not removed: it has an account aw-reader that agent-warehouse did not"
-    why += " make"
+    why = "its read job's account aw-reader was not removed: userdel did not remove the account"
     gone = machines.READER_GONE.format(account=reader.ACCOUNT)
-    assert told == (f"{removed[0]} {gone}", removed[1], machines.UNREMOVED.format(name="c", why=why))
+    assert told[:3] == (f"{removed[0]} {gone}", removed[1], machines.UNREMOVED.format(name="c", why=why)), told
+    assert told[3] == machines.FOREIGN_READER.format(name="d", account="aw-auto", reader="aw-reader"), told
+    assert "d holds an account aw-reader that agent-warehouse did not make" in told[3]
+    assert "remove or rename that account there" in told[3] and "/etc/sudoers.d/90-aw-reader" in told[3]
+    assert "key was not taken out" not in told[3]
 
 
 def test_the_hand_over_makes_aw_reader_on_each_vm_as_configure_does_and_stops_at_one_where_it_was_not_made(

@@ -1141,11 +1141,13 @@ def _ssh_refusal(vm: Part, ssh: Part, settings: Part) -> tuple[str, str]:
             console,
         )
     if kind == "denied" and settings.get("key_holder"):
+        from .. import sessions
         from ..guest import reader
 
         account = user if machine else reader.ACCOUNT
-        folder = str(settings.get("vm_projects_dir") or "")
-        why = "" if machine else reader.unreadable(user, folder if folder.startswith("/") else "/")
+        # The workspace as configure computes it (empty: one in the VM user's home), a relative one refused as there.
+        folder = sessions.projects_dir(ssh.get("projects_dir"), "")
+        why = "" if machine else reader.unreadable(user, folder)
         if why:
             return READ_UNTAKEN.format(user=user, name=name, why=why), ""
         way = READ_DENIED_WAY["machine" if machine else "vm"]

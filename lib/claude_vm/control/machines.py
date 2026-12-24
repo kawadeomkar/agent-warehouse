@@ -84,6 +84,12 @@ UNREMOVED: Final = (
     " --retire run again goes on from it."
 )
 REMOVED: Final = "{name}: the retired controller's key is out of every file sshd reads for {account}, read back so."
+FOREIGN_READER: Final = (
+    "{name}: the retired controller's key is out of every file sshd reads for {account}, but {name} holds an account"
+    " {reader} that agent-warehouse did not make, which the retire does not remove: remove or rename that account"
+    " there, or take the controller's line out of its keys and /etc/sudoers.d/90-{reader} out by hand, as it may be"
+    " that one; it stays on the retire's list, and control --retire run again goes on from it once that is done."
+)
 MIXED: Final = (
     "{name}: a line naming the retired controller was left at {lines}, as its key has a line of another form there too,"
     " which may be a person's: take it out by hand where it is not."
@@ -440,10 +446,10 @@ async def unkeyed(
     controller: str = "",
 ) -> tuple[str, ...]:
     """Each VM of names, in turn, keys and each key whose every line names fleet and controller in the product's form
-    (by_record) taken out of every file sshd reads for the fleet key's account by this computer, once its login is
-    proved as proved proves it, done(name) once its files read back without them or no VM of the pool is name now
-    (step 8): what each says. Refused, RETIRE_STOPPED, where the run stops before a VM; one not proved or reached, or a
-    file left, keeps its place on the list, said."""
+    (by_record) taken out of every file sshd reads for the fleet key's account, once its login is proved as proved
+    proves it, then the read job's account removed (_reader_dropped); done(name) once both read back so or no VM of the
+    pool is name now (step 8): what each says. Refused, RETIRE_STOPPED, where the run stops before a VM; one not proved
+    or reached, a file left or the read account kept (FOREIGN_READER: one not made here) keeps its place, said."""
     import asyncio
 
     if not names:
@@ -489,9 +495,9 @@ async def unkeyed(
         if left:
             told.append(UNREMOVED.format(name=name, why="; ".join(left)))
             continue
-        unread, gone = await _reader_dropped(ctx, host, found[0])
-        if unread:
-            told.append(UNREMOVED.format(name=name, why=unread))
+        kept_by, gone = await _reader_dropped(ctx, host, found[0], name)
+        if kept_by:
+            told.append(kept_by)
             continue
         kept = (MIXED.format(name=name, lines=", ".join(mixed)),) if mixed else ()
         said = (REMOVED.format(name=name, account=found[0].account), *removed.said(name), *kept, *gone)
@@ -500,10 +506,10 @@ async def unkeyed(
     return tuple(told)
 
 
-async def _reader_dropped(ctx: Context, host: Host, reached: runner.Target) -> tuple[str, tuple[str, ...]]:
-    """Step 8's last act on a VM (card L93): the read job's account removed whole through reached's sudo,
-    its rule and key line first, then read back (account.reader_drop): why it was not ("" where it was), and what is
-    said where one was removed."""
+async def _reader_dropped(ctx: Context, host: Host, reached: runner.Target, name: str) -> tuple[str, tuple[str, ...]]:
+    """Step 8's last act on VM name (card L93): the read job's account removed whole through reached's sudo, its rule
+    and key line first, then read back (account.reader_drop): the line that keeps name on the list ("" where it was
+    removed or absent; FOREIGN_READER where it is not the product's), and what is said where one was removed."""
     from ..guest import account
     from ..guest import reader as read
 
@@ -513,9 +519,11 @@ async def _reader_dropped(ctx: Context, host: Host, reached: runner.Target) -> t
             ctx.job, reached, env=dict(host.environ), password=password, python=PYTHON, become_exe=SUDO
         )
     except runner.Refused as refused:
-        return one_line(str(refused), 300), ()
+        return UNREMOVED.format(name=name, why=one_line(str(refused), 300)), ()
     if isinstance(dropped, account.Dropped):
         return "", (READER_GONE.format(account=read.ACCOUNT),) if dropped.dropped else ()
     assert isinstance(dropped, (account.Refused, account.SudoRefused, account.NotReached))
+    if isinstance(dropped, account.Refused) and dropped.reason == "not-the-product-s":
+        return FOREIGN_READER.format(name=name, account=reached.account, reader=read.ACCOUNT), ()
     why = one_line(account.sentence(dropped, read.ACCOUNT), 300)
-    return f"its read job's account {read.ACCOUNT} was not removed: {why}", ()
+    return UNREMOVED.format(name=name, why=f"its read job's account {read.ACCOUNT} was not removed: {why}"), ()

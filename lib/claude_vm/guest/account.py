@@ -65,7 +65,10 @@ WHY = {
     "useradd": "useradd did not make the account",
     "password": "the account's password field could not be made *",
     "visudo": "visudo refused the account's sudo rule, which was not put in place",
-    "rule-unread": "sudo does not read the account's rule (is /etc/sudoers.d included?)",
+    "rule-unread": (
+        "sudo does not read the account's rule (is /etc/sudoers.d included?), or lists a wider grant beside the rule"
+        " (look at what else in sudoers grants {account})"
+    ),
     "log": "neither the journal nor /var/log/auth.log could be read for sshd's logins",
     "ss": "ss did not list the machine's connections",
     "unlogged": "{left} of its logins have no line their own sshd logged that tells their key (a certificate's,"

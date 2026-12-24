@@ -20,15 +20,17 @@ import pwd
 from types import SimpleNamespace
 
 import pytest
+from harness import REPO
 
-from claude_vm.cli import status_given
+from claude_vm.cli import status_given, status_inputs
 from claude_vm.engine import configure
+from claude_vm.fleet import overrides, paths
 from claude_vm.guest import account, bundle, reader, remote
 from claude_vm.guest import keys as guest_keys
 from claude_vm.guest.helper import account as verb
 from claude_vm.guest.helper import main as helper_main
 from claude_vm.ssh import runner
-from claude_vm.status import model
+from claude_vm.status import found, model
 
 PROBE = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZha2UtcmVhZGVyLWtleS1mb3ItdGhlLXRlc3Rz"
 FOLDER = "/home/dev/projects"
@@ -112,6 +114,8 @@ def test_reader_make_makes_aw_reader_by_its_own_name_its_rule_the_held_probe_s_a
         listed["out"] = out
         assert verb.main("reader", dict(ASKED)) == verb.FAILED, out
         assert json.loads(capsys.readouterr().out) == {"error": "rule-unread"}
+    said = account.sentence(account.Refused(1, "rule-unread"), reader.ACCOUNT)
+    assert said.endswith("or lists a wider grant beside the rule (look at what else in sudoers grants aw-reader)"), said
     ran.clear()
     for named, rule in ((verb.READER, b""), (verb.AUTOMATION, verb.reader_rule("dev", FOLDER))):
         with pytest.raises(verb.Stop) as stopped:
@@ -193,12 +197,13 @@ def test_configure_makes_the_vm_s_read_account_at_a_controller_alone_and_fails_t
     assert said == [unmade, untaken], said
 
 
-def test_status_at_a_controller_reads_a_vm_as_aw_reader_and_a_refused_key_names_it_and_the_configure() -> None:
+def test_status_at_a_controller_reads_a_vm_as_aw_reader_and_a_refused_key_names_it_and_the_configure(home) -> None:
     """The read job's settings reach each VM as aw-reader (status_given.readers); a refusal of the key there is said
     as the read job's, the account it went as and the configure that makes it, never vm_user or vm_ssh_public_keys,
     and a listed machine's as its own account and the configure that puts its line on again, unless a copy commented
     out stands there; a VM whose user or workspace the gate's words refuse, as no configure makes the account there
-    (review 730's L2); at a computer, as before."""
+    (review 730's L2), the workspace the VM block's, a relative one refused (review 739's L1); at a computer, as
+    before."""
     config = {
         "reach": {"ssh_args": "-o BatchMode=yes", "user": "dev"},
         "per_vm": {"delta": {"reach": {"ssh_args": "-o BatchMode=yes", "user": "dev"}}},
@@ -220,19 +225,32 @@ def test_status_at_a_controller_reads_a_vm_as_aw_reader_and_a_refused_key_names_
     assert text == model.READ_DENIED.format(account="me"), text
     assert way.split(" puts ")[1].startswith("the read job's line on me at pi again, as each configure"), way
     assert "unless a copy of it commented out stands in that account's keys, the owner's no" in way, way
-    for user, folder in (("dev", "/home/dev/my work"), ("root", "")):
-        untaken = model._ssh_refusal(vm, denied, {**at, "vm_user": user, "vm_projects_dir": folder})
-        why = reader.unreadable(user, folder or "/")
-        assert untaken == (model.READ_UNTAKEN.format(user=user, name="delta", why=why), ""), untaken
+    read = {"unreachable": True, "msg": denied["unreachable"]}
+    for user, folder, why in (
+        ("dev", "/home/dev/my work", reader.unreadable("dev", "/home/dev/my work")),
+        ("dev", "work", reader.unreadable("dev", "work")),
+        ("root", "", reader.unreadable("root", "/projects")),
+        ("dev", "/home/dev/code/", ""),
+        ("dev", "", ""),
+    ):
+        given = overrides.run_values((f"vm_projects_dir={folder}",), secrets=())
+        block = status_inputs._vm(overrides.resolve(paths.home(REPO), None, given), "delta", "delta", "", None)
+        assert block["projects_dir"] == folder, block
+        part = found.ssh_found(read, block, "delta", "", ["vms"], False)
+        said = model._ssh_refusal(vm, part, {**at, "vm_user": user})
+        assert why or said[0] == "not read: it refused the controller's read job's key as aw-reader", (folder, said)
+        assert not why or said == (model.READ_UNTAKEN.format(user=user, name="delta", why=why), ""), (folder, said)
     text, _ = model._ssh_refusal(vm, denied, {"vm_user": "dev"})
     assert text == "not read: it refused this machine's SSH key as dev", text
 
 
-def test_reader_drop_removes_aw_reader_whole_read_back_and_refuses_one_it_did_not_make(monkeypatch, capsys) -> None:
+def test_reader_drop_removes_aw_reader_whole_read_back_and_refuses_one_it_did_not_make(
+    monkeypatch, capsys, tmp_path
+) -> None:
     """Review 730's H1: the helper's reader-drop, as root, removes aw-reader as drop removes aw-auto: its rule
-    90-aw-reader first, then its expiry, its keys, userdel; read back; absent, its rule alone; one agent-warehouse did
-    not make is refused, nothing run; a rule left after it is said. The engine sends reader-drop, as root, with nothing
-    asked, and refuses to remove it from its own login."""
+    90-aw-reader first, then its expiry, its keys, aw-reader's sessions ended (terminate-user aw-reader, never aw-auto,
+    review 739's H1), userdel; read back; absent, its rule alone; one agent-warehouse did not make is refused, nothing
+    run; a rule left after it is said. The engine sends reader-drop as root, nothing asked, never from its own login."""
     entry = pwd.struct_passwd(("aw-reader", "x", 7, 7, verb.READER.comment, "/home/aw-reader", "/bin/bash"))
     held: dict[str, object] = {"entry": entry, "left": False}
     ran: list[list[str]] = []
@@ -256,17 +274,22 @@ def test_reader_drop_removes_aw_reader_whole_read_back_and_refuses_one_it_did_no
     monkeypatch.setattr(verb, "_run", run)
     monkeypatch.setattr(verb.pwd, "getpwnam", named)
     monkeypatch.setattr(verb, "_unruled", lambda named=verb.AUTOMATION: unruled.append(named))
-    for stood in ("_emptied", "_logged_out", "swept"):
+    for stood in ("_emptied", "swept"):
         monkeypatch.setattr(verb, stood, lambda *given: None)
     for stood, value in (("_audit_ids", set()), ("processes", []), ("owned_files", []), ("ancestors", set())):
         monkeypatch.setattr(verb, stood, lambda *given, value=value: value)
     monkeypatch.setattr(verb, "_ended", lambda *given: True)
     monkeypatch.setattr(verb, "_group_of", lambda gid, named=verb.AUTOMATION: False)
-    monkeypatch.setattr(verb.os.path, "isdir", lambda path: False)
+    monkeypatch.setattr(verb, "SYSTEMD", str(tmp_path))
+    monkeypatch.setattr(verb, "_logind", lambda every=False: [(7, 501, "session-3.scope")] if every else [])
+    for stood, value in (("_scoped", {501: {"session-3.scope"}}), ("_loginuids", {501: 7})):
+        monkeypatch.setattr(verb, stood, lambda value=value: value)
+    monkeypatch.setattr(verb, "_uid_of", {501: 7}.get)
     monkeypatch.setattr(verb.os.path, "lexists", lambda path: bool(held["left"]) and path.endswith("90-aw-reader"))
     assert verb.main("reader-drop", {}) == verb.DONE
     assert json.loads(capsys.readouterr().out) == {"dropped": True, "swept": 0}
-    assert ran == [["usermod", "--expiredate", "1", "aw-reader"], ["userdel", "--remove", "aw-reader"]], ran
+    ended = ["loginctl", "terminate-user", "aw-reader"]
+    assert ran == [["usermod", "--expiredate", "1", "aw-reader"], ended, ["userdel", "--remove", "aw-reader"]], ran
     assert unruled == [verb.READER]
     ran.clear()
     assert verb.main("reader-drop", {}) == verb.DONE and ran == [] and unruled == [verb.READER] * 2

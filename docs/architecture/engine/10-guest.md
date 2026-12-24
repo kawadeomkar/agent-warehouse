@@ -174,8 +174,9 @@ the user or the folder, configure and the hand-over say so (`READ_UNTAKEN`) and 
 is refused, configure fails the VM (`UNREAD_LINE`, naming `aw-reader`). Status at a controller reads a VM as `aw-reader`
 (`cli/status_given.py`'s `readers`), and a refusal of the read job's key is said as `not read: it refused the
 controller's read job's key as aw-reader`, its way the configure that makes the account, never `vm_user` or
-`vm_ssh_public_keys`; where the gate's words refuse the VM user or `vm_projects_dir`, it says no configure makes the
-account there (`status/model.py`'s `READ_UNTAKEN`, review 730's L2), and a listed machine's names its own account, the
+`vm_ssh_public_keys`; where the gate's words refuse the VM user or `vm_projects_dir` (the VM block's `projects_dir`,
+which `status/found.py`'s `ssh_found` keeps in a refused read's part, a relative one refused as configure refuses it),
+it says no configure makes the account there (`status/model.py`'s `READ_UNTAKEN`, review 730's L2, 739's L1), and a listed machine's names its own account, the
 configure that puts its line on again and a copy commented out, the owner's no, which that configure leaves
 (`READ_DENIED`). `tests/unit/test_aw_made_vm_read.py` holds the verbs, the engine's asks, configure's step and status's lines;
 `test_control_reader_account.py` the hand-over's and step 8's; `test_aw_configure.py` the whole configure at a
