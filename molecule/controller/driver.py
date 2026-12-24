@@ -1543,7 +1543,7 @@ MADE_START = (
     "mount -t tmpfs scenario-made /lib/systemd/system\n"
     f"exec /usr/sbin/sshd -f {MADE_CONF}\n"
 )
-LISTED_SECONDS = 180
+LISTED_SECONDS = 600
 ASKING = (
     "import json, secrets, subprocess, sys, time\n"
     "key, account, seconds, mode, given = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]\n"
