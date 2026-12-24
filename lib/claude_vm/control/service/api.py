@@ -56,6 +56,7 @@ _NEEDED = frozenset({"jsonrpc", "id", "method"})
 _TYPES = {"value": "a string", "flag": "true or false", "repeatable": "a list of strings", "counted": "a whole number"}
 DROPPED: Final = frozenset({"approve", "approved", "approval", "state"})
 BUSY: Final = "controller.busy"
+HELD: Final = "controller.held"
 FULL: Final = "controller.full"
 REVIEW: Final = "devices.review"
 
@@ -105,6 +106,12 @@ ERRORS: Final[Mapping[str, Error]] = {
         LIVE,
         "as many deploy jobs run at the controller as it runs at once, and it starts no other until one of them has"
         " ended: nothing was started; ask again once one has ended",
+    ),
+    HELD: Error(
+        LIVE,
+        "the controller is held for its retire, and starts no job but its export and the retire's own key job, and"
+        " takes no secret: nothing was started; control --retire run again at the computer that holds it finishes the"
+        " retire",
     ),
     "store.sealed": Error(SEALED, "the store is sealed"),
     REVIEW: Error(

@@ -340,6 +340,7 @@ CLASSES = {
     "agents.cap": api.LIVE,
     "agents.unnamed": api.ARGUMENTS,
     "controller.busy": api.LIVE,
+    "controller.held": api.LIVE,
     "controller.full": api.LIVE,
     "store.sealed": api.SEALED,
     "devices.review": api.LIVE,

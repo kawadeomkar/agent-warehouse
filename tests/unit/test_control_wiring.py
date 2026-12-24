@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import contextlib
+import dataclasses
 import json
 import os
 import secrets
@@ -54,6 +55,7 @@ from claude_vm.control.service import (
     notices,
     passkeys,
     retention,
+    retiring,
     road,
     saves,
     schedule,
@@ -63,7 +65,7 @@ from claude_vm.control.service import (
     store,
 )
 from claude_vm.control.service.starter import Grants
-from claude_vm.fleet import sealed
+from claude_vm.fleet import paths, sealed
 
 NAME = "control.stand-in.ts.net"
 RELEASE = "3.1.0"
@@ -146,6 +148,9 @@ OPERATIONS = sorted(
         setup.ANSWER,
         credentials.REPLACE,
         notices.SUBSCRIBE,
+        retiring.HOLD,
+        retiring.DRAINED,
+        retiring.LIFT,
         *names.JOB_KINDS,
     }
 )
@@ -258,6 +263,11 @@ class Reach:
 
     async def opened(self, ctx: job.Context, host: str, words: Sequence[str]) -> images.Opened:
         return self._refused(ctx, "opened", host)
+
+    def home(self, ctx: job.Context) -> paths.Home:
+        """A fleet's home of the job's own, handed no machines.yml and no alias file."""
+        plain = paths.Home(Path("/nonexistent/wiring"), Path("/nonexistent/wiring/state"), Path("/nonexistent/k"), "x")
+        return dataclasses.replace(plain, handed=paths.Handed("", "", "", lambda host: None))
 
     def _refused(self, ctx: job.Context, what: str, name: str | None) -> object:
         self.asked.append((ctx.method, what, str(name)))
@@ -462,6 +472,8 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.TAKE_MACHINE: {"machine": ALIAS},
         names.SCAN_MACHINE: {"machine": LISTED},
         names.PROVE_MACHINE: {"machine": LISTED, "key": "ssh-ed25519 AAAA"},
+        names.START_TAILSCALE: {"machine": ALIAS},
+        names.CHECK_TAILSCALE: {"machine": ALIAS},
     }
     targets = {kind: main.grants(kind, given[kind]) for kind in names.JOB_KINDS}
     assert targets == {
@@ -482,6 +494,8 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.EXPORT_BACKUP: (names.EXPORT_BACKUP, backup.TARGET),
         names.DEPLOY: (names.DEPLOY, "lab"),
         names.DESTROY: (names.DESTROY, "lab"),
+        names.START_TAILSCALE: (names.START_TAILSCALE, ALIAS),
+        names.CHECK_TAILSCALE: (names.CHECK_TAILSCALE, ALIAS),
     }
     assert main.grants("deploy", {"names": ["alpha"]}) is None and main.grants(signins.START, {}) is None
     signed = {kind for kind, allowed in keys.GRANTS.items() if allowed.agent}
@@ -496,6 +510,8 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.DESTROY,
         names.TAKE_MACHINE,
         names.PROVE_MACHINE,
+        names.START_TAILSCALE,
+        names.CHECK_TAILSCALE,
     }
     reach = Reach()
     reaching = job.works(reach)

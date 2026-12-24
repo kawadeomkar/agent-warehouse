@@ -320,6 +320,7 @@ def granting() -> Mapping[str, Granting]:
         images,
         prove,
         status_read,
+        tailscale,
         take,
         verbs,
     )
@@ -343,6 +344,8 @@ def granting() -> Mapping[str, Granting]:
         names.TAKE_MACHINE: take.grant,
         names.SCAN_MACHINE: prove.grant,
         names.PROVE_MACHINE: prove.grant,
+        names.START_TAILSCALE: tailscale.grant,
+        names.CHECK_TAILSCALE: tailscale.grant,
     }
 
 
@@ -423,6 +426,7 @@ def parts(
         images,
         prove,
         status_read,
+        tailscale,
         take,
         verbs,
     )
@@ -445,6 +449,7 @@ def parts(
         passkeys,
         push,
         retention,
+        retiring,
         road,
         saves,
         schedule,
@@ -509,7 +514,7 @@ def parts(
     backed = backup.Backups(opened, waiting.recipients, waiting, trail.act)
     swept = retention.Retention(opened, made.lasting, trail, folder)
     record = health.Health(opened, scheduler, keys.sealed, release, backed.record, swept=swept.record)
-    renew = {"signin": api.Own("flag"), "deliver": api.Own("flag")}
+    renew = {"signin": api.Own("flag"), "deliver": api.Own("flag"), "names": api.Own("value", _vm_names)}
     mint = {MACHINE: api.Own("value", github.WORD.fullmatch, needed=True)}
     adopted = {MACHINE: api.Own("value", runner.LISTED_IDENTITY.fullmatch, needed=True)}
     proving = {**adopted, prove.KEY: api.Own("value", _host_key, needed=True)}
@@ -521,6 +526,10 @@ def parts(
         _taking(_placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place), made, read, watching),
         _placing(made.operation(names.SCAN_MACHINE, None, prove.SCAN_PLAN, adopted), read.listed),
         _placing(made.operation(names.PROVE_MACHINE, None, prove.PROVE_PLAN, proving), read.listed),
+        *(
+            _naming(_placing(made.operation(kind, None, tailscale.PLAN, mint), read.place), read)
+            for kind in tailscale.KINDS
+        ),
         made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, github_manifest.TAKES),
         made.operation(names.COMPLETE_GITHUB_APP, None, github_manifest.COMPLETE_PLAN),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
@@ -584,9 +593,11 @@ def parts(
         *waiting.operations(),
         *tasks.operations(),
         *told.operations(),
+        *retiring.operations(opened, trail.act, keys.digest, audit=trail.job),
+        retiring.lift(approving, opened),
     )
     served = api.Api(release, operations, _fault("operation"), trail.refused)
-    admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked)
+    admitted = admission.Admission(served, opened, roles, writer, revoked=keys.revoked, audit=trail.job)
     page = page_app.Page(
         name,
         served,
@@ -675,6 +686,31 @@ def _placing(operation: api.Operation, place: Callable[[str], Mapping[str, objec
         if where is None:
             raise api.Refused(signins.UNPLACED)
         return await operation.handler({**given, signins.PLACE: dict(where)}, caller)
+
+    return dataclasses.replace(operation, handler=asked)
+
+
+def _vm_names(value: str) -> bool:
+    """Whether value is VMs' names joined by commas, a renewal's narrowing (card L21l)."""
+    from claude_vm.schema import patterns
+
+    return all(patterns.full("vm_name", name) for name in value.split(","))
+
+
+def _naming(operation: api.Operation, read: Fleet) -> api.Operation:
+    """operation, one that starts a job reaching the machine its MACHINE argument names by identity, asked by the
+    machine's name instead (card L21m): that name's one machine in the fleet (Fleet.machines, as a sign-in's start
+    finds it); refused signin.no_machine where the fleet holds none or several."""
+    import dataclasses
+
+    from claude_vm.control.service import signins
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        name = str(given.get(MACHINE))
+        found = [one for one in await read.machines("login", {"names": [name]}) if one.name == name]
+        if len(found) != 1:
+            raise api.Refused(signins.NO_MACHINE)
+        return await operation.handler({**given, MACHINE: found[0].identity}, caller)
 
     return dataclasses.replace(operation, handler=asked)
 

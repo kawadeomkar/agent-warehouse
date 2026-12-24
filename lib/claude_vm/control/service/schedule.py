@@ -170,17 +170,19 @@ class Scheduler:
             return await self.store.write(functools.partial(_dropped, prefix, frozenset(kept)))
 
     async def tick(self, served: api.Api) -> list[str]:
-        """One pass over served's operations: the ends of the jobs the rows started recorded; then each row due by the
-        clock, but one whose job is still open, started and recorded, the seal read before each and the rest held once
-        it is sealed. A start that raises or passes the deadline is given to fault, its row left due, as is one refused
-        api.BUSY with no job made; one answered with another error is recorded with the job the service's request_id
-        made, or else with its code. The names started."""
+        """One pass over served's operations: the ends of the jobs the rows started recorded; then, unless a retire
+        holds the controller (jobs.holder), each row due but one whose job is open started and recorded, the seal read
+        before each and the rest held once sealed. A start that raises or passes the deadline goes to fault, its row
+        left due, as does one refused api.BUSY with no job made; one answered with another error is recorded with the
+        job the service's request_id made, or else with its code. The names started."""
         async with self._lock:
             now = self.clock()
             self.held = await self._sealed()
             await self.store.write(_settled)
             self.ticked_at = now
-            return [] if self.held else await self._rows(served, now)
+            if self.held or await self.store.read(jobs.holder) is not None:
+                return []
+            return await self._rows(served, now)
 
     def start(self, served: api.Api) -> None:
         """The loop started over served's operations: a tick at once, then one each step, or at once when kicked."""
@@ -317,7 +319,7 @@ def _started(row: Due, reply: Mapping[str, object], now: int, connection: sqlite
     elif isinstance(error, dict):
         data = error.get("data")
         outcome = str(data.get("code")) if isinstance(data, dict) else "internal"
-        if outcome == api.BUSY:
+        if outcome in (api.BUSY, api.HELD):
             return False
     connection.execute(
         "UPDATE schedules SET job = ?, started_at = ?, ended_at = ?, outcome = ?, due_at = ? "

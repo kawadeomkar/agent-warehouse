@@ -11,7 +11,7 @@ from ..fleet.opened import Host, sentence
 from ..ssh import hostkeys, runner
 
 
-def _lacking(identities: Iterable[str]) -> list[str]:
+def lacking(identities: Iterable[str]) -> list[str]:
     """Each of identities this computer files no key under."""
     return [identity for identity in identities if not hostkeys.kept(runner.KNOWN_HOSTS, identity)]
 
@@ -22,9 +22,9 @@ def taken(host: Host, identities: Iterable[str]) -> str:
     if host.vault_key is None:
         return ""
     try:
-        lacking = _lacking(identities)
-        fleets = sealed.host_keys(host.home, host.vault_key) if lacking else {}
-        for identity in lacking:
+        unfiled = lacking(identities)
+        fleets = sealed.host_keys(host.home, host.vault_key) if unfiled else {}
+        for identity in unfiled:
             for text in fleets.get(identity, ()):
                 hostkeys.file(runner.KNOWN_HOSTS, identity, hostkeys.parse(text), paths.state(host.home))
     except (sealed.Refused, hostkeys.Refused, hostkeys.Changed, OSError) as error:

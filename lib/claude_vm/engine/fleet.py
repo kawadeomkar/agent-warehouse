@@ -1001,9 +1001,12 @@ def elsewhere(host: Host) -> Elsewhere:
 
 def _elsewhere(host: Host, names: Sequence[str]) -> list[str]:
     """Each other host of the fleet asked whether a VM of a name no alias places on a host is a member of its pool:
-    Refused for one found there, with its sentence; each host that does not answer said and passed."""
+    Refused for one found there, with its sentence; each host that does not answer said and passed, but in a
+    controller's job (paths.Handed), which holds no other host's token: there each, with each host whose files the
+    service could not hand, refuses the deploy, naming them (UNASKED, card L58)."""
+    handed = host.layout.home.handed
     others = _others(host)
-    if not others:
+    if not others and (handed is None or not handed.unread):
         return []
     placed: dict[str, str]
     try:
@@ -1036,12 +1039,60 @@ def _elsewhere(host: Host, names: Sequence[str]) -> list[str]:
                         {"name": name, "other": other, "line": Line("deploy", {"names": [name]}, host_flag=other)},
                     )
                 )
+    if handed is not None and unplaced and (unanswered or handed.unread):
+        every = [*unanswered, *(name for name in handed.unread if name not in unanswered)]
+        raise Refused(UNASKED.format(hosts=", ".join(every), names=", ".join(unplaced)))
     for other in unanswered:
         lines.append(
             f"{other} could not be read, so whether it has a VM of these names is not known: its alias, once written,"
             " records it"
         )
     return lines
+
+
+def unasked(home: paths.Home, host: str, names: Sequence[str]) -> str | None:
+    """In a controller's job (paths.Handed), before its host is opened, what _elsewhere refuses a create of names with
+    there (UNASKED): a name no alias places, while the fleet has another host, which a job holds no token of, or one
+    whose files the service could not hand. None at a computer, or where the job's layout cannot be read."""
+    handed = home.handed
+    if handed is None or not names:
+        return None
+    try:
+        layout = hosts.Layout(home)
+        folders = layout.folders()
+        placed = layout.origins(list(names))
+    except (hosts.Refused, OSError):
+        return None
+    others = [name for name in folders if name != host and not model.name_refusal(name)]
+    unplaced = [name for name in names if name not in placed]
+    every = [*others, *(name for name in handed.unread if name not in others)]
+    if not unplaced or not every:
+        return None
+    return UNASKED.format(hosts=", ".join(every), names=", ".join(unplaced))
+
+
+UNASKED = (
+    "{hosts} cannot be asked from a controller's job, which reaches no other host of the fleet's (§16.11), so whether a"
+    " VM named {names} is there already is not known, and a VM name belongs to one host: deploy {names} from a"
+    " computer of the fleet's"
+)
+UNFILED = (
+    "{names} {be} reached by no host key a controller's job files, and a job takes no key of a VM it did not make"
+    " (card L59): deploy {them} from a computer of the fleet's"
+)
+
+
+def _unfiled(host: Host, targets: Sequence[Target]) -> None:
+    """In a controller's job (paths.Handed), each VM of targets whose host key the job's known-hosts file lacks refuses
+    the run, naming them (UNFILED, card L58): the key holder hands the job none of the fleet's keys yet. targets holds
+    no VM the run made, whose key its step 8 takes (requested's made)."""
+    if host.layout.home.handed is None:
+        return
+    lacking = set(fleet_keys.lacking([target.identity for target in targets if target.identity]))
+    unfiled = [target.name for target in targets if target.kind == KIND and target.identity in lacking]
+    if unfiled:
+        one = len(unfiled) == 1
+        raise Refused(UNFILED.format(names=", ".join(unfiled), be="is" if one else "are", them="it" if one else "them"))
 
 
 def _listed_target(machine: machines.Machine) -> Target:
@@ -1238,6 +1289,7 @@ def requested(
     unrecorded: bool = False,
     whole: bool = False,
     addresses: bool = True,
+    made: Sequence[str] = (),
 ) -> Requested:
     """The targets a run against host asks for by names, each with its address where it runs: see the module's
     docstring. create: a deploy that may create (names default to the default VM's; a name no member carries is one to
@@ -1250,7 +1302,9 @@ def requested(
     that the pool, listed once more, no longer names is gone, not unread: a sibling's deletion that ended); and
     addresses=False, no guest agent asked, for a run that reaches no VM. A name machines.yml lists is that machine
     (`listed`), asked of no Proxmox where every name is one; a changing read's caller holds it to the run's decision
-    (adoption.kept, card J7). Refused, Missing or NotOwned, in one sentence, before anything is changed."""
+    (adoption.kept, card J7). made: the identities of the VMs this run made, whose host keys it takes itself, which a
+    controller's job never refuses as unfiled (_unfiled). Refused, Missing or NotOwned, in one sentence, before anything
+    is changed."""
     if create and not change:
         raise ValueError("a deploy that would create changes something: create is asked with change")
     if unrecorded and (create or not change):
@@ -1319,6 +1373,8 @@ def requested(
         lines += more
     except (ProxmoxError, TransportError) as error:
         raise Refused(f"{host.name} could not be read: {sentence(error)}") from None
+    if addresses or create:
+        _unfiled(host, [target for target in targets if not target.identity or target.identity not in made])
     if addresses and (why := fleet_keys.taken(host, [target.identity for target in targets if target.identity])):
         lines.append(why)
     found = tuple(each.name for each in everyone if each.name)

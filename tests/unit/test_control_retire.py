@@ -237,9 +237,12 @@ class World:
     digest: str = "d1"
     calls: list[str] = dataclasses.field(default_factory=list)
     stop: str = ""
+    lift: str = ""
 
     def step(self, name: str) -> None:
         self.calls.append(name)
+        if self.lift == name:
+            self.held = False
         if self.stop == name:
             raise Killed(name)
 
@@ -269,6 +272,10 @@ class Ctl:
         self.world.held = True
         self.world.step("hold")
         return retire.Hold("The controller is held, its jobs drained.", self.world.digest)
+
+    async def still(self) -> None:
+        if not self.world.held:
+            raise retire.Refused("error: the controller is no longer held by this computer for the retire")
 
     async def synced(self) -> str:
         self.world.step("synced")
@@ -562,14 +569,17 @@ def test_a_fleet_with_no_vm_stopped_before_the_mark_finishes_it_before_the_token
         _run(world)
     held, found = records.read(world.home), mark.parse(world.comment)
     assert held == _retiring() and found == mark.Mark(FLEET, CONTROLLER), held
-    assert mark.may_change(found, held) == mark.RETIRING.format(controller=CONTROLLER)
-    with pytest.raises(mode.Refused, match="retire"):
+    assert mark.may_change(found, held) == mark.RETIRED_MARK.format(controller=CONTROLLER)
+    with pytest.raises(mode.Refused) as refused:
         mode.copy_mark(held, found)
+    assert str(refused.value) == mode.RETIRED_COPY.format(mark=CONTROLLER, file=records.FILE)
+    behind = mode.behind(held, found)
+    assert behind is not None and behind.endswith("the mark was set back by hand and is to name none again"), behind
     monkeypatch.setattr(Admin, "unnamed", unnamed)
     world.stop, ran = "", len(world.calls)
     assert _run(world).status == EXITS["done"]
     assert world.comment == mark.Mark(FLEET, mark.NONE).line
-    assert world.calls[ran:] == ["mark", "told", "tokens", "removed", "standalone"], world.calls
+    assert world.calls[ran:] == ["listed", "mark", "told", "tokens", "removed", "standalone"], world.calls
 
 
 def test_after_the_mark_a_controller_that_no_longer_answers_holds_no_vm(tmp_path, monkeypatch) -> None:
@@ -590,8 +600,54 @@ def test_after_the_mark_a_controller_that_no_longer_answers_holds_no_vm(tmp_path
     ended = _run(world)
     assert ended.status == EXITS["done"], ended
     assert world.vms == {"a": {PERSON}, "b": {PERSON}} and records.read(world.home) == _retiring()
+    untold = {"controller": CONTROLLER, "why": "the controller did not answer"}
+    assert retire.UNTOLD_REMOVED.format(**untold) in ended.said, ended.said
+
+
+def test_a_kept_mark_is_not_asked_again_so_a_host_that_no_longer_answers_stops_no_vm(tmp_path, monkeypatch) -> None:
+    """Review 665's M2: stopped inside step 8 once the mark is kept as done, the run again asks no host for the mark,
+    so one that refuses now (a Proxmox host that does not answer) leaves step 8 to empty the list, and it finishes."""
+    world = World(_home(tmp_path, _controlled()))
+    _client(world.home)
+    world.stop = "unkeyed a"
+    with pytest.raises(Killed):
+        _run(world)
+
+    async def unanswered(self: Admin, found: mark.Mark) -> tuple[str, mark.Mark]:
+        raise retire.Refused("error: the host pve did not answer")
+
+    monkeypatch.setattr(Admin, "unnamed", unanswered)
+    world.stop = ""
+    ended = _run(world)
+    assert ended.status == EXITS["done"], ended
+    assert world.vms == {"a": {PERSON}, "b": {PERSON}} and records.read(world.home) == _retiring(), ended.said
+
+
+def test_a_tell_that_fails_says_what_follows_and_one_said_is_never_asked_again(tmp_path, monkeypatch) -> None:
+    """Review 665's L1: where a VM is left on the list, a failed tell says the run again tells it, and the run again
+    does; once a tell is said (kept as told), a run again stopped after it does not ask it again."""
+    world = World(_home(tmp_path, _controlled()), off={"b"})
+    _client(world.home)
+    told = Ctl.told
+
+    async def unanswered(self: Ctl) -> str:
+        raise retire.Refused("error: the controller did not answer")
+
+    monkeypatch.setattr(Ctl, "told", unanswered)
+    ended = _run(world)
     untold = {"controller": CONTROLLER, "why": "the controller did not answer", "retire": retire.RETIRE}
-    assert printer.said(retire.UNTOLD, untold) in ended.said, ended.said
+    assert ended.status == EXITS["failed"] and printer.said(retire.UNTOLD, untold) in ended.said, ended.said
+    monkeypatch.setattr(Ctl, "told", told)
+    world.off.clear()
+    ran = len(world.calls)
+    assert _run(world).status == EXITS["done"] and "told" in world.calls[ran:], world.calls[ran:]
+    again = World(_home(tmp_path / "again", _controlled()))
+    _client(again.home)
+    again.stop = "tokens"
+    with pytest.raises(Killed):
+        _run(again)
+    again.stop, ran = "", len(again.calls)
+    assert _run(again).status == EXITS["done"] and "told" not in again.calls[ran:], again.calls[ran:]
 
 
 def test_a_failed_write_of_the_record_ends_the_run_with_its_sentence(tmp_path, monkeypatch) -> None:
@@ -638,7 +694,12 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
     authorized_keys2. alpha is proved by your key on a login of its own; beta, which holds no line of it, is not, and
     step 8 takes nothing from it; nor where its line stands but the login is refused (no master rides it); ghost is
     gone. Once beta holds your line, the fleet key comes out of every file, your line kept, each off the list; a file
-    left as it was (a hard link) keeps beta on the list, said. A changing run is refused beta while it is listed."""
+    left as it was (a hard link) keeps beta on the list, said. A changing run is refused beta while it is listed.
+    Review 665's M1: where sshd names an AuthorizedKeysCommand, or does not say its files, beta is not proved
+    (UNSHOWN) and keeps the key and its place on the list.
+    L25b's check: a VM whose host key this computer never filed (one the controller made after the hand-over, its key
+    filed at the key holder alone, which no export carries) is not proved, its key not taken at first use."""
+    from harness import _executable
     from test_aw_keylines import _sshd
 
     monkeypatch.setattr(machines, "PYTHON", "python3")
@@ -665,7 +726,8 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
         offered(made["alpha"], PERSON)
         also_takes(root, made["alpha"], "aw")
         engine_guard.first_on_path(ssh_stand_in(root, list(made.values())))
-        alone = _stood(monkeypatch, _sshd(tmp_path, "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2")[0])
+        sshd = _sshd(tmp_path, "authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2")[0]
+        alone = _stood(monkeypatch, sshd)
         where = paths.home(REPO)
         found = records.read(where)
         assert found is not None
@@ -705,6 +767,49 @@ def test_this_computer_proves_its_login_and_takes_the_fleet_key_out_of_every_fil
             (beta / "linked").write_text(f"{FLEET_KEY} linked\n")
             os.link(beta / "linked", beta / "authorized_keys2")
             [left] = asyncio.run(machines.unkeyed(ctx, host, ("beta",), (key,), done.append))
+            product = Path(os.environ["HOME"]) / ".ssh" / "agent-warehouse.known_hosts"
+            unfiled = [each for each in product.read_text().splitlines() if each != made["alpha"].line]
+            product.write_text("".join(f"{each}\n" for each in unfiled))
+            [unpinned] = asyncio.run(machines.proved(ctx, host, ("alpha",)))
+            assert "Host key verification failed" in unpinned.why, unpinned
+            assert product.read_text().splitlines() == unfiled
+            unshown = machines.UNPROVED.format(why=machines.UNSHOWN)
+            for said in ("authorizedkeysfile .ssh/authorized_keys\\nauthorizedkeyscommand /usr/bin/keys %%u", None):
+                if said is None:
+                    _executable(sshd, "#!/bin/sh\nexit 1\n")
+                else:
+                    _sshd(tmp_path, said)
+                assert asyncio.run(machines.proved(ctx, host, ("beta",))) == (retire.Proof("beta", unshown),), said
+                kept = asyncio.run(machines.unkeyed(ctx, host, ("beta",), (key,), done.append))
+                assert kept == (machines.UNREMOVED.format(name="beta", why=machines.UNSHOWN),), kept
+                assert done == ["alpha", "beta"] and FLEET_KEY in (beta / "linked").read_text(), said
         assert left.startswith("beta: the retired controller's key was not taken out (") and "hard-links" in left, left
         assert done == ["alpha", "beta"] and FLEET_KEY in (beta / "linked").read_text()
         assert alone and all(alone), alone
+
+
+@pytest.mark.parametrize("lift", ["listed", "proved again", "record"])
+def test_a_hold_lifted_mid_run_stops_the_retire_before_the_record_or_the_mark(tmp_path, monkeypatch, lift) -> None:
+    """Review 681's M2: the retire reads its hold again before the record and before the mark, and stops, exit 2, with
+    nothing more changed, where it was lifted (a lift, the holding computer revoked, a rebuild): after the VMs are
+    listed or proved, nothing recorded; after the record, the mark still naming the controller. Run again, it holds
+    the controller again before a record, and lists the VMs again before a mark."""
+    world = World(_home(tmp_path, _controlled()))
+    _client(world.home)
+    recording = retire._recorded
+
+    def recorded(home: paths.Home, plan: retire.Plan) -> None:
+        recording(home, plan)
+        world.step("record")
+
+    monkeypatch.setattr(retire, "_recorded", recorded)
+    world.lift = lift
+    ended = _run(world)
+    assert ended.status == EXITS["failed"] and "no longer held" in ended.said[-1], ended.said
+    assert "mark" not in world.calls and world.comment == mark.Mark(FLEET, CONTROLLER).line
+    held = records.read(world.home)
+    assert held is not None and (held.retiring is not None) is (lift == "record"), held
+    world.lift, ran = "", len(world.calls)
+    assert _run(world).status == EXITS["done"]
+    again = world.calls[ran:]
+    assert again[0] == ("listed" if lift == "record" else "hold") and "mark" in again, again

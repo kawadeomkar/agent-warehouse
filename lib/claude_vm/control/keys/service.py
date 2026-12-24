@@ -238,9 +238,11 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
         names.START_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.COMPLETE_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.TAKE_MACHINE: Allowed(frozenset({store.HOP_KEY}), agent=True),
+        names.START_TAILSCALE: Allowed(frozenset({store.HOP_KEY, store.CHANGE_TOKEN}), agent=True, hosted=True),
+        names.CHECK_TAILSCALE: Allowed(frozenset({store.HOP_KEY, store.CHANGE_TOKEN}), agent=True, hosted=True),
         names.CANCEL_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.SCAN_MACHINE: Allowed(frozenset()),
-        names.PROVE_MACHINE: Allowed(frozenset(), agent=True, file=True),
+        names.PROVE_MACHINE: Allowed(frozenset(), agent=True, file=True, unfile=True),
         names.RENEW_GITHUB: Allowed(
             frozenset(
                 {store.GITHUB_LOGIN, store.GITHUB_ACCESS, store.GITHUB_REFUSED, store.GITHUB_DELIVERED, store.HOP_KEY}
@@ -918,6 +920,7 @@ class Holder:
             "slots": [] if held is None else sorted(held.slots),
             "refused": [] if held is None else held.refused(),
             "grants": len(self.grants),
+            "exported": None if held is None else await self._handed(held),
         }
 
     async def _lock_store(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -1030,8 +1033,31 @@ class Holder:
         if not grant.allowed.export:
             raise Refused("grant.refused")
         document = self._made().exported()
+        filed = await self._filed()
         self.log(grant, EXPORT)
-        return {"store": document}
+        return {"store": document, "hosts": filed}
+
+    async def _handed(self, held: Store) -> str | None:
+        """The hand-back's digest (store.handed) of held and the host keys filed; None where the known-hosts file
+        cannot be read (relay.Unloaded, review 681's L1), which the hold refuses as no digest, the hold standing."""
+        from claude_vm.control.keys import relay
+
+        try:
+            filed = await self._filed()
+        except relay.Unloaded:
+            return None
+        return store.handed(held.exported(), filed)
+
+    async def _filed(self) -> dict[str, str]:
+        """Each VM's public host key filed in the agent's known-hosts file, by identity (relay.filed_keys); {} with no
+        agent loaded."""
+        import asyncio
+
+        from claude_vm.control.keys import relay
+
+        if self.agent is None:
+            return {}
+        return await asyncio.to_thread(relay.filed_keys, self.agent.known_hosts)
 
     async def _slot_add(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         import asyncio
@@ -1116,17 +1142,23 @@ class Holder:
         return {"filed": filed}
 
     async def _host_unfile(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
-        """given's host, a VM's identity alone (checks.HOST_KEY_ALIAS_RE, never a listed machine's: host.released),
-        taken out of the hosts filed for the fleet key (relay.unfile), where the grant's kind may take one out, and the
-        agent given the key again for those left: whether it was filed."""
+        """given's host, a VM's identity (checks.HOST_KEY_ALIAS_RE), or a listed machine's by a proof's grant for it
+        alone (review 663's M3; else host.released), taken out of the hosts filed for the fleet key (relay.unfile),
+        where the grant's kind may take one out, and the agent given the key again for those left: whether it was
+        filed."""
         import asyncio
 
         from claude_vm.control.keys import relay
+        from claude_vm.ssh import runner
 
         grant, host = self._grant(peer), given["host"]
         if not grant.allowed.unfile:
             raise Refused("grant.refused")
-        if not checks.HOST_KEY_ALIAS_RE.fullmatch(host):
+        proving = grant.kind == names.PROVE_MACHINE
+        if proving and host != grant.target:
+            raise Refused("grant.refused")
+        listed = proving and runner.LISTED_IDENTITY.fullmatch(host)
+        if not (listed or checks.HOST_KEY_ALIAS_RE.fullmatch(host)):
             raise Refused("arguments")
         if self.agent is None:
             raise Refused("agent.unloaded")

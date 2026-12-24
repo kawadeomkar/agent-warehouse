@@ -1,7 +1,8 @@
 """The kind names.EXPORT_BACKUP (card L24): the service's checked backup the job was handed, the key holder's store as
-ciphertext on the grant (store.export) and the audit trail's head, one archive of the base's export (fleet/export.py's
-CONTROLLER_TOP) sealed in memory to the recipients the saves are sealed to and written as a save the computer collects
-(control/service/saves.py), so nothing but ciphertext reaches the job's folder (§16.11)."""
+ciphertext on the grant (store.export) with the VMs' public host keys it files, and the audit trail's head, one archive
+of the base's export (fleet/export.py's CONTROLLER_TOP) sealed in memory to the recipients the saves are sealed to and
+written as a save the computer collects (control/service/saves.py), so nothing but ciphertext reaches the job's folder
+(§16.11)."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ import hashlib
 import json
 import sqlite3
 import time
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Final
 
 from claude_vm.control.job import verbs
@@ -61,9 +63,11 @@ def head(data: bytes | bytearray) -> dict[str, object]:
     return {"seq": seq, "hash": hashed.hex(), "broken": found[-1] if found else None, "breaks": len(found)}
 
 
-def archive(store: bytes, document: str, trail: dict[str, object], made: float) -> bytes:
+def archive(
+    store: bytes, document: str, trail: dict[str, object], made: float, hosts: Mapping[str, str] | None = None
+) -> bytes:
     """The export's plaintext: the base's archive of its manifest (mode CONTROLLER, no fleet's ID), store as
-    export.packed packs it, document and trail's head."""
+    export.packed packs it, document, trail's head and, where given, hosts, each VM's public host key by identity."""
     from claude_vm.fleet import export
 
     members = {
@@ -72,6 +76,8 @@ def archive(store: bytes, document: str, trail: dict[str, object], made: float) 
         export.KEYS_STORE: document.encode(),
         export.AUDIT_HEAD: (json.dumps(trail, sort_keys=True) + "\n").encode(),
     }
+    if hosts is not None:
+        members[export.VM_HOST_KEYS] = export.vm_host_keys_member(hosts)
     return export.archive(members, made)
 
 
@@ -100,9 +106,9 @@ async def work(ctx: Context) -> str:
     trail = await asyncio.to_thread(head, data)
     store = await asyncio.to_thread(export.packed, data)
     del data
-    document = await ctx.exported()
+    document, hosts = await ctx.exported()
     made = time.time()
-    plain = archive(store, document, trail, made)
+    plain = archive(store, document, trail, made, hosts)
     del store
     cipher = await asyncio.to_thread(sealed, plain, recipients)
     save = f"{ctx.id}-1"

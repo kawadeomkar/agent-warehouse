@@ -24,7 +24,7 @@ hold here too.
   setting. Read [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_approvals.py`).
 - **A job changes only the machines it names, each under its own exclusive lock row** (one VM's sign-in and deploy
   under one name: card L46a). Read [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_jobs.py`).
-- **No job waits on a person** (but GitHub's first sign-in: L21l). Read [§16.11](../../docs/architecture/engine/11-control.md)
+- **No job waits on a person** (but GitHub's first sign-in). Read [§16.11](../../docs/architecture/engine/11-control.md)
   first (`test_control_signins.py`, `test_control_approvals.py`, `test_control_github_app.py`).
 - **The status read job changes nothing and holds its credentials only for its run; the service never reads the vault.** Read
   [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_status_read.py`, `test_control_bootstrap.py`, `test_control_opened.py`).

@@ -1111,6 +1111,53 @@ def test_returner_sends_the_return_to_claude_s_callback_on_the_machine_s_loopbac
     assert (ran.returncode, seen) == (own if address != "another's" else (3, [])), ran.stdout
 
 
+def test_tailscale_s_page_reaches_the_computer_whose_start_it_is_alone() -> None:
+    """Card L21m with review 674's H1: a tailscale.start job's page, in its event's data and its words, is relayed
+    whole to the person's computer whose own start it is, and struck for another computer, an agent and the page."""
+    connection = _kept("waiting")
+    ids = dict(connection.execute("SELECT name, id FROM devices").fetchall())
+    connection.execute(
+        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, created_at) VALUES ('t1', ?, 'succeeded', ?,"
+        " 't1', '{}', 0)",
+        (names.START_TAILSCALE, ids["laptop1"]),
+    )
+    page = "https://login.tailscale.com/a/0123456789ab"
+    event = {"kind": "tailscale", "text": f"alpha: sign in to Tailscale at {page} now", "data": {"page": page}}
+    callers = (LAPTOP, AGENT, api.Caller(METHODS, 1000, Role.BRIDGE, "agent1", agent=True), PAGE)
+    assert [jobs._whole("t1", caller, connection) for caller in callers] == [True, False, False, False]
+    struck = jobs.withheld(jobs.Notice(1, {**event, "data": {**event["data"], "state": "waiting"}})).event
+    assert struck["data"] == {"state": "waiting"}
+    assert struck["text"] == f"alpha: sign in to Tailscale at {jobs.WITHHELD} now"
+
+
+@pytest.mark.parametrize("held", [1, 0, 2])
+def test_tailscale_s_jobs_are_asked_by_a_vm_s_name_and_given_its_one_machine_s_identity(held: int) -> None:
+    """Card L21m: the service gives a Tailscale job the identity of the one machine of the name asked, as a sign-in's
+    start finds it; none or several of that name is refused signin.no_machine, no job started."""
+    from claude_vm.control.service import main as served
+
+    given: list[Mapping[str, object]] = []
+
+    async def handler(arguments: Mapping[str, object], caller: object) -> object:
+        given.append(arguments)
+        return {"job_id": "j"}
+
+    async def machines(verb: str, arguments: Mapping[str, object]) -> list[object]:
+        assert (verb, arguments) == ("login", {"names": ["alpha"]})
+        found = [SimpleNamespace(name="alpha", identity=f"{n}" * 40) for n in range(held)]
+        return [SimpleNamespace(name="beta", identity="e" * 40), *found]
+
+    operation = api.Operation(names.START_TAILSCALE, None, handler)  # type: ignore[arg-type]
+    named = served._naming(operation, SimpleNamespace(machines=machines))  # type: ignore[arg-type]
+    if held != 1:
+        with pytest.raises(api.Refused) as refused:
+            asyncio.run(named.handler({"machine": "alpha", "request_id": "r"}, LAPTOP))
+        assert refused.value.code == signins.NO_MACHINE and given == []
+        return
+    assert asyncio.run(named.handler({"machine": "alpha", "request_id": "r"}, LAPTOP)) == {"job_id": "j"}
+    assert given == [{"machine": "0" * 40, "request_id": "r"}]
+
+
 def test_a_cancel_s_job_shows_the_attempt_it_cancels() -> None:
     """Review 652's L4: the jobs page's attempts of a job (of_job) are those of its start, complete and cancel alike."""
     connection = _kept("cancelled")

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import functools
 import io
 import json
@@ -42,12 +43,12 @@ from test_control_keys import AUDIT, HOST_UUID, _call, _code, _kept, _ok, _redee
 
 from claude_vm.control import names
 from claude_vm.control.client import remote, transport
-from claude_vm.control.job import drawn, images, opening, verbs
+from claude_vm.control.job import drawn, github, images, opening, verbs
 from claude_vm.control.job import main as job_main
 from claude_vm.control.keys import service, store
 from claude_vm.control.service import api, jobs
-from claude_vm.engine import configure, create, deploy, fleet, golden
-from claude_vm.fleet import paths, secrets
+from claude_vm.engine import configure, create, deploy, fleet, golden, template
+from claude_vm.fleet import overrides, paths, secrets
 from claude_vm.runs import job as runs
 from claude_vm.runs import live, view
 from claude_vm.schema.words import EXITS
@@ -90,8 +91,10 @@ class Host(SimpleNamespace):
 
 
 def _host(**settings: object) -> Host:
+    """A host opened in a job: its home handed no machines.yml, the settings files read where none is."""
     values = {name: SimpleNamespace(value=value) for name, value in {**NAMED, **settings}.items()}
-    home = paths.Home(Path("/nonexistent/l21a"), Path("/nonexistent/l21a/state"), Path("/nonexistent/key"), "variable")
+    plain = paths.Home(Path("/nonexistent/l21a"), Path("/nonexistent/l21a/state"), Path("/nonexistent/key"), "variable")
+    home = dataclasses.replace(plain, handed=paths.Handed("", "", "", functools.partial(overrides.read, plain)))
     return Host(name=HOST, host_flag="", values=values, secrets={}, home=home)
 
 
@@ -103,9 +106,13 @@ class Ctx:
         self.method, self.id = names.DEPLOY, ID
         self.arguments = {**arguments, verbs.HOSTED: HOST}
         self.approved, self.agent = approved, agent
+        self.files: Mapping[str, object] | None = None
         self.stopping = asyncio.Event()
         self.runs: list[object] = []
         self.events: list[dict[str, object]] = []
+
+    def settings(self, host: str | None = None, machine: str | None = None) -> dict[str, object]:
+        return dict(NAMED)
 
     def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
         seq = len(self.events) + 1
@@ -132,6 +139,16 @@ def _opening(host: Host, run: object, refused: str | None = None) -> verbs.Open:
         return images.Opened(host, run, None)
 
     return opened
+
+
+def _deploy(host: Host, run: object, refused: str | None = None, opted: verbs.Opted = verbs.unknown) -> verbs.Deploy:
+    """A deploy kind that opens host for run (_opening), its job's home host's own: handed what host's home holds."""
+    return verbs.Deploy(_opening(host, run, refused), opted, homed=lambda ctx: host.home)
+
+
+def _homed(ctx: object) -> paths.Home:
+    """The fleet's home of a job's own, handed no machines.yml (_host's)."""
+    return _host().home
 
 
 async def _on(ctx: object) -> bool:
@@ -194,7 +211,7 @@ def _at_the_controller(
     """values asked as a deploy job of the job runner, cancelled once stop is set where one is given, its events drawn
     by the client: the exit, out and err."""
     arguments = {**values, verbs.HOSTED: HOST, **({verbs.MANY: True} if many else {})}
-    kind = verbs.Deploy(_opening(host, Run(f"/{case}-job"), refused or None))
+    kind = _deploy(host, Run(f"/{case}-job"), refused or None)
 
     async def stopped() -> bool:
         while stop is not None and not stop.is_set():
@@ -392,7 +409,7 @@ def _stopped_walk(
     try:
         ladder = attached._Ladder(base)
         try:
-            kind = verbs.Deploy(_opening(_host(), ladder.ctx))
+            kind = _deploy(_host(), ladder.ctx)
             with _short() as short:
                 return asyncio.run(_job(short, {"names": ["alpha"], verbs.HOSTED: HOST}, kind, False, stop, grace))
         finally:
@@ -478,7 +495,7 @@ def test_a_set_at_a_controller_of_a_setting_off_the_allow_list_is_refused_with_w
         raise AssertionError("opened")
 
     ctx = Ctx({"names": ["alpha"], "set": [f"{name}=ProxyCommand=sh -c true"]})
-    assert asyncio.run(verbs.Deploy(opening)(ctx)) == "failed"  # type: ignore[arg-type]
+    assert asyncio.run(verbs.Deploy(opening, homed=_homed)(ctx)) == "failed"  # type: ignore[arg-type]
     said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
     assert opened == [] and ctx.events[-1]["data"]["exit"] == EXITS["refused"]
     assert said == [verbs.UNSET.format(name=name, why=verbs.REFUSED[names.DEPLOY][name])]
@@ -513,7 +530,7 @@ def test_an_agent_s_job_gives_by_set_only_the_settings_an_agent_may_change() -> 
     asked = [(True, "vm_cores=4"), (False, "github_projects_depth=1"), (True, "github_projects_depth=1")]
     for agent, word in asked:
         ctx = Ctx({"names": ["alpha"], "set": [word]}, agent=agent)
-        asyncio.run(verbs.Deploy(opening)(ctx))  # type: ignore[arg-type]
+        asyncio.run(verbs.Deploy(opening, homed=_homed)(ctx))  # type: ignore[arg-type]
     said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
     assert opened == [(True, ("vm_cores=4",)), (False, ("github_projects_depth=1",))]
     assert said == [verbs.UNALLOWED.format(name="github_projects_depth")]
@@ -529,7 +546,7 @@ def test_a_deploy_that_writes_the_asking_computer_s_aliases_or_a_machine_s_marke
         raise AssertionError("opened")
 
     ctx = Ctx({"names": ["alpha"], **asked})
-    assert asyncio.run(verbs.Deploy(opening)(ctx)) == "failed"  # type: ignore[arg-type]
+    assert asyncio.run(verbs.Deploy(opening, homed=_homed)(ctx)) == "failed"  # type: ignore[arg-type]
     said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
     assert said == [sentence] and ctx.events[-1]["data"]["exit"] == EXITS["refused"]
 
@@ -539,10 +556,65 @@ def test_a_deploy_job_naming_a_listed_machine_the_computer_would_take_refuses_it
 ) -> None:
     _listing(monkeypatch, "pi", "nas")
     ctx = Ctx({"names": ["alpha", "pi", "nas"]})
-    assert asyncio.run(verbs.Deploy(_opening(_host(), Run("/listed-job")))(ctx)) == "failed"
+    assert asyncio.run(_deploy(_host(), Run("/listed-job"))(ctx)) == "failed"
     said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
     assert said == [verbs.LISTED.format(names="pi, nas", be="are")], said
     assert [event["kind"] for event in ctx.events].count(drawn.DECLARED) == 0
+
+
+def test_at_a_controller_a_deploy_job_naming_a_machine_machines_yml_lists_is_refused_by_the_text_handed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Cards L46q and L58: the job's home holds no machines.yml, so the text the service handed (paths.Handed, read by
+    fleet.listed in its place) says which of the names a deploy chose are listed machines, in any case, which a job
+    reaches none of; a deploy naming none of them walks, one where the service could not read the file is refused with
+    its sentence, one whose text the job holds to the file's shape refused by the reader's, and one naming none whose
+    vm_default_name is a listed machine refused as a typed one is (LISTED; review 670's H1, review 676's L2)."""
+    walked: list[tuple[str, ...]] = []
+
+    async def walk(run: object, host: object, asked: deploy.Asked) -> int:
+        walked.append(tuple(asked.chosen))
+        return EXITS["done"]
+
+    monkeypatch.setattr(deploy, "walk", walk)
+    listed = "pi:\n  address: 192.0.2.40\n  user: me\nnas:\n  address: 192.0.2.41\n  user: me\n"
+    unread = "machines.yml is not UTF-8 text: the machines are not known"
+    for names_given, text, unlisted, end, line in [
+        (["alpha", "PI"], listed, "", "failed", verbs.LISTED.format(names="pi", be="is")),
+        (["alpha"], listed, "", "succeeded", None),
+        (["alpha"], "", unread, "failed", f"error: {unread}"),
+        (["alpha"], "pi: [\n", "", "failed", "machines.yml"),
+        ([], "dev:\n  address: 192.0.2.42\n  user: me\n", "", "failed", verbs.LISTED.format(names="dev", be="is")),
+    ]:
+        host, plain = _host(), paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+        handed = paths.Handed(text, unlisted, "", functools.partial(overrides.read, plain))
+        host.home = dataclasses.replace(plain, handed=handed)
+        ctx = Ctx({"names": names_given})
+        assert asyncio.run(_deploy(host, Run("/listed-job"))(ctx)) == end
+        said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
+        assert any(line in one for one in said) if line else not any("machines.yml" in one for one in said), said
+    assert len(walked) == 1 and not (tmp_path / "fleet" / "machines.yml").exists()
+    # Review 670's H1 and L1: --only provision with no name takes the default VM's too; a home handed nothing refuses.
+    dev = "dev:\n  address: 192.0.2.42\n  user: me\n"
+    for asked, handed in (({"only": "provision"}, dev), ({"names": ["alpha"]}, None)):
+        host, plain = _host(), paths.Home(tmp_path, tmp_path / "state", tmp_path / "key", "variable")
+        given = None if handed is None else paths.Handed(handed, "", "", functools.partial(overrides.read, plain))
+        host.home = dataclasses.replace(plain, handed=given)
+        ctx = Ctx(asked)
+        assert asyncio.run(_deploy(host, Run("/listed-job"))(ctx)) == "failed"
+        said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
+        line = verbs.LISTED.format(names="dev", be="is") if handed else f"error: {opening.UNLISTED}"
+        assert any(line in one for one in said), said
+    assert len(walked) == 1
+    # Review 676's H1: the walk is handed no listed machine by any route, a configure naming none included; a template's
+    # stage reaches none.
+    host = _host()
+    host.home = dataclasses.replace(host.home, handed=dataclasses.replace(host.home.handed, machines=dev))
+    for stage, chosen in ((configure.STAGE, ()), (None, ("alpha", "DEV"))):
+        with pytest.raises(deploy.Unread) as unread:
+            verbs._listing(host.home, stage)(chosen)
+        assert unread.value.sentence == verbs.LISTED.format(names="dev", be="is")
+    assert verbs._listing(host.home, template.STAGE)(()) == () == verbs._listing(host.home, None)(("alpha",))
 
 
 def test_a_deploy_job_s_walk_is_asked_to_write_no_machine_s_marker(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -555,7 +627,7 @@ def test_a_deploy_job_s_walk_is_asked_to_write_no_machine_s_marker(monkeypatch: 
 
     monkeypatch.setattr(deploy, "walk", walked)
     ctx = Ctx({"names": ["alpha"]})
-    assert asyncio.run(verbs.Deploy(_opening(_host(), Run("/marking-job")))(ctx)) == "succeeded"
+    assert asyncio.run(_deploy(_host(), Run("/marking-job"))(ctx)) == "succeeded"
     assert marking == [(False, False)] and deploy.Asked.marking is True
 
 
@@ -612,7 +684,7 @@ def test_a_failed_deploy_job_s_record_keeps_its_failed_task_s_message_once_its_r
         return False
 
     monkeypatch.setattr(configure, "configure", failing)
-    kind = verbs.Deploy(_opening(_host(), Named("/failed-job")))
+    kind = _deploy(_host(), Named("/failed-job"))
     with _short() as folder:
         asyncio.run(_job(folder, {"names": ["alpha"], verbs.HOSTED: HOST}, kind, False, unstopped))
         shutil.rmtree(folder / "run")
@@ -642,16 +714,18 @@ def test_a_job_whose_run_s_record_lacks_a_word_of_its_clones_writes_none_of_them
         assert jobs.cloned(named) is None
 
 
-def test_with_no_reach_deploy_and_destroy_refuse_and_the_images_open_their_hosts_from_what_the_service_handed() -> None:
-    """Review 661's H1: at a controller the fleet's name guards read nothing yet (no machines.yml, no alias file, no
-    other host's token in the job's home), so production's deploy and destroy keep refusing (verbs.unopened) until
-    cards L46q and L46r; the images' kinds open their hosts through opening.Fleet (tests/unit/test_control_opening.py).
-    """
-    for kind, made in ((names.DEPLOY, verbs.Deploy), (names.DESTROY, verbs.Destroy)):
-        worked = job_main.WORK[kind]
-        assert isinstance(worked, made) and worked.opened is verbs.unopened
-        with pytest.raises(verbs.Failed, match="no host is opened for a run from a job yet"):
-            asyncio.run(worked.opened(Ctx({"names": ["alpha"]}), HOST, ()))  # type: ignore[arg-type]
+def test_with_no_reach_deploy_and_the_images_open_hosts_from_what_the_service_handed_and_destroy_refuses() -> None:
+    """Review 661's H1 and card L58: production's deploy opens its host through opening.Fleet, its name guards reading
+    what the service handed (tests/unit/test_control_opening.py), its opt-in asked of the service as it runs; destroy
+    keeps refusing (verbs.unopened) until card L46r; the images' kinds open their hosts through opening.Fleet."""
+    worked = job_main.WORK[names.DESTROY]
+    assert isinstance(worked, verbs.Destroy) and worked.opened is verbs.unopened
+    with pytest.raises(verbs.Failed, match="no host is opened for a run from a job yet"):
+        asyncio.run(worked.opened(Ctx({"names": ["alpha"]}), HOST, ()))  # type: ignore[arg-type]
+    deploying = job_main.WORK[names.DEPLOY]
+    assert isinstance(deploying, verbs.Deploy)
+    assert isinstance(getattr(deploying.opened, "__self__", None), opening.Fleet)
+    assert deploying.opted is github.opted_now
     for kind, made in ((names.BUILD_IMAGES, images.Build), (names.COLLECT_IMAGES, images.Collect)):
         worked = job_main.WORK[kind]
         assert isinstance(worked, made) and isinstance(getattr(worked.hosts, "__self__", None), opening.Fleet)
@@ -683,7 +757,7 @@ def test_under_the_opt_in_a_first_list_for_a_vm_held_by_now_is_refused_unless_th
         return opted
 
     ctx = Ctx({"names": ["alpha"], "repos": "app"}, approved=approved)
-    asyncio.run(verbs.Deploy(_opening(_host(), Run("/held-job")), opt)(ctx))  # type: ignore[arg-type]
+    asyncio.run(_deploy(_host(), Run("/held-job"), opted=opt)(ctx))  # type: ignore[arg-type]
     said = [event["text"] for event in ctx.events if event["kind"] == drawn.SAID]
     assert ctx.events[-1]["data"]["exit"] == status
     assert (HELD in said) == (status != 0)

@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
-from claude_vm.control import names
+from claude_vm.control import names, restore
 from claude_vm.control.service import api
 from claude_vm.runs import job as runs
 from claude_vm.schema import patterns
@@ -38,8 +38,12 @@ END: Final = "job.ended"
 UNKNOWN: Final = "job.unknown"
 FOLLOWED: Final = "job.followed"
 FOLLOWS: Final = "job.follows_most"
-OWN_ONLY: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {"signin": ("held", ("full_page", "port"))}
-OWN_KINDS: Final = frozenset({names.START_SIGNIN})
+OWN_ONLY: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {
+    "signin": ("held", ("full_page", "port")),
+    "tailscale": ("", ("page",)),
+}
+OWN_KINDS: Final = frozenset({names.START_SIGNIN, names.START_TAILSCALE})
+WITHHELD: Final = "<a page shown to the computer that asked for it alone>"
 CANCEL: Final = "job.cancel"
 OVER: Final = "job.over"
 CANCELLING: Final = "cancelling"
@@ -50,6 +54,8 @@ EVENTS: Final = "events.jsonl"
 INPUTS: Final = "inputs.json"
 HANDED_IN: Final = "handed.sqlite"
 AGENT: Final = "agent"
+HOLD: Final = restore.HELD
+KEYED: Final = names.RETIRE_KEYED
 DEPLOYS_MOST: Final = 20  # §16.11
 FOLDER_MODE: Final = 0o770
 INPUTS_MODE: Final = 0o640
@@ -755,14 +761,17 @@ def _asker(caller: api.Caller, connection: sqlite3.Connection) -> tuple[int | No
 
 def withheld(notice: Notice) -> Notice:
     """notice as anyone reads it but the computer whose own start its job is (_whole): the fields OWN_ONLY names of its
-    event's kind struck, a sign-in's full page and its callback's port (card L21k, review 674's H1)."""
-    data = notice.event.get("data")
+    event's kind struck (in its data, or within one of its fields), and WITHHELD for each in its text: a sign-in's full
+    page and its callback's port (card L21k, review 674's H1), Tailscale's sign-in page (card L21m)."""
+    data, said = notice.event.get("data"), notice.event.get("text")
     within, struck = OWN_ONLY.get(str(notice.event.get("kind")), ("", ()))
-    inner = data.get(within) if isinstance(data, Mapping) else None
+    inner = (data.get(within) if within else data) if isinstance(data, Mapping) else None
     if not struck or not isinstance(data, Mapping) or not isinstance(inner, Mapping):
         return notice
     kept = {name: value for name, value in inner.items() if name not in struck}
-    return Notice(notice.seq, {**notice.event, "data": {**data, within: kept}})
+    for value in (inner.get(name) for name in struck):
+        said = said.replace(value, WITHHELD) if isinstance(said, str) and isinstance(value, str) and value else said
+    return Notice(notice.seq, {**notice.event, "text": said, "data": {**data, within: kept} if within else kept})
 
 
 def _whole(job: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:
@@ -933,6 +942,8 @@ def _admit(
         return _Taken(made[0], made[3], False) if made[1:3] == (method, arguments) else refused("request.reused")
     if busy is not None and busy():
         return refused(api.BUSY)
+    if not _held_admits(method, caller, connection):
+        return refused(api.HELD)
     creates = _creates(capped, device, connection)
     if creates is None:
         return refused(CAP)
@@ -952,6 +963,28 @@ def _admit(
     )
     audit(connection, Act(device, role, method, job, "admitted", approval))
     return _Taken(job, "admitted", True)
+
+
+def _held_admits(method: str, caller: api.Caller, connection: sqlite3.Connection) -> bool:
+    """Whether method, asked by caller, is admitted as the controller's hold stands: any job where none does; while
+    one does, an export (the retire's export again inside the window where the store changed) and the retire's own key
+    job (KEYED) where the holding computer asks it over its bridge, and no other job (review 673's L1)."""
+    held = holder(connection)
+    if held is None or method == names.EXPORT_BACKUP:
+        return True
+    from claude_vm.control.service.admission import Kind
+
+    if method != KEYED or caller.role is not names.Role.BRIDGE or caller.device != held:
+        return False
+    kind = connection.execute("SELECT kind FROM devices WHERE name = ?", (held,)).fetchone()
+    return kind is not None and kind[0] == Kind.COMPUTER
+
+
+def holder(connection: sqlite3.Connection) -> str | None:
+    """The computer device that holds the controller for its retire (HOLD), as the store connection reads it; None
+    where none does."""
+    found = connection.execute("SELECT value FROM settings WHERE name = ?", (HOLD,)).fetchone()
+    return None if found is None else str(found[0])
 
 
 def _close(

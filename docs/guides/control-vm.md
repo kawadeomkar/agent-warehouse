@@ -78,13 +78,19 @@ password: it changes nothing, holds them only while it runs, and is told of the 
 is set. The service that starts it never opens the vault. The golden image's build and collection open their Proxmox
 host as `aw deploy` does at a computer, but with no vault: the service hands the job the fleet's record and the host's
 `host.yml` and anchor, none of them a secret, and the job asks the key holder for the secrets its kind is granted alone.
-The files a run writes go to the job's own folder and go with it. A deploy and a destroy at the control VM are refused
-for now: they open their host the same way once they can also see machines.yml, your aliases and the fleet's other
-hosts. A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt waits in
-the service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's setup is two
-short jobs in the same way (above). One job still waits for you, holding its lock while it does: GitHub's first sign-in,
-for up to about 15 minutes while you enter its code at GitHub's page. Making it two jobs, one that starts it and one
-that finishes it, is not built yet.
+The files a run writes go to the job's own folder and go with it. A deploy at the control VM opens its host the same
+way, and the service hands it the control VM's machines.yml and SSH aliases as text, so it refuses what a deploy at a
+computer refuses; machines.yml is never written. Two things it cannot see yet refuse the deploy, naming them: a new VM's
+name, where the fleet has another Proxmox host (the job holds no other host's token), and a VM it would reach whose SSH
+host key the control VM does not hold yet. Run those from a computer of the fleet's. A destroy at the control VM is
+refused for now. A job does not wait for you: an approval is given before its job starts, and a Claude sign-in's attempt
+waits in the service for your code, which goes to the key holder, and a job of its own finishes it; the GitHub App's
+setup is two short jobs in the same way (above), and so is a VM's Tailscale sign-in at a client: one job leaves its page
+for your browser and ends, and another, asked each time you press Enter, reads once whether the VM is signed in. One job
+still waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while you enter
+its code at GitHub's page, which `aw login <names> --only github` at your computer asks where the controller keeps no
+GitHub login yet, then gives the token to the VMs named. It stays one job: making it two would need a new way for the
+controller to keep a sign-in going between jobs, which it does not have.
 
 ## Making one
 
