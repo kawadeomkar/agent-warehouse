@@ -296,6 +296,7 @@ GUIDES_OF_3_0 = (
     "github.md",
     "hosts.md",
     "lost-computer.md",
+    "machines.md",
     "remote-access.md",
     "remote-control.md",
     "runs.md",
@@ -434,6 +435,85 @@ def test_every_secret_a_page_names_to_aw_vault_is_one():
         if name not in secrets.names()
     )
     assert unknown == []
+
+
+YAML_FENCE = re.compile(r"^```ya?ml\n(.*?)^```", re.M | re.S)
+GUIDE_FOLDERS = ("getting-started", "guides")
+
+
+def _yaml_named(example: object) -> tuple[str, list[str]]:
+    """What a guide's YAML example is and the names it gives: a machines.yml listing (every top value a mapping with
+    an address) and its fields, else settings, each top key and each key of a machine's mapping under machines."""
+    if not isinstance(example, dict):
+        return "settings", []
+    entries = list(example.values())
+    if entries and all(isinstance(each, dict) and "address" in each for each in entries):
+        return "listing", [field for each in entries for field in each]
+    named = []
+    for key, value in example.items():
+        if key == "machines" and isinstance(value, dict):
+            named += [name for each in value.values() if isinstance(each, dict) for name in each]
+        else:
+            named.append(key)
+    return "settings", named
+
+
+def _refusals(block: str) -> list[str]:
+    """Why each settings file aw reads (the fleet's settings.yml, a host's, client.yml) refuses block, as
+    fleet/overrides.py reads one; none where one of them takes it whole."""
+    from claude_vm.fleet import overrides
+
+    said = []
+    for kind in (overrides.FLEET, overrides.HOST, overrides.CLIENT):
+        try:
+            overrides._file(Path("example.yml"), block.encode(), kind, {})
+        except overrides.Refused as error:
+            said.append(f"{kind}: {error}")
+        else:
+            return []
+    return said
+
+
+def test_every_yaml_example_of_a_guide_is_a_file_aw_takes():
+    """A YAML example the person copies into a file aw reads: one of machines.yml writes its fields alone, and any
+    other is taken whole by the reader of the fleet's settings.yml, a host's or client.yml, which refuses a name that
+    is no setting and one where it does not go (a fleet setting under machines/<name>, a name straight under
+    machines:). Caught here, not by the person who copies it."""
+    from claude_vm.fleet import machines
+
+    fields = {*machines.REQUIRED, *machines.OPTIONAL}
+    examples = [
+        (path, block, *_yaml_named(yaml.safe_load(block)))
+        for path, text in _texts(*(f"docs/{folder}" for folder in GUIDE_FOLDERS))
+        if path.suffix == ".md"
+        for block in YAML_FENCE.findall(text)
+    ]
+    assert {"common_harden_ssh", "vm_ssh_options", "address", "repos"} <= {
+        name for *_, names in examples for name in names
+    }
+    refused = [
+        f"{path.relative_to(REPO)}: {said}"
+        for path, block, kind, names in examples
+        for said in ([name for name in names if name not in fields] if kind == "listing" else _refusals(block))
+    ]
+    assert refused == []
+
+
+def test_every_guide_in_the_nav_has_a_row_in_the_wiki_s_map():
+    """docs/README.md maps the wiki: a guide or a getting-started page in the nav with no row there is a page a
+    reader of the map never finds."""
+    nav = tomllib.loads((REPO / "zensical.toml").read_text())["project"]["nav"]
+
+    def entries(items):
+        for item in items:
+            values = [item] if isinstance(item, str) else item.values()
+            for value in values:
+                yield from entries(value) if isinstance(value, list) else [value]
+
+    readme = (DOCS / "README.md").read_text()
+    guides = [entry for entry in entries(nav) if entry.split("/")[0] in GUIDE_FOLDERS]
+    assert "guides/machines.md" in guides
+    assert [entry for entry in guides if f"]({entry})" not in readme] == []
 
 
 def test_the_agents_guide_shows_the_permission_rules_aw_mcp_prints():

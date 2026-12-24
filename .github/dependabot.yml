@@ -21,17 +21,28 @@ updates:
     # write of its group onto the id is lost and --dist loadgroup quietly
     # becomes plain load (tests/unit/test_shards.py fails). Held at 9.1.1 until
     # a pytest-xdist release groups through the new id; take this out then.
+    # cryptography 51 warns that DSA is deprecated on every start of
+    # ansible-playbook and in ansible-lint, as ansible-core 2.22's _ssh_agent
+    # imports it (tests/unit/test_justfile.py fails). Held at 50.0.2 by
+    # pyproject.toml's constraint-dependencies until a release of ansible-core
+    # or cryptography takes the warning away; take this out then.
     ignore:
       - dependency-name: pytest
         versions: [">=9.2"]
+      - dependency-name: cryptography
+        versions: [">=51"]
     # One pull request a week for the tooling; ansible-core on its own, since
     # its releases change what the playbooks may do; and the wiki's tools on
     # their own, since a release that changes what they render fails the docs
     # tests until `just docs` runs. A package goes to the first group it
-    # matches, so docs comes before tooling.
+    # matches, so docs comes before tooling. The add-on's own pins, its
+    # dependency group `control` in pyproject.toml, move together on their own
+    # as well, ahead of tooling.
     groups:
       docs:
         patterns: [zensical, docsible, markdown, pymdown-extensions, markdown-it-py]
+      control:
+        patterns: [fido2, segno, starlette, uvicorn]
       tooling:
         patterns: ["*"]
         exclude-patterns: ["ansible-core"]

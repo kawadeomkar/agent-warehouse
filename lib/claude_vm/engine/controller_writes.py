@@ -63,17 +63,23 @@ ROWS: tuple[Row, ...] = (
     Row(
         id="vm_known_hosts",
         path="`~/.ssh/agent-warehouse.known_hosts`",
-        what="each VM's SSH host key, under the VM's identity (`agent-warehouse-<SMBIOS UUID>`), never its address",
-        writer=(
-            "the engine, once a VM's first connection took its key into a scratch file of the run's own: one line"
-            " appended under a short lock, never a line replaced (ssh/hostkeys.py's `file`), or the key the fleet's"
-            " vault holds for a VM another computer made (engine/fleet_keys.py)"
+        what=(
+            "each VM's SSH host key, under the VM's identity (`agent-warehouse-<SMBIOS UUID>`), and each listed"
+            " machine's, under `agent-warehouse-machine-<name>`, never an address"
         ),
-        when="every run that makes or first reaches a VM",
+        writer=(
+            "the engine, once a machine's first connection took its key into a scratch file of the run's own (a listed"
+            " machine's after your `y` to its fingerprint, at a terminal): one line appended under a short lock"
+            " (ssh/hostkeys.py's `file`), or the key the fleet's vault holds for a machine another computer filed"
+            " (engine/fleet_keys.py); a line is replaced only for a listed machine that answers with another key, on"
+            " your `y` at a terminal to the question that shows both (ssh/hostkeys.py's `replace`)"
+        ),
+        when="every run that makes or first reaches a VM, and a deploy that first reaches a listed machine",
         removed_by=(
             "nothing: a deleted VM's key stays under its identity, which no VM made later has, so that any VM given it"
-            " again is refused, never taken on first use. `ssh-keygen -R <identity> -f"
-            " ~/.ssh/agent-warehouse.known_hosts` takes one out, and the next run files it again from the fleet's vault"
+            " again is refused, never taken on first use, and a line taken out is filed again from the fleet's vault."
+            " A listed machine installed again keeps its name: `aw deploy <name>` at a terminal shows its old key and"
+            " its new, and your `y` puts the new one in place of the old here and in the fleet's vault"
         ),
         sources=(f"{SSH}hostkeys.py", f"{ENGINE}aliases.py"),
     ),
@@ -155,12 +161,12 @@ ROWS: tuple[Row, ...] = (
         " vault and the fleet's mark",
         what="the fleet as `init` makes it and the settings, hosts and vault commands change it",
         writer=(
-            "`aw init`, `aw host`, `aw settings` and `aw vault`, and a provision, which keeps a VM's host key in the"
-            " vault"
+            "`aw init`, `aw init --import` (fleet/importing.py, its fleet folder staged beside its place, then renamed"
+            " in), `aw host`, `aw settings` and `aw vault`, and a provision, which keeps a VM's host key in the vault"
         ),
         when="each of those runs",
         removed_by="you: the folder is yours, and the fleet folder the one you copy to a second computer",
-        sources=(f"{FLEET}files.py", f"{FLEET}hosts.py", f"{FLEET}overrides.py"),
+        sources=(f"{FLEET}files.py", f"{FLEET}hosts.py", f"{FLEET}importing.py", f"{FLEET}overrides.py"),
         where=paths.fleet_dir,
     ),
     Row(
@@ -213,7 +219,7 @@ ROWS: tuple[Row, ...] = (
         what="one empty file a lock - the fleet's, each machine's, the short sections', each short write's - held by"
         " the kernel",
         writer="every run that takes a lock, and every short write of a file of the fleet's, a job's record, the SSH"
-        " config or the known-hosts file (runs/locks.py)",
+        " config or the known-hosts file, and a controller's client's open of its master (runs/locks.py)",
         when="every run but the ones that take none, and every short write",
         removed_by="nothing: empty, and released when the run ends",
         sources=(f"{RUNS}locks.py",),
@@ -223,7 +229,8 @@ ROWS: tuple[Row, ...] = (
         id="run_dir",
         path="a run's own short-lived directory, `aw-run-<job>-<random>`, in the per-user temporary directory",
         what=(
-            "what one run hands its children: layer 1's configuration and variables, a first connection's scratch"
+            "what one run hands its children: layer 1's configuration and variables, the helper the system play"
+            " installs (card F9), a first connection's scratch"
             " known-hosts file, and the aliases' text while ssh validates it; and layer 1's password socket, in a"
             " folder of its own in /tmp, `aw-secrets-<job>-<random>`, where its path in the run's directory would be"
             " too long for a socket"
@@ -235,6 +242,7 @@ ROWS: tuple[Row, ...] = (
             f"{RUNS}rundir.py",
             f"{GUEST}layer1.py",
             f"{GUEST}variables.py",
+            f"{GUEST}system.py",
             f"{SSH}hostkeys.py",
             f"{ENGINE}aliases.py",
         ),
@@ -280,12 +288,16 @@ ROWS: tuple[Row, ...] = (
         path="Ansible's own `~/.ansible/cp`",
         what=(
             "the SSH connection sockets a run shares, the one through the Proxmox host among them where the VMs are"
-            " reached through it: Ansible's own folder, which layer 1's runs write too"
+            " reached through it, and a controller's client's, `c-<hash>`: Ansible's own folder, which layer 1's runs"
+            " write too"
         ),
-        writer="every run that reaches a machine (ssh/connections.py)",
-        when="every run that reaches a machine",
+        writer=(
+            "every run that reaches a machine (ssh/connections.py), and every verb at a client of a controller, whose"
+            " connection to it is shared there too (control/client/transport.py)"
+        ),
+        when="every run that reaches a machine, and every verb asked of a controller",
         removed_by="each socket goes with its connection",
-        sources=(f"{SSH}connections.py",),
+        sources=(f"{SSH}connections.py", "lib/claude_vm/control/client/transport.py"),
         where=paths.control_dir,
     ),
     Row(
@@ -310,6 +322,18 @@ ROWS: tuple[Row, ...] = (
         when="the first install, and any after it that finds none",
         removed_by="you",
         sources=(f"{CLI}install.py",),
+    ),
+    Row(
+        id="export",
+        path="the file `aw init --export <file>` names, never in the fleet's folder",
+        what=(
+            "the fleet's export: the fleet's files that travel and its vault, in one age file sealed with a passphrase"
+            " or to `--recipient`'s key, at 0600; every secret of the fleet, which that passphrase or key opens"
+        ),
+        writer="`aw init --export` (fleet/export.py's `_written`), never over a file that is there",
+        when="each `aw init --export`",
+        removed_by="you: the file is yours, a second computer's way in and the fleet's backup",
+        sources=(f"{FLEET}export.py",),
     ),
 )
 

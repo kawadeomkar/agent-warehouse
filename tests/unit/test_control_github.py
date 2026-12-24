@@ -1,0 +1,641 @@
+"""The kind credentials.renew, lib/claude_vm/control/job/github.py (docs/architecture/engine/11-control.md §16.11).
+
+The owner's GitHub login is gh's hosts.yml alone, kept in the key holder's store (X34). A renewal writes it into the
+job's private folder, runs gh there with nothing of the job's environment, and puts back the login, the token and the
+expiry gh recorded only where gh auth token exits 0, before it delivers the token to each running machine by layer 2's
+github-auth step in the same job, since a refresh ends the delivered token at once. A refusal of the spent refresh token
+puts nothing back of what gh left, keeps the refused login's digest, and every later renewal says to sign in again
+without presenting it. A machine is offered the token under the method auto, never where its github_auth is off, and one
+the delivery missed is offered it at the next run. A run with nothing to refresh and no machine to give it to writes
+nothing and delivers nothing. The first sign-in is gh's device flow on the controller, its code and page the events of
+an observed sign-in.
+
+gh is tests/molecule/fake_gh.sh, answering as GitHub did in X34 from a folder that stands for GitHub, with a clock the
+test owns; the machines are F30's stand-ins (tests/unit/aw_machine.py), reached through B3's runner; the key holder is
+stood in, held to the kind's grant and each name's rule.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from contextlib import asynccontextmanager
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from aw_machine import Machine, filed, machine, says, ssh_stand_in, target
+from harness import REPO
+
+from claude_vm.control import names
+from claude_vm.control.job import github, main, units
+from claude_vm.control.keys import service, store
+from claude_vm.control.service import api, jobs, schedule
+from claude_vm.fleet import paths
+from claude_vm.guest.layer2 import github as layer2
+from claude_vm.guest.layer2 import step
+from claude_vm.runs import job as runs
+from claude_vm.secret import MARK, Secret
+
+FAKE = REPO / "tests" / "molecule" / "fake_gh.sh"
+JOB = "0123456789abcdef"
+UNIT = names.JOB_UNIT.replace("@", "@0-4242-990")
+START = 1_800_000_000
+LIFE = 28800
+CODE = "FAKE-C0DE"
+GITHUB_WORDS = "remote: Invalid username or token. Password authentication is not supported for Git operations."
+REFUSAL = "the token for github.com has expired; please run 'gh auth login' to re-authenticate"
+OWN = "gho_persons0own0token0000000000000000000"
+
+
+class GitHub:
+    """The folder that stands for GitHub, its clock the test's: tokens told live from github.json as the fake tells
+    them, and gh by its path for the controller, each call and its environment recorded, a file a call."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        folder.mkdir()
+        self.gh = folder / "bin" / "gh"
+        self.gh.parent.mkdir()
+        self.gh.write_text(
+            "#!/bin/sh\n"
+            f'printf "%s\\n" "$*" >> "{folder}/gh.log"\n'
+            f'env > "{folder}/gh.env.$(wc -l < "{folder}/gh.log" | tr -d " ")"\n'
+            f'FAKE_GITHUB="{folder}" FAKE_GH_PYTHON="{sys.executable}" exec /bin/sh "{FAKE}" "$@"\n'
+        )
+        self.gh.chmod(0o755)
+        self.at(START)
+
+    def at(self, now: float) -> None:
+        (self.folder / "now").write_text(str(now))
+
+    def now(self) -> float:
+        return float((self.folder / "now").read_text())
+
+    def live(self, token: str) -> bool:
+        held = json.loads((self.folder / "github.json").read_text())["access"].get(token)
+        return held is not None and not held["ended"] and self.now() < held["issued"] + LIFE
+
+    def calls(self) -> list[str]:
+        log = self.folder / "gh.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def environments(self) -> list[dict[str, str]]:
+        def read(path: Path) -> dict[str, str]:
+            return dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
+
+        return [read(self.folder / f"gh.env.{call}") for call in range(1, len(self.calls()) + 1)]
+
+    def run(self, home: Path, *words: str, program: Path | None = None) -> subprocess.CompletedProcess[str]:
+        """gh (or the fake's git) run as a machine whose home is home, its config in home/.config/gh."""
+        env = {"HOME": str(home), "PATH": os.environ["PATH"], "FAKE_GITHUB": str(self.folder)}
+        env["FAKE_GH_PYTHON"] = sys.executable
+        argv = ["/bin/sh", str(program or FAKE), *words]
+        return subprocess.run(argv, env=env, capture_output=True, text=True, check=False, timeout=30)
+
+
+class Keys:
+    """The key holder, stood in: secret.get and secret.put on a dict, held to the renewal's grant and each name's rule
+    as the key holder holds them; a put of the login waits on gate where one is set."""
+
+    def __init__(self, kept: Mapping[str, str] | None = None) -> None:
+        self.kept = dict(kept or {})
+        self.versions = dict.fromkeys(self.kept, 1)
+        self.puts: list[str] = []
+        self.gate: asyncio.Event | None = None
+        self.waiting = False
+        self.allowed = service.GRANTS[names.RENEW_GITHUB]
+
+    async def ask(self, method: str, params: Mapping[str, object]) -> Mapping[str, object]:
+        name, value = params["name"], params.get("value")
+        assert isinstance(name, str)
+        if method == "secret.get":
+            if name not in self.allowed.get:
+                raise api.Refused("grant.refused")
+            if name not in self.kept:
+                raise api.Refused("secret.unset")
+            return {"value": self.kept[name], "version": self.versions[name]}
+        assert method == "secret.put" and isinstance(value, str)
+        if name not in self.allowed.put:
+            raise api.Refused("grant.refused")
+        if not store.rule(name).allows(value):
+            raise api.Refused("secret.value")
+        if self.gate is not None and name == store.GITHUB_LOGIN:
+            self.waiting = True
+            await self.gate.wait()
+        self.puts.append(name)
+        self.kept[name] = value
+        self.versions[name] = self.versions.get(name, 0) + 1
+        return {"version": self.versions[name]}
+
+    async def aclose(self) -> None:
+        return None
+
+
+@asynccontextmanager
+async def _context(
+    tmp_path: Path, keys: Keys, ran: list[main.Job] | None = None, **arguments: object
+) -> AsyncIterator[main.Context]:
+    """The context a renewal's work is handed in its unit: the job of JOB, its events in its folder, its runtime
+    directory, its home (private), and keys for its redeemed grant; the job added to ran where given."""
+    state, runtime, home = tmp_path / "jobs", tmp_path / "run", tmp_path / "private"
+    (state / JOB).mkdir(parents=True, exist_ok=True)
+    runtime.mkdir(exist_ok=True)
+    home.mkdir(mode=0o700, exist_ok=True)
+    here, there = socket.socketpair()
+    with here, there:
+        job = main.Job(here, UNIT, invocation="0f" * 16, runtime=runtime, home=str(home))
+        if ran is not None:
+            ran.append(job)
+        folder = os.open(state / JOB, os.O_RDONLY | os.O_DIRECTORY)
+        job.id, job.method, job.arguments, job.folder = JOB, names.RENEW_GITHUB, arguments, folder
+        job.events = main.Events.opened(folder)
+        job.keys = keys  # type: ignore[assignment]
+        job.stopped = asyncio.get_running_loop().create_future()
+        try:
+            yield main.Context(job)
+        finally:
+            job.events.close()
+            os.close(folder)
+
+
+def _events(tmp_path: Path) -> list[dict[str, object]]:
+    return [json.loads(line) for line in (tmp_path / "jobs" / JOB / jobs.EVENTS).read_text().splitlines()]
+
+
+@pytest.fixture
+def hub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GitHub:
+    return stood_in(tmp_path, monkeypatch)
+
+
+def stood_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GitHub:
+    """GitHub stood in, and gh's folders made in the job's home with the fake's device flow approving at once (its
+    default waits two seconds)."""
+    made = github._home
+
+    def home(folder: Path) -> Path:
+        gh = made(folder)
+        (gh / github.CONFIG / "fake-approve-after").write_text("0")
+        return gh
+
+    monkeypatch.setattr(github, "_home", home)
+    return GitHub(tmp_path / "github")
+
+
+@pytest.fixture
+def run_job(home: Path) -> Iterator[runs.Job]:
+    """A base run of this process's own, which the stand-in machines' steps report to; dropped after the test."""
+    made = runs.create(
+        paths.jobs_dir(paths.home(REPO)), "deploy", "deploy alpha", None, ["alpha"], {"kind": "terminal"}, True
+    )
+    yield made
+    runs.drop(made)
+
+
+@pytest.fixture
+def alpha(tmp_path: Path, hub: GitHub, engine_guard) -> Machine:
+    """A running machine, alpha, its gh the fake answering from hub, reached through the stand-in ssh."""
+    root = tmp_path / "machines"
+    made = machine(root, "alpha", gh={"fake-github": str(hub.folder)})
+    filed(made)
+    engine_guard.first_on_path(ssh_stand_in(root, [made]))
+    return made
+
+
+def _machine(run_job: runs.Job, made: Machine, **over: object) -> step.Context:
+    settings = {"github_auth": True, "github_auth_method": "auto", "github_login_scopes": (), "vm_name": made.name}
+    settings.update(over)
+    return step.Context(run_job, target(made), made.identity, settings, dict(os.environ), threading.Event())
+
+
+def _held(made: Machine) -> str:
+    return (made.home / ".config" / "gh" / "fake-token").read_text().strip()
+
+
+async def _signed_in(tmp_path: Path, hub: GitHub, keys: Keys, reached: list[step.Context]) -> None:
+    """The first sign-in, the device flow approved at once: a renewal with signin, the fleet's scopes [workflow]."""
+    work = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(reached), scopes=_scopes(("workflow",)))
+    async with _context(tmp_path, keys, signin=True) as ctx:
+        assert await work(ctx) == "succeeded"
+
+
+def _given(reached: list[step.Context]) -> github.Machines:
+    async def machines(ctx: main.Context) -> list[step.Context]:
+        return reached
+
+    return machines
+
+
+def _opted(on: bool) -> github.Opted:
+    async def opted(ctx: main.Context) -> bool:
+        return on
+
+    return opted
+
+
+def _scopes(asked: Sequence[str]) -> github.Scopes:
+    async def scopes(ctx: main.Context) -> Sequence[str]:
+        return asked
+
+    return scopes
+
+
+def _kept(keys: Keys, name: str, value: str) -> None:
+    keys.kept[name], keys.versions[name] = value, keys.versions.get(name, 0) + 1
+
+
+def _delivered(said: list[dict[str, object]]) -> list[tuple[object, object]]:
+    return [(event["machine"], event["data"]["outcome"]) for event in said if event["kind"] == "github.delivered"]
+
+
+def _field(login: str, name: str) -> str:
+    return next(line.split(": ", 1)[1] for line in login.splitlines() if line.strip().startswith(f"{name}: "))
+
+
+def _stamp(at: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(at)) + ".000000000Z"
+
+
+def test_the_fake_answers_as_github_did_in_x34(tmp_path: Path, hub: GitHub) -> None:
+    """X34's item 5, in its order: an expiring login anchored to the flow's start; a read with nothing due changes
+    nothing; a refresh rotates both tokens, anchors its expiry to the request's start and ends the old access token at
+    once, which then says Bad credentials, git exiting 128, gh's status state error and exit 0; nothing refreshed on a
+    401; a spent refresh token refused, exit 1, the credential deleted, the chain's newer token and another login
+    working; a token past its eight hours answering as one a refresh ended."""
+    controller, other, copy, seen = tmp_path / "ctl", tmp_path / "other", tmp_path / "copy", tmp_path / "seen"
+    for home in (controller, other, seen):
+        (home / ".config" / "gh").mkdir(parents=True)
+        (home / ".config" / "gh" / "fake-approve-after").write_text("0")
+    flow = ("auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web", "--skip-ssh-key")
+    assert hub.run(controller, *flow, "--expiring").returncode == 0
+    hub.at(START + 90)
+    assert hub.run(other, *flow, "--expiring").returncode == 0
+    hosts = controller / ".config" / "gh" / "hosts.yml"
+    first = hosts.read_text()
+    assert github.expiry(first) == _stamp(START + LIFE)
+
+    def token(home: Path) -> str:
+        said = hub.run(home, "auth", "token", "--hostname", "github.com")
+        assert said.returncode == 0, said.stderr
+        return said.stdout.strip()
+
+    a = token(controller)
+    assert hosts.read_text() == first
+    shutil.copytree(controller, copy)
+    hosts.write_text(first.replace(github.expiry(first), _stamp(START - 60)))
+    hub.at(START + 120)
+    b = token(controller)
+    second = hosts.read_text()
+    assert b != a and github.expiry(second) == _stamp(START + 120 + LIFE)
+    assert _field(second, "refresh_token") != _field(first, "refresh_token")
+    assert (hub.live(a), hub.live(b)) == (False, True)
+    (seen / ".config" / "gh" / "fake-token").write_text(a + "\n")
+    api_user = hub.run(seen, "api", "user")
+    assert (api_user.returncode, api_user.stderr.strip()) == (1, "gh: Bad credentials (HTTP 401)")
+    git = seen / "git"
+    git.symlink_to(FAKE)
+    pushed = hub.run(seen, "ls-remote", "https://github.com/x/y.git", program=git)
+    assert pushed.returncode == 128 and pushed.stderr.splitlines()[0] == GITHUB_WORDS
+    status = hub.run(seen, "auth", "status", "--hostname", "github.com", "--json", "hosts")
+    assert status.returncode == 0 and '"state":"error","error":"HTTP 401: Bad credentials' in status.stdout
+    assert token(copy) == a and (copy / ".config" / "gh" / "hosts.yml").read_text() == first
+    copied = copy / ".config" / "gh" / "hosts.yml"
+    copied.write_text(first.replace(github.expiry(first), _stamp(START - 60)))
+    replayed = hub.run(copy, "auth", "token", "--hostname", "github.com")
+    assert (replayed.returncode, replayed.stdout, replayed.stderr.strip()) == (1, "", REFUSAL)
+    assert "        molecule: {}\n" in copied.read_text() and not github.credential(copied.read_text())
+    assert hub.live(b) and hub.live(token(other))
+    (seen / ".config" / "gh" / "fake-token").write_text(b + "\n")
+    hub.at(START + 120 + LIFE)
+    assert not hub.live(b)
+    assert hub.run(seen, "api", "user").stderr.strip() == "gh: Bad credentials (HTTP 401)"
+    assert hub.run(seen, "ls-remote", "https://github.com/x/y.git", program=git).returncode == 128
+
+
+@pytest.mark.anyio
+async def test_the_row_refreshes_and_delivers_before_the_delivered_token_dies(
+    tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job
+) -> None:
+    """The first sign-in shows the code and GitHub's page, keeps the login, the token and its expiry, and delivers it;
+    then the row's runs, every PERIOD seconds, refresh within gh's ten minutes before the recorded expiry and deliver
+    in the same job, so the machine's token never dies, each delivery's base run registered with the job, and both
+    refresh tokens struck from what the refreshing job says; gh, the sign-in's included, ran with its config and state
+    in the job's private home, its state writable, no telemetry and nothing of the job's environment, and left nothing
+    there; the sign-in asked the scope a brokered login takes and the fleet's."""
+    keys, reached = Keys(), [_machine(run_job, alpha)]
+    os.environ["L28_JOB_ONLY"] = "kept from gh"
+    try:
+        await _signed_in(tmp_path, hub, keys, reached)
+    finally:
+        del os.environ["L28_JOB_ONLY"]
+    said = _events(tmp_path)
+    waiting = [event for event in said if event["kind"] == "signin" and event["data"]["state"] == "waiting"]
+    assert [(event["machine"], event["data"]["code"], event["data"]["page"]) for event in waiting] == [
+        ("controller", CODE, "https://github.com/login/device")
+    ]
+    first = _held(alpha)
+    assert hub.live(first) and keys.kept[store.GITHUB_ACCESS] == first
+    assert keys.puts == [store.GITHUB_LOGIN, store.GITHUB_ACCESS, store.GITHUB_EXPIRES, store.GITHUB_DELIVERED]
+    expires, login = keys.kept[store.GITHUB_EXPIRES], keys.kept[store.GITHUB_LOGIN]
+    assert expires == github.expiry(login)
+    assert hub.calls()[0].endswith(" --expiring --insecure-storage --scopes read:public_key,workflow")
+    runtime = str(tmp_path / "private")
+    for given in hub.environments():
+        assert {name: given.get(name) for name in ("HOME", "GH_CONFIG_DIR", "GH_TELEMETRY")} == {
+            "HOME": runtime,
+            "GH_CONFIG_DIR": f"{runtime}/.config/gh",
+            "GH_TELEMETRY": "false",
+        }
+        assert "L28_JOB_ONLY" not in given and not any(name.startswith("XDG_") for name in given)
+    assert len(hub.environments()) == 2
+    assert github.PERIOD <= github.LEEWAY < github.PERIOD * 6
+    work = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(reached))
+    due, ends = START, START + LIFE
+    deliveries: list[str] = []
+    ran: list[main.Job] = []
+    while due < ends + github.PERIOD:
+        if due >= ends - 3 * github.LEEWAY:
+            hub.at(due)
+            logins = keys.puts.count(store.GITHUB_LOGIN)
+            async with _context(tmp_path, keys, ran) as ctx:
+                assert await work(ctx) == "succeeded"
+            if keys.puts.count(store.GITHUB_LOGIN) > logins:
+                refreshes = [_field(each, "refresh_token") for each in (login, keys.kept[store.GITHUB_LOGIN])]
+                assert main._said(" ".join(refreshes), ran[-1].events.secrets) == f"{MARK} {MARK}"
+            deliveries.append(_held(alpha))
+            for moment in (due, due + github.PERIOD - 1):
+                hub.at(moment)
+                assert hub.live(_held(alpha)), (due, moment)
+        due = schedule.next_due(due, github.PERIOD, due) or due
+    assert len(set(deliveries)) == 2 and deliveries[0] == first
+    assert keys.puts.count(store.GITHUB_LOGIN) == 2 and keys.kept[store.GITHUB_EXPIRES] > expires
+    delivered = _delivered(_events(tmp_path))
+    assert delivered == [(alpha.identity, "took")] * 2
+    assert [run for job in ran for run in job.runs] == [run_job] * (len(delivered) - 1)
+    assert not any((tmp_path / "private").iterdir())
+    for value in (first, *deliveries):
+        assert value not in (tmp_path / "jobs" / JOB / jobs.EVENTS).read_text()
+
+
+@pytest.mark.anyio
+async def test_a_job_that_dies_between_github_s_answer_and_the_put_back_leaves_the_store_as_it_was(
+    tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job
+) -> None:
+    """GitHub has rotated the chain when gh exits, and the job dies at the put of the login, the first: the store
+    keeps every entry as it was, nothing of the token or its expiry put ahead of the login, the machine still holds the
+    token it was given, since nothing is delivered before the put-back, and the job's gh home is gone; its refresh token
+    is the one GitHub spent."""
+    keys, reached = Keys(), [_machine(run_job, alpha)]
+    await _signed_in(tmp_path, hub, keys, reached)
+    first = _held(alpha)
+    kept, versions = dict(keys.kept), dict(keys.versions)
+    refresh = _field(kept[store.GITHUB_LOGIN], "refresh_token")
+    hub.at(START + LIFE - 60)
+    keys.gate = asyncio.Event()
+    async with _context(tmp_path, keys) as ctx:
+        task = asyncio.create_task(github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(reached))(ctx))
+        for _ in range(600):
+            if keys.waiting:
+                break
+            await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert (keys.kept, keys.versions, keys.puts[4:]) == (kept, versions, [])
+    assert _held(alpha) == first
+    assert not any((tmp_path / "private").iterdir())
+    assert json.loads((hub.folder / "github.json").read_text())["refresh"][refresh]["spent"]
+
+
+@pytest.mark.anyio
+async def test_a_refused_refresh_raises_the_sign_in_once_and_puts_nothing_back(tmp_path: Path, hub: GitHub) -> None:
+    """A gh that fails and leaves its copy as it was, as one cut off from GitHub does, fails the job and keeps nothing
+    as refused. A store left holding a spent refresh token: gh is refused and empties its copy; nothing of it is put
+    back, the refused login's digest is kept, the job fails saying to sign in again, and the next renewal says so
+    without running gh, so the spent token is never presented again."""
+    keys = Keys()
+    await _signed_in(tmp_path, hub, keys, [])
+    stale = keys.kept[store.GITHUB_LOGIN]
+    down = tmp_path / "down"
+    down.write_text("#!/bin/sh\necho 'error connecting to api.github.com' >&2\nexit 1\n")
+    down.chmod(0o755)
+    puts = len(keys.puts)
+    hub.at(START + LIFE - 60)
+    async with _context(tmp_path, keys) as ctx:
+        with pytest.raises(github.Failed, match="gh auth token exited 1: error connecting to api.github.com"):
+            await github.Renew(opted=_opted(False), gh=str(down), machines=_given([]))(ctx)
+    assert len(keys.puts) == puts and store.GITHUB_REFUSED not in keys.kept
+    async with _context(tmp_path, keys) as ctx:
+        assert await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given([]))(ctx) == "succeeded"
+    keys.kept[store.GITHUB_LOGIN] = stale
+    puts, calls = len(keys.puts), len(hub.calls())
+    hub.at(START + 2 * LIFE - 60)
+    for again in (False, True):
+        async with _context(tmp_path, keys) as ctx:
+            with pytest.raises(github.SignInAgain, match="sign in to GitHub on the controller again"):
+                await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given([]))(ctx)
+        assert len(hub.calls()) == calls + 1, again
+    assert keys.puts[puts:] == [store.GITHUB_REFUSED]
+    assert keys.kept[store.GITHUB_LOGIN] == stale and keys.kept[store.GITHUB_REFUSED] == github.digest(stale)
+
+
+@pytest.mark.anyio
+async def test_a_dead_token_on_a_machine_is_read_from_state_and_its_step_is_a_delivery(
+    tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job
+) -> None:
+    """A machine given the controller's token, then the token past its eight hours: gh's status JSON exits 0 with
+    state error, which the probe reads; its line and attention item name a delivery, or under the GitHub App opt-in a
+    mint now, never gh's own refresh."""
+    keys = Keys()
+    await _signed_in(tmp_path, hub, keys, [_machine(run_job, alpha)])
+    hub.at(START + LIFE + 60)
+    found = await layer2.read(_machine(run_job, alpha))
+    assert (found.status, found.state, found.refused, found.ours) == (0, "error", True, True)
+    said = github.dead(alpha.identity, found, app=False)
+    assert said == github.deliver_said(alpha.identity) and "deliver" in said and "auth refresh" not in said
+    made = github.item(alpha.identity, found, app=False)
+    assert made is not None and made.line["text"] == said and made.line["vm"] == alpha.identity
+    minted = github.item(alpha.identity, found, app=True)
+    assert minted is not None and minted.line["text"] == github.mint_said(alpha.identity)
+    assert names.MINT_GITHUB in github.mint_said(alpha.identity)
+    hub.at(START + 60)
+    assert github.dead(alpha.identity, await layer2.read(_machine(run_job, alpha)), app=True) is None
+
+
+@pytest.mark.anyio
+async def test_a_run_with_nothing_to_refresh_writes_nothing_and_delivers_nothing(tmp_path: Path, hub: GitHub) -> None:
+    """Hours from the recorded expiry, gh reads the token and changes nothing, and the one machine reached has taken it
+    by the record: no put, no delivery (the machine would fail at any use), and gh's folders are gone once it ends,
+    what else of the job's is in its home kept."""
+    keys = Keys()
+    await _signed_in(tmp_path, hub, keys, [])
+    _kept(keys, store.GITHUB_DELIVERED, github.recorded(Secret(keys.kept[store.GITHUB_ACCESS]), frozenset({"ghost"})))
+    puts = list(keys.puts)
+    hub.at(START + 3600)
+    own = tmp_path / "private" / ".config" / "git" / "config"
+    own.parent.mkdir(parents=True)
+    own.write_text("[user]\n")
+    untouchable: list[step.Context] = [SimpleNamespace(machine="ghost")]  # type: ignore[list-item]
+    async with _context(tmp_path, keys) as ctx:
+        assert await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(untouchable))(ctx) == "succeeded"
+    assert keys.puts == puts
+    assert _events(tmp_path)[-1]["data"] == {"refreshed": False}
+    assert sorted(str(path.relative_to(tmp_path / "private")) for path in (tmp_path / "private").rglob("*")) == [
+        ".config",
+        ".config/git",
+        ".config/git/config",
+    ]
+
+
+@pytest.mark.anyio
+async def test_each_machine_is_offered_the_token_by_its_own_choice_and_one_missed_takes_it_at_the_next_run(
+    tmp_path: Path, hub: GitHub, alpha: Machine, run_job: runs.Job, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first sign-in offers the token under the method auto whatever a machine's own: alpha, set to web, takes it;
+    delta keeps a login of its own; gamma, whose github_auth is off, is given nothing; beta, not reached, fails the job
+    by name with its next step, and each event says which. Each machine's base run is registered before its step. The
+    next renewal, with nothing to refresh, delivers to beta alone."""
+    root = tmp_path / "machines"
+    beta = machine(root, "beta", gh={"fake-github": str(hub.folder)})
+    gamma = machine(root, "gamma", gh={"fake-github": str(hub.folder)})
+    delta = machine(root, "delta", gh={"fake-token": f"{OWN}\n"})
+    for made in (beta, gamma, delta):
+        filed(made)
+    ssh_stand_in(root, [alpha, beta, gamma, delta])
+    says(beta, "ssh: connect to host beta port 22: Connection timed out")
+    reached = [
+        _machine(run_job, alpha, github_auth_method="web"),
+        _machine(run_job, beta),
+        _machine(run_job, gamma, github_auth=False),
+        _machine(run_job, delta),
+    ]
+    ran: list[main.Job] = []
+    registered: list[bool] = []
+    steps = step.run_steps
+
+    async def checked(given: step.Context, each: Sequence[step.AnyStep]) -> step.Ran:
+        registered.append(any(run is given.job for run in ran[-1].runs))
+        return await steps(given, each)
+
+    monkeypatch.setattr(step, "run_steps", checked)
+    keys = Keys()
+    work = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given(reached), scopes=_scopes(()))
+    async with _context(tmp_path, keys, ran, signin=True) as ctx:
+        with pytest.raises(github.Failed, match=f"the token was not delivered to {beta.identity}$"):
+            await work(ctx)
+    token, said = keys.kept[store.GITHUB_ACCESS], _events(tmp_path)
+    assert _delivered(said) == [
+        (alpha.identity, "took"),
+        (beta.identity, "failed"),
+        (gamma.identity, "off"),
+        (delta.identity, "kept"),
+    ]
+    told = [event for event in said if event["kind"] == "next"]
+    assert [(event["machine"], event["text"]) for event in told] == [
+        (beta.identity, github.undelivered_said(beta.identity))
+    ]
+    assert told[0]["data"]["why"] and registered == [True, True, True]
+    assert (_held(alpha), _held(delta), (gamma.home / ".config" / "gh" / "fake-token").exists()) == (token, OWN, False)
+    taken = {alpha.identity, gamma.identity, delta.identity}
+    assert github.given(keys.kept[store.GITHUB_DELIVERED], Secret(token)) == taken
+    (beta.directory / "says").unlink()
+    hub.at(START + github.PERIOD)
+    async with _context(tmp_path, keys, ran) as ctx:
+        assert await work(ctx) == "succeeded"
+    assert _delivered(_events(tmp_path)[len(said) :]) == [(beta.identity, "took")]
+    assert _held(beta) == token and keys.puts.count(store.GITHUB_LOGIN) == 1
+
+
+@pytest.mark.anyio
+async def test_a_stop_asked_while_gh_refreshes_waits_for_the_login_s_put(tmp_path: Path, hub: GitHub) -> None:
+    """A stop asked between GitHub's answer and the login's put: the ladder waits for the put, within its grace, so the
+    chain GitHub rotated is kept and the next renewal is not refused; the job ends cancelled, delivering nothing."""
+    keys = Keys()
+    await _signed_in(tmp_path, hub, keys, [])
+    hub.at(START + LIFE - 60)
+    keys.gate = asyncio.Event()
+    ran: list[main.Job] = []
+    signed = len(_events(tmp_path))
+    async with _context(tmp_path, keys, ran) as ctx:
+        job = ran[0]
+        renewing = github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given([]))
+        job.work, job.grace = {names.RENEW_GITHUB: renewing}, 5.0
+        task = asyncio.create_task(job._worked())
+        for _ in range(600):
+            if keys.waiting:
+                break
+            await asyncio.sleep(0.05)
+        job.stop("the owner")
+        await asyncio.sleep(0.2)
+        assert not task.done()
+        keys.gate.set()
+        assert await task == ("cancelled", "Stopped by the owner.")
+    assert keys.puts[3:] == [store.GITHUB_LOGIN, store.GITHUB_ACCESS, store.GITHUB_EXPIRES]
+    assert [event["kind"] for event in _events(tmp_path)[signed:]] == ["job.stop"]
+    keys.gate = None
+    async with _context(tmp_path, keys) as ctx:
+        assert await github.Renew(opted=_opted(False), gh=str(hub.gh), machines=_given([]))(ctx) == "succeeded"
+
+
+ASKED = (
+    ({}, (False, False)),
+    ({"signin": True}, (True, False)),
+    ({"deliver": True}, (False, True)),
+    ({"signin": "yes"}, None),
+    ({"names": ["alpha"]}, None),
+)
+
+
+def test_the_kind_its_grant_its_lock_and_what_it_reads() -> None:
+    """The job's table holds the kind; its grant puts the five names and is opened for the controller; its lock is the
+    login's, exclusive; its arguments are signin and deliver alone; the sign-in's scopes are a brokered login's and
+    the fleet's; hosts.yml read for its token and expiry; the record of a delivery kept as the store allows; gh waits
+    within the ladder's grace; a renewal with no machine or scope reached refuses before anything is read."""
+    assert main.WORK[names.RENEW_GITHUB] is github.renew
+    assert github.grant(names.RENEW_GITHUB, {}) == (names.RENEW_GITHUB, "controller")
+    assert github.grant(names.READ_STATUS, {}) is None
+    assert github.PLAN.locks({}) == {"login:github.com": jobs.Mode.EXCLUSIVE}
+    for given, expected in ASKED:
+        if expected is None:
+            with pytest.raises(github.Failed):
+                github.asked(given)
+        else:
+            assert github.asked(given) == expected
+    for name in (
+        store.GITHUB_LOGIN,
+        store.GITHUB_ACCESS,
+        store.GITHUB_EXPIRES,
+        store.GITHUB_REFUSED,
+        store.GITHUB_DELIVERED,
+    ):
+        assert name in service.GRANTS[names.RENEW_GITHUB].put
+    assert github.scoped(["workflow", "read:public_key"]) == ("read:public_key", "workflow")
+    for wrong in ("workflow", ["Workflow"], ["repo,admin:org"]):
+        with pytest.raises(github.Failed, match="github_login_scopes"):
+            github.scoped(wrong)  # type: ignore[arg-type]
+    token = Secret("gho_" + "x" * 36)
+    record = github.recorded(token, frozenset({"agent-warehouse-b", "agent-warehouse-a"}))
+    assert store.rule(store.GITHUB_DELIVERED).allows(record)
+    assert github.given(record, token) == {"agent-warehouse-a", "agent-warehouse-b"}
+    assert github.given(record, Secret("gho_" + "y" * 36)) == frozenset() == github.given("", token)
+    assert github.WAIT < units.GRACE
+    login = "github.com:\n    users:\n        o:\n            oauth_token: gho_x\n    user: o\n"
+    assert github.credential(login) and not github.credential(login.replace("oauth_token: gho_x", "{}"))
+    with pytest.raises(github.Failed, match="no expiry"):
+        github.expiry(login)
+    with pytest.raises(github.Failed, match="no running machine"):
+        asyncio.run(github.unwired(None))  # type: ignore[arg-type]
+    with pytest.raises(github.Failed, match="github_login_scopes does not reach a job"):
+        asyncio.run(github.unscoped(None))  # type: ignore[arg-type]
+    with pytest.raises(github.Failed, match="github_app does not reach a job"):
+        asyncio.run(github.unopted(None))  # type: ignore[arg-type]
+    assert re.fullmatch(store.GH_EXPIRES.pattern, "2026-12-11T17:28:57.655501869Z")

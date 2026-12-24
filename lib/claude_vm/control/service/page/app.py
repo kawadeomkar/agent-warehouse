@@ -1,0 +1,210 @@
+"""The page's application behind the guard: a session read from its cookie and its node, a POST taken only with the
+exact Origin and Sec-Fetch-Site, every request of a method served by the API's one dispatch, a value posted for the
+key holder handed on and kept nowhere, a job's events streamed, and one template environment
+(docs/architecture/engine/11-control.md §16.11)."""
+
+from __future__ import annotations
+
+import functools
+import urllib.parse
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Final, Protocol
+
+from claude_vm.control.keys.service import DEVICE_METHODS, ERRORS, INPUT_PUT, PUT
+from claude_vm.control.service import api
+from claude_vm.control.service.audit import ADMITTED
+from claude_vm.control.service.jobs import FOLLOW, UNKNOWN
+from claude_vm.control.service.page import guard, session, stream
+
+if TYPE_CHECKING:
+    import jinja2
+    from starlette.requests import Request
+    from starlette.responses import Response
+
+    from claude_vm.control.service.admission import Admission
+    from claude_vm.control.service.jobs import Jobs
+
+TEMPLATES: Final = Path(__file__).parent / "templates"
+BODY_MOST: Final = 1 << 16
+FIELDS_MOST: Final = 8
+FORM: Final = "application/x-www-form-urlencoded"
+JSON: Final = "application/json"
+EVENTS: Final = "text/event-stream"
+SAME_ORIGIN: Final = "same-origin"
+INTERNAL: Final = "internal"
+BUSY: Final = 429
+
+Act = Callable[[api.Caller, str, str, str | None], Awaitable[None]]
+
+
+class Keys(Protocol):
+    """Where a value posted to the page goes: the key holder's secret.put and input.put."""
+
+    async def put(self, name: str, value: str) -> None: ...
+
+    async def input(self, job: str, name: str, value: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class Page:
+    """What the page serves from: the control VM's full name, the API, admission, the jobs, the key holder, the audit
+    trail's act for what the page serves itself, whois, the stream's heartbeat in seconds, the fault hook given each
+    failure behind a value handed on, and the streams open."""
+
+    name: str
+    api: api.Api
+    admission: Admission
+    jobs: Jobs
+    holder: Keys
+    act: Act
+    whois: Callable[[str], Awaitable[str | None]]
+    heartbeat: float = stream.HEARTBEAT
+    fault: Callable[[str, BaseException], None] | None = None
+    streams: stream.Streams = field(default_factory=stream.Streams)
+
+
+def refusal(code: str) -> dict[str, object]:
+    """The error object of a code the key holder answers, in the API's shape; internal for a code it has not got."""
+    known = ERRORS.get(code)
+    if known is None:
+        return refusal(INTERNAL)
+    return {"code": known.number, "message": known.message, "data": {"code": code}}
+
+
+def environment(folder: Path = TEMPLATES) -> jinja2.Environment:
+    """The one template environment: autoescape on for every template, whatever its name, and an undefined value an
+    error."""
+    import jinja2
+
+    return jinja2.Environment(
+        loader=jinja2.FileSystemLoader(str(folder)),
+        autoescape=True,
+        undefined=jinja2.StrictUndefined,
+        auto_reload=False,
+    )
+
+
+def form(body: bytes, wanted: tuple[str, ...]) -> dict[str, str] | None:
+    """The fields of a form's body, each of wanted given once and no other; None otherwise."""
+    try:
+        pairs = urllib.parse.parse_qsl(
+            body.decode("ascii"), keep_blank_values=True, strict_parsing=True, max_num_fields=FIELDS_MOST
+        )
+    except (UnicodeDecodeError, ValueError):
+        return None
+    given = dict(pairs)
+    return given if len(pairs) == len(given) and sorted(given) == sorted(wanted) else None
+
+
+def application(page: Page) -> guard.App:
+    """The page's ASGI application, the guard outermost."""
+    from starlette.applications import Starlette
+    from starlette.responses import JSONResponse, PlainTextResponse, StreamingResponse
+    from starlette.routing import Route
+    from starlette.templating import Jinja2Templates
+
+    origin = f"https://{page.name}"
+
+    def refused(status: int) -> Response:
+        return PlainTextResponse("Not admitted.\n" if status in (401, 403) else "Refused.\n", status)
+
+    async def caller_of(request: Request) -> api.Caller | None:
+        token = request.cookies.get(session.COOKIE)
+        held = None if token is None else session.digest(token)
+        return None if held is None else await page.admission.page(held, request.scope["state"][guard.NODE])
+
+    def posted(request: Request, kind: str) -> int | None:
+        if request.headers.getlist("origin") != [origin] or request.headers.getlist("sec-fetch-site") != [SAME_ORIGIN]:
+            return 403
+        return None if request.headers.getlist("content-type") == [kind] else 415
+
+    async def call(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return refused(401)
+        status = posted(request, JSON)
+        if status is not None:
+            return refused(status)
+        try:
+            params = api._parse(await request.body())
+        except api.Refused as error:
+            return JSONResponse({"error": page.api.error(error.code)})
+        return JSONResponse(await page.api.dispatch(api.Request(request.path_params["method"], params), caller))
+
+    async def handed(request: Request, method: str, wanted: tuple[str, ...]) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return refused(401)
+        status = posted(request, FORM)
+        if status is not None:
+            return refused(status)
+        kind = None if caller.device is None else await page.admission.kind(caller.device)
+        if kind is None or method not in DEVICE_METHODS[kind]:
+            return refused(403)
+        given = form(await request.body(), wanted)
+        if given is None:
+            return refused(400)
+        try:
+            if method == PUT:
+                await page.holder.put(given["name"], given["value"])
+            else:
+                await page.holder.input(given["job_id"], given["name"], given["value"])
+            outcome = ADMITTED
+        except api.Refused as error:
+            outcome = error.code
+        except Exception as error:
+            outcome = INTERNAL
+            if page.fault is not None:
+                page.fault(method, error)
+        await page.act(caller, method, outcome, given["name"] if outcome == ADMITTED else None)
+        return JSONResponse({"result": {}} if outcome == ADMITTED else {"error": refusal(outcome)})
+
+    async def streamed(request: Request, device: str, job: str, after: int) -> AsyncGenerator[bytes]:
+        holding = page.streams.open(device)
+        if holding is None:
+            return
+        page.admission.hold(device, holding)
+
+        async def admitted() -> bool:
+            return await caller_of(request) is not None
+
+        state = functools.partial(page.jobs.state, job)
+        frames = stream.frames(page.jobs.follow(job, after), state, admitted, holding.closed, page.heartbeat)
+        try:
+            async for chunk in frames:
+                yield chunk
+        finally:
+            await frames.aclose()
+            page.admission.drop(device, holding)
+            page.streams.left(device, holding)
+
+    async def events(request: Request) -> Response:
+        caller = await caller_of(request)
+        if caller is None:
+            return refused(401)
+        job = request.path_params["job_id"]
+        after = stream.cursor(request.query_params.get("after"), request.headers.get("last-event-id"))
+        if FOLLOW not in caller.methods:
+            return refused(403)
+        if after is None:
+            return refused(400)
+        why = await page.jobs.followable(job, caller)
+        if why is not None or caller.device is None:
+            return refused(404 if why == UNKNOWN else 403)
+        if page.streams.held(caller.device) >= page.streams.most:
+            return refused(BUSY)
+        return StreamingResponse(streamed(request, caller.device, job, after), media_type=EVENTS)
+
+    routes = [
+        Route("/call/{method}", call, methods=["POST"]),
+        Route("/secret", functools.partial(handed, method=PUT, wanted=("name", "value")), methods=["POST"]),
+        Route(
+            "/input", functools.partial(handed, method=INPUT_PUT, wanted=("job_id", "name", "value")), methods=["POST"]
+        ),
+        Route("/jobs/{job_id}/events", events, methods=["GET"]),
+    ]
+    app = Starlette(routes=routes, max_body_size=BODY_MOST)
+    app.state.templates = Jinja2Templates(env=environment())
+    return guard.Guard(app, page.name, page.whois, page.admission.node)

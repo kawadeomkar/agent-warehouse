@@ -520,10 +520,10 @@ def _pvesh(state: dict, words: list[str]) -> tuple[int, object]:
     if parts[0] == "nodes" and len(parts) == 3:
         if parts[1] != state["node"]:
             return _refuse(f"hostname lookup '{parts[1]}' failed - failed to get address info"), None
-        if parts[2] == "storage" and options.get("content") == "images":
+        if parts[2] == "storage" and options.get("content") in ("images", "iso", "import"):
             if (refused := takes("content", "enabled")) is not None:
                 return refused, None
-            listed = [s for s in state["storages"] if "images" in s["content"].split(",")]
+            listed = [s for s in state["storages"] if options["content"] in s["content"].split(",")]
             return 0, [{"active": 1, "enabled": 1, "shared": 0, **s} for s in listed]
         if parts[2] == "network" and options.get("type") == "any_local_bridge":
             if (refused := takes("type")) is not None:

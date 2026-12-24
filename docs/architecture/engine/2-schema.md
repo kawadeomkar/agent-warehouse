@@ -17,8 +17,11 @@ written by hand: the pattern's inner text, with no anchor, which holds a value; 
 as a person reads it; and values it takes, as examples, with whether the form shows the first. The table of verbs and
 options names a pattern for each option and for a verb's words, and nothing else in the new engine writes one: a rule or
 a habit that holds a part of a value to a pattern, `host --for`'s names and each name a verb's words are split into,
-holds it with `full`. One pattern no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker
-carry, a UUID in its lowercase canonical form (16.9). `full(name, value)` is the one way to hold a value to a pattern:
+holds it with `full`. Four patterns no option takes: `fleet_id`, the ID the pool's mark and an adopted machine's marker
+carry, a UUID in its lowercase canonical form (16.9); `date`, the day the marker's first line says its machine was
+adopted on (16.10); `account`, an account as ssh logs in with one, a Proxmox
+host's and a machine's own, which a machine's profile lays as `vm_user` (16.10); and `machine_address`, a host name a
+machine listed in `machines.yml` is reached at, which the file's reader (16.9) and the runner (16.6) both hold it to. `full(name, value)` is the one way to hold a value to a pattern:
 it holds the value whole, with `re.fullmatch` of the named pattern's text compiled once on its first use, so a value
 with a newline after it is refused, and a name `PATTERNS` does not have raises `KeyError`. An option's pattern takes the
 empty value, since an empty value is no value given. A rule that is more than one pattern is the
@@ -34,8 +37,8 @@ values (`[one of template, provision, configure, ssh-config]`), where an example
 fingerprints, a session's ID) or where it would say nothing more than the words (a line of text). Where a pattern is
 shared with values of another kind, an option or a verb's words of the table give an example of their own, or words of
 their own, in its place (`form(name, words, example)`, from the table's `value_words` and `example`): `init --bridge`
-says `e.g. vmbr1` and `--pool` `e.g. dev-vms`, never a storage's `local-lvm`, and `mcp --vault-key-file` a file and not a
-folder; an example only
+says `e.g. vmbr1` and `--pool` `e.g. dev-vms`, never a storage's `local-lvm`, `mcp --vault-key-file` a file and not a
+folder, and `release`'s word and `--confirm` one adopted machine's name, not VMs' joined by commas; an example only
 where the pattern shows one, held by the pattern. It never shows the pattern itself, and nothing says "or empty": an
 option not given is not given. The words are prose, with none of a pattern's own characters, and may be narrower than
 the pattern, never wider, the table's own words too: they say the bounds of the digits ("from 1 to 9999999 with no
@@ -55,10 +58,10 @@ read them as taking refused and its words holding the clause, written there, tha
 module loads nothing outside the standard library.
 
 **The table: `words.py`.** `VERBS` is the one table of the command line: every verb a person types after `aw`, in the
-order help lists them, 2.x's thirteen and `cancel`: the base's alone, since `control` is the add-on's,
+order help lists them, 2.x's thirteen and `release` and `cancel`: the base's alone, since `control` is the add-on's,
 which adds its row when it is built. Each row is a `Verb`: its group and its sentence; its `Words`, what the usage calls
 one, whether it takes several, the name the handler receives them by, their pattern and help, and side by side whether
-the verb needs its one word (`needed`: `code`'s VM, which a usage line shows without brackets)
+the verb needs its one word (`needed`: `code`'s VM and `release`'s machine, which a usage line shows without brackets)
 and whether the words are no word to give (`refused`: `init`'s and `mcp`'s, which refuse any), and whether an agent's
 tool needs a word the terminal does not, where none would reach what nobody named (`agent_needed`: `destroy`'s names,
 the default VM, and `cancel`'s job, the one job that runs); its `Option`s; the codes
@@ -98,7 +101,8 @@ said of the fleet, since `aw` runs from a checkout and as the installed program 
 vault where 2.x's said local.yml and vault.yml, and the jobs and their logs where it said .logs/; one true of a
 checkout alone says so (in a checkout), and `tests/unit/test_aw_cli_help.py` scans the table for it. Beside the table,
 `EXITS` names the exit status of every verb but `status` (0 done, 1 refused before anything ran, 2 a run that
-began and failed, a machine of it or the whole, 130 cancelled)
+began and failed, a machine of it or the whole, a listed machine not reached among them, 130 cancelled, and a listed
+machine's two of 16.4's adoption: 3 a machine its marker refused, 4 one a run with no names left out)
 and `STATUS_EXITS` those of `status` (0, 1, 2 and 3, and 3 for a read a person cancelled, as `status`
 gives it, in its run of one host and of several); a refusal of `status` before it reads anything, the parser's or its
 handler's, exits `EXITS`' 1, the number of "a problem" in its report; within each, no meaning has two numbers and no
@@ -161,8 +165,11 @@ gives nothing or the sentence, said, so each command in it is the printer's line
 `host`, `help`, `init` and `mcp`, said before any check or tool, and the three argument checks of `tools/check` that are
 more than one pattern: `host --for`'s VM names, split at its commas and each held with `full` to the one pattern of a
 VM's name, the 2000 characters of `--repos`, and the `.` and `..` of `--project`. One is the new engine's own:
-`deploy.13`, that `--check`, a dry run whose run takes no lock (16.8), takes neither `--take-over` nor
-`--remove-key`, each of which writes on a machine, as `deploy.8` has it take no `--only`; and `deploy --project`'s, as
+`deploy.13`, that `--check`, a dry run whose run takes no lock (16.8), takes none of `--adopt`, `--take-over` and
+`--remove-key`, each of which writes on a machine, as `deploy.8` has it take no `--only`; `deploy.16`, that `--adopt`
+(card J7's row, put back in 3.1) is taken only beside names, in a deploy that configures (the chain or `--only
+configure`), its line `aw deploy --adopt <name>...`, and once machines.yml is read (`fleet.listed_refusal`, before
+the lock) only where one of the names is a machine it lists; and `deploy --project`'s, as
 2.x's deploy's: `deploy.14`, that only a whole deploy opens the window, not beside `--only`, `--check` or `--tags`, its line the
 VM's own where one is named and else the form, `aw deploy <name>... --project <project>`, never a whole deploy of the
 default VM, `deploy.15`, that a deploy for several VMs opens none, and `check.project.2`, run for `deploy` as for `code`. `RULES`

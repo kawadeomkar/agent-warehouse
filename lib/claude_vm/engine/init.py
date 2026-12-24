@@ -132,19 +132,20 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import errno
+import functools
 import json
 import os
 import shlex
 import stat
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, MutableMapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, MutableMapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import init as answers
 from ..checks import KNOWN_KEY_RE, KNOWN_KEY_TYPES, proxmox_name
 from ..fleet import files as fleet_files
-from ..fleet import hosts, mark, overrides, paths, record, sealed, secrets, vaultkey
+from ..fleet import hosts, machines, mark, mode, overrides, paths, record, sealed, secrets, vaultkey
 from ..hosts import model
 from ..pve import privileges
 from ..runs.stages import Declared, Stage, Step
@@ -188,7 +189,7 @@ OWN_NAMES = {"pool": access.POOL, "user": access.USER, "token": f"{access.USER}!
 # What init --check refuses beside it: every value init writes, and the other modes.
 CHECK_REFUSES = (
     "address", "token_user", "token_id", "token_secret_file", "github_user", "storage", "bridge", "tailscale",
-    "certificate", "pool", "print_commands",
+    "certificate", "pool", "print_commands", "machines",
 )  # fmt: skip
 # The settings each host sets for itself that init writes where given or answered, in the order a sentence names them.
 HOST_OWN = ("proxmox_storage", "proxmox_bridge", "proxmox_pool", "proxmox_node")
@@ -207,6 +208,7 @@ INIT = Declared(
             SETTINGS,
             "settings",
             steps=(
+                Step("kind", "Proxmox host or machines"),
                 Step("host", "Proxmox host"),
                 Step("token", "API token"),
                 Step("certificate", "certificate"),
@@ -285,6 +287,20 @@ VPN = _Words(
         "changes it.",
     ),
 )
+# §16.4
+PROXMOX, MACHINES, BOTH = KINDS = ("proxmox", "machines", "both")
+KIND = _Words(
+    "What the fleet runs on",
+    (
+        "A Proxmox host makes the fleet's VMs. Machines are computers you already run, each listed in",
+        f"{paths.FLEET}/machines.yml, which the fleet adopts.",
+    ),
+)
+KIND_CHOICES = (
+    (PROXMOX, "a Proxmox host, which makes the VMs"),
+    (MACHINES, "machines you list, with no Proxmox host"),
+    (BOTH, "a Proxmox host, and machines you list"),
+)
 # The VPN's two answers, none first, each with a few words beside it.
 VPN_CHOICES = (
     ("none", "your LAN, or a VPN of yours that routes it"),
@@ -362,6 +378,9 @@ class Given:
     node: str = ""
     keys: tuple[str, ...] = ()
     auth_key: Secret | None = None
+    # §16.4
+    kind: str = PROXMOX
+    api_login: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -523,6 +542,12 @@ def given(
         raise Refused(
             f"the token's secret was given both by --token-secret-file and by {SECRET_VARIABLE}: give it one way"
         )
+    machines_alone = values.get("machines") is True
+    if machines_alone and variable.given:
+        raise Refused(
+            f"{SECRET_VARIABLE} is set, and --machines sets up a fleet with no Proxmox host, which holds no token:"
+            " unset it; nothing was written"
+        )
     secret, secret_from, notes = None, "", ()
     if secret_file:
         path = _absolute(secret_file, cwd, environ)
@@ -547,6 +572,8 @@ def given(
         secret=secret,
         secret_from=secret_from,
         notes=notes,
+        kind=MACHINES if machines_alone else PROXMOX,
+        api_login=values.get("api_login") is True,
     )
 
 
@@ -596,6 +623,8 @@ class Further:
     host: bool = False
     staged: dict[str, str] = dataclasses.field(default_factory=dict)
     key: Secret | None = None
+    # §16.4
+    machines: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -1175,6 +1204,7 @@ def _sealed_in(
 WRITERS_REFUSE = (
     sealed.Refused,
     record.Refused,
+    mode.Refused,
     hosts.Refused,
     overrides.Refused,
     fleet_files.Unsafe,
@@ -1199,6 +1229,16 @@ READ_SECONDS = runner.SECONDS
 RUN_SECONDS = 600.0
 # The question.
 SET_UP = "Set it up now?"
+# §16.4
+SEED_GRANT = "Grant the seed route's privileges too?"
+# §16.4
+FILES_REFUSED = "(--files)"
+UNFILED = ("--files", "")
+SEED_WHY = {
+    "storage": "to put the base template's image and seed there, each named by its digest, and read them",
+    "node": "for the host to fetch the image from its URL",
+    "pool": "for the build VM's network card, its hardware and the CD-ROM its seed is on",
+}
 # A dry run's own lines that say what the question says itself, left out of it: the script says them to a person who
 # runs it by hand.
 DRY_RUN_HEADS = ("The commands this would run", "the token's line prints JSON")
@@ -1456,6 +1496,80 @@ def _plan(listed: Sequence[access.Object], commands: Sequence[Sequence[str]], sc
     return [*lines, f"  {SCOPE_SAID[scope]}"]
 
 
+def _seeded(words: Sequence[str]) -> bool:
+    """Whether one of the script's commands makes or changes a role of the seed route's grant, or grants one."""
+    named = _object_of(words)
+    if named is None or named[0] not in ("role", "grant"):
+        return False
+    return (named[1] if named[0] == "role" else named[1].split(" ")[1]) in access.SEED_ROLES.values()
+
+
+def _seed_lines(host: access.Host) -> list[str]:
+    """The seed route's grant as its own line of the plan (card E17): what it lets the token do, what it cannot."""
+    on = {"storage": f"/storage/{host.files}", "node": f"/nodes/{host.node}", "pool": f"/pool/{host.pool}"}
+    return [
+        "proxmox_template_route is api: the base template is built through the API, with nothing of root's, so that a"
+        " deploy with nobody there builds it again. For that the token is granted, beside the rest of the plan:",
+        *(f"  {', '.join(held)} on {on[kind]}, {SEED_WHY[kind]}" for kind, held in privileges.SEED_ROUTE),
+        f"The node fetches the image from its URL straight into {host.files}, where it lies whole (Ubuntu 24.04's"
+        " server image was 580 MiB and 26.04's 807 MiB in experiment 8); the seed, a small ISO, is uploaded, held whole"
+        f" in the host's /var/tmp while it arrives. The token cannot delete what it puts on {host.files}, which asks"
+        " Datastore.Allocate, never granted: each rebuild leaves the old image and seed there, named by their digests"
+        " and said by the run, for an administrator to remove.",
+        "n, or Enter, makes the rest of the plan without it: a deploy with nobody there then refuses to build the base"
+        " template, saying what the token lacks, and init asks again.",
+    ]
+
+
+def _words(lines: Sequence[str]) -> list[list[str]]:
+    """Each of a dry run's lines as shlex splits it: ValueError for one it cannot."""
+    return [shlex.split(each) for each in lines]
+
+
+async def _seed_line(
+    asking: _Asking,
+    host: access.Host,
+    planned: tuple[list[list[str]], list[str]],
+    dry_run: Callable[[list[str]], Awaitable[runner.Result]],
+    unanswered: Callable[[runner.Result], str],
+) -> tuple[list[str], access.Host, list[list[str]], list[str]]:
+    """The seed route's line asked apart where the dry run grants it (card E17): with a y, the plan as it is; else the
+    options that decline it, the host without it, and the dry run's commands and sayings again. _NotOffered where
+    that dry run does not answer."""
+    commands, sayings = planned
+    if not any(_seeded(each) for each in commands):
+        return [], host, commands, sayings
+    if await asking.ask(_question(_seed_lines(host), SEED_GRANT, colon=False), NO, _yes_no()) == YES:
+        return [], host, commands, sayings
+    declined = list(UNFILED)
+    dry = await dry_run(declined)
+    if not (isinstance(dry, runner.Done) and dry.status == 0):
+        raise _NotOffered(unanswered(dry))
+    try:
+        commands = _words(dry.lines)
+    except ValueError:
+        raise _NotOffered(unanswered(dry)) from None
+    sayings = [each for each in _said_lines(dry) if not each.startswith(DRY_RUN_HEADS)]
+    return declined, dataclasses.replace(host, files=""), commands, sayings
+
+
+async def _unfiled(
+    host: access.Host, dry: runner.Result, without: Callable[[], Awaitable[runner.Result]]
+) -> tuple[runner.Result, access.Host, str]:
+    """Where the dry run refused the storage host.files names alone (card E17), the dry run again without the seed
+    route's grant, the host without it, and the plan's line that says so, naming the setting; else as they were."""
+    refused = [each for each in _said_lines(dry) if FILES_REFUSED in each]
+    if not (host.files and isinstance(dry, runner.Done) and dry.status != 0 and refused):
+        return dry, host, ""
+    why = refused[0].removeprefix("error: ").replace(f" {FILES_REFUSED}", "")
+    left_out = said(
+        "the seed route's grant on {files}: left out, since the host refuses the storage"
+        " proxmox_template_file_storage names ({why}); with it set to one that takes iso and import, {init} offers it",
+        {"files": host.files, "why": why, "init": _init()},
+    )
+    return await without(), dataclasses.replace(host, files=""), left_out
+
+
 def _token_line(words: Sequence[str], full_id: str) -> bool:
     """Whether one of the script's commands makes the token, or makes its secret again (card E8)."""
     named = _object_of(words)
@@ -1649,12 +1763,12 @@ async def _another(
     return name, token or made
 
 
-async def _node(shell: Shell, address: str, way_on: str) -> str:
-    """The node the host names itself, over root SSH: _NotOffered where root SSH did not answer, or not with a name
-    Proxmox gives a node."""
+async def _node(shell: Shell, address: str, way_on: str, api: Callable[[], str] = str) -> str:
+    """The node the host names itself, over root SSH: _NotOffered where root SSH did not answer (api() the API road's
+    clause then), or not with a name Proxmox gives a node."""
     result = await shell(list(NODE_COMMAND), "", READ_SECONDS)
     if not (isinstance(result, runner.Done) and result.status == 0):
-        raise _NotOffered(_unanswered(address, result, way_on))
+        raise _NotOffered(_unanswered(address, result, way_on, api()))
     name = result.lines[0].strip() if len(result.lines) == 1 else ""
     if not proxmox_name(name, "node"):
         raise _NotOffered(
@@ -1664,8 +1778,18 @@ async def _node(shell: Shell, address: str, way_on: str) -> str:
     return name
 
 
-def _unanswered(address: str, result: runner.Result, way_on: str) -> str:
-    return f"root SSH to {address} did not answer as asked ({_why(result)}), so init makes nothing there: {way_on}"
+def _api_way(found: _Set, typed: Given, refused: bool) -> str:
+    """The API road where root SSH does not answer (card E9), "" where it refuses: refused (a take-over under way, a
+    pool read as another fleet's or as nobody's), or a template of the person's own."""
+    if refused or found.values["proxmox_template_custom"].value:
+        return ""
+    sentence = "; or, where the host holds no other fleet's pool, {init} sets it up through Proxmox's API"
+    return said(sentence, {"init": _with_pool(typed, api_login=True)})
+
+
+def _unanswered(address: str, result: runner.Result, way_on: str, api: str = "") -> str:
+    unanswered = f"root SSH to {address} did not answer as asked ({_why(result)})"
+    return f"{unanswered}, so init makes nothing there: {way_on}{api}"
 
 
 async def _picked(asking: _Asking, what: str, names: Sequence[str], node: str, default: str) -> str:
@@ -1792,7 +1916,7 @@ def _ran_of(
 
 
 @contextlib.asynccontextmanager
-async def _said_if_ended(asking: _Asking, sentence: str, held: Sequence[bool]) -> AsyncIterator[None]:
+async def _said_if_ended(asking: _Asking, sentence: str, held: Sequence[bool]) -> AsyncGenerator[None]:
     """The y's phase, whose end by a second Ctrl-C, the grace's end, SIGHUP or SIGTERM says sentence (the token's
     delete line) where held[0] is still false then: a token the run may have made, its secret held nowhere."""
     import asyncio
@@ -1851,7 +1975,9 @@ async def _offer(
     carried = {"storage": typed.storage, "bridge": typed.bridge}
     templated = False
     try:
-        node = str(own.get("proxmox_node") or "") or await _node(shell, address, _way_on(found, typed, (), carried))
+        node = str(own.get("proxmox_node") or "") or await _node(
+            shell, address, _way_on(found, typed, (), carried), lambda: _api_way(found, typed, False)
+        )
         chosen = {what: getattr(typed, what) or _named(found.values[LISTED[what][0]]) for what in ("storage", "bridge")}
         if not chosen["bridge"] and (template_bridge := _named(found.values["proxmox_template_bridge"])):
             chosen["bridge"] = carried["bridge"] = template_bridge
@@ -1875,7 +2001,8 @@ async def _offer(
             listed = render(**{what: chosen[what] or in_effect[what] for what in chosen})[1]
             listing = await shell([*SH, "--list"], listed, READ_SECONDS)
             if not (isinstance(listing, runner.Done) and listing.status == 0):
-                raise _NotOffered(_unanswered(address, listing, _way_on(found, typed, (), carried)))
+                api = _api_way(found, typed, False)
+                raise _NotOffered(_unanswered(address, listing, _way_on(found, typed, (), carried), api))
             there: dict[str, list[str]] = {"storage": [], "bridge": []}
             for each in listing.lines:
                 what, _, name = each.partition(" ")
@@ -1951,6 +2078,8 @@ async def _offer(
                 fleet_id, again = found_mark.fleet, ["--regenerate"]
             host, script = render(chosen["storage"], chosen["bridge"])
             dry = await shell([*SH, "--dry-run", *extra, *again, *no_token], script, READ_SECONDS)
+            unfiled_run = functools.partial(shell, [*SH, "--dry-run", *extra, *again, *no_token, *UNFILED], script)
+            dry, host, unfiled = await _unfiled(host, dry, functools.partial(unfiled_run, READ_SECONDS))
             if isinstance(dry, runner.Done) and dry.status != 0:
                 # The script refused, in its own words: a pool of another fleet's, a token made without privilege
                 # separation or another fleet's, a storage the node does not have, the token not there under
@@ -1963,12 +2092,15 @@ async def _offer(
                         forgetting = _forgetting(home, found, typed, found_mark)
                         raise Refused(f"{why}; nothing was written{forgetting and f'. {forgetting}'}")
                 raise _NotOffered(why)
+            refused = bool(again) or (pooled is not None and not own_mark)
             if not isinstance(dry, runner.Done):
-                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again, carried)))
+                api = _api_way(found, typed, refused)
+                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again, carried), api))
             try:
                 commands = [shlex.split(each) for each in dry.lines]
             except ValueError:
-                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again, carried))) from None
+                api = _api_way(found, typed, refused)
+                raise _NotOffered(_unanswered(address, dry, _way_on(found, typed, again, carried), api)) from None
             sayings = [each for each in _said_lines(dry) if not each.startswith(DRY_RUN_HEADS)]
             if no_token or any(_token_line(each, full_id) for each in commands):
                 break
@@ -1985,8 +2117,17 @@ async def _offer(
                     ]
                 )
             )
+        files = host.files
+        declined, host, commands, sayings = await _seed_line(
+            asking,
+            host,
+            (commands, sayings),
+            lambda words: shell([*SH, "--dry-run", *extra, *again, *no_token, *words], script, READ_SECONDS),
+            lambda dry: _unanswered(address, dry, _way_on(found, typed, again, carried)),
+        )
+        declined = declined or (list(UNFILED) if unfiled else [])
         if not commands:
-            said_now = [each for each in sayings if not each.startswith(NOTHING_TO_DO)]
+            said_now = [each for each in sayings if not each.startswith(NOTHING_TO_DO)] + ([unfiled] if unfiled else [])
             if said_now:
                 asking.say("\n".join([f"The API access is set up on {address} already:", *said_now]))
             asking.step("access", "done")
@@ -1998,6 +2139,8 @@ async def _offer(
 
     by_hand = said(NOT_TAKEN, {"init": _with_pool(typed)}) if again else _by_hand(address, host_flag, carried)
     appended = any((named := _object_of(each)) is not None and named[0] == "role" and not named[2] for each in commands)
+    unseeded = [f"  the seed route's grant on {files}: declined, so a deploy with nobody there builds no template"]
+    unseeded = [f"  {unfiled}"] if unfiled else unseeded if declined else []
     lines = [
         said(
             "{init} can set up the API access the engine uses on {address}, as root over SSH.",
@@ -2006,6 +2149,7 @@ async def _offer(
         *shown,
         "What it uses there, each object with its privileges, and what is there already:",
         *_plan(access.objects(host), commands, host.audit_scope),
+        *unseeded,
         "It would run there, adding only what is missing:",
         *(f"  {each}" for each in dry.lines),
         *(["The script says:", *(f"  {each}" for each in sayings)] if sayings else []),
@@ -2054,7 +2198,7 @@ async def _offer(
             {"address": address, "token": full_id, "init": _init()},
         )
     async with asking.running.shield(f"setting up the API access on {address}"), _said_if_ended(asking, ended, secured):
-        result = await shell([*SH, *extra, *again, *no_token], script, RUN_SECONDS)
+        result = await shell([*SH, *extra, *again, *no_token, *declined], script, RUN_SECONDS)
         # test: tests/unit/test_aw_back_edges.py::test_no_back_edge_out_of_the_exception_table_skips_a_cleanup
         ran, finished, made_now, token_said, token_made, remade = _ran_of(result, full_id)
         if isinstance(result, runner.Done) and not token_made:
@@ -2164,6 +2308,68 @@ async def attended(
     return lines
 
 
+def _proxmox_given(typed: Given) -> bool:
+    proxmox = (typed.address, typed.host, typed.token_user, typed.token_id, typed.storage, typed.bridge, typed.pool)
+    return any(proxmox) or bool(typed.certificate) or typed.secret is not None
+
+
+async def _the_kind(layout: hosts.Layout, typed: Given, asking: _Asking | None) -> Given:
+    """typed with init's first answer (§16.4): --machines's; else, at a terminal, in a fleet with no host's folder,
+    where nothing given belongs to Proxmox, the person's, Enter's a Proxmox host; else a Proxmox host."""
+    from claude_vm.runs.ask import Choice
+
+    if asking is None:
+        return typed
+    if typed.kind == MACHINES or layout.folders() or _proxmox_given(typed):
+        asking.passed("kind")
+        return typed
+    asking.step("kind")
+    listed = [Choice(value, value, note) for value, note in KIND_CHOICES]
+    picked = str(await asking.ask(_question(KIND.text, KIND.label, colon=False), PROXMOX, listed))
+    asking.step("kind", "done")
+    return dataclasses.replace(typed, kind=picked if picked in KINDS else PROXMOX)
+
+
+async def _machines_alone(
+    home: paths.Home,
+    layout: hosts.Layout,
+    found: _Set,
+    typed: Given,
+    environ: Mapping[str, str],
+    asking: _Asking | None,
+) -> list[str]:
+    """_run's road for a fleet of machines alone (§16.4): no question of a Proxmox host or of a key of the person's,
+    at a terminal whose repositories are cloned and which VPN; then fleet.json with an ID made here, the vault's key,
+    a vault that may hold nothing and the fleet's settings, each where nothing is set, and what was written."""
+    if asking is not None:
+        for key in ("host", "token", "certificate", "access", "secret", "node", "storage", "bridge", "key"):
+            asking.passed(key, "skipped")
+        typed = await _the_fleet(asking, typed, found, environ, sealable=False)
+        asking.step("write")
+    wrote = _write(home, layout, found, typed, None, environ)
+    if asking is not None:
+        asking.step("write", "done")
+    return _report(home, found, typed, None, wrote, asking)
+
+
+def _machines_beside(layout: hosts.Layout) -> str:
+    """The refusal of --machines in a fleet that has a Proxmox host already."""
+    folders = layout.folders()
+    named = f"the host{'s' if len(folders) > 1 else ''} {_listed_words(folders)}"
+    where = f"{paths.FLEET}/machines.yml, which its first deploy adopts"
+    return said(
+        "{machines} sets up a fleet with no Proxmox host, and this fleet has {named}: list each machine in {where};"
+        " nothing was written",
+        {"machines": Line("init", {"machines": True}), "named": named, "where": where},
+    )
+
+
+def _machines_block() -> list[str]:
+    """The lines that show machines.yml's form, where it goes first."""
+    example = [f"  {each}" for each in machines.EXAMPLE.splitlines()]
+    return [f"list each machine the fleet adopts in {paths.FLEET}/machines.yml, as:", *example]
+
+
 def _listed_words(words: Sequence[str]) -> str:
     return ", ".join(words[:-1]) + f" and {words[-1]}" if len(words) > 1 else "".join(words)
 
@@ -2172,8 +2378,8 @@ def _listed_words(words: Sequence[str]) -> str:
 class _Settled:
     """What a run settled of the host, before anything but the offer's is written: what its certificate is held to,
     the token's user and ID, the fleet's ID, what was made, by ID - by this engine, through the offer, and by the
-    administrator where a secret was given or typed (the pool's mark read with it) - what was given and answered, and
-    what the offer did, None where it ran nothing."""
+    administrator where a secret was given or typed (the pool's mark read with it) - what was given and answered, what
+    the offer did, None where it ran nothing, and the pool's mark as read or as the offer's script left it, or None."""
 
     kept: certificate.Kept
     token_user: str
@@ -2182,6 +2388,7 @@ class _Settled:
     made: tuple[hosts.Made, ...]
     typed: Given
     offered: _Offered | None = None
+    marked: mark.Mark | None = None
 
 
 async def _run(
@@ -2230,6 +2437,12 @@ async def _run(
                 },
             )
         )
+    typed = await _the_kind(layout, typed, asking)
+    if typed.kind == MACHINES and layout.folders():
+        raise Refused(_machines_beside(layout))
+    further.machines = typed.kind == MACHINES
+    if typed.kind == MACHINES:
+        return await _machines_alone(home, layout, found, typed, environ, asking)
     address = typed.address or (fields.address if fields is not None else "")
     if asking is not None:
         if address:
@@ -2360,6 +2573,9 @@ async def _the_host(
         host = certificate.Host.of(name, dataclasses.replace(fields, address=address), state.anchor, tls_ca_file)
     else:
         host = certificate.Host(name=name, address=address, tls_ca_file=tls_ca_file)
+    if typed.api_login and asking is None:
+        sentence = "{init} asks the administrator's login at a terminal, and this run has none: nothing was written"
+        raise Refused(said(sentence, {"init": _init(api_login=True)}))
     reader = root_ssh
     if reader is None and job is not None:
         reader = _root_ssh(job, address, fields, found.values, environ)
@@ -2371,23 +2587,42 @@ async def _the_host(
     offered = None
     if asking is not None:
         asking.step("certificate", "done")
-        if job is None:
+        if job is None and not typed.api_login:
             asking.passed("access", "skipped")
         else:
-            shell = _shell(job, address, fields, found.values, environ, offer_target)
-            typed, offered = await _offer(
-                asking,
-                found,
-                typed,
-                held,
-                home=home,
-                environ=environ,
-                shell=shell,
-                token_user=token_user,
-                token_id=token_id,
-                pool=pool,
-                fleet_id=fleet_id,
-            )
+            if typed.api_login:
+                from . import init_api
+
+                typed, offered = await init_api.offer(
+                    asking,
+                    found,
+                    typed,
+                    held,
+                    home=home,
+                    environ=environ,
+                    url=f"https://{host.endpoint}",
+                    pinned=kept.pinned,
+                    token_user=token_user,
+                    token_id=token_id,
+                    pool=pool,
+                    fleet_id=fleet_id,
+                )
+            else:
+                assert job is not None
+                shell = _shell(job, address, fields, found.values, environ, offer_target)
+                typed, offered = await _offer(
+                    asking,
+                    found,
+                    typed,
+                    held,
+                    home=home,
+                    environ=environ,
+                    shell=shell,
+                    token_user=token_user,
+                    token_id=token_id,
+                    pool=pool,
+                    fleet_id=fleet_id,
+                )
             # Card E8: another pool named, with its token, or the fleet taken over, its ID the pool's mark's.
             token_user, token_id = typed.token_user or token_user, typed.token_id or token_id
             pool = typed.pool or pool
@@ -2407,6 +2642,7 @@ async def _the_host(
     secret = typed.secret if typed.secret is not None else held
     made: tuple[hosts.Made, ...] = () if offered is None else offered.made
     printed = offered is not None and offered.secret is not None
+    marked = None if offered is None else mark.Mark(fleet_id, mark.NONE)
     client = None
     unlisted = [setting for setting, *_ in LISTED.values() if own.get(setting) in (None, "")]
     listing = asking is not None and unlisted and not found.further
@@ -2421,7 +2657,7 @@ async def _the_host(
             if rule is not None:
                 forgetting = _forgetting(home, found, typed, found_mark)
                 raise Refused(f"{rule.removeprefix('error: ')}; nothing was written{forgetting and f'. {forgetting}'}")
-            fleet_id = found_mark.fleet
+            fleet_id, marked = found_mark.fleet, found_mark
             # What the administrator made by hand, where the offer did not make it now.
             names = {"pool": pool, "user": token_user, "token": full_id}
             by_engine = {(each.what, each.id) for each in made}
@@ -2440,7 +2676,7 @@ async def _the_host(
     finally:
         if client is not None:
             client.close()
-    return _Settled(kept, token_user, token_id, fleet_id, made, typed, offered)
+    return _Settled(kept, token_user, token_id, fleet_id, made, typed, offered, marked)
 
 
 async def _the_lists(
@@ -2509,9 +2745,12 @@ async def _the_fleet(
     from claude_vm.runs.ask import Choice
 
     shared = found.layers.fleet.settings
+    alone = typed.kind == MACHINES
     # The SSH key: vm_ssh_public_keys' default reads ~/.ssh/id_ed25519.pub at each run; only where that
     # gives none, and nothing sets the setting, is the person asked which of their other public keys.
-    if "vm_ssh_public_keys" in shared or found.values["vm_ssh_public_keys"].value:
+    if alone:
+        asking.passed("key", "skipped")
+    elif "vm_ssh_public_keys" in shared or found.values["vm_ssh_public_keys"].value:
         asking.passed("key")
     else:
         keys = _public_keys(environ)
@@ -2546,7 +2785,7 @@ async def _the_fleet(
     # Tailscale's auth key: only once Tailscale is chosen, where the vault holds none and the web login is not the only
     # way, hidden, and never from the command line.
     chosen = typed.tailscale == "on" if typed.tailscale else vpn == "tailscale"
-    if not chosen:
+    if not chosen or alone:
         asking.passed("tailscale", "skipped")
     elif (found.vault is not None and AUTH_KEY in found.vault) or found.values["tailscale_auth_method"].value == "web":
         asking.passed("tailscale")
@@ -2594,7 +2833,7 @@ def _write(
         fleet_id = found.fleet.fleet if found.fleet is not None else record.new_id()
     wrote: list[str] = []
     try:
-        if (settled is not None and pooled) or seal:
+        if (settled is not None and pooled) or seal or typed.kind == MACHINES:
             wrote += _sealed_in(home, found, seal, fleet_id, environ)[1]
         if settled is not None:
             kept = settled.kept
@@ -2630,6 +2869,8 @@ def _write(
         if settled is not None and not found.further and not found.layers.client.own.get("current_host"):
             overrides.set_current(home, name, found.layers.client.digest, environ=environ)
             wrote.append(f"{paths.CLIENT} (its current host, {name})")
+        if settled is not None and settled.marked is not None:
+            wrote += mark_copied(home, settled.marked)
     except WRITERS_REFUSE as error:
         said_now = str(error).removeprefix("error: ")
         raise Refused(f"{said_now}: what was written before it stays, and init goes on from it") from None
@@ -2637,6 +2878,18 @@ def _write(
         why = error.strerror or error
         raise Refused(f"the fleet's folder could not be written ({why}): init goes on from here") from None
     return wrote
+
+
+def mark_copied(home: paths.Home, marked: mark.Mark) -> list[str]:
+    """The pool's mark copied into home's fleet.json (mode.copy_mark), its caller holding the fleet's lock, written only
+    where it changes the record: what was written. Nothing where there is no fleet.json yet; mode.Refused as copy_mark
+    says it, record's refusals as it raises them (§16.9)."""
+    held = record.read(home)
+    copy = None if held is None else mode.copy_mark(held, marked)
+    if copy is None or copy == held:
+        return []
+    record.write(home, copy)
+    return [f"{_written(home, record.path(home))} (its controller, {copy.controller}, the pool's mark's)"]
 
 
 def _report(
@@ -2654,6 +2907,10 @@ def _report(
     or printed by the offer's script, which made or found the mark."""
     name = found.name
     lines: list[str] = [] if settled is None else [settled.kept.said]
+    held = record.read(home) if typed.kind == MACHINES else None
+    if held is not None:
+        whose = "which init made" if found.fleet is None else "which it held already"
+        lines.append(f"the fleet {held.fleet}, a fleet of machines alone: its ID is fleet.json's, {whose}")
     offered = None if settled is None else settled.offered
     if settled is not None and offered is not None and offered.secret is not None:
         lines.append(f"the fleet {settled.fleet_id}, as the pool's mark names it, which the access script put there")
@@ -2669,7 +2926,9 @@ def _report(
             f"{', '.join(f'{setting} {value}' for setting, value in staged.items())}: {name}'s own, which its checks"
             f" write into {hosts.HOSTS_REL}/{name}/{overrides.SETTINGS} once every check has passed"
         )
-    if asking is None:
+    if typed.kind == MACHINES:
+        lines.append("nothing was sent to any Proxmox host: this fleet has none")
+    elif asking is None:
         lines.append("nothing was made on the Proxmox host: with nobody there init makes nothing on it")
     elif offered is not None and offered.ran:
         lines.append(
@@ -2679,6 +2938,8 @@ def _report(
         )
     else:
         lines.append("nothing was made on the Proxmox host")
+    if typed.kind in (MACHINES, BOTH):
+        lines += _machines_block()
     if asking is not None and asking.left:
         lines.append(
             said(
@@ -2809,35 +3070,21 @@ def _at_a_terminal() -> bool:
 
 
 async def _asked(
-    running: Context, home: paths.Home, typed: Given, environ: Mapping[str, str], verbosity: object
-) -> int:
-    """init at a terminal, its run's body: drawn live from its events (INIT), what attended says of its writes said
-    above the region as one report (attended's own), and a refusal said as the stage's failure, with nothing written;
-    then the checks (card E6), their lines one report of matter init_check, its NEXT STEPS line what is left of them.
-    The exit status: the checks' where attended finished."""
+    running: Context, home: paths.Home, typed: Given, environ: Mapping[str, str], verbosity: object, further: Further
+) -> int | None:
+    """init at a terminal, its run's settings: drawn live from its events (INIT), what attended says of its writes said
+    above the region as one report (attended's own), and a refusal said as the stage's failure, with nothing written:
+    its exit status then, None once attended finished, the checks (card E6) left to the run's body."""
     from claude_vm.runs import live
 
     counted = verbosity if isinstance(verbosity, int) and not isinstance(verbosity, bool) else 0
     live.Live(running.job, INIT, sys.stdout, verbosity=counted, cancelled=running.cancelled)
-    further = Further()
     try:
         await attended(home, typed, running=running, environ=environ, further=further)
     except Refused as refused:
         running.emit("stage", None, SETTINGS, outcome="failed", why=refused.sentence.removeprefix("error: "))
         return EXITS["refused"]
-    # At a terminal the person's answers are init's writing rule: the checks settle nothing they left for later. A
-    # further host is asked none of them: its checks settle them, staged, as with nobody there (card E10).
-    checked, flag = await init_checks.check(
-        home,
-        typed.host,
-        environ=environ,
-        job=running.job,
-        write=further.host,
-        staged=further.staged if further.host else None,
-        key=further.key,
-    )
-    report.say(running, None, "init_check", "\n".join(each.line for each in checked.checks), checked.next_line(flag))
-    return checked.exit
+    return None
 
 
 def init(run: Any, **values: object) -> int:
@@ -2876,24 +3123,34 @@ def init(run: Any, **values: object) -> int:
     from claude_vm.runs import locks, textlog
 
     async def body(running: Context) -> int:
-        if asks and not checking:
-            return await _asked(running, home, typed, environ, getattr(run, "verbosity", 0))
         lines: list[str] = []
         further = Further()
-        if not checking:
+        attending = asks and not checking
+        if attending:
+            ended = await _asked(running, home, typed, environ, getattr(run, "verbosity", 0), further)
+            if ended is not None:
+                return ended
+        elif not checking:
             try:
                 lines = await unattended(home, typed, environ=environ, job=running.job, further=further)
             except Refused as refused:
                 return _refused(refused.sentence)
+        # At a terminal the person's answers are init's writing rule: the checks settle nothing they left for later. A
+        # further host is asked none of them: its checks settle them, staged, as with nobody there (card E10).
         checked, flag = await init_checks.check(
             home,
             typed.host,
             environ=environ,
             job=running.job,
-            write=not checking,
+            write=further.host if attending else not checking,
             staged=further.staged if further.host else None,
             key=further.key,
+            machines=None if checking else further.machines,
         )
+        if attending:
+            lines = [each.line for each in checked.checks]
+            report.say(running, None, "init_check", "\n".join(lines), checked.next_line(flag))
+            return checked.exit
         for each in [*lines, *checked.lines(flag)]:
             print(each)
         return checked.exit

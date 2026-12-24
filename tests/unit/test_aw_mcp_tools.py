@@ -51,16 +51,18 @@ TOOLS = {
     "job": None,
     "cancel": "cancel",
     "destroy": "destroy",
+    "release": "release",
     "init": "init",
     "install": "install",
 }
 # The verbs no tool runs.
 NO_TOOL = {"help", "vault", "mcp"}
 # What a call needs beyond nothing for the one check to take it, by tool: the verb's needed word, and the VMs destroy
-# deletes, which its --confirm, given by the server, must name.
+# deletes or the machine release lets go of, which its --confirm, given by the server, must name.
 NEEDS = {
     "code": {"name": "alpha"},
     "destroy": {"names": ["alpha"]},
+    "release": {"name": "alpha"},
     "cancel": {"job": "3f9a0c1e7b2d4a58"},
 }
 # What the rules between options need beside a property, for the one check to take the call, by the tool and the
@@ -150,7 +152,7 @@ def _unfated() -> list[str]:
 def test_the_tools_are_the_tables_and_the_servers_own_reads() -> None:
     listed = tools()
     assert {tool.name: tool.verb for tool in listed} == TOOLS
-    assert len(listed) == len(TOOLS) == 15
+    assert len(listed) == len(TOOLS) == 16
     assert mcp_backend.runs() == {tool: verb for tool, verb in TOOLS.items() if verb is not None}
     for tool in listed:
         assert tool.schema == schema(tool.name)
@@ -271,14 +273,20 @@ def test_each_word_a_tool_does_not_take_is_refused_before_any_child_starts(monke
             command(own, {})
 
 
-def test_no_tool_runs_or_takes_what_is_an_adopted_machine_s() -> None:
-    """H35: a machine that is not a Proxmox VM is 3.1's (O22): no tool releases one, none takes --adopt or --machines,
-    and no tool's description or property says adopt."""
+def test_no_tool_adopts_a_machine_and_release_s_alone_lets_one_go() -> None:
+    """I7: release's tool, behind destroy's two gates, alone says adopt, and takes the one machine and no --confirm;
+    no tool takes --adopt (an agent never adopts), and init's alone takes --machines (J14)."""
     made = tools()
-    assert [tool.name for tool in made if tool.name == "release" or tool.verb == "release"] == []
+    assert [(tool.name, tool.verb) for tool in made if "release" in (tool.name, tool.verb)] == [("release", "release")]
     taken = {(tool.name, field) for tool in made for field in tool.schema["properties"]}
-    assert [pair for pair in taken if pair[1] in ("adopt", "machines")] == []
-    assert [tool.name for tool in made if re.search(r"(?i)adopt", f"{tool.description} {tool.schema}")] == []
+    assert [pair for pair in taken if pair[1] in ("adopt", "machines")] == [("init", "machines")]
+    assert [tool.name for tool in made if re.search(r"(?i)adopt", f"{tool.description} {tool.schema}")] == ["release"]
+    assert set(schema("release")["properties"]) == {"name", mcp_backend.WAIT}
+    assert schema("release")["required"] == ["name"]
+    argv = command("release", {"name": "pi"}, {"attended": "1", "confirm": "pi"})
+    assert argv[argv.index("release") + 1] == "pi" and argv[argv.index("--confirm") + 1] == "pi", argv
+    assert "--detach" in argv and len(argv) == argv.index("release") + 5, argv
+    assert _refusal("release", {"name": "pi", "confirm": "pi"}).endswith(printer.said(words.CONFIRMED_NAME))
 
 
 def test_a_value_with_a_space_is_one_word() -> None:
@@ -395,13 +403,15 @@ def test_a_given_value_the_table_does_not_ask_for_is_the_server_s_fault() -> Non
             command("destroy", {"names": ["alpha"]}, {"attended": empty, "confirm": "alpha"})
 
 
-@pytest.mark.parametrize(("tool", "field"), [("destroy", "names"), ("cancel", "job"), ("code", "name")])
+@pytest.mark.parametrize(
+    ("tool", "field"), [("destroy", "names"), ("cancel", "job"), ("code", "name"), ("release", "name")]
+)
 def test_a_word_an_agent_s_tool_needs_is_required_and_none_is_refused(tool: str, field: str) -> None:
     # None would reach what nobody named: the default VM, the one job that runs, a terminal's among them.
     made = schema(tool)
     assert field in made["required"]
     assert not Draft202012Validator(made).is_valid({})
-    words = {} if tool == "code" else {"names": []} if tool == "destroy" else {"job": ""}
+    words = {"names": []} if tool == "destroy" else {"job": ""} if tool == "cancel" else {field: ""}
     for arguments in ({}, words):
         refusal = _refusal(tool, arguments)
         assert refusal == f"error: the {tool} tool takes its {field}, and none was given: name what it is for"

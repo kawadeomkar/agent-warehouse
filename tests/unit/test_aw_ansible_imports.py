@@ -29,6 +29,7 @@ ALLOWED = {
     "lib/claude_vm/guest/helper/git_sync.py",
     "lib/claude_vm/guest/helper/git_sync_apply.py",
     "lib/claude_vm/guest/helper/git_sync_info.py",
+    "lib/claude_vm/guest/helper/keylines.py",
     "lib/claude_vm/guest/helper/status_probe.py",
     # tools/live's run in parts, which draws ansible-lint's and Molecule's output with Ansible's display.
     "lib/claude_vm/run/parts.py",

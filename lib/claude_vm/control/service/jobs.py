@@ -1,0 +1,727 @@
+"""Jobs in the service's store: a job-starting call admitted in one transaction that checks its locks and writes
+the job, its lock rows and its audit row; a repeat of a device's request_id answered with that job; a job closed once
+its unit is gone, from its exit record, never its row alone; and one follower that relays a job's numbered events from
+a sequence number, as notices on a connection and in the service's own process (docs/architecture/engine/11-control.md
+§16.11)."""
+
+from __future__ import annotations
+
+import contextlib
+import enum
+import errno
+import functools
+import json
+import math
+import os
+import secrets
+import sqlite3
+import stat
+import time
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Final, Protocol
+
+from claude_vm.control import names
+from claude_vm.control.service import api
+from claude_vm.runs import job as runs
+from claude_vm.schema import patterns
+
+if TYPE_CHECKING:
+    import asyncio
+
+    from claude_vm.control.service.store import Store
+
+FOLLOW: Final = "job.follow"
+EVENT: Final = "job.event"
+END: Final = "job.ended"
+UNKNOWN: Final = "job.unknown"
+FOLLOWED: Final = "job.followed"
+FOLLOWS: Final = "job.follows_most"
+CANCEL: Final = "job.cancel"
+OVER: Final = "job.over"
+CANCELLING: Final = "cancelling"
+REQUEST_ID: Final = "request_id"
+VALIDATE_ONLY: Final = "validate_only"
+THEN: Final = "then"
+EVENTS: Final = "events.jsonl"
+INPUTS: Final = "inputs.json"
+FOLDER_MODE: Final = 0o770
+INPUTS_MODE: Final = 0o640
+STEP: Final = 0.25
+FOLLOWS_MOST: Final = 16
+RECORD_MOST: Final = 1 << 20
+READ_MOST: Final = 1 << 20
+LINE_MOST: Final = 1 << 20
+LOST: Final = "lost"
+OPEN: Final = ("admitted", "running", "cancelling")
+ENDED: Final = (*runs.OUTCOMES, LOST)
+STATES: Final = (*OPEN, *ENDED)
+_IN_OPEN: Final = f"state IN ({', '.join('?' * len(OPEN))})"
+_REPEAT: Final = "SELECT id, kind, arguments, state FROM jobs WHERE coalesce(device, 0) = ? AND request_id = ?"
+CAP: Final = "agents.cap"
+UNNAMED: Final = "agents.unnamed"
+CREATES: Final = frozenset({"deploy"})
+DEFAULTED: Final = frozenset({None, "", "provision"})
+AGENT: Final = "agent"
+
+
+class Mode(enum.StrEnum):
+    """How a job holds a resource: shared with other shared holders, or exclusive of every other."""
+
+    SHARED = "shared"
+    EXCLUSIVE = "exclusive"
+
+
+Locks = Mapping[str, Mode]
+
+
+def machine(identity: str) -> str:
+    """The resource a sign-in's jobs lock, by the machine's identity: a job of another kind that must not run beside
+    a sign-in locks it too."""
+    return f"machine:{identity}"
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What a job-starting operation's arguments ask for: its lock set, named whole, each resource with its mode, and
+    the stages its job runs."""
+
+    locks: Callable[[Mapping[str, object]], Locks]
+    stages: Callable[[Mapping[str, object]], Sequence[str]]
+
+
+@dataclass(frozen=True)
+class Act:
+    """An act on a job as its audit row records it: the asking device's row and the caller's role (None for the
+    service's own), the method, the job (None where none was made), and the outcome: admitted, a refusal's code, or
+    the state the job ended in; the approval it was asked or admitted by, what it acted on and a detail in the
+    service's own words, where it has them."""
+
+    device: int | None
+    role: str | None
+    method: str
+    job: str | None
+    outcome: str
+    approval: str | None = None
+    subject: str | None = None
+    detail: str | None = None
+
+
+@dataclass(frozen=True)
+class Cap:
+    """The cap on the VMs agents' devices make: most, agents_vm_cap at the ask (0 for none), and held, the names of the
+    machines the fleet holds then, None where it is unread and every name a request gives is one it makes."""
+
+    most: Callable[[], Awaitable[int]]
+    held: Callable[[], Awaitable[frozenset[str] | None]]
+
+
+@dataclass(frozen=True)
+class Capped:
+    """A creating request's cap as read at its ask: most, the fleet's machines held, and the names it gives."""
+
+    most: int
+    held: frozenset[str] | None
+    names: tuple[str, ...]
+
+
+Audit = Callable[[sqlite3.Connection, Act], None]
+Gate = Callable[[str, str | None, Mapping[str, object], str, api.Caller], Awaitable[Mapping[str, object] | None]]
+Follows = Callable[[str, Mapping[str, object], api.Caller], None]
+
+
+class Starter(Protocol):
+    """Starts a job admitted, its inputs in its folder and its method and arguments the row's, and says whether its unit
+    still lives."""
+
+    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None: ...
+
+    async def alive(self, job: str) -> bool:
+        """True until the job's unit is inactive, the program its stop runs included: its exit record is whole once
+        this is false."""
+        ...
+
+    async def cancel(self, job: str, by: str) -> bool:
+        """A stop asked of the job by by; whether it was sent."""
+        ...
+
+
+@dataclass(frozen=True)
+class Notice:
+    """One event of a job's event file: its sequence number and the event."""
+
+    seq: int
+    event: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class _Taken:
+    job: str
+    state: str
+    made: bool
+
+
+@dataclass(frozen=True)
+class _Refusal:
+    code: str
+    facts: Mapping[str, str]
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+class Jobs:
+    """The jobs of store, each with its folder under folder, started by starter; audit writes an act's row in the act's
+    own transaction; step is how long an open job's watch and a follower wait before they look again; fault is given
+    each exception a watch or a follower goes on past, with its job, and one fault raises is passed over; gate, where
+    given, answers or refuses a job-starting request before its admission, or returns None to let it be admitted."""
+
+    def __init__(
+        self,
+        store: Store,
+        starter: Starter,
+        audit: Audit,
+        folder: Path | str = names.JOBS_STATE,
+        step: float = STEP,
+        clock: Callable[[], int] = _now,
+        fault: Callable[[str, BaseException], None] | None = None,
+        gate: Gate | None = None,
+        cap: Cap | None = None,
+    ) -> None:
+        self.store = store
+        self.starter = starter
+        self.audit = audit
+        self.folder = Path(folder)
+        self.step = step
+        self.clock = clock
+        self.fault = fault
+        self.gate = gate
+        self.cap = cap
+        self.plans: dict[str, Plan] = {}
+        self.verbs: dict[str, str | None] = {}
+        self.follows: dict[str, Follows] = {}
+        self._watching: dict[str, asyncio.Task[None]] = {}
+
+    def operation(
+        self, method: str, verb: str | None, plan: Plan, taken: Mapping[str, api.Own] | None = None
+    ) -> api.Operation:
+        """A job-starting operation: its verb's arguments, those it takes of its own (taken), a request_id and
+        validate_only."""
+        own = {**(taken or {}), REQUEST_ID: api.Own("value", api._ID.fullmatch), VALIDATE_ONLY: api.Own("flag")}
+        self.plans[method] = plan
+        self.verbs[method] = verb
+        return api.Operation(method, verb, functools.partial(self._asked, method, verb, plan), own=own)
+
+    def follower(self) -> api.Operation:
+        """job.follow: a job's events past after sent as notices on the caller's connection, then its end."""
+        own = {"id": api.Own("value", functools.partial(patterns.full, "job_id"), True), "after": api.Own("counted")}
+        refusals = {
+            UNKNOWN: api.Error(api.LIVE, "no job of that ID"),
+            FOLLOWED: api.Error(api.LIVE, "a job this connection follows already"),
+            FOLLOWS: api.Error(api.LIVE, "as many jobs as a connection may follow at once"),
+        }
+        return api.Operation(FOLLOW, None, self._follow, refusals, own)
+
+    def canceller(self, cancel: Callable[[str, str], Awaitable[bool]]) -> api.Operation:
+        """job.cancel: a job the caller may follow, still open, set cancelling with its audit row, then asked to stop
+        by cancel (the starter's, given the job and who asked); job.unknown is the follower's code, registered beside
+        it."""
+        own = {"id": api.Own("value", functools.partial(patterns.full, "job_id"), True)}
+        refusals = {OVER: api.Error(api.LIVE, "a job that has ended")}
+        return api.Operation(CANCEL, None, functools.partial(self._cancel, cancel), refusals, own)
+
+    async def state(self, job: str) -> str | None:
+        """The job's state as its row holds it; None where there is no such job."""
+        row = await self.store.read(functools.partial(_state, job))
+        return None if row is None else row[0]
+
+    async def followable(self, job: str, caller: api.Caller) -> str | None:
+        """None where caller may follow job, as job.follow admits it; else the code that refuses it, job.unknown for a
+        job there is not or an ID not of a job's form."""
+        if not patterns.full("job_id", job):
+            return UNKNOWN
+        return await self.store.read(functools.partial(_followable, job, caller))
+
+    async def recover(self) -> dict[str, str]:
+        """Each job the service's last run left open settled, each on its own, and watched while its unit lives or its
+        settling failed (given to fault): the state of each, by its ID."""
+        states: dict[str, str] = {}
+        for job, state in await self.store.read(_open):
+            ended = None
+            try:
+                ended = await self.settle(job)
+                if ended is None:
+                    await self.store.write(functools.partial(_running, job))
+                    state = "running" if state == "admitted" else state
+            except Exception as error:
+                self._said(job, error)
+            if ended is None:
+                self._watch(job)
+            states[job] = ended or state
+        return states
+
+    async def settle(self, job: str) -> str | None:
+        """None while the job's unit lives; once it is gone, the job closed, its lock rows with it, in the state its
+        exit record says, lost where it has none: that state."""
+        import asyncio
+
+        if await self.starter.alive(job):
+            return None
+        ended = await asyncio.to_thread(_exit, self.folder / job) or LOST
+        await self.store.write(functools.partial(_close, self.audit, job, ended, self.clock()))
+        return ended
+
+    async def follow(self, job: str, after: int = 0) -> AsyncGenerator[Notice]:
+        """Each event of the job numbered past after, in order and once, as its job appends it, until the job has ended
+        and every event written before its end is said; a line is said once its newline is written, and passed over
+        where more than LINE_MOST bytes of it were read before its newline. ValueError for an ID not of a job's form."""
+        import asyncio
+
+        if not patterns.full("job_id", job):
+            raise ValueError("no job's ID")
+        folder = self.folder / job
+        read, torn, over, last = 0, b"", False, after
+        while True:
+            ended = await self.state(job) not in OPEN
+            chunk = await asyncio.to_thread(_tail, folder, read, READ_MOST)
+            read += len(chunk)
+            *lines, torn = (torn + chunk).split(b"\n")
+            if over and lines:
+                over, lines = False, lines[1:]
+            if over or len(torn) > LINE_MOST:
+                over, torn = True, b""
+            for line in lines:
+                notice = _notice(line)
+                if notice is not None and notice.seq > last:
+                    last = notice.seq
+                    yield notice
+            if len(chunk) < READ_MOST:
+                if ended:
+                    return
+                await asyncio.sleep(self.step)
+
+    async def aclose(self) -> None:
+        """Every watch of an open job ended; the jobs stay as they are, for the next start's recover."""
+        import asyncio
+
+        watching = list(self._watching.values())
+        for task in watching:
+            task.cancel()
+        await asyncio.gather(*watching, return_exceptions=True)
+
+    async def capping(self, method: str, given: Mapping[str, object]) -> Capped | None:
+        """The cap a request of method with given is held to at its admission, read now: None where its verb makes no
+        VM, it is a dry run, it names none or no cap is given."""
+        named = given.get("names")
+        names = tuple(_taken(str(name)) for name in named) if isinstance(named, list) else ()
+        if self.cap is None or self.verbs.get(method) not in CREATES or given.get("check") is True or not names:
+            return None
+        held = await self.cap.held()
+        return Capped(await self.cap.most(), None if held is None else frozenset(map(_taken, held)), names)
+
+    def admitted(
+        self,
+        job: str,
+        method: str,
+        given: Mapping[str, object],
+        request: str,
+        caller: api.Caller,
+        approval: str | None,
+        connection: sqlite3.Connection,
+        capped: Capped | None = None,
+    ) -> api.Refused | None:
+        """job admitted as method of given, the request of caller, by approval, in the transaction connection is in,
+        held to capped where its device is an agent's: None where its row, its lock rows and its audit row are written,
+        else the refusal, its audit row written."""
+        locks = dict(self.plans[method].locks(given))
+        said = json.dumps(given, sort_keys=True, separators=(",", ":"))
+        now = self.clock()
+        taken = _admit(self.audit, job, method, said, request, locks, caller, now, connection, approval, capped)
+        if isinstance(taken, _Refusal):
+            return api.Refused(taken.code, **taken.facts)
+        return None if taken.made else api.Refused("request.reused")
+
+    async def launch(
+        self, job: str, method: str, given: Mapping[str, object], approved: Mapping[str, object] | None = None
+    ) -> dict[str, object]:
+        """The job admitted started through the starter, its inputs in its folder (with approved, the approval's ID and
+        the machines approved, by name, identity and VMID, where one admitted it), and watched: its ID and state."""
+        import asyncio
+
+        try:
+            folder = self.folder / job
+            inputs = json.dumps({"method": method, "arguments": given, **(approved or {})}, sort_keys=True, indent=2)
+            await asyncio.to_thread(_made, folder, f"{inputs}\n".encode())
+            await self.starter.start(job, folder, method, given)
+        except Exception:
+            self._watch(job)
+            raise
+        await self.store.write(functools.partial(_running, job))
+        self._watch(job)
+        return {"id": job, "state": "running"}
+
+    async def _asked(
+        self, method: str, verb: str | None, plan: Plan, arguments: Mapping[str, object], caller: api.Caller
+    ) -> object:
+        given = {name: value for name, value in arguments.items() if name not in (REQUEST_ID, VALIDATE_ONLY)}
+        own = owned(given)
+        locks = dict(plan.locks(own))
+        if arguments.get(VALIDATE_ONLY) is True:
+            return await self._validated(caller, locks, list(plan.stages(own)))
+        request = arguments.get(REQUEST_ID)
+        if not isinstance(request, str):
+            raise api.Refused(f"{method}.{REQUEST_ID}:type")
+        if caller.agent and verb in CREATES and own.get("check") is not True and own.get("only") in DEFAULTED:
+            if not own.get("names"):
+                raise api.Refused(UNNAMED)
+        capped = await self.capping(method, own) if caller.agent else None
+        if capped is not None and self.gate is not None:
+            over = await self.store.write(functools.partial(_over, self.audit, method, request, caller, capped))
+            if over is not None:
+                raise api.Refused(over.code, **over.facts)
+        if self.gate is not None:
+            answered = await self.gate(method, verb, given, request, caller)
+            if answered is not None:
+                return self.followed(answered, given, caller)
+        job = secrets.token_hex(runs.ID_HEX // 2)
+        said = json.dumps(own, sort_keys=True, separators=(",", ":"))
+        admit = functools.partial(_admit, self.audit, job, method, said, request, locks, caller, self.clock())
+        admit = functools.partial(admit, capped=capped)
+        taken = await self.store.write(admit)
+        if isinstance(taken, _Refusal):
+            raise api.Refused(taken.code, **taken.facts)
+        if not taken.made:
+            return self.followed({"id": taken.job, "state": taken.state}, given, caller)
+        return self.followed(await self.launch(job, method, own), given, caller)
+
+    def followed(
+        self, answer: Mapping[str, object], given: Mapping[str, object], caller: api.Caller
+    ) -> Mapping[str, object]:
+        """answer, a job's, once what given's `then` names (follows) is set to follow that job, as caller's."""
+        follows, job = self.follows.get(str(given.get(THEN))), answer.get("id")
+        if follows is not None and isinstance(job, str):
+            follows(job, given, caller)
+        return answer
+
+    async def _validated(self, caller: api.Caller, locks: Locks, stages: list[str]) -> object:
+        checked = await self.store.read(functools.partial(_checked, caller, locks))
+        if isinstance(checked, _Refusal):
+            raise api.Refused(checked.code)
+        said = [{"resource": resource, "mode": str(mode)} for resource, mode in sorted(locks.items())]
+        return {"locks": said, "refusals": checked, "stages": stages}
+
+    async def _follow(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        job, after, notices = arguments["id"], arguments.get("after", 0), caller.notices
+        if notices is None:
+            raise api.Refused("method.not_admitted")
+        if not isinstance(job, str) or not isinstance(after, int):
+            raise api.Refused(UNKNOWN)
+        refused = await self.store.read(functools.partial(_followable, job, caller))
+        if refused is None and job in notices.running():
+            refused = FOLLOWED
+        if refused is None and len(notices.running()) >= FOLLOWS_MOST:
+            refused = FOLLOWS
+        if refused is not None:
+            raise api.Refused(refused)
+        notices.run(job, self._relay(job, after, notices))
+        return {"id": job, "after": after}
+
+    async def _cancel(
+        self, cancel: Callable[[str, str], Awaitable[bool]], arguments: Mapping[str, object], caller: api.Caller
+    ) -> object:
+        job = arguments["id"]
+        if not isinstance(job, str):
+            raise api.Refused(UNKNOWN)
+        refused = await self.store.write(functools.partial(_cancelling, self.audit, job, caller))
+        if refused is not None:
+            raise api.Refused(refused)
+        by = caller.device or str(caller.role or names.Role.SERVICE)
+        return {"id": job, "state": CANCELLING, "sent": await cancel(job, by)}
+
+    async def _relay(self, job: str, after: int, notices: api.Notices) -> None:
+        try:
+            async with contextlib.aclosing(self.follow(job, after)) as following:
+                await _sent(job, following, notices)
+        except Exception as error:
+            self._said(job, error)
+        state = None
+        try:
+            state = await self.state(job)
+        except Exception as error:
+            self._said(job, error)
+        await notices.send(END, {"id": job, "state": state})
+
+    def _watch(self, job: str) -> None:
+        import asyncio
+
+        if job not in self._watching:
+            task = asyncio.create_task(self._watched(job))
+            self._watching[job] = task
+            task.add_done_callback(lambda _: self._watching.pop(job, None))
+
+    async def _watched(self, job: str) -> None:
+        import asyncio
+
+        while True:
+            try:
+                if await self.settle(job) is not None:
+                    return
+            except Exception as error:
+                self._said(job, error)
+            await asyncio.sleep(self.step)
+
+    def _said(self, job: str, error: BaseException) -> None:
+        if self.fault is not None:
+            with contextlib.suppress(Exception):
+                self.fault(job, error)
+
+
+async def _sent(job: str, following: AsyncIterator[Notice], notices: api.Notices) -> None:
+    async for notice in following:
+        if not await notices.send(EVENT, {"id": job, "seq": notice.seq, "event": dict(notice.event)}):
+            return
+
+
+def _made(folder: Path, inputs: bytes) -> None:
+    os.mkdir(folder, FOLDER_MODE)
+    handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        os.fchmod(handle, FOLDER_MODE | stat.S_ISVTX | os.fstat(handle).st_mode & stat.S_ISGID)
+        _new(handle, INPUTS, inputs, INPUTS_MODE)
+    finally:
+        os.close(handle)
+
+
+def _new(folder: int, name: str, said: bytes, mode: int) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
+    handle = os.open(name, flags, mode, dir_fd=folder)
+    try:
+        os.fchmod(handle, mode)
+        left = memoryview(said)
+        while left:
+            left = left[os.write(handle, left) :]
+    finally:
+        os.close(handle)
+
+
+def _opened(path: Path | str, flags: int, folder: int | None = None) -> int | None:
+    try:
+        return os.open(path, flags | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=folder)
+    except OSError as error:
+        if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
+            return None
+        raise
+
+
+def _read(folder: Path, name: str, start: int, most: int) -> bytes:
+    where = _opened(folder, os.O_RDONLY | os.O_DIRECTORY)
+    if where is None:
+        return b""
+    try:
+        handle = _opened(name, os.O_RDONLY | os.O_NONBLOCK, where)
+        if handle is None:
+            return b""
+        try:
+            return os.pread(handle, most, start) if stat.S_ISREG(os.fstat(handle).st_mode) else b""
+        finally:
+            os.close(handle)
+    finally:
+        os.close(where)
+
+
+def _exit(folder: Path) -> str | None:
+    try:
+        said = _read(folder, runs.RECORD, 0, RECORD_MOST + 1)
+    except OSError:
+        return None
+    try:
+        record = json.loads(said, parse_constant=_constant, parse_float=_finite) if len(said) <= RECORD_MOST else None
+    except (ValueError, RecursionError):
+        return None
+    outcome = record.get("outcome") if isinstance(record, dict) else None
+    return outcome if isinstance(outcome, str) and outcome in runs.OUTCOMES else None
+
+
+def _tail(folder: Path, start: int, most: int) -> bytes:
+    return _read(folder, EVENTS, start, most)
+
+
+def _constant(name: str) -> object:
+    raise ValueError(name)
+
+
+def _finite(said: str) -> float:
+    number = float(said)
+    if not math.isfinite(number):
+        raise ValueError(said)
+    return number
+
+
+def _notice(line: bytes) -> Notice | None:
+    try:
+        event = json.loads(line, parse_constant=_constant, parse_float=_finite)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(event, dict):
+        return None
+    seq = event.pop("seq", None)
+    if not isinstance(seq, int) or isinstance(seq, bool) or seq < 1:
+        return None
+    return Notice(seq, event)
+
+
+def _state(job: str, connection: sqlite3.Connection) -> tuple[str] | None:
+    return connection.execute("SELECT state FROM jobs WHERE id = ?", (job,)).fetchone()
+
+
+def _open(connection: sqlite3.Connection) -> list[tuple[str, str]]:
+    return connection.execute(f"SELECT id, state FROM jobs WHERE {_IN_OPEN} ORDER BY id", OPEN).fetchall()
+
+
+def _running(job: str, connection: sqlite3.Connection) -> None:
+    connection.execute("UPDATE jobs SET state = 'running' WHERE id = ? AND state = 'admitted'", (job,))
+
+
+def owned(given: Mapping[str, object]) -> dict[str, object]:
+    """given less its `then`: what follows a job is never the job's own argument."""
+    return {name: value for name, value in given.items() if name != THEN}
+
+
+def _asker(caller: api.Caller, connection: sqlite3.Connection) -> tuple[int | None, bool]:
+    if caller.device is None:
+        return None, True
+    row = connection.execute("SELECT id, revoked_at FROM devices WHERE name = ?", (caller.device,)).fetchone()
+    return (None, False) if row is None else (row[0], row[1] is None)
+
+
+def _followable(job: str, caller: api.Caller, connection: sqlite3.Connection) -> str | None:
+    row = connection.execute("SELECT device FROM jobs WHERE id = ?", (job,)).fetchone()
+    if caller.device is None:
+        return None if row is not None else UNKNOWN
+    query = "SELECT id, kind = 'agent' FROM devices WHERE name = ? AND revoked_at IS NULL"
+    asker = connection.execute(query, (caller.device,)).fetchone()
+    if asker is None:
+        return "method.not_admitted"
+    return UNKNOWN if row is None or asker[1] and row[0] != asker[0] else None
+
+
+def _cancelling(audit: Audit, job: str, caller: api.Caller, connection: sqlite3.Connection) -> str | None:
+    refused = _followable(job, caller, connection)
+    if refused is not None:
+        return refused
+    row = connection.execute("SELECT state FROM jobs WHERE id = ?", (job,)).fetchone()
+    if row is None or row[0] not in OPEN:
+        return OVER
+    connection.execute(f"UPDATE jobs SET state = ? WHERE id = ? AND {_IN_OPEN}", (CANCELLING, job, *OPEN))
+    device = _asker(caller, connection)[0]
+    audit(connection, Act(device, None if caller.role is None else str(caller.role), CANCEL, job, CANCELLING))
+    return None
+
+
+def _holders(locks: Locks, connection: sqlite3.Connection) -> list[str]:
+    held: list[str] = []
+    for resource, mode in sorted(locks.items()):
+        query = "SELECT job FROM job_locks WHERE resource = ?"
+        if mode is not Mode.EXCLUSIVE:
+            query += " AND mode = 'exclusive'"
+        held += [row[0] for row in connection.execute(f"{query} ORDER BY job LIMIT 1", (resource,))]
+    return held
+
+
+def _checked(caller: api.Caller, locks: Locks, connection: sqlite3.Connection) -> list[dict[str, str]] | _Refusal:
+    if not _asker(caller, connection)[1]:
+        return _Refusal("method.not_admitted", {})
+    return [{"code": "lock.held", "holder": holder} for holder in dict.fromkeys(_holders(locks, connection))]
+
+
+def _taken(name: str) -> str:
+    return name.replace("_", "-")
+
+
+def _agents_made(held: frozenset[str] | None, connection: sqlite3.Connection) -> set[str]:
+    query = (
+        "SELECT jobs.creates, jobs.state FROM jobs JOIN devices ON devices.id = jobs.device "
+        "WHERE devices.kind = ? AND jobs.creates IS NOT NULL"
+    )
+    made: set[str] = set()
+    for creates, state in connection.execute(query, (AGENT,)):
+        made |= {name for name in json.loads(creates) if held is None or state in OPEN or name in held}
+    return made
+
+
+def _creates(capped: Capped | None, device: int | None, connection: sqlite3.Connection) -> list[str] | None:
+    """The names capped makes, recorded on device's job: none where device is no agent's; None past the cap."""
+    kind = None if device is None else connection.execute("SELECT kind FROM devices WHERE id = ?", (device,)).fetchone()
+    if capped is None or kind != (AGENT,):
+        return []
+    creates = sorted({name for name in capped.names if capped.held is None or name not in capped.held})
+    if capped.most and creates and len(_agents_made(capped.held, connection) | set(creates)) > capped.most:
+        return None
+    return creates
+
+
+def _over(
+    audit: Audit, method: str, request: str, caller: api.Caller, capped: Capped, connection: sqlite3.Connection
+) -> _Refusal | None:
+    """The cap held at the ask, before an approval is written: agents.cap, audited, where a new request passes it."""
+    device, admitted = _asker(caller, connection)
+    if not admitted or connection.execute(_REPEAT, (device or 0, request)).fetchone() is not None:
+        return None
+    if _creates(capped, device, connection) is not None:
+        return None
+    audit(connection, Act(device, None if caller.role is None else str(caller.role), method, None, CAP))
+    return _Refusal(CAP, {})
+
+
+def _admit(
+    audit: Audit,
+    job: str,
+    method: str,
+    arguments: str,
+    request: str,
+    locks: Locks,
+    caller: api.Caller,
+    now: int,
+    connection: sqlite3.Connection,
+    approval: str | None = None,
+    capped: Capped | None = None,
+) -> _Taken | _Refusal:
+    device, admitted = _asker(caller, connection)
+    role = None if caller.role is None else str(caller.role)
+
+    def refused(code: str, **facts: str) -> _Refusal:
+        audit(connection, Act(device, role, method, None, code, approval))
+        return _Refusal(code, facts)
+
+    if not admitted:
+        return refused("method.not_admitted")
+    made = connection.execute(_REPEAT, (device or 0, request)).fetchone()
+    if made is not None:
+        return _Taken(made[0], made[3], False) if made[1:3] == (method, arguments) else refused("request.reused")
+    creates = _creates(capped, device, connection)
+    if creates is None:
+        return refused(CAP)
+    held = _holders(locks, connection)
+    if held:
+        return refused("lock.held", holder=held[0])
+    connection.execute(
+        "INSERT INTO jobs (id, kind, state, device, request_id, arguments, approval, creates, created_at) "
+        "VALUES (?, ?, 'admitted', ?, ?, ?, ?, ?, ?)",
+        (job, method, device, request, arguments, approval, json.dumps(creates) if creates else None, now),
+    )
+    connection.executemany(
+        "INSERT INTO job_locks (job, resource, mode) VALUES (?, ?, ?)",
+        [(job, resource, str(mode)) for resource, mode in sorted(locks.items())],
+    )
+    audit(connection, Act(device, role, method, job, "admitted", approval))
+    return _Taken(job, "admitted", True)
+
+
+def _close(audit: Audit, job: str, state: str, now: int, connection: sqlite3.Connection) -> None:
+    row = connection.execute(f"SELECT kind FROM jobs WHERE id = ? AND {_IN_OPEN}", (job, *OPEN)).fetchone()
+    if row is not None:
+        connection.execute("UPDATE jobs SET state = ?, ended_at = ? WHERE id = ?", (state, now, job))
+        connection.execute("DELETE FROM job_locks WHERE job = ?", (job,))
+        audit(connection, Act(None, None, row[0], job, state))

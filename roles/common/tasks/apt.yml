@@ -36,7 +36,7 @@
 
 - name: apt | Install baseline packages
   ansible.builtin.apt:
-    name: "{{ common_packages + common_extra_packages }}"
+    name: "{{ common_packages_wanted }}"
     state: present
     lock_timeout: "{{ common_apt_lock_timeout }}"
 

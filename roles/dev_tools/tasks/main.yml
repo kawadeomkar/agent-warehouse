@@ -6,22 +6,42 @@
     update_cache: true
     cache_valid_time: 3600
 
+# Only where the owner's own is to be kept: their programs, and the repository
+# files this role writes, which tell its own install from theirs.
+- name: Read the Docker and Node.js already there
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ dev_tools_existing_paths }}"
+  register: dev_tools_existing
+  when: dev_tools_keep_existing | bool
+
+- name: Say which of Docker and Node.js the machine's own is, left as it is
+  ansible.builtin.debug:
+    msg: >-
+      Left as the machine has it, not installed by agent-warehouse:
+      {{ ((['Docker'] if dev_tools_docker_foreign | bool else []) + (['Node.js'] if dev_tools_node_foreign | bool else [])) | join(' and ') }}.
+  register: dev_tools_kept
+  when: dev_tools_docker_foreign | bool or dev_tools_node_foreign | bool
+
 - name: Install Node.js
   ansible.builtin.include_tasks: node.yml
-  when: dev_tools_install_node
+  when: dev_tools_install_node and not (dev_tools_node_foreign | bool)
 
 - name: Install Docker Engine
   ansible.builtin.include_tasks: docker.yml
-  when: dev_tools_install_docker
+  when: dev_tools_install_docker and not (dev_tools_docker_foreign | bool)
 
 # Off on a VM an earlier run gave Docker: the engine stays, but its group is
-# root, so the user leaves it.
+# root, so the user leaves it. Never where the role leaves the group alone
+# (dev_tools_docker_group off, as on a machine): there its owner put them in.
 - name: Read the docker group
   ansible.builtin.getent:
     database: group
     key: docker
     fail_key: false
-  when: not dev_tools_install_docker
+  when:
+    - not dev_tools_install_docker
+    - dev_tools_docker_group | bool
 
 - name: Take the user out of the docker group
   ansible.builtin.command:
@@ -29,6 +49,7 @@
   changed_when: true
   when:
     - not dev_tools_install_docker
+    - dev_tools_docker_group | bool
     - dev_tools_user in ((ansible_facts['getent_group'] | default({}))['docker'] | default(['', '', ''], true))[2].split(',')
 
 - name: Install GitHub CLI

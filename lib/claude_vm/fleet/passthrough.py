@@ -50,6 +50,8 @@ ROOT = Path(__file__).resolve().parents[3]
 ROW_TYPES = MappingProxyType(
     {"bool": "bool", "int": "int", "str": "str", "path": "str", "list": "list[str]", "dict": "dict"}
 )
+# §16.11
+ADD_ON = frozenset({"controller"})
 # The entry point a role runs by default, which comes first where an option is listed by several.
 MAIN = "main"
 # A name a vault holds starts so, which the settings verb refuses as the vault's.
@@ -66,10 +68,15 @@ PER_MACHINE = "is made from each machine's own name: one setting would give ever
 ANY_VALUE = "takes any value, which no type holds: it is no setting"
 
 # The options left out by name, each with why, as a refusal says it after the name: the one the run sets from vpn, the
-# setting that chooses the VPN. tests/unit/test_aw_fleet_passthrough.py fails on an option passed through that a role
-# or a play sets for itself, by each road its scan reads, and on a road it cannot read or an include it does not
-# follow.
-LEFT_OUT = MappingProxyType({"tailscale_wanted": "is set by the run from vpn, the setting that chooses the VPN"})
+# setting that chooses the VPN, and one a row of another name sets (the automation account, card F23).
+# tests/unit/test_aw_fleet_passthrough.py fails on an option passed through that a role or a play sets for itself, by
+# each road its scan reads, and on a road it cannot read or an include it does not follow.
+LEFT_OUT = MappingProxyType(
+    {
+        "tailscale_wanted": "is set by the run from vpn, the setting that chooses the VPN",
+        "common_automation_user": THROUGH.format(row="vm_automation_user"),
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -103,9 +110,10 @@ class _Table:
     owners: Mapping[str, str]
 
 
-def roles() -> list[str]:
-    """Every role with a meta/argument_specs.yml, by name."""
-    return sorted(p.parent.parent.name for p in (ROOT / "roles").glob("*/meta/argument_specs.yml"))
+def roles(add_on: bool = False) -> list[str]:
+    """Every role with a meta/argument_specs.yml, by name: the base's alone, ADD_ON's too where add_on."""
+    found = (p.parent.parent.name for p in (ROOT / "roles").glob("*/meta/argument_specs.yml"))
+    return sorted(role for role in found if add_on or role not in ADD_ON)
 
 
 def _load(text: str) -> Any:
@@ -116,11 +124,12 @@ def _load(text: str) -> Any:
     return yaml.load(text, Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader))
 
 
-def argument_specs() -> dict[str, dict[str, Any]]:
-    """Each role's meta/argument_specs.yml, parsed once: its entry points, by role, as the file has them."""
+def argument_specs(add_on: bool = False) -> dict[str, dict[str, Any]]:
+    """Each role's meta/argument_specs.yml, parsed once: its entry points, by role, as the file has them; ADD_ON's too
+    where add_on."""
     return {
         role: _load((ROOT / "roles" / role / "meta" / "argument_specs.yml").read_text())["argument_specs"]
-        for role in roles()
+        for role in roles(add_on)
     }
 
 
@@ -141,7 +150,8 @@ def role_defaults() -> dict[str, Any]:
     """Every role's defaults/main.yml, merged in the roles' order: the value each names has where nothing sets it."""
     found: dict[str, Any] = {}
     for path in sorted((ROOT / "roles").glob("*/defaults/main.yml")):
-        found.update(_load(path.read_text()) or {})
+        if path.parent.parent.name not in ADD_ON:
+            found.update(_load(path.read_text()) or {})
     return found
 
 

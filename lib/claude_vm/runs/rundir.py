@@ -4,11 +4,11 @@ its variables - for as long as the run lives (docs/architecture/engine/8-runs.md
 `make(job)` makes one directory for a run with `tempfile.mkdtemp`, named `aw-run-<the job's ID>-<random>`, at mode
 0700, under the per-user temporary directory (`tempfile.gettempdir()`: the first of `TMPDIR`, `TEMP` and `TMP` that
 names a directory it can write in, else `/tmp`, `/var/tmp` or `/usr/tmp`, and at last the folder the run started in),
-and writes its path into the job's record. Never inside `XDG_RUNTIME_DIR`: systemd removes that directory at the
-person's last logout while a detached run may still live, so where the temporary directory lies inside it, `/tmp` is
-used. `made(job)` gives it back to the process that made it, and `path_for(job, name)` names a file in it and writes
-nothing. `remove(job)` deletes it, and is safe to call twice: only the process that made the directory removes it, even
-once its job is dropped, and a call for another process's job is refused, as `make` and `path_for` refuse one.
+and writes its path into the job's record. Never inside `XDG_RUNTIME_DIR`, which macOS has none of: systemd removes
+it at the person's last logout under a detached run no session of the person holds, so where the temporary directory
+lies inside it, `/tmp` is used. `made(job)` gives it back to the process that made it, `path_for(job, name)` names a
+file in it and writes nothing, and `remove(job)` deletes it, safe to call twice: only the process that made it removes
+it, even once its job is dropped, and a call for another process's job is refused, as `make` and `path_for` refuse one.
 
 What goes there: the layer-1 child's generated files, and a machine's first use's scratch known-hosts file
 (ssh/connections.py). No secret is ever written here: a named secret, the vault's key, a token, Claude's code and a

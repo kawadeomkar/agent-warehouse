@@ -43,15 +43,15 @@ and never the vault's key, `client.yml` or the fleet's folder; it is refused whi
 Every role of the system layer has a Molecule scenario, and a change to a role should keep its scenario passing -
 including the idempotence stage, which reruns the converge and fails on any changed task.
 
-The engine's tests, `tests/unit/test_aw_*.py`, share `tests/unit/aw_kit.py`: the `home` fixture for the test's own
-fleet home, and `run_aw` or `aw_at_a_terminal` for `tools/aw`, whose run inherits only the variables it names and
-fails its test if it calls a browser opener, a clipboard, or this machine's `ssh`, `ansible-playbook`, `tailscale`,
-`gh`, `claude` or login keychain. `tests/unit/test_aw_guards.py` refuses a test that runs `tools/aw` any other way. The
-test's own process is guarded too, whatever its `monkeypatch` undoes: never set `PATH` there, and put a stand-in of
-your own first with `engine_guard.first_on_path(dir)` (or `first_on_path=(dir, ...)` for a run), a folder of the test's
-own directory. A fixture wider than one test runs outside that guard and is refused unless `WIDER_THAN_A_TEST` names it
-with why, and an `aw` command a test names is held to the one table of verbs and options
-(`tests/unit/test_commands.py`).
+The engine's tests, `tests/unit/test_aw_*.py` and the add-on's `test_control_*.py`, share `tests/unit/aw_kit.py`: the
+`home` fixture for the test's own fleet home, and `run_aw` or `aw_at_a_terminal` for `tools/aw`, whose run inherits only
+the variables it names and fails its test if it calls a browser opener, a clipboard, or this machine's `ssh`,
+`ansible-playbook`, `tailscale`, `gh`, `claude` or login keychain. `tests/unit/test_aw_guards.py` refuses a test that
+runs `tools/aw` any other way. The test's own process is guarded too, whatever its `monkeypatch` undoes: never set
+`PATH` there, and put a stand-in of your own first with `engine_guard.first_on_path(dir)` (or `first_on_path=(dir, ...)`
+for a run), a folder of the test's own directory. A fixture wider than one test runs outside that guard and is refused
+unless `WIDER_THAN_A_TEST` names it with why, and an `aw` command a test names is held to the one table of verbs and
+options (`tests/unit/test_commands.py`).
 
 Tests never talk to a real Proxmox, a real GitHub, a real Tailscale or a real hypervisor: `tests/molecule/` holds a
 fake or a stand-in for each, listed in
@@ -187,9 +187,9 @@ signed by the owner with the SSH key `release_signers` names: `aw install` check
 installs a release ([§16.3](docs/architecture/engine/3-cli.md)). What a version number promises about is the
 project's interface, and only that:
 
-- the verbs of `aw` - `init`, `install`, `vault`, `deploy`, `code`, `login`, `status`, `settings`, `destroy`, `host`,
-  `logs`, `cancel`, `mcp` and `help` - with their words and their options, `--set`, `-v` and `--detach` among them,
-  the option given before the verb, `--attended`, and the exit statuses they document;
+- the verbs of `aw` - `init`, `install`, `vault`, `deploy`, `code`, `login`, `status`, `settings`, `destroy`,
+  `release`, `host`, `logs`, `cancel`, `mcp` and `help` - with their words and their options, `--set`, `-v` and
+  `--detach` among them, the option given before the verb, `--attended`, and the exit statuses they document;
 - the fleet's files and their shapes: `client.yml`, this computer's own; the fleet's folder, `fleet/`, with its
   `settings.yml`, `fleet.json` and `vault.age`, and each host's folder, `fleet/hosts/<name>/`, with its `host.yml`,
   `settings.yml` and the API's certificate anchor; the vault's key file, `vault-key`, beside them, or in the installed
@@ -219,7 +219,8 @@ changes what an existing setup does, takes a new major version; one that only ad
 fixes, a patch. A hyphen makes a prerelease, which GitHub never marks the latest release: `v3.0.0-rc.1`.
 
 Once CI has passed on the `main` commit you are releasing, tag it, signed, check the signature as the release
-workflow and `aw install` check it, and push the tag:
+workflow and `aw install` check it - against the tag's own `release_signers`, as a first install does, and against the
+file of the release before it (`v3.0.0` here), as an upgrade from it does - and push the tag:
 
 ```bash
 git switch main && git pull --ff-only
@@ -227,19 +228,41 @@ git tag -s v3.1.0 -m "A summary of the release, above its notes"
 git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c gpg.ssh.allowedSignersFile="$PWD/release_signers" \
   -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
   verify-tag v3.1.0
+before=$(mktemp) && git show v3.0.0:release_signers > "$before"
+git -c gpg.format=ssh -c gpg.ssh.program=ssh-keygen -c gpg.ssh.allowedSignersFile="$before" \
+  -c gpg.program=/usr/bin/false -c gpg.openpgp.program=/usr/bin/false -c gpg.x509.program=/usr/bin/false \
+  verify-tag v3.1.0
 git push origin v3.1.0
 ```
 
-`git tag -s` signs with the key git's `user.signingkey` names under `gpg.format=ssh`, which must be one of
-`release_signers`' lines; `git verify-tag`, run from the checkout's top, says
-`Good "git" signature for releases@agent-warehouse` where it is, and exits 1 where it is not: then delete the tag
-(`git tag -d <tag>`) and sign it again with that key. [Installing aw](docs/getting-started/install.md) writes the
-signers line out for a first install, which a person takes from the page and never from the tag: a key added to or
-taken out of `release_signers` changes the page in the same commit (`tests/unit/test_docs.py` holds the two equal),
-and the release a first install takes, the page's `tag=` line and the lines it shows, is changed to the new tag on
-`main` before it is tagged. `.github/workflows/release.yml` then publishes the release: the tag's message first, then
-the PRs merged since the previous release, in the sections `.github/release.yml` makes of their labels. It refuses a
-lightweight tag, a name that is not a version, a commit `main` does not have, a tag whose last armoured block is not
-an SSH signature, a tag `git verify-tag` does not take against `release_signers` at the tagged commit, and a signed
-tag whose own object names another tag (an older release pushed under a new version's name), before it publishes
-anything; delete such a tag (`git push origin :refs/tags/<tag>`, then `git tag -d <tag>`) and tag again.
+The release before is the newest older release published on GitHub from `main` (`gh release list`); where a candidate
+came between, check the last final release's file the same way too. `git tag -s` signs with the key git's
+`user.signingkey` names under `gpg.format=ssh`, which must be one of `release_signers`' lines; `git verify-tag`, run
+from the checkout's top, says `Good "git" signature for releases@agent-warehouse` where it is, and exits 1 where it is
+not: then delete the tag (`git tag -d <tag>`) and sign it again with that key.
+[Installing aw](docs/getting-started/install.md) writes the signers line out for a first install, which a person takes
+from the page and never from the tag: a change of key changes the page in the commit of its second release, below
+(`tests/unit/test_docs.py` holds the two equal), and the release a first install takes, the page's `tag=` line and the
+lines it shows, is changed to the new tag on `main` before it is tagged. `.github/workflows/release.yml` then publishes
+the release: the tag's message first, then the PRs merged since the previous release, in the sections
+`.github/release.yml` makes of their labels. A release is made by that workflow alone, from a pushed tag, never by hand
+on GitHub: the workflow reads every release published from `main` as one an upgrade may start from. It refuses a
+lightweight tag, a name that is not a version, a commit `main` does not have, a tag whose last armoured block is not an
+SSH signature, a tag `git verify-tag` does not take against `release_signers` at the tagged commit, at the release
+before it or at the final release before it, and a signed tag whose own object names another tag (an older release
+pushed under a new version's name), before it publishes anything; delete such a tag (`git push origin :refs/tags/<tag>`,
+then `git tag -d <tag>`) and tag again.
+
+**A change of key takes two final releases.** `aw install` checks a new release against the `release_signers` of the
+release that runs, never the new one's ([§16.3](docs/architecture/engine/3-cli.md)), so the release workflow checks each
+tag against `release_signers` at its commit, as a first install does, and at the release before it, the newest older
+`v*` tag on `main` with a published GitHub release, by Semantic Versioning (a prerelease below its release), as an
+upgrade from that release does; and every tag, a candidate too, at the newest older final release, which plain
+`aw install`, taking no prerelease, upgrades from, and `aw install --version` takes a candidate from. The first release
+of the change is a final one: it names both keys in `release_signers` and is signed by the old key; the next names the
+new key alone and is signed by the new key, and its commit changes the signers line
+[Installing aw](docs/getting-started/install.md) writes. A program of a release before the change refuses the second
+release, so the second release's message names the way past it, which the page's "Later installs" gives:
+`aw install --version` with the first release's tag, then `aw install`. `tests/unit/test_aw_release_signers.py` and
+`tests/unit/test_docs.py` hold the file to one key and the page to it: the first release's commit lets them take both
+keys, the second's holds them to the new one.

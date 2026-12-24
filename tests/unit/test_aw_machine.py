@@ -27,8 +27,8 @@ socket's file, opens its master in its login's mode and forwards in its forward'
 is reached only where the proxy reaches its sshd. A machine's home and system files are made as today's stand-in VMs
 make theirs (tests/unit/test_status_vms.py's `_vms`, case by case); planted makes the Proxmox fake's VM report the
 machine's address and identity; and a play of one task over the local connection touches only its machine's directory.
-The rules with a test of their own: no test_aw_*.py file writes an ssh stand-in of its own, or hands the runner an ssh
-of its own, but the SSH layer's own tests and the guard's, each named with why.
+The rules with a test of their own: no test_aw_*.py or test_control_*.py file writes an ssh stand-in of its own, or
+hands the runner an ssh of its own, but the SSH layer's own tests and the guard's, each named with why.
 """
 
 from __future__ import annotations
@@ -73,6 +73,7 @@ from aw_machine import (
     target,
     unrouted,
 )
+from conftest import ENGINE_FILES
 from harness import REPO, _pve, ansible_config, fake_fleet, repo_files
 from test_status_vms import CASES, _vms
 
@@ -364,6 +365,15 @@ def test_a_machine_reached_through_a_proxy_is_reached_only_where_the_proxy_reach
     assert "Connection closed by UNKNOWN port 65535" in refused.stderr
     assert [call["outcome"] for call in alpha.calls()] == ["ran", "refused: its proxy reached no SSH server"]
     forwards = [f"forward {alpha.address}:22 unshared", f"forward {alpha.address}:22"]
+    assert [call["outcome"] for call in pve.calls()] == forwards
+    # A SHELL that names no program, as OpenSSH says it: the proxy never started.
+    absent = root / "absent"
+    engine_guard.patch.setenv("SHELL", str(absent))
+    unrun = _stand_in(folder, through)
+    assert unrun.returncode == 255, unrun
+    closed = "Connection closed by UNKNOWN port 65535"
+    assert unrun.stderr.splitlines()[-2:] == [f"{absent}: No such file or directory", closed], unrun
+    assert alpha.calls()[-1]["outcome"] == "refused: its proxy's shell could not be run"
     assert [call["outcome"] for call in pve.calls()] == forwards
 
 
@@ -1432,6 +1442,8 @@ OWN_SSH: dict[str, str] = {
     "test_aw_repo_sync.py": "a recording ssh that keeps every word git send-pack hands it from GIT_SSH_COMMAND, a line"
     " git runs through a shell: that each word of the run's own line, one with a space and a $, reaches ssh whole, not"
     " a machine (card G54)",
+    "test_control_job.py": "a recording ssh that keeps the words a job's end hands it to close its own masters with"
+    " -O exit, and when: what the job sends, not a machine (card L13)",
 }
 # What writes a file: a method of the path written, or a call given the path.
 WRITTEN_BY = {"write_text", "write_bytes", "symlink_to", "hardlink_to", "touch"}
@@ -1566,7 +1578,7 @@ def _hands_ssh(source: str) -> list[int]:
 
 
 def test_no_engine_test_writes_an_ssh_stand_in_of_its_own_or_hands_the_runner_one() -> None:
-    files = [path for path in repo_files("tests/unit", untracked=True) if path.name.startswith("test_aw_")]
+    files = [path for path in repo_files("tests/unit", untracked=True) if path.name.startswith(ENGINE_FILES)]
     assert UNIT / "test_aw_machine.py" in files and UNIT / "test_aw_ssh_runner.py" in files, len(files)
     sources = {path.name: path.read_text() for path in files if path.suffix == ".py"}
     found = {name: lines for name, source in sources.items() if (lines := _writes_ssh(source))}

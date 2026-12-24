@@ -29,7 +29,9 @@ test_remote_control_unit.py holds the units' templates, which remote_control.ren
 - The pin (card F52, X22's case i): an exact claude_code_version turns Claude Code's own updater off
   (env.DISABLE_AUTOUPDATER) from the first run, under either install method; a channel writes the bytes it wrote
   before; a machine moved either way ends as one made with the new setting, the key and the updater's name each
-  removed by its own name alone; claude_code_settings' own updater setting and channel are kept.
+  removed by its own name alone; claude_code_settings' own updater setting and channel are kept. A listed machine
+  (card J10's claude_code_key_marked) moves as a VM does, the product's key with its marker; an owner's key there
+  stays while the updater's name and the channel move by their own names.
 - The invariant with a test of its own: the path unit watches with PathChanged=, never PathExists=.
 """
 
@@ -59,6 +61,7 @@ from claude_vm.guest.layer2.claude_settings import ClaudeSettings
 from claude_vm.guest.layer2.remote_control import RemoteControl
 from claude_vm.runs import job as jobs
 from claude_vm.secret import Secret
+from claude_vm.ssh import runner
 from claude_vm.status import model
 
 ROLE = REPO / "roles" / "claude_code"
@@ -299,6 +302,7 @@ def _settings(**over: object) -> dict[str, object]:
         "claude_code_remote_control_permission_mode": "default",
         "claude_code_remote_control_spawn": "same-dir",
         "vm_name": "alpha",
+        "claude_code_key_marked": False,
         **over,
     }
 
@@ -618,6 +622,59 @@ def test_an_exact_version_with_the_key_taken_out_removes_the_key_and_keeps_the_n
     assert json.loads(text or "") == {"env": {UPDATER: "1"}} and changes == ("env.ANTHROPIC_API_KEY removed",)
 
 
+# A canned owner's key on a listed machine, which the product never wrote: never a real one.
+OWNERS_KEY = "sk-ant-api03-owners-own-0000"
+
+
+def _key_marker(made: Machine) -> str | None:
+    """The marker of the key the product wrote on a listed machine (card J10), or None where there is none."""
+    path = made.home / states.CLAUDE_KEY_MARKER.removeprefix("~/")
+    return path.read_text() if path.exists() else None
+
+
+def test_a_listed_machine_moves_between_a_channel_and_an_exact_version_as_a_vm_does(job, signed_in):
+    """J10's road (claude_code_key_marked) reaches managed, dropped and planned as a VM's does: the product's own key,
+    which its marker records, moves with the pin as a VM's, and goes with its marker once taken out of the vault."""
+    listed: dict[str, object] = {"claude_code_key_marked": True}
+    keyed = {"anthropic_api_key": Secret(API_KEY), **listed}
+    _through(job, signed_in, **keyed)
+    assert _settings_json(signed_in) == {"autoUpdatesChannel": "stable", "env": {"ANTHROPIC_API_KEY": API_KEY}}
+    assert _key_marker(signed_in) == f"{claude_settings.digest(API_KEY)}\n"
+    assert _through(job, signed_in, claude_code_version=PIN, **keyed) == _changed(
+        "autoUpdatesChannel removed", f"env.{UPDATER} set"
+    )
+    assert _settings_json(signed_in) == {"env": {"ANTHROPIC_API_KEY": API_KEY, UPDATER: "1"}}
+    _again(job, signed_in, claude_code_version=PIN, **keyed)
+    assert _through(job, signed_in, claude_code_version=PIN, **listed) == _changed("env.ANTHROPIC_API_KEY removed")
+    assert _settings_json(signed_in) == {"env": {UPDATER: "1"}} and _key_marker(signed_in) is None
+    assert _through(job, signed_in, **listed) == _changed("autoUpdatesChannel set", "env removed")
+    assert _settings_json(signed_in) == {"autoUpdatesChannel": "stable"}
+    _again(job, signed_in, **listed)
+
+
+def test_on_a_listed_machine_an_owner_s_key_stays_while_the_pin_moves_by_its_own_names(job, signed_in):
+    """J10 meets F52: a key the product's marker does not record is the owner's, kept and never written over by the
+    vault's, while the updater's name and the channel are written and removed by their own names, as on a VM."""
+    path = signed_in.home / ".claude" / "settings.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"autoUpdatesChannel": "stable", "env": {"ANTHROPIC_API_KEY": OWNERS_KEY}}))
+    path.chmod(0o600)
+    heard = _heard(job)
+    listed = {"claude_code_key_marked": True, "anthropic_api_key": Secret(API_KEY)}
+    assert _through(job, signed_in, claude_code_version=PIN, **listed) == _changed(
+        "autoUpdatesChannel removed", f"env.{UPDATER} set"
+    )
+    assert _settings_json(signed_in) == {"env": {"ANTHROPIC_API_KEY": OWNERS_KEY, UPDATER: "1"}}
+    _again(job, signed_in, claude_code_version=PIN, **listed)
+    assert _through(job, signed_in, **listed) == _changed("autoUpdatesChannel set", f"env.{UPDATER} removed")
+    assert _settings_json(signed_in) == {"autoUpdatesChannel": "stable", "env": {"ANTHROPIC_API_KEY": OWNERS_KEY}}
+    _again(job, signed_in, **listed)
+    assert _key_marker(signed_in) is None
+    assert claude_settings.OWNERS.format(name="alpha") in _said(heard)[0]
+    events = json.dumps([[event.text, dict(event.data)] for event in heard])
+    assert OWNERS_KEY not in events and API_KEY not in events
+
+
 @pytest.mark.parametrize("why", ["console", "blocker"])
 def test_a_server_the_path_unit_started_that_systemd_restarts_is_stopped_once_it_may_not_run(job, signed_out, why):
     # Review 96's 1: started by the path unit, never enabled, and refused, the server is activating (auto-restart);
@@ -761,6 +818,31 @@ def test_the_path_unit_watches_with_path_changed_never_path_exists():
         watched = [line for line in rendered.splitlines() if line.startswith("Path")]
         assert watched == ["PathChanged=/home/dev/.claude/.credentials.json"], rendered
     assert "PathExists" not in (ROLE / "templates" / "claude-remote-control.path.j2").read_text().split("[Unit]")[1]
+
+
+def test_systemctl_finding_no_d_bus_to_ask_is_said_as_a_sentence_and_any_other_failure_as_before():
+    # X23 in its containers (card J8a): systemctl, run as the account, failed for want of a D-Bus, which a minimal
+    # system gives, in systemd's words before 254 and after (review 511's F2); the step's own read of a unit says the
+    # sentence (F3), naming the package and the setting; every other failure as before.
+    for said in (
+        "Failed to connect to bus: No such file or directory",
+        "Failed to connect to system scope bus via local transport: No such file or directory",
+    ):
+        told = remote_control.unread("claude-remote-control.service", runner.Done(1, (), said))
+        assert told.startswith("systemd's state of claude-remote-control.service could not be read on the machine:")
+        assert f"no D-Bus answers there ({said})" in told, told
+        way = "install the dbus package on it, or set claude_code_remote_control to false for it"
+        assert told.endswith(f"{way}, which leaves Remote Control off"), told
+    missing = "Unit x.service could not be found."
+    other = remote_control.unread("x.service", runner.Done(1, (), missing))
+    assert other == f"systemd's state of x.service could not be read on the machine: exit 1: {missing}", other
+
+    async def run(argv, **_):
+        return runner.Done(0, ("absent",), "") if argv[0] != "systemctl" else runner.Done(1, (), said)
+
+    with pytest.raises(step.Failed) as failed:
+        asyncio.run(RemoteControl()._unit(SimpleNamespace(run=run), "claude-remote-control", "service"))
+    assert str(failed.value) == told, failed.value
 
 
 # ---------------------------------------------------------------------------------------------- settings.json ---

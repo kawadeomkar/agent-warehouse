@@ -1148,8 +1148,12 @@ def test_a_run_whose_directory_cannot_be_made_says_what_its_drop_left(start, sta
 # ---------------------------------------------------------------- take, as a run's own process asks it ----
 
 
-def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state) -> None:
+def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state, tmp_path) -> None:
     locks.take(own_job, "machines", [("pve", "alpha")], "machine")
+    # init --import's staging folder, held by its lock file (locks.folder_held).
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    folder = locks.folder_held(staged)
 
     async def handed_each() -> set[str]:
         ctx = SimpleNamespace(job=own_job, emit=own_job.emit, cancelled=asyncio.Event())
@@ -1172,10 +1176,15 @@ def test_a_child_is_never_handed_one_of_the_run_s_locks(own_job, state) -> None:
                 refused.add(name)
         return refused
 
-    assert asyncio.run(handed_each()) == {
+    try:
+        handed = asyncio.run(handed_each())
+    finally:
+        locks.folder_let_go(folder)
+    assert handed == {
         "the lock of the fleet",
         "the lock of alpha on pve",
         "the lock of the section template-pve",
+        f"the lock of the folder {staged}",
     }
     assert locks.locks_held.__module__ in {holder.__module__ for holder in children.HOLDERS}
 
@@ -1385,6 +1394,16 @@ def test_the_scan_sees_a_flock_and_the_locks_folder(source, found) -> None:
     assert _flocks_and_lock_folders("lib/claude_vm/x.py", source) == found
 
 
+# The updater, root's program apart on a control VM, which imports nothing of the engine: one request at a time, by a
+# flock on a file of the releases' folder only root may open, and one write of the key files, by one in theirs
+# (tests/unit/test_control_updater.py).
+UPDATER = "lib/claude_vm/control/updater/updater.py"
+KEY_LINES = "lib/claude_vm/guest/helper/keylines.py"
+# The helper's signin-start, root's on a machine: one start of a keeper's unit at a time, by a flock on
+# /run/aw-signin.lock, never removed (card F26; tests/unit/test_aw_signin_unit.py).
+SIGNIN = "lib/claude_vm/guest/helper/signin.py"
+
+
 def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_folder() -> None:
     flocks, folders, posix = set(), set(), set()
     for path in _new_modules():
@@ -1396,7 +1415,7 @@ def test_only_the_locks_and_the_job_take_a_flock_and_only_the_locks_name_their_f
             folders.add(rel)
         if "a POSIX lock" in found:
             posix.add(rel)
-    assert flocks == {"lib/claude_vm/runs/job.py", "lib/claude_vm/runs/locks.py"}
+    assert flocks == {"lib/claude_vm/runs/job.py", "lib/claude_vm/runs/locks.py", UPDATER, KEY_LINES, SIGNIN}
     assert folders == {"lib/claude_vm/fleet/paths.py", "lib/claude_vm/runs/locks.py"}
     assert posix == set(), "every lock is a flock: a POSIX lock is the process's, and a close of any descriptor ends it"
 

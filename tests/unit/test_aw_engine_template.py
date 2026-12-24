@@ -53,18 +53,31 @@ template with no cloud-init drive is never called the same; a cut build's VM at 
 never built over; any other --only value still refused by G3's sentence. In process, on the stand-in host: with root SSH
 answering, a run with no terminal builds, after one connection that runs nothing; at a terminal with root SSH refused,
 the sentence says what would give a standing way, and nothing is read or run on the host.
+
+build_by_api builds it through the API with no root on the host (card E16, the add-on's, on base-next), against the
+fake held to the engine's table with init's grants and the seed route's: the calls in their order, the files looked for
+first, and the template compare finds the same as its settings would build it, so equal to E12's in every judged field,
+status's judgement agreeing; a second build sends nothing, and a difference is not rebuilt; an image held to another
+digest, fetched or uploaded, makes nothing; a build VM that never powers itself off before the deadline, or whose agent
+never answered, is removed and said, never converted; and review 472's exits: a cut removes the build VM at once, a
+create or a conversion whose end was not seen says what is at the ID, an agent that answers briefly is caught and a
+dropped read is not yet.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import hashlib
 import inspect
+import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 import urllib.parse
 from pathlib import Path
 from types import SimpleNamespace
@@ -94,7 +107,7 @@ from claude_vm import proxmox
 from claude_vm.engine import template
 from claude_vm.engine.record import Record
 from claude_vm.fleet import hosts, overrides, paths, registry
-from claude_vm.pve import commands, pin
+from claude_vm.pve import commands, ownership, pin, privileges
 from claude_vm.pve import record as block
 from claude_vm.pve import template as judging
 from claude_vm.pve.client import Proxmox, Token
@@ -103,6 +116,8 @@ from claude_vm.runs import locks
 from claude_vm.schema.words import EXITS, Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+from claude_vm.vendors import transport
+from claude_vm.vendors.transport import Unreachable
 
 REPO = Path(__file__).resolve().parents[2]
 # The module's certificate authority, which signs the fake's certificate, the image vendor's key of the build's tests,
@@ -1797,3 +1812,444 @@ def test_at_a_terminal_with_no_root_ssh_it_says_what_would_give_one_and_builds_n
     assert "ssh-copy-id" in sentence and "ssh-agent" in sentence and "ssh_identity_file" in sentence
     assert sentence.endswith("then run aw deploy --only template again.") and "at a terminal" not in sentence
     assert lab.qm_calls() == [] and lab.reads() == [] and lab.fetched() == [] and lab.asked() == []
+
+
+# ------------------------------------------------------------------------------------- the API's build ----
+
+# The seed route's grants beside init's, as init's plan grants them (pve/privileges.py's SEED_ROUTE, card E17): the
+# image and the seed on local, which takes iso and import, the disk on the fleet's storage.
+SEED_PATHS = {"storage": "/storage/local", "node": "/nodes/pve", "pool": f"/pool/{ENGINE_POOL}"}
+API_GRANTS = tuple((SEED_PATHS[kind], ",".join(held)) for kind, held in privileges.SEED_ROUTE)
+API_IMAGE = b"the stock cloud image, as its vendor serves it\n" * 64
+API_URL = "https://images.example/noble-server-cloudimg-amd64.img"
+BUILD_JOB = "e16a0b1c2d3e4f50"
+
+
+class _ApiRun:
+    """What the API's build reads of its run: its job, what it says, its stop and its shield."""
+
+    def __init__(self, said: list[tuple]) -> None:
+        self.job = SimpleNamespace(id=BUILD_JOB)
+        self.said = said
+        self.cancelled = asyncio.Event()
+        self.stopping = threading.Event()
+
+    def emit(self, *line: object, **more: object) -> None:
+        self.said.append(line)
+
+    @contextlib.asynccontextmanager
+    async def shield(self, reason: str):
+        yield
+
+
+@dataclasses.dataclass
+class Api:
+    """The fake, the engine's token granted init's and the seed route's privileges, served the image at API_URL; the
+    host the build is sent to, its client a Files; and what the run said."""
+
+    fleet: Fleet
+    host: SimpleNamespace
+    said: list[tuple]
+
+    def settings(self, **changes: object) -> dict[str, object]:
+        given = {
+            "proxmox_template_vmid": FREE,
+            "proxmox_template_image_url": API_URL,
+            "proxmox_template_image_checksum": f"sha256:{hashlib.sha256(API_IMAGE).hexdigest()}",
+            "proxmox_template_image_signature": "",
+        }
+        return _settings(**{**given, **changes})
+
+    def build(self, settings: dict[str, object] | None = None, **named: object) -> template.Compared:
+        given = self.settings() if settings is None else settings
+        run = _ApiRun(self.said)
+        return asyncio.run(template.build_by_api(run, self.host, given, **named))  # type: ignore[arg-type]
+
+    def cut(self) -> tuple[BaseException | None, float]:
+        """A build whose run is stopped as a first Ctrl-C stops it, once its build VM was started: what the build
+        raised, and how long it went on after the stop."""
+        run = _ApiRun(self.said)
+
+        async def cut() -> tuple[BaseException | None, float]:
+            building = template.build_by_api(run, self.host, self.settings())  # type: ignore[arg-type]
+            task = asyncio.ensure_future(building)
+            while not task.done() and not any(each["path"].endswith("/status/start") for each in self.fleet.sent()):
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(0.1)
+            run.stopping.set()
+            run.cancelled.set()
+            stopped = time.monotonic()
+            try:
+                await task
+            except BaseException as error:
+                return error, time.monotonic() - stopped
+            return None, time.monotonic() - stopped
+
+        return asyncio.run(cut())
+
+    def writes(self) -> list[tuple[str, str]]:
+        """Every request but a GET the engine's client sent, its method and its path below /api2/json."""
+        sent = self.fleet.sent()
+        return [(each["method"], each["path"].removeprefix("/api2/json/")) for each in sent if each["method"] != "GET"]
+
+    def compare(self, settings: dict[str, object]) -> template.Compared:
+        """compare's judgement now, by a client of its own (Fleet.compare holds every request the fake was sent)."""
+        with Proxmox(self.fleet.base, pin.kept(self.fleet.pki["ca"]), self.fleet.token) as client:
+            return template.compare(client, settings, pool=ENGINE_POOL, host_flag="")
+
+    def kept(self) -> list[str]:
+        files = self.fleet.directory / "pve" / "files.json"
+        return sorted(json.loads(files.read_text())) if files.exists() else []
+
+    def guests(self) -> set[int]:
+        return {entry["vmid"] for entry in _pve(self.fleet.base, "GET", "cluster/resources", type="vm")["data"]}
+
+
+@pytest.fixture
+def api(tmp_path, pki, home, monkeypatch, request):
+    """The fake as Api gives it, the seal powering a VM booted from its seed off on its second read of its status, its
+    agent answering from the first; the host lab's host.yml, which made is recorded in; the build's deadline and its
+    polls short, and the host's template section a section of no lock (the lock is build's, held by E12's tests).
+    Indirectly given grants, those of the seed route's alone."""
+    import contextlib
+
+    from claude_vm.pve.storage import Files
+
+    @contextlib.asynccontextmanager
+    async def section(ctx, name):
+        yield
+
+    monkeypatch.setattr(locks, "section", section)
+    monkeypatch.setattr(template, "DEADLINE", 0.4)
+    monkeypatch.setattr(template, "POLL", 0.05)
+    monkeypatch.setattr(template, "ASK", 0.05)
+    with_port(9, "lab")
+    certificate = (pki["cert"], pki["key"])
+    for base in fake_fleet(tmp_path, engine=True, certificate=certificate, enforce=True):
+        engine_grant(base, "/vms", "VM.Audit")
+        engine_grant(base, f"/storage/{STORAGE}", ",".join(sorted(privileges.needed("storage"))))
+        engine_grant(base, "/sdn/zones/localnetwork/vmbr0", ",".join(sorted(privileges.needed("bridge"))))
+        for path, held in getattr(request, "param", API_GRANTS):
+            engine_grant(base, path, held)
+        _pve(base, "PUT", "fake/agent-ready-after", polls=0)
+        _pve(base, "PUT", "fake/seal", after=1)
+        image = tmp_path / "image.img"
+        image.write_bytes(API_IMAGE)
+        _pve(base, "PUT", "fake/served", url=API_URL, path=str(image))
+        token_id, secret = engine_token(tmp_path)
+        token = Token(token_id, Secret(secret))
+        with Files(base, pin.kept(pki["ca"]), token) as client:
+            host = SimpleNamespace(
+                name="lab",
+                client=client,
+                pool=ENGINE_POOL,
+                nic="net0",
+                user="dev",
+                host_flag="",
+                layout=hosts.Layout(paths.home(REPO)),
+                environ={},
+            )
+            yield Api(Fleet(base, tmp_path, token, pki), host, [])
+
+
+def test_the_api_s_build_makes_the_template_compare_finds_as_its_settings_would_build_it(api) -> None:
+    """Card E16's sequence, against the fake held to the engine's table: the files looked for on their storage first,
+    the image fetched there and the seed uploaded, the VM created from them in the pool with the run's line, given the
+    build's record, started, waited on until it powered itself off, its seed swapped for a cloud-init drive, given the
+    template's record and converted; then compare finds it the same as its settings would build it, every field E12's
+    build is judged by among them, and status's judgement too. A second build sends nothing; one after the template
+    alone was removed puts no file again; a difference is not rebuilt through the API."""
+    settings = api.settings()
+    built = api.build(settings)
+    digest = hashlib.sha256(API_IMAGE).hexdigest()
+    at = f"nodes/pve/qemu/{FREE}"
+    (image,) = (name for name in api.kept() if name.startswith("local:import/"))
+    (seed_volume,) = (name for name in api.kept() if name.startswith("local:iso/"))
+    assert image == f"local:import/aw-image-{digest}.qcow2"
+    assert api.writes() == [
+        ("POST", "nodes/pve/storage/local/download-url"),
+        ("POST", "nodes/pve/storage/local/upload"),
+        ("POST", "nodes/pve/qemu"),
+        ("PUT", f"{at}/config"),
+        ("POST", f"{at}/status/start"),
+        ("PUT", f"{at}/config"),
+        ("PUT", f"{at}/config"),
+        ("POST", f"{at}/template"),
+    ]
+    sent = api.fleet.sent()
+    looked = next(i for i, each in enumerate(sent) if each["path"].endswith("/storage/local/content"))
+    assert looked < next(i for i, each in enumerate(sent) if each["method"] == "POST")
+    create = next(each["params"] for each in sent if each["path"].endswith("/nodes/pve/qemu"))
+    assert create["ide2"] == f"{seed_volume},media=cdrom"
+    assert create["scsi0"] == f"{STORAGE}:0,import-from={image},discard=on"
+    assert "tags" not in create and create["description"] == ownership.build_notes(BUILD_JOB)
+    swap = [each["params"] for each in sent if each["method"] == "PUT" and "ide2" in each["params"]]
+    assert [(each["ide2"], each["ipconfig0"], bool(each["digest"])) for each in swap] == [
+        (f"{STORAGE}:cloudinit", "ip=dhcp", True)
+    ]
+    assert (built.outcome, built.template_id, built.identity) == (template.SAME, FREE, api.fleet.identity(FREE))
+    assert api.compare(settings).outcome == template.SAME and api.fleet.judged(settings).outcome == template.SAME
+    config = api.fleet.config(FREE)
+    assert config["ide2"] == f"{STORAGE}:vm-{FREE}-cloudinit,media=cdrom" and config["template"] == 1
+    assert ",discard=on," in config["scsi0"]
+    assert block.parse(config["description"]) == {
+        "kind": "template",
+        "uuid": api.fleet.identity(FREE),
+        "job": BUILD_JOB,
+        "build": str(template.BUILD),
+        "image": digest,
+        "image_url": API_URL,
+        "packages": ("qemu-guest-agent",),
+    }
+    made = [(one.what, one.id) for one in hosts.Layout(paths.home(REPO)).fields("lab").made]
+    assert made == [("volume", image), ("volume", seed_volume), ("template", str(FREE))]
+    assert any("was built" in str(line) for line in api.said)
+    before = len(api.writes())
+    assert api.build(settings).outcome == template.SAME and len(api.writes()) == before
+    _pve(api.fleet.base, "DELETE", f"nodes/pve/qemu/{FREE}")
+    assert FREE not in api.guests() and api.build(settings).outcome == template.SAME
+    again = [path for _, path in api.writes()[before:]]
+    assert again and not [path for path in again if path.endswith(("/download-url", "/upload"))], again
+    before = len(api.writes())
+    api.fleet.plant(FREE, cpu="kvm64")
+    with pytest.raises(template.Refused, match="Through the API it is not removed to be built again"):
+        api.build(settings)
+    assert len(api.writes()) == before
+
+
+@pytest.mark.parametrize("route", ["download", "upload"])
+def test_through_the_api_an_image_not_the_one_its_checksum_names_is_refused_and_nothing_made(
+    api, tmp_path, route
+) -> None:
+    """Proxmox holds the image to the digest the computer worked out, fetched or uploaded: one that differs is kept
+    nowhere, no VM is made, and the sentence names the digest."""
+    wrong = "0" * 64
+    named = {} if route == "download" else {"image_file": str(tmp_path / "image.img")}
+    with pytest.raises(template.Refused) as refused:
+        api.build(api.settings(proxmox_template_image_checksum=f"sha256:{wrong}"), **named)
+    assert not isinstance(refused.value, template.Failed)
+    assert f"is not the file its SHA-256 names ({wrong})" in str(refused.value), refused.value
+    assert api.kept() == [] and FREE not in api.guests()
+    assert ("POST", "nodes/pve/qemu") not in api.writes()
+
+
+@pytest.mark.parametrize(
+    ("seal", "agent", "says"),
+    [
+        (-1, 0, "did not power itself off within 0.00666667 minutes"),
+        (1, 1000, "it powered itself off, but its guest agent never answered"),
+    ],
+)
+def test_through_the_api_a_build_vm_that_never_stops_or_whose_agent_never_answered_is_removed(
+    api, seal, agent, says
+) -> None:
+    """Past the deadline, or stopped with no answer from its agent, the build VM is never made a template: it is
+    removed, and the run says what to look at; the files stay on their storage for the next build."""
+    _pve(api.fleet.base, "PUT", "fake/seal", after=seal)
+    _pve(api.fleet.base, "PUT", "fake/agent-ready-after", polls=agent)
+    with pytest.raises(template.Failed) as failed:
+        api.build()
+    said = str(failed.value)
+    assert says in said and f"the build VM (VMID {FREE}) was removed." in said, said
+    assert FREE not in api.guests() and len(api.kept()) == 2
+    assert ("POST", f"nodes/pve/qemu/{FREE}/template") not in api.writes()
+
+
+def test_through_the_api_an_agent_that_answers_briefly_before_the_stop_is_caught_and_a_dropped_read_is_not_yet(
+    api, monkeypatch
+) -> None:
+    """Review 472, 3 and 7: until it answers, the agent is asked again without waiting POLL, so an agent that answers
+    for a moment between two of POLL's turns, as X8's did before the seal's stop, is caught; and a status read or an
+    agent call whose connection was dropped on each of the transport's tries is not yet, never the build's end."""
+    monkeypatch.setattr(template, "DEADLINE", 10.0)
+    monkeypatch.setattr(template, "POLL", 0.9)
+    monkeypatch.setattr(transport, "PAUSES", (0.01,))
+    _pve(api.fleet.base, "PUT", "fake/seal", after=0, ready=0.3, until=0.8, off=1.0)
+    from claude_vm.pve.storage import Files
+
+    start = Files.start
+
+    def started(self, vm, stop=None):
+        task = start(self, vm, stop)
+        for suffix in ("status/current", "network-get-interfaces"):
+            for _ in range(transport.ATTEMPTS):
+                _pve(api.fleet.base, "PUT", "fake/drop", suffix=suffix, methods="GET")
+        return task
+
+    monkeypatch.setattr(Files, "start", started)
+    assert api.build().outcome == template.SAME
+    assert ("POST", f"nodes/pve/qemu/{FREE}/template") in api.writes()
+
+
+@pytest.mark.parametrize("kind", ["create", "template"])
+def test_through_the_api_a_create_or_a_conversion_whose_end_was_not_seen_says_what_is_at_its_id(
+    api, monkeypatch, kind
+) -> None:
+    """Review 472, 2 and 6: a create's task answered is in made at once, and where its follow fails, its VM is removed,
+    never "Nothing was built"; a conversion whose follow fails leaves the template, said, never "removed"."""
+    from claude_vm.pve.storage import Files
+
+    real = Files.follow
+
+    def follow(self, task, deadline=None, stop=None):
+        status = real(self, task, deadline, stop)
+        if task.kind == kind:
+            raise Unreachable("the connection was dropped while its task was followed")
+        return status
+
+    monkeypatch.setattr(Files, "follow", follow)
+    with pytest.raises(template.Failed) as failed:
+        api.build()
+    said = str(failed.value)
+    made = [(one.what, one.id) for one in hosts.Layout(paths.home(REPO)).fields("lab").made]
+    assert "Nothing was built" not in said and ("template", str(FREE)) in made, said
+    if kind == "create":
+        assert f"the build VM (VMID {FREE}) was removed." in said and FREE not in api.guests(), said
+    else:
+        assert f"VMID {FREE} holds a template now: " in said and "removed" not in said and FREE in api.guests(), said
+
+
+def test_through_the_api_a_run_stopped_while_its_build_vm_runs_removes_it_at_once(api, monkeypatch) -> None:
+    """Review 472, 1: a first Ctrl-C during the wait acts at once, not at the deadline: the build VM is said to be
+    removed, removed, and the cut raised again; the files stay."""
+    monkeypatch.setattr(template, "DEADLINE", 5.0)
+    _pve(api.fleet.base, "PUT", "fake/seal", after=-1)
+    error, after = api.cut()
+    assert isinstance(error, asyncio.CancelledError), error
+    assert after < 4.0 and FREE not in api.guests() and len(api.kept()) == 2
+    lines = [str(line) for line in api.said]
+    assert any(template.CUT.format(vmid=FREE) in line for line in lines), lines
+    assert any(f"The build VM (VMID {FREE}) was removed." in line for line in lines), lines
+
+
+# ------------------------------------------------------------------------------------------ the seed route ----
+
+
+def _seed_route(api: Api, *, terminal: bool, **changes: object) -> template.Compared:
+    """ensure on the seed route (card E17), its files on local, as deploy's template stage runs it."""
+    settings = api.settings(**{"proxmox_template_route": "api", "proxmox_template_file_storage": "local", **changes})
+    ensured = template.ensure(_ApiRun(api.said), api.host, settings, terminal=terminal)  # type: ignore[arg-type]
+    return asyncio.run(ensured)
+
+
+# The seed route's grant but VM.Config.Network on the pool, review 479's P4.
+PARTIAL = tuple((path, held.replace(",VM.Config.Network", "")) for path, held in API_GRANTS)
+AUDIT_ALONE = (("/storage/local", "Datastore.Audit"),)
+
+
+def test_on_the_seed_route_a_run_with_no_terminal_and_the_grant_builds_it_and_rebuilds_a_difference(
+    api, monkeypatch
+) -> None:
+    """With nobody there and the grant, a missing template is built; a difference is then rebuilt at the same ID, the
+    old template removed by ownership.replaced inside the host's template section held exclusively, let go before the
+    build takes it; the seed the new one was not built from left on the storage and said by its volume ID. A run that
+    judged before that rebuild finds it inside the section, and removes nothing (review 485, 3)."""
+    built = _seed_route(api, terminal=False)
+    assert (built.outcome, built.template_id) == (template.SAME, FREE)
+    (first_seed,) = (name for name in api.kept() if name.startswith("local:iso/"))
+    order: list[tuple[str, ...]] = []
+
+    @contextlib.asynccontextmanager
+    async def section(ctx, name, *, shared=False):
+        order.append(("enter", name, str(shared)))
+        yield
+        order.append(("leave", name))
+
+    def delete(original):
+        def recorded(*given, **named):
+            order.append(("DELETE",))
+            return original(*given, **named)
+
+        return recorded
+
+    monkeypatch.setattr(locks, "section", section)
+    monkeypatch.setattr(Proxmox, "delete", delete(Proxmox.delete))
+    jq = ("qemu-guest-agent", "jq")
+    seeded = {"proxmox_template_route": "api", "proxmox_template_file_storage": "local"}
+    stale = api.compare(api.settings(proxmox_template_customize_packages=jq))
+    again = _seed_route(api, terminal=False, proxmox_template_customize_packages=jq)
+    assert again.outcome == template.SAME and again.identity != built.identity
+    held = [("enter", "template-lab", "False"), ("DELETE",), ("leave", "template-lab")]
+    assert order == [*held, ("enter", "template-lab", "False"), ("leave", "template-lab")], order
+    given = api.settings(**seeded, proxmox_template_customize_packages=jq)
+    late = template._by_api(_ApiRun(api.said), api.host, given, stale, "local")  # type: ignore[arg-type]
+    assert asyncio.run(late).identity == again.identity and order.count(("DELETE",)) == 1, order
+    assert api.fleet.config(FREE)["template"] == 1 and len(api.kept()) == 3
+    said = " ".join(str(line) for line in api.said)
+    assert f"stay where they are, since the token may not delete what it put there: {first_seed}." in said, said
+    assert "It was removed, to be built again at the same ID." in said, said
+
+
+def test_on_the_seed_route_a_rebuild_that_would_refuse_or_a_template_changed_since_keeps_the_old_one(api) -> None:
+    """Review 479, 2 and 7, and 485, 3: packages without the agent, or a checksum list that cannot be fetched, refuse
+    with the old template kept, nothing uploaded; and a template judged by another UUID than the one at its ID now is
+    not removed."""
+    built = _seed_route(api, terminal=False)
+    kept = api.kept()
+    with pytest.raises(template.Refused) as refused:
+        _seed_route(api, terminal=False, proxmox_template_install_guest_agent=False)
+    assert str(refused.value) == template.NO_AGENT and api.kept() == kept and FREE in api.guests()
+    jq, unfetched = ("qemu-guest-agent", "jq"), "sha256:https://127.0.0.1:9/SHA256SUMS"
+    with pytest.raises(template.Refused) as refused:
+        _seed_route(
+            api, terminal=False, proxmox_template_customize_packages=jq, proxmox_template_image_checksum=unfetched
+        )
+    assert not isinstance(refused.value, template.Failed), refused.value
+    assert api.kept() == kept and FREE in api.guests()
+    settings = api.settings(proxmox_template_customize_packages=jq)
+    found = dataclasses.replace(api.compare(settings), identity="00000000-0000-4000-8000-000000000000")
+    base = judging.Base.of(settings, pool=ENGINE_POOL, host_flag="")
+    with pytest.raises(template.Refused, match="is another than the one judged"):
+        template._replace(api.host, base, found)  # type: ignore[arg-type]
+    assert not [each for each in api.writes() if each[0] == "DELETE"], api.writes()
+    assert api.compare(settings).identity == built.identity
+
+
+@pytest.mark.parametrize(
+    ("api", "terminal", "named"),
+    [((), True, "local"), (PARTIAL, False, "local"), (AUDIT_ALONE, False, "")],
+    ids=["terminal", "nobody, partly granted", "no storage named"],
+    indirect=["api"],
+)
+def test_on_the_seed_route_without_the_grant_nothing_is_created_and_the_sentence_names_what_builds_it(
+    api, terminal, named
+) -> None:
+    """Every privilege the token lacks named with its path, and nothing else of the grant; init the line that gives it,
+    at a terminal or with nobody there (review 479, 4 and 5); with no storage named, the setting to set first, since
+    init grants on the one it names alone (review 485, 2)."""
+    with pytest.raises(template.Refused) as refused:
+        _seed_route(api, terminal=terminal, proxmox_template_file_storage=named)
+    said = str(refused.value)
+    wanted = [f"{name} on {SEED_PATHS[kind]}" for kind, held in privileges.SEED_ROUTE for name in held]
+    lacking = wanted if terminal else [f"VM.Config.Network on /pool/{ENGINE_POOL}"]
+    if named:
+        assert [each for each in wanted if each in said] == lacking, said
+    else:
+        assert "proxmox_template_file_storage names no storage" in said and "aw settings" in said, said
+        assert "The token would put them on local, where it lacks the seed route's grant" in said, said
+    assert ("aw init offers it" if terminal else "aw init") in said, said
+    assert ("next", None, "aw init") in api.said and ("deploy --only template" in said) == terminal, api.said
+    assert api.writes() == [] and api.kept() == [] and FREE not in api.guests()
+
+
+def test_on_the_seed_route_an_unnamed_storage_is_never_the_one_for_vm_disks(api) -> None:
+    """Review 485, 2: with the grant on local and local the disks' storage, nothing is built there: the setting is
+    asked for."""
+    with pytest.raises(template.Refused) as refused:
+        _seed_route(api, terminal=False, proxmox_template_file_storage="", proxmox_storage="local")
+    said = str(refused.value)
+    assert "is local, the one for VM disks (proxmox_storage)" in said and "aw settings" in said, said
+    assert api.writes() == [] and api.kept() == [] and FREE not in api.guests()
+
+
+def test_on_the_seed_route_a_refusal_once_the_build_began_is_a_failure(api, monkeypatch) -> None:
+    """Review 485, 1: build_by_api's refusal once its work began, a put refused here, is Failed, with no NEXT STEPS
+    line of a run that made nothing."""
+
+    def refused(*given: object, **named: object) -> None:
+        raise template.Refused("the put was refused")
+
+    monkeypatch.setattr(template, "_put", refused)
+    with pytest.raises(template.Failed, match="the put was refused"):
+        _seed_route(api, terminal=False)
+    assert not [each for each in api.said if each[0] == "next"], api.said

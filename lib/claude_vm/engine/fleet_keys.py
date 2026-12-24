@@ -1,10 +1,10 @@
 """A machine's SSH host key kept with the fleet (§16.6): the fleet's vault holds each under
 its machine's identity, as this computer's known-hosts file does, so that a second computer of the fleet's checks a
-machine the first one made strictly, from its first connection."""
+machine the first one made strictly, from its first connection; a listed machine's is replaced on a person's yes."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from ..fleet import paths, sealed
 from ..fleet.opened import Host, sentence
@@ -41,10 +41,22 @@ def keep(host: Host, identity: str) -> str:
         here = [key.text for key in hostkeys.kept(runner.KNOWN_HOSTS, identity)]
         there = sealed.host_keys(host.home, host.vault_key).get(identity)
         if there is not None:
-            return "" if set(there) & set(here) else "the vault holds another key for it, which no run replaces"
+            return "" if set(there) & set(here) else "the vault holds another key for it"
         if len(here) != 1:
             return f"this computer files {len(here)} keys for it, and a connection checks one"
         sealed.keep_host_keys(host.home, host.vault_key, identity, here)
     except (sealed.Refused, hostkeys.Refused, OSError) as error:
+        return sentence(error)
+    return ""
+
+
+def replace(host: Host, identity: str, old: Sequence[hostkeys.Key], new: hostkeys.Key) -> str:
+    """new kept in the fleet's vault under identity, a listed machine's, in place of old, the keys this computer filed
+    for it, after a person's yes to both put new in place of them here: "", or why it is not there."""
+    if host.vault_key is None:
+        return ""
+    try:
+        sealed.replace_host_keys(host.home, host.vault_key, identity, [key.text for key in old], [new.text])
+    except (sealed.Refused, OSError) as error:
         return sentence(error)
     return ""

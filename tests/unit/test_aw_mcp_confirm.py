@@ -1,15 +1,17 @@
-"""destroy and settings_set keep today's two gates over the program, and init and install the first
+"""destroy, release and settings_set keep today's two gates over the program, and init and install the first
 (lib/claude_vm/cli/mcp_runs.py; docs/architecture/engine/3-cli.md §16.3).
 
-The four carry requiresUserInteraction, Claude Code's own prompt, which no hook of the calling project answers, and run
-only for Claude Code 2.1.309 or later. destroy and settings_set then ask in a dialog, a resolved first answer that shows
-what is at stake and wants a code with the names, since a project's Elicitation hook can answer a dialog: a decline, a
-cancel, a generic hook's answer, other words - nothing runs. The settings an agent may ask for are the settings table's
-column agent, today's ALLOWED, read through aw settings <name> --json by the program the server runs, which says why
-not for every other name: the server holds no list of its own, and loads nothing of fleet/ (test_aw_mcp_server.py).
+The five carry requiresUserInteraction, Claude Code's own prompt, which no hook of the calling project answers, and run
+only for Claude Code 2.1.309 or later. destroy, release and settings_set then ask in a dialog, a resolved first answer
+that shows what is at stake and wants a code with the names, since a project's Elicitation hook can answer a dialog: a
+decline, a cancel, a generic hook's answer, other words - nothing runs. The settings an agent may ask for are the
+settings table's column agent, today's ALLOWED, read through aw settings <name> --json by the program the server runs,
+which says why not for every other name: the server holds no list of its own, and loads nothing of fleet/
+(test_aw_mcp_server.py).
 
 test_mcp_confirm.py's cases, carried against test_aw_mcp_jobs.py's stand-in aw, with a stand-in status that prints
-REPORT; its settings verb is the program's own, writing the test's own fleet.
+REPORT; its settings verb is the program's own, writing the test's own fleet. release's run is the stand-in's for pi,
+the listed machine here, and the program's own for any other name, which no machines.yml lists (card I7).
 """
 
 from __future__ import annotations
@@ -60,6 +62,17 @@ words.VERBS["status"] = dataclasses.replace(words.VERBS["status"], handler="stan
 seen = dispatch._load
 dispatch._load = lambda named: status if named == "standin:status" else seen(named)
 given_host = host
+standing_in_release = handler("release")
+
+
+def release(run, **values):
+    if values.get("name") == LISTED:
+        return standing_in_release(run, **values)
+    return real("engine.release:run")(run, **values)
+
+
+served = dispatch._load
+dispatch._load = lambda named: release if named == "standin:release" else served(named)
 
 
 def host(run, **values):
@@ -70,7 +83,9 @@ def host(run, **values):
     print(json.dumps(json.loads((CONTROL / "host.json").read_text()) | {"where": {"host": values["host"]}}))
     return 0
 """
-GATED = ("destroy", "settings_set", "init", "install")
+GATED = ("destroy", "release", "settings_set", "init", "install")
+# The machine release's stand-in run takes as listed: any other name is the program's own run's.
+LISTED = "pi"
 # The rows the card names that no agent may change, each a row of the table.
 NEW_ROWS = (
     "agents_vm_cap",
@@ -91,7 +106,8 @@ NEW_ROWS = (
 @pytest.fixture
 def world(home: Path, tmp_path: Path):
     last = STANDIN.rindex("sys.exit(")
-    standin = STANDIN[:last] + STATUS.replace("@REPORT@", repr(REPORT)) + STANDIN[last:]
+    status = STATUS.replace("@REPORT@", repr(REPORT)).replace("LISTED", repr(LISTED))
+    standin = STANDIN[:last] + status + STANDIN[last:]
     with made_world(tmp_path, home, standin) as made:
         yield made
 
@@ -157,14 +173,15 @@ def _read() -> settings_verb.Read:
     return settings_verb.Read(paths.home(REPO), None, False, dict(os.environ))
 
 
-def test_the_four_gated_tools_carry_claude_code_s_prompt_and_init_takes_no_secret(world) -> None:
+def test_the_gated_tools_carry_claude_code_s_prompt_and_init_takes_no_secret(world) -> None:
     tools, _, _ = _talk(world, [])
     for name in GATED:
         assert (tools[name].meta or {}).get("anthropic/requiresUserInteraction") is True, name
     assert set(GATED) == set(mcp_runs.GATED_TOOLS)
-    assert tools["destroy"].annotations.destructive_hint is True
-    assert tools["destroy"].input_schema["required"] == ["names"]
-    assert "confirm" not in tools["destroy"].input_schema["properties"]
+    for name, needed in (("destroy", "names"), ("release", "name")):
+        assert tools[name].annotations.destructive_hint is True, name
+        assert tools[name].input_schema["required"] == [needed], name
+        assert "confirm" not in tools[name].input_schema["properties"], name
     assert not {"token_secret_file", "print_commands", "no_prompt"} & set(tools["init"].input_schema["properties"])
     assert world.notes("program") == []
 
@@ -263,15 +280,78 @@ def test_nothing_is_deleted_without_exactly_what_the_dialog_asked(world, answer)
     assert world.notes("run") == []
 
 
+def test_release_runs_with_confirm_only_once_the_person_typed_the_code_and_the_name(world) -> None:
+    """I7: the dialog says what a release ends, that nothing is uninstalled and what the run refuses, then the code with
+    the machine's name; a decline, a cancel, a hook's name alone, the code alone, a wrong code or another machine's
+    code release nothing, said with the line for a terminal, and the right answer starts aw release pi --confirm=pi
+    --detach. pi2's dialog, declined, gives another machine's code (review 527, low 2)."""
+    codes: dict[str, str] = {}
+    answers = iter(
+        [
+            lambda m: ("decline", None),
+            lambda m: ("cancel", None),
+            lambda m: ("accept", {"confirm": LISTED}),
+            lambda m: ("accept", {"confirm": codes[LISTED]}),
+            lambda m: ("accept", {"confirm": f"ZZZZ {LISTED}"}),
+            lambda m: ("accept", {"confirm": f"{codes['pi2']} {LISTED}"}),
+            _accept,
+        ]
+    )
+
+    def answer(message: str) -> tuple[str, dict | None]:
+        code, name = _typed(message).split(" ")
+        codes[name] = code
+        return ("decline", None) if name == "pi2" else next(answers)(message)
+
+    steps = [("release", {"name": "pi2"}), *[("release", {"name": LISTED})] * 7]
+    _, asked, (_, *results) = _talk(world, steps, answer)
+    other, first, *_ = asked
+    assert len(set(asked[1:])) == 1 and len(asked) == 8 and codes["pi2"] != codes[LISTED], asked
+    lines = first.splitlines()
+    assert lines[0].startswith(f"This releases {LISTED}, an adopted machine machines.yml lists: it ends"), first
+    assert "the vault's API key" in lines[0] and "whose device is deleted from the tailnet" in lines[0], first
+    assert "SSH alias and this fleet's adoption marker" in lines[0], first
+    assert re.fullmatch(f"To release, type: [{confirm.ALPHABET}]{{4}} {LISTED}", lines[1]), first
+    assert lines[2].startswith("Nothing is uninstalled"), first
+    assert "another fleet or a controller, or cannot be read, is left" in lines[2], first
+    refused = "A VM, or a name machines.yml does not list, is refused by the run: destroy deletes a VM."
+    assert lines[2].endswith(refused), first
+    terminal = _said(mcp_runs.release_line(LISTED))
+    wrong = "what was typed was not the code and the names the dialog showed"
+    why = ("the user's answer was decline", "the user's answer was cancel", *[wrong] * 4)
+    for result, said in zip(results, why, strict=False):
+        text = _text(result)
+        assert result.is_error and text.endswith(f"Nothing was released: {said}. At a terminal: {terminal}"), text
+    assert not results[-1].is_error and ": succeeded" in _text(results[-1]), _text(results[-1])
+    (started,) = _started(world, "release")
+    assert started[started.index("release") + 1] == LISTED and started[started.index("--confirm") + 1] == LISTED
+    assert [each["verb"] for each in world.notes("run")] == ["release"]
+
+
+def test_a_release_of_a_vm_is_refused_by_the_run_with_the_destroy_line(world) -> None:
+    """I7: no machines.yml lists alpha, so the program's own release refuses it once the dialog is answered, before any
+    job, naming the line that deletes a VM."""
+    _, asked, (result,) = _talk(world, [("release", {"name": "alpha"})], _accept)
+    text = _text(result)
+    assert len(asked) == 1 and result.is_error and "release: exit 1, no run" in text, text
+    destroy = _said(Line("destroy", {"names": ["alpha"]}, host_flag=""))
+    refused = "alpha is no machine machines.yml lists, and release lets go of a listed machine alone: a VM is deleted"
+    assert f"{refused} by {destroy}" in text, text
+    (started,) = _started(world, "release")
+    assert started[started.index("--confirm") + 1] == "alpha"
+    assert world.notes("run") == [] and not [*world.jobs_dir.glob("*")]
+
+
 @pytest.mark.parametrize(
     "client", [("claude-ai", "1.0"), ("claude-code", "2.1.308")], ids=["another client", "an older Claude Code"]
 )
 def test_no_other_client_is_asked_anything_and_nothing_runs(world, client) -> None:
-    steps = [("destroy", {"names": ["alpha"], "host": "lab"})]
+    steps = [("destroy", {"names": ["alpha"], "host": "lab"}), ("release", {"name": LISTED})]
     steps.append(("settings_set", {"name": "vm_cores", "value": "4", "host": "lab"}))
     _, asked, results = _talk(world, steps, _accept, client)
     lines = (
         Line("destroy", {"names": ["alpha"]}, host_flag="lab"),
+        mcp_runs.release_line(LISTED),
         Line("settings", {"name": "vm_cores", "value": "4"}, host_flag="lab"),
     )
     for result, line in zip(results, lines, strict=True):
@@ -281,14 +361,21 @@ def test_no_other_client_is_asked_anything_and_nothing_runs(world, client) -> No
     assert asked == [] and world.notes("program") == []
 
 
-def test_a_headless_client_with_no_dialog_deletes_nothing(world) -> None:
-    """Claude Code with no dialog to show: the SDK's client answers that it has none, and the call fails."""
-    try:
-        _, _, (result,) = _talk(world, [("destroy", {"names": ["alpha"]})], None)
-    except Exception:
-        result = None
-    assert result is None or result.is_error
-    assert not _started(world, "destroy") and world.notes("run") == []
+def test_a_headless_client_with_no_dialog_deletes_or_releases_nothing(world) -> None:
+    """Claude Code with no dialog to show: the SDK's resolver refuses each call for the capability the client lacks, a
+    protocol error that ends the session, so each tool is called in a server of its own (review 527, low 1)."""
+    for name, arguments in (("destroy", {"names": ["alpha"]}), ("release", {"name": LISTED})):
+        with pytest.raises(BaseException) as raised:
+            _talk(world, [(name, arguments)], None)
+        leaves = _leaves(raised.value)
+        assert [type(each).__name__ for each in leaves] == ["MCPError"], (name, leaves)
+        assert "elicitation" in str(leaves[0]).lower(), (name, leaves)
+    assert not _started(world, "destroy") and not _started(world, "release") and world.notes("run") == []
+
+
+def _leaves(error: BaseException) -> list[BaseException]:
+    grouped = getattr(error, "exceptions", None)
+    return [leaf for each in grouped for leaf in _leaves(each)] if grouped else [error]
 
 
 def test_settings_set_changes_an_allowed_setting_once_confirmed(world) -> None:
@@ -359,7 +446,7 @@ def test_a_refused_host_s_setting_or_secret_names_at_a_terminal_the_host_the_cal
 
 def test_every_refused_name_s_line_for_a_terminal_names_the_host_where_the_name_is_a_host_s(home) -> None:
     """Review 288, medium 1: each row an agent may not change and each secret of the vault's, its line read by aw's own
-    parser. A host's own (13 rows, and its token) names the host asked about, with more than one; any other names
+    parser. A host's own (15 rows, and its token) names the host asked about, with more than one; any other names
     none."""
     paths.fleet_dir(paths.home(REPO)).mkdir(parents=True)
     for many in (True, False):
@@ -372,7 +459,7 @@ def test_every_refused_name_s_line_for_a_terminal_names_the_host_where_the_name_
             said[each.name] = _host_named(found["why"])
             held[each.name] = "attic" if many and "host" in (each.scope, getattr(each, "home", "")) else None
         assert said == held
-        assert len([name for name, host in said.items() if host]) == (14 if many else 0), said
+        assert len([name for name, host in said.items() if host]) == (16 if many else 0), said
 
 
 def test_claude_code_s_version_is_a_version_and_never_another_package(world) -> None:
@@ -429,8 +516,16 @@ def test_a_role_s_option_passed_through_by_its_name_is_never_an_agent_s(home) ->
         (mcp_runs.setting_line("vm_cores", False, ""), "aw settings vm_cores --value <value>"),
         (mcp_runs.setting_line("vm_cores", False, "lab"), "aw settings vm_cores --host lab --value <value>"),
         (mcp_runs.setting_line("vm_cores", True, "lab"), "aw settings vm_cores --reset --host lab"),
+        (mcp_runs.release_line("pi"), "aw release pi"),
     ],
-    ids=["destroy, one host", "destroy, a host", "settings_set, none given", "settings_set, given", "a reset"],
+    ids=[
+        "destroy, one host",
+        "destroy, a host",
+        "settings_set, none given",
+        "settings_set, given",
+        "a reset",
+        "release",
+    ],
 )
 def test_a_gated_tool_s_line_for_a_terminal_names_a_host_only_where_one_was_given_or_placed(line, said) -> None:
     """X66's fault 2: destroy's refusal ended aw destroy ag2 --host= where no host was given, which a person would not

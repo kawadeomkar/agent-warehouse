@@ -319,7 +319,10 @@ def test_the_check_catches_what_it_is_for() -> None:
     assert _problem(recipes["vagrant"], recipes, ["destroy"]) is None
     assert _problem(recipes["test"], recipes, ["--role", "common", "--jobs", "4"]) is None
     assert _problem(recipes["test"], recipes, ["unit", "before", "pushing"]) is None
-    assert _problem(recipes["test"], recipes, ["sytsem"]) == "sytsem is none of unit, engine, molecule, role, system"
+    assert (
+        _problem(recipes["test"], recipes, ["sytsem"])
+        == "sytsem is none of unit, engine, molecule, role, system, marker, keeper, job, controller"
+    )
     assert _problem(recipes["lint"], recipes, ["synatx"]) is not None
     assert _problem(recipes["docs"], recipes, ["serv"]) is not None
     assert _problem(recipes["test"], recipes, ["--role", "Common"]) is not None
@@ -489,7 +492,7 @@ def test_the_aw_check_catches_what_it_is_for() -> None:
     assert _aw_problem([], VERBS["logs"], ["0123456789abcdef", "--follow"]) is None
     assert _aw_problem([], init, ["--check", "--no-prompt"]) is None
     assert _aw_problem([], init, ["--migrate"]) == "no option --migrate"
-    assert _aw_problem([], init, ["--export=x"]) == "no option --export"
+    assert _aw_problem([], init, ["--take-over=x"]) == "no option --take-over"
     assert _aw_problem([], init, ["--address", "pve.lan", "and", "then"]) is None
     [(_, _, before, verb, words)] = _aw_commands_in("run `aw --attended=1 deploy alpha --only configure` once")
     assert (before, verb, words) == (["--attended=1"], "deploy", ["alpha", "--only", "configure"])

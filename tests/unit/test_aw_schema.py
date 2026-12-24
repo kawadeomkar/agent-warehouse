@@ -36,6 +36,7 @@ SSH_FINGERPRINT = "SHA256:" + "uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s"
 # options with a pattern of characters: --address, --host, --token-user, --token-id, --token-secret-file,
 # --github-user, --storage and --bridge.
 OUTSIDE_INIT_S = ["a'b", 'a"b', "a b", "$(x)", "a`b", "a;b", "a\nb", "ålpha"]
+AGE_RECIPIENT = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"
 
 # What each pattern takes and refuses: (taken, refused). Each value comes from today's test that gives it to the same
 # pattern - tests/unit/test_justfile.py, unless the comment names test_vm_size.py, test_vm_repos.py or tools/check's own
@@ -231,6 +232,16 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
         ["~/.config/pve-token", "pve-token", "", "~/my secrets/token", "a'b", "-lead"],
         ["a\nb", "a\tb", "a\rb", "\x7f", "\x00"],
     ),
+    "age_recipient": (
+        [AGE_RECIPIENT, ""],
+        [
+            AGE_RECIPIENT.upper(),
+            "age1" + "b" * 58,
+            AGE_RECIPIENT + "x",
+            "AGE-SECRET-KEY-1" + "Q" * 58,
+            AGE_RECIPIENT + " ",
+        ],
+    ),
     # GIVEN's off, the other host's on; test_tailscale_is_on_or_off.
     "on_off": (["on", "off", ""], ["yes"]),
     # This file's own: today's tests give --certificate none.
@@ -306,6 +317,51 @@ CASES: dict[str, tuple[list[str], list[str]]] = {
             FLEET_ID + " ",
             "6f1c2a3b4-d5e-4f60-8a7b-9c0d1e2f3a4b",
             "none",
+        ],
+    ),
+    # The day an adopted machine's marker names (card J5): four digits, two and two, whole.
+    "date": (
+        ["2026-12-06", "0000-00-00", "9999-99-99"],
+        [
+            "",
+            "2026-12-6",
+            "26-12-06",
+            "2026/12/06",
+            "2026-12-06\n",
+            " 2026-12-06",
+            "2026-12-06T00:00",
+            "\uff12\uff10\uff12\uff16-12-06",
+        ],
+    ),
+    "account": (
+        ["pi", "_x", "Pi.X-1", "a" * 64],
+        ["", "-pi", ".pi", "pi x", "pi{{ x }}", "pi\x85x", "a" * 65, "pi\n", "pi/x", "pi@x"],
+    ),
+    # A listed machine's host name (card J1's, card J3's runner): a trailing dot, an underscore, 63 between dots and 253
+    # in all taken (a trailing dot beside them, review 326); a leading hyphen or dot, an empty label, a port, an
+    # account, a space, a pattern's character or a newline refused, and 64 between dots or 254 in all.
+    "machine_address": (
+        [
+            "build.example.net",
+            "NAS",
+            "my_box.example.",
+            "b" * 63,
+            ".".join(["c" * 63] * 4)[:253],
+            ".".join(["c" * 63] * 4)[:253] + ".",
+        ],
+        [
+            "",
+            "-oProxyCommand=x",
+            ".lan",
+            "a..b",
+            "box:22",
+            "me@box",
+            "box lan",
+            "box*",
+            "box\n",
+            "b" * 64,
+            ".".join(["c" * 63] * 4)[:254],
+            "[::1]",
         ],
     ),
 }
@@ -405,6 +461,7 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "token_user": {"ansible@pve": "ansible@pve!ansible"},
     "github_user": {"octocat": "octo_cat"},
     "secret_file": {"~/secrets/token": "~/secrets\ttoken"},
+    "age_recipient": {AGE_RECIPIENT: AGE_RECIPIENT[:-1]},
     "on_off": {"on": "yes"},
     "fingerprint": {EXAMPLE_FINGERPRINT: EXAMPLE_FINGERPRINT[:-3]},
     "assignment": {"vm_cores=8": "vm-cores=8"},
@@ -414,6 +471,9 @@ NEAR_MISSES: dict[str, dict[str, str]] = {
     "dependency_group": {"mcp": "dev"},
     "release_tree": {".": "..", "~/agent-warehouse": "agent-warehouse"},
     "fleet_id": {FLEET_ID: FLEET_ID.replace("-", "_")},
+    "date": {"2026-12-06": "2026-12-6"},
+    "account": {"pi": "-pi"},
+    "machine_address": {"build.example.net": "build.example..net"},
 }
 # What a pattern is written with, which no words may hold: a person reads the words, never a regular expression.
 PATTERN_CHARACTERS = "[]{}\\|?*^$"

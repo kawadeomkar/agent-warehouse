@@ -26,10 +26,10 @@ a sentence. The mark says a configuration was read, not that the pool was, so in
 Member.read, engine/fleet.py's (and status's, card G16): a workflow owns a VM again through that reader, never through
 Member.read of one configuration (tests/unit/test_aw_ownership.py's scan).
 
-`owned(member)` returns an `Owned`, which nothing else makes but card E18's two roads below, each marking its own
-(`Owned.road`): the VM a change may be made on, by its node and VMID, with
-its name, its SMBIOS UUID and the digest of the configuration the decision was made from. Made by hand it is a
-TypeError, and so is a copy made by `dataclasses.replace`; `NotOwned`, saying why, where `refusal` refuses the member.
+`owned(member)` returns an `Owned`, which nothing else makes but the three roads below beside it (cards E18, E16 and
+E17), each marking its own (`Owned.road`): the VM a change may be made on, by its node and VMID, with its name, its
+SMBIOS UUID and the digest of the configuration the decision was made from. Made by hand it is a TypeError, and so is a
+copy made by `dataclasses.replace`; `NotOwned`, saying why, where `refusal` refuses the member.
 The client's writes of a VM (pve/client.py) and engine/record.py's writer take an Owned and refuse anything else, a
 read's target above all, and hold the VM at its VMID to the Owned's: each write that reads the VM's configuration first
 holds its identity to the Owned's, a deletion its digest too, and a configuration's write sends the Owned's digest, so
@@ -37,9 +37,10 @@ that Proxmox refuses it where the configuration is no longer the one the decisio
 VMID above all (docs/architecture/failure-modes.md, "VMID allocation is racy").
 
 `building(member, job=, clone=)` returns a `Building`, which nothing else makes either: the VM a golden image is built
-in (card E18), the one thing a conversion to a template is made on (pve/client.py's `to_template`), from a fresh read of
-a VM whose record is of kind build, or golden once the run has written the golden's record on it, and names its own
-UUID, whose job is the asking run's own and whose VMID its own clone's task made; never a template, never a VM of the
+in (card E18), or the base template through the API (card E16), the one thing a conversion to a template is made on
+(pve/client.py's `to_template`), from a fresh read of a VM whose record is of kind build, or golden or template once the
+run has written the golden's or the template's record on it, and names its own UUID, whose job is the asking run's own
+and whose VMID its own clone's task made, or its own create's (E16); never a template, never a VM of the
 fleet (a record of kind vm), never another run's build VM, never a clone of a golden (whose record names the golden's
 UUID). E18's order: the golden's record written on the build VM, read back as a clone would read it, the
 Building made from that read, and converted, so that the conversion holds the digest of the configuration that holds
@@ -47,18 +48,21 @@ the golden's record.
 `build_refusal` says why not, as `refusal` does for `owned`. The two never make one another: an Owned is never
 converted, and a Building is never written as a VM of the fleet is.
 
-Two roads beside `owned` make an Owned of what is no VM of the fleet's, each for card E18 alone and never by loosening
-`owned`: `built(member, job=, clone=)`, the asking run's own build VM, at the VMID its own clone made, with no record
-yet but the one line its clone was sent with, naming the run's job (`build_notes`), so its first write is the build's
-record, or a build's or a golden's record naming its own UUID and the run's job, for the build's writes, its stop and
+Two roads beside `owned` make an Owned of what is no VM of the fleet's, each for an image's build alone (cards E18 and
+E16) and never by loosening `owned`: `built(member, job=, clone=)`, the asking run's own build VM, at the VMID its own
+clone made, or its own create (a `create` Task, E16's), with no record yet but the one line its clone or create was sent
+with, naming the run's job (`build_notes`), so its first write is the build's record, or a build's, a golden's or a
+template's record naming its own UUID and the run's job, for the build's writes, its stop and
 its deletion where the build fails; and `aged(member)`, an image of this engine's whose age alone may delete it: a
 golden, a template whose record is a golden's, or a build VM a run left, whose record is a build's or a golden's, each
 naming its own UUID and carrying it alone. Its age is its caller's to judge, by proxmox.py's `golden_collectable` and
 `build_leftovers`, from the same read, and the deletion holds the digest of that read; an aged Owned of a VM that is no
 template, a build VM a run left, which may run, is stopped too on the way to its deletion, the stop holding that digest
 as the deletion does, and a golden's never (`Owned.template`). `built_refusal` and `aged_refusal` say why not. A
-template's record is read as any member's is, which only these two read: `refusal` and `build_refusal` refuse a template
-first.
+template's record is read as any member's is, which only these two and `replaced_refusal` read: `refusal` and
+`build_refusal` refuse a template first. A third road beside `owned`, `replaced(member, template_id)`, for the seed
+route's rebuild alone (card E17): this engine's base template at its ID, a template whose record is a template's naming
+its own UUID and carrying it alone, deleted as an aged one is and never stopped; `replaced_refusal` says why not.
 
 Plain code: the standard library, and of the package pve/record.py's rules and pve/answers.py's records of what was read
 alone; nothing of engine/, and not the client, which imports it (tests/unit/test_aw_ownership.py).
@@ -74,6 +78,7 @@ from .answers import Task, VmConfig
 
 __all__ = [
     "BUILD_NOTES",
+    "DELETED_ONLY",
     "IDENTITY",
     "KIND",
     "ROADS",
@@ -91,6 +96,8 @@ __all__ = [
     "image_vm",
     "owned",
     "refusal",
+    "replaced",
+    "replaced_refusal",
 ]
 
 # The kind of guest the fleet's members are: a Proxmox VM (card J3 adds the machine that is none).
@@ -99,14 +106,18 @@ KIND = "vm"
 # carries the first, then the run writes the second on it, reads it back as a clone would, and converts (card E18).
 BUILD = "build"
 GOLDEN = "golden"
+# §16.4
+TEMPLATE = "template"
 # A VM's identity, its SSH host key's name: this prefix and its SMBIOS UUID (proxmox.ssh_host_key_alias).
 IDENTITY = "agent-warehouse-"
 # What an Owned made by anything but owned() is told.
 MADE_BY_OWNED = (
-    "an Owned is made by ownership.owned, built or aged alone, from a member its check passed: never by hand, nor by"
-    " dataclasses.replace of one"
+    "an Owned is made by ownership.owned, built, aged or replaced alone, from a member its check passed: never by"
+    " hand, nor by dataclasses.replace of one"
 )
-ROADS = ("owned", "built", "aged")
+ROADS = ("owned", "built", "aged", "replaced")
+# §16.5
+DELETED_ONLY = ("aged", "replaced")
 BUILD_NOTES = "A golden image's build VM of the job {job}, which no fleet command reaches."
 # What a Building made by anything but building() is told.
 MADE_BY_BUILDING = (
@@ -286,10 +297,12 @@ class Building:
 
 
 def _cloned(member: Member, clone: Task | None) -> bool:
-    """Whether clone is the task of a clone that made member: a clone's Task, as the asking run's own clone call gave
-    it (pve/client.py's clone) or its own job record keeps it, for member's node and VMID. Never read from the member
-    or its record, which anyone may write."""
-    return isinstance(clone, Task) and clone.kind == "clone" and clone.vmid == member.vmid and clone.node == member.node
+    """Whether clone is the task of a clone, or a create, that made member: its Task, as the asking run's own call gave
+    it (pve/client.py's clone, pve/storage.py's create_from_import) or its own job record keeps it, for member's node
+    and VMID. Never read from the member or its record, which anyone may write."""
+    if not isinstance(clone, Task) or clone.kind not in ("clone", "create"):
+        return False
+    return clone.vmid == member.vmid and clone.node == member.node
 
 
 def _twins(member: Member) -> str:
@@ -399,11 +412,11 @@ def owned(member: Member, *, job: str = "", clone: Task | None = None, unrecorde
 
 def build_refusal(member: Member, job: str = "", clone: Task | None = None) -> str:
     """Why member is not a build VM of the asking run's own, which it may make a template, "" where it is: a VM that is
-    no template, whose record is of kind build, or golden once the run has written the golden's record on it (card
-    E18's order: the golden's record written, read back as a clone would read it, the Building made from that read,
-    then the conversion, which holds that read's digest), and names its own UUID and the asking run's job, at the VMID
-    the asking run's own clone made (job and clone, as refusal() takes them), carrying its UUID alone. A clone of a
-    golden carries the golden's record, which names the golden's UUID, not its own: a copy, refused."""
+    no template, whose record is of kind build, or golden or template once the run has written that record on it (card
+    E18's order: the record written, read back as a clone would read it, the Building made from that read, then the
+    conversion, which holds that read's digest), and names its own UUID and the asking run's job, at the VMID the
+    asking run's own clone or create made (job and clone, as refusal() takes them), carrying its UUID alone. A clone of
+    a golden carries the golden's record, which names the golden's UUID, not its own: a copy, refused."""
     said = member.said
     if member.kind != KIND:
         return f"{said} is no Proxmox VM, which is all this host's runs change"
@@ -418,7 +431,7 @@ def build_refusal(member: Member, job: str = "", clone: Task | None = None) -> s
         )
     if member.recorded == KIND:
         return f"{said} holds a VM's record, a VM of the fleet, which is never made a template"
-    if member.recorded not in (BUILD, GOLDEN):
+    if member.recorded not in (BUILD, GOLDEN, TEMPLATE):
         return (
             f"{said} holds a {member.recorded}'s record and is no template, so it is a copy of another's notes: it is"
             " never made a template"
@@ -467,8 +480,9 @@ def build_notes(job: str) -> str:
 
 def built_refusal(member: Member, job: str = "", clone: Task | None = None) -> str:
     """Why member is not the asking run's own build VM to write, stop or delete, "" where it is: no template, at the
-    VMID its own clone made (job and clone, as refusal() takes them), with no record yet, or a build's or a golden's
-    naming its own UUID and that run's job, carrying its UUID alone (the module's docstring)."""
+    VMID its own clone or create made (job and clone, as refusal() takes them), with no record yet, or a build's, a
+    golden's or a template's naming its own UUID and that run's job, carrying its UUID alone (the module's
+    docstring)."""
     said = member.said
     if member.kind != KIND:
         return f"{said} is no Proxmox VM, which is all this host's runs change"
@@ -486,7 +500,7 @@ def built_refusal(member: Member, job: str = "", clone: Task | None = None) -> s
             " this run's, and no build writes or deletes it"
         )
     if member.recorded:
-        if member.recorded not in (BUILD, GOLDEN):
+        if member.recorded not in (BUILD, GOLDEN, TEMPLATE):
             return f"{said} holds a {member.recorded}'s record, which is no build's: no build writes it"
         if not member.record_uuid or block.copied({"uuid": member.record_uuid}, member.uuid):
             return f"{said}'s {member.recorded} record does not name its own UUID, so it is a copy of another's notes"
@@ -544,3 +558,37 @@ def aged(member: Member) -> Owned:
     if not member._read:
         raise TypeError(NOT_READ)
     return Owned(member, _MINT, "aged")
+
+
+def replaced_refusal(member: Member, template_id: int) -> str:
+    """Why member is not this engine's base template at template_id, which the seed route's rebuild deletes first,
+    "" where it is (the module's docstring)."""
+    said = member.said
+    if member.kind != KIND:
+        return f"{said} is no Proxmox VM, which is all this host's runs change"
+    if member.vmid != template_id:
+        return f"{said} is not at the base template's ID, {template_id}: no rebuild of it deletes it"
+    if member.unread:
+        return member.unread
+    if not member.template or member.recorded != TEMPLATE:
+        return (
+            f"{said} is no template with a record of this engine's base template in its notes, so this fleet did not"
+            " make it as one: no rebuild deletes it"
+        )
+    if not member.uuid or not member.record_uuid or block.copied({"uuid": member.record_uuid}, member.uuid):
+        return f"{said}'s {member.recorded} record does not name its own UUID, so it is a copy: it is never deleted"
+    return _twins(member)
+
+
+def replaced(member: Member, template_id: int) -> Owned:
+    """The Owned this engine's base template at template_id is deleted through before the seed route builds it
+    again: NotOwned, saying why, where replaced_refusal() says it is not one; TypeError for a member no reader made
+    (Member.read)."""
+    if not isinstance(member, Member):
+        raise TypeError("replaced() judges a Member, what a reader read of a member of the pool")
+    why = replaced_refusal(member, template_id)
+    if why:
+        raise NotOwned(why)
+    if not member._read:
+        raise TypeError(NOT_READ)
+    return Owned(member, _MINT, "replaced")

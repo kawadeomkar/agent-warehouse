@@ -2,12 +2,15 @@
 what it answered read back bounded and typed (docs/architecture/engine/10-guest.md §16.10).
 
 `helper(job, target, verb, words, ...)` is the one way the engine sends a program to a machine. It sends guest/
-bundle.py's script, always (nothing is installed on a machine), with the verb, its words and what it is asked inside
-it, then `stdin`, the verb's own input, after the script's marked end; the command line is the machine's interpreter
-given the bootstrap and nothing else, so no word of the verb's, nothing it is asked and nothing of its input is ever on
-the argument list of the `ssh` child. It runs under the runner's limits (a line of 16 MiB, 45 s in all, 20 s
-to say anything), `limits.seconds` being the call's whole time, a second session's and the parse of the answer
-included, and `LINES` lines at most where the limits set no bound on them.
+bundle.py's script, with the verb, its words and what it is asked inside it, then `stdin`, the verb's own input, after
+the script's marked end; the command line is the machine's interpreter given the bootstrap and nothing else, so no word
+of the verb's, nothing it is asked and nothing of its input is ever on the argument list of the `ssh` child. Given the
+run's `Installed` (card F9), where the machine's installed program is this release's and root's alone, read once a run
+of each machine, it runs that program instead, the verb its one word on the command line, its words and what it is
+asked framed on standard input (bundle.entry); elsewhere the script, said once by an event. It runs under the
+runner's limits (a line of 16 MiB, 45 s in all, 20 s to say anything), `limits.seconds` being the call's whole
+time, the installed program's read, a second session's and the parse of the answer included, and `LINES` lines at most
+where the limits set no bound on them.
 
 As root (`as_root`, the default), through `sudo` by its path, with its messages in the C locale so that its words are
 sudo's own: `sudo -n` first; and only where that is refused for want of a password, in sudo's words or sudo-rs's, and
@@ -42,11 +45,12 @@ words at login, is dropped, as the bootstrap drops what comes before its mark) a
 status, each line it printed after that parsed as JSON - NaN, Infinity and a nesting past `DEPTH_MOST` refused - and
 every string in it, keys too, made one plain line (`text.one_line`), and what it said on its standard error as one
 plain line. `NotRun`: the verb never started, no line of the bootstrap's: `sudo` refused it (`sudo` true) or the
-machine's interpreter could not be run, with what was said. `NotAnswered`: no answer to take - the machine not reached
-(ssh's own 255, or nothing said within its time: `reached` false), the verb out of its time (its answer's parse too),
-ended with what the run started for it and the lines it printed before kept, parsed, where every one parses within
-`KEPT_SECONDS`; more than it may send, in bytes or in lines, or a line that is not JSON: refused whole, nothing of it
-kept.
+machine's interpreter could not be run, with what was said; or its Python is older than the helper's floor
+(`bundle.FLOOR`), which the script refuses before it compiles a source, said with the version it sent. `NotAnswered`:
+no answer to take - the machine not reached (ssh's own 255, or nothing said within its time: `reached` false), the
+verb out of its time (its answer's parse too), ended with what the run started for it and the lines it printed before
+kept, parsed, where every one parses within `KEPT_SECONDS`; more than it may send, in bytes or in lines, or a line
+that is not JSON: refused whole, nothing of it kept.
 
 Standard library only; asyncio is imported inside the coroutine that runs a verb.
 """
@@ -110,6 +114,20 @@ REFUSAL_GRACE = 2.0
 # may have cut it partway through the password: an end of it that begins one of the password's forms is struck too.
 # What the runner keeps of a cut is the bound's bytes, less the control characters and the spaces at the ends it drops.
 CUT_NEAR = 1024
+# §16.10
+PART_MOST = 1000
+# §16.10
+READ_INSTALLED = (
+    "import hashlib, os, pathlib, stat, sys; p, o = sys.argv[1], int(sys.argv[2]); "
+    "f = lambda x: os.lstat(x) if os.path.lexists(x) else None; "
+    "h = lambda x, k, u=(): (i := f(x)) is not None and k(i.st_mode) and i.st_uid in (o, *u) "
+    "and (not i.st_mode & 0o022 or bool(u) and bool(i.st_mode & stat.S_ISVTX)); "
+    "d = list(pathlib.PurePosixPath(p).parents); r = lambda x: (x.read(1 << 24), x.close())[0]; "
+    "print('missing' if f(p) is None else hashlib.sha256(r(open(p, 'rb'))).hexdigest() "
+    "if os.path.isabs(p) and h(p, stat.S_ISREG) and h(str(d[0]), stat.S_ISDIR) "
+    "and all(h(str(x), stat.S_ISDIR, (0,)) for x in d[1:]) else 'not held')"
+)
+DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 # The characters bash's printf %q puts a backslash before in printable text (its sh_backslash_quote's table), beside
 # a hash first, and a tilde first or after a colon or an equals sign; and the two a C string's escape does.
 SHELL_QUOTED = frozenset(" \t\n!\"$&'()*,;<>?[\\]^`{|}")
@@ -130,8 +148,8 @@ class Answer:
 class NotRun:
     """The verb never started: sudo refused it, or the interpreter it ran ended before its bootstrap's line (sudo true:
     under -n, or with the one password sent), asked true where sudo refused for want of a password; or (sudo false)
-    the machine's interpreter could not be run, or the shell sudo ran was not given its word. What was said, one plain
-    line."""
+    the machine's interpreter could not be run or is older than the helper's floor, or the shell sudo ran was not
+    given its word. What was said, one plain line."""
 
     said: str
     sudo: bool
@@ -367,10 +385,13 @@ def _struck(result: runner.Result, forms: tuple[Secret, ...], bound: int) -> run
     return runner.Done(result.status, lines, said)
 
 
-def command(python: str, become_exe: str | None, password: bool = False) -> list[str]:
-    """The command line that runs the helper's script on a machine: python given the bootstrap, as root through
-    become_exe in the C locale where it is given - -n, or with password -S -p '' - and nothing else."""
-    run = bundle.command(python)
+def command(
+    python: str, become_exe: str | None, password: bool = False, installed: str | None = None, verb: str = ""
+) -> list[str]:
+    """The command line that runs the helper's script on a machine: python given the bootstrap, or the program
+    installed at installed given verb, as root through become_exe in the C locale where it is given - -n, or with
+    password -S -p '' - and nothing else."""
+    run = bundle.command(python, installed, verb)
     if become_exe is None:
         return run
     sudo = [become_exe, "-S", "-p", "", "-H"] if password else [become_exe, "-n", "-H"]
@@ -408,11 +429,34 @@ def _outcome(
         why = f"it did not answer as the helper does: no line of the bootstrap's (exit {result.status})"
         return NotRun(said or why, sudo=sudo)
     try:
-        return Answer(result.status, _parsed(after, until, forms), said)
+        lines = _parsed(after, until, forms)
     except _Garbled as garbled:
         return NotAnswered(str(garbled), reached=True)
     except _Late:
         return NotAnswered(f"it took longer than {limits.seconds:g} s", reached=True)
+    return below(result.status, lines) or Answer(result.status, lines, said)
+
+
+def below(status: int, lines: tuple[object, ...]) -> NotRun | None:
+    """The script's refusal of a Python older than bundle.FLOOR (bundle.FLOOR_REFUSAL) as a NotRun naming the floor,
+    and the version it sent where that is VERSION_PARTS whole numbers, each under PART_MOST, below the floor; None
+    for any other answer."""
+    if status != bundle.BELOW or len(lines) != 1:
+        return None
+    (document,) = lines
+    if not isinstance(document, dict) or set(document) != {bundle.BELOW_KEY}:
+        return None
+    floor = ".".join(map(str, bundle.FLOOR))
+    sent = document[bundle.BELOW_KEY]
+    if (
+        isinstance(sent, list)
+        and len(sent) == bundle.VERSION_PARTS
+        and all(type(part) is int and 0 <= part < PART_MOST for part in sent)
+        and tuple(sent) < bundle.FLOOR
+    ):
+        version = ".".join(map(str, sent))
+        return NotRun(f"its Python is {version}, older than the helper's floor, Python {floor}", sudo=False)
+    return NotRun(f"its Python is older than the helper's floor, Python {floor}", sudo=False)
 
 
 async def _let_in(held: runner.Held, wait: float, started: Callable[[str], bool]) -> bool:
@@ -527,6 +571,70 @@ async def _with_password(
     return outcome
 
 
+def unusable(result: runner.Result, digest: str) -> str:
+    """Why READ_INSTALLED's result says the installed program is not one to run, "" where it is: this release's
+    (digest), a file root alone may write in folders root alone may write, up to /."""
+    if not isinstance(result, runner.Done) or result.status != 0 or len(result.lines) != 1:
+        return "could not be read"
+    found = result.lines[0].strip()
+    if found == "missing":
+        return "is not there"
+    if found == "not held":
+        return "is not a file root alone may change, in a folder root alone may change"
+    if not DIGEST.fullmatch(found):
+        return "could not be read"
+    return "" if found == digest else "is not this release's"
+
+
+class Installed:
+    """The helper configure installs on a machine (bundle.installed), at path, owned by owner and digest's: whether to
+    run it read once a run on each machine (usable), and the sent form taken where it is not, said by an event."""
+
+    def __init__(self, path: str = bundle.INSTALLED, digest: str | None = None, owner: int = 0) -> None:
+        self.path = path
+        self.digest = bundle.installed_digest() if digest is None else digest
+        self.owner = owner
+        self._found: dict[tuple[str | None, str], bool | asyncio.Task[bool]] = {}
+
+    async def usable(
+        self,
+        job: Job,
+        target: runner.Target,
+        env: Mapping[str, str],
+        python: str,
+        limits: runner.Limits,
+        started: Callable[[Process], None] | None,
+    ) -> bool:
+        """Whether target's installed program is the one to run, read on the first call of the run for target."""
+        import asyncio
+
+        key = (target.identity, target.address)
+        held = self._found.get(key)
+        if isinstance(held, bool):
+            return held
+        loop = asyncio.get_running_loop()
+        if held is None or held.get_loop() is not loop:
+            held = self._found[key] = loop.create_task(self._read(job, target, env, python, limits, started))
+        found = self._found[key] = await asyncio.shield(held)
+        return found
+
+    async def _read(
+        self,
+        job: Job,
+        target: runner.Target,
+        env: Mapping[str, str],
+        python: str,
+        limits: runner.Limits,
+        started: Callable[[Process], None] | None,
+    ) -> bool:
+        argv = [python, "-I", "-B", "-c", READ_INSTALLED, self.path, str(self.owner)]
+        why = unusable(await runner.run(job, target, argv, None, limits, env, started), self.digest)
+        if why:
+            said = f"the helper installed at {self.path} {why}: it is sent on standard input"
+            job.emit("step", target.identity, said, helper="sent")
+        return not why
+
+
 async def helper(
     job: Job,
     target: runner.Target,
@@ -542,12 +650,13 @@ async def helper(
     python: str = bundle.PYTHON,
     become_exe: str = SUDO,
     started: Callable[[Process], None] | None = None,
+    installed: Installed | None = None,
 ) -> Outcome:
     """verb run with its words on target by the helper's script, a child of job's run under limits, as root unless
     as_root is false: asked, what the verb is given ({} unless given), inside the script; stdin, the verb's own input,
     after it. password, the run's, is asked for its secret only where sudo -n refused for want of one, and sends it once
-    at most; started(process) for each ssh started. Refused (runner's) where a value is not one the call takes, before
-    anything starts."""
+    at most; started(process) for each ssh started; installed, the run's, the installed program run where usable.
+    Refused (runner's) where a value is not one the call takes, before anything starts."""
     if isinstance(stdin, Secret) or not isinstance(stdin, bytes):
         raise runner.Refused(
             "a verb's standard input is bytes, never a Secret: a secret goes on the standard input of the one plain"
@@ -561,6 +670,8 @@ async def helper(
         raise runner.Refused("limits is a Limits")
     if password is not None and not isinstance(password, Password):
         raise runner.Refused("a sudo password is the run's Password (remote.Password), made once for the run")
+    if installed is not None and not isinstance(installed, Installed):
+        raise runner.Refused("an installed helper is the run's Installed (remote.Installed), made once for the run")
     if limits.lines is None:
         limits = dataclasses.replace(limits, lines=LINES)
     try:
@@ -569,7 +680,16 @@ async def helper(
         raise runner.Refused(str(error)) from None
     become = become_exe if as_root else None
     until = time.monotonic() + limits.seconds
-    first = await runner.run(job, target, command(python, become), [script, stdin], limits, env, started)
+    path, given = None, limits
+    if installed is not None and verb in bundle.VERBS:
+        if await installed.usable(job, target, env, python, limits, started):
+            path = installed.path
+            script = bundle.entry(words, {} if asked is None else asked).encode("utf-8")
+        if (left := until - time.monotonic()) <= 0:
+            return NotAnswered(f"it took longer than {limits.seconds:g} s", reached=True)
+        given = dataclasses.replace(limits, seconds=left)
+    run = command(python, become, installed=path, verb=verb)
+    first = await runner.run(job, target, run, [script, stdin], given, env, started)
     outcome = _outcome(first, limits, as_root, until, () if password is None else password.forms())
     wants = as_root and _wants_a_password(first)
     if wants and isinstance(outcome, NotRun):
@@ -590,7 +710,7 @@ async def helper(
             return outcome
         if until - time.monotonic() <= REFUSAL_GRACE:
             return late
-        second = command(python, become, password=True)
+        second = command(python, become, password=True, installed=path, verb=verb)
         return await _with_password(job, target, second, script + stdin, password, secret, limits, until, env, started)
     finally:
         if first_send:

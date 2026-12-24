@@ -309,11 +309,17 @@ async def _answered(context: Context, built: Question, fd: int, out: IO[str]) ->
         typed = (await _line(context, fd, out, _prompt(built.text), echo=False)).rstrip("\r\n")
         return Secret(typed) if typed else built.default
     if not built.choices:
-        typed = (await _line(context, fd, out, _prompt(built.text), echo=True)).strip()
+        typed = trimmed(await _line(context, fd, out, _prompt(built.text), echo=True))
         return typed or built.default
     if choose.can_choose(sys.stdin, out):
         return await _menu(context, built, fd, out)
     return await _typed_choice(context, built, fd, out)
+
+
+def trimmed(line: str) -> str:
+    """A typed line's answer: the line without the spaces and tabs around it and its end; any other character kept, so
+    that a question that takes an exact answer (a machine's name, card J9) refuses one with a control key in it."""
+    return line.strip(" \t\r\n")
 
 
 def _prompt(text: str) -> str:

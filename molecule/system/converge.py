@@ -1,9 +1,10 @@
 """The system scenario's driver: the system play converged on a container by layer 1's child, as the new engine
 converges a machine (docs/architecture/testing.md §11.3).
 
-converge.yml runs this here, with Molecule's Python, given the container's name. It makes a job and its run's
-directory in a fleet home of the scenario's own (`MOLECULE_EPHEMERAL_DIRECTORY`), never the developer's; makes the
-play's variables as the engine makes them, from the settings alone: what the scenario sets is in that fleet's
+converge.yml runs this here, with Molecule's Python, given the container's name, and side_effect.yml once given the kind
+`machine` after it, which lays a machine's profile (guest/wiring.py's `profile`) under the settings. It makes a job and
+its run's directory in a fleet home of the scenario's own (`MOLECULE_EPHEMERAL_DIRECTORY`), never the developer's; makes
+the play's variables as the engine makes them, from the settings alone: what the scenario sets is in that fleet's
 settings.yml, written by the overrides' writer (`FLEET`), or given for the run as --set gives it (`RUN`), and the
 overrides' resolve of them is made the play's variables by guest/wiring.py's `role_variables`, with nothing else, no
 group_vars or host_vars beside the play or the inventory the child reads (refused before the child starts); writes them
@@ -15,11 +16,12 @@ scenario's own Ansible was given (ANSIBLE_COLLECTIONS_PATH), the first of it tha
 address and starts no ssh. The machine's identity is made from the container's name, and a key is filed under it in a
 known-hosts file of the scenario's own, since layer 1 refuses a machine with none; no ssh ever reads it.
 
-Each event of the play is printed as it comes, a line each, and last one line of JSON: the child's exit status and its
-counts, which `CONVERGED` in the scenario's own folder keeps too, a line for each converge. It exits 0 only where the
-play ran whole and no task failed or was unreachable; converge.yml reads the line's `changed`, so that Molecule's
-idempotence stage holds the second converge to none, and verify.yml reads the record, so that the first converge is
-held to have changed something: an idempotence over a count that is always 0 would hold nothing.
+Each event of the play is printed as it comes, a line each, and last one line of JSON: the child's exit status, its
+counts and the digest of the helper the play installs, which `CONVERGED` in the scenario's own folder keeps too, a line
+for each converge. It exits 0 only where the play ran whole and no task failed or was unreachable; converge.yml reads
+the line's `changed`, so that Molecule's idempotence stage holds the second converge to none, and verify.yml reads the
+record, so that the first converge is held to have changed something (an idempotence over a count that is always 0
+would hold nothing) and the helper on the container to be the one it installs.
 """
 
 from __future__ import annotations
@@ -38,18 +40,20 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "lib"))
 
 from claude_vm.fleet import overrides, paths
-from claude_vm.guest import layer1, system, wiring
+from claude_vm.guest import bundle, layer1, system, wiring
 from claude_vm.runs import job as jobs
 from claude_vm.runs import rundir
 from claude_vm.ssh import hostkeys, runner
 
-# What the scenario sets, as a person sets it: in the fleet's settings.yml, the person's key, a placeholder; no Docker
-# Engine, whose daemon cannot run in the container; a global npm package, so that dev_tools' read of npm's global list
-# and its install run here. And for the run, as --set gives it: a container has no cloud-init to wait for.
+# What the scenario sets, as a person sets it: in the fleet's settings.yml, the person's key, a placeholder; an
+# automation account beside the person's, which a machine's profile lays none of; no Docker Engine, whose daemon cannot
+# run in the container; a global npm package, so that dev_tools' read of npm's global list and its install run here.
+# And for the run, as --set gives it: a container has no cloud-init to wait for.
 FLEET = {
     "vm_ssh_public_keys": [
         "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMoleculeTestKeyDoNotUse0000000000000000000 molecule@test"
     ],
+    "vm_automation_user": "aw",
     "dev_tools_install_docker": False,
     "dev_tools_npm_global_packages": ["cowsay"],
 }
@@ -89,10 +93,11 @@ def _settings(home: paths.Home, environ: dict[str, str]) -> dict[str, overrides.
     return overrides.resolve(home, None, overrides.run_values(RUN, secrets=(), environ=environ), environ=environ)
 
 
-def _document(home: paths.Home, environ: dict[str, str]) -> dict[str, object]:
+def _document(home: paths.Home, environ: dict[str, str], kind: str) -> dict[str, object]:
     """The play's variables, from the settings alone: their resolve made the play's variables by role_variables for
-    every part of the play."""
-    return wiring.role_variables(_settings(home, environ), NAME, system.PARTS)
+    every part of the play, under the kind's profile, a machine's with the account as its own."""
+    laid = wiring.profile(kind, ACCOUNT) if kind == wiring.KIND_MACHINE else wiring.profile(kind)
+    return wiring.role_variables(_settings(home, environ), NAME, system.PARTS, laid)
 
 
 def _nothing_beside(*folders: Path) -> None:
@@ -108,7 +113,7 @@ def _said(event: jobs.Event) -> None:
     print(f"{data.get('status', event.kind)}: {data.get('part') or '-'}: {event.text}", flush=True)
 
 
-def main(container: str) -> int:
+def main(container: str, kind: str = wiring.KIND_VM) -> int:
     scenario = Path(os.environ["MOLECULE_EPHEMERAL_DIRECTORY"])
     environ = {"AGENT_WAREHOUSE_HOME": str(scenario / "aw"), "HOME": os.environ["HOME"]}
     home = paths.home(REPO, environ)
@@ -123,7 +128,7 @@ def main(container: str) -> int:
     try:
         rundir.make(job)
         job.listen(_said)
-        written = system.variables(rundir.path_for(job, "vars.json"), _document(home, environ), secrets=())
+        written = system.variables(rundir.path_for(job, "vars.json"), _document(home, environ, kind), secrets=())
         _nothing_beside(system.PLAY.parent, written.parent)
         ended = asyncio.run(
             layer1.run(
@@ -149,7 +154,13 @@ def main(container: str) -> int:
     if ended.status != 0:
         print(ended.said, file=sys.stderr)
     said = json.dumps(
-        {"status": ended.status, "failed": counts.failed, "unreachable": counts.unreachable, "changed": counts.changed}
+        {
+            "status": ended.status,
+            "failed": counts.failed,
+            "unreachable": counts.unreachable,
+            "changed": counts.changed,
+            "helper": bundle.installed_digest(),
+        }
     )
     with open(scenario / CONVERGED, "a") as record:
         record.write(said + "\n")
@@ -158,6 +169,6 @@ def main(container: str) -> int:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: converge.py <the container's name>")
-    sys.exit(main(sys.argv[1]))
+    if len(sys.argv) not in (2, 3):
+        raise SystemExit("usage: converge.py <the container's name> [vm|machine]")
+    sys.exit(main(*sys.argv[1:]))

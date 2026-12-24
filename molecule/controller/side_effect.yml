@@ -1,0 +1,70 @@
+---
+# Review 523's M1, a run that stops part way finished by the next. driver.py stop leaves sshd holding the drop-in of a
+# release before and a drop-in sorting first that sets a look-up program; the role's run naming the owner's interface
+# writes its files, the table among them, and stops at its sshd assert. driver.py resume removes that drop-in, as the
+# assert's message says, and leaves the units and the ARP setting as a stop after their writes leaves them. The next
+# run writes nothing new, yet must load the table, reload sshd, reload systemd's units, restart the services and apply
+# the setting; verify.yml reads each.
+- name: Leave the control VM as the release before
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run driver.py stop on the container
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/driver.py"
+          - stop
+          - "{{ groups['controllers'] | first }}"
+      changed_when: true
+
+- name: Run the role naming the owner's interface, stopped at its sshd assert
+  hosts: controllers
+  gather_facts: true
+  tasks:
+    - name: Run the role until it stops
+      block:
+        - name: Run the role naming the owner's interface
+          ansible.builtin.include_role:
+            name: controller
+          vars:
+            controller_release: 0.0.0-scenario
+            controller_name: control.scenario.invalid
+            controller_bridge: agents0
+            controller_owner_interface: owner0
+
+        - name: Fail, as the run did not stop
+          ansible.builtin.fail:
+            msg: the role's run did not stop at its sshd assert
+      rescue:
+        - name: Assert the run stopped at its sshd assert
+          ansible.builtin.assert:
+            that: ansible_failed_task.name is search('Assert each account reads its own key file')
+            fail_msg: "the run stopped at {{ ansible_failed_task.name }}, not at its sshd assert"
+            quiet: true
+
+- name: Leave the control VM as the stop and the person left it
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run driver.py resume on the container
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/driver.py"
+          - resume
+          - "{{ groups['controllers'] | first }}"
+      changed_when: true
+
+- name: Run the role again naming the owner's interface
+  hosts: controllers
+  gather_facts: true
+  roles:
+    - role: controller
+      vars:
+        controller_release: 0.0.0-scenario
+        controller_name: control.scenario.invalid
+        controller_bridge: agents0
+        controller_owner_interface: owner0

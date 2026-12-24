@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 
 from claude_vm.schema import printer
 from claude_vm.schema.patterns import full
-from claude_vm.schema.words import PLACEHOLDER, Line
+from claude_vm.schema.words import PLACEHOLDER, VERBS, Line
 
 # A verb's values, by the field the handler receives each by.
 Values = Mapping[str, object]
@@ -76,6 +76,12 @@ def _on(values: Values, field: str) -> bool:
     """Whether a flag was given, or a value option given a value."""
     value = values.get(field)
     return value is True or (isinstance(value, str) and value != "")
+
+
+def _given(values: Values, field: str) -> bool:
+    """Whether a flag was given, or a value option given at all, even empty: what the dispatch's BY_OPTION reads."""
+    value = values.get(field)
+    return value is True or isinstance(value, str)
 
 
 def _words(values: Values, field: str) -> list[str]:
@@ -155,12 +161,18 @@ def _check_stage(values: Values) -> Filled | None:
     return {"stage": stage} if _on(values, "check") and stage else None
 
 
-_WRITES_ON_A_MACHINE = (("take_over", "--take-over"), ("remove_key", "--remove-key"))
+_WRITES_ON_A_MACHINE = (("adopt", "--adopt"), ("take_over", "--take-over"), ("remove_key", "--remove-key"))
 
 
 def _check_writes(values: Values) -> Filled | None:
     given = [option for field, option in _WRITES_ON_A_MACHINE if _on(values, field)]
     return {"option": given[0]} if _on(values, "check") and given else None
+
+
+def _adopt_where(values: Values) -> Filled | None:
+    if not _on(values, "adopt") or (_words(values, "names") and _text(values, "only") in ("", "configure")):
+        return None
+    return {"line": Line("deploy", {"names": PLACEHOLDER, "adopt": True}, host_flag="")}
 
 
 def _template_names(values: Values) -> Filled | None:
@@ -178,6 +190,10 @@ def _size(values: Values) -> Filled | None:
 
 def _repos_given(values: Values) -> Filled | None:
     return {} if _on(values, "repos") and _creates_nothing(values) else None
+
+
+def _push_given(values: Values) -> Filled | None:
+    return {} if _on(values, "push") and _creates_nothing(values) else None
 
 
 def _window(values: Values, names: list[str]) -> Line:
@@ -299,6 +315,81 @@ def _vault_rotate(values: Values) -> Filled | None:
     return {} if _on(values, "rotate") and others else None
 
 
+def _init_recipient(values: Values) -> Filled | None:
+    return {} if _given(values, "recipient") and not _given(values, "export") else None
+
+
+def _init_export(values: Values) -> Filled | None:
+    if not _given(values, "export"):
+        return None
+    longs = {option.field: option.long for option in VERBS["init"].options if option.long}
+    alone = ("export", "recipient", "no_prompt")
+    given = [
+        f"--{longs.get(field, field)}"
+        for field in (*longs, "detach")
+        if field not in alone and (_given(values, field) or _words(values, field))
+    ]
+    return {"given": ", ".join(given)} if given else None
+
+
+# §16.4
+PROXMOX_OWN = (
+    "address", "host", "token_user", "token_id", "token_secret_file", "storage", "bridge", "certificate", "pool",
+    "print_commands",
+)  # fmt: skip
+
+
+def _init_machines(values: Values) -> Filled | None:
+    if not _given(values, "machines"):
+        return None
+    longs = {option.field: option.long for option in VERBS["init"].options if option.long}
+    given = [f"--{longs[field]}" for field in PROXMOX_OWN if _given(values, field)]
+    return {"given": ", ".join(given)} if given else None
+
+
+def _init_confirm(values: Values) -> Filled | None:
+    given = [f"--{field}" for field in ("confirm", "list") if _given(values, field)]
+    if not given or _given(values, "import_"):
+        return None
+    return {"given": " and ".join(given), "them": "them" if len(given) > 1 else "it"}
+
+
+def _init_import(values: Values) -> Filled | None:
+    if not _given(values, "import_"):
+        return None
+    longs = {option.field: option.long for option in VERBS["init"].options if option.long}
+    alone = ("import_", "confirm", "list", "no_prompt")
+    given = [
+        f"--{longs.get(field, field)}"
+        for field in (*longs, "detach")
+        if field not in alone and (_given(values, field) or _words(values, field))
+    ]
+    return {"given": ", ".join(given)} if given else None
+
+
+def _init_rekey(values: Values) -> Filled | None:
+    if not _given(values, "rekey"):
+        return None
+    longs = {option.field: option.long for option in VERBS["init"].options if option.long}
+    alone = ("rekey", "host")
+    given = [
+        f"--{longs.get(field, field)}"
+        for field in (*longs, "detach")
+        if field not in alone and (_given(values, field) or _words(values, field))
+    ]
+    return {"given": ", ".join(given)} if given else None
+
+
+def _init_api_login(values: Values) -> Filled | None:
+    if not _on(values, "api_login"):
+        return None
+    longs = {option.field: option.long for option in VERBS["init"].options if option.long}
+    given = [
+        f"--{longs[field]}" for field in ("no_prompt", "print_commands", "check", "machines") if _on(values, field)
+    ]
+    return {"given": ", ".join(given)} if given else None
+
+
 # The commands the rules' sentences name whatever the values.
 _DEPLOY = Line("deploy", host_flag="")
 _PROVISION = Line("deploy", {"only": "provision"}, host_flag="")
@@ -324,6 +415,59 @@ _ALL: tuple[Rule, ...] = (
             "help_init": Line("help", {"command": "init"}),
             "secret_file": Line("init", {"token_secret_file": PLACEHOLDER}),
         },
+    ),
+    Rule(
+        "init.2",
+        ("init",),
+        "error: --recipient names the key that {export} seals its file to: give it beside --export",
+        _init_recipient,
+        {"export": Line("init", {"export": PLACEHOLDER})},
+    ),
+    Rule(
+        "init.3",
+        ("init",),
+        "error: {export} writes the fleet's export here and now, and nothing else: it takes no {given}",
+        _init_export,
+        {"export": Line("init", {"export": PLACEHOLDER})},
+    ),
+    Rule(
+        "init.5",
+        ("init",),
+        "error: {import_} is what takes {given}: give --import, or leave {them} out",
+        _init_confirm,
+        {"import_": Line("init", {"import_": PLACEHOLDER})},
+    ),
+    Rule(
+        "init.6",
+        ("init",),
+        "error: {import_} writes this computer's folder of a fleet from its export, and nothing else: it takes no"
+        " {given}",
+        _init_import,
+        {"import_": Line("init", {"import_": PLACEHOLDER})},
+    ),
+    Rule(
+        "init.7",
+        ("init",),
+        "error: {machines} sets up a fleet of the machines machines.yml lists, with no Proxmox host: it takes no"
+        " {given}, which each set up a Proxmox host",
+        _init_machines,
+        {"machines": Line("init", {"machines": True})},
+    ),
+    Rule(
+        "init.8",
+        ("init",),
+        "error: {rekey} puts this computer's key on the VMs named, of the current host or --host's, and nothing else:"
+        " it takes no {given}",
+        _init_rekey,
+        {"rekey": Line("init", {"rekey": PLACEHOLDER})},
+    ),
+    Rule(
+        "init.9",
+        ("init",),
+        "error: {api_login} makes what init needs on the Proxmox host as an administrator whose login it asks at a"
+        " terminal: it takes no {given}",
+        _init_api_login,
+        {"api_login": Line("init", {"api_login": True})},
     ),
     Rule(
         "deploy.4",
@@ -388,6 +532,13 @@ _ALL: tuple[Rule, ...] = (
         {"deploy": _DEPLOY, "provision": _PROVISION},
     ),
     Rule(
+        "deploy.17",
+        ("deploy",),
+        "error: --push is kept in a VM's record as the run provisions it, which only {deploy} and {provision} do",
+        _push_given,
+        {"deploy": _DEPLOY, "provision": _PROVISION},
+    ),
+    Rule(
         "deploy.15",
         ("deploy",),
         "error: --project is the folder the editor's window opens, and a deploy for several VMs opens none: name one "
@@ -403,6 +554,13 @@ _ALL: tuple[Rule, ...] = (
         {"deploy": _DEPLOY},
     ),
     Rule(
+        "deploy.16",
+        ("deploy",),
+        "error: --adopt writes the marker of each machine named and then configures it, in a deploy that names them and"
+        " configures: {line}",
+        _adopt_where,
+    ),
+    Rule(
         "code.1",
         ("code",),
         "error: code opens one VM: {code}",
@@ -410,6 +568,14 @@ _ALL: tuple[Rule, ...] = (
         {"code": Line("code", {"name": PLACEHOLDER}, host_flag="")},
     ),
     Rule("code.2", ("code",), "error: code opens one VM at a time, not [{words}]", _code_many),
+    Rule(
+        "release.1",
+        ("release",),
+        "error: release lets go of one adopted machine: {release}",
+        _code_none,
+        {"release": Line("release", {"name": PLACEHOLDER}, host_flag="")},
+    ),
+    Rule("release.2", ("release",), "error: release lets go of one machine at a time, not [{words}]", _code_many),
     Rule(
         "settings.1",
         ("settings",),

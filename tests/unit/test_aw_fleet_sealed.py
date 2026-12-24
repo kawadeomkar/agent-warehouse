@@ -78,6 +78,7 @@ FAKES = (TOKEN, PASSWORD, WORD, AUTH_KEY, OTHER_WORD, NOT_A_UUID, NOT_A_WORD, AP
 # A machine's identity and a made-up host key of it, as the vault holds them.
 MACHINE = "agent-warehouse-0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0"
 HOST_KEYS = {MACHINE: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAA"]}
+LISTED = "agent-warehouse-machine-pi"
 # The two writers' tokens, one for each of thirty hosts on each side.
 WRITERS = 30
 WRITTEN = {f"token@{side}{n}": f"00000000-0000-4000-8000-{side}{n:011d}" for side in "ab" for n in range(WRITERS)}
@@ -400,7 +401,7 @@ def test_the_file_is_one_armored_age_file_of_the_whole_map_at_0600_beside_fleet_
     assert text.startswith("-----BEGIN AGE ENCRYPTED FILE-----\n")
     assert text.endswith("-----END AGE ENCRYPTED FILE-----\n")
     secret = {"anthropic_api_key": WORD, "token@lab2": TOKEN}
-    assert _plaintext(fleet, key) == {"format": 2, "secrets": secret, "host_keys": {}}
+    assert _plaintext(fleet, key) == {"format": 3, "secrets": secret, "host_keys": {}}
     # The whole map in one ciphertext to one recipient: the age header under the armor holds one X25519 stanza, beside
     # the stanza of random grease age adds to every header.
     binary = base64.b64decode("".join(text.splitlines()[1:-1]))
@@ -660,9 +661,9 @@ def test_a_newer_vault_is_refused_by_name_before_anything_is_decrypted(
     monkeypatch.setattr(record, "PROGRAM_ROOT", tmp_path)
     sealed.create(fleet, key)
     before = sealed.path(fleet).read_bytes()
-    record.write(fleet, FleetRecord(1, FLEET, {**record.KNOWN, "vault": 3}))
+    record.write(fleet, FleetRecord(1, FLEET, {**record.KNOWN, "vault": 4}))
     sentence = (
-        "error: this fleet keeps its vault in format 3, where this program reads 2 at most: run the release of"
+        "error: this fleet keeps its vault in format 4, where this program reads 3 at most: run the release of"
         " agent-warehouse that wrote it, or a newer one"
     )
     for attempt in (
@@ -801,13 +802,47 @@ def test_a_host_key_is_kept_once_in_its_form_and_only_in_a_format_that_holds_it(
     assert sealed.path(fleet).read_bytes() == before
 
 
+def test_a_listed_machine_s_key_is_kept_from_format_3_and_replaced_only_for_the_one_shown(fleet, key: Secret) -> None:
+    # Card J8 (review 493's F2 and F3): a listed machine keeps its name when it is installed again, so its key is
+    # replaced on a person's yes to both keys, where the vault holds the old one or none; a VM's never is. A vault
+    # numbered 2 holds no listed machine's key, so a program that reads 2 at most refuses one that does by name.
+    sealed.create(fleet, key)
+    [line] = HOST_KEYS[MACHINE]
+    new, other = line + "AAAA", line + "BBBB"
+    assert sealed.replace_host_keys(fleet, key, LISTED, [], [line]) is True
+    assert sealed.keep_host_keys(fleet, key, LISTED, [new]) is False
+    assert sealed.replace_host_keys(fleet, key, LISTED, [line], [new]) is True
+    assert sealed.replace_host_keys(fleet, key, LISTED, [line], [new]) is False
+    before = sealed.path(fleet).read_bytes()
+    with pytest.raises(sealed.Refused, match=f"holds another key for {LISTED} than the one replaced here"):
+        sealed.replace_host_keys(fleet, key, LISTED, [line], [other])
+    assert sealed.path(fleet).read_bytes() == before
+    sealed.keep_host_keys(fleet, key, MACHINE, [line])
+    with pytest.raises(sealed.Refused, match="no host key under a listed machine's identity"):
+        sealed.replace_host_keys(fleet, key, MACHINE, [line], [new])
+    assert sealed.host_keys(fleet, key) == {LISTED: (new,), MACHINE: (line,)}
+    assert _plaintext(fleet, key)["format"] == record.KNOWN["vault"] == 3
+    stores = {**record.KNOWN, "vault": 2}
+    record.path(fleet).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
+    _seal_by_hand(fleet, key, json.dumps({"format": 2, "secrets": {}, "host_keys": {MACHINE: [line]}}).encode())
+    before = sealed.path(fleet).read_bytes()
+    for write in (sealed.keep_host_keys, lambda *given: sealed.replace_host_keys(*given[:3], [], given[3])):
+        with pytest.raises(sealed.Refused, match="in format 2, which holds no listed machine's host keys"):
+            write(fleet, key, LISTED, [line])
+    assert sealed.path(fleet).read_bytes() == before
+    stores = {**record.KNOWN, "vault": 3}
+    record.path(fleet).write_text(json.dumps({"format": 1, "fleet": FLEET, "stores": stores}))
+    refused = record.refuse_newer(record.read(fleet), {"vault": 2})
+    assert refused is not None and "its vault in format 3, where" in refused, refused
+
+
 def test_every_write_is_at_fleet_json_s_number_and_leaves_fleet_json_as_it_is(fleet, key: Secret) -> None:
     written = record.path(fleet).read_bytes()
     sealed.create(fleet, key)
     sealed.put(fleet, key, "github_token", Secret(WORD))
     sealed.remove(fleet, key, "github_token")
-    assert record.KNOWN["vault"] == record.read(fleet).stores["vault"] == 2
-    assert _plaintext(fleet, key)["format"] == 2
+    assert record.KNOWN["vault"] == record.read(fleet).stores["vault"] == 3
+    assert _plaintext(fleet, key)["format"] == 3
     assert record.path(fleet).read_bytes() == written
 
 
@@ -846,6 +881,8 @@ def test_every_write_is_at_fleet_json_s_number_and_leaves_fleet_json_as_it_is(fl
                 {MACHINE: HOST_KEYS[MACHINE][0]},
                 {MACHINE: ["command=x " + HOST_KEYS[MACHINE][0]]},
                 {MACHINE: [HOST_KEYS[MACHINE][0] + "\n"]},
+                # Card J8 (review 493's F3): a listed machine's key from format 3 alone.
+                {LISTED: HOST_KEYS[MACHINE]},
             )
         ],
     ],
@@ -1046,14 +1083,50 @@ def _sealing(tree: ast.AST) -> set[int]:
     return allowed
 
 
+# The one place a person's own age public key is parsed: fleet/export.py's _recipient, which hands --recipient's key to
+# age as the one recipient of an export (card D14). It is the person's key, never the vault key's public half.
+EXPORTS = "lib/claude_vm/fleet/export.py"
+
+
+def _given(tree: ast.AST) -> set[int]:
+    """The ids of the Recipient attributes in _recipient that are pyrage.x25519.Recipient called as from_str with one
+    argument: the one parse of a person's key allowed, and in export.py alone."""
+    allowed = set()
+    for function in ast.walk(tree):
+        if not (isinstance(function, ast.FunctionDef) and function.name == "_recipient"):
+            continue
+        for node in ast.walk(function):
+            if (
+                isinstance(node, ast.Call)
+                and len(node.args) == 1
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "from_str"
+                and ast.unparse(node.func.value) == "pyrage.x25519.Recipient"
+            ):
+                allowed.add(id(node.func.value))
+    return allowed
+
+
+# §16.11, the owner's answer of 2026-12-07 (card L9)
+HOLDS = "lib/claude_vm/control/keys/store.py"
+
+
+def _holding(tree: ast.AST) -> set[int]:
+    """The ids of the to_public and Recipient attributes of the key holder's store, which keeps its own store's
+    recipient so that a put works while sealed (the owner's answer of 2026-12-07): a key of its own, never the vault's,
+    and in that module alone; a name, an import or age's tool there is found as anywhere."""
+    return {id(node) for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr in PUBLIC}
+
+
 def _public_half(rel: str, text: str) -> list[str]:
-    """Each place text, the file at rel, makes or names a key's public half but the one sealed.py's _seal is allowed:
-    an attribute, a name, an import or a string of the code. A program of tools/ that is no Python is read as text."""
+    """Each place text, the file at rel, makes or names a key's public half but the one sealed.py's _seal is allowed,
+    and the key holder's store's own (HOLDS): an attribute, a name, an import or a string of the code. A program of
+    tools/ that is no Python is read as text."""
     try:
         tree = ast.parse(text)
     except SyntaxError:
         return [f"{rel}: {word}" for word in PUBLIC if word in text]
-    allowed = _sealing(tree) if rel == SEALS else set()
+    allowed = {SEALS: _sealing, EXPORTS: _given, HOLDS: _holding}.get(rel, lambda tree: set())(tree)
     docstrings = _docstrings(tree)
     found = []
     for node in ast.walk(tree):
@@ -1089,6 +1162,9 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
     assert [found for rel, text in programs.items() for found in _public_half(rel, text)] == []
     sealing = _sealing(ast.parse(programs[SEALS]))
     assert len(sealing) == 1, "sealed.py's _seal hands age the public half in one call"
+    assert len(_given(ast.parse(programs[EXPORTS]))) == 1, "export.py's _recipient parses a person's key in one call"
+    holding = len(_holding(ast.parse(programs[HOLDS])))
+    assert holding == 5, "keys/store.py's recipient: made at a create and a rekey, checked at an unlock, parsed twice"
 
 
 @pytest.mark.parametrize(
@@ -1103,11 +1179,33 @@ def test_no_module_writes_or_prints_the_key_s_public_half() -> None:
         ("lib/claude_vm/fleet/vaultkey.py", "def f(identity):\n    return getattr(identity, 'to_public')()\n"),
         ("lib/claude_vm/fleet/vaultkey.py", "def f(path):\n    return ['age-keygen', '-y', path]\n"),
         ("tools/a-program", '#!/bin/sh\nage-keygen -y "$1"\n'),
+        (EXPORTS, "def _sealed(text):\n    return pyrage.x25519.Recipient.from_str(text)\n"),
+        (EXPORTS, "def _recipient(identity):\n    return identity.to_public()\n"),
+        (EXPORTS, "def _recipient(text):\n    return pyrage.x25519.Recipient\n"),
+        (HOLDS, "from pyrage.x25519 import Recipient\n"),
+        (HOLDS, "def f(path):\n    return ['age-keygen', '-y', path]\n"),
     ],
-    ids=["printed", "kept", "twice", "another-function", "another-module", "imported", "by-name", "age-keygen", "tool"],
+    ids=[
+        "printed",
+        "kept",
+        "twice",
+        "another-function",
+        "another-module",
+        "imported",
+        "by-name",
+        "age-keygen",
+        "tool",
+        "export-elsewhere",
+        "export-public-half",
+        "export-uncalled",
+        "holder-imported",
+        "holder-age-keygen",
+    ],
 )
 def test_the_scan_finds_the_public_half_made_or_named_anywhere_but_the_one_call(rel: str, planted: str) -> None:
     assert _public_half(rel, planted) != []
     # The one call that seals, alone, is no finding; a docstring that names the words says what code does.
     allowed = "def _seal(identity):\n    '''to_public, Recipient'''\n    pyrage.encrypt(b'', [identity.to_public()])\n"
     assert _public_half(SEALS, allowed) == []
+    holds = "def _sealed(recipient):\n    return pyrage.x25519.Recipient.from_str(recipient)\n"
+    assert _public_half(HOLDS, holds) == [] and _public_half(HOLDS, "half = identity.to_public()\n") == []

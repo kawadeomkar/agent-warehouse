@@ -23,8 +23,8 @@ another mark, of another fleet or naming a control VM, and never over a comment 
 `may_change(mark, record)` is the rule every changing run reads before its first change: None where the mark is this
 fleet's, as `fleet.json` names it, with no control VM; else one sentence: the pool carries no mark; the mark names
 another fleet; or it names a control VM, any value but `none`, which the base never writes and always refuses ("this
-fleet has a control VM: change it there, or retire it"). Writing the comment is the administrator's, in E; nothing in
-the base copies the mark into a record.
+fleet has a control VM: change it there, or retire it"). Writing the comment is the administrator's, in E; its copy
+into the record is mode.py's, made only by the commands that change the fleet's mode.
 
 Standard library only, with the patterns and record.py.
 """

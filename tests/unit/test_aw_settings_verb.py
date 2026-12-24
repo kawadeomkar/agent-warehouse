@@ -29,6 +29,7 @@ import functools
 import io
 import json
 import os
+import re
 import shlex
 import signal
 import sys
@@ -418,6 +419,21 @@ def test_the_template_s_rows_and_the_shared_ones_it_reads_say_the_template_gets_
     _status, out, _err = _settings(capsys, name="proxmox_vm_disk", value="scsi1", json=True)
     notes = json.loads(out)["notes"]
     assert settings_verb.BUILT not in notes and any("a VM gets it when it is created" in note for note in notes), notes
+
+
+def test_the_keys_say_every_configure_puts_them_on_a_vm_and_an_adopted_machine_alike() -> None:
+    """X23 case 8 (card J12a): vm_ssh_public_keys is no VM's setting alone, kept from its creation: every configure puts
+    a key it lists on the account, the VMs' by the fleet's and an adopted machine's by its own (review 526), said once,
+    and only --remove-key takes one off."""
+    notes = settings_verb.applies("vm_ssh_public_keys", "")
+    assert not [note for note in notes if "a VM gets it when it is created" in note or "applies it to" in note], notes
+    [keys] = [note for note in notes if "--only configure" in note]
+    assert keys.startswith("aw deploy --only configure") and " puts each key it lists" in keys, keys
+    assert ", and the same with an adopted machine's name on that machine's;" in keys, keys
+    remove = keys.split(" as ", 1)[1].split(" does on a machine;")[0]
+    assert remove.startswith("aw deploy ") and "--only configure" in remove and "--remove-key <" in remove, remove
+    assert re.search(r"<\w+>\.\.\.", remove) and "--host" not in remove, remove
+    assert any("a VM gets it when it is created" in note for note in settings_verb.applies("vm_cores", ""))
 
 
 def test_a_fleet_with_no_vault_yet_is_written(capsys) -> None:

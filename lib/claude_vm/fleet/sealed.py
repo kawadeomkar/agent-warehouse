@@ -3,13 +3,14 @@
 
 The file's plaintext is one JSON document, `{"format": <n>, "secrets": {"<entry>": "<value>"}, "host_keys":
 {"<identity>": ["<type> <base64>"]}}`: the vault's format, each secret under its entry (fleet/secrets.py: its name, or
-`<name>@<host>` for a host's own) with its value, and, from format 2, each machine's SSH host keys under its identity,
-kept by `keep_host_keys` where none are, never replaced or removed, and carried on by every other write. It is encrypted
-whole with age, armored, to the X25519 recipient that is the public half of the key the caller hands in, so that no
-value can be read, or swapped for another, inside it without that key, or its public half, which nothing writes or says
-(below). `read` decrypts the whole file and returns the map, each value a `Secret`; every write encrypts the whole map
-again. The plaintext is never on disk: it is made and read in memory, and the file a write leaves, and the scratch file
-beside it while it writes, hold the ciphertext alone.
+`<name>@<host>` for a host's own) with its value, and, from format 2, each VM's SSH host keys under its identity (from
+format 3 a listed machine's too), kept by `keep_host_keys` where none are and carried on by every other write; only a
+listed machine's are replaced, by `replace_host_keys`, on a person's yes to both keys, and none is ever removed. It is
+encrypted whole with age, armored, to the X25519 recipient that is the public half of the key the caller hands in, so
+that no value can be read, or swapped for another, inside it without that key, or its public half, which nothing writes
+or says (below). `read` decrypts the whole file and returns the map, each value a `Secret`; every write encrypts the
+whole map again. The plaintext is never on disk: it is made and read in memory, and the file a write leaves, and the
+scratch file beside it while it writes, hold the ciphertext alone.
 
 **The key's public half is as good as the key for writing.** age seals to it and says nothing of who sealed, so one who
 held it and could write the fleet's folder could seal a vault of their own that opens with the key: a Tailscale auth key
@@ -41,7 +42,8 @@ writes nothing. Every name is held to the closed list and every value to its kin
 is replaced through `files.write`: written beside it, flushed and renamed over it, a new one at 0600 and one that is
 there keeping its mode, so that a writer killed part way leaves the old vault whole; each write takes out, under the
 lock, the scratch file such a writer left (`files.sweep`), a whole vault sealed to the key of its day. `reseal` seals
-the whole map to a new key, for vaultkey.py's `rotate`.
+the whole map to a new key, for vaultkey.py's `rotate`; `sealed_to` seals it to another key in memory alone, for an
+export (fleet/export.py), and writes no vault: under the lock it takes out such a scratch file, as each write does.
 
 Every refusal is a `Refused`, one sentence that names the file and never a value, nor anything of the plaintext but an
 entry the list holds; the key is said by nothing. `pyrage` is imported only inside the functions that need it, and
@@ -53,7 +55,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol, cast
@@ -70,6 +72,7 @@ MOST = 1 << 20
 # How an armored age file begins.
 ARMOR = b"-----BEGIN AGE ENCRYPTED FILE-----"
 HOST_KEYS_FROM = 2
+MACHINE_KEYS_FROM = 3
 
 
 class Identity(Protocol):
@@ -84,16 +87,35 @@ class _Identities(Protocol):
     def generate(self) -> Identity: ...
 
 
+class _Recipients(Protocol):
+    def from_str(self, text: str, /) -> object: ...
+
+
 class _X25519(Protocol):
     @property
     def Identity(self) -> _Identities: ...
 
+    @property
+    def Recipient(self) -> _Recipients: ...
+
+
+class _Passphrase(Protocol):
+    def encrypt(self, data: bytes, passphrase: str, /) -> bytes: ...
+
+    def decrypt(self, data: bytes, passphrase: str, /) -> bytes: ...
+
 
 class Age(Protocol):
-    """What of pyrage the vault calls."""
+    """What of pyrage the vault calls, and an export (export.py): its passphrase and a person's public key."""
 
     @property
     def x25519(self) -> _X25519: ...
+
+    @property
+    def passphrase(self) -> _Passphrase: ...
+
+    @property
+    def RecipientError(self) -> type[Exception]: ...
 
     @property
     def IdentityError(self) -> type[Exception]: ...
@@ -209,12 +231,15 @@ def _number(where: paths.Home) -> int:
     return found.stores["vault"]
 
 
-def _host_keys(given: object) -> dict[str, tuple[str, ...]] | None:
-    """given as each machine's host keys (`<type> <base64>`) by its identity, None where it is no such map."""
+def _host_keys(given: object, number: int) -> dict[str, tuple[str, ...]] | None:
+    """given as each machine's host keys (`<type> <base64>`) by its identity, a VM's, or from MACHINE_KEYS_FROM a
+    listed machine's (runner.is_identity), in a vault of format number; None where it is no such map."""
+    from ..ssh import runner
+
     if not isinstance(given, Mapping):
         return None
     for identity, keys in given.items():
-        if not isinstance(identity, str) or not checks.HOST_KEY_ALIAS_RE.fullmatch(identity):
+        if not runner.is_identity(identity) or (number < MACHINE_KEYS_FROM and not runner.is_vm(identity)):
             return None
         if not isinstance(keys, (list, tuple)) or not keys:
             return None
@@ -250,7 +275,7 @@ def _contents(found: Path, text: bytes, number: int) -> _Held:
             f"{',' if keyed else ' and'} the map of secrets{' and the map of host keys' if keyed else ''}, and nothing"
             " else"
         )
-    host_keys = _host_keys(data.get("host_keys", {}))
+    host_keys = _host_keys(data.get("host_keys", {}), given)
     if host_keys is None:
         raise Unreadable(f"error: {said} holds what the vault never keeps: a host key, or its machine, that is not one")
     found_map = {}
@@ -315,8 +340,9 @@ def _plaintext(held: _Held, number: int) -> bytes:
     return (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("ascii")
 
 
-def _seal(where: paths.Home, identity: Identity, held: _Held, number: int) -> None:
-    """held encrypted whole to identity's recipient, armored, and put in place of the vault."""
+def _seal(where: paths.Home, identity: Identity, held: _Held, number: int, *, kept: bool = True) -> bytes:
+    """held encrypted whole to identity's recipient, armored, and, where kept, put in place of the vault: the
+    sealed text."""
     pyrage = age()
     text = pyrage.encrypt(_plaintext(held, number), [identity.to_public()], armored=True)
     if len(text) > MOST:
@@ -324,11 +350,13 @@ def _seal(where: paths.Home, identity: Identity, held: _Held, number: int) -> No
             f"error: {_said(path(where))} would be larger than a vault is read at: nothing is written, and the vault"
             " is as it was"
         )
-    files.write(path(where), text.decode("ascii"))
+    if kept:
+        files.write(path(where), text.decode("ascii"))
+    return text
 
 
 @contextlib.contextmanager
-def _locked(where: paths.Home) -> Iterator[int]:
+def _locked(where: paths.Home) -> Generator[int]:
     """fleet.json's short lock, which fleet.json's writer holds too, for the block: yields fleet.json's number
     for the vault, read under it. Refused where there is no fleet.json, before any folder is made, or where a link
     stands where the fleet's folder goes."""
@@ -346,7 +374,7 @@ def _locked(where: paths.Home) -> Iterator[int]:
 
 
 @contextlib.contextmanager
-def held(where: paths.Home) -> Iterator[None]:
+def held(where: paths.Home) -> Generator[None]:
     """The vault's short lock for the block, the one each write holds: a reader that takes it waits out a write, a
     rotation's two renames among them (fleet/vaultkey.py)."""
     with _locked(where):
@@ -392,15 +420,45 @@ def keep_host_keys(where: paths.Home, key: Secret, machine: str, keys: Sequence[
     """keys (`<type> <base64>`) kept in the vault under machine, an identity, where it holds none under it: whether
     they were written. Nothing is replaced. Refused where one is no host key, or fleet.json numbers the vault below
     the format that holds them."""
-    identity, given = _identity(key), _host_keys({machine: keys})
+    identity, given = _identity(key), _host_keys({machine: keys}, MACHINE_KEYS_FROM)
     if given is None:
         raise Refused("error: that is no host key under a machine's identity: nothing is written")
     with _locked(where) as number:
         there = _there(where, identity, number)
         if machine in there.host_keys:
             return False
-        if number < HOST_KEYS_FROM:
-            raise Refused(f"error: {_said(path(where))} is in format {number}, which holds no host keys")
+        _keyed(where, machine, number)
+        _seal(where, identity, replace(there, host_keys={**there.host_keys, **given}), number)
+        return True
+
+
+def _keyed(where: paths.Home, machine: str, number: int) -> None:
+    """Refused where a vault of format number holds no host key under machine's shape of identity."""
+    from ..ssh import runner
+
+    if number < HOST_KEYS_FROM:
+        raise Refused(f"error: {_said(path(where))} is in format {number}, which holds no host keys")
+    if number < MACHINE_KEYS_FROM and not runner.is_vm(machine):
+        raise Refused(f"error: {_said(path(where))} is in format {number}, which holds no listed machine's host keys")
+
+
+def replace_host_keys(where: paths.Home, key: Secret, machine: str, old: Sequence[str], keys: Sequence[str]) -> bool:
+    """keys kept under machine, a listed machine's identity, in place of what the vault holds under it, which is old's
+    or none: the keys a person was shown and said yes to replacing. Whether they were written. Refused for a VM's
+    identity, whose key no later VM has, for another key held there, and below the format that holds them."""
+    from ..ssh import runner
+
+    identity, given = _identity(key), _host_keys({machine: keys}, MACHINE_KEYS_FROM)
+    if given is None or runner.is_vm(machine):
+        raise Refused("error: that is no host key under a listed machine's identity: nothing is written")
+    with _locked(where) as number:
+        there = _there(where, identity, number)
+        held = set(there.host_keys.get(machine, ()))
+        if held == set(given[machine]):
+            return False
+        if not held <= set(old):
+            raise Refused(f"error: {_said(path(where))} holds another key for {machine} than the one replaced here")
+        _keyed(where, machine, number)
         _seal(where, identity, replace(there, host_keys={**there.host_keys, **given}), number)
         return True
 
@@ -463,6 +521,15 @@ def reseal(where: paths.Home, key: Secret, new_key: Secret, *, then: Callable[[]
     with _locked(where) as number:
         _seal(where, new_identity, _there(where, identity, number), number)
         then()
+
+
+def sealed_to(where: paths.Home, key: Secret, new_key: Secret) -> bytes:
+    """The whole vault, opened with key under the short lock, sealed to new_key in memory alone: an export's copy
+    (fleet/export.py), at fleet.json's number. No vault is written, though the lock's sweep takes out a scratch file
+    a killed write left; Refused where key does not open it or there is none."""
+    identity, new_identity = _identity(key), _identity(new_key)
+    with _locked(where) as number:
+        return _seal(where, new_identity, _there(where, identity, number), number, kept=False)
 
 
 def remove(where: paths.Home, key: Secret, name: str, *, host: str | None = None) -> bool:

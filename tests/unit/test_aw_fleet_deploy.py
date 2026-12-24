@@ -69,7 +69,7 @@ def test_each_vm_s_work_goes_through_the_runner_under_run_forks(monkeypatch) -> 
 
     def requested(host, names, **reading):
         targets = [
-            SimpleNamespace(name=name, identity=f"id-{name}", node="pve", record=None)
+            SimpleNamespace(name=name, identity=f"id-{name}", kind="vm", node="pve", record=None)
             for name in names
             if name != "echo"
         ]

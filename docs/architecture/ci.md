@@ -28,10 +28,10 @@ and release workflows on no pull request, so a push to the stack takes no runner
 | `lint` | tracked-file guard → `just lint` (the linters, `--syntax-check`, then the pre-commit hooks they do not cover: private-key detection, the large-file check and the whitespace hooks) → gitleaks in `dir` mode → gitleaks in `git` mode over the commits the push or pull request brings in (full clone, `fetch-depth: 0`), and over their messages on its `stdin` under the session rules |
 | `unit` | `Unit tests (1/6)` … `(6/6)`: `just test unit --shard <n>/6`, its 6 the matrix's size (`strategy.job-total`), four workers each (`PYTEST_XDIST_AUTO_NUM_WORKERS`, so it never depends on psutil). The tests that share a fixture's run stay together in one shard; the shards are balanced by `tests/unit/durations.json` (`tools/unit_durations.py` writes it from each shard's JUnit report, recorded as CI runs them), a test it lacks counting as the mean. 7.3–9 minutes for the slowest of four shards on hosted runners while a module's tests that shared a fixture ran on one worker (2026-11), against 44 for the whole suite one test at a time; grouped by run and in six, the slowest shard took 188 s on a homelab runner pinned to four CPUs, where the slowest of the old four took 330 s |
 | `unit-oldest` | `Unit tests on Python 3.13 (1/6)`: the first shard again, on the oldest Python the project takes (`pyproject.toml`'s `requires-python`; the setup action's `python-version`), where every other job but the engine's runs on the action's default, 3.14, the checkout's own environment's: what only a newer Python has fails here (`tests/unit/test_ci.py` holds the version to the floor and the shard to the `unit` job's count) |
-| `engine` | `Engine tests (<system>, Python <version>, <half>/2)`: `just test engine --shard <half>/2`, the engine's tests (`tests/unit/test_aw_*.py`, marked `engine`), on a hosted macOS runner, `macos-26` (arm64), on Python 3.13 and 3.14 - the floor and the setup action's default - and on `ubuntu-latest` on 3.13, each in two halves: six jobs, none stopping another. Ubuntu on 3.14 is not among them: the `unit` shards run the same tests on that system and Python. Whole, a row was the run's longest job, 33 to 38 minutes on macOS. The one place macOS runs the suite: a throwaway machine, never a developer's Mac. Its runner is named by its version, never `macos-latest`, which GitHub moves under a workflow, so a new macOS is a change made here; and it installs nothing but what the setup action and `just install` do. A test that cannot run on one system is skipped there by a mark that says why. On Linux it pulls `python:3.10-slim` first, the guest helper's floor, so that `tests/unit/test_aw_guest_helper.py`'s run of the helper on it runs there and is not skipped (the test runs the image with no network and never pulls it); macOS's runner has no docker, and the test skips there and says so. On macOS the first half also runs `tests/unit/test_processes.py` (`tools/env-run pytest`), the tests of `proc.py`, which ends every run of `aw`'s and is no engine file's: the `unit` shards run it on Ubuntu alone (`tests/unit/test_ci.py` holds the three rows, their halves, the one left out to what the `unit` shards run, the pinned runner, the pull and the processes' step) |
+| `engine` | `Engine tests (<system>, Python <version>, <half>/2)`: `just test engine --shard <half>/2`, the engine's tests (`tests/unit/test_aw_*.py` and the add-on's `test_control_*.py`, marked `engine`), on a hosted macOS runner, `macos-26` (arm64), on Python 3.13 and 3.14 - the floor and the setup action's default - and on `ubuntu-latest` on 3.13, each in two halves: six jobs, none stopping another. Ubuntu on 3.14 is not among them: the `unit` shards run the same tests on that system and Python. Whole, a row was the run's longest job, 33 to 38 minutes on macOS. The one place macOS runs the suite: a throwaway machine, never a developer's Mac. Its runner is named by its version, never `macos-latest`, which GitHub moves under a workflow, so a new macOS is a change made here; and it installs nothing but what the setup action and `just install` do. A test that cannot run on one system is skipped there by a mark that says why. On Linux it pulls `python:3.10-slim` first, the guest helper's floor, so that `tests/unit/test_aw_guest_helper.py`'s run of the helper on it runs there and is not skipped (the test runs the image with no network and never pulls it); macOS's runner has no docker, and the test skips there and says so. On macOS the first half also runs `tests/unit/test_processes.py` (`tools/env-run pytest`), the tests of `proc.py`, which ends every run of `aw`'s and is no engine file's: the `unit` shards run it on Ubuntu alone (`tests/unit/test_ci.py` holds the three rows, their halves, the one left out to what the `unit` shards run, the pinned runner, the pull and the processes' step) |
 | `dependency-review` | PRs only, fails on moderate severity |
 | `molecule` | matrix over the four roles with a scenario of their own, the justfile's `scenario_roles` (`common`, `vscode_server`, `dev_tools`, `tailscale`), `just test --role <role>`, from the start of the run: behind `lint` a run took the unit suite's time plus the slowest scenario's |
-| `system` | the system layer's scenario, `system`, `just test system` ([§11.3](testing.md#113-the-playbook-scenario--just-test-system)), from the start of the run too; the `configure` and `provision` scenarios' jobs went with K24 |
+| `system` | matrix over the system layer's scenario, `system`, `just test system`, and the adoption marker's, `marker`, `just test marker` ([§11.3](testing.md#113-the-playbook-scenario--just-test-system)), from the start of the run too; the `configure` and `provision` scenarios' jobs went with K24 |
 | `debian` | the `tailscale` and `vscode_server` scenarios again, each with `MOLECULE_IMAGE` set to Debian 12's image, pinned by digest: the VPN's and the editors' roles stand on their own on Debian as well as Ubuntu (`tests/unit/test_ci.py` holds the job) |
 | `canary` | schedule/dispatch only: checks that the cloud image URL, `proxmox_template_image_url`'s default in `lib/claude_vm/fleet/registry.py`, still answers and that Ubuntu's `SHA256SUMS` still lists it, then runs `system` against the **unpinned** Ubuntu container image (`MOLECULE_IMAGE=...:latest`); allowed to fail — that failure is the notification |
 | `trials` | `Trials of the runs layer (<system>)`: by hand alone, a manual run with its input `trials` set (`gh workflow run ci.yml --ref <branch> -f trials=true`; a manual run without it, the schedule, a push and a pull request skip it). `tests/unit/test_aw_trials.py` with `--trials`, on `ubuntu-latest` and on the engine job's macOS runner, `macos-26`, neither stopping the other: the runs layer as built, with real children - an `ansible-playbook` mid-task with its events on a pipe, an `sshd` of the test's own on loopback with a real `ssh`, a held child and a forward against it, the kernel's locks taken by several processes - each trial writing what it found as JSON into `$RUNNER_TEMP/trials`, kept as the artifact `trials-<system>` whatever the trials did. Its findings are experiments 37, 39 and 40's ([Testing](../development/testing.md#the-trials-of-the-runs-layer)); outside the gate, so a trial that fails fails nothing else (`tests/unit/test_ci.py` holds when it runs, the two systems and the artifact) |
@@ -86,29 +86,32 @@ superset: CI also scans the working tree and the commits a push brings in with g
 local run cannot reproduce from the git index alone.
 
 Pushing a `v*` tag runs `.github/workflows/release.yml`. It refuses a tag that is not an annotated
-`vMAJOR.MINOR.PATCH` (Semantic Versioning, a hyphen making a prerelease) on a commit of `main`, signed by a
-key `release_signers` names at that commit (its last armoured block an SSH signature, `git verify-tag`, its
-verifier pinned to `ssh-keygen` as `aw install` pins it, [§16.3](engine/3-cli.md)) and named by its own object
-as `aw install` reads it (an older release's signed tag pushed under a new version's name is refused), then
-publishes a GitHub release: the tag's message, then the notes GitHub generates - the pull requests merged
-since the previous release, in the sections `.github/release.yml` makes of their labels. Each pull request has
-that label from `.github/workflows/labels.yml`, which gives it the one its title's tag names (`[feat]` is
-`enhancement`, `[fix]` is `bug`) and runs again when the title changes. It runs on `pull_request`, never
-`pull_request_target`, which GitHub no longer starts on a public repository unless an Actions policy allows it
-(none is loosened for labels). A pull request of the repository's own branches gets a token that can write; a
-fork's gets one that cannot, so the script asks nothing of `gh` for it, prints one notice naming the label its
-title's tag gives, and ends 0, and the maintainer labels it by hand. It tells a fork's by
-`github.event.pull_request.head.repo.full_name` against `github.repository`: GitHub writes the head repository
-into the event from where the pull request's branch lives, and only someone who can push to the repository can
-put a branch there, so the pull request cannot make itself look like the repository's own (an empty one, a
-deleted fork's, is a fork's too). Under `pull_request` the file runs as the pull request's merge commit has it,
-which gives a branch of the repository's own nothing its author could not push anyway; it checks nothing out,
-and the title reaches its script only as an environment variable. GitHub starts no `pull_request` run for a pull
-request with a merge conflict, so one opened with a conflict is labelled at its next edit or reopening after the
-conflict is resolved, and one retitled while it has a conflict keeps its old label until that next run.
-`tests/unit/test_ci.py` runs both
-scripts against a stand-in `gh`, the release's on a scratch repository's tags. `CONTRIBUTING.md` says how to
-cut a release.
+`vMAJOR.MINOR.PATCH` (Semantic Versioning, a hyphen making a prerelease) on a commit of `main`, signed by a key
+`release_signers` names at that commit (its last armoured block an SSH signature, `git verify-tag`, its verifier
+pinned to `ssh-keygen` as `aw install` pins it, [§16.3](engine/3-cli.md)) and at the release before it, the newest
+older `v*` tag on `main` with a published GitHub release by Semantic Versioning's precedence, as an upgrade from that
+release checks it, and every tag, a candidate too, at the newest older final release, which plain `aw install`
+upgrades from and `aw install --version` takes a candidate from (the checkout's full fetch brings every tag; one
+read-only `gh release list`, drafts left out, says which have a release, and its failure stops the step; the step
+works the order out in bash, since `sort -V` puts a prerelease above its release), and named by its own object as
+`aw install` reads it (an older release's signed tag pushed under a new version's name is refused), then publishes a
+GitHub release: the tag's message, then the notes GitHub generates - the pull requests merged since the previous
+release, in the sections `.github/release.yml` makes of their labels. Each pull request has that label from
+`.github/workflows/labels.yml`, which gives it the one its title's tag names (`[feat]` is `enhancement`, `[fix]` is
+`bug`) and runs again when the title changes. It runs on `pull_request`, never `pull_request_target`, which GitHub no
+longer starts on a public repository unless an Actions policy allows it (none is loosened for labels). A pull request
+of the repository's own branches gets a token that can write; a fork's gets one that cannot, so the script asks
+nothing of `gh` for it, prints one notice naming the label its title's tag gives, and ends 0, and the maintainer
+labels it by hand. It tells a fork's by `github.event.pull_request.head.repo.full_name` against `github.repository`:
+GitHub writes the head repository into the event from where the pull request's branch lives, and only someone who can
+push to the repository can put a branch there, so the pull request cannot make itself look like the repository's own
+(an empty one, a deleted fork's, is a fork's too). Under `pull_request` the file runs as the pull request's merge
+commit has it, which gives a branch of the repository's own nothing its author could not push anyway; it checks
+nothing out, and the title reaches its script only as an environment variable. GitHub starts no `pull_request` run for
+a pull request with a merge conflict, so one opened with a conflict is labelled at its next edit or reopening after
+the conflict is resolved, and one retitled while it has a conflict keeps its old label until that next run.
+`tests/unit/test_ci.py` runs both scripts against a stand-in `gh`, the release's on a scratch repository's tags.
+`CONTRIBUTING.md` says how to cut a release.
 
 A push to `main` that changes the wiki runs `.github/workflows/docs.yml`, which builds the site
 strictly and deploys it to GitHub Pages; [This wiki](../development/docs.md#publishing) says how.

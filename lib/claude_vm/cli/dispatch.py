@@ -1,8 +1,10 @@
 """A verb handed to its handler, or refused before any of its words reach one (docs/architecture/engine/3-cli.md §16.3).
 
 `dispatch` calls the handler the verb's row names (`module:function` under claude_vm, imported only when that verb
-runs, so a refusal or another verb never loads it) with the run's own words first and then the verb's values as
-keyword arguments, and returns the exit status it returns. Before that, in this order:
+runs, so a refusal or another verb never loads it), or where an option `BY_OPTION` names was given at all, that option's
+(init --export's, fleet/export.py; init --import's, engine/init_import.py; init --rekey's, engine/rekey.py), refused
+where it was given empty, with the run's own words first and then the verb's values as keyword arguments, and returns
+the exit status it returns. Before that, in this order:
 
 - A Python that is no virtualenv's is refused, naming PYTHON, for every verb: the project runs only from a virtualenv,
   never a system-wide install, as tools/env-run says, and the launcher runs whatever PYTHON names. Told by sys.prefix,
@@ -22,6 +24,9 @@ keyword arguments, and returns the exit status it returns. Before that, in this 
   locks every older form out of the fleet. A raise that cannot be written refuses the verb, naming fleet.json, never
   goes on without it: the run would write under the older numbers. install neither checks nor raises: it is the way
   to a newer program and back from a bad upgrade, which _Steps.formats holds against the record as it stands.
+- Where the record then names a controller, every verb but those AT_THE_COMPUTER is asked of it: CLIENT's function
+  (control/client/remote.py), loaded by name as a verb's handler is, is handed the home, the record, the run's words
+  and the values, and no handler of the verb's own runs here (§16.11).
 
 Then a run --detach asks for is started detached, the same program in a session of its own (runs/detached.py's
 start), which this process waits for only until it says it is under way, and the handler is never called here; and in
@@ -48,10 +53,11 @@ from claude_vm.cli.before import RunWords
 from claude_vm.cli.parse import Refused
 from claude_vm.schema import check as checks
 from claude_vm.schema import printer
-from claude_vm.schema.words import EXITS, Verb, writes
+from claude_vm.schema.words import EXITS, PLACEHOLDER, Line, Verb, writes
 
 if TYPE_CHECKING:
     from claude_vm.fleet.paths import Home
+    from claude_vm.fleet.record import FleetRecord
 
 # The changing verbs that run before there is a fleet, each with why.
 BEFORE_A_FLEET = {
@@ -64,11 +70,25 @@ NO_VIRTUALENV = (
     " PYTHON to a virtualenv's python, or leave it unset and aw makes this checkout's own"
 )
 # The top-level modules of the packages the engine needs, which an environment lacks before aw install has run there.
-NEEDS = ("ansible", "pyrage", "certifi")
+NEEDS = ("ansible", "pyrage", "certifi", "pycdlib")
 # The verbs that run in an environment that lacks them, each with why.
 WITHOUT_PACKAGES = {
     "install": "it puts them there",
     "help": "it prints the table, which is the standard library's",
+}
+# §16.3
+BY_OPTION = {
+    ("init", "export"): "fleet.export:export",
+    ("init", "import_"): "engine.init_import:init_import",
+    ("init", "rekey"): "engine.rekey:rekey",
+}
+EMPTY = "error: {line} takes a value, and an empty one names nothing: nothing is run"
+# §16.11
+CLIENT = "control.client.remote:client"
+# §16.11
+AT_THE_COMPUTER = {
+    "init": "it makes the fleet and its hosts, in the command's own process at a computer in both modes",
+    "install": "it is the client's own half of an upgrade",
 }
 # §16.9
 NO_FLEET = {"help": "it reads the table alone"}
@@ -79,9 +99,26 @@ PAST_THE_RECORD = {
 }
 
 
+def by_option(verb: Verb, values: Mapping[str, object]) -> str | None:
+    """The handler BY_OPTION names for an option of verb's given at all, even empty; None where none is given. Refused
+    where it is given empty, so that no empty value ever runs the verb's own handler in its stead."""
+    for (name, field), handler in BY_OPTION.items():
+        if name == verb.name and values.get(field) is not None:
+            if values[field] == "":
+                raise Refused(printer.said(EMPTY, {"line": Line(verb.name, {field: PLACEHOLDER})}))
+            return handler
+    return None
+
+
 def in_a_virtualenv() -> bool:
     """Whether this interpreter is a virtualenv's, as tools/env-run tells one: its prefix is not its base's."""
     return sys.prefix != sys.base_prefix
+
+
+def first_install(verb: Verb, values: Mapping[str, object]) -> bool:
+    """Whether this is a first install, install --from, which runs on the standard library alone: on uv's own Python
+    where the checkout has no environment (§16.3)."""
+    return verb.name == "install" and values.get("from_") is not None
 
 
 def lacking(needs: tuple[str, ...] = NEEDS) -> list[str]:
@@ -131,13 +168,14 @@ def _fleet(
         print(f"aw drives the fleet in {home.root}, which fleet_home in {home.pointer} names", file=err)
 
 
-def _held(home: Home, verb: Verb) -> None:
+def _held(home: Home, verb: Verb) -> FleetRecord | None:
     """Refuse verb where the fleet's record numbers a store above what this program reads (record.KNOWN), or cannot be
-    read; else raise a lower record to this program's numbers (record.raised). Neither for a verb PAST_THE_RECORD."""
+    read; else raise a lower record to this program's numbers (record.raised): the record as it stands then. Neither
+    for a verb PAST_THE_RECORD, which gets None."""
     from claude_vm.fleet import record
 
     if verb.name in PAST_THE_RECORD:
-        return
+        return None
     try:
         found = record.read(home)
     except record.Refused as refused:
@@ -146,9 +184,16 @@ def _held(home: Home, verb: Verb) -> None:
     if refusal is not None:
         raise Refused(refusal)
     try:
-        record.raised(home)
+        return record.raised(home) or found
     except record.Refused as refused:
         raise Refused(str(refused)) from None
+
+
+def controlled(found: FleetRecord | None, verb: Verb) -> bool:
+    """Whether verb is asked of a controller: the record names one, and verb is not one AT_THE_COMPUTER."""
+    from claude_vm.fleet import record
+
+    return found is not None and found.controller != record.NONE and verb.name not in AT_THE_COMPUTER
 
 
 def started_from(program: str) -> None:
@@ -170,7 +215,7 @@ def dispatch(
     cannot run here. A run --detach asks for is started detached instead, from the program's path as main was handed
     it (started_from; program_root's tools/aw where none was given), and its starter's exit status returned."""
     env = os.environ if environ is None else environ
-    if not in_a_virtualenv():
+    if not in_a_virtualenv() and not first_install(verb, values):
         raise Refused(NO_VIRTUALENV.format(python=sys.executable))
     if verb.name not in WITHOUT_PACKAGES and (missing := lacking()):
         install = printer.line("install", {}, refused=False)
@@ -178,11 +223,14 @@ def dispatch(
         raise Refused(f"error: the Python environment {sys.prefix} lacks {lacks}, which uv.lock pins: run {install}")
     if verb.handler is None:
         raise Refused(not_built(verb))
+    handler = by_option(verb, values) or verb.handler
     home = None if verb.name in NO_FLEET else _home(program_root, env)
     if home is not None and (verb.changes or writes(verb.name, values)):
         _fleet(home, program_root, verb, env, err or sys.stderr, say=not run.detached_run)
-    if home is not None:
-        _held(home, verb)
+    found = None if home is None else _held(home, verb)
+    if home is not None and found is not None and controlled(found, verb):
+        asked = _load(CLIENT)(home, found, verb, run, values, environ=env)
+        return EXITS["done"] if asked is None else asked
     if run.detach and not run.detached_run:
         from claude_vm.runs import detached
 
@@ -192,5 +240,5 @@ def dispatch(
         from claude_vm.runs import detached
 
         detached.begin()
-    status = _load(verb.handler)(run, **values)
+    status = _load(handler)(run, **values)
     return EXITS["done"] if status is None else status

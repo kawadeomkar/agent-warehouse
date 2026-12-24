@@ -89,7 +89,9 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   members), `config(node, vmid, nic, deadline)` (with its `digest`, its identity, the SMBIOS UUID, through
   `proxmox.smbios_uuid`, the MAC of `nic` through `proxmox.net_mac`, and `agent`, whether its `agent` key turns a guest
   agent on, read from either form: `1`, `enabled=1,fstrim_cloned_disks=1`), `current(node, vmid)` (the VM's own state
-  now), `next_id()`, `node_status(node)` (its CPU threads and memory, for a VM's size: `Sys.Audit` on the node),
+  now), `cloudinit(node, vmid)` (each cloud-init value as the VM's cloud-init drive holds it, beside the pending one
+  Proxmox's next start writes, `VM.Audit`: init --rekey's, read in the shape Proxmox documents and unconfirmed on a
+  real host), `next_id()`, `node_status(node)` (its CPU threads and memory, for a VM's size: `Sys.Audit` on the node),
   `task_status(node, upid)` and `task_log(node, upid)`, `clones_running(node, source)` (this token's own running
   clones of source, which need no privilege), `storages(node)` and `bridges(node)` (as `init` asks them
   them), `permissions(path)` (the token's privileges at an ACL path), and `read(path, query, deadline)` for `status`,
@@ -120,7 +122,7 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   its `Unknown`, passed as it is: a workflow settles it by reading the VM again, never by sending the write again.
   `clone(node, source, newid, name, pool, full, storage, description)` clones into the pool, a full clone by default,
   with the notes given; `resize(vm, disk, size)` grows a disk, never shrinking one; `start`, `shutdown` (with its
-  `timeout` and `force_stop`), `stop`, `to_template(vm)` and `delete(vm, purge=False)`, which sends
+  `timeout` and `force_stop`), `reboot`, `stop`, `to_template(vm)` and `delete(vm, purge=False)`, which sends
   `destroy-unreferenced-disks` alone: it takes the disks its configuration no longer lists but that carry its VMID
   too, as 2.x's role did, and nothing outside the VM, so Proxmox leaves the host's backup jobs, replication and HA as
   they are and refuses to delete a VM a person put under HA or replication, as it refuses any deletion of one. `purge`,
@@ -131,11 +133,11 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   anything is sent; a clone, which makes a VM from a template at a VMID none holds, does not. Each holds the VM at the
   `Owned`'s VMID to the `Owned`, since between the read ownership was decided on and the write that VMID can be another
   VM's (a VM deleted and another cloned there): `write_config` sends the `Owned`'s own digest (below); `edit_config`,
-  `resize` (which sends that read's digest too), `start`, `shutdown` and `stop` first read the configuration and hold
+  `resize` (which sends that read's digest too), `start`, `shutdown`, `reboot` and `stop` first read the configuration and hold
   its SMBIOS UUID to the `Owned`'s; and `delete`, since Proxmox's `DELETE` takes no digest and cannot be undone, holds
   its SMBIOS UUID and its digest: another VM at the VMID now, or before a deletion a configuration changed since the
   read the VM was owned on, a stop that applied pending changes among them, is `Changed`, with nothing sent, and the
-  workflow owns it again from a read made after. `edit_config`, `resize` and `start` take the run's `stop` too
+  workflow owns it again from a read made after. `edit_config`, `resize`, `start` and `reboot` take the run's `stop` too
   (`Context.stopping`, as `follow` does), asked once that read is made and before the write is sent: where it is set,
   a Ctrl-C during the read among them, the call is `Unsent`, with nothing sent but the read (card G31). A conversion to
   a template is made on a `Building` alone, a build VM
@@ -169,7 +171,9 @@ so that a host, or a proxy the computer's certificates trust, that echoes what i
   `%`, a `?` or a `#`, whatever its method, naming the character and no value, with nothing sent: Proxmox ends a path
   at its first `?` or `#`, decodes the rest whole and drops one last newline, so `.../config%0A`, `.../config?x=1` and
   `.../config#x` would each reach a configuration's write, and no path the client builds needs one. A path is sent as
-  written, never escaped. Both lines read a path by one function, `_config_path`, as Proxmox reads it (ended at its
+  written, never escaped, but for one last segment a caller names apart (`last`): a storage's volume ID
+  (`storage:content/name`, held to `LAST`), which a file's removal sends percent-encoded as one segment (`storage.py`,
+  below). Both lines read a path by one function, `_config_path`, as Proxmox reads it (ended at its
   first `?` or `#`, decoded whole, one last newline dropped, then its trailing `/`s), which the fleet's end and the
   syntax-tree scan call too.
 - **Proxmox's refusals of a write, typed.** Proxmox answers each with a 500, at the call or in the write's task, so its
@@ -279,7 +283,8 @@ rows say that the source alone did not:
   with none named, or for a linked clone, on every storage its source's volumes are on. The engine names one. A
   deletion checks no storage.
 - **`Pool.Allocate`** is not granted: the token is refused every write of its pool, its comment and its members
-  included. `VM.Clone` alone on a template outside the pool clones it.
+  included (the administrator's row of `PUT /pools` below names it). `VM.Clone` alone on a template outside the pool
+  clones it.
 
 One row the experiment did not try, a gap named here: a clone's task found among the node's running tasks
 (`clones_running`, `GET /nodes/<node>/tasks`), which needs no privilege by Proxmox's source (`PVE/API2/Tasks.pm`: a
@@ -297,7 +302,7 @@ held (pve-storage's `PVE/API2/Storage/Status.pm`, `check_any`), its bridges wher
 `clone_vm` and `check_storage_access_clone`); a write's `tags` are checked by a rule of their own
 (`assert_tag_permissions`), which under the datacenter's default, free tags, asks `VM.Config.Options`; a resize (`N-14`
 row 10) needs `VM.Config.Disk` on the VM and, in its task, `Datastore.AllocateSpace` on the storage its disk is on
-(`resize_vm`); a start, a shutdown and a stop `VM.PowerMgmt`; a template made and a deletion `VM.Allocate`; and what
+(`resize_vm`); a start, a shutdown, a reboot and a stop `VM.PowerMgmt`; a template made and a deletion `VM.Allocate`; and what
 the guest agent reports, a VM's network cards for its address (`agent_interfaces`) and a running VM's system and file
 systems, which `status` reads of each (`get-osinfo` and `get-fsinfo`, rows of `read`), `VM.GuestAgent.Audit` on the
 VM, or its alternative `VM.GuestAgent.Unrestricted`, which `needed` leaves out, so the engine is never granted it
@@ -424,19 +429,22 @@ owned on. Made by hand, or by `dataclasses.replace` or `copy.replace` of one, it
 of a VM above and `engine/record.py`'s writer take an `Owned` and nothing else, and the writer keeps the record a
 VM's, the kind an `Owned` is made of, so no write makes one a build VM or a golden: those records are written by a
 road of their own beside `owned` (card E18). `building(member, job=, clone=)`
-returns a `Building`, which nothing else makes either: the VM a golden image is built in (card E18), the one thing
-`to_template` takes, made from a fresh read of a VM that is no template, whose record is of kind `build`, or `golden`
-once the run has written the golden's record on it, and names its own UUID and the asking run's job, at the VMID the
-asking run's own clone made; `build_refusal` says why not, as `refusal` does for `owned`: a template, a VM of the fleet
-(a record of kind `vm`), another run's build VM, one at another clone's VMID, a copy are each refused, a clone of a
-golden among the copies, since its record names the golden's UUID. E18's order: the golden's record
-written on the build VM, read back as a clone would read it, the `Building` made from that read, then the conversion,
-which holds the digest of the configuration that holds the golden's record. An `Owned` is never a `Building`, nor the
-other way. Two roads beside `owned` make an `Owned` of an image, never by loosening it: `built(member, job=, clone=)`,
-the asking run's own build VM, at the VMID its own clone made, with no record yet but the one line of notes its clone
-carries, naming the run's job (`build_notes`), so that its base's record never reaches it and a VM with no record that
-another put at that VMID, a person's or another run's, is never its own, or a build's or a golden's naming its own UUID and the run's job, for its
-writes, its stop and its deletion where the build fails; and `aged(member)`, an image of this engine's that its age
+returns a `Building`, which nothing else makes either: the VM a golden image is built in (card E18), or the base
+template through the API (card E16), the one thing `to_template` takes, made from a fresh read of a VM that is no
+template, whose record is of kind `build`, or `golden` or `template` once the run has written the golden's or the
+template's record on it, and names its own UUID and the asking run's job, at the VMID the asking run's own clone made,
+or its own create (a `create` task, card E16); `build_refusal` says why not, as `refusal` does for `owned`: a template,
+a VM of the fleet (a record of kind `vm`), another run's build VM, one at another clone's VMID, a copy are each refused,
+a clone of a golden among the copies, since its record names the golden's UUID. E18's order: the golden's record written
+on the build VM, read back as a clone would read it, the `Building` made from that read, then the conversion, which
+holds the digest of the configuration that holds the golden's record. An `Owned` is never a `Building`, nor the other
+way. Two roads beside `owned` make an `Owned` of an image, never by loosening it: `built(member, job=, clone=)`, the
+asking run's own build VM, at the VMID its own clone made, or its own create (card E16's base template through the API,
+`clone` then the create's task), with no record yet but the one line of notes its clone or create carries, naming the
+run's job (`build_notes`), so that its base's record never reaches it and a VM with no record that another put at that
+VMID, a person's or another run's, is never its own, or a build's, a golden's or a template's naming its own UUID and
+the run's job, for its writes, its stop and its deletion where the build fails; and `aged(member)`, an image of this
+engine's that its age
 alone may delete, a template whose record is a golden's or a VM whose record is a build's or a golden's, each naming
 its own UUID and carrying it alone; `built_refusal` and `aged_refusal` say why not. `image_vm(member)` is the one rule of which members are build
 VMs, a build's record naming its own UUID on a VM that is no template: `engine/fleet.py` never gives one as a target, refusing it by name, and `status` leaves it out. Each `Owned` carries the road that
@@ -446,7 +454,10 @@ a build VM a run left, which may run and which Proxmox refuses to delete running
 VM of the fleet's, no old golden is changed or stopped, and the one other VM an `aged` `Owned` is made of, a build VM,
 is stopped only on its way to its deletion (`engine/golden.py`'s `_delete`, the one stop golden's code sends). The age is judged by the
 caller, from the same read, whose digest the deletion holds, and the stop too. `Member.read` reads a template's record too, which these alone
-read: `refusal` and `build_refusal` refuse a template first.
+read: `refusal` and `build_refusal` refuse a template first. A third road beside `owned`, `replaced(member, template_id)`, is the
+seed route's rebuild's alone (card E17): this engine's base template at its ID, a template whose record is a
+template's naming its own UUID and carrying it alone; the client takes it as an `aged` one (`DELETED_ONLY`), for its
+deletion alone, and `replaced_refusal` says why not.
 `tests/unit/test_aw_ownership.py` holds each refusal, a record judged alike whichever reader read it, the records the
 typed reader refuses among them, the first form owned by its run's job and clone's task alone, an `Owned` made by
 `owned` alone and a `Building` by `building` alone of the asking run's own build VM, its record the build's or the
@@ -586,6 +597,99 @@ address on another card, each no address; shapes of an answer that raise nothing
 and during one. Its rules: the agent's calls go on connections whose reads wait less; the words that tell a stopped VM
 are the fake's; and no error of the wait says the token's secret. `tests/unit/test_aw_pve_privileges.py` holds that no
 call writes a pool and that the role on the pool holds no `Pool.*` privilege but `Pool.Audit`.
+
+**The administrator's calls: `access.py`** (the add-on's, card B14; experiment X6a, Proxmox VE 9.2.27, 2026-12-14).
+What `init` makes on a host with an administrator's authority, through the API, where no root SSH is there: nothing of
+3.0 imports it. `Administrator` is the client (`client.py`'s `Proxmox`) sent with that authority, a `Session` its login
+made or an administrator's own `Token`; each write is sent once, and it decides nothing: `init` reads what exists and
+sends only what is missing, so that a second run sends no write.
+
+- **The login.** `login(url, pin, user, password, one_time_code)` sends `POST /access/ticket` (`username`, `password`,
+  `new-format=1`), which asks no authority, and holds the answer's ticket and its CSRF value in memory, each a `Secret`,
+  as a `Session`: `client.py` alone writes them, the ticket in the `PVEAuthCookie` cookie on every request and the CSRF
+  value in the `CSRFPreventionToken` header on every write, never on a read (Proxmox refuses a write without it, 401).
+  A realm that asks a one-time code answers the password alone with a half ticket and `NeedTFA`, which every other
+  call refuses; the second step sends `tfa-challenge=<the half ticket>` with `password=totp:<code>`. Without a code
+  that is `CodeNeeded`; a user, password or code Proxmox does not take is `LoginRefused`, each with nothing made. A
+  ticket lasts two hours: `renew()` sends the ticket as the password and holds the new one, the old one still taken.
+  The password, the code and the ticket go only in a form's or a header's value, and are struck from Proxmox's words.
+- **The writes**, each `Proxmox`'s refusal by status (401 or 403 `Denied`, any other `Refused`): `pool_make` and
+  `pool_comment` (`POST` and `PUT /pools`), `role_make` and `role_append` (`append=1`: nothing taken away),
+  `user_make`, `acl_set` (a role for a user or a token on a path, propagating), `token_make` (with privilege
+  separation unless told; its secret, which Proxmox says once, a `Secret` at once, in a `Token`), `token_regenerate`
+  (a new secret, the old one refused from then, the token's settings and grants kept) and `token_delete` (its grants
+  with it). A create answers nothing. Each value is held to the form Proxmox gives it before anything is sent.
+- **The reads that say what exists**, each a frozen record: `roles()` (a role's privileges, and whether it is
+  Proxmox's own), `users()` (`GET /access/users?full=1`: a user's comment and its tokens, each with its comment,
+  privilege separation and expire), `acl()` (each entry's path, role, kind and subject) and the client's `pool` (its
+  comment and members, which asks `Pool.Audit` on the pool on 9.2.27). From them `init` tells the fleet's objects from
+  another's (E1, E8): this module says what is there, never whose.
+- **Its rows.** `privileges.py`'s `ACCESS_CALLS`, on the kinds of `ACCESS_KINDS` (`/access`, a realm, a user, a pool
+  by its `poolid`, an entry's own path), are each call's check as Proxmox makes it: `Sys.Modify` for a role,
+  `Realm.AllocateUser` for a user, `User.Modify` on the user for a token, `Permissions.Modify` on the path for an
+  entry, `Pool.Allocate` for a pool. They are apart from `CALLS`, so `needed` never reads them and no role `init`
+  grants holds one. Under enforcement the fake holds a session, and an administrator's token without privilege
+  separation, to `ROWS`, these rows with the rest; a token with privilege separation, as the engine's are, to
+  `ENGINE_ROWS`, `CALLS` and the storage calls' rows (below), so that an administrator's call one sends, a write or a read of the access lists, is a call no row names,
+  refused and recorded as unmatched, which fails its test unless the test expects it
+  (`tests/unit/test_aw_pve_access.py`).
+- **What X6a found that the calls carry.** A token with privilege separation holds only what its user also holds, so
+  each role granted the token is granted its user too, on the same paths. An administrator's token without privilege
+  separation makes other users' tokens; a token regenerating itself is refused.
+
+**The storage calls: `storage.py`** (the add-on's, card B15; experiment X8, Proxmox VE 9.2.27, 2026-12-14). The seed
+route's calls, by which a base template is built through the API where no root SSH is there: an image put on the host's
+file storage, held to its SHA-256 there, and a VM created with its disk imported from it. Nothing of 3.0 imports it.
+`Files` is the client (`client.py`'s `Proxmox`) with these calls; each is sent once and answers the `Task` `follow()`
+follows, a file's task naming its volume (`storage:content/name`, `Task.volume`) and no VM.
+
+- **The files.** `download_url(node, storage, url, file_name, digest)` has the host fetch an image (`POST
+  .../download-url`, content `import` unless told); `upload(node, storage, content, path, digest)` streams the file at
+  `path`, or bytes given in its place, named by `file_name` (the seed, built in memory, so nothing is written on this
+  computer), through the transport's `stream` as `multipart/form-data`, its `Content-Length` given, its fields in
+  pveproxy's order - `content`, `checksum-algorithm`, `checksum`, then the file's part, named `filename` - since any
+  other order is a 400 with an empty body. Each sends the SHA-256 it was given, 64 lowercase hex digits; the host
+  checks it once the whole file is there and fails the task with `checksum mismatch: got '<hex>' != expect '<hex>'`,
+  keeping no file: `follow()` raises `Mismatch` (a `TaskFailed`). A name is held to its content's endings before
+  anything is sent: a download's import `.qcow2`, `.raw`, `.vmdk`, `.ova` or `.ovf`, an upload's `.qcow2` alone
+  (`UPLOADS`, what the seed route sends), an ISO's `.iso` or `.img`; an image the vendor names `.img` is put as an
+  import named `.qcow2`, Proxmox refusing the other (`400 invalid filename or wrong extension`). A name already on the
+  storage is replaced without a word, an upload being staged in `/var/tmp` first, so the caller looks before it sends,
+  in the storage's content listing (`read`, `content=import` or `iso`), which lists each file. A file's task that runs
+  past its deadline, or is left when the run stops, says to read the storage, never the VM.
+- **A cut upload.** Where the token lacks `Datastore.AllocateTemplate` on the storage, the host refuses a small upload
+  with a 403 once it has read it, and closes a large one's connection in the middle of its body, saying nothing; a
+  dropped or stalled link ends one there too. The client counts what of the body it handed the transport: a failure
+  before the whole body was read is `Cut`, the upload ended early with nothing kept, which says both causes and decides
+  neither; one after it, or one the run's own close made, is the transport's `Unknown`, which is never sent again, the
+  file read on the host to know.
+- **The create.** `create_from_import(node, vmid, pool, name, storage, image, cdrom=, description=, config=)` is one
+  `POST /nodes/<node>/qemu`, its disk `scsi0=<storage>:0,import-from=<image>,discard=on`, as E12's import has it,
+  its CD-ROM `ide2=<iso>,media=cdrom`,
+  `config` held to `CREATE_KEYS`, read from its rows; a taken VMID is `Exists`. It sends no `tags`: Proxmox checks them in the create's
+  task on `/vms/<vmid>`, which the pool does not reach yet, and fails it with `403 (/vms/<id>, VM.Config.Options)`, so
+  the VM is tagged by a write of its own once made. The create is not checked for `VM.Config.CDROM`.
+- **The cloud-init drive.** `cloud_init_drive(vm, storage)` is one `PUT .../config` of an `Owned`, with its digest:
+  `ide2=<storage>:cloudinit` and `ipconfig0=ip=dhcp`, the seed's CD-ROM made a cloud-init drive once the build VM has
+  powered itself off (card E16). qemu-server asks `VM.Config.CDROM` and `VM.Config.Cloudinit` for that `ide2` (X8's
+  reading of its source), and `VM.Config.Cloudinit` for `ipconfig0`; whether it asks `Datastore.AllocateSpace` on the
+  storage for the new volume is owed to a host.
+- **The removal.** `remove(node, storage, volume)` is `DELETE .../content/<volume>`, the volume ID sent encoded as one
+  segment. It asks `Datastore.Allocate` on the storage, which reaches every file there: the seed route's grant does not
+  hold it, and nothing on that route calls it.
+- **Its rows.** `privileges.py`'s `STORAGE_CALLS`, apart from `CALLS`, so `needed` reads none of them: `download_url`
+  asks `Datastore.AllocateTemplate` on the storage and `Sys.AccessNetwork` on the node, its refusal the bare `403
+  Permission check failed`; `upload` asks `Datastore.AllocateTemplate` alone; the create asks `VM.Allocate` on the pool
+  or the new VM, `Datastore.AllocateSpace` on the storage its disk is made on, `SDN.Use` on each bridge, and
+  `Datastore.AllocateSpace` or `Datastore.Audit` on the storage it imports from or names an ISO on, its own kind,
+  `source` (`STORAGE_KINDS`). Its keys are checked as a configuration's write's are, each on the pool or the new VM
+  with its group's privilege (`VM.Config.CPU`, `.Memory`, `.Network`, `.HWType`, `.Options`, `.Disk`; qemu-server's
+  `create_vm`, read from its source, not yet shown on a host): the pool's role lacks `VM.Config.Network` and
+  `VM.Config.HWType`, which the seed route's grant names; `vmid`, `pool` and `tags` are a row's of no privilege.
+  `download_url`'s second way through, `Sys.Audit` and `Sys.Modify` together on `/`, has no row, on purpose: nothing
+  of the project's is granted on `/`. The person grants them on one storage, in a line of `init`'s plan of its own
+  (E17): `SEED_ROUTE`, by the kind of path, the one table `access.py` makes the seed route's roles from. Under enforcement the fake holds the engine's token to `ENGINE_ROWS`, these with `CALLS`, and keeps what it
+  was sent (`tests/unit/test_aw_pve_storage.py`).
 
 **The access script's fixed text: `script.py`.** The script `init` runs on a host as root (16.4, `engine/access.py`'s
 `as_script`) is the list's calls, rendered there, inside the fixed text here, after its first lines, which `access.py`

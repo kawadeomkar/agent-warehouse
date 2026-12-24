@@ -14,8 +14,8 @@ and nothing of Ansible's, Python's or just's.
 from __future__ import annotations
 
 import os
-import pwd
 
+from claude_vm.account import login_shell
 from claude_vm.mcp.config import Config
 
 # Taken from the server's environment as they are. Never SHELL: login_shell.
@@ -33,16 +33,6 @@ PASSED = (
 )
 # And every variable of the locale's.
 PASSED_PREFIX = "LC_"
-
-
-def login_shell() -> str:
-    """The shell of the account the server runs as, from the account database, or /bin/sh where it names none that
-    can be run: what a terminal's SHELL is, and never the session's, which ssh would start a proxy command with."""
-    try:
-        shell = pwd.getpwuid(os.getuid()).pw_shell
-    except KeyError:
-        shell = ""
-    return shell if os.path.isabs(shell) and os.access(shell, os.X_OK) else "/bin/sh"
 
 
 def run_env(config: Config, environ: dict[str, str] | None = None) -> dict[str, str]:

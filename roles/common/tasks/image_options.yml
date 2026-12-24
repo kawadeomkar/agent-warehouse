@@ -19,3 +19,4 @@
       common_packages: "{{ common_packages }}"
       common_extra_packages: "{{ common_extra_packages }}"
       common_enabled_services: "{{ common_enabled_services }}"
+      common_guest_agent: "{{ common_guest_agent }}"

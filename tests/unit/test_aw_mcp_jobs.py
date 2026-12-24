@@ -828,9 +828,11 @@ def test_deploy_s_refusals_and_the_branch_guard_come_before_anything_runs(world)
     assert unplaced.is_error and "more than one Proxmox host" in _text(unplaced) and uses in _text(unplaced)
     env = {**os.environ, **GIT_ENV}
     subprocess.run(["git", "checkout", "-q", "-b", "side"], cwd=world.checkout, env=env, check=True)
-    (branched,) = _calls(world, ("login", {"names": ["alpha"]}))
-    text = _text(branched)
-    assert branched.is_error and "on side at" in text and _said(Line("mcp", {"any_branch": True})) in text, text
+    # Review 527, low 3: release's and destroy's guard too, before their dialog.
+    steps = ("login", {"names": ["alpha"]}), ("release", {"name": "pi"}), ("destroy", {"names": ["alpha"]})
+    for branched in _calls(world, *steps):
+        text = _text(branched)
+        assert branched.is_error and "on side at" in text and _said(Line("mcp", {"any_branch": True})) in text, text
     assert world.notes("run") == []
     assert not any("--detach" in each["argv"] for each in world.notes("program"))
 

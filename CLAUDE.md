@@ -68,11 +68,14 @@ just lint syntax                     # some of them: lock, yaml, ansible, python
 just test                            # lint, then every test: unit and every Molecule scenario — the CI gate
 just test unit                       # pytest over tests/unit/, a worker per CPU (pytest-xdist loadgroup)
 just test unit --shard 2/6           # one of the six shards CI runs (tests/unit/durations.json balances them)
-just test engine                     # only the new engine's tests (tests/unit/test_aw_*.py, marked engine): a quarter of an hour
+just test engine                     # only the new engine's tests (tests/unit/test_aw_*.py and test_control_*.py, marked engine): a quarter of an hour
 just test --short                    # lint, the engine's tests and the others that read the tree: for a change to no file of main's but CLAUDE.md, .claude/rules/, docs/ and zensical.toml
 just test --role common              # one role scenario (role: every role; molecule: every scenario)
 just test molecule --jobs 4          # the scenarios four at a time, the longest first, each in .logs/<stamp>-test-<scenario>.log
 just test system                     # layer 1's system play in a container, through its layer-1 child
+just test marker                     # the adoption marker, its helper's verbs run as root in a container
+just test keeper                     # the add-on's keeper of Claude's sign-in in a transient unit, as root in a container
+just test job                        # the add-on's job unit, two jobs; just test controller, its role; each where systemd boots
 just docs                            # regenerate the wiki's reference pages; serve previews the site, build builds it strictly
 just vagrant                         # the system play end to end on a VirtualBox VM (destroy: the VM)
 just clean                           # the fleet's ended jobs and status cache, the logs, the caches, the site: never a key file, client.yml or the fleet's folder, and refused while a run holds the fleet's lock (logs, env: one of them)
@@ -153,12 +156,12 @@ globs that name the files it rests on as well as they can, and its test holds it
   an `Owned`; a new rule of what is the fleet's goes in `pve/`, once, for both (`tests/unit/test_aw_ownership.py`).
 - **A golden template holds nothing of one VM's, and is never trusted.** Read
   [§16.4](docs/architecture/engine/4-engine.md#164-engine--the-workflows-one-module-a-verb) first. A VM cloned from one
-  runs layer 1 whole. An image is the image entries of `common` and `dev_tools` and Claude Code's install, reading only
-  their options and the OS facts (`tests/unit/test_aw_image.py`); it is this engine's by its own record alone, kind
-  `golden` or `build` naming its UUID, else never selected, collected or deleted. The build VM carries `<label>-build`,
-  never the label; its bake holds the machine's SMBIOS UUID to the build VM's first and rides that one connection, and
-  what a clone would inherit (`ciuser`, `sshkeys`, `tags` and the rest) goes before it is made a template. A build ends
-  a whole `aw deploy` and never fails it (`tests/unit/test_aw_engine_golden.py`, `test_aw_person_key.py`).
+  runs layer 1 whole. An image is `common`'s and `dev_tools`' image entries and Claude Code's install, reading only
+  their options (defaults included) and the OS facts (`test_aw_image.py`, `test_golden.py`); it is this engine's by its
+  own record alone, kind `golden` or `build` naming its UUID, else never selected, collected or deleted. The build VM
+  carries `<label>-build`, never the label; its bake holds the machine's SMBIOS UUID to the build VM's first and rides
+  that one connection, and what a clone would inherit (`ciuser`, `sshkeys`, `tags` and the rest) goes before it is made
+  a template. A build ends a whole `aw deploy` and never fails it (`test_aw_engine_golden.py`, `test_aw_person_key.py`).
 - **A template the project did not build is only read and cloned.** Read
   [Your own base image](docs/guides/base-image.md) and
   [§16.5](docs/architecture/engine/5-pve.md#165-pve--the-typed-proxmox-client-and-the-one-table-of-privileges) first.
@@ -229,8 +232,8 @@ globs that name the files it rests on as well as they can, and its test holds it
 - **The product writes on this computer, outside the checkout, only what one list names.** Read
   [On the controller](docs/architecture/security-model.md#on-the-controller) first. The list is
   `lib/claude_vm/engine/controller_writes.py`, and a change that writes a new place adds its row in the same commit:
-  `~/.ssh/known_hosts`, the Proxmox host's key alone; `~/.ssh/agent-warehouse.known_hosts`, each VM's key under its
-  identity, kept after the VM is gone; `~/.ssh/agent-warehouse.conf` and one `Include` at the top of `~/.ssh/config`;
+  `~/.ssh/known_hosts`, the Proxmox host's key alone; `~/.ssh/agent-warehouse.known_hosts`, each VM's and listed
+  machine's key under its identity; `~/.ssh/agent-warehouse.conf` and one `Include` at the top of `~/.ssh/config`;
   `${XDG_DATA_HOME:-~/.local/share}/agent-warehouse/checkouts/<folder>-<cksum of its path>`; `destroy_sessions_dir`;
   `code --install-extension ms-vscode-remote.remote-ssh`, the editor's own records of the windows it opens and
   `~/.claude.json` (by `claude mcp add`); the fleet's home and state. `tests/unit/test_aw_controller_writes.py` holds it.
@@ -341,8 +344,8 @@ globs that name the files it rests on as well as they can, and its test holds it
   a run as `aw <verb> --detach`; its schemas are the one table's, a call with any other argument is refused, each value
   reaches `aw` as one argument and never a shell, a run's environment is an allow list, nothing of the session's, and
   the server never exits at its start (`tests/unit/test_aw_mcp_server.py`). No tool takes or returns a secret; `destroy`,
-  `settings_set`, `init` and `install` carry `requiresUserInteraction`, and `destroy` and `settings_set` run only with the
-  dialog's code (`tests/unit/test_aw_mcp_confirm.py`).
+  `release`, `settings_set`, `init` and `install` carry `requiresUserInteraction`, and `destroy`, `release` and
+  `settings_set` run only with the dialog's code (`tests/unit/test_aw_mcp_confirm.py`).
 - **An agent never chooses where a credential goes, what runs as root, or which VM and host a run implies.** Read
   [Agents through MCP](docs/architecture/security-model.md#agents-through-mcp) first. `settings_set` changes only the
   rows of `lib/claude_vm/mcp/confirm.py`'s `ALLOWED`: never the vault's key settings, `claude_code_version` only a
@@ -371,9 +374,12 @@ globs that name the files it rests on as well as they can, and its test holds it
   builds every line from a `Target`, each value held first, its options ahead of the person's `vm_ssh_options`, which
   give `StrictHostKeyChecking` only as `yes` and none of `REFUSED_OPTIONS` or `UNDOING_OPTIONS`. `accept-new` only for a
   first use, into a scratch file, and for the Proxmox host, into the person's own `known_hosts`; a key is filed only by
-  `lib/claude_vm/ssh/hostkeys.py`, and kept in the fleet's vault (`engine/fleet_keys.py`), by no address, replacing
-  nothing. A secret reaches a child on standard input alone, and after a 255 (`Unreachable`) a command that changes
-  something reads the machine again first (`test_aw_ssh_runner.py`, `test_aw_hostkeys.py`).
+  `lib/claude_vm/ssh/hostkeys.py`, and kept in the fleet's vault (`engine/fleet_keys.py`), by no address, replacing a
+  listed machine's alone, on a `y`. A secret reaches a child on standard input alone, and after a 255 (`Unreachable`) a
+  command that changes something reads the machine again first (`test_aw_ssh_runner.py`, `test_aw_hostkeys.py`).
+- **On a controller, every name is `names.py`'s, the API admits a method by its peer's role, and the key holder takes
+  a peer as a job by the `aw-job` account and its unit alone.** Read [§16.11](docs/architecture/engine/11-control.md)
+  first (`test_control_names.py`, `test_control_admission.py`, `test_control_keys.py`, `test_control_install.py`).
 
 ## Architecture, and why it looks like this
 

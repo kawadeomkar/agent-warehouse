@@ -52,11 +52,20 @@ HOSTS = "hosts"
 BENEATH_STATE = ("jobs", "locks", "logs", "status", "computer")
 JOBS, LOCKS, LOGS, STATUS, COMPUTER = BENEATH_STATE
 RELEASES, CHECKOUTS, CURRENT = "releases", "checkouts", "current"
+# §16.9
+STAGED_PREFIX = ".importing-"
 # Never this module's. The installed program's home is the folder the roles write a sign-in's files into on every
 # machine the product configured (claude_code_login_dir, github_projects_state_dir): those names are reserved, and
 # this module never reads, writes or names one as its own. Code that writes a new file into that folder on a machine
 # adds its name here.
-RESERVED_ON_A_MACHINE = ("claude-login.*", "gh-login*", "gh-device-login", "gh-device-flow")
+RESERVED_ON_A_MACHINE = (
+    "claude-login.*",
+    "claude-login",
+    "claude-api-key",
+    "gh-login*",
+    "gh-device-login",
+    "gh-device-flow",
+)
 # That folder on a machine, as the code that runs there names it: in lib/claude_vm/guest/ alone, and always followed by
 # one of the reserved names (tests/unit/test_aw_fleet_paths.py).
 ON_A_MACHINE = "~/.config/agent-warehouse"
@@ -523,6 +532,13 @@ def home(program_root: str | os.PathLike[str], environ: Mapping[str, str] | None
 def fleet_dir(where: Home) -> Path:
     """What a person copies to a second computer: hosts/<name>/, settings.yml, machines.yml, vault.age, fleet.json."""
     return where.root / FLEET
+
+
+def staging(where: Home, folder: str | os.PathLike[str]) -> Home:
+    """A home at folder, made in where's root beside its fleet folder, its state folder and key file at its top: the
+    files fleet/importing.py stages before its fleet folder is renamed into where's."""
+    root = Path(folder)
+    return Home(root, root / STATE, root / KEY, where.how)
 
 
 def client_file(where: Home) -> Path:

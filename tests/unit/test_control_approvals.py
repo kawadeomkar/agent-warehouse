@@ -1,0 +1,1014 @@
+"""Approvals, lib/claude_vm/control/service/approvals.py (docs/architecture/engine/11-control.md §16.11).
+
+A listed request makes an approval: its ID, the canonical operation's digest (every machine's identity and VMID and the
+asking device in it), a nonce and an expiry, its challenge SHA-256(nonce || digest). The service verifies a passkey's
+assertion with fido2 against its own store's passkeys, at one exact origin with user verification and presence, compares
+the counter itself, and consumes the approval, writes its audit row and admits the job in one transaction. A software
+authenticator with a fixed key and credential stands in for a passkey; fido2 comes with the group `control`, which just
+install syncs, so a missing group fails here rather than skips.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import contextlib
+import hashlib
+import inspect
+import json
+import sqlite3
+from collections.abc import AsyncIterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from fido2.cose import ES256
+from fido2.webauthn import AttestationObject, AttestedCredentialData, AuthenticatorData
+
+from claude_vm.control.names import Role
+from claude_vm.control.service import admission, api, approvals, attention, audit, jobs, store
+from claude_vm.fleet import registry
+from claude_vm.mcp import confirm
+
+RP = "control.example.test"
+ORIGIN = f"https://{RP}"
+NOW = 1_800_000_000
+FLEET = {
+    "alpha": approvals.Machine("alpha", "4a1f0c3e-0000-4000-8000-00000000000a", 4010),
+    "beta": approvals.Machine("beta", "4a1f0c3e-0000-4000-8000-00000000000b", 4011),
+}
+KEY_SCALAR = 0x5EED_0F_A9_9A0E_1C0D_E5_0F_1A_10
+OTHER_SCALAR = 0x0DD_5EED_0F_2B
+CREDENTIAL = bytes(range(32))
+COPY = bytes(range(32, 64))
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _reached(arguments: Mapping[str, object]) -> list[approvals.Machine]:
+    named = arguments.get("names")
+    names = [str(name) for name in named] if isinstance(named, list) else sorted(FLEET)
+    return [FLEET.get(name) or approvals.Machine(name, f"identity-{name}", 4100) for name in names]
+
+
+def _locks(arguments: Mapping[str, object]) -> jobs.Locks:
+    return {jobs.machine(machine.identity): jobs.Mode.EXCLUSIVE for machine in _reached(arguments)}
+
+
+PLAN = jobs.Plan(_locks, lambda arguments: ["save", "delete"])
+SETTING = jobs.Plan(lambda arguments: {}, lambda arguments: ["set"])
+
+
+async def _machines(verb: str, arguments: Mapping[str, object]) -> Sequence[approvals.Machine]:
+    return _reached(arguments)
+
+
+class Unit:
+    """The job's unit, stood in: started, and alive until the test ends."""
+
+    def __init__(self) -> None:
+        self.started: list[str] = []
+
+    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+        self.started.append(job)
+
+    async def alive(self, job: str) -> bool:
+        return True
+
+
+def _put(connection: sqlite3.Connection) -> None:
+    for name, kind in (("laptop1", "computer"), ("phone1", "computer"), ("agent1", "agent"), ("editor1", "editor")):
+        connection.execute(
+            "INSERT INTO devices (name, kind, public_key, fingerprint, added_at) VALUES (?, ?, ?, ?, 0)",
+            (name, kind, f"ssh-ed25519 {name}", f"SHA256:{name}"),
+        )
+
+
+@dataclass
+class Service:
+    store: store.Store
+    approvals: approvals.Approvals
+    api: api.Api
+    unit: Unit
+    clock: list[int]
+    faults: list[BaseException] = field(default_factory=list[BaseException])
+
+    async def ask(self, method: str, caller: api.Caller, **params: object) -> dict[str, object]:
+        return await self.api.dispatch(api.Request(method, params), caller)
+
+    async def rows(self, query: str, *values: object) -> list[tuple[object, ...]]:
+        return await self.store.read(lambda connection: connection.execute(query, values).fetchall())
+
+    async def write(self, query: str, *values: object) -> None:
+        await self.store.write(lambda connection: connection.execute(query, values))
+
+
+@contextlib.asynccontextmanager
+async def _service(
+    tmp_path: Path, fleet: approvals.Read = approvals.unread, cap: jobs.Cap | None = None
+) -> AsyncIterator[Service]:
+    folder = tmp_path / "state"
+    (folder / "jobs").mkdir(parents=True)
+    clock = [NOW]
+    faults: list[BaseException] = []
+    async with await store.Store.open(folder / "store.sqlite") as opened:
+        await opened.write(_put)
+        trail = await audit.Trail.open(opened, str(folder / "journal"), lambda: clock[0], faults.append)
+        made = approvals.Approvals(opened, trail.job, _machines, RP, lambda: clock[0], fleet=fleet)
+        unit = Unit()
+        work = jobs.Jobs(opened, unit, trail.job, folder / "jobs", 0.01, lambda: clock[0], gate=made.gate, cap=cap)
+        operations = (
+            work.operation("vm.destroy", "destroy", PLAN),
+            work.operation("deploy", "deploy", PLAN),
+            work.operation("settings", "settings", SETTING),
+        )
+        served = api.Api("3.1.0", (*operations, *made.operations(work)))
+        try:
+            yield Service(opened, made, served, unit, clock, faults)
+        finally:
+            await work.aclose()
+            await trail.aclose()
+
+
+def _caller(device: str, role: Role = Role.SERVICE) -> api.Caller:
+    methods = frozenset({"vm.destroy", "deploy", "settings", approvals.GET, approvals.APPROVE})
+    return api.Caller(methods, None if role is Role.SERVICE else 1000, role, device)
+
+
+PAGE = _caller("laptop1")
+LAPTOP = _caller("laptop1", Role.BRIDGE)
+AGENT = _caller("agent1", Role.BRIDGE)
+
+
+def _code(reply: Mapping[str, object]) -> object:
+    error = reply.get("error")
+    return error["data"]["code"] if isinstance(error, dict) else None
+
+
+class _Read:
+    async def read(self, job: str) -> Mapping[str, object]:
+        return {}
+
+
+async def _unsealed() -> bool:
+    return False
+
+
+def _attention(service: Service) -> attention.Attention:
+    return attention.Attention(service.store, _Read(), _unsealed)
+
+
+def _approval(reply: Mapping[str, object]) -> str:
+    error = reply["error"]
+    assert isinstance(error, dict) and error["data"]["code"] == approvals.REQUIRED, reply
+    return str(error["data"]["approval"])
+
+
+@dataclass
+class Soft:
+    """A passkey in software: a P-256 key from a fixed scalar and a fixed credential ID, which signs what a browser
+    would relay, its counter, flags, origin, type and crossOrigin as each case sets them."""
+
+    scalar: int = KEY_SCALAR
+    credential: bytes = CREDENTIAL
+
+    def _key(self) -> ec.EllipticCurvePrivateKey:
+        return ec.derive_private_key(self.scalar, ec.SECP256R1())
+
+    def registered(self, options: Mapping[str, object], **said: object) -> str:
+        flags = said.get("flags", AuthenticatorData.FLAG.UP | AuthenticatorData.FLAG.UV)
+        flags |= AuthenticatorData.FLAG.AT
+        client = self._client("webauthn.create", str(options["challenge"]), **said)
+        cose = ES256.from_cryptography_key(self._key().public_key())
+        data = bytes(AttestedCredentialData.create(bytes(16), self.credential, cose))
+        made = AuthenticatorData.create(hashlib.sha256(RP.encode()).digest(), flags, int(said.get("counter", 0)), data)
+        attestation = bytes(AttestationObject.create("none", made, {}))
+        body = {"clientDataJSON": _b64(client), "attestationObject": _b64(attestation)}
+        return json.dumps({**self._ids(), "response": body, "clientExtensionResults": {}})
+
+    def asserted(self, challenge: str, counter: int, **said: object) -> str:
+        flags = said.get("flags", AuthenticatorData.FLAG.UP | AuthenticatorData.FLAG.UV)
+        client = self._client(str(said.pop("kind", "webauthn.get")), challenge, **said)
+        rp = hashlib.sha256(str(said.get("rp", RP)).encode()).digest()
+        data = bytes(AuthenticatorData.create(rp, flags, counter))
+        signature = self._key().sign(data + hashlib.sha256(client).digest(), ec.ECDSA(hashes.SHA256()))
+        body = {"clientDataJSON": _b64(client), "authenticatorData": _b64(data), "signature": _b64(signature)}
+        return json.dumps({**self._ids(), "response": body, "clientExtensionResults": {}})
+
+    def _ids(self) -> dict[str, str]:
+        return {"id": _b64(self.credential), "rawId": _b64(self.credential), "type": "public-key"}
+
+    def _client(self, kind: str, challenge: str, **said: object) -> bytes:
+        origin, cross = said.get("origin", ORIGIN), said.get("cross", False)
+        return json.dumps({"type": kind, "challenge": challenge, "origin": origin, "crossOrigin": cross}).encode()
+
+
+async def _enrolled(service: Service, soft: Soft, device: str = "laptop1", **said: object) -> bytes:
+    registration, options = await service.approvals.enrol(device)
+    return await service.approvals.enrolled(registration, soft.registered(options, **said))
+
+
+async def _challenge(service: Service, approval: str) -> str:
+    reply = await service.ask(approvals.GET, PAGE, approval=approval)
+    result = reply["result"]
+    assert isinstance(result, dict), reply
+    return str(result["publicKey"]["challenge"])
+
+
+async def _destroy(service: Service, request: str, caller: api.Caller = LAPTOP, name: str = "alpha") -> str:
+    asked = {"names": [name], "confirm": name}
+    return _approval(await service.ask("vm.destroy", caller, request_id=request, **asked))
+
+
+async def _approve(service: Service, approval: str, response: str, **more: object) -> dict[str, object]:
+    return await service.ask(approvals.APPROVE, PAGE, approval=approval, response=response, **more)
+
+
+LISTED = [
+    ("destroy", {"names": ["alpha"], "confirm": "alpha"}, approvals.Reason.DESTROY),
+    ("deploy", {"only": "configure"}, approvals.Reason.FLEET),
+    ("deploy", {"tags": "claude_code"}, approvals.Reason.FLEET),
+    ("deploy", {"names": ["alpha"], "start": True}, approvals.Reason.START),
+    ("deploy", {"start": True}, approvals.Reason.START),
+    ("deploy", {"names": ["alpha"], "only": "configure"}, None),
+    ("deploy", {"only": "configure", "check": True}, None),
+    ("deploy", {}, None),
+    ("deploy", {"names": ["alpha"]}, None),
+    ("login", {}, None),
+    (None, {}, None),
+]
+
+
+def test_the_list_is_one_for_every_client_and_says_why_a_request_waits() -> None:
+    """The list keys on the verb and its arguments, never the caller: a destroy, a change to the whole fleet with no
+    names (configure or roles with none named), and the start of a stopped VM; --check changes nothing."""
+    assert [approvals.listed(verb, given, approvals.OFF) for verb, given, _ in LISTED] == [w for _, _, w in LISTED]
+    assert [approvals.listed(verb, given, approvals.UNREAD) for verb, given, _ in LISTED] == [w for _, _, w in LISTED]
+
+
+HELD = approvals.Fleet(True, frozenset({"alpha", "beta"}))
+UNOPTED = approvals.Fleet(False, frozenset({"alpha", "beta"}))
+REPOSITORIES, PUSH, START = approvals.Reason.REPOSITORIES, approvals.Reason.PUSH, approvals.Reason.START
+APP_LISTED = [
+    ("deploy", {"names": ["alpha"], "repos": "a,b"}, UNOPTED, None),
+    ("deploy", {"names": ["alpha"], "repos": "a,b"}, HELD, REPOSITORIES),
+    ("deploy", {"names": ["gamma"], "repos": "a,b"}, HELD, None),
+    ("deploy", {"names": ["gamma", "beta"], "repos": "a"}, HELD, REPOSITORIES),
+    ("deploy", {"names": ["gamma"], "repos": "a"}, approvals.UNREAD, REPOSITORIES),
+    ("deploy", {"names": ["alpha"]}, HELD, None),
+    ("deploy", {"repos": "a"}, HELD, REPOSITORIES),
+    ("deploy", {"names": [], "repos": "a"}, HELD, REPOSITORIES),
+    ("deploy", {"repos": "a", "set": ["vm_default_name=alpha"]}, HELD, REPOSITORIES),
+    ("deploy", {"repos": "a"}, approvals.UNREAD, REPOSITORIES),
+    ("deploy", {"repos": "a"}, UNOPTED, None),
+    ("deploy", {"names": [], "only": "configure"}, HELD, approvals.Reason.FLEET),
+    ("deploy", {"names": ["al_pha"], "repos": "a"}, approvals.Fleet(True, frozenset({"al-pha"})), REPOSITORIES),
+    ("deploy", {"names": ["al-pha"], "repos": "a"}, approvals.Fleet(True, frozenset({"al_pha"})), REPOSITORIES),
+    ("deploy", {"names": ["alpha"], "repos": "a", "check": True}, HELD, None),
+    ("settings", {"name": "github_projects", "value": "a,b"}, HELD, REPOSITORIES),
+    ("settings", {"name": "github_projects", "value": "a,b"}, UNOPTED, None),
+    ("settings", {"name": "github_projects_exclude", "reset": True}, HELD, REPOSITORIES),
+    ("settings", {"name": "github_app", "value": "false"}, HELD, REPOSITORIES),
+    ("settings", {"name": "github_username", "value": "someoneelse"}, HELD, REPOSITORIES),
+    ("settings", {"name": "github_app", "value": "true"}, UNOPTED, None),
+    ("settings", {"name": "edit"}, HELD, REPOSITORIES),
+    ("settings", {"name": "github_projects"}, HELD, None),
+    ("settings", {"name": "vm_cores", "value": "4"}, HELD, None),
+    ("settings", {"name": "github_app_api_url", "value": "https://elsewhere.example.test"}, HELD, REPOSITORIES),
+    ("settings", {"name": "tls_ca_file", "value": "/etc/ssl/other.crt"}, HELD, REPOSITORIES),
+    ("settings", {"name": "network_proxy", "value": "none"}, HELD, None),
+    # Review 518's L1: an empty value is a change, the exclude emptied (overrides.typed), not one left out.
+    ("settings", {"name": "github_projects_exclude", "value": ""}, HELD, REPOSITORIES),
+    ("deploy", {"names": ["alpha"], "push": "on"}, HELD, PUSH),
+    ("deploy", {"names": ["gamma"], "push": "on"}, HELD, PUSH),
+    ("deploy", {"names": ["alpha"], "push": "on"}, approvals.UNREAD, PUSH),
+    ("deploy", {"push": "on"}, HELD, PUSH),
+    ("deploy", {"names": ["alpha"], "push": "off"}, HELD, None),
+    ("deploy", {"names": ["alpha"], "push": ""}, HELD, None),
+    ("deploy", {"names": ["alpha"], "push": "on"}, UNOPTED, None),
+    ("deploy", {"names": ["alpha"], "push": "on", "check": True}, HELD, None),
+    ("deploy", {"names": ["alpha"], "repos": "a", "push": "on"}, HELD, REPOSITORIES),
+    ("deploy", {"repos": "a", "start": True}, HELD, START),
+    ("deploy", {"push": "on", "start": True}, HELD, START),
+]
+
+
+def test_under_the_github_app_opt_in_a_change_to_what_a_machine_s_token_reaches_waits() -> None:
+    """Off, no change to a repository list or push waits; on, a later list for a machine the fleet holds does (- and _
+    alike), and one naming none, the default VM; a first list does not; push on waits for any machine, push off never;
+    github_projects, github_projects_exclude (emptied too), github_username and the opt-in turned off wait; a nameless
+    start waits as a start. Unread, the opt-in is on and every name held; listed is never told the opt-in is off by
+    leaving the fleet out. The opt-in is the fleet's, off by default, no agent's to change; its description says so."""
+    said = [approvals.listed(verb, arguments, fleet) for verb, arguments, fleet, _ in APP_LISTED]
+    assert said == [why for *_, why in APP_LISTED]
+    assert asyncio.run(approvals.unread()) is approvals.UNREAD
+    row = registry.row("github_app")
+    assert (row.type, row.default, row.agent, row.name in confirm.ALLOWED) == ("bool", False, False, False)
+    assert set(approvals.WIDENS) <= {each.name for each in registry.rows()}
+    named = (*(approvals.WIDENS - {"github_app"}), "settings edit", "deploy --repos", "deploy --push on")
+    assert all(name in row.description for name in named)
+    for verb, given, *_ in (*LISTED, *APP_LISTED):
+        unread, off = (approvals.listed(verb, given, fleet) for fleet in (approvals.UNREAD, approvals.OFF))
+        assert unread == off or approvals.reads(verb, given), (verb, given)
+    assert inspect.signature(approvals.listed).parameters["fleet"].default is inspect.Parameter.empty
+
+
+DIFFERS = [
+    ("alpha,beta", ["alpha", "beta"], None),
+    ("beta,alpha", ["alpha", "beta"], None),
+    ("alpha_one", ["alpha-one"], None),
+    ("alpha,", ["alpha"], None),
+    ("alpha,gamma", ["alpha", "beta"], "gamma"),
+    ("alpha", ["alpha", "beta"], "beta"),
+    ("alpha,,beta", ["alpha", "beta"], ""),
+]
+
+
+def test_the_named_validator_says_which_typed_name_differs() -> None:
+    """A name typed that is no machine's first, else a machine's not typed, compared as aw destroy compares them."""
+    assert [approvals.differs(typed, names) for typed, names, _ in DIFFERS] == [which for _, _, which in DIFFERS]
+
+
+def test_the_digest_covers_the_operation_every_machine_and_the_device_and_the_challenge_its_nonce() -> None:
+    operation = approvals.canonical("vm.destroy", "destroy", {"names": ["alpha"]}, [FLEET["alpha"]], "laptop1")
+    assert json.loads(operation) == {
+        "method": "vm.destroy",
+        "verb": "destroy",
+        "arguments": {"names": ["alpha"]},
+        "machines": [{"name": "alpha", "identity": FLEET["alpha"].identity, "vmid": 4010}],
+        "device": "laptop1",
+    }
+    others = [
+        approvals.canonical("vm.destroy", "destroy", {"names": ["alpha"]}, [FLEET["alpha"]], "phone1"),
+        approvals.canonical("vm.destroy", "destroy", {"names": ["alpha"]}, [FLEET["beta"]], "laptop1"),
+        approvals.canonical("deploy", "destroy", {"names": ["alpha"]}, [FLEET["alpha"]], "laptop1"),
+    ]
+    digest = approvals.digest_of(operation)
+    assert digest == hashlib.sha256(operation.encode()).digest()
+    assert digest not in {approvals.digest_of(other) for other in others}
+    nonce = bytes(32)
+    assert approvals.challenge_of(nonce, digest) == hashlib.sha256(nonce + digest).digest()
+
+
+def test_the_page_alone_may_ask_for_or_give_an_approval_and_no_device_of_the_bridge() -> None:
+    """An agent can never give one: no seat of the bridge's holds the approval's methods, and the page holds both."""
+    seats = admission.table({})
+    assert {approvals.GET, approvals.APPROVE} <= seats[Role.SERVICE, None]
+    assert all(approvals.APPROVE not in methods for (role, _), methods in seats.items() if role is not Role.SERVICE)
+
+
+@pytest.mark.anyio
+async def test_a_listed_request_makes_one_approval_a_repeat_names_and_an_unlisted_one_is_admitted(
+    tmp_path: Path,
+) -> None:
+    async with _service(tmp_path) as service:
+        approval = await _destroy(service, "r1")
+        again = await _destroy(service, "r1")
+        other = await service.ask("vm.destroy", LAPTOP, request_id="r1", names=["beta"], confirm="beta")
+        unlisted = await service.ask("deploy", LAPTOP, request_id="r2", names=["beta"])
+        rows = await service.rows("SELECT device, role, request_id, operation, digest, nonce, state FROM approvals")
+        acts = await service.rows("SELECT operation, outcome, approval, detail FROM audit ORDER BY seq")
+    assert again == approval and _code(other) == "request.reused"
+    assert unlisted["result"] == {"id": service.unit.started[0], "state": "running"}
+    [(_, role, request, operation, digest, nonce, state)] = rows
+    assert (role, request, state) == ("bridge", "r1", "pending") and len(bytes(nonce)) == approvals.NONCE
+    assert json.loads(str(operation))["machines"] == [
+        {"name": "alpha", "identity": FLEET["alpha"].identity, "vmid": 4010}
+    ]
+    assert digest == approvals.digest_of(str(operation))
+    assert acts[:3] == [
+        ("vm.destroy", approvals.REQUIRED, approval, "destroy"),
+        ("vm.destroy", approvals.REQUIRED, approval, "destroy"),
+        ("vm.destroy", "request.reused", None, "destroy"),
+    ]
+
+
+@pytest.mark.anyio
+async def test_get_gives_the_challenge_of_the_digest_recomputed_with_user_verification_required(tmp_path: Path) -> None:
+    async with _service(tmp_path) as service:
+        passkey = await _enrolled(service, Soft())
+        approval = await _destroy(service, "r1")
+        reply = await service.ask(approvals.GET, PAGE, approval=approval)
+        [(operation, nonce)] = await service.rows("SELECT operation, nonce FROM approvals")
+    result = reply["result"]
+    assert isinstance(result, dict)
+    digest = approvals.digest_of(str(operation))
+    assert result["digest"] == digest.hex() and result["operation"] == json.loads(str(operation))
+    options = result["publicKey"]
+    assert options["challenge"] == _b64(approvals.challenge_of(bytes(nonce), digest))
+    assert options["rpId"] == RP and options["userVerification"] == "required"
+    assert [one["id"] for one in options["allowCredentials"]] == [_b64(passkey)]
+
+
+@pytest.mark.anyio
+async def test_a_signature_for_one_operation_is_refused_for_another_and_good_for_its_own(tmp_path: Path) -> None:
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        first = await _destroy(service, "r1")
+        second = await _destroy(service, "r2", name="beta")
+        signed = soft.asserted(await _challenge(service, first), 1)
+        crossed = await _approve(service, second, signed)
+        own = await _approve(service, first, signed)
+        repeat = await service.ask("vm.destroy", LAPTOP, request_id="r1", names=["alpha"], confirm="alpha")
+        jobs_made = await service.rows("SELECT id, kind, approval, request_id, state FROM jobs")
+        states = await service.rows("SELECT id, state, passkey FROM approvals ORDER BY id")
+        acts = await service.rows(
+            "SELECT operation, outcome, job, approval, subject, detail FROM audit WHERE operation = ? ORDER BY seq",
+            approvals.APPROVE,
+        )
+    assert _code(crossed) == "assertion.invalid"
+    [(job, kind, by, request, state)] = jobs_made
+    assert own["result"] == {"approval": first, "id": job, "state": "running"} and service.unit.started == [job]
+    assert (kind, by, request, state) == ("vm.destroy", first, "r1", "running")
+    assert repeat["result"] == {"id": job, "state": "running"}
+    assert {str(row[0]): row[1] for row in states} == {first: "consumed", second: "pending"}
+    assert acts == [
+        (approvals.APPROVE, "assertion.invalid", None, second, None, "Wrong challenge in response."),
+        (approvals.APPROVE, approvals.APPROVED, job, first, approvals.subject(CREDENTIAL), "counter 0 to 1"),
+    ]
+
+
+@pytest.mark.anyio
+async def test_a_replay_is_refused_by_the_consumed_approval_and_by_the_nonce_where_the_counter_stays_0(
+    tmp_path: Path,
+) -> None:
+    """A synced passkey keeps 0, so 0 then 0 is accepted and the counter says nothing: the approval consumed refuses the
+    same assertion again, and a fresh nonce refuses it for a new approval of the identical operation."""
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        first = await _destroy(service, "r1")
+        signed = soft.asserted(await _challenge(service, first), 0)
+        approved = await _approve(service, first, signed)
+        again = await _approve(service, first, signed)
+        fresh = await _destroy(service, "r2")
+        replayed = await _approve(service, fresh, signed)
+    assert _code(approved) is None and _code(again) == "approval.used" and _code(replayed) == "assertion.invalid"
+
+
+@pytest.mark.anyio
+async def test_a_counter_that_does_not_rise_is_refused_audited_and_an_attention_item_until_the_passkey_is_revoked(
+    tmp_path: Path,
+) -> None:
+    """A clone at a lower count is refused, so is a fall to 0 and an equal count; a rise is accepted. The refusal
+    leaves the approval pending and the stored count as it was, spends the assertion (the same bytes again are refused
+    for the challenge, with no second row), and names the passkey: revoke it and enrol again."""
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        passkey = await _enrolled(service, soft)
+        said = []
+        for request, counter in (("r1", 5), ("r2", 0), ("r3", 5), ("r4", 6)):
+            approval = await _destroy(service, request, name=f"vm-{request}")
+            signed = soft.asserted(await _challenge(service, approval), counter)
+            said.append(
+                (_code(await _approve(service, approval, signed)), _code(await _approve(service, approval, signed)))
+            )
+        [(counter,)] = await service.rows("SELECT counter FROM passkeys")
+        pending = await service.rows("SELECT request_id FROM approvals WHERE state = 'pending' ORDER BY request_id")
+        refused = await service.rows("SELECT subject, detail FROM audit WHERE outcome = ?", approvals.COUNTER)
+        listed = _attention(service)
+        items = await listed.items()
+        await service.write("UPDATE passkeys SET revoked_at = ? WHERE id = ?", NOW, passkey)
+        after = await listed.items()
+    spent = [(approvals.COUNTER, "assertion.invalid")] * 2
+    assert said == [(None, "approval.used"), *spent, (None, "approval.used")] and counter == 6
+    assert pending == [("r2",), ("r3",)]
+    assert refused == [
+        (approvals.subject(passkey), "stored 5, assertion 0"),
+        (approvals.subject(passkey), "stored 5, assertion 5"),
+    ]
+    [item] = items
+    assert (item.kind, item.machine) == (attention.COPIED, approvals.subject(passkey))
+    text = str(item.line["text"])
+    assert all(word in text for word in ("laptop1", "out of order", "restored key", "revoke it")), text
+    assert after == []
+
+
+ORIGINS = [
+    {"origin": f"{ORIGIN}:443"},
+    {"origin": f"{ORIGIN}/"},
+    {"origin": ORIGIN.upper()},
+    {"origin": f"{ORIGIN}:8443"},
+    {"origin": f"https://sub.{RP}"},
+    {"origin": f"http://{RP}"},
+    {"origin": "https://other.test"},
+    {"origin": "http://localhost"},
+    {"cross": True},
+    {"cross": "yes"},
+    {"rp": f"sub.{RP}"},
+    {"kind": "webauthn.create"},
+]
+
+
+@pytest.mark.anyio
+async def test_one_exact_origin_compared_whole_and_no_assertion_from_another_site_s_frame(tmp_path: Path) -> None:
+    """fido2's own verify_origin takes another port, a subdomain, :443, a trailing / and upper case, and never reads
+    crossOrigin (X12): the service compares the origin whole and refuses crossOrigin but false."""
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        said = []
+        for number, case in enumerate([*ORIGINS, {}]):
+            approval = await _destroy(service, f"o{number}")
+            said.append(
+                _code(await _approve(service, approval, soft.asserted(await _challenge(service, approval), 0, **case)))
+            )
+    assert said == ["assertion.invalid"] * len(ORIGINS) + [None]
+
+
+@pytest.mark.anyio
+async def test_user_verification_and_presence_are_both_required_at_registration_and_approval(tmp_path: Path) -> None:
+    flag = AuthenticatorData.FLAG
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        refused = []
+        for flags in (flag.UP, flag.UV):
+            with pytest.raises(ValueError) as raised:
+                await _enrolled(service, soft, flags=flags)
+            refused.append(str(raised.value))
+        with pytest.raises(ValueError):
+            await _enrolled(service, soft, origin=f"{ORIGIN}:443")
+        with pytest.raises(ValueError):
+            await _enrolled(service, soft, cross=True)
+        await _enrolled(service, soft)
+        said = []
+        for number, flags in enumerate((flag.UP, flag.UV)):
+            approval = await _destroy(service, f"u{number}")
+            said.append(
+                _code(
+                    await _approve(
+                        service, approval, soft.asserted(await _challenge(service, approval), 0, flags=flags)
+                    )
+                )
+            )
+        [stored] = await service.rows("SELECT counter, backup_eligible, backed_up FROM passkeys")
+    assert refused == ["User verification required, but User Verified flag not set.", "User Present flag not set."]
+    assert said == ["assertion.invalid", "assertion.invalid"] and stored == (0, 0, 0)
+
+
+@pytest.mark.anyio
+async def test_a_row_rewritten_after_its_challenge_was_given_admits_nothing(tmp_path: Path) -> None:
+    """The challenge is made from the digest recomputed from the stored operation (X12): a row whose operation was
+    rewritten with its digest kept is refused by the recompute, and one rewritten whole by the challenge."""
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        said = []
+        for number, whole in enumerate((False, True)):
+            approval = await _destroy(service, f"t{number}")
+            signed = soft.asserted(await _challenge(service, approval), 0)
+            [(operation,)] = await service.rows("SELECT operation FROM approvals WHERE id = ?", approval)
+            other = str(operation).replace('"alpha"', '"beta"').replace(FLEET["alpha"].identity, FLEET["beta"].identity)
+            digest = approvals.digest_of(other) if whole else None
+            await service.write(
+                "UPDATE approvals SET operation = ?, digest = coalesce(?, digest) WHERE id = ?", other, digest, approval
+            )
+            said.append(_code(await _approve(service, approval, signed)))
+        made = await service.rows("SELECT id FROM jobs")
+    assert said == ["approval.digest", "assertion.invalid"] and made == []
+
+
+@pytest.mark.anyio
+async def test_an_approval_that_expires_unsigned_leaves_nothing(tmp_path: Path) -> None:
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        approval = await _destroy(service, "r1")
+        signed = soft.asserted(await _challenge(service, approval), 0)
+        service.clock[0] += approvals.TTL
+        shown = await service.ask(approvals.GET, PAGE, approval=approval)
+        late = await _approve(service, approval, signed)
+        left = await service.rows("SELECT id FROM approvals")
+        fresh = await _destroy(service, "r1")
+    assert _code(shown) == "approval.unknown" and _code(late) == "approval.unknown" and left == []
+    assert fresh != approval
+
+
+@pytest.mark.anyio
+async def test_an_agent_s_typed_names_are_not_accepted_and_the_person_types_them_at_the_approval(
+    tmp_path: Path,
+) -> None:
+    """vm.destroy carries the names as a person typed them: from a person's device with the request, from an agent's
+    never, the approval asking the person for them; an agent asks exactly where any client does and gives none."""
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        agent_named = await service.ask("vm.destroy", AGENT, request_id="a1", names=["alpha"], confirm="alpha")
+        person_unnamed = await service.ask("vm.destroy", LAPTOP, request_id="p1", names=["alpha"])
+        approval = _approval(await service.ask("vm.destroy", AGENT, request_id="a1", names=["alpha"]))
+        said = []
+        for typed in (None, "beta", "alpha,beta", "alpha"):
+            signed = soft.asserted(await _challenge(service, approval), 0)
+            said.append(
+                _code(await _approve(service, approval, signed, **({} if typed is None else {"confirm": typed})))
+            )
+        by_agent = await service.ask(
+            approvals.APPROVE, _caller("agent1"), approval=approval, response=soft.asserted("AAAA", 0)
+        )
+        typed_twice = await _destroy(service, "p2")
+        twice = await _approve(
+            service, typed_twice, soft.asserted(await _challenge(service, typed_twice), 0), confirm="alpha"
+        )
+        [(asked_by,)] = await service.rows("SELECT devices.name FROM jobs JOIN devices ON devices.id = jobs.device")
+    assert _code(agent_named) == "confirm.agent" and _code(person_unnamed) == "confirm.needed"
+    assert said == ["confirm.needed", "confirm.differs", "confirm.differs", None]
+    assert _code(by_agent) == "method.not_admitted" and _code(twice) == "confirm.unasked" and asked_by == "agent1"
+
+
+@pytest.mark.anyio
+async def test_only_a_computer_s_passkey_not_revoked_approves(tmp_path: Path) -> None:
+    async with _service(tmp_path) as service:
+        soft, copy = Soft(), Soft(OTHER_SCALAR, COPY)
+        with pytest.raises(ValueError):
+            await _enrolled(service, copy, "agent1")
+        with pytest.raises(ValueError):
+            await _enrolled(service, copy, "editor1")
+        await _enrolled(service, copy, "phone1")
+        await _enrolled(service, soft)
+        await service.write("UPDATE devices SET revoked_at = ? WHERE name = 'phone1'", NOW)
+        approval = await _destroy(service, "r1")
+        shown = [
+            _code(await service.ask(approvals.GET, _caller(device), approval=approval))
+            for device in ("agent1", "editor1", "phone1", "gone1")
+        ]
+        challenge = await _challenge(service, approval)
+        revoked = await _approve(service, approval, copy.asserted(challenge, 0))
+        approved = await _approve(service, approval, soft.asserted(challenge, 0))
+    assert shown == ["method.not_admitted"] * 4
+    assert _code(revoked) == "assertion.invalid" and _code(approved) is None
+
+
+@pytest.mark.anyio
+async def test_a_verified_assertion_whose_job_is_not_admitted_is_spent_its_count_kept_and_the_approval_pending(
+    tmp_path: Path,
+) -> None:
+    """A verified assertion is spent whatever follows: where its job is refused lock.held the approval stays pending
+    under a new nonce with the count stored, so the same bytes sent again are refused for the challenge, never as
+    counter.not_rising and with no attention item, for a synced passkey (0) and a counting key alike; the person's
+    next touch, over the new challenge, admits it."""
+    said = {}
+    for name, first, second in (("synced", 0, 0), ("counting", 3, 4)):
+        async with _service(tmp_path / name) as service:
+            soft = Soft()
+            await _enrolled(service, soft)
+            approval = await _destroy(service, "r1")
+            held = await service.ask("deploy", LAPTOP, request_id="d1", names=["alpha"])
+            signed = soft.asserted(await _challenge(service, approval), first)
+            locked = await _approve(service, approval, signed)
+            [(counter, state)] = await service.rows("SELECT counter, state FROM passkeys, approvals")
+            await service.write("DELETE FROM job_locks")
+            again = await _approve(service, approval, signed)
+            fresh = await _approve(service, approval, soft.asserted(await _challenge(service, approval), second))
+            copied = await service.rows("SELECT outcome FROM audit WHERE outcome = ?", approvals.COUNTER)
+            items = await _attention(service).items()
+        said[name] = ("result" in held, _code(locked), counter, state, _code(again), _code(fresh), copied, items)
+    assert said == {
+        "synced": (True, "lock.held", 0, "pending", "assertion.invalid", None, [], []),
+        "counting": (True, "lock.held", 3, "pending", "assertion.invalid", None, [], []),
+    }
+
+
+@pytest.mark.anyio
+async def test_the_job_is_given_what_the_person_approved(tmp_path: Path) -> None:
+    """inputs.json holds the approval's ID and the machines approved, by name, identity and VMID, beside the arguments
+    stored, and an approved destroy runs confirmed, the approved names its confirm: an agent's too, which carried none;
+    the job's own row keeps the arguments as asked, which a repeat of the request is held to."""
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        approval = _approval(await service.ask("vm.destroy", AGENT, request_id="a1", names=["beta", "alpha"]))
+        signed = soft.asserted(await _challenge(service, approval), 0)
+        reply = await _approve(service, approval, signed, confirm="alpha,beta")
+        result = reply["result"]
+        assert isinstance(result, dict), reply
+        inputs = json.loads((tmp_path / "state" / "jobs" / str(result["id"]) / jobs.INPUTS).read_text())
+        [(stored,)] = await service.rows("SELECT arguments FROM jobs")
+    machines = [
+        {"name": name, "identity": FLEET[name].identity, "vmid": FLEET[name].vmid} for name in ("beta", "alpha")
+    ]
+    assert inputs == {
+        "method": "vm.destroy",
+        "arguments": {"names": ["beta", "alpha"], "confirm": "beta,alpha"},
+        "approval": approval,
+        "machines": machines,
+    }
+    assert json.loads(str(stored)) == {"names": ["beta", "alpha"]}
+
+
+@pytest.mark.anyio
+async def test_a_registration_asks_a_resident_key_is_good_once_within_its_time_and_a_passkey_is_enrolled_once(
+    tmp_path: Path,
+) -> None:
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        registration, options = await service.approvals.enrol("laptop1")
+        service.clock[0] += approvals.TTL
+        refused = []
+        for given in (registration, "0" * 32):
+            with pytest.raises(ValueError) as raised:
+                await service.approvals.enrolled(given, soft.registered(options))
+            refused.append(str(raised.value))
+        await _enrolled(service, soft)
+        with pytest.raises(ValueError) as twice:
+            await _enrolled(service, soft)
+        [(count,)] = await service.rows("SELECT count(*) FROM passkeys")
+    chosen = options["authenticatorSelection"]
+    assert (chosen["residentKey"], chosen["requireResidentKey"], chosen["userVerification"]) == (
+        "required",
+        True,
+        "required",
+    )
+    assert refused == ["no registration of that ID"] * 2 and str(twice.value) == "a passkey enrolled already"
+    assert count == 1
+
+
+def test_an_act_s_approval_subject_and_detail_reach_its_audit_row(tmp_path: Path) -> None:
+    connection = sqlite3.connect(tmp_path / "audit.sqlite")
+    connection.executescript(store.SCHEMA_1)
+    trail = audit.Trail(store=None, sent=0, loop=_Loop(), clock=lambda: NOW)
+    trail.job(connection, jobs.Act(None, "service", approvals.APPROVE, None, "approved", "a" * 32, "passkey:00", "d"))
+    row = connection.execute("SELECT approval, subject, detail FROM audit").fetchone()
+    connection.close()
+    assert row == ("a" * 32, "passkey:00", "d")
+
+
+class _Loop:
+    def call_soon_threadsafe(self, callback: object) -> None:
+        return None
+
+
+@pytest.mark.anyio
+async def test_a_request_of_a_revoked_or_unknown_device_makes_no_approval(tmp_path: Path) -> None:
+    async with _service(tmp_path) as service:
+        await service.write("UPDATE devices SET revoked_at = ? WHERE name = 'laptop1'", NOW)
+        revoked = await service.ask("vm.destroy", LAPTOP, request_id="r1", names=["alpha"], confirm="alpha")
+        unknown = await service.ask("vm.destroy", _caller("gone1", Role.BRIDGE), request_id="r1", names=["alpha"])
+        scheduled = api.Caller(frozenset({"deploy"}), role=Role.SERVICE)
+        unattended = await service.ask("deploy", scheduled, request_id="s1", only="configure")
+        left = await service.rows("SELECT id FROM approvals")
+        acts = await service.rows(
+            "SELECT device, operation, outcome FROM audit WHERE outcome = ?", approvals.UNATTENDED
+        )
+    assert _code(revoked) == _code(unknown) == "method.not_admitted" and left == []
+    assert _code(unattended) == approvals.UNATTENDED and acts == [(None, "deploy", approvals.UNATTENDED)]
+
+
+@pytest.mark.anyio
+async def test_a_destroy_that_names_no_vm_is_refused_at_the_ask(tmp_path: Path) -> None:
+    """The job would be given a confirm with no names beside it, which the base's destroy refuses: so no approval is
+    asked for one, whoever asks, and none is written."""
+    async with _service(tmp_path) as service:
+        agent = await service.ask("vm.destroy", AGENT, request_id="a1")
+        empty = await service.ask("vm.destroy", AGENT, request_id="a2", names=[])
+        left = await service.rows("SELECT id FROM approvals")
+    assert _code(agent) == _code(empty) == approvals.UNNAMED and left == []
+
+
+@pytest.mark.anyio
+async def test_under_the_opt_in_a_settings_change_asked_of_the_service_waits_and_a_nameless_list_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked as the API decodes it, the setting by the word's field name: on, a change to github_projects, the opt-in
+    turned off and settings edit wait, the fleet read for each, another setting is admitted, and a deploy --repos or
+    --push on naming no machine is refused at the ask; off, none waits. A request the fleet is not read for is taken
+    as unread."""
+    fleet = [HELD]
+    read: list[approvals.Fleet] = []
+
+    async def port() -> approvals.Fleet:
+        read.append(fleet[0])
+        return fleet[0]
+
+    changes = ({"name": "github_projects", "value": "a,b"}, {"name": "github_app", "value": "false"}, {"name": "edit"})
+    async with _service(tmp_path, port) as service:
+        waits = [await service.ask("settings", AGENT, request_id=f"w{n}", **one) for n, one in enumerate(changes)]
+        other = await service.ask("settings", AGENT, request_id="o1", name="vm_cores", value="4")
+        nameless = await service.ask("deploy", AGENT, request_id="n1", repos="a")
+        unnamed = await service.ask("deploy", AGENT, request_id="n2", push="on")
+        fleet[0] = UNOPTED
+        off = await service.ask("settings", AGENT, request_id="f1", name="github_projects", value="a,b")
+        asked = len(read)
+        monkeypatch.setattr(approvals, "reads", lambda verb, given: False)
+        unread = await service.ask("settings", AGENT, request_id="u1", name="github_projects", value="c")
+        written = await service.rows("SELECT COUNT(*) FROM approvals")
+    assert [_code(each) for each in waits] == [approvals.REQUIRED] * 3 and asked == 7
+    assert _code(other) is None and _code(off) is None and _code(nameless) == approvals.UNNAMED_LIST
+    assert _code(unnamed) == approvals.UNNAMED_LIST
+    assert _code(unread) == approvals.REQUIRED and len(read) == asked and written == [(4,)]
+
+
+@pytest.mark.anyio
+async def test_a_later_repository_list_waits_under_the_opt_in_and_only_a_person_s_passkey_gives_it(
+    tmp_path: Path,
+) -> None:
+    """Off, a list for a machine the fleet holds is admitted with no approval; on, an agent's waits, a first list for a
+    machine not yet held does not, the agent cannot give the approval, and the person's passkey admits it. The fleet
+    is read for a request that gives repos alone."""
+    fleet = [UNOPTED]
+    read_for: list[str] = []
+
+    async def read() -> approvals.Fleet:
+        read_for.append("read")
+        return fleet[0]
+
+    async with _service(tmp_path, read) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        unopted = await service.ask("deploy", LAPTOP, request_id="d1", names=["beta"], repos="a,b")
+        fleet[0] = HELD
+        approval = _approval(await service.ask("deploy", AGENT, request_id="a1", names=["alpha"], repos="a,b"))
+        first = await service.ask("deploy", AGENT, request_id="a2", names=["gamma"], repos="c")
+        plain = await service.ask("deploy", AGENT, request_id="a3", names=["delta"])
+        challenge = await _challenge(service, approval)
+        by_agent = await service.ask(
+            approvals.APPROVE, _caller("agent1"), approval=approval, response=soft.asserted(challenge, 0)
+        )
+        given = await _approve(service, approval, soft.asserted(challenge, 0))
+        acts = await service.rows("SELECT outcome, approval, detail FROM audit WHERE operation = 'deploy'")
+    assert unopted["result"] == {"id": service.unit.started[0], "state": "running"}
+    assert first["result"] == {"id": service.unit.started[1], "state": "running"}
+    assert plain["result"] == {"id": service.unit.started[2], "state": "running"} and len(read_for) == 3
+    assert _code(by_agent) == "method.not_admitted"
+    assert given["result"] == {"approval": approval, "id": service.unit.started[3], "state": "running"}
+    assert (approvals.REQUIRED, approval, "repositories") in acts
+
+
+# A device as admission seats it, the bridge's set narrowed by its kind, with the verbs' operations; an agent's tool's
+# refusals held at the API.
+SEATS = admission.table({})
+AGENT_SEAT = api.Caller(
+    SEATS[Role.BRIDGE, admission.Kind.AGENT] | {"vm.destroy", "deploy"}, 1000, Role.BRIDGE, "agent1", agent=True
+)
+LAPTOP_SEAT = api.Caller(
+    SEATS[Role.BRIDGE, admission.Kind.COMPUTER] | {"vm.destroy", "deploy"}, 1000, Role.BRIDGE, "laptop1"
+)
+
+
+def _facts(reply: Mapping[str, object]) -> dict[str, object]:
+    error = reply["error"]
+    assert isinstance(error, dict) and error["data"]["code"] == approvals.REQUIRED, reply
+    return {**error["data"], "message": error["message"]}
+
+
+@pytest.mark.anyio
+async def test_an_agent_s_listed_request_answers_its_approval_and_a_named_create_or_configure_is_admitted_at_once(
+    tmp_path: Path,
+) -> None:
+    """X22's shape: a destroy and a fleet-wide deploy with no names each answer approval.required with the approval's
+    server-minted ID, its page, the operation and its digest, and a sentence that a person approves and an agent
+    cannot; a create and a configure of named VMs are admitted at once. A field naming an approval or its state is
+    dropped by the decode, never read: the request still waits, a repeat answering the same approval."""
+    async with _service(tmp_path) as service:
+        destroy = _facts(await service.ask("vm.destroy", AGENT_SEAT, request_id="a1", names=["alpha"]))
+        fleet = _facts(await service.ask("deploy", AGENT_SEAT, request_id="a2", only="configure"))
+        smuggled = [
+            _facts(await service.ask("vm.destroy", AGENT_SEAT, request_id="a1", names=["alpha"], **extra))
+            for extra in ({"approve": True}, {"state": "approved"}, {"approved": True, "approval": destroy["approval"]})
+        ]
+        fresh = _facts(await service.ask("deploy", AGENT_SEAT, request_id="a3", only="configure", approve=True))
+        created = await service.ask("deploy", AGENT_SEAT, request_id="a4", names=["gamma"])
+        configured = await service.ask("deploy", AGENT_SEAT, request_id="a5", names=["alpha"], only="configure")
+        stored = dict(await service.rows("SELECT id, digest FROM approvals"))
+        own = await service.ask(approvals.READ, AGENT_SEAT, approval=destroy["approval"], state="approved")
+    for facts, method in ((destroy, "vm.destroy"), (fleet, "deploy"), (fresh, "deploy")):
+        approval = str(facts["approval"])
+        assert facts["link"] == f"{ORIGIN}{approvals.PAGE}{approval}" and facts["operation"] == method, facts
+        assert facts["digest"] == bytes(stored[approval]).hex(), facts
+        assert "a person approves it on the page or at a terminal, and an agent cannot" in str(facts["message"])
+    assert smuggled == [destroy] * 3 and len(stored) == 3
+    assert created["result"] == {"id": service.unit.started[0], "state": "running"}
+    assert configured["result"] == {"id": service.unit.started[1], "state": "running"}
+    assert _code(own) == f"{approvals.READ}:unknown"
+
+
+@pytest.mark.anyio
+async def test_the_person_s_approval_moves_it_to_approved_and_the_agent_s_poll_reads_it_with_its_job(
+    tmp_path: Path,
+) -> None:
+    """The agent polls its own approval by its ID, auditing nothing: pending with its page, then, once a person's
+    passkey approved it (the agent's own approving call refused at admission), approved with its job, which
+    runs confirmed by the names the person typed. An unknown ID, another device's approval and one expired unsigned
+    are refused alike, saying nothing of which."""
+    async with _service(tmp_path) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+        asked = await service.ask("vm.destroy", AGENT_SEAT, request_id="a1", names=["alpha"])
+        approval = str(_facts(asked)["approval"])
+        audited = len(await service.rows("SELECT seq FROM audit"))
+        pending = await service.ask(approvals.READ, AGENT_SEAT, approval=approval)
+        polled = len(await service.rows("SELECT seq FROM audit")) - audited
+        challenge = await _challenge(service, approval)
+        by_agent = await service.ask(approvals.APPROVE, AGENT_SEAT, approval=approval, response="{}")
+        given = await _approve(service, approval, soft.asserted(challenge, 0), confirm="alpha")
+        approved = await service.ask(approvals.READ, AGENT_SEAT, approval=approval)
+        theirs = await _destroy(service, "p1")
+        not_its_own = await service.ask(approvals.READ, AGENT_SEAT, approval=theirs)
+        their_own = await service.ask(approvals.READ, LAPTOP_SEAT, approval=theirs)
+        unknown = await service.ask(approvals.READ, AGENT_SEAT, approval="0" * 32)
+        late = _facts(await service.ask("vm.destroy", AGENT_SEAT, request_id="a2", names=["beta"]))["approval"]
+        service.clock[0] += approvals.TTL
+        expired = await service.ask(approvals.READ, AGENT_SEAT, approval=late)
+        job = str(given["result"]["id"]) if isinstance(given["result"], dict) else ""
+        inputs = json.loads((tmp_path / "state" / "jobs" / job / jobs.INPUTS).read_text())
+    shown = pending["result"]
+    assert isinstance(shown, dict) and polled == 0, pending
+    assert shown["state"] == approvals.PENDING and shown["link"] == f"{ORIGIN}{approvals.PAGE}{approval}"
+    assert shown["operation"]["machines"] == [{"name": "alpha", "identity": FLEET["alpha"].identity, "vmid": 4010}]
+    assert _code(by_agent) == "method.not_admitted"
+    assert not {approvals.GET, approvals.APPROVE} & AGENT_SEAT.methods and approvals.READ in AGENT_SEAT.methods
+    assert approved["result"] == {
+        "approval": approval,
+        "operation": shown["operation"],
+        "digest": shown["digest"],
+        "state": approvals.APPROVED,
+        approvals.JOB: job,
+        "job_state": "running",
+    }
+    assert inputs["arguments"]["confirm"] == "alpha" and inputs["machines"] == shown["operation"]["machines"]
+    assert _code(not_its_own) == _code(unknown) == _code(expired) == "approval.unknown"
+    assert isinstance(their_own["result"], dict) and their_own["result"]["state"] == approvals.PENDING
+
+
+@pytest.mark.anyio
+async def test_an_agent_s_creates_past_agents_vm_cap_are_refused_at_admission_from_the_job_rows(
+    tmp_path: Path,
+) -> None:
+    """The cap counts, from the job rows, the VMs agents' devices asked to make that the fleet still holds or whose job
+    is open, names alike but for - and _; a create past it is refused agents.cap, audited, nothing started, a listed one
+    at the ask and at its approval; a held VM's configure, a person's create and a repeat are not; a VM gone or a failed
+    job's lowers the count; unread, every name counts; 0 is no cap; an agent's nameless create is refused before all."""
+    held: list[frozenset[str] | None] = [frozenset({"alpha", "beta", "my-vm"})]
+    most = [2]
+
+    async def capped() -> int:
+        return most[0]
+
+    async def holds() -> frozenset[str] | None:
+        return held[0]
+
+    async with _service(tmp_path, cap=jobs.Cap(capped, holds)) as service:
+        soft = Soft()
+        await _enrolled(service, soft)
+
+        async def create(request: str, *names: str, caller: api.Caller = AGENT_SEAT, **more: object) -> object:
+            return _code(await service.ask("deploy", caller, request_id=request, names=list(names), **more))
+
+        said = [
+            await create("a1", "gamma"),
+            await create("a2", "delta"),
+            await create("a3", "epsilon"),
+            await create("a1", "gamma"),
+            await create("a4", "alpha"),
+            await create("a9", "my_vm"),
+            await create("p1", "zeta", caller=LAPTOP),
+            await create("u1"),
+            await create("u2", only="provision"),
+            await create("p0", caller=LAPTOP),
+        ]
+        started = len(service.unit.started)
+        held[0] = frozenset({"alpha", "beta", "gamma"})
+        await service.write("UPDATE jobs SET state = 'failed' WHERE request_id = 'a2'")
+        listed = _facts(await service.ask("deploy", AGENT_SEAT, request_id="a6", names=["eta"], start=True))
+        said.append(await create("a5", "epsilon"))
+        held[0] = frozenset({"alpha", "beta", "gamma", "epsilon"})
+        waiting = str(listed["approval"])
+        said.append(_code(await _approve(service, waiting, soft.asserted(await _challenge(service, waiting), 0))))
+        said.append(await create("a10", "kappa", start=True))
+        person = _facts(await service.ask("deploy", LAPTOP, request_id="p2", names=["iota"], start=True))
+        waiting = str(person["approval"])
+        said.append(_code(await _approve(service, waiting, soft.asserted(await _challenge(service, waiting), 0))))
+        held[0] = None
+        said.append(await create("a7", "beta"))
+        most[0] = 0
+        said.append(await create("a8", "theta"))
+        acts = await service.rows("SELECT outcome FROM audit WHERE outcome = ?", jobs.CAP)
+        asked = await service.rows("SELECT count(*) FROM approvals")
+        made = await service.rows("SELECT request_id, creates FROM jobs WHERE creates IS NOT NULL ORDER BY request_id")
+    assert said[:10] == [None, None, jobs.CAP, None, None, None, None, jobs.UNNAMED, jobs.UNNAMED, None]
+    assert said[10:] == [None, jobs.CAP, jobs.CAP, None, jobs.CAP, None]
+    assert started == 6 and len(acts) == 4 and asked == [(2,)]
+    assert made == [("a1", '["gamma"]'), ("a2", '["delta"]'), ("a5", '["epsilon"]'), ("a8", '["theta"]')]
+
+
+@pytest.mark.anyio
+async def test_two_agent_creates_asked_at_once_at_cap_1_admit_one(tmp_path: Path) -> None:
+    """The count is read in the transaction that writes the job (review 542's F1): two creates at once, one admitted."""
+
+    async def one() -> int:
+        return 1
+
+    async def holds() -> frozenset[str] | None:
+        return frozenset()
+
+    async with _service(tmp_path, cap=jobs.Cap(one, holds)) as service:
+        both = await asyncio.gather(
+            service.ask("deploy", AGENT_SEAT, request_id="a1", names=["gamma"]),
+            service.ask("deploy", AGENT_SEAT, request_id="a2", names=["delta"]),
+        )
+        made = await service.rows("SELECT creates FROM jobs WHERE creates IS NOT NULL")
+    assert sorted(str(_code(each)) for each in both) == ["None", jobs.CAP] and len(made) == 1

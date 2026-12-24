@@ -22,7 +22,7 @@ computer's own SSH, counted apart too. Nothing generates this table, and nothing
 file: a change to a row is a change to this file. tests/unit/test_aw_fleet_registry.py holds the table.
 
 The overrides, the settings verb, the agents' server and what a play is handed are other modules', which read this
-one. Standard library only.
+one. Standard library and schema/patterns.py only.
 """
 
 from __future__ import annotations
@@ -32,6 +32,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
+
+from claude_vm.schema import patterns
 
 # The types a row's value takes: a boolean, an integer, a string, a path on this computer, a list of strings, a
 # mapping of strings to the literals YAML reads, and a size with its unit. A path is read on this computer: `~` at its
@@ -187,6 +189,13 @@ POOL_NAME = ValueRule(
 )
 # proxmox_pool: a pool's name, or none (the fleet's own, which init makes).
 PROXMOX_POOL = ValueRule(f"(?:{POOL_NAME.pattern})?", f"a pool's name: {POOL_NAME.said}")
+# test: tests/unit/test_aw_fleet_registry.py::test_the_automation_account_is_an_account_s_name_never_root_or_none
+AUTOMATION_ACCOUNT = ValueRule(
+    rf"(?:{patterns.AUTOMATION})?\Z",
+    "an account's name: lower-case letters, digits, hyphens and underscores, starting with a letter, at most 32"
+    " characters, never root, an account the Ubuntu or Debian image has for itself (daemon, nobody, www-data and the"
+    " like) nor one starting with systemd-; or none",
+)
 
 
 # ---------------------------------------------------------------- how a row is written ----
@@ -351,7 +360,9 @@ ROWS: tuple[Row, ...] = (
         "list[str]",
         this_computers_key,  # computed: this computer's ~/.ssh/id_ed25519.pub, as the lookup reads it
         "proxmox_vm",
-        "Public keys cloud-init installs for the login user. Default: this machine's ~/.ssh/id_ed25519.pub; list your "
+        "Public keys that may log in to the account SSH reaches, on a VM and on an adopted machine alike: cloud-init "
+        "puts them on a VM it creates, and every configure adds any that is missing and takes none off: a key comes "
+        "off by its fingerprint alone, given to --remove-key. Default: this machine's ~/.ssh/id_ed25519.pub; list your "
         "own here if yours is another key.",
     ),
     _fleet(
@@ -1248,8 +1259,8 @@ ADDED: tuple[Row, ...] = (
         "int",
         5,
         "common",
-        "How many VMs on a host agents' runs may have made and still have there: a deploy an agent asks for that "
-        "would make one more is refused, naming this setting. 0: no cap.",
+        "How many VMs on a host agents' runs may have made and still have there (with a control VM, across the "
+        "fleet): a deploy an agent asks for that would make one more is refused, naming this setting. 0: no cap.",
         least=0,
     ),
     # Proxmox and the VMs.
@@ -1265,6 +1276,26 @@ ADDED: tuple[Row, ...] = (
         "configuration. Set to pool after node, the grants on every VM stay, since init never takes one away: init "
         "says each, with the line that removes it.",
         choices=("node", "pool"),
+    ),
+    _host(
+        "proxmox_template_route",
+        "str",
+        "ssh",
+        "proxmox_template",
+        "How the base template is built: ssh, over root SSH to the host, with the image tool there; api, through the "
+        "API with a small seed ISO and nothing of root's, its files on proxmox_template_file_storage, so that a deploy "
+        "with nobody there rebuilds it where init's plan granted the token that storage (the add-on's route).",
+        ("ssh", "api"),
+    ),
+    _host(
+        "proxmox_template_file_storage",
+        "str",
+        "",
+        "proxmox_template",
+        "With proxmox_template_route: api, the storage the image and the seed go on, one that takes iso and import, "
+        "never the one for VM disks; init offers the token Datastore.AllocateTemplate and Datastore.Audit on it, as a "
+        "line of its plan of its own. Empty: the one storage the token may see that takes both, never the one for VM "
+        "disks, and nothing granted; a deploy refuses where the token lacks the grant there, saying to set this.",
     ),
     _fleet(
         "vm_label",
@@ -1463,6 +1494,43 @@ ADDED: tuple[Row, ...] = (
         "common",
         "Before configuring a VM, wait for cloud-init's first boot to end, and stop where it ended in an error. false, "
         "for one run, configures a VM repaired by hand after such an error. Kept in no file.",
+    ),
+    _fleet(
+        "vm_automation_user",
+        "str",
+        "",
+        "proxmox_vm",
+        "An account of the product's own beside vm_user on each VM, which the configure's system layer logs in as. It "
+        "is root without a password and holds the person's keys (vm_ssh_public_keys): whoever holds one of them is root"
+        " on the VM through it, whatever common_user_passwordless_sudo says, so it is refused while that is false. "
+        "Cloud-init makes it, and the VM's console password, where the vault holds one, is its own, not vm_user's; the "
+        "system layer makes vm_user beside it. The alias, the editor and the sign-ins stay vm_user's. A VM keeps the "
+        "account it was made with, in its record: a run under another is refused, naming both. A lower-case name of at "
+        "most 32 characters, never root, vm_user, an account the Ubuntu or Debian image has for itself nor one starting"
+        " with systemd-. Empty (the default): one account, vm_user.",
+        form=AUTOMATION_ACCOUNT,
+    ),
+    _fleet(
+        "github_app_api_url",
+        "str",
+        "https://api.github.com",
+        "github_projects",
+        "Base URL of the GitHub REST API where the GitHub App's tokens are minted, under the App opt-in. Never "
+        "github_projects_api_url's, so a server that lists the repositories is never sent the App's JWT.",
+    ),
+    _fleet(
+        "github_app",
+        "bool",
+        False,
+        "github_projects",
+        "The GitHub App opt-in, on the controller: each machine's GitHub token is the App's, minted for an hour, "
+        "narrowed to the machine's repositories and reading them alone unless deploy --push on gave that machine "
+        "push, and the controller's own GitHub login is delivered to no machine. While it is on, a later change to a "
+        "machine's list (deploy --repos naming a machine that exists; one naming none is refused), deploy --push on "
+        "for any machine, a change to github_projects, github_projects_exclude or github_username, one to "
+        "github_app_api_url or tls_ca_file, which decide where the App's JWT is sent, turning it off, and settings "
+        "edit each wait for a person's approval. Off (the default): the controller's GitHub login is delivered to "
+        "every machine, and nothing is minted.",
     ),
 )
 

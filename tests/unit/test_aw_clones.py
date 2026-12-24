@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import dataclasses
 import itertools
 import json
 import os
@@ -334,6 +335,19 @@ def test_the_identity_is_the_account_s_unless_set_here_and_one_set_by_hand_is_ke
     made = reach(identity=by_hand)
     assert _run(job, made, _settings(api(*REPOS), **set_here)).outcome == "succeeded"
     assert (_git(made, "user.name"), _git(made, "user.email")) == expected
+
+
+def test_under_the_github_app_s_opt_in_an_organisation_s_line_asks_the_identity_s_settings_alone():
+    """Review 525's M2 (card L29e): with the opt-in off the line signs gh in to the person's own account by the
+    device flow; under it, where the App's mint signs gh in, only the identity's settings and the run that writes
+    them."""
+    login, configure = "aw login alpha --only github", "aw deploy alpha --tags github_projects"
+    gh = github.Wanted(True, "auto", None, "", (), False, "alpha", "dev", login, configure)
+    head = "alpha: acme-org is an organisation, so no git identity is derived from it, and a commit on the machine"
+    off = clones.organisation_left("alpha", "acme-org", gh)
+    under = clones.organisation_left("alpha", "acme-org", dataclasses.replace(gh, app=True))
+    assert off.startswith(head) and off.endswith(f"whose identity that run derives: {login}"), off
+    assert under == f"{head} fails until one is set. Set git_user_name and git_user_email, then run {configure}"
 
 
 def test_an_organisation_gives_no_identity_and_says_so(job, reach, api):
@@ -767,6 +781,46 @@ def test_the_listing_takes_the_token_s_own_account_and_another_s_public_ones():
     assert url == f"{API}/users/a%2Fb/repos?type=owner&per_page=100" and account["login"] == "a/b"
 
 
+def test_an_installation_s_listing_is_its_own_repositories_page_by_page_and_never_asks_user():
+    """A GitHub App installation's token, of GitHub's shape now, which GitHub answers 403 at /user (experiment X78):
+    the listing is /installation/repositories, every page, and the account is asked by name alone, only where an
+    identity is derived."""
+    shaped = f"ghs_{424242}_eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiI0MjQyNDIifQ." + "_-" * 160
+    page1, page2 = f"{API}/installation/repositories?per_page=100", f"{API}/installation/repositories?page=2"
+    answers = {
+        page1: (200, {"total_count": 2, "repositories": [{"name": "one"}]}, f'<{page2}>; rel="next"'),
+        page2: (200, {"total_count": 2, "repositories": [{"name": "two"}]}, None),
+        f"{API}/users/octo": (200, {"login": "octo", "type": "User"}, None),
+        f"{API}/user": (403, {"message": "Resource not accessible by integration"}, None),
+    }
+    for account in (True, False):
+        namespace, asked = _asking(answers)
+        headers = namespace["build_headers"](shaped)
+        url, user = namespace["resolve_listing"](API, "octo", shaped, headers, 100, account, True)
+        assert (url, user.get("login")) == (page1, "octo" if account else None)
+        assert [repo["name"] for repo in namespace["fetch_all_pages"](url, headers, API, True)] == ["one", "two"]
+        assert [one for one, _ in asked] == [f"{API}/users/octo"] * account + [page1, page2]
+        assert all(said["Authorization"] == f"Bearer {shaped}" for _, said in asked)
+
+
+INSTALLATION = (
+    # gh's login the App's bot: the installation's listing, with gh's token, where the store holds none or the opt-in
+    # is on; a token of the store's lists as its own where the opt-in is off; a person's login is no installation's.
+    ({"account": "agent-warehouse-fake[bot]"}, {}, True),
+    ({"account": "agent-warehouse-fake[bot]"}, {"token": Secret("ghp_vault00000000")}, False),
+    ({"account": "agent-warehouse-fake[bot]"}, {"token": Secret("ghp_vault00000000"), "app": True}, True),
+    ({"account": "agent-warehouse-fake[bot]", "state": ""}, {"app": True}, False),
+    ({"account": USERNAME}, {"app": True}, False),
+)
+
+
+def test_the_listing_is_an_installation_s_by_gh_s_login_alone():
+    want = github.Wanted(True, "auto", None, "", (), False, "alpha", "dev", "aw login alpha", "aw deploy alpha")
+    for found, over, expected in INSTALLATION:
+        made = github.Found(True, **{"state": "success", **found})
+        assert clones.installation(made, dataclasses.replace(want, **over)) is expected, (found, over)
+
+
 def test_the_listing_refuses_a_bad_token_a_token_over_plain_http_and_another_scheme():
     namespace, _ = _asking({f"{API}/user": (401, {"message": "Bad credentials"}, None)})
     with pytest.raises(namespace["Refused"], match="HTTP 401 Bad credentials"):
@@ -925,8 +979,44 @@ def test_one_that_fails_is_named_and_the_rest_are_cloned(tmp_path, git_env):
     done = _verb(_asked(tmp_path, [_source(tmp_path, "pub"), gone, _source(tmp_path, "other")]))
     assert [failure["name"] for failure in done["not_cloned"]] == ["octo/gone"]
     assert done["not_cloned"][0]["rc"] == 128 and done["not_cloned"][0]["said"]
+    # X23 (card J8a): git's own reason, never the advice it adds after it, "... and the repository exists."
+    said = done["not_cloned"][0]["said"]
+    assert "does not appear to be a git repository" in said and "the repository exists" not in said, said
     assert sorted(done["cloned"]) == ["octo/other", "octo/pub"]
     assert sorted(p.name for p in (tmp_path / "projects").iterdir()) == ["other", "pub"]
+
+
+DUBIOUS = (
+    "Cloning into 'x23-app'...\nfatal: detected dubious ownership in repository at '/srv/git/x23-app.git'\nTo add an"
+    " exception for this directory, call:\n\n\tgit config --global --add safe.directory /srv/git/x23-app.git\nfatal:"
+    " Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the"
+    " repository exists.\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("said", "reason"),
+    [
+        (DUBIOUS, "fatal: detected dubious ownership in repository at '/srv/git/x23-app.git'"),
+        (
+            "git@github.com: Permission denied (publickey).\r\nfatal: Could not read from remote repository.\n\n"
+            "Please make sure you have the correct access rights\nand the repository exists.\n",
+            "git@github.com: Permission denied (publickey). fatal: Could not read from remote repository.",
+        ),
+        ("error: RPC failed; HTTP 500\nfatal: expected flush after ref listing\n", "error: RPC failed; HTTP 500"),
+        ("\nsomething went wrong\n\n", "something went wrong"),
+        (
+            "hint: Diverging branches can't be fast-forwarded, you need to either:\nhint:\nhint:   git merge --no-ff\n"
+            "hint:\nhint: or:\nhint:\nhint:   git rebase\nfatal: Not possible to fast-forward, aborting.\n",
+            "fatal: Not possible to fast-forward, aborting.",
+        ),
+    ],
+    ids=["dubious-ownership", "ssh-said-first", "error-first", "no-word-of-git-s", "hints-first"],
+)
+def test_git_s_reason_is_its_first_word_of_its_own_with_what_came_before_it(said, reason) -> None:
+    # X23 on the Pi (card J8a): git refused a root-owned repository as "dubious ownership", and the step said the last
+    # line of git's advice, "(and the repository exists.)", in its place.
+    assert verb.last_line(said) == reason
 
 
 def test_a_repository_that_asks_for_a_password_fails_at_once_with_git_s_prompts_off(tmp_path, git_env, monkeypatch):

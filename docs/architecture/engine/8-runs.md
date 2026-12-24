@@ -404,8 +404,10 @@ directory (`tempfile.gettempdir()`: the first of `TMPDIR`, `TEMP` and `TMP` that
 else `/tmp`, `/var/tmp` or `/usr/tmp`, and at last the folder the run started in), at mode 0700 whatever the umask,
 named `aw-run-`, the job's ID, a dash and mkdtemp's letters, and writes its path into the job's record as `directory`;
 where the record cannot take it, the job dropped, the directory is removed again. It is never made inside
-`XDG_RUNTIME_DIR`, compared by the real paths of both: systemd removes that directory at the person's last logout
-while a detached run may still live, so where the temporary directory lies inside it, the run's goes in `/tmp`. The ID
+`XDG_RUNTIME_DIR`, compared by the real paths of both: systemd removes that directory at the person's last logout,
+which a detached run outlives where no session of the person holds it (a run started in a session keeps that session
+closing, and the directory with it), so where the temporary directory lies inside it, the run's goes in `/tmp`; macOS
+has no such directory. The ID
 in the name tells which job left a directory, and is in the command line of every child that reads a file there.
 `made(job)` gives it back to the process that made it, and `path_for(job, name)` the path of one plain file name there,
 each writing nothing: the module makes and removes
@@ -429,7 +431,11 @@ ever released by hand and nothing is left to clear; no pid and no process's star
 on one rule: **a lock file is never removed**, nor `locks/`, nor the state folder that holds it, and every cleanup keeps
 `locks/`, a few empty files. A `flock` is held on the file, not on its name: once a file is unlinked under its holder,
 the next run makes a new one of the same name and takes the same lock beside the first, so two runs would act on one
-machine. Nothing in `runs/` removes one.
+machine. Nothing in `runs/` removes one of `locks/`. The one lock file outside `locks/` is a folder's (`folder_held`,
+its `FOLDER_LOCK` made in the folder, never through a link at either, for init --import's staging folder, which a sweep
+of the next import takes out only where none holds it): it goes with its folder, removed by its holder alone, the
+import's own removal or the ladder's of the run's `own_dir` (`runs.Draft`), and the folder's name `mkdtemp` never makes
+again while it is there, so no run takes a lock beside its holder's.
 
 | Lock file | Taken |
 |---|---|
@@ -553,7 +559,7 @@ the verb's row and returns its kind, from the verb's values as the dispatch hand
 
 | Verb | Kind |
 |---|---|
-| `code`, `destroy` | `machines` |
+| `code`, `destroy`, `release` | `machines` |
 | `init` (every mode), `install` | `fleet` |
 | `deploy` | `words`: `--check`, a dry run of configuration, takes `none`; any other run `machines`. So `deploy --only template`, which names no machine, takes the fleet's lock exclusively and is refused while any run lives, as 2.x's one lock refused it; a `deploy <name>` that finds while it runs that it must rebuild the template takes no more lock of a run for it, and waits in the template's section instead |
 | `host` | `words`: a host named, to switch to it or to remove it, `fleet`; the list, `none` |
@@ -636,8 +642,10 @@ every process under a process, what was remembered of it, by each one's start, a
 job's mark (`children.MARKER`), which finds a worker whose parent exited before the end, each with what is under it and
 their groups, and never the process, its group or the caller's, nor the group of a process above the caller as the
 table lists it, so that the end never stops or kills itself or what started it: 2.x's `end` signalled the root too,
-which here is the run. The environments are read once an end, at its first read: from `/proc` beside the table on
-Linux, and on macOS in
+which here is the run. The environments are read once an end, at its first read: from `/proc` just before the table
+on Linux, one in its exec read again a moment ([§16.10](10-guest.md#1610-guest--the-helper-the-system-layers-inputs-layer-2))
+and so in the table however young,
+and on macOS in
 the table's own `ps` (`-E`), so an end costs no `ps` more for the mark. An end with SIGKILL remembers nothing, since
 nothing it signals lives on for a later end to find: it stops what it found (SIGSTOP), reads the table again for what
 was forked or left meanwhile, until a read finds nothing new or one cannot be made, then kills, so a task worker
@@ -879,7 +887,7 @@ controlling one, whose child of kind `ssh`, in a group of its own in the run's s
 starts no `ps`, counted by a stand-in first on its `PATH`.
 
 **A detached run: `detached.py`.** `--detach` is the parser's for every verb whose row says `changes` (16.3), `deploy`,
-`login`, `code`, `destroy`, `init` and `install`, and this module serves them all alike, with nothing of one
+`login`, `code`, `destroy`, `release`, `init` and `install`, and this module serves them all alike, with nothing of one
 verb's: a verb the table marks changing is detachable with no change here. There is no supervisor (T5): the run is the
 same program in a session of its own, which makes its own job, takes its own locks, writes its own record and keeps its
 own limit.

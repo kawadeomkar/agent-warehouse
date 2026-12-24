@@ -1,22 +1,26 @@
 """The new engine's tests and what keeps them off this machine (docs/architecture/testing.md §11.1).
 
-Each test here is a rule a later change could break. Every test of a file tests/unit/test_aw_*.py is marked `engine`,
-which `just test engine` runs alone, and runs with AGENT_WAREHOUSE_HOME in its own directory (conftest.py's aw_home). In
-its own process, aw_kit's engine_guard keeps it as a run is kept, by a MonkeyPatch of its own that the test's
-monkeypatch.undo() never reaches: its home for HOME and the XDG folders, failing stand-ins first on PATH, a list of
-names for its environment, and loopback alone for its connections; a stand-in reached, a connection refused, or a PATH
-of the test's own that finds this machine's programs ahead of the stand-ins fails it. A folder of the test's own
-programs goes first only by first_on_path, held to the test's own directory, and a fixture of an engine file wider than
-one test, which runs outside the guard, is named in WIDER_THAN_A_TEST with why. No test runs tools/aw but through
-tests/unit/aw_kit.py, whose runs inherit that list of names, start with the stand-ins first on PATH, and fail their test
-when one was reached; a test's env= never lifts one. A secret the engine holds is a `Secret`, never said, and only the
-modules REVEALS names read its value. No module of the engine imports a package the cutover removes, or pydantic but
-control/, and the packages a verb needs are the product's own dependencies but those two. And every pytest a test of
-the suite starts, the engine's or today's, starts through harness.pytest_command, with a new temporary folder of its
-own (--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes another's.
-An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its class or
-maker is named or imported by name. A log a stand-in or a fake may still be writing is read to its last whole line, and
-the fake Proxmox leaves no file open at its fixture's end.
+Each test here is a rule a later change could break. Every test of a file tests/unit/test_aw_*.py, or the add-on's
+test_control_*.py, is marked `engine`, which `just test engine` runs alone, and runs with AGENT_WAREHOUSE_HOME in its
+own directory (conftest.py's aw_home). In its own process, aw_kit's engine_guard keeps it as a run is kept, by a
+MonkeyPatch of its own that the test's monkeypatch.undo() never reaches: its home for HOME and the XDG folders, failing
+stand-ins first on PATH, a list of names for its environment, and loopback alone for its connections; a stand-in
+reached, a connection refused, or a PATH of the test's own that finds this machine's programs ahead of the stand-ins
+fails it. A folder of the test's own programs goes first only by first_on_path, held to the test's own directory, and a
+fixture of an engine file wider than one test, which runs outside the guard, is named in WIDER_THAN_A_TEST with why. No
+test runs tools/aw but through tests/unit/aw_kit.py, whose runs inherit that list of names, start with the stand-ins
+first on PATH, and fail their test when one was reached; a test's env= never lifts one. A secret the engine holds is a
+`Secret`, never said, and only the modules REVEALS names read its value. No module of the engine imports a package the
+cutover removes, or pydantic but control/, and the packages a verb needs are the product's own dependencies but those
+two. No module outside control/ and the add-on's own tests imports control or a package of the add-on's dependency group
+`control`, and every other new subpackage imports without fido2 and segno, which only that group brings. Every install
+that runs the engine has the seed's writer, pycdlib, whatever groups it syncs, and a seed is built in what the
+release's sync installs (card E16). And every
+pytest a test of the suite starts, the engine's or today's, starts through harness.pytest_command, with a new temporary
+folder of its own (--basetemp) and no cache, so that no other pytest's clean-up changes what it says and none deletes
+another's. An HTTP server a unit test makes is servers.py's, bound with no lookup of its address's name, wherever its
+class or maker is named or imported by name. A log a stand-in or a fake may still be writing is read to its last whole
+line, and the fake Proxmox leaves no file open at its fixture's end.
 """
 
 from __future__ import annotations
@@ -49,6 +53,7 @@ import aw_kit
 import harness
 import pytest
 import tomllib
+import yaml
 from aw_kit import (
     AW,
     ENTRY,
@@ -61,14 +66,16 @@ from aw_kit import (
     searched_for,
     stand_ins,
 )
-from harness import PASSED_ON, REPO, repo_files
+from conftest import ENGINE_FILES
+from harness import PASSED_ON, REPO, repo_files, repo_texts
 from servers import Server, ThreadingServer
 from test_aw_children import _dotted, _names
-from test_aw_packages import NEW
+from test_aw_packages import NEW, _is_python, _package
 from test_aw_transport import _imports
 
 from claude_vm.cli import dispatch, main
 from claude_vm.fleet import paths, vault_verb, vaultkey
+from claude_vm.guest import bundle
 from claude_vm.secret import MARK, Secret
 
 UNIT = REPO / "tests" / "unit"
@@ -97,12 +104,19 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"
     " a write looks for none shorter than four characters in a value, as 2.x's settings tool did, and the key that"
     " opened it, read there for its data, which no value may hold: never sent on, written or said",
+    "lib/claude_vm/fleet/export.py": "an export's passphrase, read in _sealed and _opened alone for age's own call"
+    " that seals or opens the export, the key made for the export alone, read in write alone into the export's"
+    " archive, sealed before it is written, and each key given to open one, read in _opened alone into age's"
+    " identity (card D14): never in a file in the clear, a command's words or said",
     "lib/claude_vm/fleet/vault_verb.py": "the vault's values, read in _plain alone: written into the editor's document,"
     " the one file that holds them in the clear, at 0600 in a folder of its own and deleted once the editor ends, and"
     " compared with what the editor left (card D11): never sent on, in a command's words or said",
     "lib/claude_vm/guest/layer1.py": "the become password of a machine whose sudo asks (card F24), read in _become"
     " alone to hold it to one line, and in _serve's answer alone, written on the socket of the run's directory to the"
     " run's own user, for a name the run declared for the child: never in a file, a command's words or said",
+    "lib/claude_vm/pve/access.py": "an administrator's one-time code, read in _answer alone to hold it to its digits"
+    " and wrapped again at once as the second step's password, totp:<code>, which the transport sends (card B14): never"
+    " written or said",
     "lib/claude_vm/guest/remote.py": "the VM user's sudo password, read in _forms alone, once a run at its first ask,"
     " to make the forms a machine may say it back in, each wrapped again at once as a Secret and struck from what the"
     " machine said (card F33): never sent on, written or said",
@@ -115,8 +129,12 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/guest/signin/__init__.py": "a Claude sign-in's pasted code (card F17), read in pasted alone for the"
     " space around it, taken off, and wrapped again at once, so that a blank code is no answer: never sent on, written"
     " or said",
+    "lib/claude_vm/guest/signin/keeper.py": "the address the browser came back to, which carries Claude's"
+    " authorization code (card F26), read in callback alone, held to the attempt's port and state and returned still a"
+    " Secret: never sent on, written or said",
     "lib/claude_vm/guest/layer2/claude_settings.py": "the vault's anthropic_api_key, read in api_key for whether one"
-    " is set and in managed alone, where it goes into settings.json's env as today's settings.yml puts it, struck from"
+    " is set, in managed, where it goes into settings.json's env as today's settings.yml puts it, and in _owner alone,"
+    " on a listed machine, for its SHA-256, which the marker of the key the product wrote holds (card J10); struck from"
     " every event of the run before the probe reads anything, and sent on the step's standard input alone (write_file)"
     " (card F11): never in a command's words or said",
     "lib/claude_vm/guest/layer2/github.py": "the store's github_token, read in token for whether one is set and in"
@@ -130,6 +148,38 @@ REVEALS: dict[str, str] = {
     " set and whether it is an OAuth client's secret, struck from every event of the run before the probe reads"
     " anything and sent on tailscale up's standard input alone, as the runner's Secret, once (card F14): never in a"
     " command's words, a file, an event or said",
+    "lib/claude_vm/control/keys/store.py": "the key holder's secrets, read in put to seal each to the store's"
+    " recipient and in rekey to seal each again to the new one, and each slot's secret, read in _wrapped and"
+    " _unwrapped alone for age's own call that wraps or opens the identity (card L9): never written in the clear or"
+    " said",
+    "lib/claude_vm/control/keys/service.py": "a secret or an input released to the job a grant names, read in _get and"
+    " _input_take alone into the answer on that job's own connection, and an App's key, read in _jwt alone to sign"
+    " (card L9): never in the release log or said",
+    "lib/claude_vm/control/job/status_read.py": "the read job's probe key, read in read alone and written to its own"
+    " ssh-agent's ssh-add, and each host's audit token, read there alone into that host's read's standard input (card"
+    " L14): never in an argument, an event or a file",
+    "lib/claude_vm/control/keys/relay.py": "the store's fleet_ssh_key, read in Agent._add alone onto ssh-add's"
+    " standard input, which hands it to OpenSSH's agent, and in _public for the public half it carries in the clear"
+    " (card L11): never in a command's words, a file, the release log or said",
+    "lib/claude_vm/control/service/signins.py": "a Claude sign-in's pasted code (card L27), read in put alone into the"
+    " key holder's input.put for the job that completes the attempt, on the service's own connection: never in the"
+    " store, an audit row, a job's arguments, an event or said",
+    "lib/claude_vm/control/job/main.py": "a secret a job's work puts, read in Context.put alone into the request on the"
+    " job's own connection to the key holder (card L28), and the GitHub App's ID a JWT is signed for, in Context.signed"
+    " alone (card L29): never in an event, the record or said",
+    "lib/claude_vm/control/job/github.py": "the owner's GitHub login, read in _renewed alone into gh's hosts.yml in the"
+    " job's private HOME, 0600 in gh's folders of 0700 there, removed as the work ends, and, with the token kept"
+    " beside it, to compare it with what gh holds; the token, the refused login and the machines that took it, each"
+    " read into a SHA-256 alone (card L28): the token and both refresh tokens struck from every event, never said",
+    "lib/claude_vm/control/job/github_app.py": "the GitHub App's token as GitHub minted it, read in Mint.__call__ alone"
+    " into the job's held secrets, so that it is struck from every event, then offered to gh on the machine on its"
+    " standard input by layer 2's step (card L29): never said",
+    "lib/claude_vm/control/job/github_manifest.py": "the GitHub App's private key as GitHub's conversion gave it, read"
+    " in Flow.kept alone into the job's held secrets, so that it is struck from every event, then put in the key holder"
+    " on the job's own connection (card L29b): never in a file, an event or said",
+    "lib/claude_vm/vendors/github.py": "a GitHub App manifest's one-time code, read in GitHub.converted to hold it to"
+    " GitHub's characters and in _convert alone into the conversion's path, where GitHub's API takes it (card L29b):"
+    " never in an error, which names the call with <code>, or said",
 }
 
 # The fixtures of the engine's test files whose scope is wider than one test, each with why it may be: pytest makes
@@ -148,8 +198,12 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     " the fake's, made the same way",
     "test_aw_access_objects.py::pki": "a certificate authority made in process with cryptography, for the fake"
     " Proxmox: it starts nothing and reaches nothing",
+    "test_aw_pve_access.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox:"
+    " it starts nothing and reaches nothing",
     "test_aw_pve_writes.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
     " starts nothing and reaches nothing",
+    "test_aw_pve_storage.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox:"
+    " it starts nothing and reaches nothing",
     "test_aw_record.py::pki": "a certificate authority made in process with cryptography, for the fake Proxmox: it"
     " starts nothing and reaches nothing",
     "test_aw_engine_template.py::pki": "a certificate authority made in process with cryptography, for the fake"
@@ -177,14 +231,22 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_tailscale_api.py::pki": "a certificate authority made in process with cryptography, for the fake"
     " Tailscale's TLS: it starts nothing and reaches nothing",
     "test_aw_tailscale_api.py::other_pki": "another such authority, of another subject, made the same way",
+    "test_aw_github.py::pki": "a certificate authority made in process with cryptography, for the fake GitHub's TLS:"
+    " it starts nothing and reaches nothing",
     "test_aw_aliases.py::worker_fleet": "a folder of pytest's own for the worker, and nothing in it: the fleet"
     " fleet_fixture.whole_fleet copies into each test's home is made there by the first test that asks, under that"
     " test's guard, its fake ended there (card A47): it starts nothing and reaches nothing",
     "test_aw_create.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_adopt.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_destroy.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_release_machine.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_controller_lines.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_retiring.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_dry_run.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_engine_init.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_engine_init_checks.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_fleet_import.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_rekey.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_engine_template.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_fleet.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_fleet_deploy.py::worker_fleet": "the same folder, for this module's tests, made the same way",
@@ -193,10 +255,12 @@ WIDER_THAN_A_TEST: dict[str, str] = {
     "test_aw_status_hosts.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_inputs.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_live.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_aw_status_machines.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_pool.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_read.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_roles.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_status_route.py::worker_fleet": "the same folder, for this module's tests, made the same way",
+    "test_control_status_read.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_carry.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_claims.py::worker_fleet": "the same folder, for this module's tests, made the same way",
     "test_aw_code.py::worker_fleet": "the same folder, for this module's tests, made the same way",
@@ -215,7 +279,8 @@ WIDER_THAN_A_TEST: dict[str, str] = {
 
 
 def _engine_files() -> list[Path]:
-    return [path for path in repo_files("tests/unit", untracked=True) if re.fullmatch(r"test_aw_\w+\.py", path.name)]
+    files = repo_files("tests/unit", untracked=True)
+    return [path for path in files if path.name.startswith(ENGINE_FILES) and re.fullmatch(r"\w+\.py", path.name)]
 
 
 # ---------------------------------------------------------------- the marker and the home ----
@@ -265,15 +330,17 @@ def _probed(tmp_path: Path, files: list[Path], *given: str) -> list[dict]:
 
 
 def test_every_engine_test_is_marked_and_runs_in_its_own_home(tmp_path) -> None:
-    # Collected as the suite collects them, by tests/unit/conftest.py's hook: every test_aw_*.py file on the branch,
+    # Collected as the suite collects them, by tests/unit/conftest.py's hook: every test_aw_*.py and the add-on's
+    # test_control_*.py file on the branch,
     # those written before the marker included, and a 2.x file that must stay unmarked; the trials too, which only a
     # run given --trials collects.
     files = _engine_files()
-    assert UNIT / "test_aw_guards.py" in files and UNMARKED.exists(), files
+    assert UNIT / "test_aw_guards.py" in files and UNIT / "test_control_names.py" in files and UNMARKED.exists(), files
     seen = _probed(tmp_path, [*files, UNMARKED], "--trials", str(tmp_path / "trials"))
     assert {item["file"] for item in seen} == {path.name for path in files} | {UNMARKED.name}
     engine = [item for item in seen if item["file"] != UNMARKED.name]
-    assert [item for item in engine if not item["engine"]] == [], "every test of a test_aw_*.py file is marked engine"
+    unmarked = [item for item in engine if not item["engine"]]
+    assert unmarked == [], "every test of a test_aw_*.py or test_control_*.py file is marked engine"
     assert [item for item in seen if item["file"] == UNMARKED.name and item["engine"]] == []
     # conftest.py's own aw_home, made for each test: never one a file defines over it, nor one shared by a module.
     homes = [item for item in engine if item["home"] != ["conftest", "function"]]
@@ -430,7 +497,7 @@ def test_every_test_a_planted_fault_failed_is_marked_tree_as_tree_names_it_and_n
     tree = _tree()
     found = {test for tests in FOUND.values() for test in tests}
     files = {entry.split("::")[0] for entry in tree | found}
-    assert [name for name in files if name.startswith("test_aw_")] == [], "the engine's tests are marked engine"
+    assert [name for name in files if name.startswith(ENGINE_FILES)] == [], "the engine's tests are marked engine"
     assert UNTREED.name not in files and not [entry for entry in tree if entry.count("::") > 1], sorted(tree)
     (tmp_path / "tree_probe.py").write_text(TREE_PROBE)
     env = {name: value for name, value in os.environ.items() if name in PASSED_ON or name.startswith("LC_")}
@@ -1858,10 +1925,17 @@ def _engine_python() -> list[Path]:
     return kept
 
 
-def _leaving(source: str) -> set[str]:
-    """The packages of LEAVING source imports, at the top or in a function, by import or import_module."""
-    names = _imports(ast.parse(source))
-    return {package for package in LEAVING if any(name.split(".")[0] == package for name in names)}
+def _imported(source: str, packages: Iterable[str], package: str | None = None) -> set[str]:
+    """Those of packages, each a dotted name, that source imports at the top or in a function, by import or
+    import_module; a relative import resolved from package, the file's own, where it is given."""
+    tree = ast.parse(source)
+    names = _imports(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level and package:
+            parts = package.split(".")
+            base = ".".join([*parts[: len(parts) - node.level + 1], *([node.module] if node.module else [])])
+            names |= {base, *(f"{base}.{alias.name}" for alias in node.names)}
+    return {wanted for wanted in packages if any(name == wanted or name.startswith(f"{wanted}.") for name in names)}
 
 
 def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_pydantic_but_control() -> None:
@@ -1870,7 +1944,7 @@ def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_py
     found = [
         (str(path.relative_to(REPO)), package)
         for path in files
-        for package in sorted(_leaving(path.read_text()))
+        for package in sorted(_imported(path.read_text(), LEAVING, _package(path)))
         if not str(path.relative_to(REPO)).startswith(LEAVING[package])
     ]
     assert found == []
@@ -1888,10 +1962,17 @@ def test_no_module_of_the_new_engine_imports_a_package_the_cutover_removes_or_py
         ("import requests_toolbelt\nfrom pydantic_core import core_schema", set()),
         ("from .requests import send", set()),
         ("name = 'requests'", set()),
+        ("importlib.import_module(name='pydantic')", {"pydantic"}),
+        ("from importlib import import_module as load\nload('fido2')", {"fido2"}),
+        ("from claude_vm import control", {"claude_vm.control"}),
+        ("from ..control import names", {"claude_vm.control"}),
+        ("from .. import control", {"claude_vm.control"}),
+        ("from . import control", set()),
+        ("import claude_vm.controls", set()),
     ],
 )
-def test_the_scan_for_a_package_that_leaves_sees_each_way(source, found) -> None:
-    assert _leaving(source) == found
+def test_the_scan_for_an_imported_package_sees_each_way(source, found) -> None:
+    assert _imported(source, (*LEAVING, "fido2", "claude_vm.control"), "claude_vm.cli") == found
 
 
 def test_the_engine_needs_each_package_the_product_depends_on_and_the_two_k25_removed_are_gone() -> None:
@@ -1901,3 +1982,216 @@ def test_the_engine_needs_each_package_the_product_depends_on_and_the_two_k25_re
     names = {re.match(r"[A-Za-z0-9_.-]+", pin).group(0) for pin in pinned}
     assert not set(CUTOVER) & names
     assert {TOP_LEVEL.get(name, name) for name in names} == set(dispatch.NEEDS)
+
+
+# ---------------------------------------------------------------- the add-on's group ----
+
+CONTROL = "lib/claude_vm/control/"
+# The add-on's own tests, which may import its packages: tests/unit/test_control_*.py, the job's and controller's
+# scenarios (L13, L17), and the controller's role's lookup, which reads the install from control/ (L17).
+CONTROL_TESTS = re.compile(
+    r"tests/unit/test_control_\w+\.py|molecule/(?:job|controller)/\w+\.py|roles/controller/lookup_plugins/\w+\.py"
+)
+# The add-on's packages of today: the group grows with the add-on, and a package whose import name is not its
+# distribution's goes into TOP_LEVEL.
+ADD_ON = {"fido2", "segno", "starlette", "uvicorn"}
+WITHOUT = """
+import importlib, json, sys, types
+sys.path.insert(0, {lib!r})
+for name in {blocked!r}:
+    sys.modules[name] = None
+failed = {{}}
+for module in {modules!r}:
+    try:
+        importlib.import_module(module)
+    except Exception as error:
+        failed[module] = f"{{type(error).__name__}}: {{error}}"
+from claude_vm.guest import bundle
+for verb in {packed!r}:
+    saved = dict(sys.modules)
+    try:
+        for name in bundle.PACKAGES:
+            sys.modules[name] = types.ModuleType(name)
+        for name, source in bundle.sources(verb).items():
+            sys.modules[name] = made = types.ModuleType(name)
+            exec(compile(source, name, "exec"), made.__dict__)
+    except Exception as error:
+        failed[verb] = f"{{type(error).__name__}}: {{error}}"
+    finally:
+        sys.modules.clear()
+        sys.modules.update(saved)
+print(json.dumps(failed))
+"""
+
+
+def _pyproject() -> dict:
+    return tomllib.loads((REPO / "pyproject.toml").read_text())
+
+
+def _module(distribution: str) -> str:
+    """A distribution's top-level module: TOP_LEVEL's, or its normalised name."""
+    name = re.sub(r"[-_.]+", "-", distribution.lower())
+    return TOP_LEVEL.get(name, name.replace("-", "_"))
+
+
+def _control_packages() -> set[str]:
+    """The top-level module of each package pyproject.toml's group `control` pins."""
+    pinned = _pyproject()["dependency-groups"]["control"]
+    return {_module(re.match(r"[A-Za-z0-9_.-]+", pin).group(0)) for pin in pinned}
+
+
+def test_a_package_of_the_group_is_scanned_and_blocked_by_its_import_name(monkeypatch) -> None:
+    """A distribution imported by another name (PyJWT as jwt) is looked for by that name, once TOP_LEVEL says it."""
+    monkeypatch.setitem(TOP_LEVEL, "pyjwt", "jwt")
+    monkeypatch.setattr(
+        sys.modules[__name__], "_pyproject", lambda: {"dependency-groups": {"control": ["PyJWT==2.10.1", "segno"]}}
+    )
+    assert _control_packages() == {"jwt", "segno"}
+    assert [_module(name) for name in ("pyjwt", "ruamel.yaml", "ansible-core")] == ["jwt", "ruamel_yaml", "ansible"]
+
+
+def _packed_by_their_ansible_name() -> tuple[set[str], tuple[str, ...]]:
+    """The helper's files that import one another by the names a module of Ansible's imported them by
+    (ansible.module_utils.<name>), with the verbs whose scripts define them so (bundle.MODULES', the probe's and those
+    of a file with NEEDS): K28a moved them into guest/helper/, where no import by their own dotted name finds them."""
+    needing = tuple(verb for verb, (_, name) in bundle.OWN.items() if name in bundle.NEEDS)
+    verbs = (*bundle.MODULES, "probe", *needing)
+    files = {
+        path
+        for verb in verbs
+        for name, path in bundle._files(verb).items()
+        if name.startswith("ansible.") or name in bundle.MODULES or name in bundle.NEEDS
+    }
+    modules = {".".join(path.relative_to(REPO / "lib").with_suffix("").parts) for path in files}
+    return modules, verbs
+
+
+def _new_modules_but_control() -> list[str]:
+    """Every module of the new subpackages but control/, by its dotted name."""
+    modules = []
+    for path in repo_files("lib/claude_vm", untracked=True):
+        parts = path.relative_to(REPO / "lib").with_suffix("").parts
+        if path.suffix == ".py" and len(parts) > 2 and parts[1] in NEW and parts[1] != "control":
+            modules.append(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
+    return sorted(modules)
+
+
+def test_no_module_outside_control_imports_it_or_a_package_of_the_add_on_s_group() -> None:
+    """fido2 and segno come only with the group `control`, which no release's install brings (Starlette and
+    uvicorn come with mcp too, so this scan alone holds them). A module that imported one, or control itself, a road
+    to them when a function runs that the child's imports never take, would need what the base lacks: every Python
+    file of the checkout is read but control/'s and the add-on's own tests (CONTROL_TESTS), a relative import too."""
+    assert ADD_ON <= _control_packages()
+    scanned = {*_control_packages(), "claude_vm.control"}
+    files = []
+    for path, text in repo_texts(untracked=True):
+        relative = str(path.relative_to(REPO))
+        if _is_python(path, text) and not relative.startswith(CONTROL) and not CONTROL_TESTS.fullmatch(relative):
+            files.append((path, relative, text))
+    read = {relative for _, relative, _ in files}
+    assert {"tools/aw", "lib/claude_vm/cli/main.py", "lib/claude_vm/route.py", "tests/unit/harness.py"} <= read
+    found = [
+        (relative, package)
+        for path, relative, text in files
+        for package in sorted(_imported(text, scanned, _package(path)))
+    ]
+    assert found == []
+
+
+def test_every_other_new_subpackage_imports_in_an_environment_synced_without_the_add_on_s_group() -> None:
+    """What only the group `control` brings, by uv.lock (fido2 and segno: Starlette and uvicorn come with mcp too, and
+    the scan holds them), is made unimportable in a child, which then imports every module of every new subpackage but
+    control/, the helper's files that import one another by Ansible's names as the helper's script defines them: an
+    import of one at a module's top, or through a package that needs it, fails there even where the group is installed.
+    What a sync installs is tools/stale_scripts.py's reading of the lock."""
+    stale_scripts = harness.load_module(REPO / "tools" / "stale_scripts.py", register=False)
+    entries = tomllib.loads((REPO / "uv.lock").read_text())["package"]
+    root = next(package for package in entries if package["name"] == "agent-warehouse")
+    packages = {package["name"]: package for package in entries}
+    brought = stale_scripts.reached(packages, root["dev-dependencies"]["control"])
+    only = sorted(_module(name) for name in brought - stale_scripts.locked(REPO / "uv.lock"))
+    assert {"fido2", "segno"} <= set(only), only
+    packed, verbs = _packed_by_their_ansible_name()
+    every = _new_modules_but_control()
+    assert {"claude_vm.cli.main", "claude_vm.engine", "claude_vm.guest.helper.main"} <= set(every)
+    assert {"claude_vm.guest.helper.basic", "claude_vm.guest.helper.status_probe"} <= packed <= set(every)
+    modules = [module for module in every if module not in packed]
+    script = WITHOUT.format(lib=str(REPO / "lib"), blocked=only, modules=modules, packed=verbs)
+    result = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert json.loads(result.stdout.splitlines()[-1]) == {}
+
+
+# ---------------------------------------------------------------- the seed's writer ----
+
+# The seed ISO's writer (lib/claude_vm/engine/seed.py, card E15), which every install that runs the engine carries.
+SEED_WRITER = "pycdlib"
+SEEDED = """
+import sys
+sys.path.insert(0, {lib!r})
+for name in {blocked!r}:
+    sys.modules[name] = None
+from claude_vm.engine import seed
+user = seed.user_data()
+print(seed.build(user, seed.meta_data(user)).digest)
+"""
+
+
+def _lock() -> tuple[dict[str, dict], dict]:
+    """uv.lock's packages by name, and the project's own entry."""
+    entries = tomllib.loads((REPO / "uv.lock").read_text())["package"]
+    return {package["name"]: package for package in entries}, next(
+        package for package in entries if package["name"] == "agent-warehouse"
+    )
+
+
+def test_every_install_that_runs_the_engine_has_the_seed_s_writer_whatever_its_groups() -> None:
+    """Card E16 (review 469): a release's aw install syncs no default group, mcp where asked (cli/install.py), and the
+    updater syncs a control VM with the group control alone (control/updater/updater.py, read as text: no test outside
+    the add-on's imports it); each reaches pycdlib, by tools/stale_scripts.py's reading of uv.lock, since it is one of
+    the project's own dependencies and no group's, never chosen by a route."""
+    from claude_vm.cli import install
+
+    stale_scripts = harness.load_module(REPO / "tools" / "stale_scripts.py", register=False)
+    packages, root = _lock()
+    updater = (REPO / "lib" / "claude_vm" / "control" / "updater" / "updater.py").read_text()
+    found = re.search(r'^GROUP = "([a-z]+)"$', updater, re.MULTILINE)
+    assert found and "--no-default-groups" in updater
+    assert '"--no-default-groups"' in (REPO / "lib" / "claude_vm" / "cli" / "install.py").read_text()
+    syncs = {"the release's": [], "the release's with mcp": [install.OPTIONAL], "the updater's": [found.group(1)]}
+    for sync, groups in syncs.items():
+        roots = [*root["dependencies"], *(entry for group in groups for entry in root["dev-dependencies"][group])]
+        assert SEED_WRITER in stale_scripts.reached(packages, roots), sync
+    project = _pyproject()
+    assert any(pin.startswith(f"{SEED_WRITER}==") for pin in project["project"]["dependencies"])
+    assert not [group for group, pins in project["dependency-groups"].items() if any(SEED_WRITER in p for p in pins)]
+
+
+def test_a_seed_is_built_where_only_what_the_release_s_sync_installs_is_there() -> None:
+    """Every package of the default groups (tools/stale_scripts.py's reading; the group control's, which the checkout's
+    environment has too, are held out by the text scan above) that a release's sync, the project's own dependencies
+    alone, does not install is made unimportable in a child, which builds a seed: the build an install made the
+    release's way runs."""
+    stale_scripts = harness.load_module(REPO / "tools" / "stale_scripts.py", register=False)
+    packages, root = _lock()
+    release = stale_scripts.reached(packages, list(root["dependencies"]))
+    only = sorted(_module(name) for name in stale_scripts.locked(REPO / "uv.lock") - release)
+    assert {"pytest", "ruff"} <= set(only) and SEED_WRITER not in only, only
+    script = SEEDED.format(lib=str(REPO / "lib"), blocked=only)
+    result = subprocess.run([sys.executable, "-I", "-c", script], capture_output=True, text=True, timeout=120)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert re.fullmatch(r"[0-9a-f]{64}", result.stdout.strip()), result.stdout
+
+
+def test_the_add_on_s_group_is_no_default_group_and_dependabot_moves_it_on_its_own() -> None:
+    """A sync with no group named takes the default groups ("all" makes every group one), so a group among them would be
+    installed where no control VM is (just install names control itself, a release's install never); and Dependabot
+    puts a package in the first group whose patterns match it, so control's stands before tooling's."""
+    project = _pyproject()
+    names = {re.match(r"[A-Za-z0-9_.-]+", pin).group(0).lower() for pin in project["dependency-groups"]["control"]}
+    default = project["tool"]["uv"]["default-groups"]
+    assert isinstance(default, list) and "control" not in default, default
+    updates = yaml.safe_load((REPO / ".github" / "dependabot.yml").read_text())["updates"]
+    groups = next(update for update in updates if update["package-ecosystem"] == "uv")["groups"]
+    assert set(groups["control"]["patterns"]) == names
+    assert list(groups).index("control") < list(groups).index("tooling")

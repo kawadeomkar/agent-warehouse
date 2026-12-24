@@ -200,9 +200,12 @@ def test_every_program_the_probe_runs_is_in_its_fixed_list_of_reads() -> None:
     # The one built at run time names a unit: every word but the unit is the list's. The rest are what is handed on:
     # the apt command's own list, and run's and Commands' own arguments.
     assert ("systemctl", "show", None, "-p", ",".join(M.UNIT_KEYS)) in allowed
+    # Card J19a: sshd -T for the account's key files, which sshd tells root alone; -T tests and says, changing nothing.
+    assert (M.SSHD, "-T", "-C", None) in allowed
     assert set(built) == {
         "[APT_GET, '-s', '-q', '-o', 'Debug::NoLocking=1', 'dist-upgrade']",
         "['systemctl', 'show', name, '-p', ','.join(UNIT_KEYS)]",
+        "[SSHD, '-T', '-C', spec_for(account, None)]",
         "args",
         "argv",
     }, built

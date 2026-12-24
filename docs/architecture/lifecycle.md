@@ -584,10 +584,10 @@ refused per call, naming `aw mcp`.
   `job` follows it and `cancel` stops it (§4.16). A `deploy` that would create a VM is refused past `agents_vm_cap`
   VMs that an agent's run made. A GitHub device flow's code reaches the agent through a pipe the server holds, never
   the job's record.
-- **Its gated tools**, `install`, `init`, `destroy` and `settings_set`, are marked for Claude Code's own prompt
-  (`requiresUserInteraction`), and any client but a verified Claude Code is refused them. `destroy` and
-  `settings_set`, the two gates, run besides only after a dialog that shows what is at stake and wants a code with the
-  names; a decline changes nothing.
+- **Its gated tools**, `install`, `init`, `destroy`, `release` and `settings_set`, are marked for Claude Code's own
+  prompt (`requiresUserInteraction`), and any client but a verified Claude Code is refused them. `destroy`, `release`
+  and `settings_set`, the two gates, run besides only after a dialog that shows what is at stake and wants a code with
+  the names; a decline changes nothing.
 
 Detail: [§16.3](engine/3-cli.md) ("The agents' server over the program", "The run tools", "The two gates") and
 [§16.4](engine/4-engine.md) ("The agents' server registered").

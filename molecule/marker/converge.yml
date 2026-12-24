@@ -1,0 +1,18 @@
+---
+# The marker written as the engine writes it: the helper's script for marker-write, run as root on the container by
+# driver.py, the marker's bytes after it. The task is changed exactly when the verb says it changed the marker, so that
+# the idempotence stage holds the second write of the same bytes to none.
+- name: Write the adoption marker on the container
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Run marker-write as root on the container
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -I
+          - "{{ playbook_dir }}/driver.py"
+          - write
+          - "{{ groups['claude_vms'] | first }}"
+      register: marker_converged
+      changed_when: (marker_converged.stdout_lines | last | from_json).changed

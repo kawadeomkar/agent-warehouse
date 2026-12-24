@@ -247,6 +247,8 @@ def test_the_image_s_variables_hold_no_machine_s_name(where, made) -> None:
     assert not machine_made & set(document)
     assert image.UNNAMED not in json.dumps(document)
     assert not set(document) & {name for role in ("vscode_server", "tailscale") for name in wiring.TABLE[role]}
+    # An image's part installs no helper, so none is written beside its variables (card F9).
+    assert system.HELPER not in document and not written.with_suffix(".helper").exists()
 
 
 def test_an_image_builds_with_passwordless_sudo_off_and_holds_nothing_of_the_password(where, made) -> None:

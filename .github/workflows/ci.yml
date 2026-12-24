@@ -207,8 +207,8 @@ jobs:
         env:
           PYTEST_XDIST_AUTO_NUM_WORKERS: "4"
 
-  # The new engine's tests (just test engine: tests/unit/test_aw_*.py, which
-  # conftest.py marks engine): on macOS on both ends of the Pythons it takes,
+  # The new engine's tests (just test engine: tests/unit/test_aw_*.py and the
+  # add-on's test_control_*.py, which conftest.py marks engine): on macOS on both ends of the Pythons it takes,
   # requires-python's floor and the setup action's default, the checkout's own
   # environment's, and on Ubuntu on the floor alone, since the unit shards above
   # run the same tests there on the default. Each row is two jobs, half of the
@@ -370,21 +370,44 @@ jobs:
       - name: Molecule test (the system play)
         run: just test system
 
-  # The new engine's system play, converged in a container by its layer-1 child.
+  # The new engine's five scenarios of molecule/, one job each: the system play, converged in a container by its
+  # layer-1 child, the adoption marker, its helper's verbs run as root in a container, the add-on's keeper of Claude's
+  # sign-in, its helper's verbs run as root in a container that boots systemd, the add-on's job unit, two jobs
+  # started by the service's starter in a container that boots systemd, and the add-on's controller role, converged in
+  # a container that boots systemd.
   system:
-    name: Molecule (system play)
+    name: Molecule (${{ matrix.name }})
     if: >-
       !(startsWith(github.head_ref, 'stack/') && startsWith(github.base_ref, 'stack/')
       && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The new engine's system play, converged in a container by its layer-1 child.
+          - name: system play
+            type: system
+          # The new engine's adoption marker, its helper's verbs run as root in a container.
+          - name: adoption marker
+            type: marker
+          # The add-on's keeper of Claude's sign-in in a transient unit, its helper's verbs run as root in a container.
+          - name: sign-in keeper
+            type: keeper
+          # The add-on's job unit, two jobs started by the service's starter in a container that boots systemd.
+          - name: job unit
+            type: job
+          # The add-on's controller role, converged in a container that boots systemd, its units and sshd checked live.
+          - name: controller role
+            type: controller
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Molecule test
-        run: just test system
+        run: just test ${{ matrix.type }}
 
   # Not part of the gate: started by hand alone, a manual run with trials set.
   # The trials of the runs layer as built, with real children - an

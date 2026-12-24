@@ -2,20 +2,24 @@
 file, and taken at a first connection from a scratch file of its own (docs/architecture/engine/6-ssh.md §16.6).
 
 A machine is named by its identity, `agent-warehouse-<its SMBIOS UUID>` (`checks.HOST_KEY_ALIAS_RE`), which Proxmox
-holds and the machine cannot change, never by the address it reports: no function here takes an address. `parse` holds
-one line of a public key, `<type> <base64> [comment]`, to a type OpenSSH files (`checks.KNOWN_KEY_TYPES`) and to a body
-that is base64 (`checks.KNOWN_KEY_RE`) of a key of that very type; `line` is the known-hosts line under an identity.
-`kept` reads the product's file (`runner.KNOWN_HOSTS`) as `ssh` reads it - a plain name, a list of patterns, or a name
-`ssh` hashed (`HashKnownHosts`), as a person's own `ssh` writes there for the editor's alias - and returns the keys
-filed under the identity. `file` adds the line under the file's short lock (runs/locks.py's), only where no key of that
-type is filed for the identity, and raises `Changed` where another is: a changed key is a person's decision, and nothing
-here ever replaces or removes a line, so a deleted machine's key stays under an identity no machine made later has.
+holds and the machine cannot change, or for a machine listed in machines.yml `agent-warehouse-machine-<its name>`
+(`runner.LISTED_IDENTITY`), never by the address it reports or is listed at: no function here takes an address but
+`keys_in`, which reads a text it is handed for a name, as ssh looks one up, and files nothing. `parse`
+holds one line of a public key, `<type> <base64> [comment]`, to a type OpenSSH files (`checks.KNOWN_KEY_TYPES`) and to a
+body that is base64 (`checks.KNOWN_KEY_RE`) of a key of that very type; `line` is the known-hosts line under an
+identity. `kept` reads the product's file (`runner.KNOWN_HOSTS`) as `ssh` reads it - a plain name, a list of patterns,
+or a name `ssh` hashed (`HashKnownHosts`), as a person's own `ssh` writes there for the editor's alias - and returns the
+keys filed under the identity. `file` adds the line under the file's short lock (runs/locks.py's), only where no key of
+that type is filed for the identity, and raises `Changed` where another is: a changed key is a person's decision. A
+VM's line is never replaced or removed, so a deleted VM's key stays under an identity no VM made later has; a listed
+machine keeps its name when it is installed again, so `replace` puts the key it answers with in place of the old, on a
+person's yes to both, and nothing here ever removes a line otherwise.
 
 A first connection (`runner.Target`'s `first_use`) takes the key into a scratch file that `fresh` makes empty, 0600, in
 a directory of the run's; `taken` reads back exactly the one line `ssh` wrote there under the identity, and the caller
 files it with `file`, after showing it where it asks a person (an adopted machine's question). Every other connection
 checks the product's file strictly (`StrictHostKeyChecking=yes`, `UpdateHostKeys=no`), so `ssh` can neither add to it
-nor replace a line in it. The person's own known-hosts files are never read or written here.
+nor replace a line in it. The person's own known-hosts files are never opened here.
 
 Standard library only. Nothing is started, and nothing of a key's line is quoted in a message: a machine supplied it.
 """
@@ -31,6 +35,7 @@ import os
 import re
 import shlex
 import struct
+import tempfile
 from pathlib import Path
 
 from claude_vm import checks
@@ -73,9 +78,12 @@ class Changed(Exception):
         super().__init__(changed(path, identity, fingerprints, offered.fingerprint, offered.type))
 
 
-def changed(path: Path | str, identity: str, filed: tuple[str, ...], offered: str = "", kind: str = "") -> str:
+def changed(
+    path: Path | str, identity: str, filed: tuple[str, ...], offered: str = "", kind: str = "", way: str = ""
+) -> str:
     """Changed's sentence: the kind of key offered and its fingerprint where they are known, the fingerprints path
-    files under identity, and the line to change, path as a person types it in a shell (~/ left to the shell)."""
+    files under identity, and the line to change, path as a person types it in a shell (~/ left to the shell); or,
+    where way is given, a listed machine's: way, the command that replaces its key on a person's yes."""
     identity = _identity(identity)
     where = str(path)
     where = "~/" + shlex.quote(where[2:]) if where.startswith("~/") else shlex.quote(where)
@@ -84,6 +92,11 @@ def changed(path: Path | str, identity: str, filed: tuple[str, ...], offered: st
         said = f"the host key of {identity} is not {', '.join(filed)}, which {path} holds for it"
     elif offered:
         said = f"the {kind} host key of {identity} is {offered}, where {path} holds {', '.join(filed)} for it"
+    if way:
+        return (
+            f"{said}: nothing was filed. A listed machine's key changes when it is installed again, or when something"
+            f" else answers at its address; if you know why it changed, {way}"
+        )
     return (
         f"{said}: nothing was filed. A machine's key changes when it is made again, or renamed before a configure or"
         " its image set it to keep its keys, or when something else answers at its address; if you know why it"
@@ -91,9 +104,9 @@ def changed(path: Path | str, identity: str, filed: tuple[str, ...], offered: st
     )
 
 
-def met(path: Path | str, identity: str, said: str) -> str:
+def met(path: Path | str, identity: str, said: str, way: str = "") -> str:
     """changed's sentence for a key ssh refused as another than the one path files under identity, the key it was
-    offered read from ssh's own words, said."""
+    offered read from ssh's own words, said; way as changed's."""
     identity = _identity(identity)
     found = _OFFERED.search(said)
     try:
@@ -103,8 +116,8 @@ def met(path: Path | str, identity: str, said: str) -> str:
     family = _SSH_FAMILIES.get(found["kind"], "") if found is not None else ""
     filed = tuple(key.fingerprint for key in (tuple(k for k in keys if _family(k.type) == family) or keys))
     if found is None or not filed:
-        return changed(path, identity, filed)
-    return changed(path, identity, filed, found["fingerprint"], found["kind"])
+        return changed(path, identity, filed, way=way)
+    return changed(path, identity, filed, found["fingerprint"], found["kind"], way)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -174,9 +187,10 @@ def parse(text: str) -> Key:
 
 
 def _identity(identity: object) -> str:
-    """A machine's identity, agent-warehouse-<its SMBIOS UUID>: never an address, which the machine reports."""
-    if not isinstance(identity, str) or not checks.HOST_KEY_ALIAS_RE.fullmatch(identity):
-        raise Refused(f"{identity!r} is not a machine's identity, agent-warehouse-<its UUID>")
+    """A machine's identity, a VM's or a listed machine's (runner.is_identity): never an address."""
+    if not runner.is_identity(identity):
+        raise Refused(f"{identity!r} is not a machine's identity, {runner.IDENTITY_WORDS}")
+    assert isinstance(identity, str)
     return identity
 
 
@@ -207,7 +221,10 @@ def _persons(path: Path | str) -> bool:
 def _product(path: Path | str) -> Path:
     """The product's known-hosts file at path, with ~ expanded: never one of the person's own."""
     if _persons(path):
-        raise Refused(f"{path} is your own known-hosts file, which the product never reads or writes for a machine")
+        raise Refused(
+            f"{path} is your own known-hosts file, which the product never writes, and reads only to show what it holds"
+            " beside a first use's fingerprint"
+        )
     return Path(path).expanduser()
 
 
@@ -237,13 +254,26 @@ def _names(field: str, identity: str) -> bool:
     return named
 
 
-def _keys_in(text: str, identity: str) -> tuple[Key, ...]:
-    """The keys of text's lines that file a key under identity, in their order and each once: a comment, a marker's
-    line (@cert-authority, @revoked), a type OpenSSH does not file here and a body that is not one are passed over, as
-    ssh passes them."""
+def _lines(data: bytes) -> list[bytes]:
+    """data's lines as ssh reads a known-hosts file: split at a newline alone, each with its own end where it has
+    one."""
+    parts = data.split(b"\n")
+    return [part + b"\n" for part in parts[:-1]] + ([parts[-1]] if parts[-1] else [])
+
+
+def _fields(line: bytes) -> list[str]:
+    """line's fields as ssh reads a known-hosts line: split at runs of spaces and tabs alone, its end of line off."""
+    words = re.split(rb"[ \t]+", line.rstrip(b"\r\n").strip(b" \t"))
+    return [word.decode("utf-8", errors="replace") for word in words if word]
+
+
+def _keys_in(data: bytes, identity: str) -> tuple[Key, ...]:
+    """The keys of data's lines (_lines) that file a key under identity, in their order and each once: a comment, a
+    marker's line (@cert-authority, @revoked), a type OpenSSH does not file here and a body that is not one are passed
+    over, as ssh passes them."""
     found: list[Key] = []
-    for each in text.splitlines():
-        fields = each.split()
+    for each in _lines(data):
+        fields = _fields(each)
         if len(fields) < 3 or fields[0].startswith(("#", "@")) or not _names(fields[0], identity):
             continue
         try:
@@ -255,11 +285,17 @@ def _keys_in(text: str, identity: str) -> tuple[Key, ...]:
     return tuple(found)
 
 
-def _read(path: Path) -> str:
+def keys_in(text: bytes, name: str) -> tuple[Key, ...]:
+    """The keys text, a known-hosts file's bytes, files under name as ssh looks a host up there, lowercased first: for a
+    person's own file read beside a first use's fingerprint, an address among the names. Reads and files nothing."""
+    return _keys_in(text, name.lower())
+
+
+def _read(path: Path) -> bytes:
     try:
-        return path.read_bytes().decode("utf-8", errors="replace")
+        return path.read_bytes()
     except FileNotFoundError:
-        return ""
+        return b""
     except OSError as error:
         raise Refused(f"{path} cannot be read ({error.strerror or error})") from None
 
@@ -282,16 +318,61 @@ def file(path: Path | str, identity: str, key: Key, state: Path | str) -> bool:
     identity, key, where = _identity(identity), _key(key), _product(path)
     where.parent.mkdir(mode=paths.DIR_MODE, exist_ok=True)
     with locks.short(state, where):
-        text = _read(where)
-        filed = _keys_in(text, identity)
+        data = _read(where)
+        filed = _keys_in(data, identity)
         if key in filed:
             return False
         same = tuple(other for other in filed if _family(other.type) == _family(key.type))
         if same:
             raise Changed(path, identity, same, key)
-        added = ("\n" if text and not text.endswith("\n") else "") + line(identity, key) + "\n"
+        added = ("\n" if data and not data.endswith(b"\n") else "") + line(identity, key) + "\n"
         _append(where, added.encode())
     return True
+
+
+def replace(path: Path | str, identity: str, old: tuple[Key, ...], new: Key, state: Path | str) -> bool:
+    """new filed under identity, a listed machine's, in place of old, the keys the product's file at path files under
+    it, which a person was shown beside new and said yes to: True where the file changed. Under file's lock, written
+    whole by a rename, 0600. Refused for a VM's identity, where the file's keys under it are not old, or where a line
+    of old's names more than identity; the file left as it was."""
+    from claude_vm.runs import locks
+
+    identity, key, where, old = _identity(identity), _key(new), _product(path), tuple(map(_key, old))
+    if runner.is_vm(identity):
+        raise Refused(f"{identity} is a VM's identity, whose key is never replaced: no VM made later has it")
+    with locks.short(state, where):
+        data = _read(where)
+        filed = _keys_in(data, identity)
+        if filed == (key,):
+            return False
+        if set(filed) != set(old):
+            raise Refused(f"{path} files other keys under {identity} than the ones shown: nothing was replaced")
+        kept: list[bytes] = []
+        for each in _lines(data):
+            fields = _fields(each)
+            if len(fields) >= 3 and fields[1:3] in [k.text.split(" ") for k in old] and _names(fields[0], identity):
+                if fields[0] != identity and not fields[0].startswith(HASHED):
+                    raise Refused(f"a line of {path} files {identity}'s key under more names: change it by hand")
+                continue
+            kept.append(each)
+        body = b"".join(kept)
+        body += (b"\n" if body and not body.endswith(b"\n") else b"") + line(identity, key).encode() + b"\n"
+        _whole(_real(where), body)
+    return True
+
+
+def _whole(where: Path, data: bytes) -> None:
+    """data in place of where, by a file beside it, 0600, flushed and renamed over it."""
+    handle, name = tempfile.mkstemp(dir=where.parent, prefix=f".{where.name}.")
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, where)
+    except BaseException:
+        Path(name).unlink(missing_ok=True)
+        raise
 
 
 def _append(where: Path, data: bytes) -> None:

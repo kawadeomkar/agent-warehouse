@@ -1,0 +1,664 @@
+"""Approvals: a listed request makes an approval, its ID, the operation's digest, a nonce and an expiry, whose challenge
+is SHA-256(nonce || digest); the service verifies a passkey's assertion over it with fido2 against the passkeys of its
+own store, at one exact origin and with user verification required, compares the signature counter itself, and
+consumes the approval, writes its audit row and admits the job in one transaction
+(docs/architecture/engine/11-control.md §16.11)."""
+
+from __future__ import annotations
+
+import enum
+import functools
+import hashlib
+import json
+import re
+import secrets
+import sqlite3
+import time
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, Final
+
+from claude_vm.control import names
+from claude_vm.control.names import Role
+from claude_vm.control.service import api, jobs
+from claude_vm.runs import job as runs
+from claude_vm.schema import patterns, rules
+
+if TYPE_CHECKING:
+    from fido2.server import Fido2Server
+    from fido2.webauthn import AttestedCredentialData
+
+    from claude_vm.control.service.store import Store
+
+GET: Final = "approval.get"
+APPROVE: Final = "approval.approve"
+READ: Final = "approval.read"
+JOB: Final = "job_id"
+PAGE: Final = "/approvals/"
+APPROVAL: Final = "approval"
+RESPONSE: Final = "response"
+CONFIRM: Final = "confirm"
+REQUIRED: Final = "approval.required"
+UNATTENDED: Final = "approval.unattended"
+UNNAMED: Final = "approval.unnamed"
+UNNAMED_LIST: Final = "approval.unnamed_list"
+THEN_DIFFERS: Final = "approval.then_differs"
+APPROVED: Final = "approved"
+COUNTER: Final = "counter.not_rising"
+PENDING: Final = "pending"
+CONSUMED: Final = "consumed"
+APPROVER: Final = "computer"
+AGENT: Final = "agent"
+PASSKEY: Final = "passkey:"
+RP_NAME: Final = "agent-warehouse"
+TTL: Final = 300
+NONCE: Final = 32
+USER_ID: Final = 16
+TYPED: Final = frozenset({"destroy"})
+REFUSALS: Final = MappingProxyType(
+    {
+        "approval.unknown": api.Error(api.LIVE, "no pending approval of that ID: never made, or expired unsigned"),
+        "approval.used": api.Error(api.LIVE, "an approval given already"),
+        "approval.digest": api.Error(api.LIVE, "the approval's stored operation does not give its digest"),
+        "assertion.invalid": api.Error(api.LIVE, "the passkey's assertion was not verified"),
+        COUNTER: api.Error(
+            api.LIVE,
+            "the passkey's signature counter did not rise: two approvals sent out of order or a restored key do"
+            " that, and so does a copy: where neither of the first is so, revoke it and enrol a new one",
+        ),
+        "confirm.agent": api.Error(api.LIVE, "an agent's request carries no typed names: a person types them"),
+        "confirm.needed": api.Error(api.LIVE, "the machines' names, as a person typed them, are needed"),
+        "confirm.differs": api.Error(api.LIVE, "the names typed are not the machines the operation reaches"),
+        "confirm.unasked": api.Error(api.LIVE, "the approval takes no typed names"),
+        UNATTENDED: api.Error(api.LIVE, "a request no person's device made waits for no approval: it is not run"),
+        UNNAMED: api.Error(api.LIVE, "a destroy names the machines it deletes: none is approved that names none"),
+        UNNAMED_LIST: api.Error(
+            api.LIVE,
+            "under the GitHub App opt-in a repository list or push names the machine it changes: name the VM (deploy"
+            " NAME --repos or --push on), the default one included, since none is approved that names none",
+        ),
+        THEN_DIFFERS: api.Error(
+            api.LIVE,
+            "the request waits for its approval, asked with another then: a sign-in follows its job only as that"
+            f" approval names it; to sign its machines in after, {names.START_SIGNIN} each once the job has succeeded",
+            (APPROVAL,),
+        ),
+    }
+)
+_ID: Final = re.compile(r"[0-9a-f]{32}")
+
+
+class Reason(enum.StrEnum):
+    """Why a request is on the list: a VM destroyed, a change to the whole fleet with no names, a stopped VM started,
+    and under the GitHub App opt-in a change to the repositories a machine's token reaches, or a push given it."""
+
+    DESTROY = "destroy"
+    FLEET = "fleet"
+    START = "start"
+    REPOSITORIES = "repositories"
+    PUSH = "push"
+
+
+@dataclass(frozen=True)
+class Fleet:
+    """What the list reads of the fleet at the ask: whether the GitHub App opt-in, github_app, is on, and the names of
+    every VM its pools hold then, a half-made one included, never a document read earlier (§16.11); None where they
+    are not read, every name then taken as one it holds."""
+
+    app: bool
+    machines: frozenset[str] | None
+
+    def holds(self, name: object) -> bool:
+        """Whether the fleet holds a machine of that name, - and _ alike, as a run takes a name."""
+        if self.machines is None:
+            return True
+        return _taken(str(name)) in {_taken(each) for each in self.machines}
+
+
+OFF: Final = Fleet(False, frozenset())
+UNREAD: Final = Fleet(True, None)
+WIDENS: Final = frozenset(
+    {
+        "github_app",
+        "github_app_api_url",
+        "github_projects",
+        "github_projects_exclude",
+        "github_username",
+        "tls_ca_file",
+    }
+)
+SETTING: Final = "name"
+ON: Final = "on"
+NAMES_ONE: Final = frozenset({Reason.REPOSITORIES, Reason.PUSH})
+READS: Final = frozenset({"settings"})
+
+
+async def unread() -> Fleet:
+    """No fleet read: what Approvals is given until the service's wiring reads the fleet's settings and machines."""
+    return UNREAD
+
+
+def _taken(name: str) -> str:
+    return name.replace("_", "-")
+
+
+def reads(verb: str | None, arguments: Mapping[str, object]) -> bool:
+    """Whether the list's answer for verb with arguments rests on the fleet: a deploy that gives repos or push on, or
+    settings."""
+    given = bool(arguments.get("repos")) or arguments.get("push") == ON
+    return verb in READS or (verb == "deploy" and given)
+
+
+def _destroy(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
+    return Reason.DESTROY
+
+
+def _deploy(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
+    if arguments.get("check") is True:
+        return None
+    if arguments.get("start") is True:
+        return Reason.START
+    named = arguments.get("names")
+    each = list(named) if isinstance(named, (list, tuple)) else [named] if named else []
+    if fleet.app and arguments.get("repos") and (not each or any(fleet.holds(name) for name in each)):
+        return Reason.REPOSITORIES
+    if fleet.app and arguments.get("push") == ON:
+        return Reason.PUSH
+    if named:
+        return None
+    return Reason.FLEET if arguments.get("only") == "configure" or arguments.get("tags") is not None else None
+
+
+def _settings(arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
+    changes = arguments.get("value") is not None or arguments.get("reset") is True
+    name = arguments.get(SETTING)
+    widens = name == "edit" or (changes and name in WIDENS)
+    return Reason.REPOSITORIES if fleet.app and widens else None
+
+
+LIST: Final = MappingProxyType({"destroy": _destroy, "deploy": _deploy, "settings": _settings})
+
+
+@dataclass(frozen=True)
+class Machine:
+    """A machine an operation reaches: its name, its identity and its VMID."""
+
+    name: str
+    identity: str
+    vmid: int
+
+
+Machines = Callable[[str, Mapping[str, object]], Awaitable[Sequence[Machine]]]
+Read = Callable[[], Awaitable[Fleet]]
+
+
+def listed(verb: str | None, arguments: Mapping[str, object], fleet: Fleet) -> Reason | None:
+    """Why a request of verb with arguments waits for a person's approval, whoever asked, in fleet: its GitHub App
+    opt-in and the machines it holds, a first list for a machine named no change; None where it does not."""
+    row = None if verb is None else LIST.get(verb)
+    return None if row is None else row(arguments, fleet)
+
+
+def differs(typed: str, names: Sequence[str]) -> str | None:
+    """The first name that differs between the names a person typed, comma-separated and - and _ alike as aw destroy
+    compares them, and the machines' names: a name typed that is no machine's, else a machine's not typed; None where
+    the two are the same."""
+    said, known = rules._set_of(typed), {name.replace("_", "-") for name in names}
+    return next(iter([*sorted(said - known), *sorted(known - said)]), None)
+
+
+def canonical(method: str, verb: str, arguments: Mapping[str, object], machines: Sequence[Machine], device: str) -> str:
+    """The operation as its digest is taken: the method, the verb, the arguments, every machine's name, identity and
+    VMID, and the device that asked, as canonical JSON."""
+    reached = [{"name": one.name, "identity": one.identity, "vmid": one.vmid} for one in machines]
+    operation = {"method": method, "verb": verb, "arguments": dict(arguments), "machines": reached, "device": device}
+    return json.dumps(operation, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
+
+
+def digest_of(operation: str) -> bytes:
+    return hashlib.sha256(operation.encode()).digest()
+
+
+def challenge_of(nonce: bytes, digest: bytes) -> bytes:
+    return hashlib.sha256(nonce + digest).digest()
+
+
+def subject(passkey: bytes) -> str:
+    """A passkey as an audit row's subject names it."""
+    return f"{PASSKEY}{passkey.hex()}"
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def _parsed(response: str) -> dict[str, Any]:
+    def pairs(given: list[tuple[str, Any]]) -> dict[str, Any]:
+        members = dict(given)
+        if len(members) != len(given):
+            raise ValueError("a member given twice")
+        return members
+
+    parsed = json.loads(response, object_pairs_hook=pairs)
+    if not isinstance(parsed, dict):
+        raise ValueError("no JSON object")
+    return parsed
+
+
+def _sweep(now: int, connection: sqlite3.Connection) -> None:
+    connection.execute("DELETE FROM approvals WHERE state = ? AND expires_at <= ?", (PENDING, now))
+
+
+def _usable(connection: sqlite3.Connection) -> list[tuple[bytes, bytes, int, int]]:
+    return [
+        (bytes(row[0]), bytes(row[1]), row[2], row[3])
+        for row in connection.execute(
+            "SELECT passkeys.id, passkeys.credential, passkeys.counter, passkeys.device FROM passkeys "
+            "JOIN devices ON devices.id = passkeys.device WHERE passkeys.revoked_at IS NULL "
+            "AND devices.revoked_at IS NULL AND devices.kind = ? ORDER BY passkeys.id",
+            (APPROVER,),
+        )
+    ]
+
+
+def _device(name: str | None, connection: sqlite3.Connection) -> tuple[int, str, int | None] | None:
+    return connection.execute("SELECT id, kind, revoked_at FROM devices WHERE name = ?", (name,)).fetchone()
+
+
+def _said(arguments: Mapping[str, object]) -> str:
+    return json.dumps(dict(arguments), sort_keys=True, separators=(",", ":"))
+
+
+@dataclass(frozen=True)
+class _Asked:
+    method: str
+    verb: str
+    given: Mapping[str, object]
+    request: str
+    caller: api.Caller
+    machines: tuple[Machine, ...]
+    reason: Reason
+
+
+@dataclass(frozen=True)
+class _Admitted:
+    method: str
+    given: Mapping[str, object]
+    approved: Mapping[str, object]
+    asked: Mapping[str, object]
+    caller: api.Caller
+
+
+class Approvals:
+    """The approvals of store, verified for the relying party rp_id at its one origin, https:// and rp_id; audit
+    writes an act's row in the act's own transaction; machines gives the machines a listed request reaches; an
+    approval expires ttl seconds after it is made, by clock; fleet reads what the list reads of the fleet at each
+    ask."""
+
+    def __init__(
+        self,
+        store: Store,
+        audit: jobs.Audit,
+        machines: Machines,
+        rp_id: str,
+        clock: Callable[[], int] = _now,
+        ttl: int = TTL,
+        fleet: Read = unread,
+    ) -> None:
+        self.store = store
+        self.audit = audit
+        self.machines = machines
+        self.rp_id = rp_id
+        self.origin = f"https://{rp_id}"
+        self.clock = clock
+        self.ttl = ttl
+        self.fleet = fleet
+        self._registrations: dict[str, tuple[str, Mapping[str, object], int]] = {}
+
+    @functools.cached_property
+    def server(self) -> Fido2Server:
+        """fido2's server for the relying party, made at its first use, so that the list's gate needs no fido2."""
+        from fido2.server import Fido2Server
+        from fido2.webauthn import PublicKeyCredentialRpEntity
+
+        return Fido2Server(PublicKeyCredentialRpEntity(id=self.rp_id, name=RP_NAME), verify_origin=self._exact)
+
+    def _exact(self, origin: str) -> bool:
+        return origin == self.origin
+
+    def operations(self, made: jobs.Jobs) -> tuple[api.Operation, api.Operation, api.Operation]:
+        """approval.get, an approval's operation and the options a passkey signs it by; approval.approve, the
+        assertion as it arrived checked against the approval's stored row and its job admitted by made; and
+        approval.read, the asking device's read of its own approval by its ID, auditing nothing."""
+        held = api.Own("value", _ID.fullmatch, True)
+        names = api.Own("value", functools.partial(patterns.full, "vm_names"))
+        own = {APPROVAL: held, RESPONSE: api.Own("value", None, True), CONFIRM: names}
+        approve = api.Operation(APPROVE, None, functools.partial(self._approve, made), REFUSALS, own)
+        read = api.Operation(READ, None, self._read, own={APPROVAL: held})
+        return api.Operation(GET, None, self._get, own={APPROVAL: held}), approve, read
+
+    def link(self, approval: str) -> str:
+        """The page an approval is approved on, by its ID."""
+        return f"{self.origin}{PAGE}{approval}"
+
+    async def gate(
+        self, method: str, verb: str | None, given: Mapping[str, object], request: str, caller: api.Caller
+    ) -> Mapping[str, object] | None:
+        """jobs' Gate: None where the request is not listed; else the job a repeat of its request_id made, or a
+        refusal: approval.required with the approval it waits for, written where it is the first ask."""
+        reason = listed(verb, given, await self.fleet() if reads(verb, given) else UNREAD)
+        if reason is None or verb is None:
+            return None
+        machines = tuple(await self.machines(verb, given))
+        asked = _Asked(method, verb, dict(given), request, caller, machines, reason)
+        approval, nonce = secrets.token_hex(16), secrets.token_bytes(NONCE)
+        answer = await self.store.write(functools.partial(self._requested, asked, approval, nonce, self.clock()))
+        if isinstance(answer, api.Refused):
+            raise answer
+        return answer
+
+    async def enrol(self, device: str) -> tuple[str, Mapping[str, object]]:
+        """A registration of a passkey for device, a computer's not revoked: its ID and the options the browser makes
+        the passkey by, resident and with user verification required; ValueError where device may hold none."""
+        from fido2.webauthn import (
+            PublicKeyCredentialUserEntity,
+            ResidentKeyRequirement,
+            UserVerificationRequirement,
+        )
+
+        row, held = await self.store.read(lambda connection: (_device(device, connection), _usable(connection)))
+        if row is None or row[2] is not None or row[1] != APPROVER:
+            raise ValueError("no computer of that name to hold a passkey")
+        user = PublicKeyCredentialUserEntity(name=device, id=secrets.token_bytes(USER_ID), display_name=device)
+        options, state = self.server.register_begin(
+            user,
+            credentials=[_credential(credential) for _, credential, _, _ in held],
+            resident_key_requirement=ResidentKeyRequirement.REQUIRED,
+            user_verification=UserVerificationRequirement.REQUIRED,
+        )
+        registration = secrets.token_hex(16)
+        now = self.clock()
+        self._registrations = {key: kept for key, kept in self._registrations.items() if kept[2] > now}
+        self._registrations[registration] = (device, state, now + self.ttl)
+        return registration, dict(options)["publicKey"]
+
+    async def enrolled(self, registration: str, response: str) -> bytes:
+        """The passkey of a registration's response, as it arrived, stored with its device, counter and backup flags:
+        its credential ID; ValueError where the registration is unknown or expired, the response is not verified or
+        says crossOrigin, the passkey is enrolled already, or the device may no longer hold one."""
+        from fido2.webauthn import RegistrationResponse
+
+        device, state, expires = self._registrations.pop(registration, ("", {}, 0))
+        if expires <= self.clock():
+            raise ValueError("no registration of that ID")
+        made = RegistrationResponse.from_dict(_parsed(response))
+        if made.response.client_data.cross_origin is not False:
+            raise ValueError("a registration made in a frame of another site")
+        data = self.server.register_complete(state, made)
+        credential = data.credential_data
+        if credential is None:
+            raise ValueError("no credential in the registration")
+        row = (bytes(credential.credential_id), bytes(credential), data.counter)
+        flags = (int(data.is_backup_eligible()), int(data.is_backed_up()))
+        refused = await self.store.write(functools.partial(_stored, device, row, flags, self.clock()))
+        if refused is not None:
+            raise ValueError(refused)
+        return row[0]
+
+    async def _get(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        from fido2.webauthn import UserVerificationRequirement
+
+        approval, now = str(arguments[APPROVAL]), self.clock()
+        asker, row, held = await self.store.read(functools.partial(_shown, approval, caller.device, now))
+        if asker is None or asker[2] is not None or asker[1] != APPROVER:
+            raise api.Refused("method.not_admitted")
+        if row is None:
+            raise api.Refused("approval.unknown")
+        operation, stored, nonce, expires = row
+        digest = digest_of(operation)
+        if digest != stored:
+            raise api.Refused("approval.digest")
+        options, _ = self.server.authenticate_begin(
+            credentials=[_credential(credential) for _, credential, _, _ in held],
+            user_verification=UserVerificationRequirement.REQUIRED,
+            challenge=challenge_of(nonce, digest),
+        )
+        said = {"operation": json.loads(operation), "digest": digest.hex(), "expires_at": expires}
+        return {APPROVAL: approval, **said, "publicKey": dict(options)["publicKey"]}
+
+    async def _read(self, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        approval = str(arguments[APPROVAL])
+        found = await self.store.read(functools.partial(_own, approval, caller.device, self.clock()))
+        if found is None:
+            raise api.Refused("approval.unknown")
+        operation, digest, state, expires, job, ended = found
+        said: dict[str, object] = {APPROVAL: approval, "operation": json.loads(operation), "digest": digest.hex()}
+        if state == PENDING:
+            return {**said, "state": PENDING, "link": self.link(approval), "expires_at": expires}
+        return {**said, "state": APPROVED, JOB: job, "job_state": ended}
+
+    async def _approve(self, made: jobs.Jobs, arguments: Mapping[str, object], caller: api.Caller) -> object:
+        approval, response, given = str(arguments[APPROVAL]), str(arguments[RESPONSE]), arguments.get(CONFIRM)
+        typed = given if isinstance(given, str) else None
+        job, fresh = secrets.token_hex(runs.ID_HEX // 2), secrets.token_bytes(NONCE)
+        stored = await self.store.read(functools.partial(_operation, approval))
+        kept = None if stored is None else json.loads(stored[0])
+        capped = None if kept is None else await made.capping(kept["method"], jobs.owned(kept["arguments"]))
+        check = functools.partial(self._approved, made, approval, response, typed, caller, job, fresh, self.clock())
+        check = functools.partial(check, capped=capped)
+        answer = await self.store.write(check)
+        if isinstance(answer, api.Refused):
+            raise answer
+        launched = await made.launch(job, answer.method, answer.given, answer.approved)
+        return {APPROVAL: approval, **made.followed(launched, answer.asked, answer.caller)}
+
+    def _requested(
+        self, asked: _Asked, approval: str, nonce: bytes, now: int, connection: sqlite3.Connection
+    ) -> Mapping[str, object] | api.Refused:
+        _sweep(now, connection)
+        caller, method = asked.caller, asked.method
+        role = None if caller.role is None else str(caller.role)
+        row = _device(caller.device, connection)
+        device = None if row is None else row[0]
+
+        def refused(code: str, kept: str | None = None) -> api.Refused:
+            self.audit(connection, jobs.Act(device, role, method, None, code, kept, detail=str(asked.reason)))
+            return api.Refused(code, **({} if kept is None else {APPROVAL: kept}))
+
+        def required(kept: str, digest: bytes) -> api.Refused:
+            self.audit(connection, jobs.Act(device, role, method, None, REQUIRED, kept, detail=str(asked.reason)))
+            facts = {"link": self.link(kept), "operation": method, "digest": digest.hex()}
+            return api.Refused(REQUIRED, **{APPROVAL: kept}, **facts)
+
+        if caller.device is None:
+            return refused(UNATTENDED)
+        if row is None or row[2] is not None or role is None:
+            return refused("method.not_admitted")
+        if asked.verb in TYPED:
+            if not asked.given.get("names"):
+                return refused(UNNAMED)
+            typed = asked.given.get(CONFIRM)
+            if row[1] == AGENT and typed is not None:
+                return refused("confirm.agent")
+            if row[1] != AGENT and not isinstance(typed, str):
+                return refused("confirm.needed")
+            if isinstance(typed, str) and differs(typed, [one.name for one in asked.machines]) is not None:
+                return refused("confirm.differs")
+        if asked.reason in NAMES_ONE and asked.verb == "deploy" and not asked.given.get("names"):
+            return refused(UNNAMED_LIST)
+        said = _said(jobs.owned(asked.given))
+        done = connection.execute(jobs._REPEAT, (row[0], asked.request)).fetchone()
+        if done is not None:
+            return {"id": done[0], "state": done[3]} if done[1:3] == (method, said) else refused("request.reused")
+        query = "SELECT id, operation, state, digest FROM approvals WHERE device = ? AND request_id = ?"
+        waiting = connection.execute(query, (row[0], asked.request)).fetchone()
+        if waiting is not None:
+            kept = json.loads(waiting[1])
+            if waiting[2] == PENDING and kept["method"] == method:
+                if _said(kept["arguments"]) == _said(asked.given):
+                    return required(waiting[0], bytes(waiting[3]))
+                if _said(jobs.owned(kept["arguments"])) == said:
+                    return refused(THEN_DIFFERS, waiting[0])
+            return refused("request.reused")
+        operation = canonical(method, asked.verb, asked.given, asked.machines, caller.device)
+        digest = digest_of(operation)
+        connection.execute(
+            "INSERT INTO approvals (id, device, role, request_id, operation, digest, nonce, state, expires_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (approval, row[0], role, asked.request, operation, digest, nonce, PENDING, now + self.ttl),
+        )
+        return required(approval, digest)
+
+    def _approved(
+        self,
+        made: jobs.Jobs,
+        approval: str,
+        response: str,
+        typed: str | None,
+        caller: api.Caller,
+        job: str,
+        fresh: bytes,
+        now: int,
+        connection: sqlite3.Connection,
+        capped: jobs.Capped | None = None,
+    ) -> _Admitted | api.Refused:
+        from fido2.utils import websafe_encode
+        from fido2.webauthn import AuthenticationResponse, UserVerificationRequirement
+
+        _sweep(now, connection)
+        role = None if caller.role is None else str(caller.role)
+        approver = _device(caller.device, connection)
+        device = None if approver is None else approver[0]
+
+        def refused(code: str, detail: str | None = None, passkey: bytes | None = None) -> api.Refused:
+            named = None if passkey is None else subject(passkey)
+            self.audit(connection, jobs.Act(device, role, APPROVE, None, code, approval, named, detail))
+            return api.Refused(code)
+
+        if approver is None or approver[2] is not None or approver[1] != APPROVER:
+            return refused("method.not_admitted")
+        row = connection.execute(
+            "SELECT approvals.role, approvals.request_id, approvals.operation, approvals.digest, approvals.nonce, "
+            "approvals.state, devices.name FROM approvals JOIN devices ON devices.id = approvals.device "
+            "WHERE approvals.id = ?",
+            (approval,),
+        ).fetchone()
+        if row is None:
+            return refused("approval.unknown")
+        asker, request, operation, stored, nonce, state, name = row
+        if state != PENDING:
+            return refused("approval.used")
+        digest = digest_of(operation)
+        if digest != bytes(stored):
+            return refused("approval.digest")
+        kept = json.loads(operation)
+        wrong = _typed(kept, typed)
+        if wrong is not None:
+            return refused(wrong)
+        held = {passkey: (credential, counter) for passkey, credential, counter, _ in _usable(connection)}
+        try:
+            given = AuthenticationResponse.from_dict(_parsed(response))
+        except Exception:
+            return refused("assertion.invalid", "the response is not a WebAuthn assertion")
+        if given.response.client_data.cross_origin is not False:
+            return refused("assertion.invalid", "the assertion was made in a frame of another site")
+        fido = {
+            "challenge": websafe_encode(challenge_of(bytes(nonce), digest)),
+            "user_verification": UserVerificationRequirement.REQUIRED,
+        }
+        try:
+            found = self.server.authenticate_complete(fido, [_credential(one) for one, _ in held.values()], given)
+        except ValueError as error:
+            return refused("assertion.invalid", str(error))
+        connection.execute("UPDATE approvals SET nonce = ? WHERE id = ?", (fresh, approval))
+        flags = given.response.authenticator_data
+        if not (flags.is_user_present() and flags.is_user_verified()):
+            return refused("assertion.invalid", "user presence and verification are both required")
+        passkey = bytes(found.credential_id)
+        new, last = flags.counter, held[passkey][1]
+        if not (new == 0 and last == 0) and new <= last:
+            return refused(COUNTER, f"stored {last}, assertion {new}", passkey)
+        connection.execute(
+            "UPDATE passkeys SET counter = ?, backed_up = ? WHERE id = ?", (new, int(flags.is_backed_up()), passkey)
+        )
+        asking = api.Caller(frozenset(), None, Role(asker), name)
+        own = jobs.owned(kept["arguments"])
+        refusal = made.admitted(job, kept["method"], own, request, asking, approval, connection, capped)
+        if refusal is not None:
+            return refusal
+        connection.execute(
+            "UPDATE approvals SET state = ?, consumed_at = ?, passkey = ? WHERE id = ?",
+            (CONSUMED, now, passkey, approval),
+        )
+        detail = f"counter {last} to {new}"
+        self.audit(connection, jobs.Act(device, role, APPROVE, job, APPROVED, approval, subject(passkey), detail))
+        given_job = dict(own)
+        if kept["verb"] in TYPED:
+            given_job[CONFIRM] = ",".join(one["name"] for one in kept["machines"])
+        approved = {APPROVAL: approval, "machines": kept["machines"]}
+        return _Admitted(kept["method"], given_job, approved, kept["arguments"], asking)
+
+
+def _typed(kept: Mapping[str, Any], typed: str | None) -> str | None:
+    if kept["verb"] not in TYPED:
+        return None if typed is None else "confirm.unasked"
+    stated = kept["arguments"].get(CONFIRM)
+    if stated is not None and typed is not None:
+        return "confirm.unasked"
+    names = typed if stated is None else stated
+    if names is None:
+        return "confirm.needed"
+    return None if differs(names, [one["name"] for one in kept["machines"]]) is None else "confirm.differs"
+
+
+def _credential(data: bytes) -> AttestedCredentialData:
+    from fido2.webauthn import AttestedCredentialData
+
+    return AttestedCredentialData(data)
+
+
+def _shown(
+    approval: str, device: str | None, now: int, connection: sqlite3.Connection
+) -> tuple[
+    tuple[int, str, int | None] | None, tuple[str, bytes, bytes, int] | None, list[tuple[bytes, bytes, int, int]]
+]:
+    row = connection.execute(
+        "SELECT operation, digest, nonce, expires_at FROM approvals WHERE id = ? AND state = ? AND expires_at > ?",
+        (approval, PENDING, now),
+    ).fetchone()
+    kept = None if row is None else (row[0], bytes(row[1]), bytes(row[2]), row[3])
+    return _device(device, connection), kept, _usable(connection)
+
+
+def _operation(approval: str, connection: sqlite3.Connection) -> tuple[str] | None:
+    return connection.execute("SELECT operation FROM approvals WHERE id = ?", (approval,)).fetchone()
+
+
+def _own(
+    approval: str, device: str | None, now: int, connection: sqlite3.Connection
+) -> tuple[str, bytes, str, int, str | None, str | None] | None:
+    row = connection.execute(
+        "SELECT approvals.operation, approvals.digest, approvals.state, approvals.expires_at, jobs.id, jobs.state "
+        "FROM approvals JOIN devices ON devices.id = approvals.device LEFT JOIN jobs ON jobs.approval = approvals.id "
+        "WHERE approvals.id = ? AND devices.name = ? AND devices.revoked_at IS NULL "
+        "AND (approvals.state = ? OR approvals.expires_at > ?)",
+        (approval, device, CONSUMED, now),
+    ).fetchone()
+    return None if row is None else (row[0], bytes(row[1]), row[2], row[3], row[4], row[5])
+
+
+def _stored(
+    device: str, row: tuple[bytes, bytes, int], flags: tuple[int, int], now: int, connection: sqlite3.Connection
+) -> str | None:
+    found = _device(device, connection)
+    if found is None or found[2] is not None or found[1] != APPROVER:
+        return "no computer of that name to hold a passkey"
+    if connection.execute("SELECT 1 FROM passkeys WHERE id = ?", (row[0],)).fetchone() is not None:
+        return "a passkey enrolled already"
+    connection.execute(
+        "INSERT INTO passkeys (id, device, credential, counter, backup_eligible, backed_up, added_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (row[0], found[0], row[1], row[2], *flags, now),
+    )
+    return None

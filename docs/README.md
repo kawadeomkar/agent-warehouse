@@ -47,6 +47,8 @@ as a site with search, at <https://kawadeomkar.github.io/agent-warehouse/>.
 - [Tearing down](guides/destroy.md) - `aw destroy`, and what it releases first.
 - [More than one Proxmox host](guides/hosts.md) - each host's settings in a folder of its own, `aw host` to switch,
   `--host` for one run.
+- [Machines of your own](guides/machines.md) - a server or a Raspberry Pi listed in `machines.yml`, adopted on your
+  yes to its host key, `aw code`, `aw release`, and a fleet with no Proxmox host.
 - [What the VM trusts](guides/what-the-vm-trusts.md) - the defaults a development box runs with.
 - [A second computer, and the backup](guides/second-computer.md) - the fleet's folder and, apart from it, the
   vault's key: copied to another computer, or kept as the backup.

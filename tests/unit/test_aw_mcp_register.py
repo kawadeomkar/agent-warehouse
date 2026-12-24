@@ -152,7 +152,7 @@ def test_the_rules_let_every_tool_that_only_reads_run_and_ask_before_the_rest() 
     text = mcp._rules()
     rules = json.loads("{" + text[text.index('"permissions"') :] + "}")["permissions"]
     assert rules["allow"] == [f"mcp__{NAME}__{name}" for name in mcp.READS] and f"mcp__{NAME}__hosts" in rules["allow"]
-    by_hand = ["Bash(aw destroy:*)", "Bash(aw settings:*)"]
+    by_hand = ["Bash(aw destroy:*)", "Bash(aw release:*)", "Bash(aw settings:*)"]
     assert rules["ask"] == [*(f"mcp__{NAME}__{name}" for name in mcp.ASKED), *by_hand]
 
 
@@ -385,7 +385,8 @@ def test_the_permission_rules_say_aw_however_aw_was_started(home, checkout, flee
     assert lost.returncode == 1 and lost.stderr.endswith(" Run ./aw mcp again.\n"), lost.stderr
     result = run_launcher("mcp", home=home, launcher="./aw", cwd=checkout, first_on_path=(_claude(home),))
     assert result.returncode == 0, result.stderr
-    rules = ('"Bash(aw destroy:*)"', '"Bash(aw settings:*)"', "runs aw destroy or aw settings itself")
+    rules = ('"Bash(aw destroy:*)"', '"Bash(aw release:*)"', '"Bash(aw settings:*)"')
+    rules += ("runs aw destroy, aw release or aw settings itself",)
     assert all(word in result.stdout for word in rules), result.stdout
     assert "./aw" not in result.stdout, result.stdout
 

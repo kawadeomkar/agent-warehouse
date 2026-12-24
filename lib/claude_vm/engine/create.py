@@ -36,7 +36,8 @@ run that stopped before it was provisioned, resumed from where that run left it.
    the label vm_label, which Proxmox refusing is said, and the VM goes on. The VM's events, named until now by the
    run's stand-in key, are joined to its identity. A VM that lacks the label is given it by a later run's converge,
    nothing else of its tags changed, and said again where refused again.
-5. The settings call, through the client's edit_config, which holds the VM's UUID (settings_call).
+5. The settings call, through the client's edit_config, which holds the VM's UUID (settings_call); then push, where
+   --push gives it, written to the record, which reads alone until then.
 6. The root disk resized to its size, at the VM's create alone: a repair never resizes, since Proxmox cannot shrink a
    disk a person grew, and writes a size back in other units.
 7. Its status read, and the VM started where it does not run; its network card's MAC read (a VM with none is refused
@@ -57,13 +58,14 @@ provisioned VM is otherwise left as it is: a stopped one stays stopped unless --
 **Rules kept.** --cores, --memory and --disk size a VM the run creates; an existing VM given another size is refused
 before anything changes, unless it still needs configuration; a repair of a VM created with a size of its own sends no
 part of it the run does not give. --repos gives a list to a VM the run creates, and adds to the list a VM has; a
-finished VM that follows github_projects is refused it; nor is a provisioned VM resized on a repair, so a --disk larger
-than its disk is refused there. A failure fails that VM alone, and the others go on. One after the record's write
-(step 4) leaves a member without provisioned that the next run resumes; one before it - a clone whose answer was lost,
-whose follow failed or whose record could not be written - leaves the clone, where it landed, in its first form. This
-computer's next deploy of the name takes it up where the run that sent it was lost, by that run's job record
-(fleet.py's _adopted, then _adopt here); a run that ended failed or stopped leaves nothing to take up, and every later
-run's refusal of the clone says to delete it in Proxmox (pve/ownership.py).
+finished VM that follows github_projects is refused it. --push on or off is kept in the record of a VM the run creates
+or has, which its GitHub App token is minted by, read alone without it (§16.11). Nor is a provisioned VM resized on a
+repair, so a --disk larger than its disk is refused there. A failure fails that VM alone, and the others go on. One
+after the record's write (step 4) leaves a member without provisioned that the next run resumes; one before it - a clone
+whose answer was lost, whose follow failed or whose record could not be written - leaves the clone, where it landed, in
+its first form. This computer's next deploy of the name takes it up where the run that sent it was lost, by that run's
+job record (fleet.py's _adopted, then _adopt here); a run that ended failed or stopped leaves nothing to take up, and
+every later run's refusal of the clone says to delete it in Proxmox (pve/ownership.py).
 
 Blocking calls of the client run in threads, a follow handed the run's stopping event, but the clone's, inside its
 shield. asyncio is imported where it is used, as every module of the engine does.
@@ -78,7 +80,7 @@ from typing import TYPE_CHECKING
 
 from .. import proxmox
 from ..fleet import overrides, paths
-from ..guest import system
+from ..guest import system, wiring
 from ..pve import agent
 from ..pve import record as block
 from ..pve.answers import NodeStatus, Task, VmConfig
@@ -94,7 +96,7 @@ from ..secret import Secret
 from ..ssh import hostkeys, runner
 from ..text import one_line
 from ..vendors.transport import TransportError, Unknown
-from . import claims, fleet, fleet_keys, golden, record, report, routes, template
+from . import adoption, claims, fleet, fleet_keys, golden, record, report, routes, template
 
 if TYPE_CHECKING:
     import asyncio
@@ -263,12 +265,13 @@ class Size:
 
 @dataclasses.dataclass(frozen=True)
 class Plan:
-    """What the run asks of each VM: its size, its own repositories, whether a stopped VM is started, whether an
-    agent's run makes it, --take-over (claims.take), and the run's options as asked, which its take-over line
-    repeats (claims.again)."""
+    """What the run asks of each VM: its size, its own repositories, push (None: kept as it is), whether a stopped VM
+    is started, whether an agent's run makes it, --take-over (claims.take), and the run's options as asked, which its
+    take-over line repeats (claims.again)."""
 
     size: Size = Size()
     repos: tuple[str, ...] = ()
+    push: bool | None = None
     start: bool = False
     made_by_agent: bool = False
     take_over: bool = False
@@ -315,18 +318,18 @@ def sends_size(found: record.Record | None, size: Size) -> bool:
 def settings_call(
     values: Mapping[str, object], size: Size, password: Secret | None, kept: Sequence[str] = ()
 ) -> dict[str, object]:
-    """The settings call's changes, every one before the first start: the
-    cloud-init user and its keys, its network (DHCP unless a person set an address), the nameservers and
-    the search domain where set, the start at boot, the guest agent, the cores, the memory and its minimum (the balloon)
-    but the parts kept, ciupgrade=0 only where vm_first_boot_upgrade is false, and the console password where the vault
-    holds one, never where it does not. values are the run's settings, by name."""
+    """The settings call's changes, every one before the first start: the cloud-init user (vm_automation_user where
+    set, else vm_user), its keys and its console password where the vault holds one (the automation account's, then),
+    its network (DHCP unless a person set an address), the nameservers and the search domain where set, the start at
+    boot, the guest agent, the cores, the memory and its minimum (the balloon) but the parts kept, and ciupgrade=0 only
+    where vm_first_boot_upgrade is false."""
     listed = values["vm_ssh_public_keys"] or ()
     assert isinstance(listed, (list, tuple))
     keys = [str(key) for key in listed]
     changes: dict[str, object] = {
         "onboot": 1,
         "agent": "enabled=1",
-        "ciuser": str(values["vm_user"]),
+        "ciuser": str(values.get("vm_automation_user") or values["vm_user"]),
         "ipconfig0": str(values["vm_ipconfig"]),
     }
     if keys:
@@ -593,8 +596,9 @@ class Making:
                     changed = await self.call(judged_again, self.host, source)
                     if changed is not None:
                         raise Failed(self.again(CHANGED, {"name": self.name, "why": changed, "line": self.line()}))
-                    if self.route.stopped:
-                        raise Failed(f"{self.name}: {self.route.stopped}")
+                    stopped = self.route.stopped
+                    if stopped:
+                        raise Failed(f"{self.name}: {stopped}")
                     newid = await self.call(client.next_id)
                     # Sent, a clone cannot be undone: a stop waits for its task's end and its record's write, or it
                     # would land in its first form, which no later run takes up after a stop. Entered once both
@@ -777,6 +781,10 @@ class Making:
         self.owned, self.created = owned, True
         self.target = await self._read()
 
+    def _automation(self) -> str:
+        """The automation account the VM is made with, as vm_automation_user names it: "" for none."""
+        return str(self.values.get("vm_automation_user") or "")
+
     async def _recorded(self, owned: fleet.Owned) -> None:
         """Step 4's writes on owned: its record at the stage unfinished, then its label."""
         mine = self.mine
@@ -786,6 +794,7 @@ class Making:
             uuid=owned.uuid,
             name=self.name,
             stage="unfinished",
+            automation=self._automation(),
             repositories=self.plan.repos or None,
             made_by_agent=self.plan.made_by_agent,
             job=mine.line(),
@@ -807,7 +816,7 @@ class Making:
     async def _read(self) -> fleet.Target:
         """The VM read again, as a changing read gives it: the target with its Owned, and its address where it runs."""
         requested = await self.call(fleet.requested, self.host, (self.name,), change=True)
-        [target] = requested.targets
+        [target] = adoption.kept(None, requested.targets)
         return target
 
     # ------------------------------------------------------------ steps 5 to 8 ----
@@ -818,6 +827,9 @@ class Making:
         client = self.host.client
         config = await self.call(configuration, self.host, target)
         found = target.record
+        moved = wiring.moved(self.name, found.automation, self._automation()) if found is not None else ""
+        if moved:
+            raise Failed(moved)
         force = self.values["proxmox_vm_force_update"] is True
         needs = need_configuration(found, config, force)
         if not needs:
@@ -854,9 +866,9 @@ class Making:
         if needs:
             await self._claim()
             await self._configure(owned, found, size, config)
-        elif repos and found is not None and set(repos) - set(found.repositories or ()):
+        elif found is not None and _with(found, repos, self.plan.push) is not None:
             await self._claim()
-            await self.call(record.write, client, owned, lambda now: _with_repos(now, repos))
+            await self.call(record.write, client, owned, lambda now: _with(now, repos, self.plan.push))
         running = (await self.call(client.current, target.node, target.vmid)).status == "running"
         if not running and not needs and not self.plan.start:
             start = Line("deploy", {"names": [self.name], "start": True}, host_flag=self.host.host_flag)
@@ -889,8 +901,8 @@ class Making:
             # A stop that came while the settings call's answer was outstanding: nothing more is written, the
             # repositories and the resize left to the next run, which resumes a VM not yet provisioned from here.
             raise Failed(f"{self.name}: stopped once its settings were sent")
-        if repos:
-            await self.call(record.write, client, owned, lambda now: _with_repos(now, repos))
+        if repos or self.plan.push is not None:
+            await self.call(record.write, client, owned, lambda now: _with(now, repos, self.plan.push))
         self.step("settings", "done")
         disk = size.disk or overrides.capital("disk", str(self.values["vm_disk_size"]))
         has = proxmox.proxmox_disk_bytes(str(config.values.get(DISK) or ""))
@@ -958,7 +970,8 @@ class Making:
 
         target = self.target
         assert target is not None
-        [base] = await self.route.targets([target])
+        account = self._automation()
+        [base] = await self.route.targets([dataclasses.replace(target, user=account) if account else target])
         keyed, checked = target.record is not None and target.record.keyed, False
         self.step("key")
         if keyed:
@@ -1052,13 +1065,15 @@ async def let_in(route: routes.Route, first: runner.Target, name: str, address: 
         await asyncio.sleep(PAUSE)
 
 
-def _with_repos(now: record.Record | None, repos: Sequence[str]) -> record.Record | None:
-    """now with repos added to its own list, each once, in the order given after those it has; None for no change."""
+def _with(now: record.Record | None, repos: Sequence[str], push: bool | None) -> record.Record | None:
+    """now with repos added to its own list, each once, in the order given after those it has, and push where it is
+    given; None for no change."""
     if now is None:
         return None
     have = tuple(now.repositories or ())
-    merged = tuple(dict.fromkeys([*have, *repos]))
-    return None if merged == have and now.repositories is not None else dataclasses.replace(now, repositories=merged)
+    merged = tuple(dict.fromkeys([*have, *repos])) if repos or now.repositories is not None else None
+    changed = dataclasses.replace(now, repositories=merged, push=now.push if push is None else push)
+    return None if changed == now else changed
 
 
 def _has_cloud_init(host: fleet.Host, source: template.Compared) -> bool:
@@ -1167,6 +1182,13 @@ def reachable(host: fleet.Host) -> None:
     passwordless = host.values.get(system.PASSWORDLESS)
     if passwordless is not None and passwordless.value is False and host.password is None:
         raise fleet.Refused("; ".join(system.unserved({system.PASSWORDLESS: False})))
+    account = host.values.get("vm_automation_user")
+    if account is not None and account.value:
+        sudo = passwordless.value if passwordless is not None else None
+        try:
+            wiring.automation(account.value, host.values["vm_user"].value, sudo)
+        except wiring.Refused as refused:
+            raise fleet.Refused(str(refused)) from None
 
 
 def source_of(host: fleet.Host) -> template.Compared:
@@ -1212,10 +1234,12 @@ async def provisioned(
     from ..runs import job as jobs
 
     requested = await asyncio.to_thread(fleet.requested, host, tuple(names), create=True, change=True)
+    targets = adoption.kept(None, requested.targets)
     if requested.lost:
         for lost in requested.lost:
             await _waited(ctx, host, lost)
         requested = await asyncio.to_thread(fleet.requested, host, tuple(names), create=True, change=True)
+        targets = adoption.kept(None, requested.targets)
     for line in requested.said:
         report.say(ctx, None, "fleet", line, "")
     route = route if route is not None else await routes.settle(ctx, host)
@@ -1232,8 +1256,7 @@ async def provisioned(
                 report.say(ctx, None, "vm", f"No golden template is used: {one_line(str(refused), None)}", "")
     mine = await asyncio.to_thread(claims.this, ctx.job)
     old = [
-        Making(ctx, host, route, plan, None, at.name, at.identity, target=at, mine=mine, rooms=had)
-        for at in requested.targets
+        Making(ctx, host, route, plan, None, at.name, at.identity, target=at, mine=mine, rooms=had) for at in targets
     ]
     room = had.read.get(source.node) if source is not None else None
     new = [

@@ -68,6 +68,7 @@ from claude_vm.schema.words import PLACEHOLDER, Line
 # The folder of the hosts in the fleet's files, as a run names it; and each host's files in its folder.
 HOSTS_REL = "fleet/hosts"
 HOST_FILE = "host.yml"
+LOCALHOST = "localhost"
 ANCHOR = "proxmox-trust.pem"
 # A new anchor as write stages it beside the host's before it is put in place: read only where host.yml gives a kind
 # and the anchor's own file is not there, and otherwise left for the next write to take out.
@@ -98,29 +99,30 @@ FIELDS = (
 REQUIRED = ("address", "token_user", "token_id")
 # The two kinds of anchor a host keeps (card E3): its node's own certificate, or the CA that signed it.
 TRUST_KINDS = ("node", "ca")
-# What this fleet makes on a host, each by its ID (card E1's list, and E12's build: the template, each image file it
-# downloaded and each package it installed), and who made it: this engine through init's offer or a build, or the
-# administrator by hand from the commands init printed.
-MADE = ("pool", "role", "user", "token", "grant", "template", "file", "package")
+# What this fleet makes on a host, each by its ID (card E1's list, E12's build: the template, each image file it
+# downloaded and each package it installed, and E16's: each file it put on a storage), and who made it: this engine
+# through init's offer or a build, or the administrator by hand from the commands init printed.
+MADE = ("pool", "role", "user", "token", "grant", "template", "file", "package", "volume")
 MADE_BY = ("engine", "administrator")
 MADE_KEYS = ("what", "id", "by")
 # A host's address as a run reaches it: a host's name or an IP address, one word, starting with a letter or a digit,
 # so that ssh never takes it for an option.
 ADDRESS = re.compile(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,252}")
 # An account on the Proxmox host, as ssh logs in with one.
-ACCOUNT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
+ACCOUNT = re.compile(patterns.PATTERNS["account"].text)
 # A thing made, by its ID: one line of text, no control character.
 MADE_ID = re.compile(r"[^\x00-\x1f\x7f-\x9f\u2028\u2029]{1,256}")
-# The form of a thing made by a build, by its kind, which a cleanup removes by: a template a guest's ID in Proxmox's
-# range, given as a decimal; a file an absolute path of plain parts, none of them . or ..; a package a Debian name.
+# The form of a thing made by a build, by its kind, which a cleanup removes by: a template a guest's ID, a decimal; a
+# file an absolute path of plain parts, none . or ..; a package a Debian name; a volume a storage file's volume ID.
 MADE_FORMS = {
     "template": re.compile(r"[1-9][0-9]{2,8}"),
     "file": re.compile(r"(?:/[A-Za-z0-9_+][A-Za-z0-9._+-]{0,254})+"),
     "package": re.compile(r"[a-z0-9][a-z0-9+.-]{1,99}"),
+    "volume": re.compile(r"[a-z][a-z0-9._-]*:(?:iso|import)/[A-Za-z0-9][A-Za-z0-9._-]{0,200}"),
 }
 FORMS_SAID = (
-    "a template's id is a guest's ID, a file's an absolute path of plain parts, none of them . or .., and a package's "
-    "a Debian package's name"
+    "a template's id is a guest's ID, a file's an absolute path of plain parts, none of them . or .., a package's "
+    "a Debian package's name, and a volume's <storage>:iso/<file> or <storage>:import/<file>"
 )
 # The managed SSH config, under the user's home, where each VM's alias records its host: this computer's own.
 ALIASES = (".ssh", "agent-warehouse.conf")
@@ -412,6 +414,13 @@ class Layout:
             ) from None
         return [entry.name for entry in entries if entry.is_dir() and not entry.name.startswith(".")]
 
+    def named_hosts(self) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        """The names no VM or machine may take (localhost, and each host of the fleet's), and every name this computer
+        reaches one of them by: those, and each host's address. Refused, for the whole fleet, as every reads it."""
+        named = [LOCALHOST, *(name for name in self.folders() if not model.name_refusal(name))]
+        addresses = [one.address for one in self.every() if one.address]
+        return tuple(dict.fromkeys(named)), tuple(dict.fromkeys([*named, *addresses]))
+
     def many(self) -> bool:
         """Whether the fleet has more than one host."""
         return len(self.folders()) > 1
@@ -627,9 +636,10 @@ class Layout:
         except paths.Refused as error:
             raise Refused(str(error)) from None
 
-    def origins(self, names: list[str]) -> dict[str, str]:
+    def origins(self, names: list[str], *, any_case: bool = False) -> dict[str, str]:
         """Of names, those whose alias records one of the fleet's hosts, and that host: where each VM is. A name with
-        no alias, or one recording a host the fleet does not have, is none of them."""
+        no alias, or one recording a host the fleet does not have, is none of them. any_case: an alias matches a name in
+        any letters' case, as ssh matches a host's name."""
         path = self.alias_file()
         try:
             text = path.read_text(encoding="utf-8") if path else ""
@@ -639,6 +649,9 @@ class Layout:
 
         known = {name for name in self.folders() if not model.name_refusal(name)}
         recorded = {block["name"]: block["origin"] for block in ssh_config_blocks(text)}
+        if any_case:
+            folded = {name.lower(): origin for name, origin in recorded.items()}
+            return {name: folded[name.lower()] for name in names if folded.get(name.lower()) in known}
         return {name: recorded[name] for name in names if recorded.get(name) in known}
 
 

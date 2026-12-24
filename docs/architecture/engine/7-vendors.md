@@ -1,8 +1,8 @@
 # 16.7 `vendors/` — one HTTPS transport, Tailscale's calls, verified downloads
 
 `lib/claude_vm/vendors/` is where the vendors' side goes: one HTTPS transport, which the Proxmox client uses too,
-the computer's certificates, which it uses too where a host keeps no anchor, Tailscale's calls, and downloads held to
-their vendor's signature or digest. It imports `schema/`, `secret.py` and, of `lib/claude_vm/`'s own modules, what `REUSED` names
+the computer's certificates, which it uses too where a host keeps no anchor, Tailscale's and GitHub's calls, and
+downloads held to their vendor's signature or digest. It imports `schema/`, `secret.py` and, of `lib/claude_vm/`'s own modules, what `REUSED` names
 (`text`, to make what a peer said one line, and `openpgp`, to check a vendor's signature, in `downloads.py` alone); of
 other packages, `certifi`, in `trust.py` alone. It imports nothing of `engine/`, `cli/` or `control/`, and no
 pydantic.
@@ -258,6 +258,76 @@ API), that `NODE_ID` is the role's pattern by its text and by its answer for eve
 a redirect, a body that is no answer with no frame holding the token, a long ID cut where it is said and sent whole,
 each error through a copy and a pickle, and Tailscale's words echoing the client secret or a token, which no error
 says.
+
+**GitHub's calls: `github.py`.** `GitHub(base_url="https://api.github.com", tls_ca_file=None, proxy=None)` is the
+client of GitHub's REST API at the address its caller gives, GitHub's or an Enterprise server's with its path
+(`https://ghe.example/api/v3`), on the one transport, with the context `trust.context(tls_ca_file)` makes. Every
+request carries `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10` (`VERSION`, pinned: a
+request with none gets `2022-11-28`; the version's list of breaking changes was not read, so the fake is written from
+its reference and a live check belongs on a release's hand list), the transport's `User-Agent`, and, where a token is
+given, `Authorization: Bearer` with the token, a `Secret` the transport alone reveals, so this module adds no entry to
+`REVEALS`. Four calls, each a `GET`:
+
+- `account(token)`: `/user`, the account the token belongs to, an `Account(login, name, id, type)`.
+- `user(name)`: `/users/<name>`, with no token, the account's public profile; the name is escaped whole into the path.
+- `repositories(name, token=None, include_forks=False, include_archived=False)`: the account's repositories as the
+  machine's listing (`lib/claude_vm/guest/layer2/clones.py`'s `LISTING`, made of 2.x's `github_repos.py` at K28) lists
+  them, a `Listing(repositories, total, account)`. With a token, its account is read first (and handed back, the account
+  a git identity is derived from), and where it is `name`, in ASCII's case as GitHub compares logins (a name outside
+  ASCII is never the token's own), `/user/repos?affiliation=owner` lists every repository, private included; otherwise
+  `/users/<name>/repos?type=owner`, the public ones, and with no token the profile is never asked, which costs one more
+  of an unauthenticated address's sixty requests an hour. Each page asks for a hundred, GitHub's most, and the `Link`
+  header's next page is followed only to the API's own scheme, host, port and path, held by its segments, none of them
+  `.` or `..`, raw or escaped, or an escaped slash: anywhere else is `Unfollowed`, never asked, since the token goes
+  with every page; a thousand pages at most (`PAGES`). A repository whose name, or full name's owner and name either
+  side of a `/`, is not of GitHub's characters (`[A-Za-z0-9._-]+`), or is `.` or `..`, or whose text holds a lone
+  surrogate, is no repository (`Malformed`), so its branches are never asked outside the API's path; so is an account
+  whose login is not, but for a bot's `[bot]` suffix. A caller's name with a `.` or `..` part, or a lone surrogate, is a
+  `ValueError`; any other is escaped whole, as the machine's listing escapes it. Every error of a listing names its own
+  first request, never a path or host a `Link` header gave, which is GitHub's words and may echo the token: a link not
+  in printable ASCII, or that the standard library cannot split, is `Unfollowed` too. `select` is the module's
+  `filter_repos`: forks and archived ones out unless asked for, each kept with the module's fields and whether it is
+  empty (never pushed to, or, asked only of one GitHub sizes at 0, with no branch: `/repos/<owner>/<name>/branches`),
+  sorted by name in any case. An answer of the branches that is not a list of them leaves the repository to clone.
+- `rate_limit(token=None)`: `/rate_limit`, the core budget of the token, or of the address with none, a
+  `RateLimit(limit, remaining, used, reset)`; the call costs none of it.
+- `installation(owner, jwt)` and `minted(jwt, installation, repositories, push)`: a GitHub App's two calls, for the
+  add-on's App opt-in alone ([§16.11](11-control.md)), each with the App's JWT as the token. The first is
+  `/users/<owner>/installation`, the installation's ID; the second `POST /app/installations/<id>/access_tokens` with
+  the repositories by name and the permissions, `READ` (`contents` and `metadata` read) or, given `push`, `PUSH`
+  (`contents` write), a 201 that is a `Minted(token, expires, repositories, push)` only where `narrowed` finds its
+  selection the repositories asked, exactly, in any case, and its permissions exactly those asked: a token wider,
+  narrower or whole, or of other permissions, is `Malformed`, never kept.
+- `converted(code, deadline)`: `POST /app-manifests/<code>/conversions` within deadline seconds (60 where none is
+  given), with no credential but the manifest's one-time code, which GitHub's API takes in the path alone; a 201 that
+  holds an App's ID, its slug and an RSA key in PEM (the key holder's own rule for `github_app_key`) is a
+  `Made(id, slug, key, owner)` (`made`), the owner the login GitHub names where it is one, any other `Malformed`, and
+  the client and webhook secrets beside them are never kept. Its errors name the call as `POST /app-manifests/<code>/conversions`, never the code, which is struck from
+  GitHub's words as a token is.
+
+A 401 to a token is `Denied`, by its status alone: `bad-token` in the fake. Any other answer but a 200 is `Refused`,
+with GitHub's words (its JSON's `message`, else its status line's), the token struck from them as they came and once
+made plain, before they are cut; a 3xx is one, never followed. A 200 that is not the answer asked for, a page with an
+item that is not a repository among them, is `Malformed`, and never quoted. The transport's own errors pass as they are,
+a token with a newline its `NotMade`, nothing sent: the token is never read here to strip it, as the module strips it.
+Each public call is one boundary: GitHub's and the transport's errors, and an interrupt (a `KeyboardInterrupt`,
+`SystemExit` or `GeneratorExit`, whose frames below would hold a `Link`), leave it as fresh copies, their words alone,
+with no frame, cause, context or note below the call's; any other failure, a standard-library error on a value of
+GitHub's that would carry the value, is `Malformed`, naming the call's first request and the error's kind alone, raised
+outside the handler with no cause or context. Each error survives a copy and a pickle. The decisions are written twice -
+the machine's listing (`guest/layer2/clones.py`'s `filter_repos`) and `select` - and `tests/unit/test_aw_github.py`
+holds the two equal, and the machine's listing and the client equal on one fake.
+
+- **Not here.** The device flow and `gh` on a machine are the sign-ins'; the clones and the listing on a machine
+  (`guest/layer2/clones.py`, which runs where the token is) are layer 2's; where the listing runs from this computer,
+  with which token, is the add-on's brokered GitHub (card L28).
+
+`tests/unit/test_aw_github.py` runs the calls against `tests/molecule/fake_github_api.py` over TLS (`--tls`), its
+certificate's CA given as `tls_ca_file`; the fake keeps every request with its version header and the login its token
+belongs to (`/fake/asked`), and answers `/rate_limit`. It carries 2.x's cases of the listing by name, and holds
+that every request carried the version header, that no exception, log line or `repr` says the token (written to a
+file `aw_kit.searched_for` reads, GitHub's words echoing it included), and that a page linking its next page to
+another host, scheme, port, user or path is not followed.
 
 **Verified downloads: `keys.py` and `downloads.py`.** What a machine installs that its vendor signs is held to the
 signature here, on the computer, before a digest from it goes anywhere, as 2.x's roles held it

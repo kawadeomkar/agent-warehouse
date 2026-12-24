@@ -625,13 +625,53 @@ def test_a_line_that_would_lose_the_product_s_options_is_refused_before_anything
 
 def test_only_a_proxmox_vm_takes_the_hop(made_fleet, short, run, stand_ins):
     _set(ROUTE, "host")
+    # Card J3: a machine machines.yml lists, as fleet.listed makes it, under vm_ssh_route: host. A run of such machines
+    # alone makes no hop login at its start; each is direct, checked under its own identity, at its own port.
+    (paths.fleet_dir(paths.home(REPO)) / "machines.yml").write_text(
+        f"pi:\n  address: {stand_ins.alpha.address}\n  user: {stand_ins.alpha.account}\n  port: 2222\n"
+    )
+    (pi,) = fleet.listed(paths.home(REPO), ["pi"])
 
     async def body() -> list[object]:
+        with _host(short, "pve") as host:
+            alone = await routes.settle(run, host, vms=False)
+            mine = await alone.targets([pi])
+        heard = _outcomes(stand_ins.pve)
         found = await _settled(run, short)
-        return [at.hop for at in await found.targets([_vm(stand_ins.alpha, kind="machine"), _vm(stand_ins.beta)])]
+        return [mine[0], heard, *[at.hop for at in await found.targets([pi, _vm(stand_ins.beta)])]]
 
-    other, vm = asyncio.run(body())
-    assert other is None and vm is not None
+    machine, heard, other, vm = asyncio.run(body())
+    assert heard == [] and other is None and vm is not None
+    assert (machine.hop, machine.routed_as, machine.identity, machine.port) == (
+        None,
+        "direct",
+        "agent-warehouse-machine-pi",
+        2222,
+    )
+    words = runner.options(machine)
+    assert f"HostKeyAlias={machine.identity}" in words and machine.address not in " ".join(words)
+
+
+def test_a_listed_machine_takes_its_own_options_alone_and_a_vm_never_takes_them(made_fleet, short, run, stand_ins):
+    # Review 326's high 1: client.yml's options for every VM, a jump onto their network above all, never reach a
+    # machine machines.yml lists; its own entry, machines/<its name>, does, and never reaches a VM.
+    _set(ROUTE, "direct")
+    _set("vm_ssh_options", {"ProxyJump": "lab-jump.invalid"})
+    (paths.fleet_dir(paths.home(REPO)) / "machines.yml").write_text(
+        f"pi:\n  address: {stand_ins.alpha.address}\n  user: {stand_ins.alpha.account}\n"
+    )
+    (pi,) = fleet.listed(paths.home(REPO), ["pi"])
+
+    async def body() -> list[runner.Target]:
+        found = await _settled(run, short)
+        bare = await found.targets([pi, _vm(stand_ins.beta)])
+        _set("vm_ssh_options", {"ServerAliveInterval": "9"}, host=fleet.LISTED, machine_name="pi")
+        return [*bare, *await found.targets([pi, _vm(stand_ins.beta)])]
+
+    bare, vm, own, vm_again = asyncio.run(body())
+    assert bare.given == () and "lab-jump.invalid" not in " ".join(runner.options(bare))
+    assert own.given == (("ServerAliveInterval", "9"),)
+    assert vm.given == vm_again.given == (("ProxyJump", "lab-jump.invalid"),)
 
 
 # ---------------------------------------------------------------- the shared connection ----
@@ -975,6 +1015,11 @@ OWN_ROADS = {
     ("engine/routes.py", "maker", "targets"): "each machine's Target, unmarked, for target_for to give it its route",
     ("engine/routes.py", "connections", "*"): "the run's connections, which settle the route and give each Target",
     ("cli/dispatch.py", "import", "*"): "a verb's handler, by the module the table of verbs names, cli/ or engine/",
+    ("control/client/transport.py", "connections", "master"): "the shared control directory held as the base holds"
+    " it (_owned, Unsafe) and its masters' group and signals, for a client's master to its controller, which is no"
+    " machine's Target (tests/unit/test_control_client.py)",
+    ("control/updater/updater.py", "import", "*"): "names.py read by its path, by the updater, root's program apart on"
+    " a control VM that imports nothing of the engine (tests/unit/test_control_updater.py)",
 }
 
 
