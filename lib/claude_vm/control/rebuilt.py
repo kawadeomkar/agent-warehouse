@@ -42,6 +42,15 @@ UNKEYED: Final = (
     " was made"
 )
 UNREAD: Final = "error: {file} is not read ({why}): nothing was made"
+ADDED_UNREAD: Final = (
+    "The hosts {hosts}, added since the old controller was handed the fleet, are left behind: this computer cannot"
+    " read their files ({why}), which the rebuilt controller would reach them by, so nothing is made or named there and"
+    " their pools' marks and tokens stay as they are."
+)
+ADDED_HERE: Final = (
+    "error: the host {host}, added since the old controller was handed the fleet, holds the control VM, and this"
+    " computer cannot read its files ({why}), which the rebuilt controller would reach it by: nothing was made"
+)
 ANSWERS: Final = (
     "error: the controller {controller} still answers at {address}: a controller is rebuilt once its control VM is"
     " lost or broken, never beside one that runs, so nothing was made"
@@ -135,7 +144,7 @@ class Refused(Exception):
 def read(path: Path, controller: state.Controller) -> tuple[restore.Restored, str]:
     """The export at path, a control VM's, opened with this computer's key to controller's saves and checked
     (restore.opened), and that key's recipient; Refused, saying why, where there is no key, the file is not read or is
-    no such export."""
+    no such export, or its fleet's folder holds no record of controller's (restore.fleet_of, card L78)."""
     from claude_vm.control import restore
     from claude_vm.control.client import saves
     from claude_vm.fleet import export
@@ -149,9 +158,11 @@ def read(path: Path, controller: state.Controller) -> tuple[restore.Restored, st
         raise Refused(UNKEYED.format(path=controller.folder / saves.KEY))
     data = _source(path, export.MOST_SOURCE)
     try:
-        return restore.opened(data, [Secret(str(key))]), saves.recipient_of(key)
+        found = restore.opened(data, [Secret(str(key))])
+        restore.fleet_of(found.folder, controller.controller)
     except restore.Refused as refused:
         raise Refused(str(refused)) from None
+    return found, saves.recipient_of(key)
 
 
 def _source(path: Path, most: int) -> bytes:
@@ -216,12 +227,72 @@ def answering(
     return True
 
 
-def framed(request: Mapping[str, Any], found: restore.Restored) -> tuple[dict[str, Any], bytes]:
+def added(home: Home, hosts: Sequence[str], environ: Mapping[str, str]) -> tuple[dict[str, bytes], dict[str, str]]:
+    """The files of each of hosts at home as the hand-over's import takes them (export.host_carried, and the lines of
+    HOP_KEYS that name it, export.hop_keys), by member name; and why for each host whose files cannot be read, its
+    host.yml there among them (review 714's M1), none of whose files is given."""
+    from claude_vm.fleet import export, overrides
+    from claude_vm.fleet import hosts as layout
+
+    carried: dict[str, bytes] = {}
+    unread: dict[str, str] = {}
+    for host in hosts:
+        try:
+            members = export.host_carried(home, host)
+        except export.Refused as refused:
+            unread[host] = str(refused).removeprefix("error: ").removesuffix(": no export is written")
+            continue
+        if f"{overrides.HOSTS}/{host}/{layout.HOST_FILE}" not in members:
+            unread[host] = f"its {layout.HOST_FILE} is not there"
+            continue
+        carried |= members
+    kept = {host.encode() for host in hosts if host not in unread}
+    try:
+        hops = export.hop_keys(home, environ)[0] if kept else b""
+    except export.Refused:
+        hops = b""
+    lines = b"".join(each for each in hops.splitlines(keepends=True) if each.split(b" ", 1)[0] in kept)
+    return carried | ({export.HOP_KEYS: lines} if lines else {}), unread
+
+
+def folded(folder: Mapping[str, bytes], given: Mapping[str, bytes]) -> dict[str, bytes]:
+    """folder, the export's fleet's folder, with given (added's) over it: each host given its files alone, and the
+    lines of HOP_KEYS naming a host given replaced by given's."""
+    from claude_vm.fleet import export, overrides
+
+    def host_of(name: str) -> str | None:
+        parts = name.split("/")
+        return parts[1] if len(parts) == 3 and parts[0] == overrides.HOSTS else None
+
+    hosts = {host_of(name) for name in given} - {None}
+    kept = {name: data for name, data in folder.items() if host_of(name) not in hosts}
+    old = kept.pop(export.HOP_KEYS, b"").splitlines(keepends=True)
+    hops = b"".join(each for each in old if each.split(b" ", 1)[0].decode(errors="replace") not in hosts)
+    hops += given.get(export.HOP_KEYS, b"")
+    kept |= {name: data for name, data in given.items() if name != export.HOP_KEYS}
+    return kept | ({export.HOP_KEYS: hops} if hops else {})
+
+
+def listed(folder: Mapping[str, bytes]) -> str:
+    """The SHA-256 of the machines.yml folder holds, in hex; "" where it holds none (export.folder_listed)."""
+    from claude_vm.fleet import export
+
+    return export.folder_listed(folder)
+
+
+def framed(
+    request: Mapping[str, Any], found: restore.Restored, given: Mapping[str, bytes] | None = None
+) -> tuple[dict[str, Any], bytes]:
     """The restore step's request (handover.py's restore): request with the export's digest and trail head, and the
-    sizes of the document and the packed store that follow its line; and those bytes."""
+    sizes of the document, the packed store and the fleet's folder's archive (card L78), with given (added's) folded
+    over it, that follow its line; and those bytes."""
+    from claude_vm.fleet import export
+
+    whole = folded(found.folder, given or {})
+    folder = export.archive(dict(sorted(whole.items())), 0.0) if whole else b""
     sized = {**request, "digest": found.digest, "seq": found.seq, "hash": found.hashed}
-    sized |= {"document": len(found.document), "store": len(found.packed)}
-    return sized, found.document + found.packed
+    sized |= {"document": len(found.document), "store": len(found.packed), "fleet": len(folder)}
+    return sized, found.document + found.packed + folder
 
 
 def line(request: Mapping[str, Any], tail: bytes) -> bytes:

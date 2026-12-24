@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 INPUT: Final = "layer"
 OWN: Final = "controller"
 FILES: Final = "fleet_files"
+FOLDER: Final = "fleet_folder"
+UNFOLDED: Final = "fleet_unfolded"
 RECORD: Final = "record"
 FIELDS: Final = "fields"
 ANCHOR: Final = "anchor"
@@ -26,6 +28,8 @@ LISTED: Final = "listed"
 UNLISTED: Final = "unlisted"
 ALIASES: Final = "aliases"
 TAKEN: Final = "taken"
+# §16.11
+VMS: Final = "vms"
 SELF: Final = "self"
 HOP_KEYS: Final = "hop_keys"
 OPTIONS: Final = "vm_ssh_options"
@@ -103,17 +107,22 @@ def _host(home: paths.Home, host: str, environ: Mapping[str, str]) -> dict[str, 
         return None
 
 
-def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> dict[str, Any]:
+def files(
+    home: paths.Home | None,
+    environ: Mapping[str, str] = os.environ,
+    vms: Mapping[str, Sequence[str]] | None = None,
+) -> dict[str, Any]:
     """The fleet's files a job opens a host from (card L46k), none a secret: its record (fleet.json, None where none or
     unread), each host's host.yml with its anchor's certificates and its hop's key lines (HOP_KEYS, L59b), by folder, a
     host unread None; machines.yml's text (LISTED, "" for none; UNLISTED why it or the SSH config is unread, each held
     to EACH_MOST), the managed SSH config's (ALIASES), the VMs taken (TAKEN), L46q and L58, the control VM's own ID
-    (SELF, record.own_id); nothing at no home. Unread past MOST as JSON, or the VMs taken no text."""
+    (SELF), the names vms gives of each host's VMs (VMS, L46r); nothing at no home. Unread past MOST, TAKEN no text."""
     from claude_vm.fleet import hosts as layout
     from claude_vm.fleet import record, taken
     from claude_vm.hosts import model
 
     found: dict[str, Any] = {RECORD: None, HOSTS: {}, LISTED: "", UNLISTED: "", ALIASES: "", TAKEN: [], SELF: ""}
+    found[VMS] = dict[str, list[str]]()
     if home is None:
         return found
     found[SELF] = record.own_id(home)
@@ -128,6 +137,7 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
     except (layout.Refused, OSError):
         folders = list[str]()
     found[HOSTS] = {name: _fields(home, held, name) for name in folders if not model.name_refusal(name)}
+    found[VMS] = {name: sorted(set(vms[name])) for name in found[HOSTS] if vms is not None and name in vms}
     found[LISTED], found[UNLISTED] = _listed(home)
     found[ALIASES], unaliased = _aliases(held)
     found[UNLISTED] = found[UNLISTED] or unaliased
@@ -143,6 +153,31 @@ def files(home: paths.Home | None, environ: Mapping[str, str] = os.environ) -> d
         raise Unread(f"the fleet's hosts' files cannot be handed as JSON ({error})") from None
     if size > MOST:
         raise Unread(f"the fleet's hosts' files are past {MOST} bytes, more than a job is handed")
+    return found
+
+
+def folder(home: paths.Home | None) -> dict[str, str]:
+    """The fleet's folder as the controller holds it, each file's text by the member name its export carries it under
+    (fleet/export.py's folder, card L78); none at no home. Unread where it cannot be read whole, a file is no UTF-8
+    text or holds a value with a secret's shape (§16.11, review 714's M3), or it is past MOST as JSON."""
+    from claude_vm.fleet import export
+
+    if home is None:
+        return {}
+    try:
+        found = {name: data.decode("utf-8") for name, data in export.folder(home).items()}
+    except export.Refused as refused:
+        raise Unread(f"the fleet's folder cannot be read ({str(refused).removeprefix('error: ')})") from None
+    except UnicodeDecodeError:
+        raise Unread("the fleet's folder holds a file that is no UTF-8 text") from None
+    for name, data in sorted(found.items()):
+        shaped = _shaped(name, data)
+        if shaped is not None:
+            where = f", in its setting {shaped}" if shaped else ""
+            said = f"the fleet's folder's {name} holds a value with a secret's shape{where}, which no job is handed"
+            raise Unread(said)
+    if len(text(found)) > MOST:
+        raise Unread(f"the fleet's folder is past {MOST} bytes, more than a job is handed")
     return found
 
 
@@ -307,6 +342,24 @@ def _taken(kept: Mapping[str, object], environ: Mapping[str, str]) -> dict[str, 
         except (overrides.Refused, TypeError, ValueError):
             continue
     return taken
+
+
+def _shaped(name: str, text: str) -> str | None:
+    """None where text, the folder's file name, holds no secret's shape (§16.11); else the setting that holds one
+    where name is a settings.yml whose rows read, "" otherwise."""
+    from claude_vm.control.service import settings
+    from claude_vm.fleet import overrides
+
+    if not settings.secret([text]) and not name.endswith(overrides.SETTINGS):
+        return None
+    try:
+        rows = overrides.literals(Path(name), text=text)[0] if name.endswith(overrides.SETTINGS) else {}
+    except overrides.Refused:
+        rows = dict[object, object]()
+    for key, value in rows.items():
+        if settings.secret(overrides.strings({key: value})):
+            return "" if settings.secret([str(key)]) else str(key)[:100]
+    return "" if settings.secret([text]) else None
 
 
 def _plain(values: Mapping[str, object]) -> dict[str, object]:

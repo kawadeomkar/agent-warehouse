@@ -90,11 +90,11 @@ class Refused(ValueError):
 
 @dataclass(frozen=True)
 class Handed:
-    """What a job at a controller is handed in place of the fleet's files its home does not hold (card L58):
-    machines.yml's text ("" for none) or why the service could not read it (unlisted), the managed SSH config's text
-    ("" for none), and the layers a run against a host reads (overrides.Layers, by the host's name), each read in place
-    of a file; unread, each host whose files the service could not read, which the job's home therefore lacks;
-    controller, the control VM's own ID as the service holds it ("" for none), which a pool's mark is judged by."""
+    """What a job at a controller is handed in place of the fleet's files its home does not hold (card L58), each read
+    in place of a file: machines.yml's text ("" for none) or why it is unread (unlisted), the managed SSH config's text,
+    the layers a run against a host reads (overrides.Layers, by host); unread, each host whose files the service could
+    not read; controller, the control VM's own ID as the service holds it ("" for none), which a pool's mark is judged
+    by; vms, by host, the names of the VMs the service's newest read of it found, a host never read left out (L46r)."""
 
     machines: str
     unlisted: str
@@ -102,6 +102,7 @@ class Handed:
     layers: Callable[[str | None], Any]
     unread: tuple[str, ...] = ()
     controller: str = ""
+    vms: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 @dataclass(frozen=True)

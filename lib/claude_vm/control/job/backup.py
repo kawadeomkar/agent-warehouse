@@ -1,7 +1,8 @@
 """The kinds names.EXPORT_BACKUP (card L24) and names.RETIRE_HANDED (card L68): the service's checked backup, the key
-holder's store as ciphertext on the grant (store.export) with the VMs' host keys, and the audit trail's head, one
-archive of the base's export (fleet/export.py) sealed in memory to the saves' recipients, or for the hand-back the
-identity's wrap too, sealed to the kept computer alone, written as a save the computer collects (§16.11)."""
+holder's store as ciphertext on the grant (store.export) with the VMs' host keys, the audit trail's head and the fleet's
+folder the service handed (card L78), one archive of the base's export (fleet/export.py) sealed in memory to the saves'
+recipients, or for the hand-back the identity's wrap too, sealed to the kept computer alone, written as a save the
+computer collects (§16.11)."""
 
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ HANDED: Final = (
     "The hand-back {save} is written, {size} bytes sealed to the key of the computer the key holder keeps alone, the"
     " store's identity wrapped for it."
 )
+UNFOLDED: Final = "The service handed no fleet's folder ({why}): no export is written."
 BREAKS: Final = (
     "The audit trail breaks at {count} rows, the last at row {seq}, so rows were changed or removed outside the"
     " service: the export holds them as they are, and the attention list says the last once."
@@ -73,10 +75,11 @@ def archive(
     made: float,
     hosts: Mapping[str, str] | None = None,
     wrap: str | None = None,
+    folder: Mapping[str, bytes] | None = None,
 ) -> bytes:
     """The export's plaintext: the base's archive of its manifest (mode CONTROLLER, no fleet's ID), store as
-    export.packed packs it, document, trail's head and, where given, hosts, each VM's public host key by identity, and
-    wrap, the hand-back's identity sealed to its computer."""
+    export.packed packs it, document, trail's head and, where given, hosts, each VM's public host key by identity,
+    wrap, the hand-back's identity sealed to its computer, and folder, the fleet's folder by member name."""
     from claude_vm.fleet import export
 
     members = {
@@ -89,7 +92,24 @@ def archive(
         members[export.VM_HOST_KEYS] = export.vm_host_keys_member(hosts)
     if wrap is not None:
         members[export.KEYS_IDENTITY] = wrap.encode()
+    members |= dict(sorted((folder or {}).items()))
     return export.archive(members, made)
+
+
+def folder(ctx: Context) -> dict[str, bytes]:
+    """The fleet's folder the service handed the job (layer.FOLDER), by its members' names; Failed where it said why it
+    handed none (layer.UNFOLDED) or handed what is no folder's."""
+    from claude_vm.control import layer
+    from claude_vm.fleet import export
+
+    why, given = ctx.input(layer.UNFOLDED), ctx.input(layer.FOLDER)
+    if isinstance(why, str):
+        raise Failed(UNFOLDED.format(why=one_line(why, 300)))
+    if not isinstance(given, dict) or not all(
+        isinstance(name, str) and export.folder_member(name) and isinstance(text, str) for name, text in given.items()
+    ):
+        raise Failed(UNFOLDED.format(why="what it handed is no folder's"))
+    return {name: text.encode() for name, text in given.items()}
 
 
 def sealed(plain: bytes, recipients: tuple[str, ...]) -> bytes:
@@ -111,7 +131,8 @@ async def work(ctx: Context) -> str:
 
 async def handed_back(ctx: Context) -> str:
     """The retire's hand-back written as work writes an export, with the key holder's wrap of the store's identity
-    (KEYS_IDENTITY), sealed to the one computer the key holder wrapped it for, never a recipient the service gave."""
+    (KEYS_IDENTITY), sealed to the one computer the key holder wrapped it for, never a recipient the service gave; the
+    fleet's folder carried where it is handed, never a cause to fail (review 714's L3)."""
     return await _written(ctx, None)
 
 
@@ -121,6 +142,12 @@ async def _written(ctx: Context, recipients: tuple[str, ...] | None) -> str:
     from claude_vm.control.job import main as job_main
     from claude_vm.fleet import export
 
+    try:
+        kept = folder(ctx)
+    except Failed:
+        if recipients is not None:
+            raise
+        kept = dict[str, bytes]()
     try:
         data = ctx.handed(export.MOST_STORE)
     except job_main.Longer:
@@ -135,7 +162,7 @@ async def _written(ctx: Context, recipients: tuple[str, ...] | None) -> str:
     else:
         document, hosts = await ctx.exported()
     made = time.time()
-    plain = archive(store, document, trail, made, hosts, wrap)
+    plain = archive(store, document, trail, made, hosts, wrap, kept)
     del wrap, store
     cipher = await asyncio.to_thread(sealed, plain, recipients)
     save = f"{ctx.id}-1"

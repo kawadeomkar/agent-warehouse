@@ -846,7 +846,9 @@ control`'s step 4 installs one, over the bootstrap account's SSH, and run again 
 
 Over the same SSH, each step sent as `bootstrap.handed` sends it (card L18k), the hand-over runs on a fleet the driver
 makes on the lane's machine as a person makes one, with `aw init --no-prompt` and its export sealed with a passphrase,
-against `fake_pve_api.py` run in the container as a transient unit, its certificate one of `tests/unit/pki.py`'s naming
+against `fake_pve_api.py` run in the container as a transient unit, in a network namespace of its own behind a veth
+that a NAT table of the driver's own reaches at the container's address (so no load of the controller's firewall comes
+between the Proxmox host and the computer, card L18m), its certificate one of `tests/unit/pki.py`'s naming
 the container's address, the engine's pool, role, user and token made in it as `harness.fake_fleet`'s engine makes them,
 and the host's read-only token as `control` makes it (cards L18k and L18l). Each step is stopped part way and refused,
 and run again. The store is stopped by a token the key holder refuses, made and that token not kept; refused a
@@ -885,7 +887,22 @@ the updater's next start expires the account. Review 605's M1, the PAM order: th
 back to the expired account is taken by `sshd` and the session ended by PAM's account step, `ssh` exiting 255 with no
 "Permission denied" and the step not run, and the updater's next start removes the key (`updater.closed`). Port 22
 answers the lane's machine on the LAN before the last step and not after it, and the computer's node on the tailnet
-after it. A run of `aw control` itself, its questions answered at a terminal, is not held here (card L18l's Notes).
+after it. Then `aw control` itself runs whole on that fleet (card L18m), from a copy of the checkout laid as an
+installed release (its https repository checked for its form alone), in the computer's network namespace at a
+pseudo-terminal that answers every question (the administrator's login, making the control VM, the export's and the
+store's passphrases, HTTPS, the tailnet key, the passkey's link, the recovery key), against the control VM as a new
+one but for its release (its service's and key holder's state, its hand-over and its bootstrap key gone, its tailnet
+node never joined): step 4 finds the newer `0.0.3-scenario` the install case left running and changes nothing. The
+fake's template is seeded usable, so the template stage clones it; cloud-init's part (the key in the
+`authorized_keys` of the account the clone's `ciuser` names, which must be `aw-bootstrap`, then BOOT_FINISHED for the
+guest agent to read) is stood in once the clone's configuration holds the key. The page's stand-in enrols the
+computer's passkey by the link shown, whose host must be the control VM's tailnet name, and adds the phone while
+`control` waits for its second approver. The run must end with the computer's fleet record and the pool's mark at the
+fake naming the controller, the service's imported fleet this one and its own ID that controller, two approvers, the
+bootstrap key gone from the computer and closed on the control VM, and the LAN's SSH closed; a fault in the record's
+write or in the pool's mark is caught. The computer's paths to the control VM there are the namespace's veth, as a
+namespace reaches the container's own address no other way; it dials the LAN address from an address of its own
+outside the tailnet, so a step after the tailnet's dialled at the LAN address is refused by whois as a real one is.
 
 ## 11.4 The fakes — `tests/molecule/`
 

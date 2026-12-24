@@ -26,6 +26,7 @@ import dataclasses
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from aw_machine import SSH_FOLDER
@@ -53,6 +54,7 @@ from test_control_adopted import (
 
 from claude_vm.control import adopted, bootstrap
 from claude_vm.control.client import adopting, remote
+from claude_vm.control.client import repair as client_repair
 from claude_vm.engine import adoption, deploy
 from claude_vm.engine import fleet as fleets
 from claude_vm.fleet import record as records
@@ -238,7 +240,8 @@ def test_remote_client_sends_machines_yml_once_before_a_verb_naming_a_machine_an
 ) -> None:
     """Card L44c (review 703's H2, M1, M3, L7), through remote.client: a verb whose words name a machine (vm_name)
     sends the file first, once on a deploy's road too, whatever the file lists now; a send that fails asks the
-    controller nothing (exit 2); --check, status, a word that names no machine and an agents' device send nothing."""
+    controller nothing (exit 2); --check, status, a word that names no machine and an agents' device send nothing. A
+    computer's deploy is handed the repair's offer (client/repair.py's), an agents' device's none (card L82)."""
     from claude_vm.control.client import state
     from claude_vm.schema.words import VERBS
 
@@ -246,7 +249,14 @@ def test_remote_client_sends_machines_yml_once_before_a_verb_naming_a_machine_an
     monkeypatch.setattr(state, "switch", lambda *given: device[0])
     monkeypatch.setattr(remote, "agents_device", lambda controller: controller == "agent")
     monkeypatch.setattr(bootstrap, "_relisted", lambda *given: events.append("sent") or bootstrap.LISTED_SENT)
-    monkeypatch.setattr(remote, "asked", lambda controller, at, verb, *rest, **more: events.append(verb.name) or 0)
+    offers: list[object] = []
+
+    def asked(controller: object, at: object, verb: Any, *rest: object, repair: Any = None, **more: object) -> int:
+        events.append(verb.name)
+        offers.extend([getattr(repair, "func", repair)] if verb.name == "deploy" else [])
+        return 0
+
+    monkeypatch.setattr(remote, "asked", asked)
     monkeypatch.setattr(adopting, "run", lambda *given: None)
 
     def client(verb: str, **values: object) -> int:
@@ -258,8 +268,9 @@ def test_remote_client_sends_machines_yml_once_before_a_verb_naming_a_machine_an
     assert client("deploy", names=["pi"], check=True) == client("status", names=["pi"]) == client("login") == 0
     assert client("settings", name="pi") == 0
     device[0] = "agent"
-    assert client("login", names=["pi"]) == 0
-    assert events == ["deploy", "status", "login", "settings", "login"], events
+    assert client("login", names=["pi"]) == 0 and client("deploy", names=["gone"], only="configure") == 0
+    assert events == ["deploy", "status", "login", "settings", "login", "deploy"], events
+    assert offers == [client_repair.offer, client_repair.offer, None], offers
     device[0] = "c"
     events.clear()
 
@@ -323,7 +334,8 @@ def test_end_to_end_at_a_client_with_no_vault_a_deploy_sends_adopts_hands_over_a
             acts.append(("scan", name))
             return await super().scanned(name)
 
-    def asked(controller, control_dir, verb, run, values, *, browse=None) -> int:
+    def asked(controller, control_dir, verb, run, values, *, browse=None, repair=None) -> int:
+        assert repair is not None and repair.func is client_repair.offer
         acts.append(("asked", verb.name, tuple(values["names"]), values.get("adopt"), run))
         return EXITS["done"]
 

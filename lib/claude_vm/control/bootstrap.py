@@ -13,7 +13,7 @@ import shlex
 import time
 import urllib.parse
 from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
@@ -926,6 +926,20 @@ def _added(changed: Mapping[str, str], out: Collection[str] = ()) -> list[str]:
     """The hosts changed gives as added (HOST_ADDED) but those of out: a function of its own, its loop out of control's
     try (§16.8)."""
     return [name for name, how in changed.items() if how == HOST_ADDED and name not in out]
+
+
+def _but(hosts: Sequence[str], out: Collection[str]) -> list[str]:
+    """hosts but those of out, in their order: a function of its own, its loop out of control's try (§16.8)."""
+    return [name for name in hosts if name not in out]
+
+
+def _signed_but(
+    others: Sequence[_Place], admins: Sequence[Administrator], out: Collection[str]
+) -> tuple[tuple[_Place, ...], list[Administrator]]:
+    """others and their administrators admins, each pair whose host out names left out (review 714's M1): a function of
+    its own, its loop out of control's try (§16.8)."""
+    kept = [(each, admin) for each, admin in zip(others, admins, strict=True) if each.host not in out]
+    return tuple(each for each, _ in kept), [admin for _, admin in kept]
 
 
 def _left_behind(changed: Mapping[str, str]) -> str:
@@ -2698,8 +2712,9 @@ def adopted_again(run: Any, home: paths.Home, held: FleetRecord, environ: Mappin
 class Where:
     """Where control's half after the controller answers runs (card L60, §16.11): the fleet's home, its Proxmox hosts
     the current one first (none for a fleet with none, card L20g), the environment, the vault's key as it is opened,
-    the hosts' logins the Proxmox part made, by host, which the last step takes before it signs in again, and whether
-    the current host holds the controller, whose calls it checks there whole (not for control --on, card L20h)."""
+    the hosts' logins the Proxmox part made, by host, which the last step takes before it signs in again, whether the
+    current host holds the controller, whose calls it checks there whole (not for control --on, card L20h), and the
+    files of the hosts a rebuild adds, which its restore folds into the export's folder (rebuilt.added, review 714)."""
 
     home: paths.Home
     every: tuple[_Place, ...]
@@ -2707,6 +2722,7 @@ class Where:
     key: Callable[[], Secret]
     logins: dict[str, Any]
     holds: bool = True
+    added: Mapping[str, bytes] = field(default_factory=dict)
 
     @property
     def place(self) -> _Place | None:
@@ -2815,11 +2831,15 @@ def _half(half: Half) -> Halves:
         request = {"passphrase": typed.reveal(), "machine": plan.tpm, "secrets": secrets, "device": device}
         request["controller"] = fleet_record.controller
         request["computer"] = computer
-        sized, tail = rebuilt.framed(request, found)
-        say("Loading the export's key holder's store and the service's store on the control VM, in that order.")
+        sized, tail = rebuilt.framed(request, found, at_fleet.added)
+        say(
+            "Loading the export's key holder's store, the service's store and the fleet's folder on the control VM, in"
+            " that order."
+        )
         await asyncio.to_thread(_storing, folder)
         answer = await handed(ctx.job, folder, plan, handover.RESTORE, sized, way, program, INSTALL_MOST, tail=tail)
         await asyncio.to_thread(_keyed, folder, answer.get("public"))
+        await asyncio.to_thread(_listed_taken, folder, rebuilt.listed(found.folder))
         return one_line(str(answer["said"]), 300)
 
     async def joined(way: routes.Way) -> dict[str, Any] | None:
@@ -3476,7 +3496,17 @@ def control(run: Any, **values: object) -> int:
             others = tuple(each for each in others if each.host not in left_out)
             every = (place, *others)
             at_fleet.every = every
-            added = _added(since, left_out)
+            added, unread = _added(since, left_out), cast("dict[str, str]", {})
+            if restoring is not None and added:
+                carried, unread = await asyncio.to_thread(rebuilt.added, place.home, added, environ)
+                if place.host in unread:
+                    said.append(rebuilt.ADDED_HERE.format(host=place.host, why=unread[place.host]))
+                    return EXITS["refused"]
+                left_out += list(unread)
+                others, elsewhere[:] = _signed_but(others, elsewhere, unread)
+                every = (place, *others)
+                at_fleet.every, at_fleet.added = every, carried
+                added = _but(added, unread)
             tokened = {each.host for each in every} if restoring is None else set(added)
             try:
                 fresh_rebuild = restoring is not None and not again_run
@@ -3543,9 +3573,13 @@ def control(run: Any, **values: object) -> int:
                 vmid = await asyncio.to_thread(login.admin.next_id)
             hosts, since_said = [each.host for each in others], ""
             if rebuild_of is not None:
-                behind_said = BEHIND.format(hosts=", ".join(left_out)) if left_out else ""
+                typed_out = _but(left_out, unread)
+                behind_said = BEHIND.format(hosts=", ".join(typed_out)) if typed_out else ""
                 added_said = REBUILD_ADDED.format(hosts=", ".join(added)) if added else ""
-                since_said = " ".join(part for part in (_left_behind(since), added_said, behind_said) if part)
+                why = "; ".join(f"{host}: {each}" for host, each in unread.items())
+                unread_said = rebuilt.ADDED_UNREAD.format(hosts=", ".join(unread), why=why) if unread else ""
+                parts = (_left_behind(since), added_said, unread_said, behind_said)
+                since_said = " ".join(part for part in parts if part)
             behind = " ".join(part for part in (_left_behind(moved), since_said) if part)
             planned = lines(based_on, vmid, built, vms, hosts, adopted, behind, rebuild_of is not None)
             gone = None if removing is None else {key: removing[0][key] for key in ("name", "vmid", "host")}

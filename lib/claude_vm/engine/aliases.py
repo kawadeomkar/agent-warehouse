@@ -86,6 +86,11 @@ STAGE = "aliases"
 DECLARED = Declared("deploy", (Stage(STAGE, "SSH aliases", each_machine=False),))
 # NEXT STEPS' matter of every report the aliases say (run/next_steps.py's MATTERS).
 MATTER = "aliases"
+# §16.11
+ELSEWHERE_ALIAS = (
+    "The SSH alias of {name} on your computer, where it keeps one, goes at your next {line} there, of any machine the"
+    " controller gives you."
+)
 # A block's markers, as Ansible's blockinfile writes them.
 MARK = "agent-warehouse"
 # The product's known-hosts file, beside the managed one, and the person's own config.
@@ -1129,10 +1134,15 @@ async def forget(ctx: Context, host: fleet.Host, target: fleet.Target, matter: s
     """A deleted VM's alias removed (destroy, inside the deletion's shield), unless its block records another host of
     the fleet, or is a listed machine's (any fleet's): then kept, and said under matter. Its host key stays filed. A
     removal that fails is said, with the run that prunes it, and fails nothing: the VM is gone. The stage's outcome:
-    done, or skipped where no alias is kept or it could not be removed."""
+    done, or skipped where no alias is kept or it could not be removed; in a controller's job (paths.Handed), whose
+    home is its own, skipped and said: the person's computer takes its block out at its next aw code (review 707)."""
     import asyncio
 
     if not host.aliases:
+        return "skipped"
+    if host.home.handed is not None:
+        code = Line("code", {}, host_flag="")
+        report.say(ctx, target.identity, matter, said(ELSEWHERE_ALIAS, {"name": target.name, "line": code}), "")
         return "skipped"
     files = Files.of(host.environ, paths.state(host.home))
     rules = Rules.of(host, (target.name,))

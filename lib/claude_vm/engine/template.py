@@ -8,19 +8,20 @@ reader read it, and each field's form is the reader's, here engine/record.py's `
 code with no client: what each outcome means, what a build makes (`wanted`, `BUILD`, `OPTIONS`) and what is said
 (`Compared`), which this module gives as the comparison's.
 
-`compare(client, settings, pool=, host_flag=)` reads the template through the API with the engine's one token, by GETs
-alone: the cluster's listing; where nothing is listed at the template's ID, what the token may read there; and the
-guest at that ID, its configuration with the record in its notes, only where the listing names one the judgement reads
-further (pve/template.py's `listed`): a qemu guest, a member of the fleet's pool, on `proxmox_node`. The record is read
-by engine/record.py's `read`, so a block it cannot read, a value that is not what its field may be, a copy of another
-VM's record and a template's record that names no UUID (only a VM's first form names none) are each its Unreadable,
-which the judgement refuses: never rebuilt or cloned. Where `proxmox_template_custom` names a template of the person's
-own, the listing, the configuration of the one template of that name on the node, and where none of that name is
-listed, what the token may read of every guest.
+`compare(client, settings, pool=, host_flag=)` reads the template through the API with the engine's one token (at a
+controller's client, a repair's administrator's login in its place, card L82), by GETs alone: the cluster's listing;
+where nothing is listed at the template's ID, what the token may read there; and the guest at that ID, its configuration
+with the record in its notes, only where the listing names one the judgement reads further (pve/template.py's `listed`):
+a qemu guest, a member of the fleet's pool, on `proxmox_node`. The record is read by engine/record.py's `read`, so a
+block it cannot read, a value that is not what its field may be, a copy of another VM's record and a template's record
+that names no UUID (only a VM's first form names none) are each its Unreadable, which the judgement refuses: never
+rebuilt or cloned. Where `proxmox_template_custom` names a template of the person's own, the listing, the configuration
+of the one template of that name on the node, and where none of that name is listed, what the token may read of every
+guest.
 
-The token is the client's alone, and `compare` sends no request but a GET (tests/unit/test_aw_engine_template.py).
-Proxmox's API paths are the client's: the one path written here is an ACL path, the template's ID under `/vms`, which
-GET /access/permissions takes as its query.
+The token, or that login, is the client's alone, and `compare` sends no request but a GET
+(tests/unit/test_aw_engine_template.py). Proxmox's API paths are the client's: the one path written here is an ACL path,
+the template's ID under `/vms`, which GET /access/permissions takes as its query.
 
 `build_by_api(ctx, host, settings, storage=, image_file=)` builds the same template through the API alone, with no root
 on the host (card E16, §16.4), its writes pve/storage.py's `Files`': the image and the seed put on a file storage
