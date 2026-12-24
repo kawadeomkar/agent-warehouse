@@ -45,6 +45,17 @@ def test_the_vendored_axe_core_is_the_release_its_hash_names() -> None:
     assert hashlib.sha256(AXE.read_bytes()).hexdigest() == AXE_SHA256
 
 
+def test_a_passkey_the_browser_refuses_to_make_where_one_is_held_already_is_said_in_words() -> None:
+    """L43's fourth round (L10, found live at the sitting): the enrolment's refused create (InvalidStateError: the
+    place chosen holds a passkey for this controller already) is said in words with what to pick instead (HELD),
+    never as the error's bare name; any other refusal keeps its name."""
+    script = (ceremony.STATIC / "ceremony.js").read_text()
+    held = re.search(r'^const HELD =\n  "(.+)" \+\n  "(.+)";$', script, re.MULTILINE)
+    assert held is not None and "holds one" in held.group(1) and "Choose another place" in held.group(2)
+    made = 'over(failure.name === "InvalidStateError" ? HELD : `The passkey was not made: ${failure.name}.`, true);'
+    assert script.count(made) == 1 and script.count("The passkey was not made") == 1
+
+
 def test_the_manifest_names_the_whole_page_standalone_and_its_icons_are_the_sizes_it_says() -> None:
     manifest = json.loads((ceremony.STATIC / "manifest.webmanifest").read_text())
     assert {key: manifest[key] for key in ("id", "start_url", "scope", "display")} == dict.fromkeys(

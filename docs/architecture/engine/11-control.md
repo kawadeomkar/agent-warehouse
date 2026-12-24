@@ -2823,7 +2823,10 @@ else one the newest reads found on another host `confirm.elsewhere`; else `confi
 found by the read its job's end starts (card L88). Each gives the names, and all but the first the host, as facts,
 which the client says (`remote._placed_said`; review 728's M1).
 `approval.get` and `approval.approve` answer a computer's page alone. A passkey is registered for a computer
-alone, resident and with user verification required, at the same exact origin, and once. The weaker point of item 8,
+alone, resident and with user verification required, at the same exact origin, and once; its registration excludes
+that device's own passkeys alone, never another device's, each device being its own user (`user.id`), so a passkey
+synced to the same password manager by another device never refuses it (L43's fourth round, L10's), and a place that
+holds one already is said in words on the page (`ceremony.js`'s `HELD`), never as the browser's error's name. The weaker point of item 8,
 approvals, in the design's review: the process that verifies is the one that serves the page, so a bug in the page's
 request handling could reach the check; the check computes nothing from the page but the string it relays and the names
 a person typed (`tests/unit/test_control_approvals.py`). fido2 comes with the group

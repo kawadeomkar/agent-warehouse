@@ -178,7 +178,8 @@ once where its port is taken), open the link in that Chrome, compare the code an
 own name, so the passkey's check holds; nothing else of your computer goes through the forward, as a SOCKS proxy of
 everything would. The passkey is your own computer's, enrolled as this computer's device: its keychain, a security
 key or that Chrome's own folder holds it, so keep the folder. Signing in at the page as this device later, and adding
-your phone after it, take the same road.
+your phone after it, take the same road. Each device's passkey is its own, even where one password manager syncs
+them all; where the place you pick holds this device's passkey already, the page says so: pick another place.
 
 ## The hand-over
 

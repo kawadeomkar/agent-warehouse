@@ -839,7 +839,8 @@ class Approvals:
 
     async def enrol(self, device: str) -> tuple[str, Mapping[str, object]]:
         """A registration of a passkey for device, a computer's not revoked: its ID and the options the browser makes
-        the passkey by, resident and with user verification required; ValueError where device may hold none."""
+        the passkey by, resident and with user verification required, excluding device's own passkeys alone (§16.11);
+        ValueError where device may hold none."""
         from fido2.webauthn import (
             PublicKeyCredentialUserEntity,
             ResidentKeyRequirement,
@@ -852,7 +853,7 @@ class Approvals:
         user = PublicKeyCredentialUserEntity(name=device, id=secrets.token_bytes(USER_ID), display_name=device)
         options, state = self.server.register_begin(
             user,
-            credentials=[_credential(credential) for _, credential, _, _ in held],
+            credentials=[_credential(credential) for _, credential, _, owner in held if owner == row[0]],
             resident_key_requirement=ResidentKeyRequirement.REQUIRED,
             user_verification=UserVerificationRequirement.REQUIRED,
         )
