@@ -5,7 +5,7 @@ no group_vars, no host_vars, and no template of 2.x's wiring (its inventory defa
 every variable the play's roles read that a person's settings decide is here, in `TABLE`: for each role of the play, in
 its order, each variable of its meta/argument_specs.yml, every entry point's (for `tailscale`, whose other entries are
 its entry `system`'s alone: `ENTRY`), with where its value comes from, written by hand as plain data, a
-`Source` of one of four kinds:
+`Source` of one of five kinds:
 
 - `setting`: the value of a row of the settings table (fleet/registry.py), by the row's name: `common_user`,
   `vscode_server_user` and `dev_tools_user` are `vm_user`'s; `common_user_ssh_public_keys` is `vm_ssh_public_keys`',
@@ -16,6 +16,8 @@ its entry `system`'s alone: `ENTRY`), with where its value comes from, written b
   it is the VPN;
 - `machine`: the name a person chose for the machine: `common_hostname`, whose role default reads `inventory_hostname`,
   which layer 1's inventory makes the machine's identity, never its name;
+- `taken`: whether the run is a controller's configure of a VM it took: `common_automation_user_taken`, handed only
+  then and where an automation account is named (card L19c);
 - `option`: a role's option passed through by its own name (fleet/passthrough.py), handed only where the settings hold
   it, so that where none is set the role's own default applies where the role runs, those it works out from the
   machine's facts among them (`dev_tools_docker_manage_service`, `dev_tools_deb_arch`).
@@ -71,8 +73,9 @@ if TYPE_CHECKING:
 SETTING = "setting"
 CHOSEN = "chosen"
 MACHINE = "machine"
+TAKEN = "taken"
 OPTION = "option"
-KINDS = (SETTING, CHOSEN, MACHINE, OPTION)
+KINDS = (SETTING, CHOSEN, MACHINE, TAKEN, OPTION)
 # The layers of a row's value that no file and no run set, and that a run set (fleet/overrides.py's DEFAULT and RUN).
 DEFAULT = "default"
 RUN = "run"
@@ -116,6 +119,7 @@ TABLE: Mapping[str, Mapping[str, Source]] = MappingProxyType(
                 "common_user_groups_revoked": OWN,
                 "common_user_ssh_public_keys": _row("vm_ssh_public_keys"),
                 "common_automation_user": _row("vm_automation_user"),
+                "common_automation_user_taken": Source(TAKEN),
                 "common_timezone": OWN,
                 "common_manage_hostname": OWN,
                 "common_manage_user": OWN,
@@ -265,6 +269,8 @@ def made_here(name: str) -> str | None:
             continue
         if source.kind == MACHINE:
             return "is the machine's own name, which the play is given as the machine's: it is never set"
+        if source.kind == TAKEN:
+            return "is the run's own, true at a controller's configure of a VM it took: it is never set"
         if source.kind == SETTING and source.setting != name:
             return f"is made from {source.setting}, a setting of its own: set {source.setting} instead"
         if source.kind == CHOSEN:
@@ -372,6 +378,9 @@ def role_variables(
                 made[variable] = setting(str(source.setting), variable) == source.chosen
             elif source.kind == MACHINE:
                 made[variable] = name
+            elif source.kind == TAKEN:
+                if taken and made.get("common_automation_user"):
+                    made[variable] = True
             elif variable in laid and (variable not in held or held[variable].layer != RUN):
                 made[variable] = laid[variable]
             elif variable in held:

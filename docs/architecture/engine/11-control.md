@@ -661,7 +661,12 @@ on (`machine.prove` logs in as it, `Opened.listed`): its marker, its account mad
 controllers' lines kept (`deploy._handing`), its system layer and layer 2's acts as root, and layer 2's other acts as
 the machine's own account through `aw-auto`'s sudo (`Configuring.person`, `remote.person_command`), never a login as
 that account, which takes no key of the controller's; `--remove-key` reads and takes the key off that account the same
-way (`keylines`' `person`, `remote.helper`'s), and `aw-auto`'s own files after (review 708's H1). Where `aw-auto` is
+way (`keylines`' `person`, `remote.helper`'s), and `aw-auto`'s own files after (review 708's H1). A Proxmox VM with an
+automation account is configured at a controller the same way (`Configuring._change`), reached once, as that account,
+which alone holds the fleet key after the hand-over, never again as vm_user, which holds none (card L43's third round);
+and once the VM is taken (`aw control take`, the service's `layer.TAKEN`), common's include that gives the automation
+account `vm_ssh_public_keys` is skipped (`common_automation_user_taken`, handed by `wiring.role_variables`' `taken`), so
+the take's "fleet key alone" holds after every configure. Where `aw-auto` is
 not made whole as itself there is no second try (`deploy._automated`). A machine the key holder files no key of is never a first use
 here, `--check`'s neither: it is refused with the way a computer of the fleet hands it over
 (`deploy.UNKEYED_AT_CONTROLLER`, its ruling (5)), and one whose key changed is said with a release and a hand-over

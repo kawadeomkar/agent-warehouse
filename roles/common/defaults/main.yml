@@ -24,6 +24,7 @@ common_user_ssh_public_keys: []
 # keys; refused while common_user_passwordless_sudo is false. "" (the default):
 # no second account.
 common_automation_user: ""
+common_automation_user_taken: false
 
 common_timezone: Etc/UTC
 common_manage_hostname: true

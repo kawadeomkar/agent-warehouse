@@ -92,7 +92,7 @@ TABLE: Mapping[str, Read] = MappingProxyType(
             sha256="07abdbdac4ab97662c7054ebecb143db82849a5f3cb4072efe499e5a72e8dc8c"
         ),
         "roles/common/tasks/main.yml": Read(
-            sha256="cc3171b860e2951608d940a9f49129c16238b26cadca44d24a0e37f8ef9ffd73",
+            sha256="730ac72c190e2142d53f771e0c3b4b3aeafd0e706ef8030843a1afe88d2c9215",
             paths=("/etc/hostname",),
             account=True,
         ),
@@ -339,7 +339,8 @@ def digest(
 ) -> str:
     """What the machine should be: the play's variables for every part but the play's own, under its kind's profile
     (wiring.profile, as its converge lays it), its choices and version; taken as wiring.role_variables takes it, which
-    changes no variable. wiring.Refused where the settings are not what the variables are made from."""
+    changes no variable but where an automation account is named. wiring.Refused where the settings are not what the
+    variables are made from."""
     if not isinstance(choices, Choices) or not isinstance(version, str) or not version:
         raise Refused("a digest is made from the settings, a Choices and the code's version")
     document = wiring.role_variables(settings, choices.name, system.PARTS, profile, taken)
