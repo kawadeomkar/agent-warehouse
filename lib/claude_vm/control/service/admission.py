@@ -23,7 +23,7 @@ from claude_vm.control import names, restore
 from claude_vm.control.job.status_read import SHOWN
 from claude_vm.control.names import Role
 from claude_vm.control.service import api
-from claude_vm.control.service.api import ATTACH, HELLO, Caller, Operation
+from claude_vm.control.service.api import ATTACH, FLEET_OPTED, HELLO, TAKEN, Caller, Operation
 from claude_vm.control.service.approvals import APPROVE, GET, READ
 from claude_vm.control.service.controller import ADD, ENROL, FIRST, REBOOT, SET, UPDATE
 from claude_vm.control.service.controls import DEVICES, FREE, MACHINES, RELEASED, REMOVE, REVIEWED, RUNNING, TRAIL
@@ -33,6 +33,7 @@ from claude_vm.control.service.jobs import CANCEL, FOLLOW
 from claude_vm.control.service.lists import HOST, VAULT
 from claude_vm.control.service.notices import SUBSCRIBE
 from claude_vm.control.service.passkeys import LINK, REVOKE, SIGNERS
+from claude_vm.control.service.road import ROAD
 from claude_vm.control.service.saves import COLLECTED, KEEP, KEPT, LIST, NAME, UNKEEP
 from claude_vm.control.service.schedule import KICK
 from claude_vm.control.service.setup import ANSWER, TASKS
@@ -97,13 +98,13 @@ class Methods:
 ROLES: Final = MappingProxyType(
     {
         Role.ROOT: Methods(frozenset({HELLO, KICK, LINK, FIRST, SIGNERS, KEEP})),
-        Role.JOB: Methods(frozenset({HELLO})),
+        Role.JOB: Methods(frozenset({HELLO, FLEET_OPTED})),
         Role.BRIDGE: Methods(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED}
-            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP},
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD}
+            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN},
             persons=True,
         ),
     }
@@ -114,8 +115,8 @@ KINDS: Final = MappingProxyType(
             frozenset(
                 {HELLO, FOLLOW, CANCEL, HEALTH, START, COMPLETE, READ, UPDATE, REBOOT, ADD, ENROL, SET, LIST, COLLECTED}
             )
-            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED}
-            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP},
+            | {VAULT, HOST, REPLACE, REVIEWED, RELEASED, ROAD}
+            | {names.MAKE_GITHUB_APP, names.COMPLETE_GITHUB_APP, names.TAKE_MACHINE, TAKEN},
             persons=True,
         ),
         Kind.AGENT: Methods(frozenset({HELLO, FOLLOW, CANCEL, HEALTH, START, READ, HOST}), persons=True),

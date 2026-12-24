@@ -253,6 +253,7 @@ COMPLETE_SIGNIN: Final = "signin.complete"
 BUILD_IMAGES: Final = "image.build"
 COLLECT_IMAGES: Final = "image.collect"
 EXPORT_BACKUP: Final = "backup.export"
+TAKE_MACHINE: Final = "machine.take"
 JOB_KINDS: Final = (
     RENEW_GITHUB,
     MINT_GITHUB,
@@ -267,4 +268,5 @@ JOB_KINDS: Final = (
     EXPORT_BACKUP,
     DEPLOY,
     DESTROY,
+    TAKE_MACHINE,
 )

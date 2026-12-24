@@ -72,14 +72,17 @@ ROWS: tuple[Row, ...] = (
             " machine's after your `y` to its fingerprint, at a terminal): one line appended under a short lock"
             " (ssh/hostkeys.py's `file`), or the key the fleet's vault holds for a machine another computer filed"
             " (engine/fleet_keys.py); a line is replaced only for a listed machine that answers with another key, on"
-            " your `y` at a terminal to the question that shows both (ssh/hostkeys.py's `replace`)"
+            " your `y` at a terminal to the question that shows both (ssh/hostkeys.py's `replace`). At a client of a"
+            " controller, `aw code <name>` files the key the controller holds for that VM (control/client/jump.py)"
         ),
         when="every run that makes or first reaches a VM, and a deploy that first reaches a listed machine",
         removed_by=(
             "nothing: a deleted VM's key stays under its identity, which no VM made later has, so that any VM given it"
             " again is refused, never taken on first use, and a line taken out is filed again from the fleet's vault."
             " A listed machine installed again keeps its name: `aw deploy <name>` at a terminal shows its old key and"
-            " its new, and your `y` puts the new one in place of the old here and in the fleet's vault"
+            " its new, and your `y` puts the new one in place of the old here and in the fleet's vault. At a client, a"
+            " line taken out is filed again by the next `aw code <name>`, from the controller's answer, never from a"
+            " vault"
         ),
         sources=(f"{SSH}hostkeys.py", f"{ENGINE}aliases.py"),
     ),
@@ -87,11 +90,17 @@ ROWS: tuple[Row, ...] = (
         id="ssh_config",
         path="`~/.ssh/agent-warehouse.conf`",
         what="one `Host` block per VM, so that `ssh <vm>` and the editor reach it, recording the host the VM is on",
-        writer="`aw deploy --only ssh-config` (engine/aliases.py's refresh), and `aw destroy`, which removes one",
+        writer=(
+            "`aw deploy --only ssh-config` (engine/aliases.py's refresh), and `aw destroy`, which removes one; at a"
+            " client of a controller, `aw code <name>`, which writes the controller's jump's block and that machine's"
+            " alias through it (control/client/code.py)"
+        ),
         when="`claude_ssh_config` on (the default)",
         removed_by=(
             "`aw deploy --only ssh-config` prunes a VM that is gone from its host; `aw destroy` the VM's, unless its"
-            " block records another host"
+            " block records another host. At a client, `aw code` takes out its aliases through that controller's jump"
+            " for a machine your editor device holds no longer; another controller's blocks, and those of a device"
+            " that holds nothing, are left to the verb that leaves or retires that controller"
         ),
         sources=(f"{ENGINE}aliases.py",),
         setting="claude_ssh_config",

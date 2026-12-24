@@ -64,6 +64,7 @@ IMAGES_ROWS: Final = "images."
 MACHINE: Final = "machine"
 UNOPENED: Final = "status.unopened"
 UNOPENED_ERROR: Final = api.Error(api.LIVE, "the controller holds no fleet yet, so no host's settings are read")
+GONE_ERROR: Final = api.Error(api.LIVE, "a status read landed every host of the fleet, and none lists this machine")
 LEFT: Final = "left"
 PAUSE: Final = 1.0
 
@@ -175,11 +176,11 @@ def _fault(where: str) -> Callable[..., None]:
 
 
 class Fleet(Protocol):
-    """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; each host's settings for
-    a status read (fresh, until card L46d); a request's machines; what the list and the agents' cap read at each ask;
-    the identities the App mints for; what a renewal reads, handed at its start; its layer, kept read over it, and its
-    own rows (own), handed to each job; a host's seed route; a machine's address, None where unknown; and changed,
-    which suspends until the fleet may have changed since it was last called."""
+    """The controller's fleet as the service reads it (§16.11): its hosts, None where unread; a status read's settings
+    (fresh, until card L46d); a request's machines; what the list and the agents' cap read; the App's identities; a
+    renewal's facts; its layer and own rows; a host's seed route; a machine's address, place and whether it is held,
+    None where unknown, with no wait; a take kept (took) and read back (taken_kept); and changed, which suspends until
+    the fleet may have changed since it was last called."""
 
     async def hosts(self) -> Sequence[str] | None: ...
 
@@ -204,6 +205,16 @@ class Fleet(Protocol):
     def seeded(self, host: str) -> bool: ...
 
     def address(self, machine: str) -> str | None: ...
+
+    def place(self, identity: str) -> Mapping[str, object] | None: ...
+
+    def holds(self, identity: str) -> bool | None: ...
+
+    def took(self, identity: str) -> None: ...
+
+    def taken_kept(self, identity: str) -> bool: ...
+
+    def road(self, machine: str) -> Mapping[str, object] | None: ...
 
     async def changed(self) -> None: ...
 
@@ -262,6 +273,21 @@ class Unopened:
     def address(self, machine: str) -> str | None:
         return None
 
+    def place(self, identity: str) -> Mapping[str, object] | None:
+        return None
+
+    def holds(self, identity: str) -> bool | None:
+        return None
+
+    def took(self, identity: str) -> None:
+        return None
+
+    def taken_kept(self, identity: str) -> bool:
+        return False
+
+    def road(self, machine: str) -> Mapping[str, object] | None:
+        return None
+
     async def changed(self) -> None:
         import asyncio
 
@@ -274,7 +300,7 @@ Granting = Callable[[str, Mapping[str, object]], "tuple[str, str] | None"]
 def granting() -> Mapping[str, Granting]:
     """Each kind's grant by its method (starter.Grants for that method alone): the kind's own, a sign-in's for its
     machine by its name."""
-    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
+    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, take, verbs
     from claude_vm.control.service import backup
 
     return {
@@ -291,6 +317,7 @@ def granting() -> Mapping[str, Granting]:
         names.EXPORT_BACKUP: backup.grant,
         names.DEPLOY: verbs.grant,
         names.DESTROY: verbs.grant,
+        names.TAKE_MACHINE: take.grant,
     }
 
 
@@ -302,8 +329,10 @@ def grants(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | No
 
 
 def _signin_grant(method: str, arguments: Mapping[str, object]) -> tuple[str, str] | None:
-    machine = arguments.get(MACHINE)
-    return (method, machine) if isinstance(machine, str) and machine else None
+    from claude_vm.control.service import signins
+
+    identity = arguments.get(signins.IDENTITY)
+    return (method, identity) if isinstance(identity, str) and identity else None
 
 
 def mint_row(identity: str) -> str:
@@ -361,7 +390,7 @@ def parts(
     started by units(grants) and done by the job's table (work), the key files sent by send (the updater's where None),
     a push signed by key and sent by pushes (none where either is None); nothing is started. Refused where an operation
     starts a kind the job's table has no work for or no grant is given for."""
-    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, verbs
+    from claude_vm.control.job import apikey, github, github_app, github_manifest, images, status_read, take, verbs
     from claude_vm.control.job import main as job
     from claude_vm.control.service import (
         admission,
@@ -381,6 +410,7 @@ def parts(
         passkeys,
         push,
         retention,
+        road,
         saves,
         schedule,
         settings,
@@ -427,7 +457,9 @@ def parts(
         return await starting.cancel(job_id, by)
 
     scheduler = schedule.Scheduler(opened, keys.sealed, fault=_fault("schedule"))
-    held = signins.Signins(opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving)
+    held = signins.Signins(
+        opened, made, trail.job, read.machines, fault=_fault("signins"), changing=approving, place=read.place
+    )
     listed = attention.Attention(
         opened, status_read.Documents(folder), keys.sealed, said=functools.partial(_said, made)
     )
@@ -442,7 +474,8 @@ def parts(
         *held.operations(),
         _forgetting(status_read.operation(made, read.fresh), made, listed, watching),
         made.operation(names.RENEW_GITHUB, None, renewal(read), renew),
-        made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint),
+        _placing(made.operation(names.MINT_GITHUB, None, github_app.PLAN, mint), read.place),
+        _taking(_placing(made.operation(names.TAKE_MACHINE, None, take.PLAN, mint), read.place), made, read, watching),
         made.operation(names.MAKE_GITHUB_APP, None, github_manifest.PLAN, github_manifest.TAKES),
         made.operation(names.COMPLETE_GITHUB_APP, None, github_manifest.COMPLETE_PLAN),
         made.operation(names.CHECK_API_KEY, None, apikey.PLAN),
@@ -480,7 +513,13 @@ def parts(
         freeing=made.freeing,
         unfile=keys.released,
     )
+
+    async def fleet_opted(arguments: Mapping[str, object], caller: api.Caller) -> dict[str, object]:
+        return {"opted": (await read.approving()).app is True}
+
     operations = (
+        api.Operation(api.FLEET_OPTED, None, fleet_opted),
+        _taken_read(read),
         made.follower(),
         made.canceller(cancel),
         scheduler.operation(),
@@ -489,6 +528,7 @@ def parts(
         shown,
         listing.operation(opened, folder),
         *lists.operations(keys.held, read.hosts),
+        road.operation(opened, read.road, keys.host_key),
         *settings.operations(opened, approving, read.layer),
         credentials.operation(approving, keys.approved),
         *kinds,
@@ -564,6 +604,80 @@ async def _said(made: Jobs, job: str) -> list[Mapping[str, object]]:
     return [notice.event async for notice in made.follow(job)]
 
 
+def _placing(operation: api.Operation, place: Callable[[str], Mapping[str, object] | None]) -> api.Operation:
+    """operation, one that starts a job reaching the machine its MACHINE argument names by identity, given that
+    machine's place (Fleet.place) as its PLACE argument; refused UNPLACED, the code the sign-ins' start registers, where
+    the fleet gives none."""
+    import dataclasses
+
+    from claude_vm.control.service import signins
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        where = place(str(given.get(MACHINE)))
+        if where is None:
+            raise api.Refused(signins.UNPLACED)
+        return await operation.handler({**given, signins.PLACE: dict(where)}, caller)
+
+    return dataclasses.replace(operation, handler=asked)
+
+
+def _taking(operation: api.Operation, made: Jobs, read: Fleet, watching: set[asyncio.Task[None]]) -> api.Operation:
+    """operation, the take's start (names.TAKE_MACHINE, placed by _placing), refused take.GONE where the fleet holds
+    its machine no more (Fleet.holds); each job it starts followed to its end, its machine kept as taken in the fleet's
+    folder (Fleet.took) where the job said so (take.TAKEN) and succeeded (review 645's M3 and M5)."""
+    import asyncio
+    import dataclasses
+
+    from claude_vm.control.job import take
+    from claude_vm.control.service import jobs
+
+    async def asked(given: Mapping[str, object], caller: api.Caller) -> object:
+        machine = str(given.get(MACHINE))
+        if read.holds(machine) is False:
+            raise api.Refused(take.GONE)
+        answer = await operation.handler(given, caller)
+        job = answer.get("id") if isinstance(answer, Mapping) else None
+        if isinstance(job, str) and given.get(jobs.VALIDATE_ONLY) is not True:
+            task = asyncio.create_task(_took(made, read, job, machine))
+            watching.add(task)
+            task.add_done_callback(watching.discard)
+        return answer
+
+    return dataclasses.replace(operation, handler=asked, refusals={**operation.refusals, take.GONE: GONE_ERROR})
+
+
+def _taken_read(read: Fleet) -> api.Operation:
+    """api.TAKEN: whether the fleet's folder keeps the machine as taken (Fleet.taken_kept), which the computer reads
+    back before it records a take (review 649's L3)."""
+    import asyncio
+
+    from claude_vm import checks
+
+    async def taken(given: Mapping[str, object], caller: api.Caller) -> dict[str, object]:
+        return {"taken": await asyncio.to_thread(read.taken_kept, str(given[MACHINE]))}
+
+    own = {MACHINE: api.Own("value", checks.HOST_KEY_ALIAS_RE.fullmatch, needed=True)}
+    return api.Operation(api.TAKEN, None, taken, {}, own)
+
+
+async def _took(made: Jobs, read: Fleet, job: str, machine: str) -> None:
+    import asyncio
+
+    from claude_vm.control.job import take
+
+    try:
+        said = await _machines_said(made, job, take.TAKEN)
+        if machine in said and await made.state(job) == "succeeded":
+            await asyncio.to_thread(read.took, machine)
+    except Exception as error:
+        _fault("takes")(job, error)
+
+
+async def _machines_said(made: Jobs, job: str, kind: str) -> list[object]:
+    """The machines of the events of kind the job said; a loop of its own (test_aw_back_edges.py)."""
+    return [notice.event.get("machine") async for notice in made.follow(job) if notice.event.get("kind") == kind]
+
+
 def _forgetting(
     operation: api.Operation, made: Jobs, listed: Attention, watching: set[asyncio.Task[None]]
 ) -> api.Operation:
@@ -583,9 +697,7 @@ def _forgetting(
             task.add_done_callback(watching.discard)
         return answer
 
-    from claude_vm.control.service import opened
-
-    refusals = {**operation.refusals, UNOPENED: UNOPENED_ERROR, opened.UNVAULTED: opened.UNVAULTED_ERROR}
+    refusals = {**operation.refusals, UNOPENED: UNOPENED_ERROR}
     return dataclasses.replace(operation, handler=asked, refusals=refusals)
 
 

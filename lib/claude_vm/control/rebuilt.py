@@ -21,7 +21,9 @@ if TYPE_CHECKING:
     from claude_vm.pve.answers import Resource
 
 REBUILD: Final = "rebuild"
-OTHERS: Final = ("word", "add_device", "update", "reboot", "approval", "join", "approve", "retire", "export")
+OTHERS: Final = (
+    "word", "add_device", "update", "reboot", "approval", "join", "approve", "retire", "export", "replace",
+)  # fmt: skip
 ALONE: Final = (
     "error: control --rebuild takes the control VM's own options alone (--address, --gateway, --nameserver, --name"
     " and --no-tpm): nothing was made"

@@ -1059,7 +1059,9 @@ _VERBS: tuple[Verb, ...] = (
             " session a destroy saved on the controller collected into this computer's destroy_sessions_dir, and each"
             " scheduled export into its control_export_dir; reviewed: at the computer that rebuilt the controller, the"
             " review of every device its rebuild owes ended, once each device its page lists is yours; app: the"
-            " fleet's GitHub App made at GitHub's page, which a page this computer serves posts its manifest to",
+            " fleet's GitHub App made at GitHub's page, which a page this computer serves posts its manifest to; take:"
+            " at the computer that handed the fleet over, each VM it handed proved with the fleet key and left with"
+            " that key alone, then this computer's vault removed",
             refused(NO_TOOL_CONTROL),
         ),
         options=(

@@ -1,8 +1,8 @@
 """A verb at a controller's client (cli/dispatch.py hands it here where the fleet's record names a controller): a job's
 verb asked as its method, followed to its end, drawn as at a computer (control/job/drawn.py), a destroy's saves then
-collected (client/saves.py); cancel as job.cancel; logs <job> --follow as job.follow; status, control, settings, vault,
-host, mcp and the logs' list as their client modules ask them; any other verb refused (release: client/released.py).
-An agents' server's run asks as its agent device (state.AGENT_DEVICE) or is refused, and opens or waits on no page."""
+collected (client/saves.py); cancel as job.cancel (UNNAMED with no job); logs <job> --follow as job.follow; status,
+control, settings, vault, host, mcp and the logs' list as their client modules ask them; code run here (client/code.py);
+any other verb refused. An agents' server asks as its agent device or is refused, and is refused code (AGENTS_CODE)."""
 
 from __future__ import annotations
 
@@ -31,6 +31,16 @@ JOB: Final = VERBS["cancel"].words.field if VERBS["cancel"].words else ""
 JOBS: Final = frozenset({"deploy", "destroy", "login"})
 CONTROL: Final = "control"
 MCP: Final = "mcp"
+CODE: Final = "code"
+CANCEL: Final = "cancel"
+AGENTS_CODE: Final = (
+    "error: code is refused to an agents' server at a client of the controller {controller}: it opens a person's"
+    " editor with the editor device enrolled at this computer, which an agent device is not. Nothing was run"
+)
+UNNAMED: Final = (
+    "error: a job to stop is named at a client of the controller {controller}, which runs more than one: {logs} lists"
+    " them. Nothing was asked of it"
+)
 EXIT_OF: Final = {
     "succeeded": EXITS["done"],
     "failed": EXITS["failed"],
@@ -125,6 +135,17 @@ def client(
         print(unenrolled, file=sys.stderr)
         return EXITS["refused"]
     assert controller is not None
+    if verb.name == CONTROL and values.get(control.WORD) == control.TAKE:
+        from claude_vm.control.client import taken
+
+        return taken.word(controller, paths.control_dir(environ), where, environ)
+    if verb.name == CODE and agents_device(controller):
+        print(AGENTS_CODE.format(controller=record.controller), file=sys.stderr)
+        return EXITS["refused"]
+    if verb.name == CODE:
+        from claude_vm.control.client import code
+
+        return code.word(where, controller, paths.control_dir(environ), run, values, environ)
     browse = None if agents_device(controller) else control.browse
     return asked(controller, paths.control_dir(environ), verb, run, values, browse=browse)
 
@@ -176,7 +197,11 @@ def asked(
         from claude_vm.control.client import settings
 
         return settings.asked(controller, control_dir, plain, run, connect=connect, out=out, err=err, browse=browse)
-    if verb.name not in JOBS and not following and not (verb.name == "cancel" and isinstance(job, str)):
+    if verb.name == CANCEL and not isinstance(job, str):
+        logs = Line("logs", {}, host_flag="")
+        print(printer.said(UNNAMED, {"controller": controller.controller, "logs": logs}), file=err)
+        return EXITS["refused"]
+    if verb.name not in JOBS and not following and verb.name != CANCEL:
         print(printer.said(NOT_YET, {"command": command, "controller": controller.controller}), file=err)
         return EXITS["refused"]
     made: list[transport.Session] = []

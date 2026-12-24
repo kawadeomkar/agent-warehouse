@@ -86,7 +86,9 @@ async def _echo(arguments: Mapping[str, object], caller: api.Caller) -> object:
 
 
 class Starter:
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         raise AssertionError("no job is started here")
 
     def busy(self) -> bool:

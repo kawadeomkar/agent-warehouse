@@ -51,7 +51,10 @@ there, GitHub sends your browser back to that page, which hands what GitHub brou
 the App's ID and key in the key holder alone, and the word ends saying the App's install page. Make the App within an
 hour of the first job, while that page is open, or start again. An App kept is never made over: one deleted at GitHub,
 or whose key is lost, is replaced by `aw control app --replace`, which waits for the approval a secret's replace takes
-(your passkey on the approval's page, or none from the one computer `approvals_cli` names typed).
+(your passkey on the approval's page, or none from the one computer `approvals_cli` names typed). Once GitHub has
+made the App, every way the word ends names it: where it fails, or you press Ctrl-C (which ends it with 130), it says
+whether the control VM keeps the App, or that it may (a later `aw control app` then says one is kept), and otherwise
+that the App is left at your GitHub's `settings/apps`, to delete there before you make it again.
 
 What a control VM asks of you in return: a tailnet, a phone, two passkeys (this computer's and the phone's), a
 passphrase, and a recovery key written down.
@@ -70,7 +73,9 @@ Five programs, each under an account of its own, and root's updater. What each h
 | The updater (root) | The releases, the one that runs and the one before | Installs a release whose tag no key of the signers file signed |
 
 Among the jobs, the status read job reads every host on a schedule, with the host's read-only token and a key the
-machines force to the read: it changes nothing, and holds both only while it runs. A job does not wait for you: an
+machines force to the read, and the VM user's password where sudo asks for one: it changes nothing, holds them only
+while it runs, and is told of the vault's other secrets only whether each is set. The service that starts it never
+opens the vault. A job does not wait for you: an
 approval is given before its job starts, and a Claude sign-in's attempt waits in the service for your code, which goes
 to the key holder, and a job of its own finishes it; the GitHub App's setup is two short jobs in the same way (above).
 One job still waits for you, holding its lock while it does: GitHub's first sign-in, for up to about 15 minutes while
@@ -157,8 +162,23 @@ over the VMs left and any VM of the fleet's made since (by `aw deploy`, say, whi
 off the list a VM no longer in the pool, and names the control VM only once a last reading of the pool finds every VM
 of the fleet handed over.
 
-Your key stays on every VM: a later step of `aw control` takes it off, once the control VM has proved the fleet's key
-on each, and this version does not.
+Then the control VM takes the fleet over. Before its last step, this computer sends it the fleet's export, which it
+opens with the export's passphrase (asked again where a run again needs it): the vault's secrets go into its key
+holder, and the fleet's other files into its own folder. Where the export kept is gone, or a secret or a host changed
+since it was written, it is written again first, and the run names the new file. Once the record names the control VM, each VM is proved in
+turn by a job on the control VM that logs in with the fleet's key alone, then takes every other key off the account
+the fleet logs in as, so the fleet's key is its only way in. Your own `vm_user` account is not changed: where the fleet
+logs in as `vm_user` itself (no `vm_automation_user` set, the default), no key is taken, your key and this computer's
+vault stay, and the run says so. A VM whose sshd does not say which files it reads, or takes keys from a command, is
+not changed either.
+
+A VM whose proof fails keeps your key, and the run says which and why; `aw control take` runs the proofs again from
+the first VM left, once the control VM can reach it. A VM no longer in the fleet is left out. Only once every VM is
+proved is this computer's copy of the fleet's vault removed, and only where it is the one the control VM imported;
+its vault key goes too where nothing kept here is opened by it (the export the hand-over wrote is sealed with your
+passphrase, and no `aw init --export --recipient` sealed one to this key); otherwise the key stays, and the run says
+why. From then on this computer changes
+the fleet only through the control VM.
 
 ### Machines of your own, and what the plan says plainly
 
@@ -188,7 +208,8 @@ or its own host name): a controller never goes on a machine of the fleet it driv
 
 Some requests wait for your passkey: deleting a VM, any credential, adding or revoking a device, a setting the
 controller lists, an update or a reboot of the control VM, a change to the whole fleet with no names given, the start
-of a VM that is not running (as the controller's last status read found it), and, under the GitHub App opt-in alone, a later change to a machine's repository list or a push given
+of a VM that is not running (as the controller's last status read found it; one that read could not see counts as not
+running), and, under the GitHub App opt-in alone, a later change to a machine's repository list or a push given
 to it. Each makes one approval, which names what it does and every machine it touches; the page asks your passkey for
 it, and its job starts only once the approval verifies. An agent's device asks as any device does and never gives one.
 

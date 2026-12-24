@@ -228,7 +228,9 @@ class Starter:
     started: list[Mapping[str, object]] = field(default_factory=list)
     lives: bool = False
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         self.started.append(arguments)
 
     def busy(self) -> bool:

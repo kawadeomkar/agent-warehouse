@@ -35,6 +35,9 @@ UNLOCK: Final = "unlock"
 SYNC: Final = "sync"
 REVIEWED: Final = "reviewed"
 APP: Final = "app"
+TAKE: Final = "take"
+WORDS: Final = (UNLOCK, SYNC, REVIEWED, APP, TAKE)
+TAKE_HERE: Final = "error: take runs at the computer that handed the fleet over to the controller {controller}"
 ENDED_REVIEW: Final = "devices.reviewed"
 REVIEW_ENDED: Final = (
     "The controller {controller} answers every device again: the review its rebuild owed is ended. A device revoked or"
@@ -86,7 +89,8 @@ UPDATER_LOST: Final = (
     "error: the controller {controller} asked its updater, and its answer was lost: what it did is not known here"
 )
 ONE: Final = (
-    "error: control takes one of unlock, --add-device, --update, --reboot and --approval at a time: nothing was asked"
+    f"error: control takes one word ({', '.join(WORDS[:-1])} or {WORDS[-1]}) or one option"
+    f" ({', '.join('--' + name.replace('_', '-') for name in FIELDS if name != WORD)}) at a time: nothing was asked"
 )
 UNAPPROVED: Final = (
     "error: --approve is a word of --add-device agent's, the device it adds waiting for a person on that: nothing was"
@@ -307,6 +311,9 @@ def asked(
         return EXITS["refused"]
     if values.get(APPROVE) and values.get(ADD_DEVICE) != "agent":
         print(UNAPPROVED, file=err)
+        return EXITS["refused"]
+    if given == [WORD] and values[WORD] == TAKE:
+        print(TAKE_HERE.format(**named), file=err)
         return EXITS["refused"]
     if given == [WORD] and values[WORD] == SYNC:
         return _synced(controller, control_dir, err)

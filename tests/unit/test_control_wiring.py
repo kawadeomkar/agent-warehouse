@@ -54,6 +54,7 @@ from claude_vm.control.service import (
     notices,
     passkeys,
     retention,
+    road,
     saves,
     schedule,
     settings,
@@ -67,6 +68,13 @@ from claude_vm.fleet import sealed
 NAME = "control.stand-in.ts.net"
 RELEASE = "3.1.0"
 IDENTITY = "f" * 40
+ALIAS = "agent-warehouse-0123abcd-0123-4567-89ab-0123456789ab"
+PLACE = {
+    "host": "lab", "name": "alpha", "address": "192.0.2.5", "vmid": 100,
+    "hop_address": "192.0.2.1", "hop_account": "aw-hop", "hop_port": 22,
+    "vm_ssh_route": "auto", "vm_ssh_options": {}, "network_proxy": "environment", "tls_ca_file": "",
+    "hop_keys": [], "automation": "",
+}  # fmt: skip
 APP = {github_manifest.DIGEST: "d" * 64, github_manifest.PORT: 43210}
 OTHER = "f" * 39 + "e"
 ANOTHER = "e" * 40
@@ -89,6 +97,8 @@ HELD = {
 OPERATIONS = sorted(
     {
         "health",
+        api.FLEET_OPTED,
+        api.TAKEN,
         "hello",
         jobs.FOLLOW,
         jobs.CANCEL,
@@ -122,6 +132,7 @@ OPERATIONS = sorted(
         controls.FREE,
         controls.REVIEWED,
         controls.RELEASED,
+        road.ROAD,
         saves.LIST,
         saves.COLLECTED,
         saves.KEEP,
@@ -151,6 +162,8 @@ class Fleet:
     def __init__(self) -> None:
         self.listed: list[str] | None = ["lab"]
         self.minting: list[str] | None = [IDENTITY]
+        self.placed: dict[str, Mapping[str, object]] = {IDENTITY: PLACE}
+        self.app = False
         self.asked = 0
         self.change = asyncio.Event()
         self.waited = 0
@@ -167,7 +180,7 @@ class Fleet:
         return [approvals.Machine("alpha", IDENTITY, 100)] if named == ["alpha"] else []
 
     async def approving(self) -> approvals.Fleet:
-        return approvals.Fleet(False, frozenset({"alpha"}))
+        return approvals.Fleet(self.app, frozenset({"alpha"}))
 
     async def agents_cap(self) -> int:
         return 5
@@ -179,7 +192,9 @@ class Fleet:
         return self.minting
 
     async def renewing(self) -> github.Facts:
-        return github.Facts((("alpha", IDENTITY),))
+        # test: one VM read twice (review 642's L2), its identity handed once
+        twice = (("beta", ALIAS, None), ("gamma", ALIAS, None))
+        return github.Facts((("alpha", IDENTITY, self.placed.get(IDENTITY)), *twice))
 
     async def layer(self, kept: Mapping[str, object]) -> Mapping[str, object]:
         return layer.of(None, kept)
@@ -191,6 +206,18 @@ class Fleet:
         return host == "lab"
 
     def address(self, machine: str) -> str | None:
+        return None
+
+    def place(self, identity: str) -> Mapping[str, object] | None:
+        return self.placed.get(identity)
+
+    def holds(self, identity: str) -> bool | None:
+        return None
+
+    def took(self, identity: str) -> None:
+        return None
+
+    def road(self, machine: str) -> Mapping[str, object] | None:
         return None
 
     async def changed(self) -> None:
@@ -206,7 +233,9 @@ class Reach:
     def __init__(self) -> None:
         self.asked: list[tuple[str, ...]] = []
 
-    async def machine(self, ctx: job.Context, identity: str, name: str | None = None) -> object:
+    async def machine(
+        self, ctx: job.Context, identity: str, name: str | None = None, place: Mapping[str, object] | None = None
+    ) -> object:
         self.asked.append((ctx.method, "machine", identity, str(name)))
         return SimpleNamespace(machine=ANOTHER)
 
@@ -227,7 +256,7 @@ class Reach:
 
 class Keyholder:
     """The key holder, stood in on one socket: the devices taken, its seal open, each grant the units stand-in opened
-    redeemed by its job, and each job's inputs as the service put them, taken once."""
+    redeemed by its job, each job's inputs as the service put them, taken once, and no secret set."""
 
     def __init__(self) -> None:
         self.grants: dict[str, tuple[str, str, str]] = {}
@@ -253,6 +282,8 @@ class Keyholder:
             elif method == "grant.redeem" and params["grant"] in self.grants:
                 redeemed = self.grants[params["grant"]]
                 said = {"result": dict(zip(("job_id", "kind", "target"), redeemed, strict=True))}
+            elif method == "secret.get" and redeemed:
+                said = {"error": {"data": {"code": "secret.unset"}}}
             elif method == "input.take" and redeemed and (redeemed[0], params["name"]) in self.shelf:
                 said = {"result": {"value": self.shelf.pop((redeemed[0], params["name"]))}}
             writer.write(json.dumps({"jsonrpc": "2.0", "id": request["id"], **said}).encode() + b"\n")
@@ -269,15 +300,19 @@ class Units:
         self.work = work
         self.grants: Grants = _ungranted
         self.opened: list[tuple[str, tuple[str, str] | None]] = []
+        self.hosts: dict[str, tuple[str, ...]] = {}
         self.units: dict[str, tuple[asyncio.Task[int], asyncio.StreamWriter]] = {}
 
     def made(self, grants: Grants) -> Units:
         self.grants = grants
         return self
 
-    async def start(self, ident: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, ident: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         asked = self.grants(method, arguments)
         self.opened.append((method, asked))
+        self.hosts[method] = hosts
         assert asked is not None, method
         service, connection = _handed()
         runtime = self.short / ident
@@ -413,15 +448,17 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.EXPORT_BACKUP: {},
         names.DEPLOY: {verbs.HOSTED: "lab", "names": ["alpha"]},
         names.DESTROY: {verbs.HOSTED: "lab", "names": ["alpha"]},
+        names.TAKE_MACHINE: {"machine": ALIAS},
     }
     targets = {kind: main.grants(kind, given[kind]) for kind in names.JOB_KINDS}
     assert targets == {
-        signins.START: (signins.START, "alpha"),
-        signins.COMPLETE: (signins.COMPLETE, "alpha"),
+        signins.START: (signins.START, IDENTITY),
+        signins.COMPLETE: (signins.COMPLETE, IDENTITY),
         names.READ_STATUS: (names.READ_STATUS, status_read.TARGET),
         names.CHECK_API_KEY: (names.CHECK_API_KEY, apikey.TARGET),
         names.RENEW_GITHUB: (names.RENEW_GITHUB, github.CONTROLLER),
         names.MINT_GITHUB: (names.MINT_GITHUB, IDENTITY),
+        names.TAKE_MACHINE: (names.TAKE_MACHINE, ALIAS),
         names.MAKE_GITHUB_APP: (names.MAKE_GITHUB_APP, github.CONTROLLER),
         names.COMPLETE_GITHUB_APP: (names.COMPLETE_GITHUB_APP, github.CONTROLLER),
         names.BUILD_IMAGES: (names.BUILD_IMAGES, "lab"),
@@ -440,18 +477,15 @@ def test_a_kind_missing_from_the_job_s_table_or_its_grants_is_refused_when_the_s
         names.BUILD_IMAGES,
         names.DEPLOY,
         names.DESTROY,
+        names.TAKE_MACHINE,
     }
     reach = Reach()
     reaching = job.works(reach)
     opted = [getattr(reaching[kind], "opted", None) for kind in (names.RENEW_GITHUB, names.MINT_GITHUB)]
-    assert opted == [github.opted_in, reach.opted]
-    with pytest.raises(job.Refused, match="No machine is reached from a job yet"):
-        asyncio.run(job.unreached(Ctx(signins.START), IDENTITY, "alpha"))  # type: ignore[arg-type]
-
-
-class Ctx:
-    def __init__(self, method: str) -> None:
-        self.method = method
+    assert (
+        opted == [github.opted_in, reach.opted] and getattr(reaching[names.MINT_GITHUB], "again", None) == reach.opted
+    )
+    assert getattr(job.works()[names.MINT_GITHUB], "again", None) is github.opted_now
 
 
 # ------------------------------------------------------------------ a job of each kind ----
@@ -462,15 +496,15 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     tmp_path: Path, short: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each operation that starts a job, asked of the service's API, starts it under its own grant through the units,
-    and the job's table runs its kind's work, which reaches through the one reach: a sign-in its machine by the
-    identity resolved at admission and the name asked, a code taken from the key holder first, a renewal each machine
-    the fleet's facts handed at its start name running, by identity and name, after their scopes, a mint its machine
-    by identity once opted in, a build its own host and a collection every host; a machine reached that is another
-    fails the job; the App's making, of the controller, reads the fleet's layer it was handed and fails where the
-    stand-ins hand it nothing, and its replace waits for an approval, which the service's own caller, of no device, is
-    refused. A status read is given the settings the fleet works out at the ask; the attention list's mark of an item
-    gone is forgotten only after a read that succeeded with every host landed. Each ends with what its work says over
-    the stand-ins."""
+    and the job's table runs its kind's work, which reaches through the one reach: a sign-in its machine by the identity
+    resolved at admission and the name asked, a code taken from the key holder first, a renewal none before gh has run
+    (review 632's M2), so with no login kept it fails with its machine unreached and gh never run, a mint its machine by
+    identity once opted in, a build its own host and a collection every host; a sign-in's and a mint's job each given
+    its machine's place, a mint placed nowhere refused; a machine reached that is another fails the job; the App's
+    making, of the controller, reads the fleet's layer it was handed and fails where the stand-ins hand it nothing, and
+    its replace waits for an approval, which the service's own caller, of no device, is refused. A status read is given
+    the settings the fleet works out at the ask; the attention list's mark of an item gone is forgotten only after a
+    read that succeeded with every host landed. Each ends with what its work says over the stand-ins."""
     held, reach, fleet = Keyholder(), Reach(), Fleet()
     outcomes = iter([("succeeded", True), ("failed", False), ("succeeded", False)])
 
@@ -495,7 +529,7 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
             (signins.START, {signins.MACHINE: "alpha", jobs.REQUEST_ID: "r-start"}),
             (signins.COMPLETE, {signins.CODE: "a-code#a-state", jobs.REQUEST_ID: "r-complete"}),
             *((names.READ_STATUS, {jobs.REQUEST_ID: f"r-read-{each}"}) for each in range(3)),
-            (names.RENEW_GITHUB, {"signin": True, jobs.REQUEST_ID: "r-renew"}),
+            (names.RENEW_GITHUB, {jobs.REQUEST_ID: "r-renew"}),
             (names.MINT_GITHUB, {"machine": IDENTITY, jobs.REQUEST_ID: "r-mint"}),
             (names.MAKE_GITHUB_APP, {**APP, jobs.REQUEST_ID: "r-app"}),
             (names.COMPLETE_GITHUB_APP, {jobs.REQUEST_ID: "r-app-complete"}),
@@ -525,13 +559,32 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
                 "SELECT arguments FROM jobs WHERE kind = ?", (names.READ_STATUS,)
             ).fetchall()
         )
+        placed = await made.store.read(
+            lambda connection: connection.execute(
+                "SELECT kind, arguments FROM jobs WHERE kind IN (?, ?, ?) ORDER BY rowid",
+                (signins.START, signins.COMPLETE, names.MINT_GITHUB),
+            ).fetchall()
+        )
+        fleet.placed.clear()
+        unplaced = await made.api.dispatch(
+            api.Request(names.MINT_GITHUB, {"machine": IDENTITY, jobs.REQUEST_ID: "r-mint-2"}), CALLER
+        )
+        job_caller = api.Caller(frozenset({api.FLEET_OPTED}), role=Role.JOB)
+        opted = [(await made.api.dispatch(api.Request(api.FLEET_OPTED, {}), job_caller))["result"]]
+        fleet.app = True
+        opted.append((await made.api.dispatch(api.Request(api.FLEET_OPTED, {}), job_caller))["result"])
     await units.aclose()
     assert fleet.asked == 3 and marked == [1, 1, 0]
+    assert [(kind, json.loads(arguments)[signins.PLACE]) for kind, arguments in placed] == [
+        (kind, PLACE) for kind in (signins.START, signins.COMPLETE, names.MINT_GITHUB)
+    ]
+    assert unplaced["error"]["data"] == {"code": signins.UNPLACED}, unplaced
+    assert opted == [{"opted": False}, {"opted": True}]
     read_settings = {"hosts": {}, "deadline": status_read.DEADLINE}
     assert [json.loads(json.loads(arguments)[status_read.SETTINGS]) for (arguments,) in given] == [read_settings] * 3
     assert units.opened == [
-        (signins.START, (signins.START, "alpha")),
-        (signins.COMPLETE, (signins.COMPLETE, "alpha")),
+        (signins.START, (signins.START, IDENTITY)),
+        (signins.COMPLETE, (signins.COMPLETE, IDENTITY)),
         *[(names.READ_STATUS, (names.READ_STATUS, status_read.TARGET))] * 3,
         (names.RENEW_GITHUB, (names.RENEW_GITHUB, github.CONTROLLER)),
         (names.MINT_GITHUB, (names.MINT_GITHUB, IDENTITY)),
@@ -541,10 +594,12 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
         (names.COLLECT_IMAGES, (names.COLLECT_IMAGES, images.CONTROLLER)),
         (names.DEPLOY, (names.DEPLOY, "lab")),
     ]
+    # the renewal's grant opened with the machines of its facts alone, by identity, and no other's (review 640's H1)
+    # (an identity of no VM's form, which no key is filed under, left out, and one read twice named once)
+    assert {method: hosts for method, hosts in units.hosts.items() if hosts} == {names.RENEW_GITHUB: (ALIAS,)}
     assert reach.asked == [
         (signins.START, "machine", IDENTITY, "alpha"),
         (signins.COMPLETE, "machine", IDENTITY, "alpha"),
-        (names.RENEW_GITHUB, "machine", IDENTITY, "alpha"),
         (names.MINT_GITHUB, "opted"),
         (names.MINT_GITHUB, "machine", IDENTITY, "None"),
         (names.BUILD_IMAGES, "hosts", "lab"),
@@ -553,8 +608,9 @@ async def test_the_service_runs_a_job_of_each_kind_to_its_end_each_granted_and_r
     ]
     assert held.shelf == {}
     assert ended.pop(names.READ_STATUS).startswith("succeeded")
-    another = {signins.START, signins.COMPLETE, names.MINT_GITHUB, names.RENEW_GITHUB}
+    another = {signins.START, signins.COMPLETE, names.MINT_GITHUB}
     said = {method: ("is not the one" if method in another else "the stand-in reaches no") for method in ended}
+    said[names.RENEW_GITHUB] = github.UNKEPT
     said[names.MAKE_GITHUB_APP] = "input.none"
     said[names.COMPLETE_GITHUB_APP] = "no state with GitHub's code was handed"
     assert app_locks == 0 and unattended["error"]["data"]["code"] == approvals.UNATTENDED

@@ -41,7 +41,7 @@ from claude_vm.fleet import opened as opened_hosts
 from claude_vm.fleet import record as fleet_record
 from claude_vm.guest import keys as guest_keys
 from claude_vm.guest import marker, states
-from claude_vm.guest.layer2 import claude_settings, remote_control
+from claude_vm.guest.layer2 import remote_control
 from claude_vm.hosts import model
 from claude_vm.pve import template
 from claude_vm.pve.client import Proxmox
@@ -50,12 +50,14 @@ from claude_vm.schema.printer import said
 from claude_vm.schema.words import Line
 from claude_vm.secret import Secret
 from claude_vm.ssh import runner
+from claude_vm.status import held as status_held
 from claude_vm.status import model as status_model
 from claude_vm.status.lines import checkouts_unnamed, github_app_on
 
 # The name what is known of one VM is worked out for, which the engine replaces with each VM's own (for_vm):
 # status/inputs.py's PLACEHOLDER.
 PLACEHOLDER: Final = "status_placeholder.vm"
+UNFILLED: Final = "unfilled"
 
 # The editors, by their key, as status lists them (claude_editors): each one's name, for the line
 # under ACCESS, and the window its server shows on a VM (editors/registry.py's editor_servers).
@@ -161,9 +163,38 @@ def _secrets(opened: Mapping[str, Secret]) -> dict[tuple[str, str | None], Secre
     return found
 
 
-def _set(found: Mapping[tuple[str, str | None], Secret], name: str) -> bool:
-    """Whether the vault holds the fleet's secret name: never what it holds."""
-    return (name, None) in found
+def _held(found: Mapping[tuple[str, str | None], Secret]) -> status_held.Held:
+    """What the vault's map holds of status's names (status/held.py), the fleet's own: never what it holds."""
+    return status_held.of({name: found.get((name, None)) for name in status_held.NAMES})
+
+
+def held_fields(inputs: Mapping[str, Any], held: status_held.Held) -> dict[str, dict[str, object]]:
+    """The parts of a VM's block that turn on the fleet's secrets, from inputs, the settings they read (UNFILLED's),
+    and held, what is held of them: whether the Anthropic API key and the GitHub token are set, Remote Control wanted
+    (remote_control.wanted), and the Tailscale key wanted, refused here where it is a client's secret and no tag is."""
+    api_key = "anthropic_api_key" in held.names
+    token_set = "github_token" in held.names
+    method = str(inputs["github_auth_method"])
+    key_wanted = inputs["tailscale_auth_method"] != "web" and "tailscale_auth_key" in held.names
+    wanted = remote_control.wanted(
+        inputs["claude_code_remote_control"], api_key and "anthropic_api_key" not in held.blank
+    )
+    return {
+        "claude": {"api_key": api_key, "remote_control_wanted": wanted},
+        "github": {"token_wanted": method == "token" or (method == "auto" and token_set), "token_set": token_set},
+        "tailscale": {
+            "key_wanted": key_wanted,
+            "key_refused_locally": key_wanted and held.client and not inputs["tags"],
+        },
+    }
+
+
+def filled(block: dict[str, Any], held: status_held.Held) -> None:
+    """A VM's block worked out with no vault (load's unvaulted), its UNFILLED inputs taken out, filled with held's
+    parts (held_fields), as the block a vault opened gives."""
+    inputs = block.pop(UNFILLED)
+    for part, fields in held_fields(inputs, held).items():
+        block[part] = {**block[part], **fields}
 
 
 # ------------------------------------------------------------------------------------- what one VM is known as ----
@@ -312,42 +343,37 @@ def _vm(
     name: str,
     hostname: str,
     host: str,
-    found: Mapping[tuple[str, str | None], Secret],
+    held: status_held.Held | None,
     *,
     listed: bool = False,
     alias: str = "",
     controller: str | None = None,
     controllers: Sequence[str] = (),
 ) -> dict[str, object]:
-    """What is known of the VM called name, whose tailnet name is hostname: status's VM block, made of the settings and
-    whether each secret is set, never a secret itself; its lines end --host <host> where host is not ""; listed, of a
-    machine machines.yml lists, which no Tailscale key joins (§16.10), alias its alias where it has one (§16.3);
-    controller, the one the fleet's record names (None: no record), on which the GitHub App's opt-in waits;
+    """What is known of the VM called name, whose tailnet name is hostname: status's VM block, from the settings and
+    what is held (None: its inputs kept under UNFILLED for filled), never a secret; its lines end --host <host> where
+    host is not ""; listed, of a machine machines.yml lists, which no Tailscale key joins (§16.10), alias its alias
+    (§16.3); controller, the one the fleet's record names (None: no record), on which the GitHub App's opt-in waits;
     controllers, the record's controllers' keys (J13a)."""
     value = {key: one.value for key, one in values.items()}
     lines = _commands(name, host, listed=listed)
-    api_key = _set(found, "anthropic_api_key")
-    token_set = _set(found, "github_token")
-    key = found.get(("tailscale_auth_key", None))
     vpn = str(value["vpn"])
     tailscale = vpn == "tailscale"
-    key_wanted = value["tailscale_auth_method"] != "web" and key is not None
     tags = _listed(value["tailscale_advertise_tags"])
-    # An OAuth client's secret needs tags, without which tailscale refuses it on the VM: read for its kind alone.
-    client = key is not None and key.reveal().startswith("tskey-client-")
     method = str(value["github_auth_method"])
+    inputs = {
+        "claude_code_remote_control": value["claude_code_remote_control"],
+        "github_auth_method": method,
+        "tailscale_auth_method": value["tailscale_auth_method"],
+        "tags": tags,
+    }
+    fields = held_fields(inputs, status_held.Held() if held is None else held)
     projects = value["vm_projects_dir"] or ""
     user = value["vm_user"]
     claude_method = value.get(INSTALL_METHOD) or remote_control.OPTIONS[INSTALL_METHOD]
     unit = remote_control.unit(value)
-    # Whether Remote Control is wanted, decided where layer 2 decides it.
-    wanted = remote_control.remote_control_wanted(
-        {
-            "claude_code_remote_control": value["claude_code_remote_control"],
-            claude_settings.SECRET: found.get((claude_settings.SECRET, None)),
-        }
-    )
     return {
+        **({UNFILLED: inputs} if held is None else {}),
         "drift": {
             "cores": _count(value["vm_cores"]),
             "memory": _count(value["vm_memory_mb"]),
@@ -361,8 +387,7 @@ def _vm(
         },
         "claude": {
             "method": str(claude_method),
-            "api_key": api_key,
-            "remote_control_wanted": wanted,
+            **fields["claude"],
             "unit": str(unit),
             "login_command": lines["claude_login"],
         },
@@ -371,8 +396,7 @@ def _vm(
             "auth": value["github_auth"] is True,
             "auth_method": method,
             "token_name": "github_token",
-            "token_wanted": method == "token" or (method == "auto" and token_set),
-            "token_set": token_set,
+            **fields["github"],
             "configure_command": lines["github_configure"],
             "login_command": lines["github_login"],
             "workflow_asked": "workflow" in _listed(value["github_login_scopes"]),
@@ -390,8 +414,7 @@ def _vm(
             "advertise_tags": tags,
             "login_server": value["tailscale_login_server"],
             "auth_method": value["tailscale_auth_method"],
-            "key_wanted": key_wanted,
-            "key_refused_locally": key_wanted and client and not tags,
+            **fields["tailscale"],
             **({"key_not_allowed": True} if listed else {}),
             "admin_page": "your control server" if value["tailscale_login_server"] else TAILSCALE_ADMIN,
             "configure_command": lines["tailscale_configure"],
@@ -606,7 +629,7 @@ def listed(
             machine.name,
             str(hostname),
             "",
-            {},
+            status_held.Held(),
             listed=True,
             alias=named,
             controller=controller,
@@ -681,7 +704,7 @@ def hostless(fleet: paths.Home, opts: Opts, *, environ: Mapping[str, str]) -> di
             PLACEHOLDER,
             registry.tailnet_label(machine=PLACEHOLDER),
             "",
-            {},
+            status_held.Held(),
             controller=controller,
             controllers=held,
         ),
@@ -754,12 +777,13 @@ def load(
     environ: Mapping[str, str],
     noted: Callable[[model.Note], None] | None = None,
     key: Secret | None = None,
+    unvaulted: bool = False,
 ) -> dict[str, object]:
-    """{"fleet", "vm", "reach", "hop", "per_vm", "inventory", "run", "password"}, as status's engine takes them,
-    for a run against host (None: the one fleet/hosts.py's reach picks) of the fleet at fleet, with opts' --set values
-    on top; each note said on choosing the host handed to noted; key is the vault's where another run opened it.
-    Refused, in one sentence, before anything is sent: a --set word refused, the fleet's files not what they may be, no
-    host, the vault that does not open or holds no token for the host."""
+    """{"fleet", "vm", "reach", "hop", "per_vm", "inventory", "run", "password"}, as status's engine takes them, for a
+    run against host (None: fleet/hosts.py's reach picks) of the fleet at fleet, opts' --set values on top; each note
+    on choosing the host handed to noted; key the vault's where another run opened it; unvaulted (L46j): no vault, no
+    client, no digest, each VM's block unfilled. Refused in one sentence before anything is sent: a --set word refused,
+    the fleet's files not what they may be, no host, the vault that does not open or holds no token for the host."""
     # Typed before any file is read: a refused word is said first, and no value of it is said.
     run = _run_values(opts, (), environ)
     layout = hosts.Layout(fleet, environ)
@@ -775,11 +799,11 @@ def load(
     try:
         values = overrides.resolve(fleet, name, run, environ=environ)
         machines = _machines(fleet, name, environ)
-        if key is None:
+        if key is None and not unvaulted:
             key_file, key_command = overrides.vault_key(values)
             key = vaultkey.open(fleet, key_file=key_file, key_command=key_command, environ=environ)
-        opened = sealed.read(fleet, key) or {}
-        vault_keys = frozenset(sealed.host_keys(fleet, key))
+        opened: dict[str, Secret] = {} if key is None else sealed.read(fleet, key) or {}
+        vault_keys = frozenset() if key is None else frozenset(sealed.host_keys(fleet, key))
         control_dir = str(paths.control_dir(environ))
         known_hosts = _known_hosts(environ)
         ours = fleet_record.read(fleet)
@@ -789,13 +813,18 @@ def load(
     if opts.set:
         run = _run_values(opts, list(opened.values()), environ)
     found = _secrets(opened)
+    held = None if unvaulted else _held(found)
     tokens = {owner: secret for (row, owner), secret in found.items() if row == "token" and owner is not None}
     try:
-        client = opened_hosts.client_for(name, reached.fields, reached.anchor, values, tokens, environ)
+        client = (
+            None
+            if unvaulted
+            else opened_hosts.client_for(name, reached.fields, reached.anchor, values, tokens, environ)
+        )
     except opened_hosts.Refused as error:
         raise Refused(_words(error)) from None
     host_flag = f" --host {name}" if reached.others else ""
-    host_named, held = name if reached.others else "", _controllers(ours)
+    host_named, controllers = name if reached.others else "", _controllers(ours)
     pool = values["proxmox_pool"].value
     if not pool:
         # As fleet/opened.py's connect refuses it: the fleet's VMs are its pool's members, so nothing can be read.
@@ -814,12 +843,18 @@ def load(
             raise Refused(_words(error)) from None
         hostname = own["tailscale_hostname"].value or registry.tailnet_label(machine=machine)
         per_vm[machine] = {
-            "vm": _vm(own, machine, str(hostname), host_named, found, controller=controller, controllers=held),
+            "vm": _vm(own, machine, str(hostname), host_named, held, controller=controller, controllers=controllers),
             "reach": _reach(own, known_hosts, control_dir),
         }
     password = found.get(("vm_password", None))
     given = listed(
-        fleet, run, names, environ=environ, fleet_id=ours.fleet if ours else "", controller=controller, controllers=held
+        fleet,
+        run,
+        names,
+        environ=environ,
+        fleet_id=ours.fleet if ours else "",
+        controller=controller,
+        controllers=controllers,
     )
     machines_listed = {str(one["name"]) for one in given["machines"]}
 
@@ -835,9 +870,9 @@ def load(
             PLACEHOLDER,
             registry.tailnet_label(machine=PLACEHOLDER),
             host_named,
-            found,
+            held,
             controller=controller,
-            controllers=held,
+            controllers=controllers,
         ),
         "reach": _reach(values, known_hosts, control_dir),
         "hop": _hop(reached, values, control_dir),
@@ -850,7 +885,7 @@ def load(
             **_pool(fleet, name, host_named, values, known_hosts, client),
             "fleet": ours,
             "vault_keys": vault_keys,
-            "desired": _desired(values, tokens.get(name), password),
+            "desired": None if unvaulted else _desired(values, tokens.get(name), password),
         },
     }
 
@@ -875,7 +910,7 @@ def _pool(
     host: str,
     values: Mapping[str, overrides.Value],
     known_hosts: str,
-    client: Proxmox,
+    client: Proxmox | None,
 ) -> dict[str, object]:
     """What aw status's reader of the fleet reads by (lib/claude_vm/cli/status_pool.py): the host's client, its
     pool, what the token may read beyond it, the base template the settings name with what a build of it makes and

@@ -1073,6 +1073,17 @@ def test_cloud_init_s_user_is_the_record_s_and_the_setting_s_only_where_there_is
     assert said == {9010: "bot", 9011: "dev", 9012: "aw"}
 
 
+def test_a_vm_s_row_names_the_automation_account_its_record_names_which_a_controller_logs_in_as(tmp_path) -> None:
+    """Review 646's H1: status's VM row carries its record's automation account ("" where the record names none), the
+    account a controller's reach logs in as (control/service/opened.py's found); a VM with no record has none."""
+    pool = status_pool.Pool(_given(tmp_path))
+    pool.read[9010] = status_pool._Read({"vmid": 9010, "name": "delta"}, {"stage": "finished", "automation": "bot"})
+    pool.read[9011] = status_pool._Read({"vmid": 9011, "name": "echo"}, {"stage": "finished"})
+    vms = [{"vmid": number, "name": name} for number, name in ((9010, "delta"), (9011, "echo"), (9012, "foxtrot"))]
+    rows = {row["name"]: row.get("automation") for row in pool.fleet(None, {"vms": vms}, [])["vms"]}
+    assert rows == {"delta": "bot", "echo": "", "foxtrot": None}, rows
+
+
 # ------------------------------------------------------------------------------------------ the certificate ----
 
 

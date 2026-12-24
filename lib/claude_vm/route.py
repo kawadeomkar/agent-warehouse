@@ -169,10 +169,7 @@ def addresses_of(name: object, limit: float | None = None) -> list[str]:
     found: list[str] = []
 
     def resolve() -> None:
-        try:
-            found.extend(str(info[4][0]) for info in socket.getaddrinfo(str(name), None, proto=socket.IPPROTO_TCP))
-        except (OSError, UnicodeError, ValueError):
-            pass
+        found.extend(resolved(name))
 
     lookup = threading.Thread(target=resolve, name="route-resolve", daemon=True)
     lookup.start()
@@ -180,6 +177,15 @@ def addresses_of(name: object, limit: float | None = None) -> list[str]:
     if lookup.is_alive():
         return []
     return sorted(set(found))
+
+
+def resolved(name: object) -> list[str]:
+    """``name``'s addresses as this machine resolves it now, in this thread, waiting as long as the lookup takes: for a
+    process its caller's deadline ends (cli/status_given.py's own_hop); none for a name that does not resolve."""
+    try:
+        return sorted({str(info[4][0]) for info in socket.getaddrinfo(str(name), None, proto=socket.IPPROTO_TCP)})
+    except (OSError, UnicodeError, ValueError):
+        return []
 
 
 def account(value: object) -> str:

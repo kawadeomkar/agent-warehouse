@@ -31,6 +31,7 @@ from claude_vm.control.keys import service as keys_service
 from claude_vm.control.keys import store as keys_store
 from claude_vm.control.service import approvals, keyfiles, passkeys
 from claude_vm.control.service import controller as acts
+from claude_vm.schema.patterns import PATTERNS
 from claude_vm.schema.words import EXITS, VERBS
 
 CONTROLLER = "6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
@@ -132,12 +133,17 @@ def test_control_at_a_computer_whose_record_names_no_controller_is_refused(capsy
 
 
 def test_one_word_at_a_time_is_refused_with_nothing_asked(tmp_path: Path) -> None:
+    """More than one word or option, or none, is refused with nothing asked, in a sentence that names every word the
+    pattern takes and every option (review 639's L4: app among them)."""
     controller = _keyed(tmp_path / "controller")
     both = _ask(controller, {"reboot": True, "update": "3.2.0"}, Fake({}))
     none = _ask(controller, {"reboot": False}, Fake({}))
     empty = _ask(controller, {"word": ""}, Fake({}))
     assert both[0] == none[0] == empty[0] == EXITS["refused"] and both[3] == none[3] == empty[3] == 0
     assert both[2] == none[2] == empty[2] == control.ONE + "\n"
+    shown = PATTERNS["control_word"].examples
+    assert control.WORDS == shown and f"one word ({', '.join(shown[:-1])} or {shown[-1]})" in control.ONE
+    assert all(f"--{name.replace('_', '-')}" in control.ONE for name in control.FIELDS if name != control.WORD)
 
 
 def test_unlock_is_refused_before_anything_is_asked_where_no_passphrase_is_typed_and_says_each_refusal(

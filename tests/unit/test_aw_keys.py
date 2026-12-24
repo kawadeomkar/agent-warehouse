@@ -183,6 +183,7 @@ def _agent(
     listening: bool = True,
     mode: int | None = None,
     full: bool = False,
+    hurried: bool = False,
 ) -> Iterator[str]:
     """A stand-in agent holding blobs, at a socket of the test's own in a folder of its own (_short): it answers each
     request of identities as an agent does, or with answer's bytes in its place, a byte each step seconds where step is
@@ -238,7 +239,9 @@ def _agent(
                 thread.join(5)
             for each in kept:
                 each.close()
-    assert all(each == struct.pack(">IB", 1, keys.AGENT_REQUEST) for each in asked), asked
+    # hurried, the client's deadline cut to WAITING's 0.1 s: a loaded runner can spend it between the connect and the
+    # request, so the client gives up having sent nothing, read here as b"" (A69). Any bytes it sent are the request.
+    assert all(each == struct.pack(">IB", 1, keys.AGENT_REQUEST) or (hurried and each == b"") for each in asked), asked
 
 
 def test_the_keys_offered_are_the_agent_s_the_identity_file_s_and_the_default_files(tmp_path) -> None:
@@ -431,7 +434,7 @@ def test_an_agent_is_none_its_list_or_unread_and_only_unread_refuses(case, monke
     if case == "mode 000" and os.geteuid() == 0:
         pytest.skip("root connects through a socket of mode 000")
     given, did = ANSWERS[case]
-    with _agent(_blob(C), **given) as agent:
+    with _agent(_blob(C), hurried=case in WAITING, **given) as agent:
         env = {"HOME": str(tmp_path), "SSH_AUTH_SOCK": agent}
         if did is None or did == "listed":
             assert _bounded(keys.agent_keys, agent) == (None if did is None else (_blob(C),))

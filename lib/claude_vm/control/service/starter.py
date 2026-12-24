@@ -152,12 +152,14 @@ class Units:
         self.held: dict[str, Held] = {}
         self.until: dict[str, float] = {}
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
-        """The job's unit started, handed its folder, and handed the grant its admitted method and arguments ask;
-        NotStarted, the connection closed, where its unit does not answer, answers with no unit's name or no files for
-        its result and its events, or does not redeem the grant opened for it; a unit that answered is stopped, and a
-        grant opened closed; Refused BUSY, the job alive no longer, where the job socket is stopped (the updater's
-        switch). A cancel goes on the connection only once the grant is redeemed."""
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
+        """The job's unit started, handed its folder and the grant its admitted method and arguments ask (with hosts,
+        the machines the service handed it by identity, a renewal's); NotStarted, the connection closed, where its unit
+        does not answer, answers with no unit's name or no files for its result and events, or does not redeem its
+        grant; a unit that answered is stopped, a grant opened closed; Refused BUSY, the job alive no longer, where the
+        job socket is stopped (the updater's switch). A cancel goes on the connection only once it is redeemed."""
         import asyncio
 
         self.until[job] = self.clock() + self.pending
@@ -171,7 +173,7 @@ class Units:
         try:
             held = self.held[job] = _held(said, handed)
             await asyncio.to_thread(_kept, Path(folder), held)
-            grant = await self._opened(job, held.unit, method, arguments)
+            grant = await self._opened(job, held.unit, method, arguments, hosts)
             writer.write(job_main.framed({"grant": grant}))
             await writer.drain()
             redeemed = (await self._answer(reader)).get("redeemed") is True
@@ -236,15 +238,18 @@ class Units:
             return False
         return True
 
-    async def _opened(self, job: str, unit: str, method: str, arguments: Mapping[str, object]) -> str | None:
+    async def _opened(
+        self, job: str, unit: str, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...]
+    ) -> str | None:
         from claude_vm.control.keys.client import Keys
 
         asked = self.grants(method, arguments)
         if asked is None:
             return None
+        given = {"job_id": job, "kind": asked[0], "target": asked[1], "unit": unit}
         keys = await Keys.connect(self.keys)
         try:
-            opened = await keys.ask(OPEN, {"job_id": job, "kind": asked[0], "target": asked[1], "unit": unit})
+            opened = await keys.ask(OPEN, {**given, "hosts": ",".join(hosts)} if hosts else given)
         finally:
             await keys.aclose()
         grant = opened.get("grant")

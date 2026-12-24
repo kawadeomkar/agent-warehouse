@@ -287,11 +287,15 @@ def keyed(password: Secret | None, key: Secret | None) -> str:
     return hmac.new(key.reveal().encode(), message, hashlib.sha256).hexdigest()
 
 
+def asks(settings: Mapping[str, Value]) -> bool:
+    """Whether settings ask sudo for the VMs' password: passwordless sudo set off."""
+    held = settings.get(PASSWORDLESS)
+    return held is not None and held.value is False
+
+
 def choices(name: str, settings: Mapping[str, Value], *, password: Secret | None, key: Secret | None) -> Choices:
     """name's choices: the password's keyed digest where passwordless sudo is off, so that layer 1 puts it there."""
-    held = settings.get(PASSWORDLESS)
-    off = held is not None and held.value is False
-    return Choices(name, keyed(password, key) if off else "")
+    return Choices(name, keyed(password, key) if asks(settings) else "")
 
 
 def _skipped(parts: tuple[str, ...]) -> bool:

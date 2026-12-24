@@ -97,7 +97,7 @@ STAND_IN = (
     "if sys.argv[1:2] == ['-G']:\n"
     "    sys.exit(0)\n"
     "given = sys.stdin.buffer.read()\n"
-    "words = ('store', 'restore', 'tailnet', 'computer', 'name', 'passkey', 'approvers', 'saves', 'hand')\n"
+    "words = ('store', 'restore', 'tailnet', 'computer', 'name', 'passkey', 'approvers', 'saves', 'hand', 'import')\n"
     "step = next((w for w in words if w in sys.argv[-1].split()), 'stub')\n"
     "text = given.decode(errors='replace')\n"
     "with open(here / 'calls.jsonl', 'a') as calls:\n"
@@ -147,6 +147,7 @@ COMPUTED = {
 }
 RENAMED = {"ok": True, "said": "The controller answers as aw-control.tail0000.ts.net: v1.0.0 is installed."}
 HANDED_OVER = {"ok": True, "handed": True, "said": "The controller aw-control.tail0000.ts.net is handed over."}
+IMPORTED = {"ok": True, "imported": True, "said": "The controller imported the fleet."}
 SIGNED = {"ok": True, "signed": True, "said": "The passkey of laptop is enrolled: it approves."}
 LINKED = {
     "ok": True,
@@ -842,6 +843,7 @@ def _released(root: Path) -> Path:
 
 
 HANDED = {"name": [RENAMED], "passkey": [SIGNED], "approvers": [APPROVED], "saves": [KEPT], "hand": [HANDED_OVER]}
+HANDED |= {"import": [IMPORTED]}
 
 
 def _ssh(folder: Path, guard, answer: object, status: int = 0, said: str = "", **steps: list[object]) -> Path:
@@ -1073,8 +1075,10 @@ def test_control_asks_the_yes_after_the_login_and_files_the_vmid_before_the_clon
     assert status == 0 and [each["address"] for each in seen] == ["192.0.2.30/24"]
     vmid = seen[0]["vmid"]
     assert out.startswith(f"The control VM control-asked (VMID {vmid}) runs at 192.0.2.30")
-    handed = [INSTALLED, STORED, JOINED, COMPUTED, RENAMED, SIGNED, APPROVED, KEPT, HANDED_OVER]
-    assert f"{' '.join(each['said'] for each in handed)} {control.FORGOTTEN} The fleet's record (" in out
+    handed = [INSTALLED, STORED, JOINED, COMPUTED, RENAMED, SIGNED, APPROVED, KEPT, IMPORTED, HANDED_OVER]
+    # test: card L19c, the export imported before the last ssh, and with no VM to take the vault gone at once
+    unvaulted = "Every VM the hand-over handed answers to the fleet key alone: this computer's vault"
+    assert f"{' '.join(each['said'] for each in handed)} {control.FORGOTTEN} {unvaulted}" in out
     # Step 4's ssh, once the login is closed, takes the words way gave, a jump of the person's own read with their
     # configuration (review 563's M1).
     sent = json.loads((tmp_path / "yes" / "ssh" / "argv.json").read_text())
@@ -1198,7 +1202,19 @@ def test_a_run_again_after_the_clone_s_answer_was_lost_goes_on_from_its_clone(
         access.Administrator, "resources", lambda self, kind: lagging.pop() if lagging else listed(self, kind)
     )
     status, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
-    assert (status, control.recorded(folder), lagging) == (0, {**kept, "fleet_key": FLEET_KEY}, [])
+    out, err = capsys.readouterr()
+    said = control.recorded(folder) or {}
+    imported, vault = said.get("imported"), said.get("export_vault")
+    # test: review 645's H1, the export kept is of another vault than this home's, so the last step writes it again
+    renewed = {"export": said.get("export"), "export_vault": vault, "imported": imported, "imported_vault": vault}
+    assert isinstance(vault, str) and len(vault) == 64 and vault != kept.get("export_vault")
+    again = {**kept, "fleet_key": FLEET_KEY, **renewed, "export_hosts": kept["hosts"]}
+    assert (status, lagging) == (0, [])
+    assert {key: (said.get(key), again.get(key)) for key in {*said, *again} if said.get(key) != again.get(key)} == {}
+    assert isinstance(imported, str) and len(imported) == 64 and said.get("export") != kept["export"]
+    assert control.EXPORT_VAULT_CHANGED in out and Path(str(said.get("export"))).is_file()
+    # test: review 646, the host's hop has no key in the person's known-hosts files, so the export says it carries none
+    assert export.UNKEYED.format(host="pve") in " ".join((out + err).split())
     named = [
         entry
         for entry in _pve(base, "GET", "cluster/resources", type="vm")["data"]
@@ -1535,6 +1551,8 @@ def test_a_moved_export_is_written_again_and_export_names_the_place_where_the_ho
     )
     out = capsys.readouterr().out
     assert rerun[0] == 0 and control.EXPORTED.format(target=again) in out
+    # test: review 646, the line the export ends with names the host whose hop has no key carried
+    assert export.UNKEYED.format(host="pve") in " ".join(out.split())
     assert [each for each in rerun[1] if each.endswith((control.EXPORT_ASK, control.EXPORT_AGAIN))] == [
         control.EXPORT_ASK,
         control.EXPORT_AGAIN,
@@ -1846,6 +1864,13 @@ def test_the_last_step_s_login_refused_left_or_lacking_keeps_what_was_made_and_s
     assert mark.parse(_comment(host[0])) == mark.Mark(fleet_id.fleet, mark.NONE)
     assert _calls(tmp_path / case / "ssh", "hand") == [] and _all_closed(logins, closed)
     assert len(checked) == (1 if case in ("refused", "left") else 2)
+    if case == "refused":
+        monkeypatch.setattr(init_api, "_logged_in", logged)
+        _copied(tmp_path / case, tmp_path / "again")
+        again, _ = _control(host, pki, tmp_path / "again", monkeypatch, login, engine_guard, **given)
+        out = capsys.readouterr().out
+        # test: review 649's L4, the first run imported this vault's export of these hosts, so none is written again
+        assert again == 0 and control.IMPORTED_ALREADY in " ".join(out.split()), out
 
 
 def _marks(host, two) -> tuple[str, str]:

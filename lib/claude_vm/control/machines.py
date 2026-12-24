@@ -136,6 +136,12 @@ def _file_said(found: keylines.File) -> str:
     return FILE_SAID[found.state].format(file=found.file, why=found.why)
 
 
+def fleet_account(automation: str, user: str) -> str:
+    """The account a VM's fleet key is put on, and a controller's reach logs in as (control/job/reach.py): the
+    automation account its record names, else vm_user's (user)."""
+    return automation or user
+
+
 async def _one(
     ctx: Context,
     host: Host,
@@ -159,7 +165,7 @@ async def _one(
     [target] = found.targets
     if not target.address:
         raise Refused(UNADDRESSED.format(name=name))
-    account = target.record.automation if target.record is not None and target.record.automation else target.user
+    account = fleet_account(target.record.automation if target.record is not None else "", target.user)
     try:
         [reached] = await route.targets([dataclasses.replace(target, user=account)])
         master = await route.ensure(reached)

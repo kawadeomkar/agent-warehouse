@@ -323,6 +323,19 @@ def test_an_administrator_s_token_without_privilege_separation_makes_every_objec
             assert [bridge.iface for bridge in engine.bridges(NODE)] == [BRIDGE]
 
 
+def test_a_user_s_tokens_null_or_left_out_are_none_and_any_other_form_is_malformed() -> None:
+    """PVE 9.2.27 lists a user with no tokens as "tokens": null (X19): read, as a key left out is, as no tokens; a
+    list is read token by token, and tokens of any other form, falsy ones among them, stay Malformed (A70)."""
+    token = {"tokenid": "fleet", "comment": "c", "privsep": 1, "expire": 0}
+    assert access._user({"userid": USER, "tokens": None}) == access.FoundUser(USER, "", ())
+    assert access._user({"userid": USER}) == access.FoundUser(USER, "", ())
+    found = access._user({"userid": USER, "tokens": [token]})
+    assert found.tokens == (access.FoundToken(f"{USER}!fleet", "c", True, 0),)
+    for other in ("", 0, False, {}, "fleet", [None]):
+        with pytest.raises(Malformed):
+            access._user({"userid": USER, "tokens": other})
+
+
 @pytest.mark.parametrize(
     ("call", "error"),
     [

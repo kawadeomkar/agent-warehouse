@@ -24,9 +24,12 @@
 {%- set again = program ~ ' code ' ~ name ~ code_editor_flag | default('') -%}
 {#- With more than one host, the host the VM is on, ending every line that names it (claude_host_flag). -#}
 {%- set on = claude_host_flag | default('') -%}
+{#- At a client of a controller, the controller aw code asked the VM's road of (code_client): the VM is the
+    controller's fleet's, reached through its jump, its alias and host key aw code's from the controller's answer. -#}
+{%- set client = code_client | default('') -%}
 # {{ name }}
 
-{% if vm.machine | default(false) %}A machine machines.yml lists{% else %}VM {{ vm.vmid }} on {{ 'Proxmox host **' ~ claude_ssh_origin ~ '**, node' if on else 'Proxmox node' }} **{{ vm.node }}**{% endif %} · written by `{{ program }} code` on your machine · not in any repository · edits here are overwritten
+{% if client %}A VM of the fleet of the controller **{{ client }}**, reached through its jump{% elif vm.machine | default(false) %}A machine machines.yml lists{% else %}VM {{ vm.vmid }} on {{ 'Proxmox host **' ~ claude_ssh_origin ~ '**, node' if on else 'Proxmox node' }} **{{ vm.node }}**{% endif %} · written by `{{ program }} code` on your machine · not in any repository · edits here are overwritten
 {% if on %}
 <!-- agent-warehouse:on{{ on }} -->
 {% endif %}
@@ -56,8 +59,12 @@ Opening the window fills this in; "Tasks: Run Task", **Session notes** refreshes
 | Machine | {{ vm.maxcpu }} cores · {{ '%g' | format(((vm.maxmem | int) / gib) | round(1)) }} GiB memory{% if vm.maxdisk | default(0) | int > 0 %} · {{ '%g' | format(((vm.maxdisk | int) / gib) | round(1)) }} GiB disk{% endif %} |
 {% endif %}
 | User | `{{ vm_user }}` · projects in `{{ code_root }}` |
-| LAN address | `{{ vm.address }}` ({{ 'as machines.yml lists it' if vm.machine | default(false) else 'DHCP, as the guest agent reported it' }}) |
+| LAN address | `{{ vm.address }}` ({{ 'as the controller gives it' if client else ('as machines.yml lists it' if vm.machine | default(false) else 'DHCP, as the guest agent reported it') }}) |
+{% if client %}
+| SSH alias | `{{ name }}`, through the controller's jump (`{{ again }}` on your machine writes it again) |
+{% else %}
 | SSH alias | `{{ name }}` (`{{ program }} deploy --only ssh-config{{ on }}` on your machine refreshes it) |
+{% endif %}
 
 ## Reach this {{ 'machine' if vm.machine | default(false) else 'VM' }}
 
@@ -138,7 +145,9 @@ What the project writes on your machine outside its checkout, and what it has an
 {% set home = code_here_home | default('', true) %}
 {% set known = claude_ssh_known_hosts_file | default('', true) %}
 {% set known = '~' ~ known[home | length:] if home and known.startswith(home ~ '/') else (known or '~/.ssh/agent-warehouse.known_hosts') %}
-{% if vm.machine | default(false) %}
+{% if client %}
+- **"REMOTE HOST IDENTIFICATION HAS CHANGED"** after the VM was made again: `{{ again }}` on your machine files the key the controller holds for it, once the controller's deploy has filed its new one.
+{% elif vm.machine | default(false) %}
 - **"REMOTE HOST IDENTIFICATION HAS CHANGED"** after the machine was installed again: `{{ program }} deploy {{ name }}` on your machine adopts it again and files its new key.
 {% else %}
 - **"REMOTE HOST IDENTIFICATION HAS CHANGED"** after a rename in Proxmox (its next boot made new host keys): `ssh-keygen -R {{ vm.key_alias | default(vm.address, true) }} -f {{ known }}` on your machine.

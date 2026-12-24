@@ -344,6 +344,31 @@ def test_add_takes_one_key_s_line_in_the_product_s_form_and_nothing_else() -> No
         assert verb.adding(bad) is None, bad
 
 
+def test_only_leaves_the_kept_key_s_lines_alone_and_changes_nothing_where_no_file_holds_one(tmp_path) -> None:
+    """L19c: keylines-only takes every other key's line out of each file, comments and blank lines kept, once a file
+    holds a line of the key to keep; where none does (none at all, or a copy commented out), nothing changes."""
+    home, path = _home(tmp_path, f"# keys\n{P}\n{C}\n\n{_key(OTHER, 'x', 'restrict')}\n".encode())
+    second = home / ".ssh" / "authorized_keys2"
+    second.write_text(f"{P}\n")
+    words = [WORD, ".ssh/authorized_keys2", "%h/nowhere/keys"]
+    assert verb.only(words, str(home), ACCOUNT, _fp(CTL)) == {
+        "files": [
+            {"file": WORD, "state": "removed", "removed": 2},
+            {"file": ".ssh/authorized_keys2", "state": "removed", "removed": 1},
+            {"file": "%h/nowhere/keys", "state": "absent"},
+        ]
+    }
+    assert (path.read_text(), second.read_text()) == (f"# keys\n{C}\n\n", "")
+    for before in (f"{P}\n", f"#{C}\n{P}\n"):
+        path.write_text(before)
+        assert verb.only([WORD], str(home), ACCOUNT, _fp(CTL)) == {"unkept": True}
+        assert path.read_text() == before and _left(path.parent) == ["authorized_keys", "authorized_keys2"]
+    good = {"account": ACCOUNT, "files": [WORD], "keep": _fp(CTL)}
+    assert verb.keeping(good) == (ACCOUNT, [WORD], _fp(CTL))
+    for bad in ({**good, "keep": [_fp(CTL)]}, {**good, "keep": "SHA256:x"}, {**good, "files": []}, {**good, "line": C}):
+        assert verb.keeping(bad) is None, bad
+
+
 def test_the_group_is_kept_where_the_file_s_is_another_of_the_account_s(tmp_path) -> None:
     others = sorted(set(os.getgroups()) - {os.getegid()})
     if not others:
@@ -802,6 +827,47 @@ def test_the_engine_asks_the_verb_to_keep_this_computer_s_keys(monkeypatch, job)
     assert [verb for verb, _ in sent] == [keylines.REMOVE] and sent[0][1]["files"] == [WORD, ".ssh/third"], sent
 
 
+def test_only_is_refused_on_the_person_s_account_and_its_answer_held_to_its_shape(monkeypatch, job) -> None:
+    """L19c: the engine's only asks keylines-only to keep the key's fingerprint on an automation account, never on
+    vm_user's (the person's) nor where no vm_user is given, and takes its answer as removed's, or Unkept, and nothing
+    else; where sshd did not say its files, or names an AuthorizedKeysCommand, it asks nothing (Unproven, review 645's
+    M2), since no file's state could show the one key left."""
+    sent: list[tuple[str, object]] = []
+    answers: dict[str, object] = {keylines.CONNECTION: {"connection": None}, keylines.FILES: {"files": [WORD]}}
+
+    async def helper(job, target, verb, *, asked=None, **named) -> remote.Outcome:
+        sent.append((verb, asked))
+        return _answer(answers[verb])
+
+    monkeypatch.setattr(remote, "helper", helper)
+    auto = runner.machine("agent-warehouse-machine-alpha", "192.0.2.1", "aw-auto", Path("/nonexistent"))
+    for person in ("aw-auto", ""):
+        with pytest.raises(keylines.Refused, match="the person's own"):
+            asyncio.run(keylines.only(job, auto, _public(CTL), person=person, env={}))
+    assert sent == []
+    unproven = []
+    for files in ({"error": "sshd"}, {"files": [WORD], "command": True}):
+        answers[keylines.FILES] = files
+        unproven.append(asyncio.run(keylines.only(job, auto, _public(CTL), person=ACCOUNT, env={})))
+    assert unproven == [keylines.Unproven(keylines.DEFAULTED), keylines.Unproven(keylines.SSHD, True)]
+    assert keylines.ONLY not in [verb for verb, _ in sent]
+    answers[keylines.FILES] = {"files": [WORD]}
+    said = []
+    for answer in (
+        {"files": [{"file": WORD, "state": "removed", "removed": 2}]},
+        {"unkept": True},
+        {"unkept": False},
+    ):
+        answers[keylines.ONLY] = answer
+        said.append(asyncio.run(keylines.only(job, auto, _public(CTL), person=ACCOUNT, env={})))
+    assert said == [
+        keylines.Removed((keylines.File(WORD, "removed", count=2),), keylines.SSHD),
+        keylines.Unkept(),
+        keylines.NotReached(keylines.BAD_ANSWER),
+    ]
+    assert sent[-1] == (keylines.ONLY, {"account": "aw-auto", "files": [WORD], "keep": _fp(CTL)})
+
+
 async def _sent(sent: list, verb: str, asked: object, answer: object) -> remote.Outcome:
     sent.append((verb, asked))
     return _answer(answer)
@@ -990,6 +1056,21 @@ def test_add_puts_the_fleet_s_line_beside_the_person_s_once(tmp_path, engine_gua
         found = asyncio.run(keylines.add(job, target(alpha), _public(CTL), fleet=FLEET, controller=CONTROLLER, **on))
         assert found == keylines.Added(WORD, state, keylines.SSHD), found
     assert path.read_text() == f"{P}\n{C}\n"
+
+
+def test_only_leaves_the_fleet_s_line_alone_on_the_account(tmp_path, engine_guard, job) -> None:
+    """L19c: on a machine, keylines-only takes the person's line off the account its sshd reads keys for, the fleet's
+    kept; run again it takes nothing more."""
+    alpha = _reached(tmp_path, engine_guard)
+    path = _keys_in(alpha, WORD, f"{P}\n{C}\n")
+    sshd, _ = _sshd(tmp_path, "authorizedkeysfile .ssh/authorized_keys")
+    on = {"env": _env(), "python": "python3", "become_exe": "sudo", "stand_in": str(sshd)}
+    found = [asyncio.run(keylines.only(job, target(alpha), _public(CTL), person="nobody", **on)) for _ in range(2)]
+    assert found == [
+        keylines.Removed((keylines.File(WORD, "removed", count=1),), keylines.SSHD),
+        keylines.Removed((keylines.File(WORD, "unchanged"),), keylines.SSHD),
+    ], found
+    assert path.read_text() == f"{C}\n"
 
 
 def test_where_sudo_refuses_the_default_files_are_read_and_sshd_never_run(tmp_path, engine_guard, job) -> None:

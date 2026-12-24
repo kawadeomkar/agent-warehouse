@@ -392,8 +392,8 @@ globs that name the files it rests on as well as they can, and its test holds it
   under one name: card L46a). Read [§16.11](docs/architecture/engine/11-control.md) first (`test_control_jobs.py`).
 - **No job waits on a person** (but GitHub's first sign-in: L21e). Read [§16.11](docs/architecture/engine/11-control.md)
   first (`test_control_signins.py`, `test_control_approvals.py`, `test_control_github_app.py`).
-- **The status read job changes nothing and holds its two credentials only for its run.** Read
-  [§16.11](docs/architecture/engine/11-control.md) first (`test_control_status_read.py`, `test_control_bootstrap.py`).
+- **The status read job changes nothing and holds its credentials only for its run; the service never reads the vault.** Read
+  [§16.11](docs/architecture/engine/11-control.md) first (`test_control_status_read.py`, `test_control_bootstrap.py`, `test_control_opened.py`).
 
 ## Architecture, and why it looks like this
 

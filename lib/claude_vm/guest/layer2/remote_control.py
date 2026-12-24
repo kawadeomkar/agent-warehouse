@@ -144,9 +144,15 @@ trap - EXIT
 
 
 def remote_control_wanted(settings: Mapping[str, object]) -> bool:
-    """Whether Remote Control is wanted on the machine: claude_code_remote_control, and no Anthropic API key set.
-    The one place it is decided."""
-    return settings.get("claude_code_remote_control") is True and claude_settings.api_key(settings) is None
+    """Whether Remote Control is wanted on the machine: claude_code_remote_control, and no Anthropic API key set
+    (wanted)."""
+    return wanted(settings.get("claude_code_remote_control"), claude_settings.api_key(settings) is not None)
+
+
+def wanted(remote_control: object, api_key: bool) -> bool:
+    """Whether Remote Control is wanted: claude_code_remote_control on, and no Anthropic API key set (api_key, which a
+    controller's status is told by the key holder, never its value: card L46j). The one place it is decided."""
+    return remote_control is True and not api_key
 
 
 def unit(settings: Mapping[str, object]) -> str:
@@ -393,7 +399,7 @@ class RemoteControl:
         return Found(False, service, path, actions, report, {"remote_control": ""})
 
     async def _on(self, ctx: Context, service: Unit, path: Unit, lines: Mapping[str, str]) -> Found:
-        account = _one_line("the machine's account", ctx.target.account)
+        account = _one_line("the machine's account", ctx.account)
         home = await ctx.run(_sh(HOME), limits=QUICK)
         if not (isinstance(home, runner.Done) and home.status == 0 and len(home.lines) == 1 and home.lines[0]):
             raise Failed(f"the account's home could not be read on the machine: {_failure(home)}")

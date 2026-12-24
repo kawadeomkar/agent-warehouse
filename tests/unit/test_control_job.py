@@ -65,6 +65,7 @@ KIND = "test.kind"
 UNIT = names.JOB_UNIT.replace("@", "@0-4242-990")
 INVOCATION = "0f" * 16
 GRANT = "grant-for-the-job"
+HANDED = tuple(f"agent-warehouse-{each}123-4567-89ab-cdef-0123456789ab" for each in ("01234", "56789"))
 VALUE = "hunter2-the-probe-key"
 FOREVER = 30
 
@@ -621,6 +622,8 @@ def test_the_units_run_the_job_under_its_account_with_the_mixed_kill_and_a_stop_
         "ReadOnlyPaths=/run",
         "TemporaryFileSystem=/dev/shm:mode=1777,nosuid,nodev,noexec",
         f"Environment=SSH_AUTH_SOCK={names.in_unit(names.AGENT_SOCKET)}",
+        # ssh starts a ProxyCommand with $SHELL, and the job's account's is nologin (L46a's Note, review 640's H2)
+        "Environment=SHELL=/bin/sh",
         f"RuntimeDirectory={names.JOBS_RUNTIME}/%i",
         "RuntimeDirectoryMode=0700",
         # a job's short-lived files on the tmpfs of its runtime directory, which no other job sees (L45)
@@ -780,7 +783,9 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
     assert [await each for each in early] == ([True] if redeemed else [])
     # the grant from what the service admitted, never from the inputs a job could have put in their place (470 H2)
     assert granted == [(KIND, {"target": "lab"})]
-    assert opened == [{"job_id": JOB, "kind": names.READ_STATUS, "target": "lab", "unit": UNIT}]
+    # with the machines the service handed it, by identity, fixed in the grant as it is opened (review 640's H1)
+    hosts = ",".join(HANDED)
+    assert opened == [{"job_id": JOB, "kind": names.READ_STATUS, "target": "lab", "unit": UNIT, "hosts": hosts}]
     assert stand_in.got[:2] == [{"id": JOB}, {"grant": GRANT}]
     assert ("grant.close" in order) == (not redeemed)
     # a unit that answered and then failed its start is stopped: nothing runs that the service said did not (470 L6)
@@ -802,9 +807,9 @@ async def test_the_service_opens_the_grant_for_the_unit_that_answered_and_tells_
 async def _started(units_: starter.Units, refused: str | None, by: str, stand_in: JobUnit) -> None:
     if refused is not None:
         with pytest.raises(starter.NotStarted, match=refused):
-            await units_.start(JOB, units_.folder / JOB, KIND, {"target": "lab"})
+            await units_.start(JOB, units_.folder / JOB, KIND, {"target": "lab"}, hosts=HANDED)
         return
-    await units_.start(JOB, units_.folder / JOB, KIND, {"target": "lab"})
+    await units_.start(JOB, units_.folder / JOB, KIND, {"target": "lab"}, hosts=HANDED)
     assert await units_.cancel(JOB, by)
     for _ in range(200):
         if len(stand_in.got) > 2:

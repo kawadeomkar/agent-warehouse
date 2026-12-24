@@ -97,6 +97,7 @@ TABLE = {
         "devices.set",
         "grant.close",
         "grant.open",
+        "host.key",
         "host.released",
         "input.put",
         "lock",
@@ -108,8 +109,19 @@ TABLE = {
     ],
     "bridge": ["input.put", "secret.put", "unlock"],
     "job": ["grant.redeem"],
-    "root": ["keys.make", "rekey", "secret.put", "slot.add", "slot.remove", "status", "unlock"],
-    "on a grant": ["host.file", "host.unfile", "input.take", "secret.get", "secret.put", "sign.jwt", "store.export"],
+    "root": ["host.file", "keys.make", "rekey", "secret.put", "slot.add", "slot.remove", "status", "unlock"],
+    "on a grant": [
+        "host.file",
+        "host.key",
+        "host.unfile",
+        "input.take",
+        "secret.get",
+        "secret.put",
+        "sign.jwt",
+        "status.facts",
+        "status.keyed",
+        "store.export",
+    ],
 }
 DEVICE_TABLE = {"computer": ["input.put", "secret.put", "unlock"], "agent": ["input.put"], "editor": []}
 GRANTS = {
@@ -118,10 +130,13 @@ GRANTS = {
         "put": [],
         "sign": [],
         "export": False,
-        "every_host": True,
+        "every_host": False,
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
+        "hosted": True,
+        "facts": True,
     },
     "apikey.check": {
         "get": [],
@@ -132,9 +147,12 @@ GRANTS = {
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
     },
     "signin.start": {
-        "get": [],
+        "get": ["hop_key"],
         "put": [],
         "sign": [],
         "export": False,
@@ -142,9 +160,12 @@ GRANTS = {
         "agent": True,
         "file": False,
         "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
     },
     "signin.complete": {
-        "get": [],
+        "get": ["hop_key"],
         "put": [],
         "sign": [],
         "export": False,
@@ -152,9 +173,25 @@ GRANTS = {
         "agent": True,
         "file": False,
         "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
+    },
+    "machine.take": {
+        "get": ["hop_key"],
+        "put": [],
+        "sign": [],
+        "export": False,
+        "every_host": False,
+        "agent": True,
+        "file": False,
+        "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
     },
     "credentials.renew": {
-        "get": ["github_access", "github_delivered", "github_login", "github_refused"],
+        "get": ["github_access", "github_delivered", "github_login", "github_refused", "hop_key"],
         "put": ["github_access", "github_delivered", "github_expires", "github_login", "github_refused"],
         "sign": [],
         "export": False,
@@ -162,6 +199,9 @@ GRANTS = {
         "agent": True,
         "file": False,
         "unfile": False,
+        "handed": True,
+        "hosted": False,
+        "facts": False,
     },
     "image.build": {
         "get": ["token"],
@@ -172,6 +212,9 @@ GRANTS = {
         "agent": True,
         "file": True,
         "unfile": True,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
     },
     "image.collect": {
         "get": ["token"],
@@ -182,6 +225,9 @@ GRANTS = {
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
     },
     "backup.export": {
         "get": [],
@@ -192,9 +238,12 @@ GRANTS = {
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
     },
     "credentials.mint": {
-        "get": ["github_app_id"],
+        "get": ["github_app_id", "hop_key"],
         "put": [],
         "sign": ["github_app_key"],
         "export": False,
@@ -202,6 +251,9 @@ GRANTS = {
         "agent": True,
         "file": False,
         "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
     },
     "credentials.app": {
         "get": ["github_app_id"],
@@ -212,6 +264,9 @@ GRANTS = {
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
     },
     "credentials.app.complete": {
         "get": ["github_app_id", "github_app_started"],
@@ -222,6 +277,9 @@ GRANTS = {
         "agent": False,
         "file": False,
         "unfile": False,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
     },
     "deploy": {
         "get": [
@@ -238,6 +296,9 @@ GRANTS = {
         "agent": True,
         "file": True,
         "unfile": True,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
     },
     "destroy": {
         "get": [
@@ -255,6 +316,9 @@ GRANTS = {
         "agent": True,
         "file": False,
         "unfile": True,
+        "handed": False,
+        "hosted": False,
+        "facts": False,
     },
 }
 LOG_MEMBERS = {"time", "grant", "job_id", "kind", "name", "version", "verb"}
@@ -328,7 +392,11 @@ def _unsealed(folder: Path, **given: object) -> Holder:
 
 
 async def _opened(holder: Holder, job_id: str = "job-1", kind: str = names.READ_STATUS) -> str:
-    opened = await _ok(holder, SERVICE, "grant.open", job_id=job_id, kind=kind, target="lab", unit=_unit(job_id))
+    """A grant of kind for lab, a read's opened with lab among its hosts (Allowed.hosted)."""
+    hosts = {"hosts": "lab"} if kind == names.READ_STATUS else {}
+    opened = await _ok(
+        holder, SERVICE, "grant.open", job_id=job_id, kind=kind, target="lab", unit=_unit(job_id), **hosts
+    )
     grant = opened["grant"]
     assert isinstance(grant, str)
     return grant
@@ -703,6 +771,85 @@ async def test_a_grant_is_redeemed_once_from_the_unit_it_names_alone_and_the_log
     assert digests == {hashlib.sha256(grant.encode()).hexdigest()[: service.DIGEST] for grant in (one, two)}
 
 
+CLIENT_KEY = "tskey-client-kFacts0CNTRL-TestOnly0000"
+FILED_A, FILED_B = (
+    "agent-warehouse-3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b",
+    "agent-warehouse-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+)
+
+
+@pytest.mark.anyio
+async def test_a_status_read_is_told_what_is_held_of_its_names_for_its_own_hosts_and_never_a_value(
+    tmp_path: Path,
+) -> None:
+    """Card L46j: a read's grant, opened with the hosts it reads, is told for each of them which of status's names the
+    store holds, whether the Tailscale key is an OAuth client's, and the identities filed for the fleet key; never a
+    value or a key line. A host it was not opened with, another kind's grant, and a hosts list on a kind that takes
+    none are refused and logged; its hosts' own tokens alone are its. Where sudo asks, it is told the VMs' password's
+    digest keyed with the host's own token, as configure keys it, never the password (review 653's H1)."""
+    from claude_vm.control.keys.relay import Agent
+    from claude_vm.guest import desired
+
+    folder, known = tmp_path / "keys", tmp_path / "known_hosts"
+    known.write_text(
+        f"{FILED_B} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB\n# {FILED_A} a comment\n{FILED_A},x ssh-rsa AAAAB\n"
+    )
+    holder = _unsealed(folder, agent=Agent(known, tmp_path / "agent"))
+    values = {
+        "anthropic_api_key": "sk-ant-api03-facts-key-0000",
+        "tailscale_auth_key": CLIENT_KEY,
+        "vm_password": "a-Password-0",
+    }
+    main = "aaaaaaaa-0000-4000-8000-00000000000a"
+    _kept(holder, {**values, "audit_token@lab": AUDIT, "audit_token@lab2": OTHER_AUDIT, "token@lab": main})
+    reader = await _redeemed(holder)
+    facts = await _ok(holder, reader, "status.facts", host="lab")
+    assert facts == {
+        "held": ["anthropic_api_key", "tailscale_auth_key"],
+        "blank": [],
+        "client": True,
+        "filed": [FILED_B, FILED_A],
+    }
+    assert _code(await _call(holder, reader, "secret.get", name="vm_password")) == "grant.refused"
+    keyed = desired.keyed(Secret(values["vm_password"]), Secret(main))
+    assert await _ok(holder, reader, "status.keyed", host="lab") == {"keyed": keyed}
+    assert keyed != desired.keyed(Secret(values["vm_password"]), Secret(AUDIT))
+    assert _code(await _call(holder, reader, "status.keyed", host="lab2")) == "grant.refused"
+    assert _code(await _call(holder, reader, "status.facts", host="lab2")) == "grant.refused"
+    assert _code(await _call(holder, reader, "secret.get", name="audit_token@lab2")) == "grant.refused"
+    other = await _redeemed(holder, "job-2", names.RENEW_GITHUB)
+    assert _code(await _call(holder, other, "status.facts", host="lab")) == "grant.refused"
+    assert _code(await _call(holder, other, "status.keyed", host="lab")) == "grant.refused"
+    # Another kind's grant opened with hosts of its own (the renewal's handed machines) is told nothing of them either.
+    handed = {"job_id": "job-4", "kind": names.RENEW_GITHUB, "target": "lab", "unit": _unit("job-4"), "hosts": FILED_A}
+    grant = (await _ok(holder, SERVICE, "grant.open", **handed))["grant"]
+    renewal = _job(_group("job-4"))
+    await _ok(holder, renewal, "grant.redeem", grant=grant)
+    assert _code(await _call(holder, renewal, "status.facts", host=FILED_A)) == "grant.refused"
+    hosted = {"job_id": "job-3", "kind": names.RENEW_GITHUB, "target": "lab", "unit": _unit("job-3"), "hosts": "lab"}
+    assert _code(await _call(holder, SERVICE, "grant.open", **hosted)) == "arguments"
+    named = {**hosted, "kind": names.READ_STATUS, "hosts": FILED_A}
+    assert _code(await _call(holder, SERVICE, "grant.open", **named)) == "arguments"
+    written = (folder / service.LOG).read_text()
+    assert not any(
+        value in written + json.dumps(facts) for value in (*values.values(), main, "AAAAC3NzaC1lZDI1NTE5AAAAIB")
+    )
+    said = [
+        (line["verb"], line["name"], line.get("refused"))
+        for line in _log(folder)
+        if line["verb"] in ("status.facts", "status.keyed")
+    ]
+    assert said == [
+        ("status.facts", "lab", None),
+        ("status.keyed", "lab", None),
+        ("status.keyed", "lab2", "grant.refused"),
+        ("status.facts", "lab2", "grant.refused"),
+        ("status.facts", "lab", "grant.refused"),
+        ("status.keyed", "lab", "grant.refused"),
+        ("status.facts", None, "grant.refused"),
+    ]
+
+
 @pytest.mark.anyio
 async def test_a_name_outside_the_grant_s_kind_and_target_is_refused_and_logged(tmp_path: Path) -> None:
     folder = tmp_path / "keys"
@@ -710,10 +857,11 @@ async def test_a_name_outside_the_grant_s_kind_and_target_is_refused_and_logged(
     holder = _unsealed(folder, kinds={**service.GRANTS, "test.one_host": one_host})
     _kept(holder, {"token@lab": HOST_UUID, "audit_token@lab": AUDIT, "audit_token@lab2": OTHER_AUDIT})
     reader = await _redeemed(holder)
-    assert await _ok(holder, reader, "secret.get", name="audit_token@lab2") == {"value": OTHER_AUDIT, "version": 1}
+    assert await _ok(holder, reader, "secret.get", name="audit_token@lab") == {"value": AUDIT, "version": 1}
     refusals = [
+        ("secret.get", {"name": "audit_token@lab2"}, "grant.refused"),
         ("secret.get", {"name": "token@lab"}, "grant.refused"),
-        ("secret.get", {"name": "vm_password"}, "grant.refused"),
+        ("secret.get", {"name": "github_token"}, "grant.refused"),
         ("secret.get", {"name": "no_such_secret"}, "secret.unknown"),
         ("secret.put", {"name": "probe_key", "value": PROBE}, "grant.refused"),
         ("sign.jwt", {"name": "probe_key", "issuer": "1"}, "grant.refused"),
@@ -731,8 +879,9 @@ async def test_a_name_outside_the_grant_s_kind_and_target_is_refused_and_logged(
     assert _code(await _call(holder, narrow, "secret.put", name="audit_token@lab", value=CODE)) == "secret.value"
     refused = [(line["verb"], line["name"], line["refused"]) for line in _log(folder) if "refused" in line]
     assert refused == [
+        ("secret.get", "audit_token@lab2", "grant.refused"),
         ("secret.get", "token@lab", "grant.refused"),
-        ("secret.get", "vm_password", "grant.refused"),
+        ("secret.get", "github_token", "grant.refused"),
         ("secret.get", None, "secret.unknown"),
         ("secret.put", "probe_key", "grant.refused"),
         ("sign.jwt", "probe_key", "grant.refused"),
@@ -895,13 +1044,14 @@ async def test_no_verb_of_the_service_or_the_bridge_returns_a_value(tmp_path: Pa
     answered = []
     for peer in (SERVICE, BRIDGE):
         assert peer.role is not None
-        for method in sorted(service.METHODS[peer.role], key=list(calls).index):
+        # test: test_control_relay.py's road test; host.key answers a public host key, never a secret.
+        for method in sorted(service.METHODS[peer.role] - {service.HOST_KEY}, key=list(calls).index):
             reply = await _call(holder, peer, method, **calls[method])
             assert "result" in reply, (peer, method, reply)
             said = json.dumps(reply)
             assert [canned for canned in CANNED if canned in said] == [], (peer, method)
             answered.append((str(peer.role), method))
-    assert len(answered) == len(service.METHODS[Role.SERVICE]) + len(service.METHODS[Role.BRIDGE])
+    assert len(answered) == len(service.METHODS[Role.SERVICE]) - 1 + len(service.METHODS[Role.BRIDGE])
     assert holder.store is not None and holder.store.names()["github_token"] == 2
 
 
@@ -949,7 +1099,10 @@ async def test_no_canned_secret_is_in_the_release_log(tmp_path: Path, monkeypatc
     lines = _log(folder)
     verbs = [line["verb"] for line in lines]
     assert verbs.count("secret.get") == 2 and "input.take" in verbs and "sign.jwt" in verbs and "store.export" in verbs
-    assert all(line.keys() == LOG_MEMBERS for line in lines)
+    # A read's grant is opened with its hosts (Allowed.hosted), its open's line their count; the App's with none.
+    assert (lines[0]["verb"], lines[0]["kind"]) == ("grant.open", names.READ_STATUS)
+    assert lines[0].keys() == LOG_MEMBERS | {"hosts"}
+    assert all(line.keys() == LOG_MEMBERS for line in lines[1:])
     assert [canned for canned in (*CANNED, text.splitlines()[1]) if canned in written + exported] == []
     assert os.stat(folder / service.LOG).st_mode & 0o777 == 0o600
 

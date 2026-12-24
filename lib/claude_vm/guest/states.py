@@ -108,10 +108,11 @@ async def document(
     python: str = bundle.PYTHON,
     become_exe: str = remote.SUDO,
     installed: remote.Installed | None = None,
+    root: bool = False,
 ) -> dict[str, object]:
-    """What the probe read on target for ask, the probe's ask (asked's): as root where a part of AS_ROOT is asked,
-    and where sudo refuses that, as the user once more within what is left of limits.seconds, root's part said not
-    read; in status's shape."""
+    """What the probe read on target for ask, the probe's ask (asked's): as root where a part of AS_ROOT is asked, or
+    root is true (another account's read), and where sudo refuses that, but for root, as the user once more within
+    what is left of limits.seconds, root's part said not read; in status's shape."""
     if not isinstance(limits, runner.Limits):
         raise runner.Refused("limits is a Limits")
     until = time.monotonic() + limits.seconds
@@ -122,12 +123,12 @@ async def document(
             target,
             "probe",
             asked=dict(ask),
-            as_root=bool(AS_ROOT & set(ask)),
+            as_root=root or bool(AS_ROOT & set(ask)),
             password=password,
             limits=limits,
             **common,
         )
-        if not (isinstance(outcome, remote.NotRun) and outcome.sudo):
+        if root or not (isinstance(outcome, remote.NotRun) and outcome.sudo):
             return _document(outcome)
         alone = {key: value for key, value in ask.items() if key not in AS_ROOT}
         left = until - time.monotonic()

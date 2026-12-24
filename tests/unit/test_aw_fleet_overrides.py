@@ -45,11 +45,14 @@ TYPED = "swordfish-0000"
 # Each module of fleet/ that replaces a file through store.replace, with what it writes. A card whose module writes a
 # file of its own (the vault, fleet.json) adds its line here, with why, in the same commit.
 REPLACES = {
+    "lib/claude_vm/fleet/hopkeys.py": "hop_keys, the Proxmox hosts' SSH host keys a controller keeps, by keep alone,"
+    " whole at 0600 under a lock of its own (card L46d)",
     "lib/claude_vm/fleet/overrides.py": "the three files of overrides, by set and unset, and client.yml's current_host"
     " by set_current",
     "lib/claude_vm/fleet/files.py": "fleet.json, by record.write through files.write, its one writer of a file, which"
     " makes the file's folder through files.folder first; and vault.age, by sealed.py's create, write, put and remove"
-    " through it, the ciphertext alone",
+    " through it, the ciphertext alone; and the take's two marks (review 645): taken.py's keep of the VMs taken, and"
+    " export.py's keyed in the bootstrap's record",
     "lib/claude_vm/fleet/hosts.py": "a host's host.yml and its anchor, by write alone, through _commit"
     " (tests/unit/test_aw_fleet_host_writer.py holds that)",
     "lib/claude_vm/fleet/settings_verb.py": "settings edit's document, in a folder of its own that tempfile makes and"
@@ -615,6 +618,8 @@ def test_the_vault_key_s_two_settings_are_read_typed_through_one_reader(name: st
 KEY_SETTINGS = ("vault_key_file", "vault_key_command")
 KEY_READERS = {
     "lib/claude_vm/fleet/overrides.py": "vault_key, the one reader",
+    "lib/claude_vm/control/client/taken.py": "unvaulted, which reads vault_key_file's layer alone, whether a person"
+    " named it (review 645's L4, §16.11), its value through vault_key",
 }
 
 

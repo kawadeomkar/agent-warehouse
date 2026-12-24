@@ -69,7 +69,9 @@ PLAN = jobs.Plan(
 
 
 class _Unit:
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         pass
 
     def busy(self) -> bool:

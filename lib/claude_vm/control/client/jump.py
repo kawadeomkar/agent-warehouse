@@ -48,11 +48,15 @@ class Machine(NamedTuple):
     tailnet: str = ""
 
 
+def named(controller: str) -> str:
+    """The name of the jump's own block for the controller of that ID."""
+    return f"{PREFIX}{controller}"
+
+
 def hop(controller: state.Controller) -> aliases.Hop:
     """The controller's jump as the aliases go through it: the jump's account at the controller's address."""
-    named = f"{PREFIX}{controller.controller}"
-    held = controller.known_hosts
-    return aliases.Hop(named, controller.address, names.JUMP, controller.controller, held, controller.editor_key)
+    held, own = controller.known_hosts, named(controller.controller)
+    return aliases.Hop(own, controller.address, names.JUMP, controller.controller, held, controller.editor_key)
 
 
 def alias(machine: Machine, through: aliases.Hop, workspace: str = "") -> aliases.Alias:

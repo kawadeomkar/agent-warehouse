@@ -29,6 +29,7 @@ for each passphrase sealed or opened, then aw init's fleet and the two runs at a
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
@@ -38,6 +39,7 @@ import stat
 import subprocess
 import tarfile
 from collections.abc import Iterator
+from types import SimpleNamespace
 
 import pyrage
 import pytest
@@ -116,7 +118,8 @@ def test_the_members_are_the_list_as_they_lie_and_the_computer_s_own_key_opens_n
     target, mine = tmp_path / "fleet.age", x25519.Identity.generate()
     previous = os.umask(0)
     try:
-        assert export.write(where, key, target, recipient=str(mine.to_public())) == FLEET
+        unkeyed = export.write(where, key, target, recipient=str(mine.to_public()), environ={"HOME": str(tmp_path)})
+        assert unkeyed == (export.UNKEYED.format(host="pve"),)
     finally:
         os.umask(previous)
     data = target.read_bytes()
@@ -460,6 +463,69 @@ def test_no_prompt_with_no_recipient_is_refused_before_anything_is_read(tmp_path
         "recipient": Line("init", {"export": PLACEHOLDER, "recipient": PLACEHOLDER}),
     }
     assert capsys.readouterr().err == said(export.NO_PROMPT, filled) + "\n" and not target.exists()
+
+
+def test_an_export_sealed_to_this_computer_s_own_key_is_kept_in_the_bootstrap_s_record(tmp_path, monkeypatch) -> None:
+    """Review 645's M6: init --export --recipient naming this computer's vault key's own public key keeps that it did,
+    never the export's path, in the bootstrap's record (export.keyed; test_control_take.py holds that control reads
+    the same file), which the take's end reads to keep the key; one sealed to another key keeps nothing."""
+    from claude_vm.fleet import vault_verb
+
+    where, key = _made()
+    monkeypatch.setattr(vault_verb, "open_vault", lambda given: SimpleNamespace(home=where, key=key))
+    other = str(x25519.Identity.generate().to_public())
+    target = tmp_path / "other.age"
+    assert export.export(None, export=str(target), recipient=other, no_prompt=True) == EXITS["done"]
+    assert target.is_file() and not paths.bootstrap_record(where).exists()
+    assert not export.opens_with(target, key)
+    own, target = str(x25519.Identity.from_str(key.reveal()).to_public()), tmp_path / "own.age"
+    assert export.export(None, export=str(target), recipient=own, no_prompt=True) == EXITS["done"]
+    kept = paths.bootstrap_record(where).read_text()
+    assert json.loads(kept) == {export.KEYED: True} and str(target) not in kept and export.opens_with(target, key)
+
+
+def test_the_export_carries_each_hop_s_host_keys_from_the_person_s_known_hosts_and_names_a_host_with_none(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """Review 646's ruling on L46d: a controller's hop is never trusted at first use, so the export carries each host's
+    keys as the person's own known-hosts files hold them under the name ssh dials (`[address]:port` off port 22), in
+    a member of its own (HOP_KEYS) that no import writes as it lies; a host with none there is said, by its name."""
+    from claude_vm.fleet import importing, vault_verb
+
+    where, key = _made()
+    lab = f"address: {MACHINE_ADDRESS}\napi_port: 8006\nssh_port: 2222\ntoken_user: aw@pve\ntoken_id: aw\n"
+    files.write(paths.fleet_dir(where) / "hosts" / "lab" / hosts.HOST_FILE, lab)
+    body = base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"k" * 32).decode()
+    known = tmp_path / ".ssh" / "known_hosts"
+    known.parent.mkdir()
+    known.write_text(f"{ADDRESS} ssh-ed25519 {body}\n{MACHINE_ADDRESS} ssh-ed25519 {body}\n")
+    environ = {**os.environ, "HOME": str(tmp_path)}
+    unkeyed, vouched = (export.UNKEYED.format(host=host) for host in ("lab", "pve"))
+    assert export.hop_keys(where, environ) == (f"pve ssh-ed25519 {body}\n".encode(), (unkeyed,))
+    # test: review 649's L1, a key an @revoked line names is never carried, and a CA alone is said as such
+    other = base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + b"o" * 32).decode()
+    revoked = f"{ADDRESS} ssh-ed25519 {body}\n@revoked * ssh-ed25519 {body}\n"
+    known.write_text(f"{revoked}@cert-authority * ssh-ed25519 {other}\n")
+    authority = export.AUTHORITY_ALONE.format(host="pve")
+    assert export.hop_keys(where, environ) == (b"", (export.AUTHORITY_ALONE.format(host="lab"), authority))
+    known.write_text(revoked)
+    assert export.hop_keys(where, environ) == (b"", (unkeyed, vouched))
+    known.write_text(f"[{MACHINE_ADDRESS}]:2222 ssh-ed25519 {body}\n")
+    assert export.hop_keys(where, environ) == (f"lab ssh-ed25519 {body}\n".encode(), (vouched,))
+    mine, target = x25519.Identity.generate(), tmp_path / "fleet.age"
+    assert export.write(where, key, target, recipient=str(mine.to_public()), environ=environ) == (vouched,)
+    members = export.read(target.read_bytes(), [Secret(str(mine))], _no_ask)
+    assert members[export.HOP_KEYS] == f"lab ssh-ed25519 {body}\n".encode()
+    root = tmp_path / "other"
+    other = paths.Home(root, root / "state", root / "key", "variable")
+    importing._members_written(other, members)
+    assert not (paths.fleet_dir(other) / export.HOP_KEYS).exists() and (paths.fleet_dir(other) / record.FILE).exists()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(vault_verb, "open_vault", lambda given: SimpleNamespace(home=where, key=key))
+    capsys.readouterr()
+    again = str(tmp_path / "again.age")
+    assert export.export(None, export=again, recipient=str(mine.to_public()), no_prompt=True) == EXITS["done"]
+    assert capsys.readouterr().err == f"warning: {export.UNKEYED.format(host='pve')}\n"
 
 
 def _typing(answers: list[str]):
