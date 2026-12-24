@@ -155,6 +155,13 @@ UNREACHED_ALONE: Final = (
     " of the fleet's that never learnt of the controller still changes it, and nothing it holds can tell it so: its"
     " record is brought up by the fleet's folder copied from a computer that has it."
 )
+REPROVED: Final = (
+    "  The rebuilt controller holds no host key of these machines, which no export carries, so at the last step each"
+    " is put on the hand-over's list, its key line and marker standing as they are: once you end the devices' review"
+    " (control reviewed), control proves each again from this computer, the controller scanning its host key at the"
+    " address it will use and proving a login with the fleet key; one not reached stays on the list, and control run"
+    " again goes on from it. Until each is proved again, the controller does not reach it."
+)
 LOOPBACK: Final = ("localhost", "localhost.localdomain")
 
 
@@ -170,9 +177,11 @@ class Reached(NamedTuple):
 def said_plainly(adopted: Sequence[str] = (), rebuilding: bool = False, hosted: bool = True) -> list[str]:
     """What a plan of control's says plainly: the second copy (point 21, left to a rebuild's own words where
     rebuilding), the person (point 23) and, where the fleet has adopted machines, what is weaker on them (point 10),
-    one machine as one; with no Proxmox host (hosted false), no pool's mark, Proxmox or rebuild named (card L86)."""
+    one machine as one, a rebuild's proved again (REPROVED, card L99a); with no Proxmox host (hosted false), no pool's
+    mark, Proxmox or rebuild named (card L86)."""
     weaker = (WEAKER if len(adopted) > 1 else WEAKER_ONE).format(names=", ".join(adopted))
-    told = (weaker, UNREACHED if hosted else UNREACHED_ALONE) if adopted else ()
+    way = REPROVED if rebuilding else UNREACHED if hosted else UNREACHED_ALONE
+    told = (weaker, way) if adopted else ()
     return [*(() if rebuilding else (SECOND if hosted else SECOND_ALONE,)), PERSON, *told]
 
 

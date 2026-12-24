@@ -595,6 +595,38 @@ def test_a_checked_machine_s_failed_proof_keeps_its_line_and_the_record_names_th
     assert ended.said[-1].endswith(f"(its controller, {CONTROLLER}, {adopted.WHENCE})"), ended.said
 
 
+def test_a_machine_the_list_holds_while_the_record_names_the_controller_comes_off_only_once_proved_again(
+    tmp_path, monkeypatch
+) -> None:
+    """Card L99a: after a rebuild the record names the controller and lists each adopted machine, whose marker and key
+    line name it already: one proved comes off the list, nothing rewritten; one whose proof fails and one the
+    controller cannot scan stay on it (the first hand-over drops a machine checked, as above), the run naming them
+    with control run again; a run again that reaches them empties the list."""
+    names = ("proved", "shut", "unseen")
+    proved, shut, unseen = (_box(name, lines=[PERSON, OURS], data=_marked(name, CONTROLLER)) for name in names)
+    shut.shut, unseen.seen = "Permission denied (publickey).", False
+    boxes = _boxes(proved, shut, unseen)
+    _stand_in(monkeypatch, boxes)
+    rebuilt = dataclasses.replace(
+        records.first(FLEET), controller=CONTROLLER, handing_over=records.HandingOver(CONTROLLER, names)
+    )
+    home, overs = _home(tmp_path, rebuilt), _overs(tmp_path, boxes)
+    plan, ended = _run(home, Ctl(boxes), overs)
+    assert _ways(plan) == {"proved": adopted.CHECK, "shut": adopted.CHECK, "unseen": adopted.UNREACHED}
+    assert ended.status == EXITS["failed"] and ended.said[-1] == adopted._still(("shut", "unseen")), ended.said
+    assert _record(home).handing_over == records.HandingOver(CONTROLLER, ("shut", "unseen"))
+    assert "aw control run again" in ended.said[-1] and adopted.KEPT in ended.said[1]
+    assert [(box.acts, box.writes, box.lines) for box in (proved, shut)] == [
+        (["add", "prove"], 0, [PERSON, OURS]),
+        (["add"], 0, [PERSON, OURS]),
+    ]
+    shut.shut, unseen.seen = "", True
+    plan, ended = _run(home, Ctl(boxes), overs)
+    assert ended.status == EXITS["done"], ended.said
+    assert (_record(home).controller, _record(home).handing_over) == (CONTROLLER, None)
+    assert [(box.writes, box.data) for box in boxes.values()] == [(0, _marked(name, CONTROLLER)) for name in names]
+
+
 def test_a_marker_changed_after_the_plan_is_left_unwritten_and_the_line_added_taken_out(tmp_path, monkeypatch):
     moved, raced = _box("moved"), _box("raced")
     boxes = _boxes(moved, raced)

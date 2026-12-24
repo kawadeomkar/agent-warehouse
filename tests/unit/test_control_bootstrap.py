@@ -4480,6 +4480,103 @@ def test_a_lost_controller_is_rebuilt_from_its_export_on_a_new_control_vm_that_t
     assert capsys.readouterr().err.strip() == rebuilt.ANSWERS.format(controller=controller, address=full)
 
 
+def test_a_rebuilt_controller_proves_each_adopted_machine_again_from_this_computer_once_its_review_ends(
+    host, pki, tmp_path: Path, monkeypatch, engine_guard, capsys
+) -> None:
+    """Card L99a (review 738's M1): no export carries an adopted machine's host key and a rebuilt controller's review
+    admits no job, so the rebuild's plan says each is proved again (never the first hand-over's words), its last step
+    asks nothing of a machine and lists each on the record, said with both commands; control then proves each this
+    computer reaches, the proof filing its key so the controller's status reads it, names one it does not with control
+    run again, the rest going on to a stop, and a run again finishes, taking nothing, as a rebuild imported nothing."""
+    from claude_vm.cli import status_pool
+    from claude_vm.control.client import handing
+    from claude_vm.control.job import prove
+    from claude_vm.control.keys import relay
+    from claude_vm.guest import marker
+
+    _, export_file, _ = _lost(host, pki, tmp_path, monkeypatch, engine_guard)
+    capsys.readouterr()
+    again, every = tmp_path / "again", ("pi", "box", "cat")
+    controller, fleet_id = _fleet(again)[0], record.read(_home(again)).fleet  # type: ignore[union-attr]
+    (paths.fleet_dir(_home(again)) / fleet_machines.FILE).write_text(
+        "".join(f"{name}:\n  address: 192.0.2.4{at}\n  user: me\n" for at, name in enumerate(every))
+    )
+    day, person = datetime.date(2026, 12, 1), "ssh-ed25519 AAAAperson me@laptop"
+    data = {name: marker.render(name, day, fleet_id, controller=controller) for name in every}
+
+    def host_key(fill: int) -> str:
+        blob = struct.pack(">I", 11) + b"ssh-ed25519" + struct.pack(">I", 32) + bytes([fill]) * 32
+        return f"ssh-ed25519 {base64.b64encode(blob).decode()}"
+
+    hosts, lines = {name: host_key(at) for at, name in enumerate(every)}, [person, f"{FLEET_KEY} agent-warehouse"]
+    made = {name: _Adopted(name, data[name], list(lines), held=(hosts[name],)) for name in every}
+    by_identity = {runner.listed_identity(name): name for name in every}
+    made["pi"].shut = made["box"].stops = True
+    filed, over, reached = tmp_path / "key-holder" / "known_hosts", control.adopted_over, []
+    filed.parent.mkdir()
+
+    async def unasked(*given, **named):
+        reached.append(given)
+        return control.EXITS["failed"], ""
+
+    def ran(kind, params, *rest):
+        ended = stood(kind, params, *rest)
+        if kind == names.SCAN_MACHINE:
+            return ({"kind": prove.SCANNED, "data": {prove.KEYS: [hosts[by_identity[str(params[prove.MACHINE])]]]}},)
+        if kind == names.PROVE_MACHINE and not isinstance(ended, str):
+            relay.file(filed, str(params[prove.MACHINE]), str(params[prove.KEY]))
+        return ended
+
+    def listed(at: Path) -> record.HandingOver | None:
+        found = record.read(_home(at))
+        assert found is not None
+        return found.handing_over
+
+    def unfiled(name: str) -> str:
+        known = tmp_path / "status-known"
+        known.write_text("".join(f"{line}\n" for line in relay.known(filed)))
+        row = {"name": name, "identity": runner.listed_identity(name), "user": "me", "reach": {}, "vm": {}}
+        given = {"home": _home(again), "known_hosts": known, "machines": [row], "refused": "", "own": True}
+        return status_pool.Listed(given).listed()[0]["refused"]
+
+    monkeypatch.setattr(control, "adopted_over", unasked)
+    monkeypatch.setattr(rebuilt, "answering", lambda _client, _dir: False)
+    steps, at = {"restore": [RESTORED]}, {"rebuild": str(export_file), **REBUILT_AT}
+    status, questions = _control(host, pki, again, monkeypatch, LOGIN, engine_guard, steps=steps, **at)
+    said = capsys.readouterr()
+    assert status == 0 and reached == [], said.err
+    assert on.REPROVED in _yes(questions) and on.UNREACHED not in _yes(questions)
+    assert listed(again) == record.HandingOver(controller, every)
+    assert "once the review is ended with aw control reviewed, aw control proves each again" in said.out, said.out
+    assert unfiled("box") == status_pool.UNFILED.format(name="box")
+    third = tmp_path / "third"
+    _copied(again, third)
+    monkeypatch.setattr(control, "adopted_over", over)
+    asked, stood = _adopting(monkeypatch, made), handing.ran
+    monkeypatch.setattr(handing, "ran", ran)
+    monkeypatch.setattr(dispatch, "_home", lambda *_: _home(third))
+    status = dispatch.dispatch(REPO, VERBS["control"], before.RunWords(), {}, environ=dict(os.environ))
+    said = capsys.readouterr()
+    assert status == control.EXITS["failed"] and not _calls(third / "ssh", "hand"), said.err
+    proved = [(names.PROVE_MACHINE, "pi"), (names.PROVE_MACHINE, "box")]
+    assert asked == [(names.SCAN_MACHINE, name) for name in every] + proved
+    assert listed(third) == record.HandingOver(controller, ("pi", "cat"))
+    assert "Still to hand over, on this computer's record's list: pi, cat. aw control run again" in said.err, said.err
+    assert control.ADOPTED_STOPPED.format(name="cat") in said.err
+    assert (unfiled("box"), unfiled("pi")) == ("", status_pool.UNFILED.format(name="pi"))
+    made["pi"].shut = made["box"].stops = False
+    fourth = tmp_path / "fourth"
+    _copied(third, fourth)
+    monkeypatch.setattr(dispatch, "_home", lambda *_: _home(fourth))
+    status = dispatch.dispatch(REPO, VERBS["control"], before.RunWords(), {}, environ=dict(os.environ))
+    said = capsys.readouterr()
+    assert status == 0 and [unfiled(name) for name in every] == ["", "", ""], said.err
+    assert listed(fourth) is None
+    assert control.LISTED_WHOLE in said.out and control.HANDED_WHOLE not in said.out, said.out
+    assert taken.UNIMPORTED.split(",")[0] not in said.out + said.err
+    assert [made[name].data for name in every] == [data[name] for name in every]
+
+
 def client_state_device(folder: Path) -> str:
     return json.loads((folder / client_state.FILE).read_text())["device"]
 
