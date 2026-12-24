@@ -68,17 +68,17 @@ NO_PASSPHRASE: Final = (
 )
 UNSHOWN: Final = "error: the fleet's hosts are not read ({why}): nothing was asked of any machine"
 PLAN: Final = (
-    "The take-over gives the fleet {fleet} back to this computer from the control VM {controller}, which does not"
-    " answer, with its export {file}. Say yes only where that control VM is dead, or its machine's owner stopped it for"
+    "The take-over gives the fleet {fleet} back to this computer from the controller {controller}, which does not"
+    " answer, with its export {file}. Say yes only where that controller is dead, or its machine's owner stopped it for"
     " good, and never start it, or a copy of it, again. Its hosts, as this computer's files have them:"
 )
 STEPS: Final = (
     "In order: each host's administrator signed in, and the control VM, where this run reaches its host, refused while"
     " it runs and set not to start at boot; the export's secrets and every VM's host key into this computer's vault;"
-    " the fleet's record names no control VM, and keeps {controller} as retired; every pool's mark names none and the"
-    " token the fleet runs on is made again, so the control VM's copies open nothing; then this computer's key goes on"
+    " the fleet's record names no controller, and keeps {controller} as retired; every pool's mark names none and the"
+    " token the fleet runs on is made again, so the controller's copies open nothing; then this computer's key goes on"
     " each VM through Proxmox's cloud-init keys, each that runs restarted once, once you type their names. Lost:"
-    " whatever the control VM changed since the export, its devices, passkeys, approvals, schedule, audit trail and"
+    " whatever the controller changed since the export, its devices, passkeys, approvals, schedule, audit trail and"
     " jobs' history."
 )
 OLD_CHECKED: Final = (
@@ -136,32 +136,32 @@ BEHIND: Final = (
     " with {remove}, and delete its token there once it answers."
 )
 PLAN_AGAIN: Final = (
-    "The take-over from the control VM {controller} is past its record: the fleet {fleet} is this computer's, and what"
+    "The take-over from the controller {controller} is past its record: the fleet {fleet} is this computer's, and what"
     " is left of the pools' marks, the tokens and this computer's key on {vms} goes on."
 )
 MACHINES_LEFT: Final = (
-    "The adopted machines {names} stay on the retire's list, and {retire} takes them back from that control VM."
+    "The adopted machines {names} stay on the retire's list, and {retire} takes them back from that controller."
 )
 NONE_LISTED: Final = "no VM"
 ASKED: Final = (
-    "Type the control VM's ID, {controller}, to say it is dead or stopped for good (anything else stops here)"
+    "Type the controller's ID, {controller}, to say it is dead or stopped for good (anything else stops here)"
 )
-DECLINED: Final = "Nothing was taken over: what was typed is not the control VM's ID, {controller}."
+DECLINED: Final = "Nothing was taken over: what was typed is not the controller's ID, {controller}."
 RECORDED: Final = (
-    "{file} names no control VM now, and keeps {controller} as retired and not told, with {vms} VM(s) and {machines}"
+    "{file} names no controller now, and keeps {controller} as retired and not told, with {vms} VM(s) and {machines}"
     " adopted machine(s) of the fleet on the retire's list."
 )
 UNKEYED: Final = (
     "Your key is not on every VM yet: {line} puts it on the VMs it names, and {again} run again goes on from here."
 )
 FINISHED: Final = (
-    "The fleet is this computer's again. Once each VM has booted with your key, {retire} takes the dead control VM's"
-    " key out of each, deletes the control VM and its tailnet device, and makes this computer standalone; never start"
-    " that control VM again."
+    "The fleet is this computer's again. Once each VM has booted with your key, {retire} takes the dead controller's"
+    " key out of each, deletes its tailnet device and, where it is a control VM, the VM (where it runs on a machine, it"
+    " says what is left there), and makes this computer standalone; never start that controller again."
 )
 FINISHED_MACHINES: Final = (
-    "{retire} also takes back the adopted machines {names} on its list before it deletes the control VM: each marker"
-    " rewritten to none and that control VM's key lines out of every file sshd reads."
+    "{retire} also takes back the adopted machines {names} on its list before it deletes anything of the controller:"
+    " each marker rewritten to none and that controller's key lines out of every file sshd reads."
 )
 PLAN_ALONE: Final = (
     "The take-over gives the fleet {fleet}, of machines alone, back to this computer from the controller {controller},"
@@ -176,10 +176,6 @@ STEPS_ALONE: Final = (
     " on a machine: {retire} then takes the controller's key out of each machine on its list. Lost: whatever the"
     " controller changed since the export, its devices, passkeys, approvals, schedule, audit trail and jobs' history."
 )
-ASKED_ALONE: Final = (
-    "Type the controller's ID, {controller}, to say it is dead or stopped for good (anything else stops here)"
-)
-DECLINED_ALONE: Final = "Nothing was taken over: what was typed is not the controller's ID, {controller}."
 RECORDED_ALONE: Final = (
     "{file} names no controller now, and keeps {controller} as retired and not told, with {machines} adopted"
     " machine(s) of the fleet on the retire's list."
@@ -187,7 +183,8 @@ RECORDED_ALONE: Final = (
 FINISHED_ALONE: Final = (
     "The fleet is this computer's again. {retire} takes back the adopted machines on its list, deletes the dead"
     " controller's tailnet device, says what is left where it ran, and makes this computer standalone; never start"
-    " that controller again."
+    " that controller again. Where this computer keeps no record of the controller's machine, or that record no ID of"
+    " its tailnet node, the retire deletes no device and says what to remove yourself."
 )
 FINISHED_MACHINES_ALONE: Final = (
     "On its list: {names}, each marker to be rewritten to none and that controller's key lines taken out of every file"
@@ -197,40 +194,25 @@ PLAN_AGAIN_ALONE: Final = (
     "The take-over from the controller {controller} is past its record: the fleet {fleet}, of machines alone, is this"
     " computer's, and what is left of it goes on."
 )
-MACHINES_LEFT_ALONE: Final = (
-    "The adopted machines {names} stay on the retire's list, and {retire} takes them back from that controller."
-)
 
 
 @dataclasses.dataclass(frozen=True)
 class Words:
     """The take-over's sentences, a hosted fleet's or a fleet of machines alone's (card L95a): the plan, its steps, the
-    question and its decline, the record, the end and its machines, the plan past the record and its machines."""
+    record, the end and its machines, the plan past the record. The question, its decline and the machines left are
+    one sentence each, of a controller (review 744's L1)."""
 
     plan: str
     steps: str
-    asked: str
-    declined: str
     recorded: str
     finished: str
     machines: str
     again: str
-    left: str
 
 
 WORDS: Final = {
-    False: Words(PLAN, STEPS, ASKED, DECLINED, RECORDED, FINISHED, FINISHED_MACHINES, PLAN_AGAIN, MACHINES_LEFT),
-    True: Words(
-        PLAN_ALONE,
-        STEPS_ALONE,
-        ASKED_ALONE,
-        DECLINED_ALONE,
-        RECORDED_ALONE,
-        FINISHED_ALONE,
-        FINISHED_MACHINES_ALONE,
-        PLAN_AGAIN_ALONE,
-        MACHINES_LEFT_ALONE,
-    ),
+    False: Words(PLAN, STEPS, RECORDED, FINISHED, FINISHED_MACHINES, PLAN_AGAIN),
+    True: Words(PLAN_ALONE, STEPS_ALONE, RECORDED_ALONE, FINISHED_ALONE, FINISHED_MACHINES_ALONE, PLAN_AGAIN_ALONE),
 }
 
 
@@ -621,9 +603,9 @@ async def _taken(
         else:
             for line in again_planned(home, plan, made.alone):
                 say(line)
-        typed = await ask.ask(ctx, words.asked.format(controller=plan.controller), "")
+        typed = await ask.ask(ctx, ASKED.format(controller=plan.controller), "")
         if str(typed).strip() != plan.controller:
-            ctx.decline(words.declined.format(controller=plan.controller))
+            ctx.decline(DECLINED.format(controller=plan.controller))
             return EXITS["refused"]
         return await taken(home, plan, made, given, key, say=say)
     finally:
@@ -719,7 +701,7 @@ def again_planned(home: Home, plan: retire.Plan, alone: bool = False) -> tuple[s
     machines, vms = _split(home, plan.vms)
     filled = {"controller": plan.controller, "fleet": plan.fleet, "vms": ", ".join(vms) or NONE_LISTED}
     named = {"names": ", ".join(machines), "retire": retire.RETIRE}
-    again = (printer.said(words.left, named),) if machines else ()
+    again = (printer.said(MACHINES_LEFT, named),) if machines else ()
     return (words.again.format(**filled), *again)
 
 

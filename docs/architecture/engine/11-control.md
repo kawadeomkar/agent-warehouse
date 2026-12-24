@@ -1485,7 +1485,9 @@ in `retire.json` (`WORD`), no run tells it again, and `ON_MACHINE` says it was n
 (`UNTOLD_KEPT`), its client folder kept, and a run again tells it or asks again. A hosted fleet with no `bootstrap.json`
 still takes a failed tell as `UNTOLD_REMOVED` and step 10's `UNRECORDED_VM` (L25c's), but after a take-over: wherever `retire.json` keeps `taking_over`, a tell that
 fails is settled by the controller's ID typed at the take-over, in any fleet (`UNTOLD_TAKEN_OVER`; card L95a): the word
-is kept (`WORD`) and the run goes on, never asking again, never owing the tell and never saying it is removed next. Step 10's tailnet API opens the
+is kept (`WORD`) and the run goes on, never asking again, never owing the tell and never saying it is removed next. A
+hand-back voids that word (`_imported` keeps `taking_over` false beside `rekey`), since the controller answers: a
+take-over refused after the ID was typed never settles a later retire's tell (review 744's M1). Step 10's tailnet API opens the
 fleet's hosts where no step of the run did, as a run begun with the list empty (`Here.first`; review 742's H1).
 **The take-over** (card L25d, X76; N-23 point 20). A dead controller cannot hold its fleet for a retire, so the
 retire stops and names `aw init --import <export> --take-over`, `control/take_over.py`'s, which `cli/dispatch.py`'s
@@ -1506,7 +1508,7 @@ left behind where its name is typed at the rebuild's `LEAVE`, kept as `retire.js
 of the take-over's or the retire's leaves out (`retire.behind`; its mark and token stay as they are, and the person
 takes it out with `aw host <name> --remove`: review 726's M3); the control VM `bootstrap.json` keeps is read as its
 host's administrator, refused while it runs and set not to start at boot before anything is imported
-(`Here.kept_down`: `rebuilt.standing` and `unbooted` in the take-over's `Words`, review 726's M4); the last scheduled
+(`Here.kept_down`: `rebuilt.standing` and `unbooted` in `rebuilt.Words`, review 726's M4); the last scheduled
 export `aw control sync` collected, sealed to this computer's saves key and carrying no wrap, is
 imported (`handback.imported` with the passphrase, the export's own `fleet.json` held to the controller first by
 `restore.fleet_of`, review 726's L5, its store's identity opened by the passphrase's slot,
@@ -1528,13 +1530,15 @@ control VM and makes the computer standalone (`tests/unit/test_control_take_over
 retire's list in `tests/unit/test_aw_rekey.py`), leaving the hosts left behind as they are. The fleet's own folder is this computer's, not the export's.
 A fleet of machines alone (card L95a: no host's folder, so `bootstrap.places` with `alone` gives none) is taken over
 the same way with no host: its parties are made before the plan is said, so that the plan is in their fleet's words
-(`take_over.py`'s `Words`, `WORDS`; `Made.alone`), with `retire_run.py`'s `Alone` for the administrators and `Here`
+(`take_over.py`'s `Words`, `WORDS`; `Made.alone`; the question, its decline and the machines left are one sentence
+each, of a controller, and `FINISHED` deletes the controller only where it is a control VM: review 744's L1), with `retire_run.py`'s `Alone` for the administrators and `Here`
 over no host (`_alone_parts`, which the retire's `_alone` shares). No host is signed in to, no pool's mark or token is
 changed (`UNMARKED_ALONE`, `TOKENS_ALONE`) and no key put on a machine; the controller `bootstrap.json` keeps on a
 machine (`control --on`'s, in any fleet) is said as one, checked by the ID typed alone (`OLD_ON`, `OLD_ON_LEFT`), and a
 fleet alone keeping no record says so of a controller (`OLD_UNKEPT_ALONE`); the import, the machines judged and the
-record are as above. `aw control --retire` then finishes it as a fleet alone's retire past its record
-(`tests/unit/test_control_take_over.py`).
+record are as above. `aw control --retire` then finishes it as a fleet alone's retire past its record, its step 10
+deleting no device where this computer keeps no record of the controller's machine or no ID of its node
+(`FINISHED_ALONE`, review 744's L2; `tests/unit/test_control_take_over.py`).
 **The adopted machines in a retire and a take-over** (card L25e, L26's Build; N-23 points 17 to 21, X73, X76).
 `control/retire_machines.py` gives `retire_run.Here` the machines `machines.yml` lists, each reached as the owner's
 account on a login of its own with the person's key and that account's sudo (`Reached`, L20d's road). Before the yes
