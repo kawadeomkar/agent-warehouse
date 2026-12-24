@@ -12,8 +12,9 @@ platforms:
     keep_volumes: false
     # a cgroup namespace of its own, as a control VM's, its cgroup2 mounted over the image's volume there: under the
     # host's, a job's group starts with the container's scope and the key holder refuses its grant (X30; driver.py's
-    # job case redeems one)
-    command: "/bin/sh -c 'mount -t cgroup2 cgroup2 /sys/fs/cgroup && exec /lib/systemd/systemd'"
+    # job case redeems one); /run shared, as systemd makes a machine's, or a unit's credentials go into a mount only
+    # their own setup sees (driver.py's pushes case)
+    command: "/bin/sh -c 'mount -t cgroup2 cgroup2 /sys/fs/cgroup && mount --make-rshared /run && exec /lib/systemd/systemd'"
     privileged: true
     cgroupns_mode: private
     # /run a tmpfs, as on a machine: systemd removes a unit's runtime directory from no other file system

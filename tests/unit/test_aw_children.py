@@ -1685,6 +1685,9 @@ STARTERS = {
     " systemd-creds has-tpm2 and encrypt and systemctl daemon-reload, in _run alone, each an argument list whose"
     " standard input is empty but encrypt's, the slot's secret, with a time limit, waited for"
     " (tests/unit/test_control_slots.py)",
+    "lib/claude_vm/control/service/push.py": "systemd-creds encrypt, root's on a control VM as the controller's role"
+    " makes the push's signing key, which no run starts: in made alone, an argument list whose standard input is the"
+    " key, with a time limit, waited for (tests/unit/test_control_push.py)",
     "lib/claude_vm/control/handover.py": "tailscale, root's on a control VM at the hand-over, which no run starts:"
     " status, up, logout and serve in _ran alone, each an argument list whose standard input is empty but up's, the"
     " single-use key, with a time limit, waited for (tests/unit/test_control_handover.py)",
@@ -1960,6 +1963,7 @@ STARTS_COUNTED = {
     "lib/claude_vm/control/service/starter.py": 1,
     "lib/claude_vm/control/client/transport.py": 1,
     "lib/claude_vm/control/service/page/guard.py": 1,
+    "lib/claude_vm/control/service/push.py": 1,
 }
 
 
