@@ -47,12 +47,12 @@ WORD: Final = "untold"
 RETIRE: Final = Line("control", {"retire": True}, host_flag="")
 UNRECORDED: Final = "error: {file} is not there: there is no fleet's record here, so no controller to retire"
 HANDING: Final = (
-    "error: {file} is handing the fleet over to the control VM {controller}: control run again finishes the hand-over"
+    "error: {file} is handing the fleet over to the controller {controller}: control run again finishes the hand-over"
     " first, and the retire after it; nothing was asked of any machine"
 )
-NOTHING: Final = "error: {file} names no control VM and no retire under way: there is no controller to retire"
+NOTHING: Final = "error: {file} names no controller and no retire under way: there is no controller to retire"
 UNKEYED: Final = (
-    "error: {file} keeps no key line for the control VM {controller}, so this computer would not know which key to take"
+    "error: {file} keeps no key line for the controller {controller}, so this computer would not know which key to take"
     " out of the fleet's VMs: nothing was asked of any machine"
 )
 KEYLESS: Final = (
@@ -61,7 +61,7 @@ KEYLESS: Final = (
     " of the fleet key: {line} lists yours, through its approval; nothing was asked of any machine"
 )
 MOVED: Final = (
-    "error: {file} names the control VM {found} now, where this retire retires {controller}: nothing more was changed"
+    "error: {file} names the controller {found} now, where this retire retires {controller}: nothing more was changed"
 )
 UNPROVED: Final = (
     "error: {name}: {why}, so its fleet key stays and neither the record nor the pool's mark was changed; {retire} run"
@@ -72,7 +72,7 @@ UNREACHED: Final = (
     " and {retire} run again then finishes it."
 )
 OFF: Final = (
-    "{name} was not reached ({why}): it goes on the retire's list unchanged, open to the control VM until a run"
+    "{name} was not reached ({why}): it goes on the retire's list unchanged, open to the controller until a run"
     " finishes it, and {retire} run again finishes it."
 )
 RECORDED: Final = (
@@ -80,15 +80,15 @@ RECORDED: Final = (
     " machine(s) of the fleet on its list."
 )
 MARK_LEFT: Final = (
-    "error: the pool's mark was not rewritten ({why}): it still names the control VM {controller}, which {file} keeps"
+    "error: the pool's mark was not rewritten ({why}): it still names the controller {controller}, which {file} keeps"
     " as retired, so every changing run here is refused until {retire} run again rewrites it"
 )
 UNTOLD: Final = (
-    "The control VM {controller} was not told it is retired ({why}): nothing waits on it, and {retire} run again tells"
+    "The controller {controller} was not told it is retired ({why}): nothing waits on it, and {retire} run again tells"
     " it."
 )
 UNTOLD_REMOVED: Final = (
-    "The control VM {controller} was not told it is retired ({why}): nothing waits on it, and it is removed next, so"
+    "The controller {controller} was not told it is retired ({why}): nothing waits on it, and it is removed next, so"
     " nothing needs to tell it."
 )
 UNTOLD_OWED: Final = (
@@ -115,22 +115,22 @@ APPEARED: Final = (
 UNWRITTEN: Final = "error: {file} or the retire's own file was not written ({why}): {retire} run again goes on"
 GONE: Final = "{name} is no VM of the fleet's pools now, so the retire leaves it out."
 EARLIER: Final = (
-    "error: {file} still lists {names} for the retire of the control VM {earlier}: {retire} finishes that retire first,"
-    " once the record names no control VM; nothing was asked of any machine"
+    "error: {file} still lists {names} for the retire of the controller {earlier}: {retire} finishes that retire first,"
+    " once the record names no controller; nothing was asked of any machine"
 )
 LEFT: Final = "Still to finish, on the retire's list: {names}. {retire} run again goes on from them."
 DONE: Final = "The controller {controller} is retired: this computer is the fleet's again, its every verb its own."
 GIVEN_UP: Final = (
-    "The retire of the control VM {controller} is given up, and nothing of its store was released: its hold is lifted,"
+    "The retire of the controller {controller} is given up, and nothing of its store was released: its hold is lifted,"
     " and it starts jobs again."
 )
 GIVEN_UP_OWED: Final = (
-    "The retire of the control VM {controller} is given up, but its hand-back released every secret of its store to"
+    "The retire of the controller {controller} is given up, but its hand-back released every secret of its store to"
     " this computer: the controller stays held, starting no job but its export and taking no secret, until its store"
     " is re-keyed at a person's approval."
 )
 PAST: Final = (
-    "error: {file} names no control VM now: the retire of {controller} is past its record, so it is finished, not given"
+    "error: {file} names no controller now: the retire of {controller} is past its record, so it is finished, not given"
     " up; {retire} run again goes on"
 )
 

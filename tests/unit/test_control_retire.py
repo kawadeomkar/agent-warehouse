@@ -204,10 +204,10 @@ def test_the_plan_s_stage_is_the_record_s_and_a_retire_with_nothing_to_retire_is
     keyless = records.FleetRecord(records.CONTROLLED, FLEET, records.KNOWN, CONTROLLER)
     for held, said in (
         (handing, "control run again finishes the hand-over first"),
-        (keyless, f"keeps no key line for the control VM {CONTROLLER}"),
+        (keyless, f"keeps no key line for the controller {CONTROLLER}"),
         (records.first(FLEET), "no controller to retire"),
         (_retiring(), "no controller to retire"),
-        (_earlier(), "still lists old for the retire of the control VM"),
+        (_earlier(), "still lists old for the retire of the controller"),
     ):
         with pytest.raises(retire.Refused) as refused:
             retire.planned(_home(tmp_path / str(len(said)), held), listed)

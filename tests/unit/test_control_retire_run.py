@@ -979,8 +979,9 @@ def test_the_controller_s_end_follows_where_bootstrap_json_keeps_it_in_a_fleet_w
     A fleet with a Proxmox host whose controller control --on put on a machine: its plan says nothing of that machine
     is deleted, a failed tell is owed and the person's word asked, never UNTOLD_REMOVED; its administrator says
     ON_MACHINE there, as the reviewer's P2 found it did not. A control VM's record keeps removes true (UNTOLD_REMOVED,
-    no word asked). For a fleet alone, Alone says UNRECORDED_ALONE where nothing is kept and HOSTLESS_VM for a VM's
-    record; the plan's later stages are said in the fleet's words."""
+    no word asked), and so does none kept (review 742's F2); one not read stops nothing before step 10 (its L3). The
+    word is asked only once no VM is left on the list (its L1). For a fleet alone, Alone says UNRECORDED_ALONE where
+    nothing is kept and HOSTLESS_VM for a VM's record; the plan's later stages are said in the fleet's words."""
     import json
 
     from claude_vm.control import bootstrap, retire_hosts
@@ -989,18 +990,27 @@ def test_the_controller_s_end_follows_where_bootstrap_json_keeps_it_in_a_fleet_w
     folder = _client(world.home)
     on = bootstrap.Plan("", "", 0, "", "", "", "ctl", f"{AT}/32", "", "", False)
     bootstrap._record(folder, on, 0)
-    asked = _parties(monkeypatch, world, Planned(world), [FLEET, CONTROLLER])
+    over = Planned(world)
+    over.unreached = {"b"}
+    typed = [FLEET]
+    asked = _parties(monkeypatch, world, over, typed)
     said = _reports(monkeypatch)
 
     async def unanswered(_self: Ctl) -> str:
         raise retire.Refused("error: the controller did not answer")
 
     monkeypatch.setattr(Ctl, "told", unanswered)
+    assert retire_run.control(None, world.home, {"retire": True}, dict(os.environ)) == EXITS["failed"], said
+    _ended()
+    owed = {"controller": CONTROLLER, "why": "the controller did not answer", "retire": retire.RETIRE}
+    assert printer.said(retire.UNTOLD_OWED, owed) in said and len(asked) == 1 and typed == [], (said, asked)
+    over.unreached = set()
+    typed.extend([FLEET, CONTROLLER])
     assert retire_run.control(None, world.home, {"retire": True}, dict(os.environ)) == EXITS["done"], said
     _ended()
     out = "\n".join(said)
     assert said[0].endswith(retire_run.ON_PLAN.format(controller=CONTROLLER)) and "removed next" not in out, said[0]
-    assert asked[1] == retire.UNTOLD_ASKED.format(controller=CONTROLLER), asked
+    assert asked[2] == retire.UNTOLD_ASKED.format(controller=CONTROLLER), asked
     assert retire.UNTOLD_TAKEN.format(controller=CONTROLLER) in out and world.calls[-1] == "standalone", out
     (tmp_path / "hosted").mkdir()
     hosted = World(_home(tmp_path / "hosted", _controlled()))
@@ -1012,6 +1022,18 @@ def test_the_controller_s_end_follows_where_bootstrap_json_keeps_it_in_a_fleet_w
     untold = {"controller": CONTROLLER, "why": "the controller did not answer"}
     assert retire.UNTOLD_REMOVED.format(**untold) in said and len(asked) == 1, said
     assert not any(retire_run.ON_PLAN.format(controller=CONTROLLER) in each for each in said), said
+    for name, record in (("unkept", None), ("damaged", "{")):
+        (tmp_path / name).mkdir()
+        other = World(_home(tmp_path / name, _controlled()))
+        kept_in = _client(other.home)
+        if record is not None:
+            (kept_in / bootstrap.RECORD).write_text(record)
+        asked = _parties(monkeypatch, other, Planned(other), [FLEET])
+        said.clear()
+        assert retire_run.control(None, other.home, {"retire": True}, dict(os.environ)) == EXITS["done"], (name, said)
+        _ended()
+        assert retire.UNTOLD_REMOVED.format(**untold) in said and len(asked) == 1, (name, said)
+        assert f"The control VM {CONTROLLER}" not in "\n".join(said), said
 
     alone, _boxes, deleted, _keyed = _alone(monkeypatch)
     kept_folder = state.folder(alone.home)
@@ -1038,3 +1060,150 @@ def test_the_controller_s_end_follows_where_bootstrap_json_keeps_it_in_a_fleet_w
     for stage, words in stages:
         plan = retire.Plan(FLEET, CONTROLLER, FLEET_KEY, ("m",), stage)
         assert retire_run._planned(plan, alone=True) == printer.said(words, filled), stage
+
+
+def test_a_fleet_of_machines_alone_retired_from_a_folder_with_no_bootstrap_json_owes_its_tell_until_the_word(
+    monkeypatch,
+) -> None:
+    """Review 742's M1 (its probe P3): a fleet of machines alone whose client folder keeps no bootstrap.json (a computer
+    that joined the controller) owes a failed tell as any fleet alone does, never "removed next": a word not given ends
+    the run at 2, the folder kept; the ID typed, the retire goes on and says no record of the machine is kept."""
+    from claude_vm.control import bootstrap
+
+    world, _boxes, deleted, _keyed = _alone(monkeypatch)
+    (state.folder(world.home) / bootstrap.RECORD).unlink()
+    typed = [FLEET, "nope"]
+    asked = _parties(monkeypatch, world, Over(world), typed)
+    monkeypatch.setattr(retire_run, "PARTS", retire_run._made)
+    said = _reports(monkeypatch)
+
+    async def untold(_self: Ctl) -> str:
+        raise retire.Refused("error: the bridge did not answer")
+
+    monkeypatch.setattr(Ctl, "told", untold)
+    assert retire_run.control(None, world.home, {"retire": True}, dict(os.environ)) == EXITS["failed"], said
+    _ended()
+    out = "\n".join(said)
+    assert "removed next" not in out and asked[-1] == retire.UNTOLD_ASKED.format(controller=CONTROLLER), out
+    assert state.folder(world.home).exists() and deleted == [], out
+    typed.extend([FLEET, CONTROLLER])
+    assert retire_run.control(None, world.home, {"retire": True}, dict(os.environ)) == EXITS["done"], said
+    _ended()
+    record = state.folder(world.home) / bootstrap.RECORD
+    out = "\n".join(said)
+    assert retire_run.UNRECORDED_ALONE.format(record=record) in out and not state.folder(world.home).exists(), out
+    assert retire.UNTOLD_TAKEN.format(controller=CONTROLLER) in out and deleted == [], out
+
+
+@pytest.mark.parametrize("on", [False, True], ids=["a control VM", "an --on controller"])
+def test_a_hosted_retire_stopped_once_its_list_is_empty_opens_the_hosts_at_step_10_on_the_run_again(
+    home, tmp_path: Path, pki, worker_fleet, engine_guard, monkeypatch, on: bool
+) -> None:
+    """Review 742's H1, over M5's whole fleet at the fake Proxmox with the real parties: a run begun with the list empty
+    (CLOSING) opens no host before step 10, whose tailnet API then opens them (Here.first). A control VM's record on a
+    host no longer the fleet's, the tokens refused once; an --on controller's, the tell refused and the word declined
+    once: each run again finishes, its device deleted by its node's ID."""
+    import json
+
+    from fleet_fixture import mark_pool, whole_fleet
+    from harness import REPO, _pve, fake_fleet
+    from test_control_machines import ADMIN, PASSWORD
+    from test_control_retire_admin import HANDED, Handing, _saves_key, handed_back
+
+    from claude_vm.control import bootstrap, retire_hosts
+    from claude_vm.engine import init_api, release
+    from claude_vm.pve import access, pin
+
+    directory = tmp_path / "fake"
+    directory.mkdir()
+    statuses: list[int] = []
+    deleted: list[tuple[object, ...]] = []
+    for base in fake_fleet(directory, engine=True, certificate=(pki["cert"], pki["key"])):
+        _pve(base, "PUT", "fake/administrator", userid=ADMIN, password=PASSWORD)
+        made = whole_fleet(home, base, directory, pki, template=worker_fleet)
+        where = paths.home(REPO)
+        records.write(where, dataclasses.replace(_controlled(), fleet=made.fleet))
+        mark_pool(base, made.fleet, controller=CONTROLLER)
+        settings = paths.fleet_dir(where) / "settings.yml"
+        kept = settings.read_text() if settings.exists() else ""
+        settings.write_text(f"{kept}vm_ssh_public_keys: [{_line(9, 'me@desk')!r}]\n")
+        handed = handed_back(tmp_path / "handed.age", _saves_key(where), {}, token=made.secret)
+        world = World(where, vms={}, sshkeys={}, digest=HANDED[handed])
+        folder = state.folder(where)
+        plan = bootstrap.Plan("" if on else "gone", "", 0, "", "", "", "ctl", f"{AT}/32", "", "", False)
+        bootstrap._record(folder, plan, 0 if on else 9001)
+        record = json.loads((folder / bootstrap.RECORD).read_text())
+        tailnet = {"node": NODE, "name": "ctl.example.ts.net"}
+        (folder / bootstrap.RECORD).write_text(json.dumps({**record, bootstrap.TAILNET: tailnet}))
+
+        async def sign_in(_place: Any, base: str = base) -> init_api.Login:
+            admin = access.login(base, pin.kept(pki["ca"]), ADMIN, Secret(PASSWORD), None)
+            return init_api.Login(admin, ADMIN, None)
+
+        typed = [made.fleet, "nope", made.fleet, CONTROLLER] if on else [made.fleet, made.fleet]
+
+        async def answer(_ctx, _question: str, *_: object, typed: list[str] = typed, **__: object) -> str:
+            return typed.pop(0)
+
+        def device(_api: Any, node: object, _name: str, _siblings: object, kind: str) -> tuple[str, bool]:
+            deleted.append((node, kind))
+            return "deleted from your tailnet", False
+
+        tokens, refusals = retire_hosts.Admin.tokens, [] if on else ["once"]
+
+        async def refused_once(self: retire_hosts.Admin, refusals: list[str] = refusals, tokens: Any = tokens) -> str:
+            if refusals:
+                refusals.pop()
+                raise retire.Refused("error: the host's token was not made again (stood in)")
+            return await tokens(self)
+
+        async def untold(_self: Ctl) -> str:
+            raise retire.Refused("error: the controller did not answer")
+
+        monkeypatch.setattr(retire_hosts, "signing_in", lambda _ctx: sign_in)
+        monkeypatch.setattr(retire_hosts.Admin, "tokens", refused_once)
+        monkeypatch.setattr(retire_run, "_held", lambda *_, world=world, handed=handed: Handing(world, handed))
+        monkeypatch.setattr(release, "device", device)
+        monkeypatch.setattr(ask, "terminal", lambda: 0)
+        monkeypatch.setattr(ask, "ask", answer)
+        if on:
+            monkeypatch.setattr(Ctl, "told", untold)
+        said = _reports(monkeypatch)
+        for _ in range(2):
+            statuses.append(retire_run.control(None, where, {"retire": True}, dict(os.environ)))
+            _ended()
+    text = "\n".join(said)
+    assert statuses == [EXITS["failed"], EXITS["done"]] and typed == [], (statuses, text)
+    assert deleted == [(NODE, "controller" if on else "control VM")] and not state.folder(where).exists(), text
+    assert "are opened after the hand-back's import alone" not in text, text
+    if on:
+        assert retire_hosts.ON_UNTOLD in text and retire.UNTOLD_TAKEN.format(controller=CONTROLLER) in text, text
+    else:
+        assert retire_hosts.HOSTLESS_VM.format(name="ctl", vmid=9001, host="gone") in text, text
+
+
+@pytest.mark.parametrize("taking", [False, True], ids=["the retire", "the take-over"])
+def test_here_first_opens_the_fleet_s_hosts_where_no_step_of_the_run_opened_them(tmp_path, monkeypatch, taking) -> None:
+    """Review 742's H1: Here.first, the tailnet API's host at step 10 (the retire's _made, the take-over's identical
+    api), opens every host where none is open yet, once, and is refused where the fleet has none."""
+    import contextlib
+
+    from claude_vm.control import take_over
+    from claude_vm.engine import fleet
+
+    opened: list[str] = []
+
+    def open_for_run(_home, reached, *_: object, **__: object) -> contextlib.AbstractContextManager[str]:
+        opened.append(reached)
+        return contextlib.nullcontext(reached)
+
+    monkeypatch.setattr(fleet, "open_for_run", open_for_run)
+    kind = take_over.Here if taking else retire_run.Here
+    plan = retire.Plan(FLEET, CONTROLLER, FLEET_KEY, (), retire.CLOSING)
+    places = [SimpleNamespace(host=name, reached=name) for name in ("pve", "pve2")]
+    here = kind(SimpleNamespace(), _home(tmp_path), plan, places, None, {})  # type: ignore[arg-type]
+    assert here.first() == "pve" and here.first() == "pve" and opened == ["pve", "pve2"], opened
+    here.close()
+    none = kind(SimpleNamespace(), _home(tmp_path), plan, (), None, {})  # type: ignore[arg-type]
+    with pytest.raises(retire.Refused):
+        none.first()
