@@ -92,8 +92,9 @@ HELD: Final = (
 )
 STOPPED: Final = (
     "error: deploy --start: {name} runs no longer, and the job was let in with no person's approval because each VM it"
-    " names ran then: nothing was started. Ask again once the controller's status read, every 15 minutes, finds it"
-    " stopped, and the request waits for a person's approval of the start."
+    " names ran then: nothing was started. The controller's status read starts as this job ends and finds it stopped:"
+    " ask again once that read ends, in about half a minute, and the request waits for a person's approval of the"
+    " start."
 )
 ROUTED: Final[Mapping[str, str]] = MappingProxyType(
     {

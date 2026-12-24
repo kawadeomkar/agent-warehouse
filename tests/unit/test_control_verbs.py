@@ -885,8 +885,9 @@ def test_a_start_let_in_unapproved_because_its_vm_ran_is_refused_where_the_vm_ru
     assert ("start" in steps) == (starts is not None and starts[1] and not asked.get("check"))
     # test: card L21a (L43's fourth round), a controller's job declares no editor's stage
     assert "editor" not in [stage["key"] for stage in stages], stages
-    # test: review 685's L1, the way on waits for the status read that finds the VM stopped
-    assert f"status read, every {status_read.PERIOD // 60} minutes, finds it stopped" in STOPPED
+    # test: review 685's L1 and card L21k, the way on waits for the read the job's end starts, never the period
+    assert "status read starts as this job ends and finds it stopped" in STOPPED and "half a minute" in STOPPED
+    assert f"every {status_read.PERIOD // 60} minutes" not in STOPPED and "15" not in STOPPED
 
 
 def test_the_job_s_approved_machines_and_its_agent_are_what_its_inputs_carry(tmp_path: Path) -> None:
