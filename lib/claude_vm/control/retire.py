@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol
 
@@ -43,6 +43,7 @@ PROVED: Final = "proved"
 GONE_: Final = "gone"
 UNREACHED_: Final = "unreached"
 ADOPTED: Final = "machines"
+WORD: Final = "untold"
 RETIRE: Final = Line("control", {"retire": True}, host_flag="")
 UNRECORDED: Final = "error: {file} is not there: there is no fleet's record here, so no controller to retire"
 HANDING: Final = (
@@ -75,7 +76,7 @@ OFF: Final = (
     " finishes it, and {retire} run again finishes it."
 )
 RECORDED: Final = (
-    "{file} names no control VM now, and keeps {controller} as retired, with {vms} VM(s) and {machines} adopted"
+    "{file} names no controller now, and keeps {controller} as retired, with {vms} VM(s) and {machines} adopted"
     " machine(s) of the fleet on its list."
 )
 MARK_LEFT: Final = (
@@ -90,6 +91,22 @@ UNTOLD_REMOVED: Final = (
     "The control VM {controller} was not told it is retired ({why}): nothing waits on it, and it is removed next, so"
     " nothing needs to tell it."
 )
+UNTOLD_OWED: Final = (
+    "The controller {controller} was not told it is retired ({why}), and the retire deletes nothing of it, so it waits"
+    " on the tell: {retire} run again tells it, or, once no machine is left on its list, takes your word that the"
+    " controller is gone or stopped for good, its ID typed, and goes on with it untold."
+)
+UNTOLD_ASKED: Final = (
+    "Type the controller's ID, {controller}, as your word that it is gone or stopped for good, and the retire goes on"
+    " with it untold (anything else stops here)"
+)
+UNTOLD_TAKEN: Final = (
+    "Taken as your word that the controller {controller} is gone or stopped for good: it stays untold."
+)
+UNTOLD_KEPT: Final = (
+    "The controller {controller} is still to be told: what was typed is not its ID, and {retire} run again tells it, or"
+    " asks for your word again."
+)
 APPEARED: Final = (
     "error: {names} appeared in the fleet's pools while the controller drained its jobs, so they hold no key of yours:"
     " neither the record nor the pool's mark was changed; {retire} run again lists them, has the held controller put"
@@ -102,7 +119,7 @@ EARLIER: Final = (
     " once the record names no control VM; nothing was asked of any machine"
 )
 LEFT: Final = "Still to finish, on the retire's list: {names}. {retire} run again goes on from them."
-DONE: Final = "The control VM {controller} is retired: this computer is the fleet's again, its every verb its own."
+DONE: Final = "The controller {controller} is retired: this computer is the fleet's again, its every verb its own."
 GIVEN_UP: Final = (
     "The retire of the control VM {controller} is given up, and nothing of its store was released: its hold is lifted,"
     " and it starts jobs again."
@@ -267,6 +284,15 @@ def _kept(home: Home, controller: str) -> dict[str, object]:
     except (OSError, ValueError):
         return {}
     return said if isinstance(said, dict) and said.get("controller") == controller else {}
+
+
+def untold(home: Home) -> bool:
+    """Whether retire.json keeps the person's word that its controller is gone, untold (WORD, card L95's M1)."""
+    try:
+        said = json.loads((state.folder(home) / FILE).read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(said, dict) and said.get(WORD) is True
 
 
 def _keep(home: Home, controller: str, **done: object) -> None:
@@ -557,6 +583,23 @@ async def unmarked(
     return copied
 
 
+async def _taken(
+    home: Home, controller: str, word: Callable[[str], Awaitable[str]] | None, told: Callable[[str], None]
+) -> bool:
+    """The person's word that the untold controller is gone or stopped for good, its ID typed (UNTOLD_ASKED, as the
+    take-over's X76), kept in retire.json (WORD) and said: whether it was given."""
+    import asyncio
+
+    if word is None:
+        return False
+    if str(await word(UNTOLD_ASKED.format(controller=controller))).strip() != controller:
+        told(printer.said(UNTOLD_KEPT, {"controller": controller, "retire": RETIRE}))
+        return False
+    await asyncio.to_thread(_keep, home, controller, **{WORD: True})
+    told(UNTOLD_TAKEN.format(controller=controller))
+    return True
+
+
 async def retired(
     home: Home,
     plan: Plan,
@@ -566,12 +609,13 @@ async def retired(
     *,
     say: Callable[[str], None],
     removes: bool = True,
+    word: Callable[[str], Awaitable[str]] | None = None,
 ) -> Ended:
     """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; every stage then the
-    mark and its copy (J18) unless kept, after still, or run again the VMs listed; step 8 for each VM on the list, the
-    controller told, and once the list is empty the tokens (9), the control VM (10) and standalone, a failed tell owed
-    first where removes is false (card L95). Ended, its status J6's: 0 once all ran, 3 where only machines whose marker
-    another party wrote are left (Over.refused), 2 where a VM or machine is left, the tell owed, or a step refused."""
+    mark and its copy (J18) unless kept, or run again the VMs listed; step 8 on the list, the controller told, then the
+    tokens (9), the controller's end (10) and standalone; where removes is false a failed tell owed until the person's
+    word asked through word is taken (_taken, card L95). Ended, its status J6's: 0 once all ran, 3 where only machines
+    another party's marker holds are left (Over.refused), 2 where a VM or machine is left, the tell owed, or refused."""
     import asyncio
 
     said: list[str] = []
@@ -606,16 +650,18 @@ async def retired(
                 told(line)
         left = await asyncio.to_thread(_left, home, plan.controller)
         owed = False
-        if not kept.get(TOLD):
+        if not kept.get(TOLD) and not kept.get(WORD):
             try:
                 told(await held.told())
                 await asyncio.to_thread(_keep, home, plan.controller, **{TOLD: True})
             except Refused as refused:
                 why = one_line(refused.sentence, 300).removeprefix("error: ").rstrip(".")
-                filled = {"controller": plan.controller, "why": why}
-                owed = not removes
-                untold = printer.said(UNTOLD, {**filled, "retire": RETIRE})
-                told(untold if left or owed else UNTOLD_REMOVED.format(**filled))
+                filled = {"controller": plan.controller, "why": why, "retire": RETIRE}
+                if removes:
+                    told(printer.said(UNTOLD, filled) if left else UNTOLD_REMOVED.format(**filled))
+                else:
+                    told(printer.said(UNTOLD_OWED, filled))
+                    owed = bool(left) or not await _taken(home, plan.controller, word, told)
         if left:
             told(printer.said(LEFT, {"names": ", ".join(left), "retire": RETIRE}))
             whole = set(map(str.casefold, left)) <= set(map(str.casefold, over.refused()))

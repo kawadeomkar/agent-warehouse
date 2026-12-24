@@ -60,6 +60,7 @@ from claude_vm.fleet import paths
 from claude_vm.fleet import record as records
 from claude_vm.guest import keylines, marker
 from claude_vm.runs import ask, locks
+from claude_vm.schema import printer
 from claude_vm.schema.words import EXITS, VERBS
 from claude_vm.secret import Secret
 from claude_vm.ssh import hostkeys, runner
@@ -788,19 +789,34 @@ def _alone(monkeypatch) -> tuple[World, dict[str, Any], list[tuple[object, ...]]
     return world, boxes, deleted, keyed
 
 
-def _ends_alone(world: World, boxes: dict[str, Any], deleted: list[tuple[object, ...]], said: str) -> None:
+def _on_machine(told: str) -> str:
+    """ON_MACHINE as step 10 says it of _alone's controller ctl, told as told says."""
+    from claude_vm.control import names, retire_hosts
+
+    filled = {"accounts": ", ".join(names.ACCOUNTS), "store": names.KEYS_STATE, "bootstrap": names.BOOTSTRAP}
+    return retire_hosts.ON_MACHINE.format(name="ctl", address=AT, told=told, **filled)
+
+
+def _ends_alone(
+    world: World, boxes: dict[str, Any], deleted: list[tuple[object, ...]], said: str, told: str = ""
+) -> None:
     """The fleet of machines alone retired whole: no list, both markers none, no line of the retired key and n's session
-    ended, the controller's machine named with what is left there and its device deleted through the API of the fleet
-    opened with no Proxmox host, this computer standalone."""
-    from claude_vm.control import names
+    ended, the controller's machine named with what is left there (as on.py's plan names it: review 740's L4), told
+    unless on the person's word, and its device deleted as a controller's through the API of the fleet opened with no
+    Proxmox host, this computer standalone."""
+    from claude_vm.control import names, retire_hosts
 
     assert records.read(world.home) == _retiring(), said
     assert all(marker.parse(box.data) == marker.Fields(FLEET, marker.NONE) for box in boxes.values())
     assert not any(box.holding() for box in boxes.values()) and boxes["n"].sessions == set()
-    filled = {"name": "ctl", "address": AT, "accounts": ", ".join(names.ACCOUNTS), "store": names.KEYS_STATE}
-    assert retire_run.ON_MACHINE.format(**filled) in said and "ctl.example.ts.net: deleted from your tailnet" in said
-    assert deleted[-1] == ("machines", NODE, "ctl", "control VM") and not state.folder(world.home).exists()
+    assert _on_machine(told or retire_hosts.ON_TOLD) in said, said
+    assert "The controller's tailnet device ctl.example.ts.net: deleted from your tailnet" in said, said
+    for made in ("packages", "Tailscale's and GitHub CLI's apt sources", "sshd's settings", names.BOOTSTRAP):
+        assert made in _on_machine(retire_hosts.ON_TOLD), made
+    assert deleted[-1] == ("machines", NODE, "ctl", "controller") and not state.folder(world.home).exists()
     assert retire_run.UNMARKED_ALONE.format(controller=CONTROLLER) in said and retire_run.TOKENS_ALONE in said, said
+    assert retire.DONE.format(controller=CONTROLLER) in said and "The control VM" not in said, said
+    assert "names no control VM" not in said and "to retire the control VM" not in said, said
 
 
 def test_a_fleet_of_machines_alone_says_its_plan_and_retires_its_controller_where_no_proxmox_host_is(
@@ -808,13 +824,15 @@ def test_a_fleet_of_machines_alone_says_its_plan_and_retires_its_controller_wher
 ) -> None:
     """Card L95 (review 729's M3): with no host's folder, control --retire is no longer refused at bootstrap.places.
     The plan says the fleet's words (no pool's mark, host's token or control VM to delete; the machines named before the
-    yes); an answer not the fleet's ID declines, nothing asked of a machine. A tell refused is said as owed and stops
-    the run before the controller's end and this computer's standalone, since nothing deletes the controller on its
-    machine (exit 2); the retire again tells it and finishes: the machines' lines out and read back, the controller's
+    yes); an answer not the fleet's ID declines, nothing asked of a machine. A tell refused is said as owed, the
+    person's word asked and not given, which stops the run before the controller's end and this computer's
+    standalone (exit 2); the retire again tells it and finishes: the machines' lines out and read back, the controller's
     machine said with what is left there, its tailnet device deleted. A name no host and no machines.yml holds leaves
-    the list as gone, where the fleet has no host to ask."""
+    the list as nothing read on it (review 740's L2), where the fleet has no host to ask."""
+    from claude_vm.control import retire_machines
+
     world, boxes, deleted, keyed = _alone(monkeypatch)
-    asked = _parties(monkeypatch, world, Over(world), ["7c9e", FLEET, FLEET])
+    asked = _parties(monkeypatch, world, Over(world), ["7c9e", FLEET, "nope", FLEET])
     monkeypatch.setattr(retire_run, "PARTS", retire_run._made)
     said = _reports(monkeypatch)
     refusing = Ctl.told
@@ -832,7 +850,9 @@ def test_a_fleet_of_machines_alone_says_its_plan_and_retires_its_controller_wher
     assert retire_run.control(None, world.home, {"retire": True}, dict(os.environ)) == EXITS["failed"]
     _ended()
     out = "\n".join(said)
-    assert "was not told it is retired (the bridge did not answer)" in out and "removed next" not in out, out
+    untold = {"controller": CONTROLLER, "why": "the bridge did not answer", "retire": retire.RETIRE}
+    assert printer.said(retire.UNTOLD_OWED, untold) in out and printer.said(retire.UNTOLD_KEPT, untold) in out, out
+    assert asked[2] == retire.UNTOLD_ASKED.format(controller=CONTROLLER) and "removed next" not in out, asked
     assert deleted == [] and state.folder(world.home).exists() and records.read(world.home) == _retiring(), out
     monkeypatch.setattr(Ctl, "told", refusing)
     start = len(said)
@@ -842,13 +862,13 @@ def test_a_fleet_of_machines_alone_says_its_plan_and_retires_its_controller_wher
     closing = said[start]
     assert closing.startswith("The retire of the controller") and "its tailnet device is still to be deleted" in closing
     _ends_alone(world, boxes, deleted, out)
-    assert len(asked) == 3 and world.calls.count("told") == 1, world.calls
+    assert len(asked) == 4 and world.calls.count("told") == 1, world.calls
     assert keyed[0] is None and isinstance(keyed[-1], Secret), keyed
     plan = retire.Plan(FLEET, CONTROLLER, FLEET_KEY, (), retire.LISTED)
     here = retire_run.Here(SimpleNamespace(), world.home, plan, (), None, {})  # type: ignore[arg-type]
     gone: list[str] = []
     found = asyncio.run(here.unkeyed(["old"], (), gone.append))
-    assert found == (retire.GONE.format(name="old"),) and gone == ["old"], found
+    assert found == (retire_machines.GONE.format(name="old"),) and gone == ["old"], found
 
 
 STOPS_ALONE = ("export", "hold", "record", "m remove", "n end", "told", "device", "standalone")
@@ -907,3 +927,114 @@ def test_a_fleet_of_machines_alone_s_retire_stopped_anywhere_leaves_no_machine_o
     assert again() == EXITS["done"], said
     _ends_alone(world, boxes, deleted, "\n".join(said))
     assert all(box.acts.count("swap") == 1 for box in boxes.values()), [box.acts for box in boxes.values()]
+
+
+def test_a_controller_never_told_is_given_up_on_the_person_s_word_its_id_typed_and_run_again_asks_no_more(
+    monkeypatch,
+) -> None:
+    """Review 740's M1: a tell that can never succeed (here every one refused) no longer stops each run at 2. The run
+    asks for the controller's ID typed as the person's word that it is gone or stopped for good: anything else ends it
+    at 2, the client folder kept; typed, it is kept in retire.json and the run goes on, and a run again stopped at the
+    device's deletion neither tells nor asks again, and finishes with ON_MACHINE saying it was not told."""
+    from claude_vm.control import retire_hosts
+
+    world, boxes, deleted, _keyed = _alone(monkeypatch)
+    tells: list[str] = []
+
+    async def untold(_self: Ctl) -> str:
+        tells.append("told")
+        raise retire.Refused("error: the controller's machine does not answer")
+
+    monkeypatch.setattr(Ctl, "told", untold)
+    typed: list[str] = [FLEET, "nope"]
+    said: list[str] = []
+
+    async def answer(_ctx, _question: str, _default: str, *_: object, **__: object) -> str:
+        return typed.pop(0)
+
+    def again() -> int:
+        plan = retire.planned(world.home, tuple, environ=dict(os.environ))
+        ctx = SimpleNamespace(stopping=threading.Event(), job=None)
+        return asyncio.run(retire_run._retired(ctx, world.home, plan, dict(os.environ), said.append))
+
+    monkeypatch.setattr(ask, "ask", answer)
+    assert again() == EXITS["failed"] and typed == [] and deleted == [] and state.folder(world.home).exists(), said
+    kept = printer.said(retire.UNTOLD_KEPT, {"controller": CONTROLLER, "retire": retire.RETIRE})
+    assert not retire.untold(world.home) and said[-1] == kept, said
+    typed.extend([FLEET, CONTROLLER])
+    world.stop = "device"
+    with pytest.raises(Killed):
+        again()
+    assert retire.untold(world.home) and retire.UNTOLD_TAKEN.format(controller=CONTROLLER) in said, said
+    world.stop = ""
+    typed.append(FLEET)
+    assert again() == EXITS["done"] and typed == [] and tells == ["told", "told"], (said, tells)
+    _ends_alone(world, boxes, deleted, "\n".join(said), retire_hosts.ON_UNTOLD)
+
+
+def test_the_controller_s_end_follows_where_bootstrap_json_keeps_it_in_a_fleet_with_or_without_a_host(
+    tmp_path, monkeypatch
+) -> None:
+    """Review 740's H1 and L3: removes and ON_MACHINE follow bootstrap.json's empty host, never the fleet's folders.
+    A fleet with a Proxmox host whose controller control --on put on a machine: its plan says nothing of that machine
+    is deleted, a failed tell is owed and the person's word asked, never UNTOLD_REMOVED; its administrator says
+    ON_MACHINE there, as the reviewer's P2 found it did not. A control VM's record keeps removes true (UNTOLD_REMOVED,
+    no word asked). For a fleet alone, Alone says UNRECORDED_ALONE where nothing is kept and HOSTLESS_VM for a VM's
+    record; the plan's later stages are said in the fleet's words."""
+    import json
+
+    from claude_vm.control import bootstrap, retire_hosts
+
+    world = World(_home(tmp_path, _controlled()))
+    folder = _client(world.home)
+    on = bootstrap.Plan("", "", 0, "", "", "", "ctl", f"{AT}/32", "", "", False)
+    bootstrap._record(folder, on, 0)
+    asked = _parties(monkeypatch, world, Planned(world), [FLEET, CONTROLLER])
+    said = _reports(monkeypatch)
+
+    async def unanswered(_self: Ctl) -> str:
+        raise retire.Refused("error: the controller did not answer")
+
+    monkeypatch.setattr(Ctl, "told", unanswered)
+    assert retire_run.control(None, world.home, {"retire": True}, dict(os.environ)) == EXITS["done"], said
+    _ended()
+    out = "\n".join(said)
+    assert said[0].endswith(retire_run.ON_PLAN.format(controller=CONTROLLER)) and "removed next" not in out, said[0]
+    assert asked[1] == retire.UNTOLD_ASKED.format(controller=CONTROLLER), asked
+    assert retire.UNTOLD_TAKEN.format(controller=CONTROLLER) in out and world.calls[-1] == "standalone", out
+    (tmp_path / "hosted").mkdir()
+    hosted = World(_home(tmp_path / "hosted", _controlled()))
+    bootstrap._record(_client(hosted.home), dataclasses.replace(on, host="pve"), 9001)
+    asked = _parties(monkeypatch, hosted, Planned(hosted), [FLEET])
+    said.clear()
+    assert retire_run.control(None, hosted.home, {"retire": True}, dict(os.environ)) == EXITS["done"], said
+    _ended()
+    untold = {"controller": CONTROLLER, "why": "the controller did not answer"}
+    assert retire.UNTOLD_REMOVED.format(**untold) in said and len(asked) == 1, said
+    assert not any(retire_run.ON_PLAN.format(controller=CONTROLLER) in each for each in said), said
+
+    alone, _boxes, deleted, _keyed = _alone(monkeypatch)
+    kept_folder = state.folder(alone.home)
+    record = kept_folder / bootstrap.RECORD
+    host = SimpleNamespace(host="machines")
+    pve = [SimpleNamespace(host="pve")]
+    admin = retire_hosts.Admin(alone.home, pve, None, lambda: None, lambda: host)  # type: ignore[arg-type]
+    told = asyncio.run(admin.removed())
+    assert told.startswith(_on_machine(retire_hosts.ON_TOLD)) and "(VMID 0)" not in told, told
+    retire._keep(alone.home, CONTROLLER, **{retire.WORD: True})
+    assert asyncio.run(admin.removed()).startswith(_on_machine(retire_hosts.ON_UNTOLD))
+    assert deleted == [("machines", NODE, "ctl", "controller")] * 2, deleted
+    kept = json.loads(record.read_text())
+    record.write_text(json.dumps({**kept, "host": "pve", "vmid": 9001}))
+    vm = asyncio.run(retire_run.Alone(alone.home, lambda: host).removed())
+    filled = {"name": "ctl", "vmid": 9001, "host": "pve"}
+    assert vm.startswith(retire_hosts.HOSTLESS_VM.format(**filled)) and "The control VM's tailnet device" in vm, vm
+    assert deleted[-1] == ("machines", NODE, "ctl", "control VM"), deleted
+    record.unlink()
+    unkept = asyncio.run(retire_run.Alone(alone.home, lambda: host).removed())
+    assert unkept == retire_run.UNRECORDED_ALONE.format(record=record) and len(deleted) == 3, unkept
+    filled = {"fleet": FLEET, "controller": CONTROLLER, "vms": "m"}
+    stages = ((retire.LISTED, retire_run.PLAN_LISTED_ALONE), (retire.CLOSING, retire_run.PLAN_CLOSING_ALONE))
+    for stage, words in stages:
+        plan = retire.Plan(FLEET, CONTROLLER, FLEET_KEY, ("m",), stage)
+        assert retire_run._planned(plan, alone=True) == printer.said(words, filled), stage
