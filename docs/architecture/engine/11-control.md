@@ -1483,7 +1483,9 @@ as the person's word that it is gone or stopped for good (`UNTOLD_ASKED`, as the
 since a tell can never succeed where its machine is gone or this computer's device is revoked. Typed, the word is kept
 in `retire.json` (`WORD`), no run tells it again, and `ON_MACHINE` says it was not told; anything else ends the run 2
 (`UNTOLD_KEPT`), its client folder kept, and a run again tells it or asks again. A hosted fleet with no `bootstrap.json`
-still takes a failed tell as `UNTOLD_REMOVED` and step 10's `UNRECORDED_VM` (L25c's). Step 10's tailnet API opens the
+still takes a failed tell as `UNTOLD_REMOVED` and step 10's `UNRECORDED_VM` (L25c's), but after a take-over: wherever `retire.json` keeps `taking_over`, a tell that
+fails is settled by the controller's ID typed at the take-over, in any fleet (`UNTOLD_TAKEN_OVER`; card L95a): the word
+is kept (`WORD`) and the run goes on, never asking again, never owing the tell and never saying it is removed next. Step 10's tailnet API opens the
 fleet's hosts where no step of the run did, as a run begun with the list empty (`Here.first`; review 742's H1).
 **The take-over** (card L25d, X76; N-23 point 20). A dead controller cannot hold its fleet for a retire, so the
 retire stops and names `aw init --import <export> --take-over`, `control/take_over.py`'s, which `cli/dispatch.py`'s
@@ -1524,6 +1526,15 @@ it for a take-over's list. `aw control --retire` then finishes it as a retire pa
 record: proves the login, takes the dead control VM's key out, says it was not told, keeps the tokens done, deletes the
 control VM and makes the computer standalone (`tests/unit/test_control_take_over.py`, and the rekey of a VM on the
 retire's list in `tests/unit/test_aw_rekey.py`), leaving the hosts left behind as they are. The fleet's own folder is this computer's, not the export's.
+A fleet of machines alone (card L95a: no host's folder, so `bootstrap.places` with `alone` gives none) is taken over
+the same way with no host: its parties are made before the plan is said, so that the plan is in their fleet's words
+(`take_over.py`'s `Words`, `WORDS`; `Made.alone`), with `retire_run.py`'s `Alone` for the administrators and `Here`
+over no host (`_alone_parts`, which the retire's `_alone` shares). No host is signed in to, no pool's mark or token is
+changed (`UNMARKED_ALONE`, `TOKENS_ALONE`) and no key put on a machine; the controller `bootstrap.json` keeps on a
+machine (`control --on`'s, in any fleet) is said as one, checked by the ID typed alone (`OLD_ON`, `OLD_ON_LEFT`), and a
+fleet alone keeping no record says so of a controller (`OLD_UNKEPT_ALONE`); the import, the machines judged and the
+record are as above. `aw control --retire` then finishes it as a fleet alone's retire past its record
+(`tests/unit/test_control_take_over.py`).
 **The adopted machines in a retire and a take-over** (card L25e, L26's Build; N-23 points 17 to 21, X73, X76).
 `control/retire_machines.py` gives `retire_run.Here` the machines `machines.yml` lists, each reached as the owner's
 account on a login of its own with the person's key and that account's sudo (`Reached`, L20d's road). Before the yes
@@ -1802,7 +1813,7 @@ over a direct way: the release, the store, the tailnet, this computer enrolled, 
 passkey, the saves and the last step as a control VM's, said as `HANDED_ON`, each of its words said of the machine and
 of `control --on`'s line (`bootstrap.worded`, through `Half`'s `noun` and `again`; a login left named as one
 where the run signs in to a host, `signed`; the control VM and its name said as the controller of that name on the
-machine, `name`), the refusals of the fleet's hosts before the plan (`places`, `AUDIT_TAKEN`) and the questions of the store's passphrase, Serve and the auth key (`PASSPHRASE`, `HTTPS_ASKED`, `TAILNET_KEY`: card L86) worded the same. At a fleet with no host the last step says no host's sign-in and hands the adopted machines' hand-over no `pool`, so the record's line names the hand-over, never a pool's mark (card L86); and the plan names no pool's mark, Proxmox or rebuild (`said_plainly`'s `hosted`: `SECOND_ALONE`, which says plainly that nothing rebuilds a lost controller of a fleet of machines alone, since `aw init --import` reads no export without a host's folder, `NO_HOST`; `UNREACHED_ALONE`; `EXPORTING_ALONE`). Each sentence that names the adopted machines says one as one (`WEAKER_ONE`, `HANDING_ADOPTED_ONE`, `ADOPTED_UNHANDED_ONE`, `UNHOSTED_LEFT_ONE`, `STILL_ONE`, `LEFT_TO_HAND_ONE`). Each refusal once the account may
+machine, `name`), the refusals of the fleet's hosts before the plan (`places`, `AUDIT_TAKEN`) and the questions of the store's passphrase, Serve and the auth key (`PASSPHRASE`, `HTTPS_ASKED`, `TAILNET_KEY`: card L86) worded the same. At a fleet with no host the last step says no host's sign-in and hands the adopted machines' hand-over no `pool`, so the record's line names the hand-over, never a pool's mark (card L86); and the plan names no pool's mark, Proxmox or rebuild (`said_plainly`'s `hosted`: `SECOND_ALONE`, which says plainly that nothing rebuilds a lost controller of a fleet of machines alone, since `aw init --import` reads no export without a host's folder, `NO_HOST`, and names the take-over as the way back once it is stopped for good, card L95a; `UNREACHED_ALONE`; `EXPORTING_ALONE`). Each sentence that names the adopted machines says one as one (`WEAKER_ONE`, `HANDING_ADOPTED_ONE`, `ADOPTED_UNHANDED_ONE`, `UNHOSTED_LEFT_ONE`, `STILL_ONE`, `LEFT_TO_HAND_ONE`). Each refusal once the account may
 be made, and a cancel or an interrupt there, says it stays until its expiry and the command that removes it now
 (`OPEN`, `removal`). What `--on` changes on the machine is the controller's accounts, folders, packages and units; the
 apt sources of Tailscale and GitHub's CLI, each added only where the machine has no source of its own for its URI,

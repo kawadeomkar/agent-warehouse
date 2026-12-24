@@ -313,6 +313,7 @@ def test_a_plan_at_a_fleet_with_no_host_names_no_pool_proxmox_or_rebuild_and_one
     for each in ("pool's mark", "Proxmox", "control --rebuild", "control VM"):
         assert not [said for said in alone if each in said], (each, alone)
     assert "Nothing rebuilds a lost controller" in on.SECOND_ALONE and "pool's mark" in on.UNREACHED
+    assert "init --import <export> --take-over gives the fleet back" in on.SECOND_ALONE, on.SECOND_ALONE
     assert on.UNREACHED_ALONE.endswith("copied from a computer that has it.")
     assert on.UNREACHED.startswith(on.UNREACHED_ALONE.removesuffix("."))
     assert on.said_plainly(["pi"])[2:] == [on.WEAKER_ONE.format(names="pi"), on.UNREACHED]

@@ -103,6 +103,10 @@ UNTOLD_ASKED: Final = (
 UNTOLD_TAKEN: Final = (
     "Taken as your word that the controller {controller} is gone or stopped for good: it stays untold."
 )
+UNTOLD_TAKEN_OVER: Final = (
+    "The controller {controller} was not told it is retired ({why}): you typed its ID at the take-over as your word"
+    " that it is dead or stopped for good, so it stays untold."
+)
 UNTOLD_KEPT: Final = (
     "The controller {controller} is still to be told: what was typed is not its ID, and {retire} run again tells it, or"
     " asks for your word again."
@@ -612,11 +616,13 @@ async def retired(
     word: Callable[[str], Awaitable[str]] | None = None,
 ) -> Ended:
     """The retire from plan's stage (§16.11): FRESH runs steps 2 to 6 (_before) and the record; every stage then the
-    mark and its copy (J18) unless kept, or run again the VMs listed; step 8 on the list, the controller told, then the
-    tokens (9), the controller's end (10) and standalone; where removes is false a failed tell owed until the person's
-    word asked through word is taken (_taken, card L95). Ended, its status J6's: 0 once all ran, 3 where only machines
-    another party's marker holds are left (Over.refused), 2 where a VM or machine is left, the tell owed, or refused."""
+    mark and its copy (J18) unless kept, or run again the VMs listed; step 8, the tell (failed: settled by a take-over's
+    typed ID, TAKING; else owed where removes is false, until word gives the person's, _taken), the tokens (9), the
+    controller's end (10) and standalone. Ended, its status J6's: 0 once all ran, 3 where only machines another party's
+    marker holds are left (Over.refused), 2 where a VM or machine is left, the tell owed, or refused."""
     import asyncio
+
+    from ..engine.rekey import TAKING
 
     said: list[str] = []
 
@@ -657,7 +663,10 @@ async def retired(
             except Refused as refused:
                 why = one_line(refused.sentence, 300).removeprefix("error: ").rstrip(".")
                 filled = {"controller": plan.controller, "why": why, "retire": RETIRE}
-                if removes:
+                if kept.get(TAKING) is True:
+                    told(UNTOLD_TAKEN_OVER.format(**filled))
+                    await asyncio.to_thread(_keep, home, plan.controller, **{WORD: True})
+                elif removes:
                     told(printer.said(UNTOLD, filled) if left else UNTOLD_REMOVED.format(**filled))
                 else:
                     told(printer.said(UNTOLD_OWED, filled))
