@@ -26,6 +26,13 @@ UNACCOUNTED_FIELD: Final = "unaccounted"
 TAKING: Final = "Proving {machine} through the controller: it signs with the fleet key, then keeps that key alone."
 TOOK: Final = "{machine} answers to the fleet key alone."
 UNTAKEN: Final = "{machine} keeps the person's key: {why}."
+PROVING: Final = "Proving {machine} again through the controller: it was taken, and is to keep the fleet key alone."
+STILL: Final = "{machine} still answers to the fleet key alone."
+RETAKEN: Final = (
+    "{machine} let in a key beside the fleet key again, put back since it was taken: it is taken again, and answers"
+    " to the fleet key alone."
+)
+UNPROVEN: Final = "{machine} was taken, but that it still keeps the fleet key alone is not proven: {why}."
 GOES_ON: Final = (
     "{count} of the fleet's VMs keep the person's key, and this computer keeps the fleet's vault: {take} goes on"
     " from the first, once the controller reaches them."
@@ -96,8 +103,8 @@ def take(
 ) -> tuple[bool, list[str]]:
     """Each VM left taken, in the order handed, then the vault removed where every one is (unvaulted) and the record
     hands no machine over still, once the controller imported the export (imported): whether every one is, and the
-    lines that say so. KeyboardInterrupt
-    where a second Ctrl-C stops a job's following."""
+    lines that say so; a VM recorded taken is taken again first, and named where a key beside the fleet key was let
+    in again (card L19c). KeyboardInterrupt where a second Ctrl-C stops a job's following."""
     from claude_vm import checks
     from claude_vm.control import bootstrap
 
@@ -108,21 +115,22 @@ def take(
     lines: list[str] = []
     left, settled = 0, {field: set(kept.get(field, [])) for field in (TAKEN, GONE_FIELD, UNACCOUNTED_FIELD)}
     for machine in handed:
-        shown = named(kept, machine)
-        if machine in settled[TAKEN] | settled[GONE_FIELD]:
+        shown, again = named(kept, machine), machine in settled[TAKEN]
+        if machine in settled[GONE_FIELD]:
             continue
         if machine in settled[UNACCOUNTED_FIELD]:
             lines.append(UNACCOUNTED_SAID.format(machine=shown))
             continue
-        print(TAKING.format(machine=shown), file=err, flush=True)
+        print((PROVING if again else TAKING).format(machine=shown), file=err, flush=True)
         end = _one(controller, control_dir, machine, connect, err)
         if isinstance(end, Settled):
             _kept_as(controller.folder, end.field, machine)
             settled[end.field].add(machine)
-            lines.append(end.said.format(machine=shown))
+            said = STILL if again and end == TOOK_END else TOOK if end == RETOOK and not again else end.said
+            lines.append(said.format(machine=shown))
         else:
             left += 1
-            lines.append(UNTAKEN.format(machine=shown, why=end.rstrip(".")))
+            lines.append((UNPROVEN if again else UNTAKEN).format(machine=shown, why=end.rstrip(".")))
     if left:
         again = Line("control", {"word": "take"}, host_flag="")
         return False, [*lines, printer.said(GOES_ON, {"count": left, "take": again})]
@@ -182,6 +190,7 @@ class Settled:
 
 
 TOOK_END: Final = Settled(TAKEN, TOOK)
+RETOOK: Final = Settled(TAKEN, RETAKEN)
 GONE: Final = Settled(GONE_FIELD, GONE_SAID)
 UNACCOUNTED: Final = Settled(UNACCOUNTED_FIELD, UNACCOUNTED_SAID)
 
@@ -193,8 +202,8 @@ def _one(
     connect: Callable[[state.Controller, Path], transport.Session],
     err: IO[str],
 ) -> str | Settled:
-    """machine's take started and followed to its end: how it settled (TOOK_END, GONE, UNACCOUNTED), else why, the
-    job's own last word or the controller's."""
+    """machine's take started and followed to its end: how it settled (TOOK_END, RETOOK where it took a line out,
+    GONE, UNACCOUNTED), else why, the job's own last word or the controller's."""
     from claude_vm.control.client import follow, remote
     from claude_vm.control.job import take as taking
 
@@ -224,7 +233,10 @@ def _one(
     if ended.state == "succeeded" and any(each.get("kind") == taking.UNACCOUNTED for each in events):
         return UNACCOUNTED
     if ended.state == "succeeded":
-        return _kept_there(reopen, machine)
+        took = [each.get("data") for each in events if each.get("kind") == taking.TAKEN]
+        removed = sum(int(data.get(taking.REMOVED) or 0) for data in took if isinstance(data, Mapping))
+        settled = _kept_there(reopen, machine)
+        return RETOOK if settled == TOOK_END and removed else settled
     if ended.skewed or ended.lost:
         return ended.skewed or ended.lost
     ends = [str(each.get("text")) for each in events if each.get("kind") == "end" and not each.get("machine")]

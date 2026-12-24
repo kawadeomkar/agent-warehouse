@@ -484,7 +484,8 @@ def test_each_vm_is_taken_in_turn_a_failed_one_keeps_the_person_s_key_and_the_va
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     where, controller = _computer(tmp_path)
-    proofs: dict[str, list[str | taken.Settled]] = {VM: [taken.TOOK_END], OTHER_VM: ["UNSETTLED", taken.TOOK_END]}
+    took = [taken.TOOK_END] * 2
+    proofs: dict[str, list[str | taken.Settled]] = {VM: [*took, taken.TOOK_END], OTHER_VM: ["UNSETTLED", *took]}
     started: list[str] = []
 
     def one(controller: object, control_dir: object, machine: str, connect: object, err: object) -> object:
@@ -504,7 +505,8 @@ def test_each_vm_is_taken_in_turn_a_failed_one_keeps_the_person_s_key_and_the_va
     assert "control take" in lines[-1] and sealed.path(where).exists() and paths.key_file(where).exists()
     assert json.loads((controller.folder / "bootstrap.json").read_text())["taken"] == [VM]
     every, lines = taken.take(controller, tmp_path, where, {}, err=err)
-    assert every and started == [VM, OTHER_VM, OTHER_VM]
+    assert every and started == [VM, OTHER_VM, VM, OTHER_VM]
+    assert lines[0] == taken.STILL.format(machine=f"alpha ({VM})")
     assert lines[-1] == taken.UNVAULTED.format(vault=sealed.path(where)) + taken.KEY_GONE.format(
         key=paths.key_file(where)
     )
@@ -513,7 +515,92 @@ def test_each_vm_is_taken_in_turn_a_failed_one_keeps_the_person_s_key_and_the_va
     assert lines[-1].endswith(tail), lines[-1]
     assert not sealed.path(where).exists() and not paths.key_file(where).exists()
     every, lines = taken.take(controller, tmp_path, where, {}, err=err)
-    assert every and started == [VM, OTHER_VM, OTHER_VM]
+    assert every and started == [VM, OTHER_VM, VM, OTHER_VM, VM, OTHER_VM]
+
+
+@pytest.mark.parametrize("ending", ["let_in", "unreached"])
+def test_a_vm_recorded_taken_whose_automation_account_lets_the_person_s_key_in_again_is_taken_again_and_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    """Card L19c, found live at L43's sitting: the take said every VM answers to the fleet key alone while one
+    recorded taken let the person's key in again (an older configure put it back): the take trusted its own record.
+    Each VM recorded taken is taken again first; one whose run took a line out is named, never said clean, and one
+    whose proof fails is said unproven, the vault kept and the exit failed."""
+    from claude_vm.control.client import follow, remote
+
+    where, controller = _computer(tmp_path)
+    kept = json.loads((controller.folder / "bootstrap.json").read_text())
+    (controller.folder / "bootstrap.json").write_text(json.dumps({**kept, "taken": [VM, OTHER_VM]}))
+    let_in = {VM: 1, OTHER_VM: 0}
+    asked: list[str] = []
+
+    class Session(_Session):
+        def call(self, method: str, params: Mapping[str, object]) -> object:
+            return {"taken": True}
+
+    def start(method: str, params: Mapping[str, str], *given: object) -> tuple[str, Session, None]:
+        asked.append(params["machine"])
+        return params["machine"], Session(), None
+
+    def followed(job: str, draw: Any, *given: object, **named: object) -> object:
+        if ending == "unreached" and job == VM:
+            draw({"kind": "end", "text": "Refused: alpha's key lines were not read or changed (timeout)"})
+            return SimpleNamespace(stopped=False, state="failed", skewed="", lost="")
+        draw({"kind": take.TAKEN, "machine": job, "data": {"account": "aw", take.REMOVED: let_in[job]}})
+        return SimpleNamespace(stopped=False, state="succeeded")
+
+    monkeypatch.setattr(remote, "_start", start)
+    monkeypatch.setattr(follow, "follow", followed)
+    err = io.StringIO()
+    every, lines = taken.take(controller, tmp_path, where, {}, connect=lambda *given: Session(), err=err)
+    assert asked == [VM, OTHER_VM] and taken.PROVING.format(machine=f"alpha ({VM})") in err.getvalue()
+    assert lines[1] == taken.STILL.format(machine=OTHER_VM), lines
+    if ending == "let_in":
+        assert every and lines[0] == taken.RETAKEN.format(machine=f"alpha ({VM})"), lines
+        assert lines[-1].startswith("Every VM the hand-over handed answers to the fleet key alone")
+        return
+    why = "alpha's key lines were not read or changed (timeout)"
+    assert not every and lines[0] == taken.UNPROVEN.format(machine=f"alpha ({VM})", why=why), lines
+    assert "control take" in lines[-1] and sealed.path(where).exists()
+
+
+@pytest.mark.anyio
+async def test_a_take_says_how_many_key_lines_it_took_out_beside_the_fleet_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Card L19c: the take's event names the lines it took out, so a VM taken again that had let a key in again is
+    told from one that had not (client/taken.py's RETOOK)."""
+    fleet_key, File = ssh_keys.parsed(_host_key()), keylines.File
+    assert fleet_key is not None
+    files = [
+        (File("~/.ssh/authorized_keys", "removed", count=2), File("/etc/ssh/keys/aw", "removed", count=1)),
+        (File("~/.ssh/authorized_keys", "unchanged"), File("/etc/ssh/keys/aw", "absent")),
+    ]
+    answers = [keylines.Removed(each, keylines.SSHD) for each in files]
+
+    async def only(job: object, target: object, key: object, **_: object) -> object:
+        return answers.pop(0)
+
+    async def kept(ctx: object) -> ssh_keys.Key:
+        return fleet_key
+
+    async def reached(ctx: object, identity: str) -> Any:
+        return _step()
+
+    class Ctx(_Ctx):
+        def __init__(self, arguments: Mapping[str, object]) -> None:
+            super().__init__(arguments)
+            self.data: list[tuple[str, dict[str, object]]] = []
+
+        def emit(self, kind: str, machine: str | None = None, text: str = "", **data: object) -> int:
+            self.data.append((kind, dict(data)))
+            return super().emit(kind, machine, text)
+
+    monkeypatch.setattr(keylines, "only", only)
+    told = []
+    for _ in files:
+        ctx = Ctx({take.MACHINE: VM})
+        assert await take.Take(machine=reached, key=kept)(ctx) == "succeeded"  # type: ignore[arg-type]
+        told.append(ctx.data)
+    assert told == [[(take.TAKEN, {"account": "aw", take.REMOVED: count})] for count in (3, 0)]
 
 
 def test_the_vault_key_stays_where_the_export_kept_may_be_opened_by_it_or_none_is_kept(
@@ -712,12 +799,16 @@ def test_a_vm_gone_from_the_fleet_drops_out_and_one_reached_as_vm_user_s_account
     def one(controller: object, folder: object, machine: str, *given: object) -> taken.Settled:
         return ends[machine]
 
+    def again(controller: object, folder: object, machine: str, *given: object) -> taken.Settled:
+        return ends[machine] if machine == VM else pytest.fail("a settled VM was asked again")
+
     monkeypatch.setattr(taken, "_one", one)
     where, controller = _computer(tmp_path / "gone")
     every, lines = taken.take(controller, tmp_path, where, {}, err=io.StringIO())
     assert every and lines[1] == taken.GONE_SAID.format(machine=OTHER_VM) and not sealed.path(where).exists()
     assert json.loads((controller.folder / "bootstrap.json").read_text())["gone"] == [OTHER_VM]
-    monkeypatch.setattr(taken, "_one", lambda *given: pytest.fail("a VM gone was asked again"))
+    # test: card L19c (L43's fourth round), the VM taken is taken again, the VM gone never asked again
+    monkeypatch.setattr(taken, "_one", again)
     assert taken.take(controller, tmp_path, where, {}, err=io.StringIO())[0]
     ends[OTHER_VM] = taken.UNACCOUNTED
     monkeypatch.setattr(taken, "_one", one)
@@ -725,10 +816,12 @@ def test_a_vm_gone_from_the_fleet_drops_out_and_one_reached_as_vm_user_s_account
     said = []
     for _ in range(2):
         said.append(taken.take(controller, tmp_path, where, {}, err=io.StringIO()))
-        monkeypatch.setattr(taken, "_one", lambda *given: pytest.fail("a settled VM was asked again"))
+        monkeypatch.setattr(taken, "_one", again)
     kept = taken.UNACCOUNTED_KEPT.format(count=1)
     assert said[0][0] and said[0][1][1:] == [taken.UNACCOUNTED_SAID.format(machine=OTHER_VM), kept]
-    assert said[1] == (True, [taken.UNACCOUNTED_SAID.format(machine=OTHER_VM), kept]) and "vm_automation_user" in kept
+    still = taken.STILL.format(machine=f"alpha ({VM})")
+    assert said[1] == (True, [still, taken.UNACCOUNTED_SAID.format(machine=OTHER_VM), kept])
+    assert "vm_automation_user" in kept
     assert sealed.path(where).exists() and paths.key_file(where).exists()
 
 

@@ -2055,7 +2055,12 @@ none of one line was kept. Each VM is kept in the bootstrap's record as it settl
 (`taken`, `gone`, `unaccounted`); one whose job fails otherwise (the reach refused, `UNSETTLED` until card L46d wires
 the hosts, no line of the fleet key on the account, a file left as it was, a release skew or a refusal said as a line)
 keeps the person's key, and the hand-over says so with the line that goes on, `aw control take`, which runs the takes
-again from the first VM not settled and never fails the hand-over. Only once every VM is taken or gone is the
+again from the first VM not settled and never fails the hand-over. A VM the record keeps as taken is never trusted to it
+(card L19c, found live at L43's sitting, where an older configure put the person's key back after the take): each
+take runs its job again on it first (`taken.PROVING`), whose `keys.taken` event counts the lines it took out
+(`take.REMOVED`); one that took a line out is named as taken again (`taken.RETAKEN`), one whose job fails is said
+unproven (`taken.UNPROVEN`), the vault then kept and the take failed, and only one that took nothing out is said to
+answer to the fleet key alone still (`taken.STILL`). Only once every VM is taken or gone is the
 computer's `vault.age` removed, and only where its digest is the one the export the controller imported was written of
 (`imported_vault`); its vault key goes with it only where nothing kept is opened by it: no `vault_key_file` or
 `vault_key_command` names it, no `init --export --recipient` sealed an export to it (`keyed_export` in the bootstrap's
