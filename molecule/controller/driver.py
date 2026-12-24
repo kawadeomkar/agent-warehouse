@@ -1700,6 +1700,20 @@ def _asked(container: str, mode: str, given: str) -> dict[str, Any]:
     return _json(docker(container, *session, check=False, seconds=1000))
 
 
+def _idle(container: str, step: str, failed: list[str]) -> None:
+    """No job's unit running before step, as the updater's hand-over asks (updater._jobs): the status read a deploy's or
+    a destroy's end, or the service's start, makes due (card L88) waited for, LISTED_SECONDS at most, else said."""
+    listing = f"systemctl list-units --all --type=service --plain --no-legend '{names.JOB_UNIT.replace('@', '@*')}'"
+    running: list[str] = []
+    for _ in range(LISTED_SECONDS):
+        words = (line.split() for line in sh(container, listing).splitlines())
+        running = [each[0] for each in words if len(each) >= 3 and each[2] not in ("inactive", "failed")]
+        if not running:
+            return
+        time.sleep(1)
+    failed.append(f"a job still ran {LISTED_SECONDS} s before {step}: {running}")
+
+
 def _gone(base: str, seen: dict[str, Any]) -> None:
     """The VM a deploy made, where a destroy left it at the fake, stopped and deleted there, so that the cases after
     find the fleet as they made it."""
@@ -2068,6 +2082,7 @@ def hands(container: str, address: str, failed: list[str]) -> dict[str, object]:
 
     said: dict[str, object] = {"lan before": _banner(None, address)}
     refused = {**request, "address": UNHELD_ADDRESS}
+    _idle(container, "the last step for an address on no interface", failed)
     said["refused"] = _step(container, address, handover.HAND, refused, at=TAILNET_IP)
     said["refused seen"] = seen()
     unheld = f"The updater did not hand the controller over: No one interface of this machine holds {UNHELD_ADDRESS},"
@@ -2077,6 +2092,7 @@ def hands(container: str, address: str, failed: list[str]) -> dict[str, object]:
         failed.append(f"the last step refused changed the mark, the key or the expiry: {said['refused seen']}")
     docker(container, "sh", "-c", f"cat > {USERMOD} && chmod 0755 {USERMOD}", given=LOCKED_USERMOD.encode())
     try:
+        _idle(container, "the last step stopped by usermod", failed)
         said["stopped"] = _step(container, address, handover.HAND, request, at=TAILNET_IP)
     finally:
         sh(container, f"rm -f {USERMOD}")

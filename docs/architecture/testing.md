@@ -945,7 +945,8 @@ approval, which the computer's passkey kept from the passkeys step gives on the 
 (review 713's M-b): the VM gone from the fake, its host key unfiled from the key holder, its release logging out the
 VM's own Tailscale node (a mount namespace of the stand-in's own gives it that node, its sudo rule and no `tailscaled`
 unit) and never the control VM's, its device left to delete by hand as the fleet holds no API credential, and the
-person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`). Last, the hand step
+person's alias left for their next `aw code` (`aliases.ELSEWHERE_ALIAS`). Last, once no job runs (the status read the
+destroy's end and the service's restart make due, waited for up to ten minutes; card L88), the hand step
 is refused at an address no interface holds, the updater refusing it with the mark, the key and the account as they
 were; stopped by `usermod` refusing the expiry, the controller marked handed over and the key file removed; run again,
 its ssh is refused by the key, `KEY_GONE`'s road, and the updater's next start expires the account. Review 605's M1, the
