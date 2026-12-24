@@ -37,6 +37,7 @@ from claude_vm.control.service import (
     holder,
     jobs,
     main,
+    road,
     starter,
     store,
 )
@@ -184,7 +185,9 @@ def test_a_part_that_fails_at_start_is_said_in_one_line(
 
 
 class Unused:
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         raise AssertionError("no job is started here")
 
     def busy(self) -> bool:
@@ -350,11 +353,12 @@ async def test_one_function_makes_and_joins_the_service_s_parts_on_one_store_and
     kinds = ["approval.approve", "approval.get", "approval.read", "health", "hello", "job.cancel", "job.follow"]
     kinds += ["scheduler.kick", "device.revoke", "enrol.link", "save.collected", "save.list", "setup.answer"]
     kinds += ["setup.tasks", "secret.replace", "enrol.signers", "saves.keep", "saves.kept", "saves.unkeep"]
-    kinds += ["push.subscribe", "store.sweep"]
+    kinds += ["push.subscribe", "store.sweep", "fleet.opted"]
     kinds += [controller.UPDATE, controller.REBOOT, controller.ADD, controller.ENROL, controller.SET, controller.FIRST]
     kinds += [controls.DEVICES, controls.TRAIL, controls.RUNNING, controls.MACHINES, controls.REMOVE, controls.FREE]
     kinds += [controls.REVIEWED, controls.RELEASED]
-    kinds += [*names.JOB_KINDS, status_read.SHOWN, "logs", "settings", "settings.set", "vault", "host"]
+    kinds += [*names.JOB_KINDS, status_read.SHOWN, "logs", "settings", "settings.set", "vault", "host", api.TAKEN]
+    kinds += [road.ROAD]
     assert sorted(made.api.operations) == sorted(kinds)
     assert isinstance(made.fleet, main.Unopened) and made.watching == set()
     assert await made.approvals.fleet() == approvals.UNREAD

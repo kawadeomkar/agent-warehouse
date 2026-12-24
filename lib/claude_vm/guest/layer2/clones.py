@@ -953,7 +953,7 @@ class Clones:
         if state.under_home:
             result = await ctx.run(["sh", "-c", MAKE_FOLDER, "sh", state.folder], limits=QUICK)
         else:
-            words = ["sh", "-c", MAKE_FOLDER_FOR, "sh", state.folder, ctx.target.account]
+            words = ["sh", "-c", MAKE_FOLDER_FOR, "sh", state.folder, ctx.account]
             result = await ctx.run(words, as_root=True, limits=QUICK)
         if not (isinstance(result, runner.Done) and result.status == 0):
             raise Failed(f"{state.folder} could not be made on the machine: {_failure(result)}")

@@ -80,7 +80,9 @@ class Unit:
         self.refusing = False
         self.refused: set[str] = set()
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         if self.refusing:
             self.refused.add(job)
             raise api.Refused(api.BUSY)
@@ -352,7 +354,9 @@ STATED = approvals.Fleet(
 )
 STARTS = [
     ({"names": ["alpha"], "start": True}, STATED, None),
-    ({"names": ["ga-mma"], "start": True}, STATED, None),
+    ({"names": ["Ga_mma"], "start": True}, STATED, None),
+    ({"names": ["ga-mma"], "start": True}, STATED, START),
+    ({"names": ["Alpha"], "start": True}, approvals.Fleet(True, None, {"alpha": "running", "Alpha": "stopped"}), START),
     ({"names": ["beta"], "start": True}, STATED, START),
     ({"names": ["alpha", "beta"], "start": True}, STATED, START),
     ({"names": ["delta"], "start": True}, STATED, START),
@@ -369,10 +373,10 @@ STARTS = [
 
 
 def test_a_start_waits_only_where_a_machine_it_names_is_not_running() -> None:
-    """X29: the list's start keys on the machine's state, never on --start given: a start of machines each found
-    running (- and _ and case alike) waits for nothing, and goes on to the list's other rows; one of a machine found
-    in another state, one not found, none named (the default VM) or with the states unread waits as a start. The list
-    reads the fleet for a start; a whole-fleet change is a nameless configure or roles."""
+    """X29: the list's start keys on the machine's state, never on --start given: a start of machines each found running
+    (each name exactly, as a run takes it: review 632's M4) waits for nothing, and goes on to the list's other rows; one
+    of a machine found in another state, one not found, none named (the default VM) or with the states unread waits as a
+    start. The list reads the fleet for a start; a whole-fleet change is a nameless configure or roles."""
     said = [approvals.listed("deploy", arguments, fleet) for arguments, fleet, _ in STARTS]
     assert said == [why for *_, why in STARTS]
     assert approvals.reads("deploy", {"names": ["alpha"], "start": True})

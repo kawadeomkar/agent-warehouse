@@ -16,6 +16,8 @@ paths:
   - "tests/unit/test_aw_{fleet,login}.py"
   - "lib/claude_vm/fleet/opened.py"
   - "lib/claude_vm/fleet/editor.py"
+  - "lib/claude_vm/fleet/mark.py"
+  - "tests/unit/test_control_take.py"
   - "tests/unit/test_anchors.py"
   - "tests/unit/test_aw_controller_writes.py"
 ---
@@ -108,3 +110,5 @@ processes, the command line's checks and its printer, and the live view. `CLAUDE
   ([§16.2](../../docs/architecture/engine/2-schema.md#162-schema--the-command-lines-patterns-and-its-table-of-verbs-and-options)).
   `test_aw_cli_rules.py`, `test_aw_schema.py` and
   `test_justfile.py::test_just_with_no_word_lists_the_repository_s_tasks_alone_and_names_aw`.
+- **One mode for a fleet at a time, by the mark** (`fleet/mark.py`'s `may_change`), the computer keeping no vault once
+  the controller runs it. Read [§16.11](../../docs/architecture/engine/11-control.md) first (`test_control_take.py`).

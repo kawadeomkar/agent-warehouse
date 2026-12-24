@@ -98,7 +98,7 @@ so is accepted with its own secret alone, until its expire if it has one.
 What exists is listed whole to whoever asks, as an administrator sees it:
 GET /access/roles (roleid, privs comma-joined, special for Proxmox's own),
 GET /access/users (userid, enable, expire, comment; with full=1 its tokens,
-each tokenid with its info) and GET /access/acl (path, type, ugid, roleid,
+each tokenid with its info, null where it has none, as 9.2.27 lists one) and GET /access/acl (path, type, ugid, roleid,
 propagate); Proxmox lists to a token only what it may audit, which no test asks.
 
 An administrator logs in as pve-access-control answers it on Proxmox VE 9.2.27
@@ -1025,7 +1025,7 @@ def user_entry(userid, full):
             {"tokenid": full_id.split("!", 1)[1], **token_info(token)}
             for full_id, token in sorted(TOKENS.items())
             if full_id.split("!", 1)[0] == userid
-        ]
+        ] or None
     return entry
 
 

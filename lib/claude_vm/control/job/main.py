@@ -36,6 +36,8 @@ from claude_vm.control.job import (
     units,
     verbs,
 )
+from claude_vm.control.job import take as taking
+from claude_vm.control.job.reach import Machines
 from claude_vm.control.service.jobs import AGENT, CLONING, EVENTS, HANDED_IN, INPUTS, RECORD_MOST, SENT
 from claude_vm.runs import children
 from claude_vm.runs import job as runs
@@ -247,6 +249,24 @@ class Context:
         said = await self._job.granted().ask("host.file", {"host": host, "key": key})
         return said.get("filed") is True
 
+    async def known(self, host: str) -> str:
+        """The public key filed under host, a VM's identity, for the fleet key, "<type> <base64>", where the grant's
+        kind signs and names that host: refused host.unfiled where none is."""
+        said = await self._job.granted().ask("host.key", {"host": host})
+        return str(said.get("key"))
+
+    async def facts(self, host: str) -> Mapping[str, object]:
+        """What the key holder tells a status read of the fleet's secrets for host, one of the hosts its grant was
+        opened with: the names held, those held empty, the Tailscale key's kind and the identities filed for the fleet
+        key (status/held.py), never a value (card L46j)."""
+        return await self._job.granted().ask("status.facts", {"host": host})
+
+    async def keyed(self, host: str) -> str:
+        """The VMs' password keyed with host's own token as configure keys it, the key holder's answer to a status read
+        of host, one of the hosts its grant was opened with: "" where either is not held; never the password (L46j)."""
+        said = await self._job.granted().ask("status.keyed", {"host": host})
+        return str(said.get("keyed") or "")
+
     async def unfile(self, host: str) -> bool:
         """host, a VM's identity, taken out of the hosts the fleet key signs for through the relay, where the grant's
         kind may take one out: whether it was filed."""
@@ -315,7 +335,8 @@ class Context:
     def register(self, run: runs.Job) -> None:
         """run, a base run the work's workflow runs under: its children (runs/children.py) end on the job's ladder as
         the job's own, its Ansible children's groups interrupted first."""
-        self._job.runs.append(run)
+        if run not in self._job.runs:
+            self._job.runs.append(run)
 
     async def exported(self) -> str:
         """The key holder's store as its document, ciphertext alone, where the grant's kind allows (store.export)."""
@@ -324,6 +345,25 @@ class Context:
         if not isinstance(document, str):
             raise Refused("The key holder answered no store.")
         return document
+
+    async def fleet_opted(self) -> bool:
+        """The fleet's github_app as the service reads it now (api.FLEET_OPTED, asked on its API's socket as the job's
+        account), never the layer handed at the job's start; Refused where the service does not answer it."""
+        from claude_vm.control.keys.client import Keys
+        from claude_vm.control.service.api import FLEET_OPTED
+        from claude_vm.control.service.api import Refused as Answered
+
+        try:
+            asking = await Keys.connect(self._job.api_path)
+        except (OSError, Answered) as error:
+            raise Refused(f"The service is not reached for {FLEET_OPTED}: {error}.") from None
+        try:
+            said = await asking.ask(FLEET_OPTED, {})
+        except Answered as refused:
+            raise Refused(f"The service did not answer {FLEET_OPTED} ({refused.code}).") from None
+        finally:
+            await asking.aclose()
+        return said.get("opted") is True
 
     def input(self, name: str) -> object:
         """The entry name of the job's inputs, as the service wrote them (jobs.Jobs.launch); None where none."""
@@ -402,6 +442,7 @@ class Job:
         invocation: str,
         runtime: Path,
         keys: str | Path = names.KEYS_SOCKET,
+        api: str | Path = names.API_SOCKET,
         work: Mapping[str, Work] | None = None,
         grace: float = units.GRACE,
         control: str = units.CONTROL,
@@ -420,6 +461,7 @@ class Job:
         self.account = os.getuid() if account is None else account
         self.folder = -1
         self.keys_path = keys
+        self.api_path = api
         self.work = WORK if work is None else work
         self.grace = grace
         self.control = control
@@ -952,12 +994,14 @@ def _private(path: str) -> None:
 
 
 class Reach(Protocol):
-    """One reach for every kind of job that reaches a machine or a host (§16.11): a machine by its identity, refused
-    where name is given and is not that machine's, as a layer-2 step context for the job and a base run of its own; the
+    """One reach for every kind of job that reaches a machine or a host (§16.11): a machine by its identity at place
+    (the job's own where none is given), refused where name is given and is not its, as a layer-2 step context; the
     fleet's github_app; the hosts a job of the images opens, its own (host) or every one (None); and the host a verb's
     run opens."""
 
-    async def machine(self, ctx: Context, identity: str, name: str | None = None) -> Step: ...
+    async def machine(
+        self, ctx: Context, identity: str, name: str | None = None, place: Mapping[str, object] | None = None
+    ) -> Step: ...
 
     async def opted(self, ctx: Context) -> bool: ...
 
@@ -970,20 +1014,22 @@ class Reach(Protocol):
         ...
 
 
-async def unreached(ctx: Context, identity: str, name: str | None = None) -> Step:
-    """No machine reached: what a sign-in's jobs are given where no reach is."""
-    raise Refused(f"No machine is reached from a job yet, so {ctx.method} reaches no {name or identity}.")
-
-
 def works(reach: Reach | None = None) -> Mapping[str, Work]:
     """Each kind of job's work by its method, each reaching its machines and hosts through reach, the one reach every
-    kind shares; with none, each kind's own work refuses before anything is read."""
+    kind shares; with none, the sign-ins', the renewal's and the mint's machines reached at their places by their
+    identities (reach.Machines), the mint's opt-in asked of the service again before it delivers, and each other kind
+    its own defaults."""
     if reach is None:
+        found = Machines()
+
+        async def placed(ctx: Context) -> Step:
+            return await found.machine(ctx, github_app.asked(ctx.arguments))
+
         return MappingProxyType(
             {
-                **signin.works(unreached),
-                names.RENEW_GITHUB: github.Renew(machines=github.running(unreached)),
-                names.MINT_GITHUB: github_app.mint,
+                **signin.works(found.machine),
+                names.RENEW_GITHUB: github.Renew(machines=github.running(found.machine)),
+                names.MINT_GITHUB: github_app.Mint(machine=placed),
                 names.MAKE_GITHUB_APP: github_manifest.start,
                 names.COMPLETE_GITHUB_APP: github_manifest.complete,
                 names.READ_STATUS: status_read.work(),
@@ -993,6 +1039,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
                 names.EXPORT_BACKUP: backup.work,
                 names.DEPLOY: verbs.Deploy(),
                 names.DESTROY: verbs.Destroy(),
+                names.TAKE_MACHINE: taking.Take(machine=found.machine),
             }
         )
 
@@ -1003,7 +1050,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
         {
             **signin.works(reach.machine),
             names.RENEW_GITHUB: github.Renew(machines=github.running(reach.machine)),
-            names.MINT_GITHUB: github_app.Mint(machine=named, opted=reach.opted),
+            names.MINT_GITHUB: github_app.Mint(machine=named, opted=reach.opted, again=reach.opted),
             names.MAKE_GITHUB_APP: github_manifest.start,
             names.COMPLETE_GITHUB_APP: github_manifest.complete,
             names.READ_STATUS: status_read.work(),
@@ -1013,6 +1060,7 @@ def works(reach: Reach | None = None) -> Mapping[str, Work]:
             names.EXPORT_BACKUP: backup.work,
             names.DEPLOY: verbs.Deploy(opened=reach.opened, opted=reach.opted),
             names.DESTROY: verbs.Destroy(opened=reach.opened),
+            names.TAKE_MACHINE: taking.Take(machine=reach.machine),
         }
     )
 

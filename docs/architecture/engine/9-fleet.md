@@ -901,7 +901,12 @@ this export alone, `vault.age`, the vault's whole document as it lies sealed to 
 through `_seal`, which writes no vault; under the short lock it takes out a scratch file a killed write left, as every
 write of the vault does), and the files of `fleet/` that travel, each as it lies: `fleet.json`, `settings.yml`,
 `machines.yml` where there, and each host's `host.yml`, `settings.yml`, `proxmox-trust.pem` and a staged anchor where
-there. Nothing of one computer goes in: not `client.yml`, not the key file nor a rotation's `.old` and `.new` beside it,
+there. `hop_keys` carries each host's hop's public SSH host keys, `<host> <type> <base64>` a line, as the person's own
+known-hosts files hold them under the name ssh dials (`[address]:port` off port 22; `hop_keys`, review 646), never a
+key an `@revoked` line there names. A host with none there is said by its name (`UNKEYED`) and carries none, since a
+controller trusts no hop at first use; one that a `@cert-authority` line alone vouches for is said as such
+(`AUTHORITY_ALONE`), since the export carries no authority (review 649's L1). No import
+writes the member as it lies (`importing.NOT_STAGED`). Nothing of one computer goes in: not `client.yml`, not the key file nor a rotation's `.old` and `.new` beside it,
 nothing of the state folder, no scratch file; so this computer's own key opens nothing in the file. The archive is
 sealed with a passphrase, asked twice, hidden, at a terminal (`vault_verb`'s hidden line), or to the age public key
 `--recipient` names, the one way with no terminal, and written `O_EXCL`, never through a link, at 0600 whatever the

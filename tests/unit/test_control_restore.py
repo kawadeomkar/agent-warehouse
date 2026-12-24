@@ -528,18 +528,20 @@ def test_control_reviewed_asks_devices_reviewed_by_this_computer_s_own_key(capsy
 
 
 def test_each_refusal_of_the_rebuild_is_said_before_anything_is_asked(tmp_path: Path, exported, monkeypatch, capsys):
-    """--rebuild beside another word, a record that hands the fleet over or names no controller, no key to the saves,
-    an export that is no plain file or is not there, a computer the export holds none of, an unfinished rebuild from
-    another export, and a record that names no control VM: each refused, the old controller never asked. An old VM on
-    none of the fleet's hosts goes on, never looked at, said in the plan."""
+    """--rebuild beside another word or option (app's --replace among them: review 639's L3), a record that hands the
+    fleet over or names no controller, no key to the saves, an export that is no plain file or is not there, a computer
+    the export holds none of, an unfinished rebuild from another export, and a record that names no control VM: each
+    refused, the old controller never asked. An old VM on none of the fleet's hosts goes on, never looked at, said in
+    the plan."""
     from types import SimpleNamespace
 
     from claude_vm.control import bootstrap
     from claude_vm.control.client import saves
     from claude_vm.fleet import record as records
 
-    assert bootstrap.control(None, rebuild="~/controller.age", update="v3.0.0") == later.EXITS["refused"]
-    assert capsys.readouterr().err.strip() == rebuilt.ALONE
+    for other in ({"update": "v3.0.0"}, {"replace": True}):
+        assert bootstrap.control(None, rebuild="~/controller.age", **other) == later.EXITS["refused"]
+        assert capsys.readouterr().err.strip() == rebuilt.ALONE, other
     monkeypatch.setattr(records, "path", lambda _where: Path("/fleet.json"))
     handing = SimpleNamespace(handing_over=SimpleNamespace(controller="c1"), controller="c0")
     with pytest.raises(rebuilt.Refused, match="hands the fleet over to the controller c1"):

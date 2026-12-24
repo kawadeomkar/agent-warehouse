@@ -434,6 +434,10 @@ def test_the_automation_account_is_its_row_s_on_a_vm_none_on_a_machine_and_never
     off = _settings(where, ("vm_automation_user=aw", "common_user_passwordless_sudo=false"))
     with pytest.raises(wiring.Refused, match="vm_automation_user is refused while common_user_passwordless_sudo is"):
         wiring.role_variables(off, NAME, ROLES)
+    # Card L19c: lifted for the controller's configure of a machine it took, the fleet key the account's one key.
+    assert wiring.role_variables(off, NAME, ROLES, taken=True)["common_automation_user"] == "aw"
+    with pytest.raises(wiring.Refused, match="vm_automation_user names vm_user's account"):
+        wiring.automation("dev", "dev", False, taken=True)
     assert wiring.automation("", "dev", False) == "" and wiring.moved(NAME, "aw", "aw") == ""
     # Review 367's H-1: an account the image has for itself, whatever road the name came by.
     for name in ("nobody", "daemon", "www-data", "sshd", "gnats", "lxd", "_apt", "systemd-network", "root", "ALL"):

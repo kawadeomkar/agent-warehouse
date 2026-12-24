@@ -257,6 +257,7 @@ class Listed:
             "user": one["user"],
             "port": one["port"],
             "key_alias": one["identity"],
+            "automation": "",
             "alias": one.get("alias"),
             "own_repos": one["repos"],
             "read": True,
@@ -599,10 +600,10 @@ class Pool:
 
     # --- the fleet and the report --------------------------------------------------------------------------------
     def fleet(self, run: Any, fleet: dict[str, Any], results: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-        """The fleet as the model made it, each VM's row from its record: its first deploy, its own repositories and
-        its unapplied change; nothing outside the pool said as outside it, since it is the pool that is read; under
-        proxmox_audit_scope: pool, the other VMs present and empty; each storage's figure said where it counts less;
-        and the template as pve/template.py judges it."""
+        """The fleet as the model made it, each VM's row from its record: its first deploy, its own repositories, the
+        automation account it was made with and its unapplied change; nothing outside the pool said as outside it,
+        since it is the pool that is read; under proxmox_audit_scope: pool, the other VMs present and empty; each
+        storage's figure said where it counts less; and the template as pve/template.py judges it."""
         if "vms" not in fleet:
             return fleet
         fleet = dict(fleet)
@@ -615,6 +616,7 @@ class Pool:
                 repositories = fields.get("repositories")
                 row["own_repos"] = list(repositories) if repositories is not None else None
                 row["made_by_agent"] = fields.get("made_by_agent") == block.YES
+                row["automation"] = str(fields.get("automation") or "")
             row["unapplied"] = self._unapplied(str(row.get("name") or ""), str(fields.get("converged") or ""))
             rows.append(row)
         fleet["vms"] = rows

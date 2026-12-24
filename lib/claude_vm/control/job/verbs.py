@@ -207,7 +207,8 @@ ADOPTING: Final = (
 )
 ALIASES: Final = (
     "error: deploy --only ssh-config writes this computer's SSH aliases, which a controller's job would write into its"
-    " own home there, never yours: nothing was written. A client writing its own aliases is not built yet."
+    " own home there, never yours: nothing was written. code <name> at this computer writes the alias of a machine"
+    " your editor device holds."
 )
 UNALLOWED: Final = (
     "error: --set {name} is not an agent's to give: an agent changes only the settings the agents' server lets it,"

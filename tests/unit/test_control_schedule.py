@@ -77,7 +77,9 @@ class Units:
         self.raising = False
         self.stopped = False
 
-    async def start(self, job: str, folder: Path, method: str, arguments: Mapping[str, object]) -> None:
+    async def start(
+        self, job: str, folder: Path, method: str, arguments: Mapping[str, object], hosts: tuple[str, ...] = ()
+    ) -> None:
         self.living.add(job)
         self.folders[job] = folder
         self.entered.set()

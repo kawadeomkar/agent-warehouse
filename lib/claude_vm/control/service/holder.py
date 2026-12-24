@@ -17,6 +17,7 @@ from claude_vm.control.keys.service import (
     APPROVED,
     DEVICE_REVOKE,
     DEVICES_SET,
+    HOST_KEY,
     HOST_RELEASED,
     INPUT_PUT,
     PUT,
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
     from claude_vm.control.service.store import Store
 
 WAIT: Final = 10.0
+UNFILED: Final = "host.unfiled"
 STEP: Final = 5.0
 
 
@@ -135,6 +137,18 @@ class Holder:
         """A listed machine's identity, which a client released, taken out of the hosts the key holder files for the
         fleet key: whether it was filed; Refused with the key holder's code."""
         return (await self._ask(HOST_RELEASED, {"host": identity})).get("unfiled") is True
+
+    async def host_key(self, identity: str) -> str:
+        """The host key the key holder files under a machine's identity for the fleet key, "" where none is filed;
+        asked only for a machine an editor device holds (road.py); Refused with any other code."""
+        try:
+            said = await self._ask(HOST_KEY, {"host": identity})
+        except Refused as refused:
+            if refused.code == UNFILED:
+                return ""
+            raise
+        key = said.get("key")
+        return key if isinstance(key, str) else ""
 
     async def input(self, job: str, name: str, value: str) -> None:
         """An input the page was posted, put on the key holder's shelf for job; Refused with the key holder's code."""

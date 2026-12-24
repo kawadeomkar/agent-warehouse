@@ -1,11 +1,12 @@
 """init --export: one age file whose plaintext is a tar of the fleet's files that travel, its vault sealed to a key
-made for that export alone, and a manifest (§16.9); a control VM's scheduled export is the same file of CONTROLLER_TOP
-(§16.11). `write` makes it, `O_EXCL` at 0600; `read(source, keys, ask)` is its one reader, bytes in and the members by
-name out, writing nothing; `export` is the handler cli/dispatch.py hands init --export to. Every refusal is a
-`Refused`, one sentence that says no secret."""
+made for that export alone, its hops' host keys (HOP_KEYS) and a manifest (§16.9); a control VM's scheduled export is
+the same file of CONTROLLER_TOP (§16.11). `write` makes it, `O_EXCL` at 0600; `read(source, keys, ask)` is its one
+reader, bytes in and the members by name out, writing nothing; `export` is the handler cli/dispatch.py hands init
+--export to. Every refusal is a `Refused`, one sentence that says no secret."""
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -17,7 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from claude_vm.fleet import hosts, machines, overrides, paths, record, sealed
+from claude_vm.fleet import files, hosts, machines, overrides, paths, record, sealed
 from claude_vm.schema import patterns, printer
 from claude_vm.schema.printer import said
 from claude_vm.schema.words import EXITS, PLACEHOLDER, Line
@@ -30,7 +31,8 @@ MODE = "standalone"
 CONTROLLER = "controller"
 MANIFEST = "manifest.json"
 KEY = "export.key"
-TOP = (MANIFEST, KEY, record.FILE, sealed.FILE, overrides.SETTINGS, machines.FILE)
+HOP_KEYS = "hop_keys"
+TOP = (MANIFEST, KEY, record.FILE, sealed.FILE, overrides.SETTINGS, machines.FILE, HOP_KEYS)
 NEEDED = (MANIFEST, KEY, record.FILE, sealed.FILE)
 SERVICE_STORE = "service.sqlite.gz"
 KEYS_STORE = "keys.json"
@@ -80,6 +82,15 @@ AGAIN = "The same passphrase again: "
 EMPTY = "error: an empty passphrase seals nothing: no export is written"
 DIFFER = "error: the two passphrases differ: no export is written"
 WRITTEN = "Wrote {target}: the fleet's files and its secrets, sealed {how}. Keep it apart from this computer."
+UNKEYED = (
+    "Your known-hosts files hold no SSH host key for the hop of the host {host}, so the export carries none for it,"
+    " and a controller refuses that hop rather than trust its first use: connect to the host once with ssh from this"
+    " computer, then write the export again."
+)
+AUTHORITY_ALONE = (
+    "Your known-hosts files trust the hop of the host {host} through a @cert-authority line alone, which the export"
+    " does not carry, so a controller refuses that hop: the export carries a host's own keys, never an authority."
+)
 NOTHING = "Nothing was written."
 
 
@@ -154,6 +165,35 @@ def _carried(where: paths.Home) -> dict[str, bytes]:
         for name in HOST_FILES:
             found[f"{overrides.HOSTS}/{host}/{name}"] = _file(folder / overrides.HOSTS / host / name)
     return {name: data for name, data in found.items() if data is not None}
+
+
+def hop_keys(where: paths.Home, environ: Mapping[str, str] | None = None) -> tuple[bytes, tuple[str, ...]]:
+    """The public SSH host keys of each host's hop, as the person's own known-hosts files hold them under the name ssh
+    dials (`[address]:port` off port 22), none an @revoked line names, one line each, `<host> <type> <base64>`; and
+    a sentence for each host with none (UNKEYED, AUTHORITY_ALONE where a CA alone vouches for it). Writes nothing."""
+    from claude_vm.ssh import hostkeys, runner
+
+    layout = hosts.Layout(where, environ)
+    datas: list[bytes] = []
+    for path in runner.PERSONS_KNOWN_HOSTS:
+        with contextlib.suppress(OSError):
+            datas.append((paths.user_home(environ) / path.relative_to("~")).read_bytes())
+    lines: list[str] = []
+    said: list[str] = []
+    for host in _host_folders(where):
+        try:
+            fields = layout.fields(host)
+        except hosts.Refused:
+            said.append(UNKEYED.format(host=host))
+            continue
+        name = fields.address if fields.ssh_port == 22 else f"[{fields.address}]:{fields.ssh_port}"
+        revoked = {key for data in datas for key in hostkeys.marked_in(data, name, hostkeys.REVOKED)}
+        found = list(dict.fromkeys(key for data in datas for key in hostkeys.keys_in(data, name) if key not in revoked))
+        lines += [f"{host} {key.text}\n" for key in found]
+        if not found:
+            vouched = any(hostkeys.marked_in(data, name, hostkeys.AUTHORITY) for data in datas)
+            said.append((AUTHORITY_ALONE if vouched else UNKEYED).format(host=host))
+    return "".join(lines).encode("ascii"), tuple(said)
 
 
 def manifest(fleet: str | None, made: float, mode: str = MODE) -> bytes:
@@ -233,6 +273,34 @@ def _recipient(text: str) -> object:
         return pyrage.x25519.Recipient.from_str(text)
     except pyrage.RecipientError:
         raise Refused("error: --recipient is not an age public key: no export is written") from None
+
+
+KEYED = "keyed_export"
+
+
+def opens_with(target: Path, key: Secret) -> bool:
+    """Whether the export at target, sealed to a recipient, opens with this computer's vault key, key: the key's
+    public half is never made (tests/unit/test_aw_fleet_sealed.py)."""
+    try:
+        _opened(target.read_bytes(), [key], lambda: None)
+    except (OSError, Refused):
+        return False
+    return True
+
+
+def keyed(where: paths.Home) -> None:
+    """That an export was sealed to this computer's vault key (KEYED) kept in the bootstrap's record, its path never,
+    a record of that alone where there is none yet (review 645's M6): the controller's take then leaves the key."""
+    record = paths.bootstrap_record(where)
+    said: object
+    try:
+        said = json.loads(record.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        said = dict[str, object]()
+    except (OSError, ValueError):
+        return
+    if isinstance(said, dict) and said.get(KEYED) is not True:
+        files.write(record, json.dumps({**said, KEYED: True}, indent=2) + "\n")
 
 
 def _sealed(plain: bytes, passphrase: Secret | None, recipient: str | None) -> bytes:
@@ -339,11 +407,18 @@ def _bounded(members: Mapping[str, bytes]) -> None:
 
 
 def write(
-    where: paths.Home, key: Secret, target: Path, *, passphrase: Secret | None = None, recipient: str | None = None
-) -> str:
-    """The export of the fleet at where, its vault opened with key, written to target: sealed with passphrase, or to
-    recipient, one of them. Returns the fleet's ID. Refused, nothing left at target, where the fleet cannot be read
-    whole or past read's bounds, or target is a place checked refuses."""
+    where: paths.Home,
+    key: Secret,
+    target: Path,
+    *,
+    passphrase: Secret | None = None,
+    recipient: str | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[str, ...]:
+    """The export of the fleet at where, its vault opened with key and its hops' keys read (hop_keys), written to
+    target: sealed with passphrase, or to recipient, one of them. Returns hop_keys' sentence for each host whose hop
+    has no key carried. Refused, nothing left at target, where the fleet cannot be read whole or past read's bounds,
+    or target is a place checked refuses."""
     if (passphrase is None) == (recipient is None):
         raise ValueError("an export is sealed with a passphrase or to a recipient: one of them")
     found = checked(where, target)
@@ -352,9 +427,11 @@ def write(
     members = {MANIFEST: manifest(found.fleet, made), KEY: (own.reveal() + "\n").encode("ascii")}
     members[sealed.FILE] = sealed.sealed_to(where, key, own)
     members.update(_carried(where))
+    hops, unkeyed = hop_keys(where, environ)
+    members.update({HOP_KEYS: hops} if hops else {})
     _bounded(members)
     _written(target, _sealed(archive(members, made), passphrase, recipient))
-    return found.fleet
+    return unkeyed
 
 
 def _octal(field: bytes) -> int | None:
@@ -528,6 +605,7 @@ def export(run: Any, **values: Any) -> int:
             filled["recipient"] = Line("init", {"export": PLACEHOLDER, "recipient": PLACEHOLDER})
             return _refused(said(NO_PROMPT if values.get("no_prompt") is True else NO_TERMINAL, filled))
     target = Path(os.path.abspath(os.path.expanduser(given)))
+    unkeyed: tuple[str, ...] = ()
     try:
         vaultkey.undumpable()
         home = paths.home(PROGRAM_ROOT, os.environ)
@@ -538,7 +616,9 @@ def export(run: Any, **values: Any) -> int:
             if fd is not None:
                 with editor.quit_as_ctrl_c():
                     passphrase = _asked(fd, vault_verb._typed)
-            write(opened.home, opened.key, target, passphrase=passphrase, recipient=recipient)
+            unkeyed = write(opened.home, opened.key, target, passphrase=passphrase, recipient=recipient)
+            if recipient is not None and opens_with(target, opened.key):
+                keyed(opened.home)
     except KeyboardInterrupt:
         print(NOTHING, file=sys.stderr)
         return EXITS["cancelled"]
@@ -550,4 +630,6 @@ def export(run: Any, **values: Any) -> int:
         return _refused(str(refused))
     how = f"to {recipient}" if recipient else "with your passphrase"
     print(WRITTEN.format(target=_said(target), how=how))
+    for line in unkeyed:
+        print(f"warning: {line}", file=sys.stderr)
     return EXITS["done"]

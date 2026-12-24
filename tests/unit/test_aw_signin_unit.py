@@ -107,7 +107,9 @@ def _ctx(
     monkeypatch.setattr(claude, "stored", stored)
     monkeypatch.setattr(claude, "bounds", lambda settings: BOUND)
     job, target = SimpleNamespace(redact=lambda code: None), SimpleNamespace(identity="alpha", account="dev")
-    return SimpleNamespace(job=job, target=target, machine="alpha", settings={}, password=None, become_exe="", env={})
+    return SimpleNamespace(
+        job=job, target=target, account="dev", machine="alpha", settings={}, password=None, become_exe="", env={}
+    )
 
 
 WAITING = remote.Answer(

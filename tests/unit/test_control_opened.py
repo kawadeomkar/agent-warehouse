@@ -8,6 +8,8 @@ of the fleet."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import dataclasses
 import json
 import tempfile
 from pathlib import Path
@@ -17,11 +19,13 @@ from typing import Any
 import pytest
 
 from claude_vm import proxmox
+from claude_vm.cli import status_given, status_inputs
 from claude_vm.control import names
 from claude_vm.control.job import github, status_read
 from claude_vm.control.service import admission, api, approvals, audit, jobs, keyfiles, main, opened, store
 from claude_vm.engine import fleet
-from claude_vm.fleet import paths, record
+from claude_vm.fleet import hopkeys, hosts, paths, record, sealed, vaultkey
+from claude_vm.ssh import hostkeys
 
 ALPHA, BETA, GAMMA, DELTA = (
     "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b",
@@ -75,10 +79,11 @@ def _down(vm: str) -> dict[str, object]:
 
 def test_a_machine_is_gone_only_where_a_read_that_landed_its_host_lists_it_no_more_or_its_host_is_gone() -> None:
     """A host a read landed takes that read's machines, one that came with no address keeping the one it had under its
-    identity, and one that read says unread (its node down, its configuration unread), by its VMID or its name, kept as
-    it was; a host no read landed this time keeps its machines; a host gone from the fleet takes its machines with it;
-    a host's reads folded from the oldest give the newest's machines, each with the last address any gave, one only an
-    older read listed gone, and one the newest says unread kept."""
+    identity, and one that read says unread (its node down, its configuration unread), by its VMID or its name, kept
+    with no state, never an older read's running (review 632's M3); a host no read landed this time keeps its machines;
+    a host gone from the fleet takes its machines with it; a host's reads folded from the oldest give the newest's
+    machines, each with the last address any gave, one only an older read listed gone, and one the newest says unread
+    kept."""
     alpha = opened.Found("lab", "alpha", "agent-warehouse-a", 101, "running", "10.0.0.5")
     beta = opened.Found("lab", "beta", "agent-warehouse-b", 102, "running", "10.0.0.6")
     delta = opened.Found("lab", "delta", "agent-warehouse-d", 104, "running", "10.0.0.8")
@@ -93,7 +98,8 @@ def test_a_machine_is_gone_only_where_a_read_that_landed_its_host_lists_it_no_mo
     held = opened.kept(before, landed, ("far", "lab", "new"), {"lab": said})
     kept_alpha = opened.Found("lab", "alpha", "agent-warehouse-a", 101, "stopped", "10.0.0.5")
     assert said == {"VMID 104", "eps"}
-    assert held == {"lab": (kept_alpha, again, delta, eps), "far": (gamma,)}
+    unknown = [dataclasses.replace(one, state="") for one in (delta, eps)]
+    assert held == {"lab": (kept_alpha, again, *unknown), "far": (gamma,)}
     newest = _report(_vm("alpha", ALPHA, 101, "10.0.0.9"), _vm("eps", GAMMA, 106))
     newest["attention"] = [_down("VMID 104")]
     older = _report(
@@ -107,6 +113,16 @@ def test_a_machine_is_gone_only_where_a_read_that_landed_its_host_lists_it_no_mo
     assert addresses == [("alpha", "10.0.0.9"), ("eps", "10.0.0.7"), ("delta", "10.0.0.8")] and list(folded) == ["lab"]
 
 
+def _ed25519(fill: int) -> str:
+    blob = b"".join(len(part).to_bytes(4) + part for part in (b"ssh-ed25519", bytes([fill]) * 32))
+    return "ssh-ed25519 " + base64.b64encode(blob).decode()
+
+
+HOP_KEY, OTHER_HOP_KEY = (_ed25519(fill) for fill in (1, 2))
+LAB = "address: 192.0.2.10\ntoken_user: aw@pve\ntoken_id: aw\njump: aw-hop\nssh_port: 2222\n"
+CLIENT = "network_proxy: none\nhosts:\n  lab:\n    vm_ssh_route: host\nvm_ssh_options:\n  ServerAliveInterval: '15'\n"
+
+
 def _home(root: Path, **settings: object) -> paths.Home:
     where = opened.home(root)
     (paths.fleet_dir(where) / paths.HOSTS / "lab").mkdir(parents=True)
@@ -116,8 +132,15 @@ def _home(root: Path, **settings: object) -> paths.Home:
     record.write(where, record.first(record.new_id()))
     (paths.fleet_dir(where) / "settings.yml").write_text("".join(f"{k}: {v}\n" for k, v in settings.items()))
     (paths.fleet_dir(where) / paths.HOSTS / "lab" / "settings.yml").write_text("proxmox_template_route: api\n")
+    (paths.fleet_dir(where) / paths.HOSTS / "lab" / hosts.HOST_FILE).write_text(LAB)
+    paths.client_file(where).parent.mkdir(parents=True, exist_ok=True)
+    paths.client_file(where).write_text(CLIENT)
     (paths.fleet_dir(where) / paths.HOSTS / "bad" / "settings.yml").write_text("proxmox_template_route: [\n")
     return where
+
+
+def _never(*args: object, **kwargs: object) -> None:
+    raise AssertionError("the service read the vault")
 
 
 def _body(host: str, report: dict[str, Any], landed: bool = True) -> str:
@@ -140,16 +163,25 @@ async def _read(kept: store.Store, folder: Path, job: str, ended: int, **bodies:
 
 @pytest.mark.anyio
 async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_machines_its_reads_landed(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A home with a fleet's record gives its hosts (a folder no host's name dropped), the fleet's settings and each
-    host's route, one whose settings cannot be read seeded, refuses a status read (UNVAULTED), gives the approvals
-    list the opt-in with the machines unread and each one's state, mints for each machine found under the opt-in and
-    none without, names a request's machines whole, and gives a machine's address from the newest read that landed
-    its host, an older one where the newest left that host unread."""
+    host's route, one unread seeded, each host's settings for a status read with no vault opened (L46j: fresh, an
+    unworked host its refusal), the approvals list the opt-in with the machines unread and each one's state, mints for
+    each machine found under the opt-in and none without, names a request's machines whole, and gives a machine's
+    address by its name and its place by its identity with its host's hop and the controller's own rows for it (L46c;
+    none without an address or a host.yml) and its road by its name (L21g) from the newest read that landed its host,
+    else an older one. Review 646: a machine's place carries its record's automation account (H1) and its hop's key
+    lines from the fleet's folder (fleet/hopkeys.py), never a path nor a home's file, under the service's real
+    environment too (H2, P2)."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", agents_vm_cap=3)
-    lab, far = _report(_vm("alpha", ALPHA, 101, "10.0.0.5")), _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
+    lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5", automation="aw-auto"), _vm("delta", DELTA, 104))
+    far = _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
+    hopkeys.keep(where, "lab", [hostkeys.parse(HOP_KEY)])
+    hopkeys.keep(where, "far", [hostkeys.parse(OTHER_HOP_KEY)])
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "known_hosts").write_text(f"[192.0.2.10]:2222 {OTHER_HOP_KEY}\n")
     async with await store.Store.open(tmp_path / "s.sqlite") as kept:
         documents = status_read.Documents(folder)
         made = await opened.at(kept, documents, root, environ={"HOME": str(tmp_path)})
@@ -161,20 +193,55 @@ async def test_the_fleet_at_the_controller_s_home_is_its_hosts_settings_and_the_
         named = await made.machines("login", {"names": ["alpha", "ghost", "gamma"]})
         nameless = await made.machines("login", {})
         addresses = [made.address(name) for name in ("alpha", "gamma", "ghost")]
-        with pytest.raises(api.Refused) as refused:
-            await made.fresh()
+        places = [made.place(f"agent-warehouse-{each}") for each in (ALPHA, GAMMA, DELTA, "ghost")]
+        roads = [made.road(name) for name in ("alpha", "delta", "ghost")]
+        homes = []
+        for environ in ({"HOME": "/"}, {}):
+            made.environ = environ
+            homes.append(made.place(f"agent-warehouse-{ALPHA}"))
+        made.environ = {"HOME": str(tmp_path)}
+        # lab whole: the three settings each host sets for itself (hosts/kinds.py's always), as aw init writes them.
+        with (paths.fleet_dir(where) / paths.HOSTS / "lab" / "settings.yml").open("a") as whole:
+            whole.write("proxmox_node: pve\nproxmox_storage: local-lvm\nproxmox_bridge: vmbr0\nproxmox_pool: aw\n")
+        with monkeypatch.context() as unvaulted:
+            unvaulted.setattr(vaultkey, "open", _never)
+            unvaulted.setattr(sealed, "read", _never)
+            fresh = await made.fresh()
         (paths.fleet_dir(where) / "settings.yml").write_text("github_app: false\n")
         off, approving_off = await made.minted(), await made.approving()
     assert hosts == ("bad", "far", "lab") and (cap, seconds) == (3, 120) and made.seeded("bad")
-    assert minted == [f"agent-warehouse-{GAMMA}", f"agent-warehouse-{ALPHA}"] and off == ()
-    states = {"alpha": "running", "gamma": "running"}
+    assert minted == [f"agent-warehouse-{each}" for each in (GAMMA, ALPHA, DELTA)] and off == ()
+    states = {"alpha": "running", "delta": "running", "gamma": "running"}
     assert approving == approvals.Fleet(True, None, states) and approving_off == approvals.Fleet(False, None, states)
     assert named == [
         approvals.Machine("alpha", f"agent-warehouse-{ALPHA}", 101),
         approvals.Machine("gamma", f"agent-warehouse-{GAMMA}", 201),
     ]
     assert nameless == () and addresses == ["10.0.0.5", "10.0.1.5", None]
-    assert refused.value.code == opened.UNVAULTED and made.seeded("lab") and not made.seeded("far")
+    alpha = {"name": "alpha", "identity": f"agent-warehouse-{ALPHA}", "address": "10.0.0.5", "state": "running"}
+    assert roads[0] == {**alpha, "user": "dev"} and roads[2] is None
+    # test: review 650's L3, a machine read with no address is answered with its state, for the road's own refusal
+    assert roads[1] is not None and not roads[1]["address"] and roads[1]["state"] == "running"
+    assert places == [
+        {
+            **{opened.HOST: "lab", opened.NAME: "alpha", opened.ADDRESS: "10.0.0.5", opened.VMID_KEY: 101},
+            **{opened.HOP_ADDRESS: "192.0.2.10", opened.HOP_ACCOUNT: "aw-hop", opened.HOP_PORT: 2222},
+            **{"vm_ssh_route": "host", "vm_ssh_options": {"ServerAliveInterval": "15"}},
+            **{"network_proxy": "none", "tls_ca_file": ""},
+            opened.HOP_KEYS: [HOP_KEY],
+            opened.AUTOMATION: "aw-auto",
+        },
+        None,
+        None,
+        None,
+    ]
+    assert homes == [places[0], places[0]]
+    assert sorted(fresh) == ["bad", "far", "lab"] and made.seeded("lab") and not made.seeded("far")
+    assert all(status_given.UNWORKED in fresh[host] for host in ("bad", "far")), fresh
+    lab_read = fresh["lab"]
+    assert status_given.UNWORKED not in lab_read and lab_read[status_read.OPTS] == status_given.opts("")
+    assert lab_read["hop"][status_given.HOST_KEYS] == [HOP_KEY] and status_inputs.UNFILLED in lab_read["vm"]
+    assert "known_hosts" not in lab_read["hop"] and lab_read["pool"]["desired"] is None
     assert opened.home().root == Path(names.SERVICE_STATE)
     assert (where.state, where.key_file) == (root / paths.STATE, root / paths.KEY)
 
@@ -220,24 +287,60 @@ async def test_x29_s_cases_against_the_list_over_the_opened_fleet_every_machine_
 
 
 @pytest.mark.anyio
+async def test_a_machine_its_host_s_newest_read_says_unread_is_started_only_approved_and_a_run_lists_its_host_s(
+    tmp_path: Path,
+) -> None:
+    """Review 632's M3: a machine an older read found running and its host's newest read says unread has no state, so a
+    start of it waits as a start and a renewal hands it as no running one. L1: a request's machines are those of the
+    host the service named for its run, a whole one's every machine there, and a nameless deploy's the default VM
+    (vm_default_name), which it acts on, where that host holds it; a request with no host named, every host's."""
+    folder, root = tmp_path / "jobs", tmp_path / "fleet"
+    _home(root, github_app="false", vm_default_name="eps")
+    older = _report(_vm("alpha", ALPHA, 101, "10.0.0.5"), _vm("eps", BETA, 102, "10.0.0.6"))
+    newest = {**_report(_vm("alpha", ALPHA, 101, "10.0.0.5")), "attention": [_down("eps")]}
+    far = _report(_vm("gamma", GAMMA, 201, "10.0.1.5"))
+    async with await store.Store.open(tmp_path / "s.sqlite") as kept:
+        await _read(kept, folder, OLDER, 900, lab=_body("lab", older))
+        await _read(kept, folder, NEWEST, 1000, lab=_body("lab", newest), far=_body("far", far))
+        fleet = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)})
+        approving, renewing = await fleet.approving(), await fleet.renewing()
+        asked = (
+            ("deploy", {"only": "configure", "hosted": "lab"}),
+            ("deploy", {"only": "configure"}),
+            ("deploy", {"start": True, "hosted": "lab"}),
+            ("deploy", {"start": True, "hosted": "far"}),
+            ("deploy", {"names": ["gamma", "alpha"], "hosted": "far"}),
+            ("destroy", {"hosted": "lab"}),
+        )
+        listed = [[one.name for one in await fleet.machines(verb, given)] for verb, given in asked]
+    assert approving.states == {"alpha": "running", "eps": "", "gamma": "running"}
+    start = approvals.listed("deploy", {"names": ["eps"], "start": True}, approving)
+    assert start is approvals.Reason.START and approving.stopped(["eps"]) and not approving.stopped(["alpha"])
+    assert [name for name, *_ in renewing.running] == ["gamma", "alpha"]
+    assert listed == [["alpha", "eps"], ["gamma", "alpha", "eps"], ["eps"], [], ["gamma"], []]
+
+
+@pytest.mark.anyio
 async def test_a_renewal_reads_the_fleet_s_running_machines(tmp_path: Path) -> None:
     """What a renewal reads of the opened fleet beyond its layer: each machine the reads found running, by name and
-    identity (a stopped one none), whatever the settings say; no machine running while no fleet is opened."""
+    identity (a stopped one none), whatever the settings say, with its place, None for one with no address (review
+    632's M1); no machine running while no fleet is opened."""
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = _home(root, github_app="true", github_login_scopes="[workflow]")
-    lab = _report(_vm("alpha", ALPHA, 101), {**_vm("eps", BETA, 102), "status": "stopped"})
+    lab = _report(_vm("alpha", ALPHA, 101, "10.0.0.5"), {**_vm("eps", BETA, 102), "status": "stopped"})
     async with await store.Store.open(tmp_path / "s.sqlite") as kept:
         await _read(
             kept, folder, NEWEST, 1000, lab=_body("lab", lab), far=_body("far", _report(_vm("gamma", GAMMA, 201)))
         )
         fleet = await opened.at(kept, status_read.Documents(folder), root, {"HOME": str(tmp_path)})
-        given = await fleet.renewing()
+        given, placed = await fleet.renewing(), fleet.place(f"agent-warehouse-{ALPHA}")
         (paths.fleet_dir(where) / "settings.yml").write_text("github_app: 3\ngithub_login_scopes: 3\n")
         unread = await fleet.renewing()
         record.path(where).unlink()
         unopened, stood_in = await fleet.renewing(), await main.Unopened().renewing()
-    running = (("gamma", f"agent-warehouse-{GAMMA}"), ("alpha", f"agent-warehouse-{ALPHA}"))
-    assert given == unread == github.Facts(running)
+    running = (("gamma", f"agent-warehouse-{GAMMA}", None), ("alpha", f"agent-warehouse-{ALPHA}", placed))
+    assert given == github.Facts(running) and isinstance(placed, dict) and placed[opened.ADDRESS] == "10.0.0.5"
+    assert [each[:2] for each in unread.running] == [each[:2] for each in running]
     assert unopened == stood_in == github.UNREAD == github.Facts(())
 
 
@@ -321,7 +424,8 @@ async def test_the_fleet_opens_when_its_record_appears_and_a_record_of_a_newer_f
 ) -> None:
     """The service's parts over the fleet at a home with no record answer as Unopened (a status read refused
     UNOPENED); one of a newer format is refused by name on the service's log, once; the fleet opens at the change
-    its record makes, with no restart, and a status read is then refused with UNVAULTED's sentence."""
+    its record makes, with no restart; a status read's settings (fresh) are refused UNOPENED while it is not, and
+    are its hosts' once it is (card L46j)."""
     monkeypatch.setattr(admission, "accounts", lambda: {})
     folder, root = tmp_path / "jobs", tmp_path / "fleet"
     where = opened.home(root)
@@ -338,18 +442,19 @@ async def test_the_fleet_opens_when_its_record_appears_and_a_record_of_a_newer_f
         record.path(where).write_text(json.dumps(newer))
         await asyncio.wait_for(made.changed(), 1)
         refused = await made.hosts(), await made.hosts()
+        with pytest.raises(api.Refused) as unfresh:
+            await made.fresh()
         record.path(where).unlink()
         record.write(where, record.first(record.new_id()))
         await asyncio.wait_for(made.changed(), 1)
-        hosts, unvaulted = await made.hosts(), await parts.api.dispatch(asked, reading)
+        hosts, fresh = await made.hosts(), await made.fresh()
         await trail.aclose()
     said = capsys.readouterr().err
     assert unopened["error"]["data"] == {"code": main.UNOPENED}, unopened
     assert alone == (None, approvals.UNREAD, None, False) and refused == (None, None)
     assert said.count(f"{names.SERVICE}: fleet: ") == 1 and f"format {record.FORMAT + 1}" in said, said
     assert hosts == ("bad", "far", "lab")
-    assert unvaulted["error"]["data"] == {"code": opened.UNVAULTED}, unvaulted
-    assert unvaulted["error"]["message"] == opened.UNVAULTED_ERROR.message
+    assert unfresh.value.code == main.UNOPENED and sorted(fresh) == list(hosts)
 
 
 @pytest.mark.anyio
@@ -421,3 +526,34 @@ async def test_the_service_s_run_opens_the_fleet_at_the_controller_s_home(
         await main.run("control.stand-in.ts.net", "3.1.0", {}, environ)
     assert given["fleet"] is fleet and given["store"] is given["kept"] and given["environ"] == environ
     assert isinstance(given["documents"], status_read.Documents)
+
+
+def test_the_hops_keys_are_kept_by_host_in_the_fleet_s_folder_and_read_back_for_one_host_alone(tmp_path: Path) -> None:
+    """Review 646's H2 (fleet/hopkeys.py): a host's keys kept replace its own and keep every other host's, in one file
+    of the fleet's folder at 0600; each host reads its own back alone, and none where none is kept or there is no file;
+    a name that is no host's, or a key that is not a parsed one, is refused and nothing is written."""
+    where = opened.home(tmp_path)
+    assert hopkeys.read(where, "lab") == ()
+    hopkeys.keep(where, "lab", [hostkeys.parse(OTHER_HOP_KEY)])
+    hopkeys.keep(where, "far", [hostkeys.parse(OTHER_HOP_KEY)])
+    hopkeys.keep(where, "lab", [hostkeys.parse(HOP_KEY)])
+    assert (hopkeys.read(where, "lab"), hopkeys.read(where, "far"), hopkeys.read(where, "ghost")) == (
+        (HOP_KEY,),
+        (OTHER_HOP_KEY,),
+        (),
+    )
+    assert hopkeys.path(where).parent == paths.fleet_dir(where) and hopkeys.path(where).stat().st_mode & 0o777 == 0o600
+    before = hopkeys.path(where).read_bytes()
+    for host, keys in (("192.0.2.10", [hostkeys.parse(HOP_KEY)]), ("lab", [HOP_KEY])):
+        with pytest.raises(ValueError):
+            hopkeys.keep(where, host, keys)  # type: ignore[list-item, arg-type]
+    assert hopkeys.path(where).read_bytes() == before
+    # Review 647's L2: a line whose first field is not the host, exactly (a pattern, a list, a marker, as ssh would
+    # match it), is never read as the host's, and a host's keys kept drop every line that is not one host's.
+    with hopkeys.path(where).open("a") as file:
+        file.write(
+            f"* {OTHER_HOP_KEY}\nlab,far {OTHER_HOP_KEY}\n@cert-authority lab {OTHER_HOP_KEY}\nla? {OTHER_HOP_KEY}\n"
+        )
+    assert (hopkeys.read(where, "lab"), hopkeys.read(where, "far")) == ((HOP_KEY,), (OTHER_HOP_KEY,))
+    hopkeys.keep(where, "far", [hostkeys.parse(HOP_KEY)])
+    assert hopkeys.path(where).read_text() == f"lab {HOP_KEY}\nfar {HOP_KEY}\n"

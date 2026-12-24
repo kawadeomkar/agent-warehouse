@@ -47,11 +47,11 @@ CONTROLS += ["agents.free", "job.list", "passkey.remove"]
 # is a computer's alone, through the bridge (card L46f).
 TABLE = {
     ("root", None): ["device.first", "enrol.link", "enrol.signers", "hello", "saves.keep", "scheduler.kick"],
-    ("job", None): ["hello"],
+    ("job", None): ["fleet.opted", "hello"],
     ("bridge", "computer"): sorted(
         [*READS, *ACTS, "device.enrol", "save.collected", "save.list", "signin.complete", "signin.start"]
-        + ["devices.reviewed", "host", "machine.released", "secret.replace", "vault"]
-        + ["credentials.app", "credentials.app.complete"]
+        + ["devices.reviewed", "host", "machine.released", "machine.road", "secret.replace", "vault"]
+        + ["credentials.app", "credentials.app.complete", "machine.take", "taken.read"]
     ),
     ("bridge", "agent"): sorted([*READS, "host", "signin.start"]),
     ("bridge", "editor"): ["hello"],
@@ -101,6 +101,7 @@ def _api(audits: list[tuple[api.Caller, str, str]]) -> api.Api:
         *(api.Operation(verb, verb, _echo) for verb in VERBS),
         api.Operation(admission.KICK, None, _echo),
         api.Operation(health.HEALTH, None, _echo),
+        api.Operation(api.FLEET_OPTED, None, _echo),
     )
     return api.Api("3.1.0", operations, audit=audit)
 
@@ -248,8 +249,8 @@ async def test_a_job_s_peer_is_refused_every_method_but_its_own_job_s(tmp_path: 
         methods = sorted(service.api.operations)
         replies = await _talk(path, *(_request(method, number) for number, method in enumerate(methods)))
     admitted = [methods[int(str(ident))] for ident, outcome in _outcomes(replies) if outcome != "method.not_admitted"]
-    assert admitted == ["hello"]
-    assert len(replies) == len(methods) == len(service.audits) + 1
+    assert admitted == ["fleet.opted", "hello"]
+    assert len(replies) == len(methods) == len(service.audits) + 2
 
 
 @pytest.mark.anyio
@@ -360,7 +361,7 @@ async def test_the_page_is_admitted_by_its_session_s_device_and_refused_the_four
     not_admitted = {"error": service.api.error("method.not_admitted")}
     refused = sorted(method for method, reply in replies.items() if reply == not_admitted)
     barred = {verb for verbs in BARRED.values() for verb in verbs}
-    assert refused == sorted({*barred, admission.KICK})
+    assert refused == sorted({*barred, admission.KICK, api.FLEET_OPTED})
     assert sorted(method for _, method, _ in service.audits) == refused
     assert {caller.role for caller, _, _ in service.audits} == {Role.SERVICE}
 

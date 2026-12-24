@@ -108,7 +108,10 @@ REVEALS: dict[str, str] = {
     " kind alone (_vm), never kept or said",
     "lib/claude_vm/control/bootstrap.py": "the store's passphrase, the host's two tokens and the tailnet's key, read"
     " when the hand-over sends them on the control VM's ssh's standard input alone (card L18c), and the passphrase"
-    " typed twice compared in _passphrase: never in a file, a command's words or said",
+    " typed twice compared in _passphrase, and the export's passphrase sent the same way to the import step (card"
+    " L19c): never in a file, a command's words or said",
+    "lib/claude_vm/control/handover.py": "each secret of the imported export's vault, read in imported alone into the"
+    " key holder's secret.put on its socket (card L19c): never written to the service's state or said",
     "lib/claude_vm/fleet/settings_verb.py": "each secret the vault holds, read in _hunted alone for its length, so that"
     " a write looks for none shorter than four characters in a value, as 2.x's settings tool did, and the key that"
     " opened it, read there for its data, which no value may hold: never sent on, written or said",
@@ -167,6 +170,8 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/control/job/status_read.py": "the read job's probe key, read in read alone and written to its own"
     " ssh-agent's ssh-add, and each host's audit token, read there alone into that host's read's standard input (card"
     " L14): never in an argument, an event or a file",
+    "lib/claude_vm/control/job/reach.py": "the hop's key, read in _hopped alone onto the standard input of the ssh-add"
+    " that gives it to the job's own ssh-agent for the hop (card L46c): never in an argument, an event or a file",
     "lib/claude_vm/control/keys/relay.py": "the store's fleet_ssh_key, read in Agent._add alone onto ssh-add's"
     " standard input, which hands it to OpenSSH's agent, and in _public for the public half it carries in the clear"
     " (card L11): never in a command's words, a file, the release log or said",
@@ -189,6 +194,8 @@ REVEALS: dict[str, str] = {
     "lib/claude_vm/control/client/app.py": "the page's state with GitHub's code (github_manifest.handed), read in"
     " Asking.complete alone into input.put's value on the key holder's input channel, the complete's one redirect"
     " input (card L46h): never in a call's arguments, an event or said",
+    "lib/claude_vm/status/held.py": "the key holder's secrets a status read asks of, read in of alone for whether"
+    " each is blank and the Tailscale key an OAuth client's, never sent on (card L46j)",
     "lib/claude_vm/vendors/github.py": "a GitHub App manifest's one-time code, read in GitHub.converted to hold it to"
     " GitHub's characters and in _convert alone into the conversion's path, where GitHub's API takes it (card L29b):"
     " never in an error, which names the call with <code>, or said",
@@ -1793,6 +1800,7 @@ FROM_NOTHING = {
     "test_control_github.py": (1, "the fake gh, and the fake standing as git: never git itself"),
     "test_control_install.py": (2, "the agent's start script: no git"),
     "test_control_jump.py": (1, "ssh -G: no git"),
+    "test_control_reach.py": (2, "the job's ssh-agent and ssh-add, and ssh to a stand-in: no git"),
     "test_control_relay.py": (2, "ssh-add -l, and ssh to a stand-in: no git"),
     "test_control_updater.py": (3, "the updater under the distribution's python, and uv's finder: no git"),
     "test_control_wiring.py": (1, "the job's program as its unit runs it: no git"),

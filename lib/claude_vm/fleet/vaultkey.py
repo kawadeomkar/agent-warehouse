@@ -234,6 +234,23 @@ def place(
     return _held(where, _absolute(key_file, env, "vault_key_file"), "vault_key_file")
 
 
+def taken_out(
+    where: paths.Home,
+    key_file: str | os.PathLike[str] | None,
+    key_command: Sequence[str],
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> bool:
+    """The vault's key for where taken out once the fleet's vault is gone from this computer (card L19c), where no
+    key_file names it and no key_command gives it, so it lies at the home's own place: whether it was so, and so taken
+    out."""
+    found = place(where, key_file, environ=environ)
+    if key_command or key_file or found != paths.key_file(where):
+        return False
+    found.unlink(missing_ok=True)
+    return True
+
+
 def source(
     where: paths.Home,
     *,

@@ -70,6 +70,11 @@ KEYS_MAKE: Final = "keys.make"
 HOST_FILE: Final = "host.file"
 HOST_UNFILE: Final = "host.unfile"
 HOST_RELEASED: Final = "host.released"
+HOST_KEY: Final = "host.key"
+STATUS_FACTS: Final = "status.facts"
+STATUS_KEYED: Final = "status.keyed"
+PASSWORD: Final = "vm_password"
+TOKEN: Final = "token"
 START: Final = "start"
 
 KEY_ROLES: Final = (Role.SERVICE, Role.JOB, Role.BRIDGE, Role.ROOT)
@@ -78,11 +83,11 @@ METHODS: Final[Mapping[Role, frozenset[str]]] = MappingProxyType(
     {
         Role.SERVICE: frozenset(
             {UNLOCK, PUT, REMOVE, INPUT_PUT, APPROVED, STATUS, LOCK, OPEN, CLOSE, DEVICES_SET, DEVICE_REVOKE}
-            | {AGENT_LOAD, HOST_RELEASED}
+            | {AGENT_LOAD, HOST_RELEASED, HOST_KEY}
         ),
         Role.BRIDGE: frozenset({UNLOCK, PUT, INPUT_PUT}),
         Role.JOB: frozenset({REDEEM}),
-        Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY, STATUS, UNLOCK, PUT, KEYS_MAKE}),
+        Role.ROOT: frozenset({SLOT_ADD, SLOT_REMOVE, REKEY, STATUS, UNLOCK, PUT, KEYS_MAKE, HOST_FILE}),
     }
 )
 DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
@@ -92,7 +97,9 @@ DEVICE_METHODS: Final[Mapping[Kind, frozenset[str]]] = MappingProxyType(
         Kind.EDITOR: frozenset(),
     }
 )
-GRANTED: Final = frozenset({GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE})
+GRANTED: Final = frozenset(
+    {GET, PUT, INPUT_TAKE, SIGN, EXPORT, HOST_FILE, HOST_UNFILE, HOST_KEY, STATUS_FACTS, STATUS_KEYED}
+)
 REMOVABLE: Final = frozenset({"anthropic_api_key"})
 WRITES: Final = frozenset({PUT, REMOVE, KEYS_MAKE})
 PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
@@ -121,8 +128,12 @@ PARAMS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         HOST_FILE: frozenset({"host", "key"}),
         HOST_UNFILE: frozenset({"host"}),
         HOST_RELEASED: frozenset({"host"}),
+        HOST_KEY: frozenset({"host"}),
+        STATUS_FACTS: frozenset({"host"}),
+        STATUS_KEYED: frozenset({"host"}),
     }
 )
+OPTIONAL: Final[Mapping[str, frozenset[str]]] = MappingProxyType({OPEN: frozenset({"hosts"})})
 MADE_KEYS: Final = (store.FLEET_KEY, store.PROBE_KEY, store.HOP_KEY)
 DEVICE_MEMBERS: Final = frozenset({"device", "kind", "revoked"})
 KEY_CHANNELS: Final = frozenset({"input"})
@@ -134,6 +145,7 @@ APPROVED_LIFE: Final = 120
 JWT_BACK: Final = 60
 JWT_LIFE: Final = 540
 DEVICES_MOST: Final = 1024
+HOSTS_MOST: Final = 1024
 DIGEST: Final = 16
 LOG: Final = "release.jsonl"
 LOG_MODE: Final = 0o600
@@ -185,16 +197,18 @@ ERRORS: Final[Mapping[str, Error]] = MappingProxyType(
         "unlock.unloaded": Error(LIVE, "the store is unsealed, but OpenSSH's agent did not take the fleet key"),
         "host.differs": Error(LIVE, "another key is filed for that host, and a host's key is never replaced"),
         "host.elsewhere": Error(LIVE, "that key is filed for another host, and a key is filed for one host alone"),
+        "host.unfiled": Error(LIVE, "no key is filed for that host"),
     }
 )
 
 
 @dataclass(frozen=True)
 class Allowed:
-    """What a grant of a kind may have: the names it may get, put and sign with, a host's own name only for the
-    grant's target unless every_host, whether it may take the store's ciphertext, whether its job's ssh may sign
-    with the fleet key through the relay, and whether it may file a VM's host key for the fleet key (host.file) and
-    take a VM's out (host.unfile)."""
+    """What a grant of a kind may have: names to get, put and sign with, a host's own only for its target (every_host:
+    any; hosted: the hosts it was opened with, card L46j), the store's ciphertext, signing with the fleet key through
+    the relay (with host.key for its target, and where handed for each machine it was opened with), filing a VM's host
+    key (host.file) and taking one out, and facts, what is held of status's names (status.facts) and the VMs' password
+    keyed (status.keyed), never a value."""
 
     get: frozenset[str]
     put: frozenset[str] = frozenset()
@@ -204,6 +218,9 @@ class Allowed:
     agent: bool = False
     file: bool = False
     unfile: bool = False
+    handed: bool = False
+    hosted: bool = False
+    facts: bool = False
 
 
 TAILSCALE_API: Final = frozenset({"tailscale_api_token", "tailscale_oauth_client_id", "tailscale_oauth_client_secret"})
@@ -214,12 +231,17 @@ HOSTED: Final = frozenset(
 )
 GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
     {
-        names.READ_STATUS: Allowed(frozenset({store.AUDIT_TOKEN, store.PROBE_KEY, store.HOP_KEY}), every_host=True),
+        names.READ_STATUS: Allowed(
+            frozenset({store.AUDIT_TOKEN, store.PROBE_KEY, store.HOP_KEY}), hosted=True, facts=True
+        ),
         names.CHECK_API_KEY: Allowed(frozenset()),
-        names.START_SIGNIN: Allowed(frozenset(), agent=True),
-        names.COMPLETE_SIGNIN: Allowed(frozenset(), agent=True),
+        names.START_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
+        names.COMPLETE_SIGNIN: Allowed(frozenset({store.HOP_KEY}), agent=True),
+        names.TAKE_MACHINE: Allowed(frozenset({store.HOP_KEY}), agent=True),
         names.RENEW_GITHUB: Allowed(
-            frozenset({store.GITHUB_LOGIN, store.GITHUB_ACCESS, store.GITHUB_REFUSED, store.GITHUB_DELIVERED}),
+            frozenset(
+                {store.GITHUB_LOGIN, store.GITHUB_ACCESS, store.GITHUB_REFUSED, store.GITHUB_DELIVERED, store.HOP_KEY}
+            ),
             put=frozenset(
                 {
                     store.GITHUB_LOGIN,
@@ -230,9 +252,10 @@ GRANTS: Final[Mapping[str, Allowed]] = MappingProxyType(
                 }
             ),
             agent=True,
+            handed=True,
         ),
         names.MINT_GITHUB: Allowed(
-            frozenset({store.GITHUB_APP_ID}), sign=frozenset({store.GITHUB_APP_KEY}), agent=True
+            frozenset({store.GITHUB_APP_ID, store.HOP_KEY}), sign=frozenset({store.GITHUB_APP_KEY}), agent=True
         ),
         names.MAKE_GITHUB_APP: Allowed(frozenset({store.GITHUB_APP_ID}), put=frozenset({store.GITHUB_APP_STARTED})),
         names.COMPLETE_GITHUB_APP: Allowed(
@@ -260,8 +283,8 @@ class Device:
 
 @dataclass(eq=False)
 class Grant:
-    """A grant open for one job, of a kind for a target, held to the job's unit, and the connection that redeemed it
-    once it is; digest names it in the release log."""
+    """A grant open for one job, of a kind for a target, held to the job's unit, the machines the service handed it
+    (hosts, by identity: a renewal's), and the connection that redeemed it once it is; digest names it in the log."""
 
     ident: str
     job_id: str
@@ -269,6 +292,7 @@ class Grant:
     target: str
     unit: str
     allowed: Allowed
+    hosts: frozenset[str] = frozenset()
     peer: Peer | None = None
     digest: str = field(init=False)
 
@@ -444,6 +468,9 @@ class Holder:
             HOST_FILE: self._host_file,
             HOST_UNFILE: self._host_unfile,
             HOST_RELEASED: self._host_released,
+            HOST_KEY: self._host_key,
+            STATUS_FACTS: self._status_facts,
+            STATUS_KEYED: self._status_keyed,
         }
 
     def peer(self, sock: socket.socket) -> Peer:
@@ -785,7 +812,8 @@ class Holder:
     def _granted(self, grant: Grant, entry: str, allowed: frozenset[str]) -> None:
         store.rule(entry)
         name, at, owner = entry.partition(AT)
-        if name not in allowed or (at and not grant.allowed.every_host and owner != grant.target):
+        mine = owner in grant.hosts if grant.allowed.hosted else owner == grant.target
+        if name not in allowed or (at and not grant.allowed.every_host and not mine):
             raise Refused("grant.refused")
 
     def _sweep(self) -> None:
@@ -902,6 +930,9 @@ class Holder:
         return {"sealed": True}
 
     async def _open(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """A grant of given's kind for its target and unit, and, where the kind is handed machines (Allowed.handed),
+        the VMs' identities given's hosts names, comma-separated, HOSTS_MOST at most, or where it reads hosts
+        (Allowed.hosted), those hosts' names: the grant's ident."""
         job_id, kind, target, unit = given["job_id"], given["kind"], given["target"], given["unit"]
         if not (api._ID.fullmatch(job_id) and patterns.full("vm_name", target) and "," not in target):
             raise Refused("arguments")
@@ -910,9 +941,25 @@ class Holder:
         allowed = self.kinds.get(kind)
         if allowed is None:
             raise Refused("grant.kind")
-        grant = Grant(token_urlsafe(24), job_id, kind, target, unit, allowed)
+        hosts = given.get("hosts", "").split(",") if given.get("hosts") else []
+        if (
+            (hosts and not (allowed.handed or allowed.hosted))
+            or len(hosts) > HOSTS_MOST
+            or len(set(hosts)) != len(hosts)
+        ):
+            raise Refused("arguments")
+        if allowed.hosted:
+            named = all(patterns.full("current_host", each) for each in hosts)
+        else:
+            named = all(checks.HOST_KEY_ALIAS_RE.fullmatch(each) for each in hosts)
+        if not named:
+            raise Refused("arguments")
+        grant = Grant(token_urlsafe(24), job_id, kind, target, unit, allowed, frozenset(hosts))
         self.grants[grant.ident] = grant
-        self.log(grant, OPEN)
+        if hosts:
+            self.log(grant, OPEN, hosts=len(hosts))
+        else:
+            self.log(grant, OPEN)
         return {"grant": grant.ident}
 
     async def _close(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
@@ -1030,15 +1077,16 @@ class Holder:
         return {"made": made, "public": public}
 
     async def _host_file(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
-        """given's key filed under its host for the fleet key (relay.file), where the grant's kind may file, and the
-        agent given the key again for every host filed, this one now or before: whether it was filed now."""
+        """given's key filed under its host for the fleet key (relay.file), where the grant's kind may file or root
+        asks (the hand-over's import, card L19c), and the agent given the key again for every host filed, this one now
+        or before: whether it was filed now."""
         import asyncio
 
         from claude_vm.control.keys import relay
         from claude_vm.ssh import hostkeys
 
-        grant, host, key = self._grant(peer), given["host"], given["key"]
-        if not grant.allowed.file:
+        grant, host, key = None if peer.role is Role.ROOT else self._grant(peer), given["host"], given["key"]
+        if grant is not None and not grant.allowed.file:
             raise Refused("grant.refused")
         if self.agent is None:
             raise Refused("agent.unloaded")
@@ -1109,6 +1157,74 @@ class Holder:
             self.log(None, HOST_RELEASED, host, into=log, unfiled=unfiled, role=peer.role)
         return {"unfiled": unfiled}
 
+    async def _host_key(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """The public key filed under given's host (relay.kept), where the grant's kind may sign through the relay and
+        its target is that host, or one of the machines it was handed (Grant.hosts), or for the service, which asks it
+        only for a machine the asking editor device holds (control/service/road.py); host.unfiled where none is."""
+        import asyncio
+
+        from claude_vm.control.keys import relay
+        from claude_vm.ssh import hostkeys
+
+        grant, host = None if peer.role is Role.SERVICE else self._grant(peer), given["host"]
+        if grant is not None and (not grant.allowed.agent or host not in {grant.target, *grant.hosts}):
+            raise Refused("grant.refused")
+        if self.agent is None:
+            raise Refused("agent.unloaded")
+        try:
+            kept = await asyncio.to_thread(relay.kept, self.agent.known_hosts, host)
+        except ValueError:
+            raise Refused("arguments") from None
+        if kept is None:
+            raise Refused("host.unfiled")
+        with self._opened() as log:
+            self.log(grant, HOST_KEY, host, into=log, key=hostkeys.parse(kept).fingerprint)
+        return {"key": kept}
+
+    async def _status_facts(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """What a status read is told for host, one of the hosts its grant was opened with (Allowed.facts): which of
+        status's names (status/held.py) the store holds, those held empty, whether the Tailscale key is an OAuth
+        client's secret, and the identities the fleet key's known-hosts file files a key under (relay.filed); never a
+        value or a key."""
+        import asyncio
+
+        from claude_vm.control.keys import relay
+        from claude_vm.status import held
+
+        grant, host = self._grant(peer), given["host"]
+        if not grant.allowed.facts or host not in grant.hosts:
+            raise Refused("grant.refused")
+        made, found = self._made(), dict[str, Secret]()
+        for name in held.NAMES:
+            try:
+                found[name] = made.get(name)[0]
+            except Refused as refused:
+                if refused.code != "secret.unset":
+                    raise
+        filed = () if self.agent is None else await asyncio.to_thread(relay.filed, self.agent.known_hosts)
+        self.log(grant, STATUS_FACTS, host)
+        return {**held.of(found).said(), "filed": list(filed)}
+
+    async def _status_keyed(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
+        """The VMs' password as a status read of host, one of the hosts its grant was opened with, compares it: its
+        digest keyed with host's own token as configure keys it (guest/desired.py's keyed), "" where either is not held;
+        never the password or the token."""
+        from claude_vm.guest import desired
+
+        grant, host = self._grant(peer), given["host"]
+        if not grant.allowed.facts or host not in grant.hosts:
+            raise Refused("grant.refused")
+        made, found = self._made(), list[Secret | None]()
+        for entry in (PASSWORD, f"{TOKEN}{AT}{host}"):
+            try:
+                found.append(made.get(entry)[0])
+            except Refused as refused:
+                if refused.code != "secret.unset":
+                    raise
+                found.append(None)
+        self.log(grant, STATUS_KEYED, host)
+        return {"keyed": desired.keyed(*found)}
+
     async def _rekey(self, given: Mapping[str, str], peer: Peer) -> dict[str, object]:
         import asyncio
 
@@ -1124,7 +1240,7 @@ class Holder:
 
 def _arguments(method: str, params: object) -> dict[str, Any]:
     members = api._members(params)
-    if members is None or members.keys() != PARAMS[method]:
+    if members is None or members.keys() - OPTIONAL.get(method, frozenset()) != PARAMS[method]:
         raise Refused("arguments")
     if method == DEVICES_SET:
         return {"devices": _devices(members["devices"])}
@@ -1165,8 +1281,13 @@ def _fleet_s(entry: str) -> None:
 
 def _named(method: str, params: object) -> str | None:
     members = api._members(params)
-    name = None if members is None else members.get("host" if method in (HOST_FILE, HOST_UNFILE) else "name")
-    if method in (HOST_FILE, HOST_UNFILE):
+    hosted = method in (HOST_FILE, HOST_UNFILE, HOST_KEY)
+    name = (
+        None if members is None else members.get("host" if hosted or method in (STATUS_FACTS, STATUS_KEYED) else "name")
+    )
+    if method in (STATUS_FACTS, STATUS_KEYED):
+        return name if isinstance(name, str) and patterns.full("current_host", name) else None
+    if hosted:
         return name if isinstance(name, str) and checks.HOST_KEY_ALIAS_RE.fullmatch(name) else None
     if not isinstance(name, str):
         return None
